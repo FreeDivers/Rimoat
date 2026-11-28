@@ -202,6 +202,32 @@ class ExpressiveRemoteControlsRoborazziTest {
 
     @Test fun timerTogglePresetUpdatesSelectionBeforeToolbarSends() = exerciseTimer(fontScale = 1f)
 
+    @Test fun timerEmptyOptionsDismissOnceAndCanReopen() = exerciseUnavailableTimer(emptyList())
+
+    @Test fun timerSingleOptionDismissesOnceAndCanReopen() = exerciseUnavailableTimer(listOf(0))
+
+    private fun exerciseUnavailableTimer(unavailable: List<Int>) {
+        var timerOptions by mutableStateOf(unavailable)
+        var visible by mutableStateOf(true)
+        var dismissals = 0
+        var sends = 0
+        compose.setContent {
+            IrRemoteTheme(dynamicColor = false) {
+                if (visible) AcTimerBottomSheet(timerOptions, 60, true,
+                    onDismiss = { dismissals++; visible = false }, onSend = { sends++ })
+            }
+        }
+        compose.waitForIdle()
+        compose.runOnIdle {
+            assertEquals(1, dismissals)
+            assertFalse(visible)
+            timerOptions = listOf(0, 60)
+            visible = true
+        }
+        compose.onNode(isDialog()).assertIsDisplayed()
+        compose.runOnIdle { assertEquals(1, dismissals); assertEquals(0, sends) }
+    }
+
     @Test fun timerSliderUpdatesWhenSameSizeOptionsChange() {
         var timerOptions by mutableStateOf((0..60).toList())
         var selected by mutableIntStateOf(31)
@@ -219,6 +245,36 @@ class ExpressiveRemoteControlsRoborazziTest {
         compose.runOnIdle { selected = 17 }
         slider.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, localizedTimerDurationLabel(34)))
         assertEquals(17f, slider.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current)
+    }
+
+    @Test fun timerSendingDisablesControlsAndSubmitsOnlyOnce() {
+        var visible by mutableStateOf(true)
+        val sent = mutableListOf<Int>()
+        compose.setContent {
+            IrRemoteTheme(dynamicColor = false) {
+                if (visible) AcTimerBottomSheet(AcTimerOptions.forProtocol(670), 60, true,
+                    onDismiss = { visible = false }, onSend = { sent += it },
+                    nowMillis = { 1_704_110_400_000L })
+            }
+        }
+        compose.waitForIdle()
+        capture("expressive_timer_sending_initial", dialog = true)
+        compose.mainClock.autoAdvance = false
+        val confirm = compose.onNodeWithText(AppStrings.get(R.string.control_set_timer))
+        confirm.performClick()
+        compose.mainClock.advanceTimeByFrame()
+        confirm.assertIsNotEnabled()
+        compose.onNodeWithContentDescription(AppStrings.get(R.string.control_extend_timer)).assertIsNotEnabled()
+        compose.onNodeWithContentDescription(AppStrings.get(R.string.control_shorten_timer)).assertIsNotEnabled()
+        compose.onNodeWithContentDescription(AppStrings.get(R.string.control_timer_duration)).assertIsNotEnabled()
+        compose.onNode(hasText(localizedTimerDurationLabel(120)) and isToggleable()).assertIsNotEnabled()
+        compose.onNodeWithText(AppStrings.get(R.string.control_disable_timer)).assertIsNotEnabled()
+        capture("expressive_timer_sending_busy", dialog = true)
+        confirm.performClick()
+        compose.runOnIdle { assertEquals(listOf(60), sent) }
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        compose.onNode(isDialog()).assertDoesNotExist()
     }
 
     @Test fun timerSliderRebuildsItsRangeWhenOptionsExpand() {

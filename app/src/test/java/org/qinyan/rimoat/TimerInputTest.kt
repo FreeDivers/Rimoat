@@ -7,8 +7,40 @@ import org.junit.Assert.*
 import org.junit.Test
 import java.util.Calendar
 import java.util.TimeZone
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import org.qinyan.rimoat.ui.components.hideTimerSheet
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class TimerInputTest {
+    @Test fun successfulHideDismissesExactlyOnce() = runTest {
+        var dismissals = 0
+        val job = hideTimerSheet(hide = {}, onDismiss = { dismissals++ })
+        job.join()
+        assertEquals(1, dismissals)
+    }
+
+    @Test fun interruptedHideStillDismissesExactlyOnce() = runTest {
+        var dismissals = 0
+        var started = false
+        val job = hideTimerSheet(hide = { started = true; awaitCancellation() }, onDismiss = { dismissals++ })
+        runCurrent()
+        assertTrue(started)
+        job.cancel()
+        job.join()
+        assertEquals(1, dismissals)
+    }
+
+    @Test fun hideCancelledBeforeStartingStillDismisses() = runTest {
+        var dismissals = 0
+        val job = hideTimerSheet(hide = { fail("Cancelled hide must not start") }, onDismiss = { dismissals++ })
+        job.cancel()
+        job.join()
+        assertEquals(1, dismissals)
+    }
+
     @Test fun presetsRespectProtocolOptions() {
         for (id in 628..678) {
             val options = AcTimerOptions.forProtocol(id)

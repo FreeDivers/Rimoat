@@ -35,12 +35,16 @@ import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 import org.qinyan.rimoat.ui.theme.ProvideExpressiveCanvas
 import org.qinyan.rimoat.ui.theme.SilenceWindowClickSounds
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
 internal fun timerPresets(options: List<Int>): List<Int> =
     listOf(30, 60, 120, 240, 480).filter { it in options }.take(4)
+
+internal fun CoroutineScope.hideTimerSheet(hide: suspend () -> Unit, onDismiss: () -> Unit) =
+    launch { hide() }.also { job -> job.invokeOnCompletion { onDismiss() } }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -75,7 +79,10 @@ internal fun TimerDurationSlider(options: List<Int>, selected: Int, enabled: Boo
 fun AcTimerBottomSheet(options: List<Int>, currentMinutes: Int, powerOn: Boolean,
     onDismiss: () -> Unit, onSend: (Int) -> Unit,
     nowMillis: () -> Long = System::currentTimeMillis) {
-    if (options.size < 2) return
+    if (options.size < 2) {
+        LaunchedEffect(Unit) { onDismiss() }
+        return
+    }
     var selected by rememberSaveable(options, currentMinutes) {
         val target = currentMinutes.takeIf { it > 0 } ?: 60
         mutableIntStateOf(options.indices.minBy { abs(options[it] - target) })
@@ -96,7 +103,7 @@ fun AcTimerBottomSheet(options: List<Int>, currentMinutes: Int, powerOn: Boolean
         sending = true
         HapticHelper.performRemoteClick(context = context)
         onSend(value)
-        scope.launch { sheet.hide(); onDismiss() }
+        scope.hideTimerSheet(hide = { sheet.hide() }, onDismiss = onDismiss)
     }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, containerColor = ExpressiveSurface.canvas) {
     ProvideExpressiveCanvas {
