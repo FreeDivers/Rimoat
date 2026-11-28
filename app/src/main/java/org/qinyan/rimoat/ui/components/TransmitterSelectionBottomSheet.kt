@@ -21,6 +21,7 @@ import androidx.compose.material.icons.rounded.Usb
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -55,14 +56,14 @@ fun TransmitterSelectionBottomSheet(
 ) {
     var showSerialSettings by rememberSaveable { mutableStateOf(false) }
     var showUnavailable by rememberSaveable { mutableStateOf(false) }
-    val currentActive by transmitterManager.transmitterType.collectAsState()
-    val ready by transmitterManager.isReady.collectAsState()
-    val manualSelection by transmitterManager.selectedTransmitterType.collectAsState()
-    val forceMock by transmitterManager.forceMockMode.collectAsState()
-    val available by transmitterManager.availableTransmitters.collectAsState()
-    val usbDevices by transmitterManager.usbDevices.collectAsState()
-    val serialSettings by transmitterManager.serialSettings.collectAsState()
-    val serialSettingsLoaded by transmitterManager.serialSettingsLoaded.collectAsState()
+    val currentActive by transmitterManager.transmitterType.collectAsStateWithLifecycle()
+    val ready by transmitterManager.isReady.collectAsStateWithLifecycle()
+    val manualSelection by transmitterManager.selectedTransmitterType.collectAsStateWithLifecycle()
+    val forceMock by transmitterManager.forceMockMode.collectAsStateWithLifecycle()
+    val available by transmitterManager.availableTransmitters.collectAsStateWithLifecycle()
+    val usbDevices by transmitterManager.usbDevices.collectAsStateWithLifecycle()
+    val serialSettings by transmitterManager.serialSettings.collectAsStateWithLifecycle()
+    val serialSettingsLoaded by transmitterManager.serialSettingsLoaded.collectAsStateWithLifecycle()
     val haptic = LocalHapticFeedback.current
     val context = androidx.compose.ui.platform.LocalContext.current
     val demoSelected = forceMock || manualSelection == TransmitterType.MOCK
