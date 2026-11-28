@@ -28,6 +28,7 @@
     <string name="migration_conflict_action">%1$s：%2$s</string>
     <string name="migration_skipped_signal">略過 %1$s（%2$s）：不支援此協定</string>
     <string name="migration_preferences_title">套用偏好</string>
+    <string name="migration_import_busy">匯入中…</string>
     <string name="migration_import_confirm">匯入</string>
     <string name="migration_choose_file">選擇檔案</string>
     <string name="panel_group_ac_actions">擴充控制項</string>

@@ -11,6 +11,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.*
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsProperties
 import org.robolectric.shadows.ShadowDialog
 import org.qinyan.rimoat.data.ConflictChoice
 import org.qinyan.rimoat.data.SkippedIrSignal
@@ -456,6 +459,85 @@ class SettingsBackupRoborazziTest {
         composeRule.runOnIdle {
             assertEquals(PortablePreferences(dynamicColors = true, pureBlack = null), importedPreferences)
         }
+    }
+
+    @Test fun importProgressAndValuesInLightTheme() = importProgressAndValues("light")
+
+    @Test
+    @Config(qualifiers = "en-w411dp-h891dp-mdpi")
+    fun importProgressAndValuesInDarkTheme() = importProgressAndValues("dark", dark = true, importedDynamic = false)
+
+    @Test
+    @Config(qualifiers = "zh-rCN-w320dp-h640dp-mdpi")
+    fun importProgressAndValuesInAmoledAtLargeFont() =
+        importProgressAndValues("amoled_large", dark = true, black = true, fontScale = 2f)
+
+    @Test
+    @Config(qualifiers = "ja-w320dp-h640dp-mdpi")
+    fun importProgressAndValuesInDynamicLightTheme() = importProgressAndValues("dynamic_light", dynamic = true)
+
+    @Test
+    @Config(qualifiers = "b+zh+Hant-w411dp-h891dp-mdpi")
+    fun importProgressAndValuesInDynamicDarkTheme() =
+        importProgressAndValues("dynamic_dark", dark = true, dynamic = true, importedDynamic = false)
+
+    private fun importProgressAndValues(name: String, dark: Boolean = false, black: Boolean = false,
+        dynamic: Boolean = false, fontScale: Float = 1f, importedDynamic: Boolean = true) {
+        RuntimeEnvironment.setFontScale(fontScale)
+        val app = RuntimeEnvironment.getApplication()
+        AppStrings.initialize(app)
+        val busy = mutableStateOf(false)
+        val showing = mutableStateOf(true)
+        val preferences = PortablePreferences(dynamicColors = importedDynamic, pureBlack = !importedDynamic)
+        val document = ImportDocument(RemoteBackup(
+            remotes = listOf(RemoteProfile(id = "test_remote", name = "TV", category = DeviceCategory.TV)),
+            preferences = preferences
+        ))
+        var calls = 0
+        var imported: PortablePreferences? = null
+        var dismisses = 0
+        composeRule.setContent {
+            IrRemoteTheme(darkTheme = dark, dynamicColor = dynamic, pureBlackBackground = black) {
+                if (showing.value) MigrationImportDialog(document, emptySet(), busy.value,
+                    onDismiss = { dismisses++ }, onImport = { choices, prefs ->
+                        assertTrue(choices.isEmpty())
+                        calls++
+                        imported = prefs
+                        busy.value = true
+                    })
+            }
+        }
+        composeRule.waitForIdle()
+        assertEquals(fontScale, ShadowDialog.getLatestDialog().context.resources.configuration.fontScale, 0f)
+        val dynamicLabel = app.getString(R.string.migration_dynamic_colors,
+            app.getString(if (importedDynamic) R.string.theme_dynamic else R.string.theme_default_green))
+        val blackLabel = app.getString(R.string.migration_pure_black,
+            app.getString(if (preferences.pureBlack == true) R.string.control_on else R.string.control_off))
+        composeRule.onNodeWithText(dynamicLabel).performScrollTo().assertIsDisplayed().performClick()
+        composeRule.onNodeWithText(blackLabel).performScrollTo().assertIsDisplayed().performClick()
+        composeRule.onNodeWithText(blackLabel).assertIsOn()
+        composeRule.onNodeWithText(app.getString(R.string.migration_import_confirm)).performScrollTo().assertIsDisplayed()
+        captureImport("${name}_before")
+        composeRule.onNodeWithText(app.getString(R.string.migration_import_confirm)).performScrollTo().assertIsDisplayed().performClick()
+        composeRule.onNodeWithText(app.getString(R.string.migration_import_busy)).performScrollTo().assertIsDisplayed().assertIsNotEnabled()
+        composeRule.onNodeWithText(app.getString(R.string.cancel)).assertIsNotEnabled()
+        composeRule.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)).assertIsDisplayed()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+        // Capture a deterministic phase of the continuously running progress indicator.
+        composeRule.mainClock.advanceTimeBy(500)
+        captureImport("${name}_busy")
+        composeRule.onNodeWithText(dynamicLabel).performScrollTo().assertIsNotEnabled()
+        composeRule.onNodeWithText(blackLabel).performScrollTo().assertIsNotEnabled()
+        composeRule.runOnIdle {
+            assertEquals(1, calls)
+            assertEquals(0, dismisses)
+            assertEquals(preferences, imported)
+            busy.value = false
+        }
+        composeRule.onNodeWithText(app.getString(R.string.migration_import_confirm)).performScrollTo().assertIsEnabled()
+        composeRule.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)).assertDoesNotExist()
+        composeRule.runOnIdle { showing.value = false }
+        composeRule.onNode(isDialog()).assertDoesNotExist()
     }
 
     @Test

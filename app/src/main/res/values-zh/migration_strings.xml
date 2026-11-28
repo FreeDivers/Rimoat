@@ -28,6 +28,7 @@
     <string name="migration_conflict_action">%1$s：%2$s</string>
     <string name="migration_skipped_signal">跳过 %1$s（%2$s）：不支持此协议</string>
     <string name="migration_preferences_title">应用偏好</string>
+    <string name="migration_import_busy">导入中…</string>
     <string name="migration_import_confirm">导入</string>
     <string name="migration_choose_file">选择文件</string>
     <string name="panel_group_ac_actions">扩展控件</string>

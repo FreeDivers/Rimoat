@@ -32,6 +32,7 @@
     <string name="migration_conflict_action">%1$s: %2$s</string>
     <string name="migration_skipped_signal">Skipped %1$s (%2$s): unsupported protocol</string>
     <string name="migration_preferences_title">Apply preferences</string>
+    <string name="migration_import_busy">Importing…</string>
     <string name="migration_import_confirm">Import</string>
     <string name="migration_choose_file">Choose file</string>
     <string name="panel_group_ac_actions">Extended controls</string>

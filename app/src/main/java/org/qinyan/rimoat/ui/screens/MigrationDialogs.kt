@@ -21,6 +21,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -120,6 +122,11 @@ fun MigrationImportDialog(document: ImportDocument, existingIds: Set<String>, bu
                 }
                 item { Text(stringResource(R.string.migration_snapshot_note), style = MaterialTheme.typography.bodyMedium) }
                 item {
+                    if (busy) {
+                        Box(Modifier.fillMaxWidth().padding(bottom = 16.dp), contentAlignment = Alignment.Center) {
+                            LoadingIndicator(Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                        }
+                    }
                     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                         verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         TextButton(onClick = onDismiss, enabled = !busy, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.cancel)) }
@@ -134,7 +141,8 @@ fun MigrationImportDialog(document: ImportDocument, existingIds: Set<String>, bu
                                 onImport(choices, prefs)
                             },
                             shapes = ButtonDefaults.shapes()
-                        ) { Text(stringResource(R.string.migration_import_confirm)) }
+                        ) { Text(stringResource(if (busy) R.string.migration_import_busy else R.string.migration_import_confirm),
+                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
                     }
                 }
             }
