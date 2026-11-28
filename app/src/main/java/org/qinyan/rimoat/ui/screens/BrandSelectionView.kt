@@ -160,14 +160,14 @@ fun BrandSelectionView(
             focusController = searchFocus
         )
     }
+    var viewportHeight by remember { mutableIntStateOf(0) }
     val results: @Composable ColumnScope.() -> Unit = {
-        key(category?.id, searchQuery) {
+        key(category?.id) {
             val activeLetter by remember(positions, listState) {
                 derivedStateOf {
                     positions.entries.lastOrNull { it.value <= listState.firstVisibleItemIndex }?.key
                 }
             }
-            var viewportHeight by remember { mutableIntStateOf(0) }
             val density = LocalDensity.current
             // Even a short final section must be able to reach the sticky-header position.
             val bottomSpace = with(density) {
@@ -194,7 +194,7 @@ fun BrandSelectionView(
                                             .padding(horizontal = 8.dp, vertical = 8.dp))
                                 }
                             }
-                            itemsIndexed(group.brands, key = { _, it -> "brand_${it.brandIdx}_${it.nameCn}_${it.nameEn}" },
+                            itemsIndexed(group.brands, key = { _, it -> "brand_${it.brandIdx}" },
                                 contentType = { _, _ -> "brand" }) { index, brand ->
                                 BrandListItem(
                                     brand = brand,
@@ -214,9 +214,10 @@ fun BrandSelectionView(
                             }
                         }
                     }
-                    if (!isLoading) BrandAlphabetIndexRail(
+                    BrandAlphabetIndexRail(
                         letters, positions.keys, activeLetter,
                         onSelect = { letter -> positions[letter]?.let { listState.requestScrollToItem(it) } },
+                        enabled = !isLoading,
                         modifier = Modifier.align(Alignment.CenterEnd).padding(end = 4.dp, top = 8.dp, bottom = 8.dp)
                     )
                 } else {
@@ -337,6 +338,7 @@ private fun BrandAlphabetIndexRail(
     available: Set<Char>,
     activeLetter: Char?,
     onSelect: (Char) -> Unit,
+    enabled: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
@@ -347,6 +349,7 @@ private fun BrandAlphabetIndexRail(
     val selectedIndex = letters.indexOf(selected)
     val usable = remember(letters, available) { letters.filter { it in available } }
     fun step(forward: Boolean): Boolean {
+        if (!enabled) return false
         val index = usable.indexOf(selected)
         val next = if (forward) usable.getOrNull(index + 1) else usable.getOrNull(index - 1)
         return next?.let { select(it); true } ?: false
@@ -371,11 +374,13 @@ private fun BrandAlphabetIndexRail(
                 }
             }
             .semantics {
+                if (!enabled) disabled()
                 contentDescription = indexDescription
                 stateDescription = selected?.toString() ?: popularBrandsLabel
                 progressBarRangeInfo = ProgressBarRangeInfo(selectedIndex.coerceAtLeast(0).toFloat(),
                     0f..letters.lastIndex.toFloat(), letters.size - 2)
                 setProgress { value ->
+                    if (!enabled) return@setProgress false
                     val index = value.roundToInt().coerceIn(0, letters.lastIndex)
                     usable.minByOrNull { abs(letters.indexOf(it) - index) }?.let { select(it); true } ?: false
                 }
@@ -384,15 +389,16 @@ private fun BrandAlphabetIndexRail(
                     CustomAccessibilityAction(nextLetterLabel) { step(true) })
             }
             .onKeyEvent { event ->
-                if (event.type != KeyEventType.KeyDown) false else when (event.key) {
+                if (!enabled || event.type != KeyEventType.KeyDown) false else when (event.key) {
                     Key.DirectionDown, Key.DirectionRight -> step(true)
                     Key.DirectionUp, Key.DirectionLeft -> step(false)
                     Key.MoveHome -> usable.firstOrNull()?.let { select(it); true } ?: false
                     Key.MoveEnd -> usable.lastOrNull()?.let { select(it); true } ?: false
                     else -> false
                 }
-            }.focusable()
-            .pointerInput(letters, available) {
+            }.focusable(enabled)
+            .pointerInput(letters, available, enabled) {
+                if (!enabled) return@pointerInput
                 awaitEachGesture {
                     val down = awaitFirstDown()
                     down.consume()
