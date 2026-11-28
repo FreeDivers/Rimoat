@@ -3,6 +3,7 @@ package org.qinyan.rimoat.widget
 import android.os.Build
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -33,10 +34,14 @@ internal fun RemoteWidgetContent(kind: WidgetKind, widgetId: Int, snapshot: Widg
     val sourceContext = LocalContext.current
     // Glance provides its own LocalContext, but no Compose UI LocalConfiguration.
     // Snapshot localeTags triggers recomposition when the application locale changes.
-    val context = if (snapshot.localeTags.isBlank()) AppLanguage.wrap(sourceContext) else
-        sourceContext.createConfigurationContext(android.content.res.Configuration(sourceContext.resources.configuration).apply {
-            setLocales(android.os.LocaleList.forLanguageTags(snapshot.localeTags))
-        })
+    val sourceConfiguration = sourceContext.resources.configuration
+    val context = remember(sourceContext, snapshot.localeTags, sourceConfiguration.fontScale,
+        sourceConfiguration.densityDpi, sourceConfiguration.uiMode, sourceConfiguration.locales.toLanguageTags()) {
+        if (snapshot.localeTags.isBlank()) AppLanguage.wrap(sourceContext) else
+            sourceContext.createConfigurationContext(android.content.res.Configuration(sourceConfiguration).apply {
+                setLocales(android.os.LocaleList.forLanguageTags(snapshot.localeTags))
+            })
+    }
     val size = LocalSize.current
     val compact = size.height < WidgetLayoutSpec.CompactHeight
     val wide = size.width >= WidgetLayoutSpec.WideWidth
