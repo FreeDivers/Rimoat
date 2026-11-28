@@ -189,11 +189,11 @@ fun AcTimerBottomSheet(options: List<Int>, currentMinutes: Int, powerOn: Boolean
             val density = LocalDensity.current
             val textMeasurer = rememberTextMeasurer()
             val style = MaterialTheme.typography.labelLarge
-            val labelWidth = with(density) {
-                (textMeasurer.measure(confirmLabel, style).size.width +
+            val widestLabel = with(density) {
+                maxOf(textMeasurer.measure(confirmLabel, style).size.width,
                     if (showDisable) textMeasurer.measure(disableLabel, style).size.width else 0).toDp()
             }
-            val stacked = labelWidth + (if (showDisable) 104.dp else 48.dp) > maxWidth
+            val stacked = showDisable && (widestLabel + 48.dp) * 2 + 12.dp > maxWidth
             val disableAction: @Composable (Modifier) -> Unit = { buttonModifier ->
                 OutlinedButton(
                     onClick = { send(0) },

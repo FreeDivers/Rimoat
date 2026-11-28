@@ -250,10 +250,10 @@ class ExpressiveRemoteControlsRoborazziTest {
     }
 
     @Test @Config(qualifiers = "en-rUS-w320dp-h891dp-mdpi")
-    fun timerCoarseLightUsesExactReading() = exerciseTimerSlider(670, "light")
+    fun timerCoarseLightUsesExactReadingAndStacksUnequalActions() = exerciseTimerSlider(670, "light")
 
     @Test @Config(qualifiers = "en-rUS-w320dp-h891dp-mdpi")
-    fun timerShortLightKeepsEveryStop() = exerciseTimerSlider(660, "light")
+    fun timerShortLightKeepsEveryStopAndStacksUnequalActions() = exerciseTimerSlider(660, "light")
 
     @Test fun timerCoarseDarkKeepsEveryActionReachable() = exerciseTimerSlider(670, "dark", dark = true)
 
@@ -300,6 +300,16 @@ class ExpressiveRemoteControlsRoborazziTest {
         val slider = compose.onNodeWithContentDescription(AppStrings.get(R.string.control_timer_duration))
         val set = compose.onNode(hasText(AppStrings.get(R.string.control_set_timer)) and hasClickAction())
         val disable = compose.onNode(hasText(AppStrings.get(R.string.control_disable_timer)) and hasClickAction())
+        val setBounds = set.assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val disableBounds = disable.assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        if (theme == "dark") assertEquals(setBounds.top, disableBounds.top, 0f)
+        else assertTrue("Narrow equal-width actions must stack", disableBounds.bottom < setBounds.top)
+        for (action in listOf(set, disable)) {
+            val textLayouts = mutableListOf<TextLayoutResult>()
+            action.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(textLayouts) }
+            assertEquals(1, textLayouts.single().lineCount)
+            action.assertHeightIsAtLeast(48.dp)
+        }
         reading.performScrollTo().assertTextEquals(localizedTimerDurationLabel(current))
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, localizedTimerDurationLabel(current)))
         slider.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, localizedTimerDurationLabel(current)))
