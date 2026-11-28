@@ -32,6 +32,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.SoundEffectOnInteraction
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -100,7 +101,7 @@ fun TransmitterSelectionBottomSheet(
                 Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(stringResource(R.string.control_ir_channel), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                Text(stringResource(R.string.control_ir_channel), Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
                 TextButton(onClick = { scope.launch { sheetState.hide(); onDismissRequest() } }, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.control_done)) }
             }
             val choices: @Composable () -> Unit = {
@@ -140,6 +141,7 @@ fun TransmitterSelectionBottomSheet(
                         TextButton(
                             onClick = { showUnavailable = !showUnavailable },
                             modifier = Modifier.fillMaxWidth().padding(top = 4.dp).semantics {
+                                heading()
                                 stateDescription = expansionLabel
                             },
                             colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant),
@@ -243,7 +245,7 @@ private fun ActiveChannelSummary(active: TransmitterType, ready: Boolean, automa
 private fun ChannelSectionTitle(title: String) {
     Text(title, style = MaterialTheme.typography.labelLarge,
         color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(start = 4.dp, top = 8.dp))
+        modifier = Modifier.padding(start = 4.dp, top = 8.dp).semantics { heading() })
 }
 
 @Composable

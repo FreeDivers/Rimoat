@@ -120,6 +120,8 @@ class SettingsTransmitterRoborazziTest {
             val autoLabel = app.getString(R.string.control_auto_select)
             val builtInLabel = app.getString(R.string.control_builtin_ir)
             val audioLabel = app.getString(R.string.control_audio_ir)
+            composeRule.onNode(hasText(app.getString(R.string.control_available_devices)) and
+                SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)).assertIsDisplayed()
             composeRule.onNode(hasText(autoLabel) and hasClickAction()).assertIsSelected()
             composeRule.onNode(hasText(builtInLabel) and !hasClickAction()).assertIsDisplayed()
             assertEquals(TransmitterType.BUILT_IN, manager.currentTransmitterType())
@@ -328,8 +330,10 @@ class SettingsTransmitterRoborazziTest {
             capture("settings_transmitter_${name}_320_200_before")
             composeRule.onNodeWithText(title).performClick()
             composeRule.waitForIdle()
+            composeRule.onNode(hasText(title) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)).assertIsDisplayed()
             composeRule.onNodeWithText(app.getString(R.string.control_auto_demo_fallback)).assertExists()
-            composeRule.onNodeWithText(app.getString(R.string.control_demo_heading)).assertExists()
+            composeRule.onNode(hasText(app.getString(R.string.control_demo_heading)) and
+                SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)).assertExists()
             val demoOption = composeRule.onNode(hasText(demo) and hasClickAction() and hasAnyAncestor(isDialog()))
             demoOption.performScrollTo().assertIsDisplayed()
             capture("transmitter_${name}_320_200_before", dialog = true)
@@ -364,9 +368,10 @@ class SettingsTransmitterRoborazziTest {
             }
             composeRule.waitUntil(5_000) { manager.transmitterType.value == TransmitterType.USB_TIQIAA && !manager.isReady.value }
             composeRule.onNodeWithText(app.getString(R.string.control_current_not_ready)).assertIsDisplayed()
-            composeRule.onNodeWithText(app.getString(R.string.control_pending_devices)).assertIsDisplayed()
+            composeRule.onNode(hasText(app.getString(R.string.control_pending_devices)) and
+                SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)).assertIsDisplayed()
             val unavailable = composeRule.onNodeWithText(app.getString(R.string.control_unavailable_count, 4))
-            unavailable.performScrollTo().performClick()
+            unavailable.performScrollTo().assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)).performClick()
             composeRule.onNodeWithText(app.getString(R.string.control_elksmart)).performScrollTo().assertIsDisplayed()
             capture("transmitter_unavailable_manual", dialog = true)
             composeRule.onNodeWithText(app.getString(R.string.control_auto_select)).performScrollTo().performClick().assertIsSelected()
