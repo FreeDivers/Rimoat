@@ -25,7 +25,6 @@ import org.qinyan.rimoat.ui.components.getCategoryIcon
 @Composable
 internal fun Identity(profile: RemoteProfile, modifier: GlanceModifier, compact: Boolean = false,
                      showRoom: Boolean = true) {
-    val largeFont = LocalWidgetFontScale.current >= WidgetLayoutSpec.LargeFontScale
     val context = LocalContext.current
     Column(modifier.clickable(actionStartActivity(remoteWidgetIntent(LocalContext.current, profile.id)))
         .semantics { contentDescription = if (profile.room.isBlank()) context.getString(R.string.widget_open_remote, profile.name) else context.getString(R.string.widget_open_remote_room, profile.name, profile.room) },
@@ -33,7 +32,7 @@ internal fun Identity(profile: RemoteProfile, modifier: GlanceModifier, compact:
         Text(profile.name,
             style = TextStyle(color = GlanceTheme.colors.onSurface, fontSize = if (compact) 14.sp else 18.sp,
             fontWeight = FontWeight.Bold), maxLines = 1)
-        if (showRoom && !(compact && largeFont)) {
+        if (showRoom && !compact) {
             if (profile.room.isNotBlank()) Text(profile.room, style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 12.sp), maxLines = 1)
         }
     }
