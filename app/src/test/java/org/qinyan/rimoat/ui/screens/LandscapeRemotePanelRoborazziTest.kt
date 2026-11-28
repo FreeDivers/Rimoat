@@ -3,6 +3,11 @@ package org.qinyan.rimoat.ui.screens
 import android.app.Application
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.unit.dp
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -298,8 +303,47 @@ class LandscapeRemotePanelRoborazziTest {
     }
 
     @Test
+    @Config(qualifiers = "en-rUS-w891dp-h411dp-land-mdpi")
+    fun acPresetsShareLabelsOrderAndBusyStateAcrossColumns() {
+        val app = RuntimeEnvironment.getApplication()
+        AppStrings.initialize(app)
+        var profile by mutableStateOf(RemoteProfile("presets", "AC", category = DeviceCategory.AC, acProtocolId = 670))
+        var busy by mutableStateOf(false)
+        var columns by mutableStateOf(3)
+        var settings: AcSettings? = null
+        var resent = 0
+        composeRule.setContent {
+            IrRemoteTheme(dynamicColor = false) {
+                Surface(Modifier.fillMaxSize()) {
+                    Column(Modifier.padding(16.dp).verticalScroll(rememberScrollState())) {
+                        org.qinyan.rimoat.ui.components.AcPresetCard(profile, busy,
+                            onResend = { resent++ }, onPreset = { settings = it }, columns = columns)
+                    }
+                }
+            }
+        }
+        val resend = composeRule.onNodeWithContentDescription(app.getString(R.string.screen_resend_settings))
+        resend.assertIsEnabled().performClick()
+        composeRule.onNodeWithText(app.getString(R.string.screen_cool_preset)).performClick()
+        composeRule.runOnIdle { assertEquals(1, resent); assertEquals(AcSettings(temperature = 26), settings) }
+        capture("landscape_ac_presets_before")
+        composeRule.runOnIdle {
+            columns = 1
+            profile = profile.copy(panelLayout = RemotePanelLayout(order = listOf("preset:2", "preset:0"), hidden = setOf("preset:1")))
+        }
+        composeRule.onNodeWithText(app.getString(R.string.screen_cool_preset)).assertDoesNotExist()
+        val heatBounds = composeRule.onNodeWithText(app.getString(R.string.screen_heat_preset)).fetchSemanticsNode().boundsInRoot
+        assertTrue(heatBounds.bottom < resend.fetchSemanticsNode().boundsInRoot.top)
+        resend.performScrollTo().performClick()
+        composeRule.onNodeWithText(app.getString(R.string.screen_heat_preset)).performClick()
+        composeRule.runOnIdle { assertEquals(2, resent); assertEquals(AcSettings(temperature = 24, mode = AcMode.HEAT), settings); busy = true }
+        resend.assertIsNotEnabled()
+        capture("landscape_ac_presets_after")
+    }
+
+    @Test
     @Config(qualifiers = "zh-rCN-w891dp-h411dp-land-mdpi")
-    fun acLandscapeShowsModeOnce() {
+    fun acLandscapeShowsModeOnceAndUsesTheFullResendLabel() {
         val app = RuntimeEnvironment.getApplication()
         AppStrings.initialize(app)
         val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
@@ -319,6 +363,7 @@ class LandscapeRemotePanelRoborazziTest {
             composeRule.waitForIdle()
             composeRule.onAllNodesWithContentDescription(app.getString(AcAction.MODE.labelRes)).assertCountEquals(1)
             composeRule.onAllNodesWithContentDescription(app.getString(AcAction.FAN.labelRes)).assertCountEquals(1)
+            composeRule.onNodeWithContentDescription(app.getString(R.string.screen_resend_settings)).assertIsDisplayed()
             capture("landscape_ac")
             composeRule.onNodeWithContentDescription(app.getString(R.string.control_enter_learning)).performClick()
             composeRule.onNodeWithContentDescription(app.getString(R.string.control_learn_power)).assertIsEnabled()

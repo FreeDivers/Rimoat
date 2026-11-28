@@ -33,6 +33,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.res.stringResource
 import org.qinyan.rimoat.data.AcUnavailableReason
 import org.qinyan.rimoat.ui.components.compactExtensionsFit
+import org.qinyan.rimoat.ui.components.AcPresetCard
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -493,35 +494,8 @@ private fun RemoteControlContent(
                             )
                             if (dynamicAc && (morePage || inline) && !isLearningMode) {
                                 Spacer(Modifier.height(Spacing.large))
-                                BoxWithConstraints(Modifier.fillMaxWidth()) {
-                                    val labels = listOf(stringResource(R.string.screen_resend), stringResource(R.string.screen_cool_preset), stringResource(R.string.screen_heat_preset))
-                                    val visiblePresets = (0..2).filter { "preset:$it" !in profile.panelLayout.hidden }.sortedBy { profile.panelLayout.rank("preset:$it") }
-                                    val columns = org.qinyan.rimoat.ui.components.extensionColumns(labels, maxWidth)
-                                    if (visiblePresets.isNotEmpty()) Surface(
-                                        shape = RoundedCornerShape(24.dp),
-                                        color = ExpressiveSurface.card,
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Column(Modifier.padding(horizontal = 12.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                            visiblePresets.chunked(columns).forEach { row ->
-                                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                                    row.forEach { index ->
-                                                        RemoteButtonView(labels[index],
-                                                            icon = when(index) { 0 -> Icons.Rounded.Refresh; 1 -> Icons.Rounded.AcUnit; else -> Icons.Rounded.WbSunny },
-                                                            accessibilityLabel = if (index == 0) stringResource(R.string.screen_resend_settings) else labels[index],
-                                                            modifier = Modifier.weight(1f), enabled = !isTransmitting,
-                                                            onClick = { when(index) {
-                                                                0 -> viewModel.resendAcSettings()
-                                                                1 -> viewModel.applyAcPreset(org.qinyan.rimoat.data.AcSettings(temperature = 26))
-                                                                else -> viewModel.applyAcPreset(org.qinyan.rimoat.data.AcSettings(temperature = 24, mode = org.qinyan.rimoat.data.AcMode.HEAT))
-                                                            } })
-                                                    }
-                                                    repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
+                                AcPresetCard(profile, isTransmitting,
+                                    onResend = viewModel::resendAcSettings, onPreset = viewModel::applyAcPreset)
                             }
                             }
                         }

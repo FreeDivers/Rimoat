@@ -161,7 +161,7 @@ internal fun LandscapeRemotePanel(
             TwoPaneLayout(primary = {
                 PanelScroll("remote_primary", primaryScroll) {
                     acContent(AcLayoutPart.TEMPERATURE)
-                    if (dynamicAc && !isLearningMode) AcPanelPresets(profile, isTransmitting, onResend, onPreset)
+                    if (dynamicAc && !isLearningMode) AcPresetCard(profile, isTransmitting, onResend, onPreset)
                 }
             }, secondary = {
                 BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -349,26 +349,6 @@ private fun NumberGrid(buttons: List<RemoteButton>, onSend: (RemoteButton) -> Un
                         }
                     }
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun AcPanelPresets(profile: RemoteProfile, transmitting: Boolean, onResend: () -> Unit, onPreset: (AcSettings) -> Unit) {
-    val labels = listOf(stringResource(R.string.screen_resend), stringResource(R.string.screen_cool_preset), stringResource(R.string.screen_heat_preset))
-    val visible = (0..2).filter { "preset:$it" !in profile.panelLayout.hidden }.sortedBy { profile.panelLayout.rank("preset:$it") }
-    if (visible.isEmpty()) return
-    Surface(
-        shape = RoundedCornerShape(24.dp),
-        color = ExpressiveSurface.card,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            visible.forEach { index ->
-                RemoteButtonView(labels[index], icon = when (index) { 0 -> Icons.Rounded.Refresh; 1 -> Icons.Rounded.AcUnit; else -> Icons.Rounded.WbSunny },
-                    onClick = { when (index) { 0 -> onResend(); 1 -> onPreset(AcSettings(temperature = 26)); else -> onPreset(AcSettings(temperature = 24, mode = AcMode.HEAT)) } },
-                    enabled = !transmitting, modifier = Modifier.fillMaxWidth())
             }
         }
     }
