@@ -231,7 +231,7 @@ class SettingsBackupRoborazziTest {
 
             assertTrue(picker.launchedContract is ActivityResultContracts.CreateDocument)
             assertEquals("Rimoat-backup.json", picker.launchedInput)
-            composeRule.onNodeWithText(app.getString(R.string.migration_export_options)).assertDoesNotExist()
+            composeRule.onNode(isDialog()).assertDoesNotExist()
             screenshotDifferences.collectScreenshotDifference {
                 composeRule.onRoot().captureRoboImage(
                     filePath = "src/test/screenshots/settings_backup_after.webp",

@@ -5,7 +5,6 @@
     <string name="migration_ir_invalid">红外文件无效或超出支持的范围。</string>
     <string name="migration_no_snapshot">尚无可用的恢复快照。</string>
     <string name="migration_preferences_failed">无法保存所选偏好。</string>
-    <string name="migration_export_options">备份本地数据</string>
     <string name="migration_dynamic_colors">配色主题</string>
     <string name="migration_pure_black">纯黑背景</string>
     <string name="migration_import_title">确认导入内容</string>

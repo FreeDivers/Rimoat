@@ -5,7 +5,6 @@
     <string name="migration_ir_invalid">This infrared file is invalid or exceeds supported limits.</string>
     <string name="migration_no_snapshot">No recovery snapshot is available yet.</string>
     <string name="migration_preferences_failed">Unable to save the selected preferences.</string>
-    <string name="migration_export_options">Back up local data</string>
     <string name="migration_dynamic_colors">Color theme</string>
     <string name="migration_pure_black">Pure black background</string>
     <string name="migration_import_title">Review import</string>

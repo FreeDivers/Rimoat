@@ -5,7 +5,6 @@
     <string name="migration_ir_invalid">赤外線ファイルが無効か、対応範囲を超えています。</string>
     <string name="migration_no_snapshot">復元用スナップショットはまだありません。</string>
     <string name="migration_preferences_failed">選択した設定を保存できません。</string>
-    <string name="migration_export_options">ローカルデータをバックアップ</string>
     <string name="migration_dynamic_colors">カラーテーマ</string>
     <string name="migration_pure_black">完全な黒の背景</string>
     <string name="migration_import_title">読み込み内容を確認</string>
