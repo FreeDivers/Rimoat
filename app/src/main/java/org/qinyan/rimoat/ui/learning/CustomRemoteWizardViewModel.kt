@@ -82,6 +82,7 @@ data class CustomRemoteWizardUiState(
     val step: WizardStep = WizardStep.SETUP,
     val remoteName: String = "",
     val brand: String = "",
+    val catalogBrand: org.qinyan.rimoat.data.db.IrBrand? = null,
     val category: DeviceCategory = DeviceCategory.CUSTOM,
     val keyQueue: List<WizardKeyItem> = emptyList(),
     val currentIndex: Int = 0,
@@ -132,13 +133,15 @@ private data class WizardDraftSnapshot(
     val currentIndex: Int,
     val applianceType: ApplianceType?,
     val templateApplianceType: ApplianceType?,
-    val keySchemaVersion: Int
+    val keySchemaVersion: Int,
+    val catalogBrand: org.qinyan.rimoat.data.db.IrBrand? = null
 )
 
 private fun CustomRemoteWizardUiState.toDraftSnapshot(): WizardDraftSnapshot = WizardDraftSnapshot(
     step = step,
     remoteName = remoteName,
     brand = brand,
+    catalogBrand = catalogBrand,
     category = category,
     keyQueue = keyQueue,
     currentIndex = currentIndex,
@@ -342,7 +345,11 @@ class CustomRemoteWizardViewModel(
     }
 
     fun setBrand(brand: String) {
-        _uiState.update { it.copy(brand = brand.take(100)) }
+        _uiState.update { it.copy(brand = brand.take(100), catalogBrand = null) }
+    }
+
+    fun selectCatalogBrand(brand: org.qinyan.rimoat.data.db.IrBrand) {
+        _uiState.update { it.copy(brand = brand.canonicalName, catalogBrand = brand) }
     }
 
     fun setCategory(category: DeviceCategory) {
@@ -715,6 +722,7 @@ class CustomRemoteWizardViewModel(
             id = UUID.randomUUID().toString(),
             name = state.remoteName.trim(),
             brand = state.brand.trim(),
+            brandIdx = state.catalogBrand?.brandIdx,
             category = state.category,
             applianceType = state.selectedApplianceType,
             useStaticAcButtons = state.category == DeviceCategory.AC && state.templateApplianceType == ApplianceType.AC,

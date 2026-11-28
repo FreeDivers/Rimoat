@@ -19,6 +19,39 @@ import java.nio.file.Files
 class AddRemoteLifecycleTest {
     @get:org.junit.Rule val strings = org.qinyan.rimoat.testing.AppStringsResourceRule()
 
+    @Test fun selectedCatalogBrandSurvivesDraftAndSaveWhileManualBrandRemainsLiteral() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val dir = Files.createTempDirectory("brand-draft-").toFile()
+        val store = androidx.lifecycle.ViewModelStore()
+        try {
+            val brand = IrBrand(59, "Source name", "Display name", "source", 1)
+            val initial = org.qinyan.rimoat.ui.learning.CustomRemoteWizardUiState(
+                remoteName = "Personal remote", keyQueue = listOf(org.qinyan.rimoat.ui.learning.WizardKeyItem(
+                    id = "power", label = "Power", key = ButtonKey.POWER,
+                    status = org.qinyan.rimoat.ui.learning.KeyLearnStatus.LEARNED,
+                    capturedSignal = org.qinyan.rimoat.hardware.IrSignal.Raw(patternMicros = intArrayOf(9000, 4500, 560)))))
+            val draft = java.io.File(dir, "draft.json")
+            val vm = org.qinyan.rimoat.ui.learning.CustomRemoteWizardViewModel(
+                savedStateHandle = androidx.lifecycle.SavedStateHandle(mapOf("wizard_state" to Json.encodeToString(initial))),
+                draftFile = draft).also { store.put("wizard", it) }
+            runCurrent()
+            vm.selectCatalogBrand(brand)
+            vm.onScreenStopped()
+            withContext(Dispatchers.IO) { withTimeout(10000) { while (!draft.exists()) delay(10) } }
+            val restored = Json { ignoreUnknownKeys = true }.decodeFromString<org.qinyan.rimoat.ui.learning.CustomRemoteWizardUiState>(draft.readText())
+            assertEquals(brand.canonicalName, restored.brand)
+            assertEquals(brand, restored.catalogBrand)
+            vm.saveRemote()
+            withTimeout(10000) { while (vm.savedRemote.value == null) { runCurrent(); delay(10) } }
+            assertEquals(brand.canonicalName, vm.savedRemote.value!!.brand)
+            assertEquals(brand.brandIdx, vm.savedRemote.value!!.brandIdx)
+            vm.setBrand("  Personal brand  ")
+            assertNull(vm.uiState.value.catalogBrand)
+            assertEquals("  Personal brand  ", vm.uiState.value.brand)
+            assertNull(Json.decodeFromString<org.qinyan.rimoat.ui.learning.CustomRemoteWizardUiState>("{}").catalogBrand)
+        } finally { store.clear(); runCurrent(); Dispatchers.resetMain(); dir.deleteRecursively() }
+    }
+
     @Test fun suggestedNameRetainsResourceIdentityUntilTheUserEditsIt() = scenario { vm, catalog ->
         vm.selectCategory(catalog.category)
         runCurrent()

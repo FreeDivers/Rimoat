@@ -6,6 +6,7 @@ import org.qinyan.rimoat.R
 
 import org.qinyan.rimoat.i18n.UiText
 import org.qinyan.rimoat.i18n.asString
+import org.qinyan.rimoat.i18n.displayText
 import org.qinyan.rimoat.i18n.defaultLearningLabelRes
 import org.qinyan.rimoat.i18n.labelRes
 
@@ -385,7 +386,7 @@ internal fun LearningSetupContent(
                     keyboardActions = KeyboardActions(onNext = { brandFocusRequester.requestFocus() })
                 )
                 ExpressiveTextField(
-                    value = page.brand,
+                    value = page.catalogBrand?.displayText?.asString() ?: page.brand,
                     onValueChange = onBrandChange,
                     modifier = Modifier.fillMaxWidth().focusRequester(brandFocusRequester),
                     label = { Text(stringResource(R.string.screen_brand_optional)) },
@@ -458,7 +459,8 @@ internal fun LearningReviewContent(page: CustomRemoteWizardUiState, onContinue: 
                     modifier = Modifier.semantics { heading() })
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(page.selectedApplianceType.label(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (page.brand.isNotBlank()) Text(page.brand, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (page.brand.isNotBlank()) Text(page.catalogBrand?.displayText?.asString() ?: page.brand,
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Text(stringResource(R.string.screen_learned_count, page.learnedCount),
                     style = MaterialTheme.typography.titleSmall,

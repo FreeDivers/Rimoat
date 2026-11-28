@@ -7,13 +7,16 @@ data class IrCategory(
     val code: String
 )
 
+@kotlinx.serialization.Serializable
 data class IrBrand(
     val brandIdx: Int,
     val nameCn: String,
     val nameEn: String,
     val pinyin: String,
     val remoteCount: Int
-)
+) {
+    val canonicalName: String get() = nameCn.ifBlank { nameEn }
+}
 
 data class IrRemoteModel(
     val remoteId: String,

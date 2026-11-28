@@ -1,7 +1,5 @@
 package org.qinyan.rimoat.ui.learning
 
-import org.qinyan.rimoat.ui.screens.displayName
-
 import org.qinyan.rimoat.R
 
 import org.qinyan.rimoat.i18n.UiText
@@ -46,7 +44,6 @@ internal fun WizardBrandPicker(
 ) {
     val haptic = LocalHapticFeedback.current
     val context = LocalContext.current
-    val brandContext = androidx.compose.ui.platform.LocalContext.current
     var brands by remember(state.selectedApplianceType) { mutableStateOf<List<IrBrand>>(emptyList()) }
     var query by rememberSaveable { mutableStateOf("") }
     var loading by remember { mutableStateOf(true) }
@@ -90,7 +87,7 @@ internal fun WizardBrandPicker(
                 org.qinyan.rimoat.data.db.IrCategory(0, state.selectedApplianceType.label(), "",
                     state.selectedApplianceType.catalogCode), loading, { query = it }, {
                     HapticHelper.performRemoteClick(haptic, context)
-                    viewModel.setBrand(it.displayName(brandContext))
+                    viewModel.selectCatalogBrand(it)
                     onBack()
                 })
         }
