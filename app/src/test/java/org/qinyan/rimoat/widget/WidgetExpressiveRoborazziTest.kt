@@ -397,6 +397,17 @@ class WidgetExpressiveRoborazziTest {
         compose.runOnIdle { assertEquals(1, saves) }
     }
 
+    @Test fun changedCategoryNeverShowsDynamicAcReadingOrState() = runBlocking {
+        val profile = television.copy(acProtocolId = 670)
+        for (kind in listOf(WidgetKind.SINGLE, WidgetKind.STATUS)) {
+            val (configuration, snapshot) = fixture(kind, profile = profile)
+            render("category_" + kind.name, DpSize(280.dp, 240.dp), configuration, snapshot, capture = false) { root ->
+                assertFalse(texts(root).any { it.text.toString().contains("26°") })
+                assertFalse(descendants(root).any { it.contentDescription?.contains("26") == true })
+            }
+        }
+    }
+
     private suspend fun exerciseLayouts(kind: WidgetKind) {
         val (configuration, initial) = fixture(kind)
         val layouts = buildList {

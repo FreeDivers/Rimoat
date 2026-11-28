@@ -57,6 +57,15 @@ class WidgetCommandsTest {
         suspend fun up(reject: Boolean = false) = executor.changeAc("ac", rejectIfBusy = reject) { state, _ -> state.apply(AcAction.TEMP_UP) to AcAction.TEMP_UP }
     }
 
+    @Test fun dynamicAcRequiresAllThreeIdentityFields() {
+        assertTrue(ac().isWidgetDynamicAc)
+        for (profile in listOf(ac().copy(category = DeviceCategory.TV), ac().copy(acProtocolId = null),
+            ac().copy(useStaticAcButtons = true))) {
+            assertFalse(profile.isWidgetDynamicAc)
+            assertTrue(WidgetCommands.choices(profile).none { it.id.startsWith(WidgetCommands.PREFIX) })
+        }
+    }
+
     @Test fun instancePersistenceOrderAndRestoreAreIsolated() = runBlocking {
         val file = File(temporary.newFolder(), "widgets.json")
         val store = WidgetStore(file)

@@ -54,7 +54,7 @@ internal fun RemoteWidgetContent(kind: WidgetKind, widgetId: Int, snapshot: Widg
     // Keep the current reading in that root's name instead of hiding it behind "Open".
     val openDescription = when {
         kind == WidgetKind.PANEL -> context.getString(R.string.widget_open_list)
-        profile?.acProtocolId != null && !profile.useStaticAcButtons && !configuration?.shortcuts.isNullOrEmpty() -> {
+        profile?.isWidgetDynamicAc == true && !configuration?.shortcuts.isNullOrEmpty() -> {
             val settings = widgetAcSettings(profile, snapshot.records[profile.id], snapshot.simulated)
             val status = context.getString(R.string.control_ac_status,
                 context.getString(if (snapshot.simulated) R.string.control_simulation_setting else R.string.control_target_temp),

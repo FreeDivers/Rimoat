@@ -17,7 +17,7 @@ import org.qinyan.rimoat.data.*
 @Composable
 internal fun SingleContent(id: Int, profile: RemoteProfile, config: WidgetConfiguration, state: WidgetSnapshot,
                           feedback: WidgetFeedback?, compact: Boolean, wide: Boolean) {
-    val ac = profile.acProtocolId != null && !profile.useStaticAcButtons
+    val ac = profile.isWidgetDynamicAc
     val largeIdentity = !compact && wide && LocalWidgetFontScale.current >= WidgetLayoutSpec.LargeFontScale
     val showRoom = !(largeIdentity && ac && LocalSize.current.height < 208.dp)
     val identityHeight = when {
@@ -117,7 +117,7 @@ private fun PanelKey(id: Int, shortcut: WidgetShortcut, state: WidgetSnapshot, b
 @Composable
 internal fun DeviceContent(id: Int, profile: RemoteProfile, config: WidgetConfiguration, state: WidgetSnapshot,
                           feedback: WidgetFeedback?, compact: Boolean, wide: Boolean, tall: Boolean) {
-    val ac = profile.category == DeviceCategory.AC && profile.acProtocolId != null && !profile.useStaticAcButtons
+    val ac = profile.isWidgetDynamicAc
     val largeFont = LocalWidgetFontScale.current >= WidgetLayoutSpec.LargeFontScale
     val busy = feedback?.busy == true || state.sending
     val first = config.shortcuts.first()

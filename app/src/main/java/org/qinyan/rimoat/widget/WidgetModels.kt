@@ -54,18 +54,21 @@ fun WidgetCommand.displayLabel(profile: RemoteProfile?, context: Context? = null
         it.name == id.removePrefix(WidgetCommands.PREFIX)
     }?.let { localizedLabel(it, context) } ?: label
     else -> profile?.buttons?.firstOrNull { it.id == id }?.let {
-        if (profile.category == DeviceCategory.AC && profile.acProtocolId != null && !profile.useStaticAcButtons)
+        if (profile.isWidgetDynamicAc)
             org.qinyan.rimoat.i18n.localizedAcRawButtonLabel(it, context)
         else localizedButtonLabel(it, context)
     } ?: label
 }
+
+internal val RemoteProfile.isWidgetDynamicAc: Boolean
+    get() = category == DeviceCategory.AC && acProtocolId != null && !useStaticAcButtons
 
 object WidgetCommands {
     const val POWER = "@ac:power"
     const val PREFIX = "@ac:"
 
     fun choices(profile: RemoteProfile, actions: Set<AcAction> = AcAction.entries.toSet()): List<WidgetCommand> {
-        val dynamic = profile.category == DeviceCategory.AC && profile.acProtocolId != null && !profile.useStaticAcButtons
+        val dynamic = profile.isWidgetDynamicAc
         val commands = profile.buttons.filter {
             it.hasSignal || (dynamic && it.acAction != null && it.acAction in actions)
         }.map { WidgetCommand(it.id, it.label, it.iconName) }

@@ -136,8 +136,8 @@ class WidgetRuntime(private val app: IrRemoteApplication) {
                             cachedCommands.keys.retainAll(currentIds)
                             snapshot.copy(commands = snapshot.profiles.associate { profile ->
                                 currentCoroutineContext().ensureActive()
-                                val availableActions = if (profile.acProtocolId != null && !profile.useStaticAcButtons) {
-                                    try { actions[profile.acProtocolId] ?: app.acSignals.availableActions(profile.acProtocolId).also { actions[profile.acProtocolId] = it } }
+                                val availableActions = if (profile.isWidgetDynamicAc) {
+                                    try { actions[profile.acProtocolId] ?: app.acSignals.availableActions(requireNotNull(profile.acProtocolId)).also { actions[profile.acProtocolId] = it } }
                                     catch (e: CancellationException) { throw e }
                                     catch (_: Exception) { emptySet() }
                                 } else emptySet()

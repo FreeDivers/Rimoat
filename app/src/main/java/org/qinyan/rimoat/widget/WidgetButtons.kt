@@ -45,7 +45,7 @@ internal fun ShortcutIcon(id: Int, shortcut: WidgetShortcut, state: WidgetSnapsh
             backgroundColor = GlanceTheme.colors.errorContainer, contentColor = GlanceTheme.colors.onErrorContainer)
     } else {
         val acAction = widgetAcAction(profile, command)
-        val appearance = if (profile != null && acAction != null)
+        val appearance = if (profile?.isWidgetDynamicAc == true && acAction != null)
             widgetAcSettings(profile, state.records[profile.id], state.simulated).controlAppearance(acAction, context) else null
         val power = command.isPower(profile)
         val active = appearance?.active == true
