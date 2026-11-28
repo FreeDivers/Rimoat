@@ -7,6 +7,7 @@ package org.qinyan.rimoat.ui.components
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.ui.platform.SoundEffectOnInteraction
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Box
@@ -72,6 +73,31 @@ fun ExpressiveSegmentedSurface(
         border = border,
         content = content
     )
+}
+
+/** Clickable variant shares the segmented shape, button semantics and silent interaction policy. */
+@Composable
+fun ExpressiveSegmentedSurface(
+    index: Int,
+    count: Int,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    content: @Composable () -> Unit
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val shape = rememberSegmentedExpressiveShape(interactionSource, index, count)
+    SoundEffectOnInteraction(enabled = false) {
+        Surface(
+            onClick = onClick,
+            enabled = enabled,
+            interactionSource = interactionSource,
+            modifier = modifier.semantics { role = Role.Button },
+            shape = shape,
+            color = ExpressiveSurface.card,
+            content = content
+        )
+    }
 }
 
 /**

@@ -14,7 +14,6 @@ import org.qinyan.rimoat.ui.components.rememberWideLayout
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import org.qinyan.rimoat.R
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -27,7 +26,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import org.qinyan.rimoat.ui.components.ExpressiveShapeTokens
-import org.qinyan.rimoat.ui.components.rememberSegmentedExpressiveShape
+import org.qinyan.rimoat.ui.components.ExpressiveSegmentedSurface
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -35,7 +34,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.translate
@@ -275,16 +273,14 @@ private fun BrandListItem(
 ) {
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val compact = maxWidth < 280.dp
-        val interactionSource = remember { MutableInteractionSource() }
-        val shape = rememberSegmentedExpressiveShape(interactionSource, index, count)
-        Surface(
-            shape = shape,
-            color = ExpressiveSurface.card,
+        ExpressiveSegmentedSurface(
+            index = index,
+            count = count,
+            onClick = onClick,
+            enabled = enabled,
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 64.dp)
-                .clip(shape)
-                .clickable(interactionSource = interactionSource, indication = ripple(), enabled = enabled, role = Role.Button, onClick = onClick)
         ) {
             Row(
                 modifier = Modifier
