@@ -128,8 +128,8 @@ internal fun DeviceContent(id: Int, profile: RemoteProfile, config: WidgetConfig
     if (compact) {
         Row(GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
             Column(GlanceModifier.defaultWeight(), verticalAlignment = Alignment.CenterVertically) {
-                if (!largeFont) Text(profile.name, style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant,
-                    fontSize = 12.sp, fontWeight = FontWeight.Medium), maxLines = 1)
+                if (!largeFont) Text(profile.name, style = TextStyle(color = GlanceTheme.colors.onSurface,
+                    fontSize = 14.sp, fontWeight = FontWeight.Bold), maxLines = 1)
                 if (ac) AcReading(profile, state, compact = true, showMode = wide && !largeFont)
                 else if (largeFont) Text(profile.name, style = TextStyle(color = GlanceTheme.colors.onSurface,
                     fontSize = 14.sp, fontWeight = FontWeight.Bold), maxLines = 1)
@@ -164,8 +164,8 @@ internal fun DeviceContent(id: Int, profile: RemoteProfile, config: WidgetConfig
             Row(GlanceModifier.fillMaxWidth().height(headerHeight.dp)
                 .widgetContainer(LocalWidgetSurfaces.current.container), verticalAlignment = Alignment.CenterVertically) {
                 Column(GlanceModifier.defaultWeight(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(profile.name, style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium), maxLines = 1)
+                    Text(profile.name, style = TextStyle(color = GlanceTheme.colors.onSurface, fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold), maxLines = 1)
                     if (ac) AcReading(profile, state, compact = true, showMode = false)
                     else IndependentReading(profile, state, compact = true)
                 }
