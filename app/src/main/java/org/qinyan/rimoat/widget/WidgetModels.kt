@@ -104,12 +104,11 @@ fun widgetAcSettings(profile: RemoteProfile, record: RemoteCommandRecord?, simul
 
 fun widgetCommandEnabled(shortcut: WidgetShortcut, profile: RemoteProfile?, record: RemoteCommandRecord?, simulated: Boolean): Boolean {
     if (profile == null) return false
-    val temperature = widgetAcSettings(profile, record, simulated).temperature
-    return when (shortcut.buttonId) {
-        WidgetCommands.PREFIX + "TEMP_UP" -> temperature < 30
-        WidgetCommands.PREFIX + "TEMP_DOWN" -> temperature > 16
-        else -> true
-    }
+    if (!profile.isWidgetDynamicAc) return true
+    val action = if (shortcut.buttonId.startsWith(WidgetCommands.PREFIX))
+        AcAction.entries.firstOrNull { it.name == shortcut.buttonId.removePrefix(WidgetCommands.PREFIX) }
+        else profile.buttons.firstOrNull { it.id == shortcut.buttonId }?.acAction
+    return action == null || widgetAcSettings(profile, record, simulated).temperatureBoundaryReason(action) == null
 }
 
 fun lastCommand(profile: RemoteProfile, record: RemoteCommandRecord?, simulated: Boolean): WidgetCommand? {

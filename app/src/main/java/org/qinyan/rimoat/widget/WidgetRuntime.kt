@@ -267,8 +267,7 @@ class WidgetRuntime(private val app: IrRemoteApplication) {
                         base.apply(action) to action
                     } else {
                         val action = AcAction.valueOf(shortcut.buttonId.removePrefix(WidgetCommands.PREFIX))
-                        if ((action == AcAction.TEMP_UP && base.temperature >= 30) ||
-                            (action == AcAction.TEMP_DOWN && base.temperature <= 16)) return@changeAc null
+                        if (base.temperatureBoundaryReason(action) != null) return@changeAc null
                         val next = if (action == AcAction.MODE) {
                             val modes = app.acSignals.supportedModes(protocol)
                             if (modes.isEmpty()) throw UiTextException(UiText.Resource(R.string.widget_no_modes))

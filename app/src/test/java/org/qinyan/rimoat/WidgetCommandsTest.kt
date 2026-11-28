@@ -66,6 +66,24 @@ class WidgetCommandsTest {
         }
     }
 
+    @Test fun widgetAvailabilityUsesTheSharedTemperatureBoundaryIncludingSimulationAndRawActions() {
+        for (temperature in listOf(AC_TEMP_RANGE.first, AC_TEMP_RANGE.first + 1, AC_TEMP_RANGE.last - 1, AC_TEMP_RANGE.last)) {
+            val settings = AcSettings(temperature = temperature)
+            val profile = ac().copy(acSettings = settings, buttons = listOf(
+                power.copy(id = "up", acAction = AcAction.TEMP_UP),
+                power.copy(id = "down", acAction = AcAction.TEMP_DOWN)))
+            for ((action, rawId) in listOf(AcAction.TEMP_UP to "up", AcAction.TEMP_DOWN to "down")) {
+                val enabled = settings.temperatureBoundaryReason(action) == null
+                assertEquals(enabled, widgetCommandEnabled(WidgetShortcut(profile.id, "@ac:" + action.name), profile, null, false))
+                assertEquals(enabled, widgetCommandEnabled(WidgetShortcut(profile.id, rawId), profile, null, false))
+                assertTrue(settings.apply(action).temperature in AC_TEMP_RANGE)
+                val real = profile.copy(acSettings = AcSettings(temperature = 24))
+                val receipt = RemoteCommandRecord(demoBase = real.acSettings, demoSettings = settings, simulated = true)
+                assertEquals(enabled, widgetCommandEnabled(WidgetShortcut(profile.id, "@ac:" + action.name), real, receipt, true))
+            }
+        }
+    }
+
     @Test fun instancePersistenceOrderAndRestoreAreIsolated() = runBlocking {
         val file = File(temporary.newFolder(), "widgets.json")
         val store = WidgetStore(file)

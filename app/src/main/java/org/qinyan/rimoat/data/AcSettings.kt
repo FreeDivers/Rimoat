@@ -3,6 +3,9 @@ package org.qinyan.rimoat.data
 import org.qinyan.rimoat.hardware.IrSignal
 import kotlinx.serialization.Serializable
 
+/** Supported temperature range for stateful remote controls. */
+val AC_TEMP_RANGE: IntRange = 16..30
+
 @Serializable
 enum class AcMode(val labelCn: String, val nativeValue: Int) {
     COOL("制冷", 4), HEAT("制热", 3), DRY("除湿", 2), FAN("送风", 1), AUTO("自动", 0)
@@ -61,8 +64,8 @@ data class AcSettings(
 
     /** The stateful panel deliberately exposes the same 16–30 °C range as apply(). */
     fun temperatureBoundaryReason(action: AcAction): AcUnavailableReason? = when {
-        action == AcAction.TEMP_DOWN && temperature <= 16 -> AcUnavailableReason.TEMPERATURE_MINIMUM
-        action == AcAction.TEMP_UP && temperature >= 30 -> AcUnavailableReason.TEMPERATURE_MAXIMUM
+        action == AcAction.TEMP_DOWN && temperature <= AC_TEMP_RANGE.first -> AcUnavailableReason.TEMPERATURE_MINIMUM
+        action == AcAction.TEMP_UP && temperature >= AC_TEMP_RANGE.last -> AcUnavailableReason.TEMPERATURE_MAXIMUM
         else -> null
     }
 
@@ -71,8 +74,8 @@ data class AcSettings(
         val next = when (action) {
             AcAction.POWER_ON -> copy(powerOn = true)
             AcAction.POWER_OFF -> copy(powerOn = false)
-            AcAction.TEMP_UP -> copy(temperature = (temperature + 1).coerceAtMost(30))
-            AcAction.TEMP_DOWN -> copy(temperature = (temperature - 1).coerceAtLeast(16))
+            AcAction.TEMP_UP -> copy(temperature = (temperature + 1).coerceAtMost(AC_TEMP_RANGE.last))
+            AcAction.TEMP_DOWN -> copy(temperature = (temperature - 1).coerceAtLeast(AC_TEMP_RANGE.first))
             AcAction.MODE -> copy(mode = AcMode.entries[(mode.ordinal + 1) % AcMode.entries.size])
             AcAction.FAN -> copy(fanSpeed = AcFanSpeed.entries[(fanSpeed.ordinal + 1) % AcFanSpeed.entries.size])
             AcAction.SWING -> copy(isSwingOn = !isSwingOn)
