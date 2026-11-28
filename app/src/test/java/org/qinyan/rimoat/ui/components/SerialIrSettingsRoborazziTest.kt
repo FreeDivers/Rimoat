@@ -7,9 +7,12 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.*
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.junit4.createComposeRule
+import org.junit.rules.ErrorCollector
+import org.qinyan.rimoat.testing.collectScreenshotDifference
 import org.junit.Assert.assertSame
+import androidx.compose.ui.test.junit4.createComposeRule
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.LosslessWebPImageIoFormat
 import com.github.takahirom.roborazzi.RoborazziOptions
@@ -45,6 +48,7 @@ import org.robolectric.shadows.ShadowDialog
 @LooperMode(LooperMode.Mode.PAUSED)
 @OptIn(ExperimentalRoborazziApi::class, ExperimentalMaterial3Api::class)
 class SerialIrSettingsRoborazziTest {
+    @get:Rule val screenshotDifferences = ErrorCollector()
     @get:Rule val composeRule = createComposeRule()
 
     private val options = RoborazziOptions(
@@ -68,9 +72,7 @@ class SerialIrSettingsRoborazziTest {
             }
             val settings = composeRule.onNodeWithText(app.getString(R.string.control_serial_config))
             settings.performScrollTo().assertIsDisplayed()
-            composeRule.onNode(isDialog()).captureRoboImage(
-                "src/test/screenshots/serial_channel_before.webp", roborazziOptions = options
-            )
+            capture("serial_channel_before")
             settings.performClick()
             composeRule.onNodeWithText(SerialIrModule.UNCONFIGURED.label).assertIsSelected()
             composeRule.onNodeWithText(SerialIrModule.YS_IRTM.label).assertIsDisplayed()
@@ -113,18 +115,14 @@ class SerialIrSettingsRoborazziTest {
         dispatchBars(0, 0)
         val initialTitle = title.fetchSemanticsNode().boundsInRoot
         val initialDialog = composeRule.onNode(isDialog()).fetchSemanticsNode().boundsInRoot
-        composeRule.onNode(isDialog()).captureRoboImage(
-            "src/test/screenshots/serial_dialog_open.webp", roborazziOptions = options
-        )
+        capture("serial_dialog_open")
 
         // System bars can arrive after the dialog's first layout during its entrance animation.
         dispatchBars(24, 48)
         assertEquals("System bars must not shift the title", initialTitle, title.fetchSemanticsNode().boundsInRoot)
         assertEquals("System bars must not resize the dialog", initialDialog,
             composeRule.onNode(isDialog()).fetchSemanticsNode().boundsInRoot)
-        composeRule.onNode(isDialog()).captureRoboImage(
-            "src/test/screenshots/serial_dialog_insets.webp", roborazziOptions = options
-        )
+        capture("serial_dialog_insets")
         composeRule.onNodeWithText(app.getString(R.string.control_cancel)).performClick()
         composeRule.onNode(isDialog()).assertDoesNotExist()
     }
@@ -152,9 +150,7 @@ class SerialIrSettingsRoborazziTest {
         composeRule.onNodeWithText(SerialIrModule.IR_TOY.label).performScrollTo().performClick()
         composeRule.onNodeWithText(SerialIrModule.IR_TOY.label).assertIsSelected()
         composeRule.onNodeWithText(app.getString(R.string.control_firmware)).performScrollTo().assertIsDisplayed()
-        composeRule.onNode(isDialog()).captureRoboImage(
-            "src/test/screenshots/serial_dialog_large_font.webp", roborazziOptions = options
-        )
+        capture("serial_dialog_large_font")
         composeRule.onNodeWithText(app.getString(R.string.control_save)).assertIsDisplayed().performClick()
         composeRule.runOnIdle {
             assertNotNull(saved)
@@ -198,9 +194,7 @@ class SerialIrSettingsRoborazziTest {
         composeRule.onNodeWithText("CH340 USB Serial").assertIsDisplayed().performClick()
         composeRule.onNodeWithText(app.getString(R.string.control_authorize_usb)).performScrollTo().assertIsDisplayed().performClick()
         composeRule.runOnIdle { assertEquals("/dev/bus/usb/001/002", requestedDevice) }
-        composeRule.onNode(isDialog()).captureRoboImage(
-            "src/test/screenshots/serial_dialog_configured_portrait.webp", roborazziOptions = options
-        )
+        capture("serial_dialog_configured_portrait")
         composeRule.onNodeWithText(app.getString(R.string.control_save)).performClick()
         composeRule.runOnIdle { assertEquals("conn-1", savedConnection) }
     }
@@ -225,21 +219,22 @@ class SerialIrSettingsRoborazziTest {
         val addressField = composeRule.onNode(
             hasText(app.getString(R.string.control_module_address)) and hasSetTextAction()
         )
-        addressField.performScrollTo().performTextReplacement("FA")
+        addressField.performScrollTo().assertIsDisplayed()
+        capture("serial_dialog_address_before")
+        addressField.performTextReplacement("FA")
         composeRule.onNodeWithText(app.getString(R.string.control_save)).performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithText(app.getString(R.string.msg_module_address_range)).performScrollTo().assertIsDisplayed()
+        assertFieldError(R.string.control_module_address, R.string.msg_module_address_range)
+        capture("serial_dialog_address_invalid")
 
         addressField.performScrollTo().performTextReplacement("A1")
         composeRule.onNodeWithText(app.getString(R.string.control_save)).performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText(app.getString(R.string.error_storage_full)).performScrollTo().assertIsDisplayed()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
         composeRule.onNode(hasText("ENOSPC disk full", substring = true)).assertDoesNotExist()
-        composeRule.onNode(isDialog()).captureRoboImage(
-            "src/test/screenshots/serial_dialog_error_state.webp", roborazziOptions = options
-        )
+        capture("serial_dialog_error_state")
     }
-
     @Test
     @Config(qualifiers = "zh-rCN-w320dp-h640dp-mdpi")
     fun loadedSettingsKeepTheSameWindowAndInitializeThePersistedDraft() {
@@ -275,8 +270,51 @@ class SerialIrSettingsRoborazziTest {
         composeRule.runOnIdle { assertEquals(persisted.value, saved) }
     }
 
+    @Test
+    @Config(qualifiers = "zh-rCN-w320dp-h640dp-mdpi")
+    fun portAndBaudErrorsBelongToTheirInputsAndClearAfterEditing() {
+        val app = RuntimeEnvironment.getApplication()
+        AppStrings.initialize(app)
+        var saves = 0
+        composeRule.setContent {
+            IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                SerialIrSettingsForm(SerialIrSettings(module = SerialIrModule.YS_IRTM), emptyList(), {},
+                    onSave = { _, _ -> saves++; Result.success(Unit) }, onDismiss = {})
+            }
+        }
+        data class InvalidInput(val label: Int, val invalid: String, val message: Int, val valid: String)
+        for ((label, invalid, message, valid) in listOf(
+            InvalidInput(R.string.control_port_index, "x", R.string.control_invalid_port, "0"),
+            InvalidInput(R.string.control_port_index, "32", R.string.msg_serial_port_range, "1"),
+            InvalidInput(R.string.control_baud_rate, "x", R.string.control_invalid_baud, "9600"),
+            InvalidInput(R.string.control_baud_rate, "115200", R.string.msg_serial_baud_rates, "19200")
+        )) {
+            field(label).performScrollTo().performTextReplacement(invalid)
+            composeRule.onNodeWithText(app.getString(R.string.control_save)).performClick()
+            assertFieldError(label, message)
+            assertEquals(0, saves)
+            field(label).performTextReplacement(valid)
+            field(label).assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Error))
+        }
+        composeRule.onNodeWithText(app.getString(R.string.control_save)).performClick()
+        composeRule.runOnIdle { assertEquals(1, saves) }
+    }
+
     private fun field(label: Int) = composeRule.onNode(
         hasText(RuntimeEnvironment.getApplication().getString(label)) and hasSetTextAction()
     )
+
+    private fun assertFieldError(label: Int, message: Int) {
+        field(label).performScrollTo().assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Error))
+        composeRule.onNode(hasText(RuntimeEnvironment.getApplication().getString(message)) and
+            SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite), useUnmergedTree = true)
+            .performScrollTo().assertIsDisplayed()
+    }
+
+    private fun capture(name: String) {
+        screenshotDifferences.collectScreenshotDifference {
+            composeRule.onNode(isDialog()).captureRoboImage("src/test/screenshots/$name.webp", roborazziOptions = options)
+        }
+    }
 
 }

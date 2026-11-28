@@ -31,6 +31,9 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -79,6 +82,12 @@ internal fun SerialIrSettingsForm(
     var deviceMenu by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var error by rememberSaveable(stateSaver = UiTextStateSaver) { mutableStateOf<UiText?>(null) }
+    val errorField = when ((error as? UiText.Resource)?.id) {
+        R.string.control_invalid_port, R.string.msg_serial_port_range -> SerialInputField.PORT
+        R.string.control_invalid_baud, R.string.msg_serial_baud_rates -> SerialInputField.BAUD
+        R.string.control_invalid_address, R.string.msg_module_address_range -> SerialInputField.ADDRESS
+        else -> null
+    }
     val scope = rememberCoroutineScope()
     val wide = rememberWideLayout()
     val configuration = LocalConfiguration.current
@@ -228,7 +237,10 @@ internal fun SerialIrSettingsForm(
                                     value = port,
                                     onValueChange = { port = it; error = null },
                                     label = { Text(stringResource(R.string.control_port_index)) },
-                                    supportingText = { Text(stringResource(R.string.control_zero_based)) },
+                                    isError = errorField == SerialInputField.PORT,
+                                    supportingText = {
+                                        SerialInputSupport(error.takeIf { errorField == SerialInputField.PORT }, R.string.control_zero_based)
+                                    },
                                     modifier = Modifier.fillMaxWidth(),
                                     singleLine = true,
                                     enabled = !saving,
@@ -240,6 +252,10 @@ internal fun SerialIrSettingsForm(
                                     value = baud,
                                     onValueChange = { baud = it; error = null },
                                     label = { Text(stringResource(R.string.control_baud_rate)) },
+                                    isError = errorField == SerialInputField.BAUD,
+                                    supportingText = if (errorField == SerialInputField.BAUD) {
+                                        { SerialInputSupport(error) }
+                                    } else null,
                                     modifier = Modifier.fillMaxWidth(),
                                     singleLine = true,
                                     enabled = !saving,
@@ -249,7 +265,10 @@ internal fun SerialIrSettingsForm(
                                     value = address,
                                     onValueChange = { address = it; error = null },
                                     label = { Text(stringResource(R.string.control_module_address)) },
-                                    supportingText = { Text(stringResource(R.string.control_hexadecimal)) },
+                                    isError = errorField == SerialInputField.ADDRESS,
+                                    supportingText = {
+                                        SerialInputSupport(error.takeIf { errorField == SerialInputField.ADDRESS }, R.string.control_hexadecimal)
+                                    },
                                     modifier = Modifier.fillMaxWidth(),
                                     singleLine = true,
                                     enabled = !saving
@@ -264,11 +283,11 @@ internal fun SerialIrSettingsForm(
                                 )
                             }
                             // Keep the outgoing message until its exit completes, including its spacing.
-                            AnimatedContent(error, transitionSpec = {
+                            AnimatedContent(error.takeIf { errorField == null }, transitionSpec = {
                                 (fadeIn(motion.defaultEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec()))
                                     .using(SizeTransform { _, _ -> motion.defaultSpatialSpec() })
                             }, label = "SerialFormError") { message ->
-                                if (message != null) Text(message.asString(), modifier = Modifier.padding(top = 12.dp),
+                                if (message != null) Text(message.asString(), modifier = Modifier.padding(top = 12.dp).semantics { liveRegion = LiveRegionMode.Polite },
                                     color = MaterialTheme.colorScheme.error)
                             }
                         }
@@ -333,6 +352,17 @@ internal fun SerialIrSettingsForm(
         },
         dismissButton = { TextButton(onClick = onDismiss, enabled = !saving, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.control_cancel)) } }
     )
+}
+
+private enum class SerialInputField { PORT, BAUD, ADDRESS }
+
+@Composable
+private fun SerialInputSupport(error: UiText?, @StringRes hint: Int? = null) {
+    if (error != null) {
+        Text(error.asString(), Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+    } else if (hint != null) {
+        Text(stringResource(hint))
+    }
 }
 
 /** Include spacing in the transition so hidden sections leave no blank rows. */
