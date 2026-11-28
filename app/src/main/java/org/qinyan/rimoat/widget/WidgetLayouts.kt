@@ -68,7 +68,7 @@ internal fun PanelContent(id: Int, config: WidgetConfiguration, state: WidgetSna
         val heading = !list && commonRemote != null
         val showRemote = !list && commonRemote == null
         val rowHeight = if (list) (if (largeFont) 64 else 56) else if (showRemote) 96 else 80
-        val rows = config.shortcuts.chunked(columns)
+        val rows = widgetCommandRows(config.shortcuts, columns, state.commands, state.profiles)
         val availableHeight = contentHeight - if (heading) 28 else 0
         Column(GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
             if (heading) {
@@ -153,7 +153,7 @@ internal fun DeviceContent(id: Int, profile: RemoteProfile, config: WidgetConfig
             Spacer(GlanceModifier.width(8.dp))
             if (rest.isNotEmpty()) MoreControls(profile.id) else ShortcutIcon(id, first, state, busy, primary = true)
         }
-    } else if (tall && !wide && rest.size <= columns * 2) {
+    } else if (tall && !wide && widgetCommandRows(rest, columns, state.commands, state.profiles).size <= 2) {
         // Keep the reading and both rows of common controls visible in narrow previews.
         Column(GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
             DeviceHeader(id, profile, first, state, busy, 48)
@@ -162,7 +162,7 @@ internal fun DeviceContent(id: Int, profile: RemoteProfile, config: WidgetConfig
                 contentAlignment = Alignment.Center) {
                 if (ac) AcReading(profile, state, compact = true) else IndependentReading(profile, state, compact = true)
             }
-            rest.chunked(columns).forEach { row ->
+            widgetCommandRows(rest, columns, state.commands, state.profiles).forEach { row ->
                 Spacer(GlanceModifier.height(8.dp))
                 KeyRow(id, row, state, busy, GlanceModifier.fillMaxWidth().height(48.dp))
             }
@@ -190,7 +190,7 @@ internal fun DeviceContent(id: Int, profile: RemoteProfile, config: WidgetConfig
             }
             if (rowCount > 0) {
                 Spacer(GlanceModifier.height(8.dp))
-                val rows = rest.chunked(columns)
+                val rows = widgetCommandRows(rest, columns, state.commands, state.profiles)
                 if (rows.size <= rowCount) rows.forEachIndexed { index, row ->
                     if (index > 0) Spacer(GlanceModifier.height(8.dp))
                     KeyRow(id, row, state, busy, GlanceModifier.fillMaxWidth())
@@ -202,7 +202,7 @@ internal fun DeviceContent(id: Int, profile: RemoteProfile, config: WidgetConfig
             }
         }
     } else {
-        val rows = rest.chunked(columns)
+        val rows = widgetCommandRows(rest, columns, state.commands, state.profiles)
         val headerHeight = if (largeFont && tall) 80 else if (largeFont) 56 else 48
         val readingHeight = if (largeFont) 56 else if (tall && ac) (if (widgetAcSettings(profile, state.records[profile.id], state.simulated).timerMinutes > 0) 112 else 88) else 40
         val needed = headerHeight + 12 + readingHeight + if (rows.isEmpty()) 0 else 12 + rows.size * 56

@@ -243,7 +243,7 @@ class WidgetExpressiveRoborazziTest {
             assertTrue(texts(root).any { it.text.toString() == "30°" })
             val targets = assertCommandTargets(root, configuration, expectedMinimum = 3,
                 disabled = setOf(WidgetCommands.PREFIX + "TEMP_UP"))
-            assertEquals(3, targets.size)
+            assertEquals(4, targets.size)
         }
         render("status_busy", size, configuration, snapshot,
             feedback = WidgetFeedback(text = org.qinyan.rimoat.i18n.UiText.Resource(R.string.widget_sending), busy = true)) { root ->
@@ -495,7 +495,7 @@ class WidgetExpressiveRoborazziTest {
         }
     }
 
-    @Test fun threeKeyPanelFillsItsColumns() = runBlocking {
+    @Test fun threeKeyPanelFillsItsColumnsAndTemperaturePairMovesTogether() = runBlocking {
         val (configuration, snapshot) = fixture(WidgetKind.PANEL)
         render("panel_three_columns", DpSize(280.dp, 144.dp), configuration, snapshot) { root ->
             assertAllConfiguredCommandTargets(root, configuration)
@@ -506,6 +506,11 @@ class WidgetExpressiveRoborazziTest {
             val targets = assertCommandTargets(root, configuration, 3)
             val centers = targets.map { view -> val point = IntArray(2); view.getLocationOnScreen(point); point[0] + view.width / 2 }.sorted()
             assertTrue(kotlin.math.abs((centers[1] - centers[0]) - (centers[2] - centers[1])) <= 1)
+        }
+        val (initial, state) = fixture(WidgetKind.PANEL, profile = airConditioner)
+        val selected = initial.copy(shortcuts = initial.shortcuts.take(4))
+        render("panel_temperature_pair", DpSize(224.dp, 240.dp), selected, state) { root ->
+            assertAllConfiguredCommandTargets(root, selected)
         }
     }
 
@@ -544,7 +549,7 @@ class WidgetExpressiveRoborazziTest {
         val selected = when (kind) {
             WidgetKind.SINGLE -> commands.take(1)
             WidgetKind.PANEL -> commands
-            WidgetKind.STATUS -> commands.take(3)
+            WidgetKind.STATUS -> commands.take(4)
         }.map { WidgetShortcut(profile.id, it.id) }
         return WidgetConfiguration(kind, profile.id, selected) to WidgetSnapshot(
             loaded = true, profiles = listOf(profile), commands = mapOf(profile.id to commands),

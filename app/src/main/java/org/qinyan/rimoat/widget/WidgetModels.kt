@@ -63,6 +63,28 @@ fun WidgetCommand.displayLabel(profile: RemoteProfile?, context: Context? = null
 internal val RemoteProfile.isWidgetDynamicAc: Boolean
     get() = category == DeviceCategory.AC && acProtocolId != null && !useStaticAcButtons
 
+/** Adjacent temperature controls stay on the same row whenever two columns fit. */
+internal fun widgetCommandRows(shortcuts: List<WidgetShortcut>, columns: Int,
+                               commands: Map<String, List<WidgetCommand>>,
+                               profiles: List<RemoteProfile>): List<List<WidgetShortcut>> {
+    val rows = mutableListOf<List<WidgetShortcut>>()
+    var row = mutableListOf<WidgetShortcut>()
+    var index = 0
+    fun action(key: WidgetShortcut): AcAction? = commands[key.remoteId]?.firstOrNull { it.id == key.buttonId }
+        ?.let { widgetAcAction(profiles.firstOrNull { profile -> profile.id == key.remoteId }, it) }
+    while (index < shortcuts.size) {
+        val key = shortcuts[index]
+        val next = shortcuts.getOrNull(index + 1)
+        val pair = columns >= 2 && next?.remoteId == key.remoteId &&
+            setOf(action(key), next?.let(::action)) == setOf(AcAction.TEMP_DOWN, AcAction.TEMP_UP)
+        val count = if (pair) 2 else 1
+        if (row.size + count > columns) { rows += row; row = mutableListOf() }
+        repeat(count) { row += shortcuts[index++] }
+    }
+    if (row.isNotEmpty()) rows += row
+    return rows
+}
+
 object WidgetCommands {
     const val POWER = "@ac:power"
     const val PREFIX = "@ac:"
@@ -75,8 +97,8 @@ object WidgetCommands {
         if (!dynamic) return commands
         val preferred = buildList {
             if (AcAction.POWER_ON in actions && AcAction.POWER_OFF in actions) add(WidgetCommand(POWER, POWER, "power"))
-            for ((action, icon) in listOf(AcAction.TEMP_DOWN to "remove", AcAction.TEMP_UP to "add",
-                AcAction.MODE to "mode", AcAction.FAN to "fan", AcAction.SWING to "swing")) {
+            for ((action, icon) in listOf(AcAction.MODE to "mode", AcAction.TEMP_DOWN to "remove", AcAction.TEMP_UP to "add",
+                AcAction.FAN to "fan", AcAction.SWING to "swing")) {
                 if (action in actions) add(WidgetCommand(PREFIX + action.name, action.label, icon))
             }
         }

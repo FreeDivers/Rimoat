@@ -66,6 +66,21 @@ class WidgetCommandsTest {
         }
     }
 
+    @Test fun preferredOrderAndTemperaturePairsRemainStableAcrossColumnCounts() {
+        val profile = ac()
+        val commands = WidgetCommands.choices(profile)
+        assertEquals(listOf("@ac:power", "@ac:MODE", "@ac:TEMP_DOWN", "@ac:TEMP_UP"), commands.take(4).map { it.id })
+        val keys = commands.map { WidgetShortcut(profile.id, it.id) }
+        for (columns in 1..4) {
+            val rows = widgetCommandRows(keys, columns, mapOf(profile.id to commands), listOf(profile))
+            assertEquals(keys, rows.flatten())
+            assertTrue(rows.all { it.size <= columns })
+            if (columns > 1) assertTrue(rows.any { row ->
+                row.any { it.buttonId == "@ac:TEMP_DOWN" } && row.any { it.buttonId == "@ac:TEMP_UP" }
+            })
+        }
+    }
+
     @Test fun widgetAvailabilityUsesTheSharedTemperatureBoundaryIncludingSimulationAndRawActions() {
         for (temperature in listOf(AC_TEMP_RANGE.first, AC_TEMP_RANGE.first + 1, AC_TEMP_RANGE.last - 1, AC_TEMP_RANGE.last)) {
             val settings = AcSettings(temperature = temperature)
