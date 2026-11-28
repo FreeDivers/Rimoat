@@ -50,19 +50,8 @@ fun SerialIrSettingsDialog(manager: IrTransmitterManager, onDismiss: () -> Unit)
     val saved by manager.serialSettings.collectAsStateWithLifecycle()
     val devices by manager.serialDevices.collectAsStateWithLifecycle()
     val loaded by manager.serialSettingsLoaded.collectAsStateWithLifecycle()
-    // Initialize the editable draft only after the persisted settings are available.
-    if (!loaded) {
-        MotionAlertDialog(
-            onDismissRequest = onDismiss,
-            containerColor = ExpressiveSurface.canvas,
-            title = { Text(stringResource(R.string.control_serial_config)) },
-            text = { LinearWavyProgressIndicator(Modifier.fillMaxWidth()) },
-            confirmButton = {},
-            dismissButton = { TextButton(onClick = onDismiss, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.control_cancel)) } }
-        )
-        return
-    }
-    SerialIrSettingsForm(saved, devices, manager::requestUsbPermission, manager::saveSerialSettings, onDismiss)
+    SerialIrSettingsForm(saved, devices, manager::requestUsbPermission, manager::saveSerialSettings, onDismiss,
+        loaded = loaded)
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -73,17 +62,18 @@ internal fun SerialIrSettingsForm(
     onRequestPermission: (String) -> Unit,
     onSave: suspend (SerialIrSettings, String?) -> Result<Unit>,
     onDismiss: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    loaded: Boolean = true
 ) {
     val motion = AppMotion.current
-    var module by rememberSaveable(saved) { mutableStateOf(saved.module) }
-    var baud by rememberSaveable(saved) {
+    var module by rememberSaveable(saved, loaded) { mutableStateOf(saved.module) }
+    var baud by rememberSaveable(saved, loaded) {
         mutableStateOf(if (saved.module == SerialIrModule.IR_TOY) "9600" else saved.baudRate.toString())
     }
-    var address by rememberSaveable(saved) { mutableStateOf(saved.moduleAddress.toString(16).uppercase()) }
-    var port by rememberSaveable(saved) { mutableStateOf(saved.portIndex.toString()) }
-    var selectedConnectionId by rememberSaveable(saved) { mutableStateOf<String?>(null) }
-    var selectedLabel by rememberSaveable(saved) { mutableStateOf("") }
+    var address by rememberSaveable(saved, loaded) { mutableStateOf(saved.moduleAddress.toString(16).uppercase()) }
+    var port by rememberSaveable(saved, loaded) { mutableStateOf(saved.portIndex.toString()) }
+    var selectedConnectionId by rememberSaveable(saved, loaded) { mutableStateOf<String?>(null) }
+    var selectedLabel by rememberSaveable(saved, loaded) { mutableStateOf("") }
     val selectedDevice = devices.singleOrNull { it.connectionId == selectedConnectionId }
     val selectionMissing = selectedConnectionId != null && selectedDevice == null
     var deviceMenu by remember { mutableStateOf(false) }
@@ -92,6 +82,9 @@ internal fun SerialIrSettingsForm(
     val scope = rememberCoroutineScope()
     val wide = rememberWideLayout()
     val configuration = LocalConfiguration.current
+    val maxBodyHeight = (configuration.screenHeightDp.dp - 160.dp)
+        .coerceAtMost(520.dp)
+        .coerceAtLeast(80.dp)
     MotionAlertDialog(
         onDismissRequest = { if (!saving) onDismiss() },
         modifier = if (wide) modifier.fillMaxWidth(.96f).widthIn(max = 960.dp) else modifier,
@@ -99,219 +92,222 @@ internal fun SerialIrSettingsForm(
         properties = DialogProperties(usePlatformDefaultWidth = !wide),
         title = { Text(stringResource(R.string.control_serial_config)) },
         text = {
-            ProvideExpressiveCanvas {
-                val moduleEntries = SerialIrModule.entries
-                val modules: @Composable () -> Unit = {
-                    Column(
-                        modifier = Modifier.selectableGroup(),
-                        verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap)
-                    ) {
-                        moduleEntries.forEachIndexed { index, option ->
-                            SingleChoiceListItem(
-                                title = option.label,
-                                selected = module == option,
-                                enabled = !saving,
-                                index = index,
-                                count = moduleEntries.size,
-                                onClick = {
-                                    // Reselecting the current module must not overwrite typed values.
-                                    module = option
-                                    error = null
-                                }
-                            )
-                        }
-                    }
-                }
-                val parameters: @Composable (Dp) -> Unit = { topPadding ->
-                    SerialFormSection(visible = module != SerialIrModule.UNCONFIGURED, topPadding = topPadding) {
-                        val hasDevices = devices.isNotEmpty()
-                        val selectorInteractive = hasDevices && !saving
-                        val deviceLabel = selectedDevice?.label ?: if (selectionMissing) selectedLabel
-                            else if (saved.vendorId == null) stringResource(R.string.control_select_serial)
-                            else stringResource(R.string.control_keep_serial)
-                        val deviceSupport = when {
-                            selectionMissing -> stringResource(R.string.control_select_again)
-                            !hasDevices -> stringResource(R.string.control_no_serial_usb)
-                            selectedDevice != null -> stringResource(R.string.control_port_count, selectedDevice.portCount)
-                            else -> null
-                        }
-                        Box(Modifier.fillMaxWidth()) {
-                            Surface(
-                                onClick = { deviceMenu = true },
-                                enabled = selectorInteractive,
-                                shape = RoundedCornerShape(16.dp),
-                                color = if (hasDevices) ExpressiveSurface.card else ExpressiveSurface.card.copy(alpha = 0.65f),
-                                modifier = Modifier.fillMaxWidth()
+            StateFade(loaded) { ready ->
+                if (!ready) {
+                    LinearWavyProgressIndicator(Modifier.fillMaxWidth())
+                } else {
+                    ProvideExpressiveCanvas {
+                        val moduleEntries = SerialIrModule.entries
+                        val modules: @Composable () -> Unit = {
+                            Column(
+                                modifier = Modifier.selectableGroup(),
+                                verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap)
                             ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(min = 56.dp)
-                                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Usb,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(20.dp),
-                                        tint = if (hasDevices) MaterialTheme.colorScheme.onSurfaceVariant
-                                            else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                                moduleEntries.forEachIndexed { index, option ->
+                                    SingleChoiceListItem(
+                                        title = option.label,
+                                        selected = module == option,
+                                        enabled = !saving,
+                                        index = index,
+                                        count = moduleEntries.size,
+                                        onClick = {
+                                            // Reselecting the current module must not overwrite typed values.
+                                            module = option
+                                            error = null
+                                        }
                                     )
-                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        Text(
-                                            text = deviceLabel,
-                                            style = MaterialTheme.typography.bodyLarge,
-                                            color = if (hasDevices || selectionMissing) MaterialTheme.colorScheme.onSurface
-                                                else MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                        if (deviceSupport != null) {
-                                            Text(
-                                                text = deviceSupport,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = if (selectionMissing) MaterialTheme.colorScheme.error
-                                                    else MaterialTheme.colorScheme.onSurfaceVariant
+                                }
+                            }
+                        }
+                        val parameters: @Composable (Dp) -> Unit = { topPadding ->
+                            SerialFormSection(visible = module != SerialIrModule.UNCONFIGURED, topPadding = topPadding) {
+                                val hasDevices = devices.isNotEmpty()
+                                val selectorInteractive = hasDevices && !saving
+                                val deviceLabel = selectedDevice?.label ?: if (selectionMissing) selectedLabel
+                                    else if (saved.vendorId == null) stringResource(R.string.control_select_serial)
+                                    else stringResource(R.string.control_keep_serial)
+                                val deviceSupport = when {
+                                    selectionMissing -> stringResource(R.string.control_select_again)
+                                    !hasDevices -> stringResource(R.string.control_no_serial_usb)
+                                    selectedDevice != null -> stringResource(R.string.control_port_count, selectedDevice.portCount)
+                                    else -> null
+                                }
+                                Box(Modifier.fillMaxWidth()) {
+                                    Surface(
+                                        onClick = { deviceMenu = true },
+                                        enabled = selectorInteractive,
+                                        shape = RoundedCornerShape(16.dp),
+                                        color = if (hasDevices) ExpressiveSurface.card else ExpressiveSurface.card.copy(alpha = 0.65f),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .heightIn(min = 56.dp)
+                                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Usb,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(20.dp),
+                                                tint = if (hasDevices) MaterialTheme.colorScheme.onSurfaceVariant
+                                                    else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                                            )
+                                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                Text(
+                                                    text = deviceLabel,
+                                                    style = MaterialTheme.typography.bodyLarge,
+                                                    color = if (hasDevices || selectionMissing) MaterialTheme.colorScheme.onSurface
+                                                        else MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                                if (deviceSupport != null) {
+                                                    Text(
+                                                        text = deviceSupport,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = if (selectionMissing) MaterialTheme.colorScheme.error
+                                                            else MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
+                                            }
+                                            if (hasDevices) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.ExpandMore,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(20.dp),
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                    }
+                                    ExpressiveDropdownMenu(
+                                        expanded = deviceMenu,
+                                        onDismissRequest = { deviceMenu = false },
+                                        selectable = true
+                                    ) {
+                                        devices.forEachIndexed { index, device ->
+                                            val chosen = device.connectionId == selectedConnectionId
+                                            ExpressiveSelectableMenuItem(
+                                                selected = chosen,
+                                                onClick = {
+                                                    if (!chosen) port = "0"
+                                                    selectedConnectionId = device.connectionId
+                                                    selectedLabel = device.label
+                                                    error = null
+                                                    deviceMenu = false
+                                                },
+                                                text = { Text(device.label) },
+                                                supportingText = {
+                                                    Column {
+                                                        Text(stringResource(R.string.control_port_count, device.portCount))
+                                                        if (devices.count { it.label == device.label } > 1) {
+                                                            Text(device.deviceName)
+                                                        }
+                                                    }
+                                                },
+                                                index = index,
+                                                count = devices.size
                                             )
                                         }
                                     }
-                                    if (hasDevices) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.ExpandMore,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(20.dp),
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
+                                }
+                                SerialFormSection(visible = selectedDevice?.granted == false, topPadding = 0.dp) {
+                                    FilledTonalButton(
+                                        onClick = {
+                                            selectedDevice?.takeUnless { it.granted }?.let { onRequestPermission(it.deviceName) }
+                                        },
+                                        enabled = !saving && selectedDevice?.granted == false,
+                                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                                        shapes = ButtonDefaults.shapes()
+                                    ) {
+                                        Text(stringResource(R.string.control_authorize_usb))
+                                    }
+                                }
+                                ExpressiveTextField(
+                                    value = port,
+                                    onValueChange = { port = it; error = null },
+                                    label = { Text(stringResource(R.string.control_port_index)) },
+                                    supportingText = { Text(stringResource(R.string.control_zero_based)) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    singleLine = true,
+                                    enabled = !saving,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                                )
+                            }
+                            SerialFormSection(visible = module == SerialIrModule.YS_IRTM, topPadding = 12.dp) {
+                                ExpressiveTextField(
+                                    value = baud,
+                                    onValueChange = { baud = it; error = null },
+                                    label = { Text(stringResource(R.string.control_baud_rate)) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    singleLine = true,
+                                    enabled = !saving,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                                )
+                                ExpressiveTextField(
+                                    value = address,
+                                    onValueChange = { address = it; error = null },
+                                    label = { Text(stringResource(R.string.control_module_address)) },
+                                    supportingText = { Text(stringResource(R.string.control_hexadecimal)) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    singleLine = true,
+                                    enabled = !saving
+                                )
+                            }
+                            SerialFormSection(visible = module == SerialIrModule.IR_TOY, topPadding = 12.dp) {
+                                Text(
+                                    stringResource(R.string.control_firmware),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.padding(horizontal = 4.dp)
+                                )
+                            }
+                            // Keep the outgoing message until its exit completes, including its spacing.
+                            AnimatedContent(error, transitionSpec = {
+                                (fadeIn(motion.defaultEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec()))
+                                    .using(SizeTransform { _, _ -> motion.defaultSpatialSpec() })
+                            }, label = "SerialFormError") { message ->
+                                if (message != null) Text(message.asString(), modifier = Modifier.padding(top = 12.dp),
+                                    color = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                        if (wide) {
+                            BoxWithConstraints(Modifier.fillMaxWidth().heightIn(max = maxBodyHeight)) {
+                                if (maxWidth >= 480.dp) {
+                                    TwoPaneLayout(
+                                        primaryFraction = .4f,
+                                        contentPadding = PaddingValues(0.dp),
+                                        primary = {
+                                            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) { modules() }
+                                        },
+                                        secondary = {
+                                            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) { parameters(0.dp) }
+                                        }
+                                    )
+                                } else {
+                                    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                                        modules()
+                                        parameters(16.dp)
                                     }
                                 }
                             }
-                            ExpressiveDropdownMenu(
-                                expanded = deviceMenu,
-                                onDismissRequest = { deviceMenu = false },
-                                selectable = true
-                            ) {
-                                devices.forEachIndexed { index, device ->
-                                    val chosen = device.connectionId == selectedConnectionId
-                                    ExpressiveSelectableMenuItem(
-                                        selected = chosen,
-                                        onClick = {
-                                            if (!chosen) port = "0"
-                                            selectedConnectionId = device.connectionId
-                                            selectedLabel = device.label
-                                            error = null
-                                            deviceMenu = false
-                                        },
-                                        text = { Text(device.label) },
-                                        supportingText = {
-                                            Column {
-                                                Text(stringResource(R.string.control_port_count, device.portCount))
-                                                if (devices.count { it.label == device.label } > 1) {
-                                                    Text(device.deviceName)
-                                                }
-                                            }
-                                        },
-                                        index = index,
-                                        count = devices.size
-                                    )
-                                }
-                            }
-                        }
-                        SerialFormSection(visible = selectedDevice?.granted == false, topPadding = 0.dp) {
-                            FilledTonalButton(
-                                onClick = {
-                                    selectedDevice?.takeUnless { it.granted }?.let { onRequestPermission(it.deviceName) }
-                                },
-                                enabled = !saving && selectedDevice?.granted == false,
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                                shapes = ButtonDefaults.shapes()
-                            ) {
-                                Text(stringResource(R.string.control_authorize_usb))
-                            }
-                        }
-                        ExpressiveTextField(
-                            value = port,
-                            onValueChange = { port = it; error = null },
-                            label = { Text(stringResource(R.string.control_port_index)) },
-                            supportingText = { Text(stringResource(R.string.control_zero_based)) },
-                            modifier = Modifier.fillMaxWidth(),
-                            singleLine = true,
-                            enabled = !saving,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-                        )
-                    }
-                    SerialFormSection(visible = module == SerialIrModule.YS_IRTM, topPadding = 12.dp) {
-                        ExpressiveTextField(
-                            value = baud,
-                            onValueChange = { baud = it; error = null },
-                            label = { Text(stringResource(R.string.control_baud_rate)) },
-                            modifier = Modifier.fillMaxWidth(),
-                            singleLine = true,
-                            enabled = !saving,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-                        )
-                        ExpressiveTextField(
-                            value = address,
-                            onValueChange = { address = it; error = null },
-                            label = { Text(stringResource(R.string.control_module_address)) },
-                            supportingText = { Text(stringResource(R.string.control_hexadecimal)) },
-                            modifier = Modifier.fillMaxWidth(),
-                            singleLine = true,
-                            enabled = !saving
-                        )
-                    }
-                    SerialFormSection(visible = module == SerialIrModule.IR_TOY, topPadding = 12.dp) {
-                        Text(
-                            stringResource(R.string.control_firmware),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.padding(horizontal = 4.dp)
-                        )
-                    }
-                    // Keep the outgoing message until its exit completes, including its spacing.
-                    AnimatedContent(error, transitionSpec = {
-                        (fadeIn(motion.defaultEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec()))
-                            .using(SizeTransform { _, _ -> motion.defaultSpatialSpec() })
-                    }, label = "SerialFormError") { message ->
-                        if (message != null) Text(message.asString(), modifier = Modifier.padding(top = 12.dp),
-                            color = MaterialTheme.colorScheme.error)
-                    }
-                }
-                val maxBodyHeight = (configuration.screenHeightDp.dp - 160.dp)
-                    .coerceAtMost(520.dp)
-                    .coerceAtLeast(80.dp)
-                if (wide) {
-                    BoxWithConstraints(Modifier.fillMaxWidth().heightIn(max = maxBodyHeight)) {
-                        if (maxWidth >= 480.dp) {
-                            TwoPaneLayout(
-                                primaryFraction = .4f,
-                                contentPadding = PaddingValues(0.dp),
-                                primary = {
-                                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) { modules() }
-                                },
-                                secondary = {
-                                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) { parameters(0.dp) }
-                                }
-                            )
                         } else {
-                            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                            Column(
+                                Modifier.fillMaxWidth()
+                                    .heightIn(max = maxBodyHeight)
+                                    .verticalScroll(rememberScrollState())
+                            ) {
                                 modules()
                                 parameters(16.dp)
                             }
                         }
                     }
-                } else {
-                    Column(
-                        Modifier.fillMaxWidth()
-                            .heightIn(max = maxBodyHeight)
-                            .verticalScroll(rememberScrollState())
-                    ) {
-                        modules()
-                        parameters(16.dp)
-                    }
                 }
             }
         },
         confirmButton = {
-            TextButton(enabled = !saving && (module == SerialIrModule.UNCONFIGURED || !selectionMissing), onClick = {
+            if (loaded) TextButton(enabled = !saving && (module == SerialIrModule.UNCONFIGURED || !selectionMissing), onClick = {
                 val config = try {
                     serialSettingsFromDraft(saved, module, port, baud, address)
                 } catch (invalid: SerialValidationException) {

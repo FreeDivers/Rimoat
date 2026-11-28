@@ -6,16 +6,10 @@ import android.view.WindowInsets
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.*
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performTextReplacement
+import org.junit.Assert.assertSame
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.LosslessWebPImageIoFormat
 import com.github.takahirom.roborazzi.RoborazziOptions
@@ -245,4 +239,44 @@ class SerialIrSettingsRoborazziTest {
             "src/test/screenshots/serial_dialog_error_state.webp", roborazziOptions = options
         )
     }
+
+    @Test
+    @Config(qualifiers = "zh-rCN-w320dp-h640dp-mdpi")
+    fun loadedSettingsKeepTheSameWindowAndInitializeThePersistedDraft() {
+        val app = RuntimeEnvironment.getApplication()
+        AppStrings.initialize(app)
+        val loaded = mutableStateOf(false)
+        val persisted = mutableStateOf(SerialIrSettings())
+        var saved: SerialIrSettings? = null
+        composeRule.setContent {
+            IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                SerialIrSettingsForm(persisted.value, emptyList(), {},
+                    onSave = { config, _ -> saved = config; Result.success(Unit) }, onDismiss = {},
+                    loaded = loaded.value)
+            }
+        }
+        composeRule.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)).assertIsDisplayed()
+        composeRule.onNodeWithText(app.getString(R.string.control_save)).assertDoesNotExist()
+        val dialog = ShadowDialog.getLatestDialog()
+        val window = dialog.window
+        composeRule.runOnIdle {
+            persisted.value = SerialIrSettings(module = SerialIrModule.YS_IRTM, baudRate = 19200, portIndex = 2)
+            loaded.value = true
+        }
+        composeRule.waitForIdle()
+        assertSame(dialog, ShadowDialog.getLatestDialog())
+        assertSame(window, ShadowDialog.getLatestDialog().window)
+        assertTrue(dialog.isShowing)
+        composeRule.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)).assertDoesNotExist()
+        composeRule.onNodeWithText(SerialIrModule.YS_IRTM.label).assertIsSelected()
+        field(R.string.control_baud_rate).performScrollTo().assertTextContains("19200")
+        field(R.string.control_port_index).performScrollTo().assertTextContains("2")
+        composeRule.onNodeWithText(app.getString(R.string.control_save)).performClick()
+        composeRule.runOnIdle { assertEquals(persisted.value, saved) }
+    }
+
+    private fun field(label: Int) = composeRule.onNode(
+        hasText(RuntimeEnvironment.getApplication().getString(label)) and hasSetTextAction()
+    )
+
 }
