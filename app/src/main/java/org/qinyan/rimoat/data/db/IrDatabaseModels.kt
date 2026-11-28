@@ -15,8 +15,12 @@ data class IrBrand(
     val pinyin: String,
     val remoteCount: Int
 ) {
+    val isOther: Boolean get() = isOtherCatalogBrand(brandIdx)
     val canonicalName: String get() = nameCn.ifBlank { nameEn }
 }
+
+/** Stable catalog entries representing brands without a dedicated catalog name. */
+internal fun isOtherCatalogBrand(brandIdx: Int): Boolean = brandIdx == 0 || brandIdx == 1745
 
 data class IrRemoteModel(
     val remoteId: String,

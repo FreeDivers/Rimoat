@@ -8,11 +8,16 @@ import org.qinyan.rimoat.data.db.IrBrand
 fun RemoteProfile.localizedBrand(catalogBrand: IrBrand?, context: Context): String {
     if (brandIdx == null || catalogBrand?.brandIdx != brandIdx) return brand
     if (brand !in setOf(catalogBrand.nameCn, catalogBrand.nameEn)) return brand
-    return UiText.CatalogBrand(catalogBrand.nameCn, catalogBrand.nameEn).resolve(context)
+    return catalogBrand.displayText.resolve(context)
 }
 
-val IrBrand.displayText: UiText get() = catalogBrandText(nameCn, nameEn)
+val IrBrand.displayText: UiText.CatalogBrand get() = UiText.CatalogBrand(nameCn, nameEn, isOther)
 
-fun catalogBrandText(chinese: String, english: String): UiText =
-    if (chinese == "其它" || chinese == "其他") UiText.Resource(org.qinyan.rimoat.R.string.screen_other_brand)
-    else UiText.CatalogBrand(chinese, english)
+internal fun catalogPrefersEnglish(context: Context): Boolean =
+    context.resources.configuration.locales[0].language != "zh"
+
+internal fun UiText.CatalogBrand.displayName(preferEnglish: Boolean, otherBrandLabel: String): String = when {
+    isOther -> otherBrandLabel
+    preferEnglish -> english.ifBlank { chinese }
+    else -> chinese.ifBlank { english }
+}

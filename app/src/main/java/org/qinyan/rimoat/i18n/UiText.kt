@@ -15,7 +15,7 @@ sealed interface UiText {
     /** User input or an external error, never an already formatted application sentence. */
     data class Dynamic(val value: String) : UiText
     /** Source names stay intact while the presentation language can change. */
-    data class CatalogBrand(val chinese: String, val english: String) : UiText
+    data class CatalogBrand(val chinese: String, val english: String, val isOther: Boolean = false) : UiText
     /** Built-in or catalog button labels resolve against the displaying Context. */
     data class ButtonLabel(val button: org.qinyan.rimoat.data.RemoteButton) : UiText
 
@@ -23,9 +23,7 @@ sealed interface UiText {
         is Resource -> context.getString(id, *arguments.resolveArguments(context))
         is Plural -> context.resources.getQuantityString(id, quantity, *arguments.resolveArguments(context))
         is Dynamic -> value
-        is CatalogBrand -> if (context.resources.configuration.locales[0].language == "zh") {
-            chinese.ifBlank { english }
-        } else english.ifBlank { chinese }
+        is CatalogBrand -> displayName(catalogPrefersEnglish(context), context.getString(org.qinyan.rimoat.R.string.screen_other_brand))
         is ButtonLabel -> localizedButtonLabel(button, context)
     }
 

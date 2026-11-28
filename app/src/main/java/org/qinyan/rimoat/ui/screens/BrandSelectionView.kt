@@ -81,10 +81,10 @@ fun BrandSelectionView(
 ) {
     val motion = AppMotion.current
     val brandContext = androidx.compose.ui.platform.LocalContext.current
-    val configuration = LocalConfiguration.current
+    LocalConfiguration.current
     val keyboard = LocalSoftwareKeyboardController.current
     val searchFocus = rememberSearchFocusController()
-    val preferEnglish = configuration.locales[0].language != "zh"
+    val preferEnglish = catalogPrefersEnglish(brandContext)
     val otherBrandLabel = stringResource(R.string.screen_other_brand)
     val precomputed = if (preferEnglish) precomputedGroupsEn else precomputedGroupsCn
     val groups = remember(brands, preferEnglish, precomputed) {
