@@ -17,19 +17,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.click
-import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.*
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -42,6 +32,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.junit.rules.ErrorCollector
+import org.qinyan.rimoat.testing.collectScreenshotDifference
+import org.qinyan.rimoat.data.db.IrBrand
+import org.qinyan.rimoat.data.db.IrCategory
+import org.qinyan.rimoat.ui.theme.ProvideExpressiveCanvas
+import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 import org.qinyan.rimoat.R
 import org.qinyan.rimoat.data.DeviceCategory
 import org.qinyan.rimoat.data.RemoteButton
@@ -65,15 +61,109 @@ import org.robolectric.annotation.LooperMode
 @LooperMode(LooperMode.Mode.PAUSED)
 @OptIn(ExperimentalRoborazziApi::class)
 class ExpressiveScreensRoborazziTest {
+    @get:Rule val screenshotDifferences = ErrorCollector()
     @get:Rule val compose = createComposeRule()
     private val app get() = RuntimeEnvironment.getApplication()
     private val options = RoborazziOptions(
         recordOptions = RoborazziOptions.RecordOptions(imageIoFormat = LosslessWebPImageIoFormat())
     )
 
-    private fun capture(name: String) = compose.onRoot().captureRoboImage(
-        "src/test/screenshots/expressive_$name.webp", roborazziOptions = options
-    )
+    private fun capture(name: String) = screenshotDifferences.collectScreenshotDifference {
+        compose.onRoot().captureRoboImage("src/test/screenshots/expressive_$name.webp", roborazziOptions = options)
+    }
+
+    @Test fun brandSelectionLightShowsPressBusyEmptyAndIndexFeedback() = exerciseBrands("light")
+
+    @Test fun brandSelectionDarkShowsPressBusyEmptyAndIndexFeedback() = exerciseBrands("dark", dark = true)
+
+    @Test
+    @Config(qualifiers = "en-w320dp-h640dp-mdpi")
+    fun brandSelectionAmoledFitsNarrowScreenAndDoubleFont() = exerciseBrands("amoled_large", dark = true, black = true, fontScale = 2f)
+
+    @Test
+    @Config(qualifiers = "en-w320dp-h640dp-mdpi")
+    fun brandSelectionDynamicFitsNarrowScreenAndDoubleFont() = exerciseBrands("dynamic_large", dynamic = true, fontScale = 2f)
+
+    private fun exerciseBrands(name: String, dark: Boolean = false, black: Boolean = false,
+                               dynamic: Boolean = false, fontScale: Float = 1f) {
+        RuntimeEnvironment.setFontScale(fontScale)
+        AppStrings.initialize(app)
+        val allBrands = listOf(IrBrand(10001, "Alpha", "Alpha", "alpha", 1),
+            IrBrand(10002, "Middle", "Middle", "middle", 1), IrBrand(10003, "Zulu", "Zulu", "zulu", 1))
+        var brands by mutableStateOf(allBrands)
+        var query by mutableStateOf("")
+        var loadingBrand by mutableStateOf<Int?>(null)
+        var searching by mutableStateOf(false)
+        var clicks = 0
+        var actualFontScale = 0f
+        compose.setContent {
+            actualFontScale = LocalDensity.current.fontScale
+            IrRemoteTheme(darkTheme = dark, dynamicColor = dynamic, pureBlackBackground = black) {
+                ProvideExpressiveCanvas {
+                    Surface(Modifier.fillMaxSize(), color = ExpressiveSurface.canvas) {
+                        BrandSelectionView(brands, rememberLazyListState(), query, IrCategory(1, "TV", "TV", "tv"),
+                            isLoading = searching || loadingBrand != null,
+                            onSearchChange = { query = it },
+                            onBrandClick = { clicks++; loadingBrand = it.brandIdx },
+                            loadingBrandId = loadingBrand)
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        assertEquals(fontScale, actualFontScale, 0f)
+        val alpha = compose.onNodeWithText("Alpha")
+        val rail = compose.onNodeWithContentDescription(app.getString(R.string.screen_brand_index))
+        capture("brands_${name}_before")
+        alpha.performTouchInput { down(center) }
+        // A scroll container defers its press indication until the platform tap timeout.
+        compose.mainClock.advanceTimeBy(android.view.ViewConfiguration.getTapTimeout().toLong())
+        compose.waitForIdle()
+        assertEquals(0, clicks)
+        capture("brands_${name}_pressed")
+        alpha.performTouchInput { up() }
+        compose.waitForIdle()
+        assertEquals(1, clicks)
+        assertEquals(allBrands.first().brandIdx, loadingBrand)
+        alpha.assertIsNotEnabled()
+        rail.assertIsDisplayed().assertIsNotEnabled()
+        rail.performSemanticsAction(SemanticsActions.SetProgress) { assertEquals(false, it(25f)) }
+        compose.onNodeWithTag("brand_code_loading").assertIsDisplayed().assert(SemanticsMatcher.expectValue(
+            androidx.compose.ui.semantics.SemanticsProperties.LiveRegion, androidx.compose.ui.semantics.LiveRegionMode.Polite))
+        alpha.performTouchInput { click() }
+        assertEquals(1, clicks)
+        capture("brands_${name}_busy")
+        compose.runOnIdle { loadingBrand = null; searching = true; query = "a" }
+        rail.assertIsDisplayed().assertIsNotEnabled()
+        compose.onNodeWithTag("brand_code_loading").assertDoesNotExist()
+        compose.runOnIdle { searching = false; query = "" }
+        rail.assertIsEnabled()
+        rail.performTouchInput { down(androidx.compose.ui.geometry.Offset(center.x, 1f)) }
+        compose.waitForIdle()
+        val bubble = compose.onNodeWithTag("brand_index_bubble", useUnmergedTree = true)
+        bubble.assertIsDisplayed().assertWidthIsEqualTo(56.dp).assertHeightIsEqualTo(56.dp)
+        fun captureBubble(suffix: String) = screenshotDifferences.collectScreenshotDifference {
+            bubble.captureRoboImage("src/test/screenshots/expressive_brands_${name}_bubble_$suffix.webp", roborazziOptions = options)
+        }
+        captureBubble("first")
+        rail.performTouchInput { moveTo(androidx.compose.ui.geometry.Offset(center.x, height - 1f)) }
+        compose.waitForIdle()
+        captureBubble("last")
+        rail.performTouchInput { up() }
+        compose.waitForIdle()
+        bubble.assertDoesNotExist()
+        compose.onNodeWithText("Zulu").assertIsDisplayed()
+        capture("brands_${name}_after")
+        rail.performSemanticsAction(SemanticsActions.RequestFocus) { it() }
+        rail.performKeyInput { pressKey(androidx.compose.ui.input.key.Key.MoveHome) }
+        compose.onNodeWithText("Alpha").assertIsDisplayed()
+        compose.runOnIdle { brands = emptyList() }
+        compose.onNodeWithText(app.getString(R.string.add_brand_empty_category)).assertIsDisplayed()
+        capture("brands_${name}_empty")
+        compose.onNode(hasSetTextAction()).performTextInput("Missing")
+        compose.onNodeWithText(app.getString(R.string.screen_no_brand_match, "Missing")).assertIsDisplayed()
+        capture("brands_${name}_no_match")
+    }
 
     @Test
     fun categoryPressDefersSelectionUntilReleaseAndPreservesSelectedSemantics() {
