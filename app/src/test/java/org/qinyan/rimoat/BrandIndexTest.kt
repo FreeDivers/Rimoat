@@ -8,6 +8,17 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class BrandIndexTest {
+    @Test fun popularBrandsUseCatalogIdsAndKeepEveryMatchIncludingBothOtherEntries() {
+        val ids = listOf(483, 58, 27, 59, 60, 0, 1745)
+        val brands = ids.reversed().map { IrBrand(it, "Source $it", "Display $it", "index", 1) }
+        assertEquals(ids, org.qinyan.rimoat.data.popularCatalogBrands("tv", brands).map { it.brandIdx })
+        val five = brands.filterNot { it.isOther }
+        assertEquals(5, org.qinyan.rimoat.data.popularCatalogBrands("tv", five).size)
+        assertEquals(listOf(40, 4, 25, 50, 63, 38), org.qinyan.rimoat.data.popularCatalogBrands("fan",
+            listOf(38, 63, 50, 25, 4, 40).map { IrBrand(it, "", "Example", "example", 1) }).map { it.brandIdx })
+        assertTrue(org.qinyan.rimoat.data.popularCatalogBrands("tv", listOf(brand(9999, "Xiaomi", "xiaomi"))).isEmpty())
+    }
+
     private fun brand(id: Int, name: String, pinyin: String, english: String = "") =
         IrBrand(id, name, english, pinyin, 1)
 

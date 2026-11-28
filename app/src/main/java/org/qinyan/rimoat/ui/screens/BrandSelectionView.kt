@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import org.qinyan.rimoat.ui.motion.AppMotion
 import org.qinyan.rimoat.ui.motion.StateFade
 import androidx.compose.ui.unit.sp
+import org.qinyan.rimoat.data.popularCatalogBrands
 import org.qinyan.rimoat.data.db.IrBrand
 import org.qinyan.rimoat.data.db.IrCategory
 import kotlin.math.abs
@@ -92,18 +93,10 @@ fun BrandSelectionView(
     }
     val wide = rememberWideLayout()
     val density = LocalDensity.current
-    val showPopular = searchQuery.isBlank()
+    val popular = remember(brands, category?.code) { popularCatalogBrands(category?.code, brands) }
+    val showPopular = searchQuery.isBlank() && popular.isNotEmpty()
     val positions = remember(groups, showPopular, wide) { brandHeaderPositions(groups, if (showPopular && !wide) 1 else 0) }
     val letters = remember(positions) { ('A'..'Z').toList() + if ('#' in positions) listOf('#') else emptyList() }
-    val popularNames = remember(category?.code) {
-        org.qinyan.rimoat.data.popularCatalogBrandNames(category?.code)
-    }
-    val popular = remember(brands, popularNames) {
-        val matches = popularNames.mapNotNull { name ->
-            brands.firstOrNull { it.nameCn == name || it.nameEn.equals(name, true) }
-        }
-        matches.take(if (matches.size >= 6) 6 else 4)
-    }
 
     val popularContent: @Composable () -> Unit = {
                             Column(Modifier.padding(bottom = 12.dp)) {

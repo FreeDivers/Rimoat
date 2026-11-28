@@ -106,7 +106,7 @@ class AddLearningLandscapeRoborazziTest {
     @Test fun brandsSearchAndAlphabetIndexReachFirstMiddleAndLastGroup() {
         val brands = listOf(
             IrBrand(1, "阿尔法", "Alpha", "alpha", 1), IrBrand(2, "中间", "Middle", "middle", 1),
-            IrBrand(3, "末尾", "Zulu", "zulu", 1), IrBrand(4, "小米", "Xiaomi", "xiaomi", 1))
+            IrBrand(3, "末尾", "Zulu", "zulu", 1), IrBrand(483, "小米", "Xiaomi", "xiaomi", 1))
         var query by mutableStateOf("")
         var selected: IrBrand? = null
         show {
