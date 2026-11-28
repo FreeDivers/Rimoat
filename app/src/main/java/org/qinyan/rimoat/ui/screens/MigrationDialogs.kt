@@ -108,10 +108,14 @@ fun MigrationImportDialog(document: ImportDocument, existingIds: Set<String>, bu
                     item { Text(stringResource(R.string.migration_preferences_title), style = MaterialTheme.typography.titleMedium,
                         modifier = Modifier.semantics { heading() }) }
                     if (showDynamic) item {
-                        MigrationToggle(stringResource(R.string.migration_dynamic_colors), dynamic, !busy) { dynamic = it }
+                        MigrationToggle(stringResource(R.string.migration_dynamic_colors,
+                            stringResource(if (document.backup.preferences?.dynamicColors == true) R.string.theme_dynamic else R.string.theme_default_green)),
+                            dynamic, !busy) { dynamic = it }
                     }
                     if (showBlack) item {
-                        MigrationToggle(stringResource(R.string.migration_pure_black), black, !busy) { black = it }
+                        MigrationToggle(stringResource(R.string.migration_pure_black,
+                            stringResource(if (document.backup.preferences?.pureBlack == true) R.string.control_on else R.string.control_off)),
+                            black, !busy) { black = it }
                     }
                 }
                 item { Text(stringResource(R.string.migration_snapshot_note), style = MaterialTheme.typography.bodyMedium) }

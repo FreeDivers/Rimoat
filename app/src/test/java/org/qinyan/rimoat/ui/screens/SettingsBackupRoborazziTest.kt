@@ -374,8 +374,8 @@ class SettingsBackupRoborazziTest {
             }
 
             composeRule.onNodeWithText(app.getString(R.string.migration_import_title)).assertIsDisplayed()
-            composeRule.onNodeWithText(app.getString(R.string.migration_dynamic_colors)).assertDoesNotExist()
-            composeRule.onNodeWithText(app.getString(R.string.migration_pure_black)).assertIsDisplayed()
+            composeRule.onNodeWithText(app.getString(R.string.migration_dynamic_colors, app.getString(R.string.theme_dynamic))).assertDoesNotExist()
+            composeRule.onNodeWithText(app.getString(R.string.migration_pure_black, app.getString(R.string.control_on))).assertIsDisplayed()
             screenshotDifferences.collectScreenshotDifference {
                 composeRule.onNode(isDialog()).captureToImage().asAndroidBitmap().captureRoboImage(
                     filePath = "src/test/screenshots/import_dialog_no_dynamic_color.webp",
@@ -383,7 +383,7 @@ class SettingsBackupRoborazziTest {
                 )
             }
 
-            composeRule.onNodeWithText(app.getString(R.string.migration_pure_black)).performClick()
+            composeRule.onNodeWithText(app.getString(R.string.migration_pure_black, app.getString(R.string.control_on))).performClick()
             composeRule.onNodeWithText(app.getString(R.string.migration_import_confirm)).performClick()
             val success = app.resources.getQuantityString(R.plurals.msg_import_finished, 1, 1)
             composeRule.waitUntil(timeoutMillis = 15_000) {
@@ -424,7 +424,7 @@ class SettingsBackupRoborazziTest {
             }
         }
         composeRule.onNodeWithText(app.getString(R.string.migration_preferences_title)).assertDoesNotExist()
-        composeRule.onNodeWithText(app.getString(R.string.migration_dynamic_colors)).assertDoesNotExist()
+        composeRule.onNodeWithText(app.getString(R.string.migration_dynamic_colors, app.getString(R.string.theme_dynamic))).assertDoesNotExist()
         composeRule.onNodeWithText(app.getString(R.string.migration_import_confirm)).assertIsNotEnabled()
     }
 
@@ -451,7 +451,7 @@ class SettingsBackupRoborazziTest {
             }
         }
         composeRule.onNodeWithText(app.getString(R.string.migration_preferences_title)).assertIsDisplayed()
-        composeRule.onNodeWithText(app.getString(R.string.migration_dynamic_colors)).assertIsDisplayed().performClick()
+        composeRule.onNodeWithText(app.getString(R.string.migration_dynamic_colors, app.getString(R.string.theme_dynamic))).assertIsDisplayed().performClick()
         composeRule.onNodeWithText(app.getString(R.string.migration_import_confirm)).performClick()
         composeRule.runOnIdle {
             assertEquals(PortablePreferences(dynamicColors = true, pureBlack = null), importedPreferences)
