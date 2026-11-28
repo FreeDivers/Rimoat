@@ -54,7 +54,9 @@ import androidx.compose.ui.platform.SoundEffect
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.test.*
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsDisplayed
@@ -237,14 +239,90 @@ class ExpressiveRemoteControlsRoborazziTest {
             }
         }
         val slider = compose.onNodeWithContentDescription(AppStrings.get(R.string.control_timer_duration))
-        assertEquals(59, slider.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].steps)
+        assertEquals(1, slider.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].steps)
         compose.runOnIdle { timerOptions = (0..120 step 2).toList() }
-        assertEquals(59, slider.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].steps)
-        slider.performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(45f)) }
+        assertEquals(3, slider.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].steps)
+        slider.performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(3f)) }
         compose.runOnIdle { assertEquals(90, timerOptions[selected]) }
         compose.runOnIdle { selected = 17 }
         slider.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, localizedTimerDurationLabel(34)))
-        assertEquals(17f, slider.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current)
+        assertEquals(1f, slider.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current)
+    }
+
+    @Test @Config(qualifiers = "en-rUS-w320dp-h891dp-mdpi")
+    fun timerCoarseLightUsesExactReading() = exerciseTimerSlider(670, "light")
+
+    @Test @Config(qualifiers = "en-rUS-w320dp-h891dp-mdpi")
+    fun timerShortLightKeepsEveryStop() = exerciseTimerSlider(660, "light")
+
+    @Test fun timerCoarseDarkKeepsEveryActionReachable() = exerciseTimerSlider(670, "dark", dark = true)
+
+    @Test fun timerShortDarkKeepsEveryActionReachable() = exerciseTimerSlider(660, "dark", dark = true)
+
+    @Test @Config(qualifiers = "en-rUS-w320dp-h891dp-mdpi")
+    fun timerCoarseAmoledSupportsDoubleFont() = exerciseTimerSlider(670, "amoled_large", dark = true, black = true, fontScale = 2f)
+
+    @Test @Config(qualifiers = "en-rUS-w320dp-h891dp-mdpi")
+    fun timerShortAmoledSupportsDoubleFont() = exerciseTimerSlider(660, "amoled_large", dark = true, black = true, fontScale = 2f)
+
+    @Test @Config(qualifiers = "en-rUS-w320dp-h891dp-mdpi")
+    fun timerCoarseDynamicSupportsDoubleFont() = exerciseTimerSlider(670, "dynamic_large", dynamic = true, fontScale = 2f)
+
+    @Test @Config(qualifiers = "en-rUS-w320dp-h891dp-mdpi")
+    fun timerShortDynamicSupportsDoubleFont() = exerciseTimerSlider(660, "dynamic_large", dynamic = true, fontScale = 2f)
+
+    private fun exerciseTimerSlider(protocol: Int, theme: String, dark: Boolean = false,
+        black: Boolean = false, dynamic: Boolean = false, fontScale: Float = 1f) {
+        RuntimeEnvironment.setFontScale(fontScale)
+        val fullOptions = AcTimerOptions.forProtocol(protocol)
+        val stops = timerSliderOptions(fullOptions)
+        val current = if (protocol == 670) 61 else 60
+        var visible by mutableStateOf(true)
+        val sent = mutableListOf<Int>()
+        compose.setContent {
+            IrRemoteTheme(darkTheme = dark, dynamicColor = dynamic, pureBlackBackground = black) {
+                ProvideExpressiveCanvas {
+                    Surface(Modifier.fillMaxSize(), color = ExpressiveSurface.canvas) {
+                        if (visible) AcTimerBottomSheet(fullOptions, current, true,
+                            onDismiss = { visible = false }, onSend = { sent += it },
+                            nowMillis = { 1_704_110_400_000L })
+                    }
+                }
+            }
+        }
+        val prefix = "expressive_timer_slider_${protocol}_$theme"
+        val title = compose.onNodeWithText(AppStrings.get(R.string.control_timer_off))
+        val layouts = mutableListOf<TextLayoutResult>()
+        title.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        assertEquals(fontScale, layouts.single().layoutInput.density.fontScale, 0f)
+        val reading = compose.onNode(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+        val slider = compose.onNodeWithContentDescription(AppStrings.get(R.string.control_timer_duration))
+        val set = compose.onNode(hasText(AppStrings.get(R.string.control_set_timer)) and hasClickAction())
+        val disable = compose.onNode(hasText(AppStrings.get(R.string.control_disable_timer)) and hasClickAction())
+        reading.performScrollTo().assertTextEquals(localizedTimerDurationLabel(current))
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, localizedTimerDurationLabel(current)))
+        slider.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, localizedTimerDurationLabel(current)))
+        capture("${prefix}_initial", dialog = true)
+        slider.performScrollTo().performTouchInput {
+            swipe(Offset(width * .25f, centerY), Offset(width * .65f, centerY), durationMillis = 300)
+        }
+        val progress = slider.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo]
+        assertEquals(stops.size - 2, progress.steps)
+        val minutes = stops[progress.current.toInt()]
+        assertTrue(minutes > current)
+        assertTrue(minutes in fullOptions)
+        if (protocol == 670) assertEquals(0, minutes % 30)
+        reading.assertTextEquals(localizedTimerDurationLabel(minutes))
+        assertTrue(sent.isEmpty())
+        capture("${prefix}_dragged", dialog = true)
+        slider.performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(progress.current + 1f)) }
+        val next = stops[progress.current.toInt() + 1]
+        reading.assertTextEquals(localizedTimerDurationLabel(next))
+        assertTrue(sent.isEmpty())
+        set.performClick()
+        compose.runOnIdle { assertEquals(listOf(next), sent) }
+        compose.waitForIdle()
+        compose.onNode(isDialog()).assertDoesNotExist()
     }
 
     @Test fun timerSendingDisablesControlsAndSubmitsOnlyOnce() {

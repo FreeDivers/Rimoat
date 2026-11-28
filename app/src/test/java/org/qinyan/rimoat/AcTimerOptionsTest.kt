@@ -5,8 +5,36 @@ import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test
 import java.io.File
+import org.qinyan.rimoat.ui.components.timerSliderOptions
 
 class AcTimerOptionsTest {
+    @Test fun minuteTimerUsesHalfHourSliderStops() {
+        assertEquals((0..1440 step 30).toList(), timerSliderOptions(AcTimerOptions.forProtocol(670)))
+    }
+
+    @Test fun quarterHourTimerUsesHalfHourSliderStops() {
+        assertEquals((0..1440 step 30).toList(), timerSliderOptions(AcTimerOptions.forProtocol(671)))
+    }
+
+    @Test fun timerStartingAtOneHourDoesNotInventHalfHourOption() {
+        assertEquals(listOf(0) + (60..1440 step 30).toList(), timerSliderOptions(AcTimerOptions.forProtocol(667)))
+    }
+
+    @Test fun twelveHourMinuteTimerKeepsItsSupportedSliderRange() {
+        assertEquals((0..720 step 30).toList(), timerSliderOptions(AcTimerOptions.forProtocol(645)))
+    }
+
+    @Test fun shortOptionListsKeepEveryStopAndAllCoarseStopsAreSupported() {
+        for (protocol in 628..678) {
+            val full = AcTimerOptions.forProtocol(protocol)
+            val stops = timerSliderOptions(full)
+            assertTrue(stops.size <= 49)
+            assertTrue(stops.all { it in full })
+            if (full.size <= 49) assertEquals(full, stops)
+            else assertTrue(stops.all { it % 30 == 0 })
+        }
+    }
+
     @Test fun everyBundledTimerHasCanonicalOptions() {
         val features = Json.parseToJsonElement(File("src/main/assets/ac_features.json").readText()).jsonObject
         val declared = features.filterValues { v -> v.jsonObject.getValue("keys").jsonArray.any { it.jsonPrimitive.int == 876 } }.keys.map { it.toInt() }.toSet()

@@ -6,6 +6,8 @@ import org.qinyan.rimoat.i18n.localizedTimerDurationLabel
 import org.qinyan.rimoat.i18n.localizedTimerTargetLabel
 import org.qinyan.rimoat.i18n.rememberLocalizedDateTimeFormatter
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
@@ -28,6 +30,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.foundation.shape.CircleShape
@@ -45,6 +52,9 @@ import kotlin.math.roundToInt
 internal fun timerPresets(options: List<Int>): List<Int> =
     listOf(30, 60, 120, 240, 480).filter { it in options }.take(4)
 
+internal fun timerSliderOptions(options: List<Int>): List<Int> =
+    if (options.size <= 49) options else options.filter { it % 30 == 0 }
+
 internal fun CoroutineScope.hideTimerSheet(hide: suspend () -> Unit, onDismiss: () -> Unit) =
     launch { hide() }.also { job -> job.invokeOnCompletion { onDismiss() } }
 
@@ -55,16 +65,18 @@ internal fun TimerDurationSlider(options: List<Int>, selected: Int, enabled: Boo
     val context = LocalContext.current
     val durationLabel = stringResource(R.string.control_timer_duration)
     val selectedDurationLabel = localizedTimerDurationLabel(options[selected], context)
-    key(options) {
+    val stops = remember(options) { timerSliderOptions(options) }
+    val selectedStop = stops.indices.minBy { abs(stops[it] - options[selected]) }
+    key(stops) {
         val sliderState = rememberSliderState(
-            value = selected.toFloat(), steps = options.size - 2,
-            trackRange = 0f..options.lastIndex.toFloat()
+            value = selectedStop.toFloat(), steps = stops.size - 2,
+            trackRange = 0f..stops.lastIndex.toFloat()
         )
-        LaunchedEffect(selected) {
-            if (sliderState.value.roundToInt() != selected) sliderState.value = selected.toFloat()
+        LaunchedEffect(selectedStop) {
+            if (sliderState.value.roundToInt() != selectedStop) sliderState.value = selectedStop.toFloat()
         }
         Slider(state = sliderState, onValueChange = { value ->
-            val next = value.roundToInt().coerceIn(options.indices)
+            val next = options.indexOf(stops[value.roundToInt().coerceIn(stops.indices)])
             if (next != selected) {
                 onSelect(next)
                 // One tick per changed stop, capped by the shared 60ms selection throttle.
@@ -130,12 +142,12 @@ fun AcTimerBottomSheet(options: List<Int>, currentMinutes: Int, powerOn: Boolean
                             style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        ActionIconButton(stringResource(R.string.control_shorten_timer), { select(selected - 1) }, enabled = selected > 0 && !sending) {
-                            Icon(Icons.Rounded.Remove, stringResource(R.string.control_shorten_timer))
+                        TimerStepButton(stringResource(R.string.control_shorten_timer), { selected = (selected - 1).coerceAtLeast(0) }, enabled = selected > 0 && !sending) {
+                            Icon(Icons.Rounded.Remove, contentDescription = null)
                         }
                         TimerDurationSlider(options, selected, !sending, { selected = it }, Modifier.weight(1f))
-                        ActionIconButton(stringResource(R.string.control_extend_timer), { select(selected + 1) }, enabled = selected < options.lastIndex && !sending) {
-                            Icon(Icons.Rounded.Add, stringResource(R.string.control_extend_timer))
+                        TimerStepButton(stringResource(R.string.control_extend_timer), { selected = (selected + 1).coerceAtMost(options.lastIndex) }, enabled = selected < options.lastIndex && !sending) {
+                            Icon(Icons.Rounded.Add, contentDescription = null)
                         }
                     }
                 }
@@ -211,6 +223,28 @@ fun AcTimerBottomSheet(options: List<Int>, currentMinutes: Int, powerOn: Boolean
         }
     }
     }
+    }
+}
+
+@Composable
+private fun TimerStepButton(label: String, onStep: () -> Unit, enabled: Boolean,
+    content: @Composable () -> Unit) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val controller = rememberRemoteKeyController(interactionSource, enabled, learning = false,
+        onClick = onStep, onRepeat = onStep)
+    val pressed by interactionSource.collectIsPressedAsState()
+    val repeatLabel = stringResource(R.string.control_repeat_action, label)
+    HoldTooltip(label, pressed) {
+        IconButton(onClick = controller.click, enabled = enabled, interactionSource = interactionSource,
+            shapes = IconButtonDefaults.shapes(),
+            modifier = controller.hapticModifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).clearAndSetSemantics {
+                contentDescription = label
+                role = Role.Button
+                if (enabled) {
+                    onClick(action = controller.semanticsClick)
+                    customActions = listOf(CustomAccessibilityAction(repeatLabel, controller.accessibleRepeat))
+                } else disabled()
+            }, content = content)
     }
 }
 

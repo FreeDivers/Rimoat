@@ -103,10 +103,41 @@ class SkyworthTimer670RoborazziTest {
                 app.getString(R.string.control_today_time, "13:31"))).assertIsDisplayed()
             capture("${prefix}_before", dialog = true)
 
+            val slider = compose.onNodeWithContentDescription(app.getString(R.string.control_timer_duration))
             val reading = compose.onNode(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
                 and hasAnyAncestor(isDialog()))
+            val plus = compose.onNodeWithContentDescription(app.getString(R.string.control_extend_timer))
+            val minus = compose.onNodeWithContentDescription(app.getString(R.string.control_shorten_timer))
+            plus.performTouchInput { click() }
+            reading.assertTextEquals(localizedTimerDurationLabel(61))
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, localizedTimerDurationLabel(61)))
+            slider.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, localizedTimerDurationLabel(61)))
+            assertEquals(2f, slider.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current)
+            compose.onNodeWithText(app.getString(expectedTimeResource,
+                app.getString(R.string.control_today_time, "13:32"))).assertIsDisplayed()
+            assertTrue(sent.isEmpty())
+            capture("${prefix}_fine", dialog = true)
+            minus.performTouchInput { click() }
+            reading.assertTextEquals(localizedTimerDurationLabel(60))
+            for ((key, first, second) in listOf(Triple(plus, 61, 62), Triple(minus, 61, 60))) {
+                compose.mainClock.autoAdvance = false
+                key.performTouchInput { down(center) }
+                compose.mainClock.advanceTimeBy(400)
+                reading.assertTextEquals(localizedTimerDurationLabel(if (key === plus) 60 else 62))
+                // The scrollable sheet waits for tap intent before emitting its press interaction.
+                compose.mainClock.advanceTimeBy(200)
+                reading.assertTextEquals(localizedTimerDurationLabel(first))
+                compose.mainClock.advanceTimeBy(180)
+                reading.assertTextEquals(localizedTimerDurationLabel(second))
+                key.performTouchInput { up() }
+                compose.mainClock.advanceTimeBy(600)
+                reading.assertTextEquals(localizedTimerDurationLabel(second))
+                assertTrue(sent.isEmpty())
+                compose.mainClock.autoAdvance = true
+                compose.waitForIdle()
+            }
             compose.onNodeWithContentDescription(app.getString(R.string.control_timer_duration))
-                .performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(1440f)) }
+                .performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(48f)) }
             reading.assertTextEquals(localizedTimerDurationLabel(1440))
             compose.onNodeWithContentDescription(app.getString(R.string.control_extend_timer)).assertIsNotEnabled()
             compose.onNodeWithText(app.getString(expectedTimeResource,
