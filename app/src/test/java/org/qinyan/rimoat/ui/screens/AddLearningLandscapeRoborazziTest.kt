@@ -85,6 +85,20 @@ class AddLearningLandscapeRoborazziTest {
             pairingKeyGroup(RemoteButton("volume", "Personal label", key = org.qinyan.rimoat.data.ButtonKey.VOLUME_UP), app))
         assertEquals(app.getString(R.string.screen_power_group),
             pairingKeyGroup(RemoteButton("switch", "Personal label", key = org.qinyan.rimoat.data.ButtonKey.POWER), app))
+        val cases = mapOf(
+            R.string.screen_power_group to listOf(ButtonKey.POWER, ButtonKey.POWER_ON, ButtonKey.POWER_OFF, ButtonKey.SECOND_POWER),
+            R.string.screen_navigation_sources to listOf(ButtonKey.UP, ButtonKey.DOWN, ButtonKey.LEFT, ButtonKey.RIGHT,
+                ButtonKey.OK, ButtonKey.BACK, ButtonKey.HOME, ButtonKey.MENU, ButtonKey.SOURCE, ButtonKey.INFO),
+            R.string.screen_volume_channels to listOf(ButtonKey.VOLUME_UP, ButtonKey.VOLUME_DOWN, ButtonKey.MUTE,
+                ButtonKey.CHANNEL_UP, ButtonKey.CHANNEL_DOWN)
+        )
+        cases.forEach { (group, keys) -> keys.forEach { key ->
+            listOf("Personal button", "Power", "スイッチ").forEach { label ->
+                assertEquals(app.getString(group), pairingKeyGroup(RemoteButton("custom", label, key = key), app))
+            }
+        } }
+        assertEquals(app.getString(R.string.control_other_group),
+            pairingKeyGroup(RemoteButton("custom", "Power"), app))
     }
 
     @Test fun categoriesKeepLearningEntryBesideSelectableTypes() {

@@ -16,11 +16,23 @@ import org.qinyan.rimoat.data.*
 import org.qinyan.rimoat.data.db.*
 import org.qinyan.rimoat.hardware.IrTransmitterManager
 import org.qinyan.rimoat.ui.viewmodel.*
+import org.qinyan.rimoat.ui.components.isPowerKey
 import java.nio.file.Files
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class PairingProgressTest {
     @get:org.junit.Rule val strings = AppStringsResourceRule()
+
+    @Test fun powerStyleFollowsStableIdentityAfterRenaming() {
+        val powerKeys = setOf(ButtonKey.POWER, ButtonKey.POWER_ON, ButtonKey.POWER_OFF, ButtonKey.SECOND_POWER)
+        for (key in ButtonKey.entries) {
+            for (label in listOf("Personal button", "Power", "スイッチ")) {
+                assertEquals(key.name, key in powerKeys,
+                    RemoteButton("custom", label, key = key, iconName = "menu").isPowerKey())
+            }
+        }
+        assertFalse(RemoteButton("custom", "Power").isPowerKey())
+    }
 
     @Test fun displayMetadataKeepsExistingPairingFingerprintsValid() {
         val button = RemoteButton("catalog", "timer", rawPattern = listOf(9000, 4500, 560), sourceKeyType = 875)
