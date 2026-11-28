@@ -159,13 +159,13 @@ fun RemoteButtonView(
                 Box(
                     modifier = Modifier
                         .padding(top = labelTopPadding)
-                        .heightIn(min = 48.dp)
+                        .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                         .clip(CircleShape)
-                        .clickable(onClick = onSelectState)
+                        .clickable { controller.selectState() }
                         .clearAndSetSemantics {
                             role = Role.Button
                             contentDescription = selectionLabel
-                            onClick { onSelectState(); true }
+                            onClick(action = controller.selectState)
                         },
                     contentAlignment = Alignment.Center
                 ) {
@@ -175,7 +175,7 @@ fun RemoteButtonView(
                         contentColor = MaterialTheme.colorScheme.onSecondaryContainer
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
@@ -190,7 +190,7 @@ fun RemoteButtonView(
                     }
                 }
             } else Box(
-                if (compact) Modifier.padding(top = 4.dp).heightIn(min = 48.dp) else Modifier.padding(top = 8.dp).heightIn(min = 48.dp),
+                Modifier.padding(top = labelTopPadding).heightIn(min = 48.dp),
                 contentAlignment = Alignment.Center
             ) { Text(
                 label,

@@ -876,20 +876,35 @@ class BugFixInteractionRoborazziTest {
 
     @Test
     @Config(shadows = [CountingSystemVibrator::class])
-    fun missingLearningActionHasNoHaptic() {
+    fun selectionEntryHasOneTickAndMissingLearningActionHasNoHaptic() {
         AppStrings.initialize(app)
         Settings.System.putInt(app.contentResolver, Settings.System.HAPTIC_FEEDBACK_ENABLED, 1)
         val shadow = Shadow.extract<CountingSystemVibrator>(app.getSystemService(VibratorManager::class.java).defaultVibrator)
         shadow.setHasVibrator(true)
+        var selections = 0
         var sends = 0
+        var active by mutableStateOf(true)
         compose.setContent {
-            IrRemoteTheme(dynamicColor = false) {
-                RemoteIconButton("Temperature", Icons.Rounded.Add, { sends++ }, isLearningMode = true)
+            CompositionLocalProvider(LocalMotionActive provides active) {
+                IrRemoteTheme(dynamicColor = false) {
+                    Column {
+                        RemoteButtonView("Mode", icon = Icons.Rounded.Add, onClick = { sends++ },
+                            onSelectState = { selections++ }, showSelectionEntry = true)
+                        RemoteIconButton("Temperature", Icons.Rounded.Add, { sends++ }, isLearningMode = true)
+                    }
+                }
             }
         }
         val missing = compose.onNodeWithContentDescription(app.getString(R.string.control_learn, "Temperature"))
         missing.assertIsNotEnabled().performTouchInput { click() }
         compose.runOnIdle { assertTrue(shadow.effects.isEmpty()); assertEquals(0, sends) }
+        val entry = compose.onNodeWithContentDescription(app.getString(R.string.control_select_current, "Mode", "Mode"))
+        entry.performTouchInput { click() }
+        compose.runOnIdle { assertEquals(1, selections); assertEquals(1, shadow.effects.size) }
+        compose.runOnIdle { active = false }
+        compose.waitForIdle()
+        entry.performClick()
+        compose.runOnIdle { assertEquals(1, selections); assertEquals(1, shadow.effects.size) }
     }
 
 
