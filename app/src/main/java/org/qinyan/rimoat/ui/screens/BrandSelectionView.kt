@@ -47,6 +47,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.TextLayoutResult
@@ -76,7 +77,8 @@ fun BrandSelectionView(
     onBrandClick: (IrBrand) -> Unit,
     containerColor: androidx.compose.ui.graphics.Color = ExpressiveSurface.canvas,
     precomputedGroupsCn: List<BrandIndexGroup>? = null,
-    precomputedGroupsEn: List<BrandIndexGroup>? = null
+    precomputedGroupsEn: List<BrandIndexGroup>? = null,
+    loadingBrandId: Int? = null
 ) {
     val motion = AppMotion.current
     val brandContext = androidx.compose.ui.platform.LocalContext.current
@@ -161,6 +163,21 @@ fun BrandSelectionView(
     var viewportHeight by remember { mutableIntStateOf(0) }
     val results: @Composable ColumnScope.() -> Unit = {
         key(category?.id) {
+            if (isLoading && loadingBrandId != null) {
+                val brandName = brands.firstOrNull { it.brandIdx == loadingBrandId }?.displayName(brandContext)
+                val loadingLabel = if (brandName != null) stringResource(R.string.add_brand_loading_codes, brandName)
+                    else stringResource(R.string.screen_loading)
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
+                        .testTag("brand_code_loading")
+                        .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(loadingLabel, style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
+            }
             val activeLetter by remember(positions, listState) {
                 derivedStateOf {
                     positions.entries.lastOrNull { it.value <= listState.firstVisibleItemIndex }?.key
@@ -230,7 +247,7 @@ fun BrandSelectionView(
                     }
                 }
                 // Keep populated results in place while a selected brand's codes load.
-                if (isLoading && brands.isEmpty()) {
+                if (isLoading && loadingBrandId == null && brands.isEmpty()) {
                     LoadingIndicator(Modifier.align(Alignment.Center))
                 }
             }

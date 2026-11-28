@@ -202,4 +202,5 @@
     <string name="screen_leave_learning_title">放弃当前学习？</string>
     <string name="screen_leave_learning_message">现在跳转将会丢弃尚未保存的学习进度。</string>
     <string name="screen_discard_and_switch">放弃并跳转</string>
+    <string name="add_brand_loading_codes">正在加载%1$s的遥控方案</string>
 </resources>

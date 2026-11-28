@@ -19,6 +19,33 @@ import java.nio.file.Files
 class AddRemoteLifecycleTest {
     @get:org.junit.Rule val strings = org.qinyan.rimoat.testing.AppStringsResourceRule()
 
+    @Test fun brandCodeLoadingIdentityClearsOnSearchSuccessFailureAndBack() = scenario { vm, catalog ->
+        val brand = IrBrand(59, "Source", "Example", "example", 1)
+        vm.selectCategory(catalog.category)
+        runCurrent()
+        catalog.brands.getValue("").complete(listOf(brand))
+        runCurrent()
+        vm.selectBrand(brand)
+        runCurrent()
+        assertEquals(brand.brandIdx, vm.uiState.value.loadingBrandId)
+        assertEquals(AddRemoteStep.BRAND, vm.uiState.value.step)
+        vm.searchBrand("Example")
+        runCurrent()
+        assertNull(vm.uiState.value.loadingBrandId)
+        assertTrue(vm.uiState.value.isLoading)
+        catalog.brands.getValue("Example").complete(listOf(brand))
+        runCurrent()
+        vm.selectBrand(brand)
+        runCurrent()
+        catalog.models.complete(emptyList())
+        runCurrent()
+        assertFalse(vm.uiState.value.isLoading)
+        assertNull(vm.uiState.value.loadingBrandId)
+        assertNotNull(vm.uiState.value.error)
+        vm.handleBack()
+        assertNull(vm.uiState.value.loadingBrandId)
+    }
+
     @Test fun selectedCatalogBrandSurvivesDraftAndSaveWhileManualBrandRemainsLiteral() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val dir = Files.createTempDirectory("brand-draft-").toFile()
@@ -61,6 +88,7 @@ class AddRemoteLifecycleTest {
         vm.selectBrand(brand)
         runCurrent()
         assertEquals("", vm.uiState.value.customRemoteName)
+        assertNull(vm.uiState.value.loadingBrandId)
         val suggested = vm.uiState.value.defaultRemoteName as UiText.Resource
         assertEquals(R.string.screen_default_remote_name, suggested.id)
         assertEquals(UiText.CatalogBrand("测试", "Test"), suggested.arguments[0])
