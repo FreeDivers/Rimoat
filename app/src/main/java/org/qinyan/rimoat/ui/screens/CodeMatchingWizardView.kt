@@ -289,13 +289,21 @@ fun CodeMatchingActions(state: AddRemoteUiState, onMatched: () -> Unit, onConfir
                         val measurer = rememberTextMeasurer()
                         val labelStyle = MaterialTheme.typography.labelLarge
                         val density = LocalDensity.current
+                        val layoutDirection = androidx.compose.ui.platform.LocalLayoutDirection.current
+                        val contentPadding = ButtonDefaults.ContentPadding
+                        val sideBySideWidth = remember(noResponse, responded, labelStyle, density, layoutDirection, measurer, contentPadding) {
+                            val labelWidth = with(density) {
+                                maxOf(
+                                    measurer.measure(noResponse, labelStyle, softWrap = false).size.width,
+                                    measurer.measure(responded, labelStyle, softWrap = false).size.width
+                                ).toDp()
+                            }
+                            (labelWidth + contentPadding.calculateLeftPadding(layoutDirection) +
+                                contentPadding.calculateRightPadding(layoutDirection)) * 2 + Spacing.medium
+                        }
                         BoxWithConstraints(
                             Modifier.fillMaxWidth().testTag("pairing_answers_group")
                         ) {
-                            val sideBySideWidth = with(density) {
-                                (measurer.measure(noResponse, labelStyle, softWrap = false).size.width +
-                                    measurer.measure(responded, labelStyle, softWrap = false).size.width).toDp()
-                            } + 84.dp
                             val answerNo = {
                                 HapticHelper.performSelection(haptic, context)
                                 onConfirmTest(false)

@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.LosslessWebPImageIoFormat
@@ -345,7 +346,34 @@ class ExpressiveScreensRoborazziTest {
     @Config(qualifiers = "en-w320dp-h568dp-mdpi")
     fun pairingAnswersKeepBothChoicesReachableWithLargeText() = exercisePairingAnswers(fontScale = 2f)
 
-    private fun exercisePairingAnswers(fontScale: Float) {
+    @Test
+    @Config(qualifiers = "en-w320dp-h568dp-mdpi")
+    fun pairingAnswersStackWhenEqualWidthButtonsCannotFitLongerLabel() =
+        exercisePairingAnswers(1f, name = "equal_width", width = 300.dp, canvas = true)
+
+    @Test
+    @Config(qualifiers = "en-w480dp-h640dp-port-mdpi")
+    fun pairingAnswersStaySideBySideWhenBothLabelsFit() =
+        exercisePairingAnswers(1f, name = "side_by_side", width = 440.dp, canvas = true)
+
+    @Test
+    @Config(qualifiers = "ja-w320dp-h568dp-mdpi")
+    fun pairingAnswersFitJapaneseDarkLargeText() =
+        exercisePairingAnswers(2f, name = "dark_ja_large", dark = true, canvas = true)
+
+    @Test
+    @Config(qualifiers = "en-w320dp-h568dp-mdpi")
+    fun pairingAnswersFitAmoledLargeText() =
+        exercisePairingAnswers(2f, name = "amoled_large", dark = true, black = true, canvas = true)
+
+    @Test
+    @Config(qualifiers = "en-w320dp-h568dp-mdpi")
+    fun pairingAnswersFitDynamicLargeText() =
+        exercisePairingAnswers(2f, name = "dynamic_large", dynamic = true, canvas = true)
+
+    private fun exercisePairingAnswers(fontScale: Float, name: String? = null,
+        width: Dp? = null, dark: Boolean = false, black: Boolean = false,
+        dynamic: Boolean = false, canvas: Boolean = false) {
         RuntimeEnvironment.setFontScale(fontScale)
         AppStrings.initialize(app)
         val model = IrRemoteModel("expressive_code", 1, "TV", 1, "Example", "Example", 1, "", 1)
@@ -354,30 +382,33 @@ class ExpressiveScreensRoborazziTest {
             remotes = listOf(model), testedButton = power, canConfirmTest = true
         ))
         val answers = mutableListOf<Boolean>()
-        val paneWidth = if (fontScale == 1f) 200.dp else 296.dp
-        val prefix = if (fontScale == 1f) "pairing_answers_narrow" else "pairing_answers_large"
+        val paneWidth = width ?: if (fontScale == 1f) 200.dp else 296.dp
+        val prefix = "pairing_answers_" + (name ?: if (fontScale == 1f) "narrow" else "large")
         val noResponse = app.getString(R.string.screen_no_response)
         val responded = app.getString(R.string.screen_responded)
         compose.setContent {
-            IrRemoteTheme(darkTheme = false, dynamicColor = false) {
-                Surface(Modifier.fillMaxSize()) {
-                    Box(contentAlignment = Alignment.TopCenter) {
-                        Column(Modifier.width(paneWidth).verticalScroll(rememberScrollState())) {
-                            CodeMatchingActions(page, onMatched = {}, onConfirmTest = { didRespond ->
-                                answers += didRespond
-                                page = page.copy(
-                                    canConfirmTest = false,
-                                    verifiedFunctions = if (didRespond) setOf(power.id) else emptySet(),
-                                    observations = mapOf(power.id to PairingObservation(
-                                        pairingFingerprint(power),
-                                        if (didRespond) PairingResult.VALID else PairingResult.INVALID,
-                                        sent = true
-                                    ))
-                                )
-                            })
+            IrRemoteTheme(darkTheme = dark, dynamicColor = dynamic, pureBlackBackground = black) {
+                val content: @androidx.compose.runtime.Composable () -> Unit = {
+                    Surface(Modifier.fillMaxSize(), color = if (canvas) ExpressiveSurface.canvas else androidx.compose.material3.MaterialTheme.colorScheme.surface) {
+                        Box(contentAlignment = Alignment.TopCenter) {
+                            Column(Modifier.width(paneWidth).verticalScroll(rememberScrollState())) {
+                                CodeMatchingActions(page, onMatched = {}, onConfirmTest = { didRespond ->
+                                    answers += didRespond
+                                    page = page.copy(
+                                        canConfirmTest = false,
+                                        verifiedFunctions = if (didRespond) setOf(power.id) else emptySet(),
+                                        observations = mapOf(power.id to PairingObservation(
+                                            pairingFingerprint(power),
+                                            if (didRespond) PairingResult.VALID else PairingResult.INVALID,
+                                            sent = true
+                                        ))
+                                    )
+                                })
+                            }
                         }
                     }
                 }
+                if (canvas) ProvideExpressiveCanvas(content) else content()
             }
         }
         val noResponseNode = compose.onNode(hasText(noResponse) and hasClickAction())
@@ -403,6 +434,19 @@ class ExpressiveScreensRoborazziTest {
                     noBounds.bottom <= yesBounds.top || yesBounds.bottom <= noBounds.top)
             assertTrue("The confirmation toolbar remains below the answer group",
                 groupBounds.bottom < toolbarBounds.top)
+            for (label in listOf(noResponse, responded)) {
+                val layouts = mutableListOf<TextLayoutResult>()
+                compose.onNode(hasText(label) and hasClickAction()).performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+                    it(layouts)
+                }
+                assertEquals("Answer labels stay on one line", 1, layouts.single().lineCount)
+            }
+            if (name == "equal_width") assertTrue(noBounds.bottom <= yesBounds.top)
+            if (name == "side_by_side") {
+                assertEquals(noBounds.top, yesBounds.top, 0f)
+                assertEquals(noBounds.width, yesBounds.width, 1f)
+                assertTrue(noBounds.right < yesBounds.left)
+            }
         }
         assertAnswerLayout()
         capture("${prefix}_before")
@@ -434,6 +478,7 @@ class ExpressiveScreensRoborazziTest {
         compose.runOnIdle { page = page.copy(canConfirmTest = false, isSendingTest = true) }
         compose.onNodeWithText(app.getString(R.string.screen_response_question, "Power")).assertIsDisplayed()
         assertAnswerLayout()
+        noResponseNode.assertIsNotEnabled()
         respondedNode.assertIsNotEnabled().performTouchInput { click() }
         compose.runOnIdle { assertEquals(listOf(false, true), answers) }
         compose.runOnIdle { page = page.copy(remotes = listOf(model.copy(remoteId = "other_code"))) }
