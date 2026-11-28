@@ -23,10 +23,10 @@ class ControlAvailabilityTest {
         assertEquals(0,encoded)
     }
     @Test fun smallExtensionCountStillRequiresSpaceForFullContent() {
-        assertTrue(canInlineExtensions(3,411f,790f,500f,150f))
-        assertFalse(canInlineExtensions(3,320f,700f,600f,190f))
-        assertFalse(canInlineExtensions(3,411f,790f,500f,300f))
-        assertFalse(canInlineExtensions(9,600f,1400f,500f,150f))
+        assertTrue(canInlineExtensions(3,411f,790f,150f))
+        assertFalse(canInlineExtensions(3,320f,700f,220f))
+        assertFalse(canInlineExtensions(3,411f,790f,300f))
+        assertFalse(canInlineExtensions(9,600f,1400f,150f))
     }
     @Test fun temperatureLimitsAreNotMissingSignalsAndDoNotEncode() = runBlocking {
         var encoded = 0

@@ -34,6 +34,10 @@ import androidx.compose.ui.res.stringResource
 import org.qinyan.rimoat.data.AcUnavailableReason
 import org.qinyan.rimoat.ui.components.compactExtensionsFit
 import org.qinyan.rimoat.ui.components.AcPresetCard
+import org.qinyan.rimoat.ui.components.ExtensionLayoutItem
+import org.qinyan.rimoat.ui.components.extensionLayoutItem
+import org.qinyan.rimoat.ui.components.labelRes
+import org.qinyan.rimoat.data.visibleAcPresets
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -410,24 +414,17 @@ private fun RemoteControlContent(
                 val acExtraLabels = if (acPanel) acPanelActions(profile, availableAcActions, isLearningMode)
                     .filter { it !in mainAc }.map { stringResource(it.labelRes) } +
                     acRawExtensionButtons(profile).map { localizedAcRawButtonLabel(it) } else emptyList()
-                val acPresetLabels = if (dynamicAc && !isLearningMode) listOf(stringResource(R.string.screen_resend), stringResource(R.string.screen_cool_preset), stringResource(R.string.screen_heat_preset)).filterIndexed { index, _ -> "preset:$index" !in profile.panelLayout.hidden } else emptyList()
-                val extraLabels = if (acPanel) acExtraLabels + acPresetLabels else extras.map { localizedButtonLabel(it) }
-                val inlineGroups = if (acPanel) {
-                    val trailingSlots = (3 - acMainActions.size % 3) % 3
-                    listOf(acExtraLabels.drop(trailingSlots), acPresetLabels).filter { it.isNotEmpty() }
-                } else {
-                    listOf(extraLabels).filter { it.isNotEmpty() }
-                }
-                val inlineCount = if (acPanel) {
-                    if (acExtraLabels.isNotEmpty()) acExtraLabels.size else acPresetLabels.size
-                } else {
-                    extraLabels.size
-                }
+                val acPresetItems = if (dynamicAc && !isLearningMode) profile.visibleAcPresets().map {
+                    ExtensionLayoutItem(stringResource(it.labelRes), preset = true)
+                } else emptyList()
+                val extraLabels = if (acPanel) acExtraLabels + acPresetItems.map { it.label } else extras.map { localizedButtonLabel(it) }
+                val inlineGroups = if (acPanel) listOf(acExtraLabels.map { ExtensionLayoutItem(it) }, acPresetItems)
+                    else listOf(extras.map { it.extensionLayoutItem(localizedButtonLabel(it)) })
                 val inline = !isLearningMode && compactExtensionsFit(
                     rowGroups = inlineGroups,
-                    width = if (wide) maxWidth / 2 else maxWidth,
+                    width = if (wide) maxWidth / 2 else maxWidth - 40.dp,
                     height = maxHeight,
-                    extensionCount = inlineCount
+                    leadingItems = if (acPanel) acMainActions.map { ExtensionLayoutItem(stringResource(it.labelRes)) } else emptyList()
                 )
                 val hasMore = if (acPanel) extraLabels.isNotEmpty() || dynamicAc && isLearningMode else extras.isNotEmpty()
                 if (wide) {

@@ -174,7 +174,7 @@ internal fun LandscapeRemotePanel(
                     val labels = acPanelActions(profile, availableAcActions, isLearningMode).filter { it !in main }.map { stringResource(it.labelRes) } +
                         acRawExtensionButtons(profile).map { localizedAcRawButtonLabel(it) }
                     BoxWithConstraints(Modifier.fillMaxWidth()) {
-                        val inline = compactExtensionsFit(listOf(labels), maxWidth, (availableHeight - commonHeight - 16.dp).coerceAtLeast(0.dp))
+                        val inline = compactExtensionsFit(listOf(labels.map { ExtensionLayoutItem(it) }), maxWidth, (availableHeight - commonHeight - 16.dp).coerceAtLeast(0.dp))
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             if (labels.isNotEmpty()) {
                                 if (!inline) PanelTabs(selectedPage, onPageSelected)
@@ -220,7 +220,7 @@ internal fun LandscapeRemotePanel(
                         }
                     }
                     BoxWithConstraints(Modifier.fillMaxWidth()) {
-                        val inline = compactExtensionsFit(listOf(split.extensions.map { localizedButtonLabel(it) }), maxWidth,
+                        val inline = compactExtensionsFit(listOf(split.extensions.map { it.extensionLayoutItem(localizedButtonLabel(it)) }), maxWidth,
                             (availableHeight - commonHeight - 16.dp).coerceAtLeast(0.dp))
                         val tabs = split.extensions.isNotEmpty() && !inline && (split.common.isNotEmpty() || split.numbers.isNotEmpty())
                         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {

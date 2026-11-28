@@ -8,6 +8,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import org.qinyan.rimoat.data.RemoteButton
 
 private val WordBoundary = Regex("\\s+")
 
@@ -32,35 +33,66 @@ internal fun extensionColumns(
     } ?: 1
 }
 
-/** Conservative space budget: at most two rows, with full labels and the existing 64dp circles. */
-internal fun canInlineExtensions(count: Int, width: Float, height: Float, mainHeight: Float, extraHeight: Float): Boolean =
-    count in 1..6 && width >= 280f && mainHeight + extraHeight + 32f <= height &&
-        extraHeight <= minOf(240f, height * .3f)
+internal data class ExtensionLayoutItem(
+    val label: String,
+    val diameter: Dp = RemoteControlSizes.RegularDiameter,
+    val externalLabel: Boolean = true,
+    val preset: Boolean = false
+)
+
+internal fun RemoteButton.extensionLayoutItem(label: String) = ExtensionLayoutItem(
+    label,
+    diameter = if (isPowerKey()) RemoteControlSizes.PowerDiameter else RemoteControlSizes.RegularDiameter,
+    externalLabel = resolveButtonIcon(key, iconName) != null
+)
+
+/** The scrolling main panel has its own space; only added extension content consumes this budget. */
+internal fun canInlineExtensions(count: Int, width: Float, height: Float, extraHeight: Float): Boolean =
+    count in 1..6 && width >= 280f && extraHeight <= minOf(240f, height * .3f)
 
 @Composable
 internal fun compactExtensionsFit(
-    rowGroups: List<List<String>>,
+    rowGroups: List<List<ExtensionLayoutItem>>,
     width: Dp,
     height: Dp,
-    extensionCount: Int = rowGroups.sumOf { it.size }
+    extensionCount: Int = rowGroups.sumOf { it.size },
+    leadingItems: List<ExtensionLayoutItem> = emptyList()
 ): Boolean {
     val density = LocalDensity.current
     val measurer = rememberTextMeasurer()
     val style = MaterialTheme.typography.labelLarge
-    val cellWidth = with(density) { ((width - 64.dp) / 3).roundToPx().coerceAtLeast(1) }
-    fun labelHeight(text: String): Float = with(density) {
-        measurer.measure(text, style, constraints = Constraints(maxWidth = cellWidth)).size.height.toDp().value
+    val compact = LocalCompactRemoteButtons.current
+    val contentWidth = (width - RemoteControlSizes.CardHorizontalPadding * 2).coerceAtLeast(1.dp)
+    var extraHeight = 0.dp
+    rowGroups.forEachIndexed { index, items ->
+        if (items.isEmpty()) return@forEachIndexed
+        val leading = if (index == 0) leadingItems else emptyList()
+        val combined = leading + items
+        val presets = combined.all { it.preset }
+        val columns = extensionColumns(combined.map { it.label }, contentWidth,
+            labelHorizontalPadding = if (presets) 32.dp else 8.dp).coerceAtMost(combined.size)
+        val leadingColumns = if (leading.isEmpty()) columns else
+            extensionColumns(leading.map { it.label }, contentWidth).coerceAtMost(leading.size)
+        fun itemHeight(item: ExtensionLayoutItem, cellWidth: Dp): Dp {
+            if (!item.externalLabel && !item.preset) return item.diameter
+            val textWidth = (cellWidth - if (item.preset) 32.dp else 0.dp).coerceAtLeast(1.dp)
+            val labelHeight = with(density) {
+                measurer.measure(item.label, style,
+                    constraints = Constraints(maxWidth = textWidth.roundToPx().coerceAtLeast(1)))
+                    .size.height.toDp()
+            }
+            return if (item.preset) (labelHeight + 16.dp).coerceAtLeast(48.dp)
+            else item.diameter + RemoteControlSizes.labelTopPadding(compact) +
+                labelHeight.coerceAtLeast(RemoteControlSizes.LabelMinHeight)
+        }
+        fun rowsHeight(values: List<ExtensionLayoutItem>, columnCount: Int): Dp {
+            val cellWidth = (contentWidth - RemoteControlSizes.ColumnGap * (columnCount - 1)) / columnCount
+            val rows = values.chunked(columnCount)
+            return rows.fold(0.dp) { total, row -> total + row.maxOf { itemHeight(it, cellWidth) } } +
+                RemoteControlSizes.RowGap * (rows.size - 1).coerceAtLeast(0)
+        }
+        extraHeight += if (leading.isNotEmpty()) rowsHeight(combined, columns) - rowsHeight(leading, leadingColumns)
+        else rowsHeight(items, columns) + RemoteControlSizes.CardVerticalPadding * 2 + RemoteControlSizes.GroupGap
     }
-    val nonEmptyGroups = rowGroups.filter { it.isNotEmpty() }
-    val allLabels = nonEmptyGroups.flatten()
-    val columns = if (allLabels.isEmpty()) 3 else extensionColumns(allLabels, width - 40.dp)
-    val rows = nonEmptyGroups.flatMap { it.chunked(columns) }
-    val extraHeight = if (rows.isEmpty()) 0f else {
-        rows.sumOf { row ->
-            (64f + 8f + (row.maxOfOrNull(::labelHeight) ?: 20f)).toDouble()
-        }.toFloat() + (rows.size - 1) * 12f + (nonEmptyGroups.size - 1).coerceAtLeast(0) * 8f * density.fontScale
-    }
-    // RemoteControlScreen hosts panels inside a scrollable LazyColumn, so inlining depends on
-    // the extension count and extra height rather than forcing all regular controls into one viewport.
-    return canInlineExtensions(extensionCount, width.value, height.value, 0f, extraHeight)
+    return canInlineExtensions(extensionCount, width.value, height.value, extraHeight.value)
 }

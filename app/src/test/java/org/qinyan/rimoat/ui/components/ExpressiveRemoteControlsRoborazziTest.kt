@@ -48,6 +48,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalSoundEffect
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.SoundEffect
@@ -687,6 +688,56 @@ class ExpressiveRemoteControlsRoborazziTest {
         increase.assertIsNotEnabled()
         compose.onNodeWithContentDescription(app.getString(R.string.control_power_on)).assertIsEnabled().performClick()
         compose.runOnIdle { assertEquals(2, sends); assertTrue(state.powerOn) }
+    }
+
+    @Test fun extensionHeightBudgetIncludesLabelsAndPowerKeys() {
+        assertTrue(canInlineExtensions(3, 320f, 800f, 240f))
+        assertFalse(canInlineExtensions(3, 320f, 800f, 241f))
+        assertFalse(canInlineExtensions(3, 320f, 600f, 181f))
+        assertFalse(canInlineExtensions(7, 320f, 1200f, 100f))
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h891dp-mdpi")
+    fun narrowLargeTextExtensionsRespectMeasuredGridHeight() {
+        RuntimeEnvironment.setFontScale(2f)
+        val buttons = listOf(
+            RemoteButton("power", "Power", key = ButtonKey.POWER),
+            RemoteButton("light", "Display lighting", key = ButtonKey.LIGHT),
+            RemoteButton("sleep", "Sleep setting", key = ButtonKey.SLEEP),
+            RemoteButton("swing", "Air direction", key = ButtonKey.SWING)
+        )
+        var inline = true
+        var actualHeight = 0f
+        compose.setContent {
+            IrRemoteTheme(dynamicColor = false) {
+                val density = androidx.compose.ui.platform.LocalDensity.current
+                val fits = compactExtensionsFit(listOf(buttons.map { it.extensionLayoutItem(it.label) }), 280.dp, 800.dp)
+                SideEffect { inline = fits }
+                Box(Modifier.padding(20.dp).then(Modifier.onSizeChanged { actualHeight = it.height / density.density })) {
+                    RemoteFunctionGrid(buttons, {}, null, false)
+                }
+            }
+        }
+        compose.runOnIdle {
+            assertFalse(inline)
+            assertTrue("The actual key grid exceeds the inline height budget", actualHeight > 240f)
+        }
+    }
+
+    @Test fun longExtensionsIncludeTheHeightOfReflowedMainControls() {
+        var inline = true
+        compose.setContent {
+            IrRemoteTheme(dynamicColor = false) {
+                val fits = compactExtensionsFit(
+                    rowGroups = listOf(listOf(ExtensionLayoutItem("DehumidificationConfiguration"))),
+                    width = 280.dp, height = 800.dp,
+                    leadingItems = listOf("Mode", "Fan", "Swing").map { ExtensionLayoutItem(it) }
+                )
+                SideEffect { inline = fits }
+            }
+        }
+        compose.runOnIdle { assertFalse("Reflowing the main grid also consumes the extension budget", inline) }
     }
 
     @Test fun powerKeysKeepTheirAccentInLightTheme() = exercisePowerPanels("light")
