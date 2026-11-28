@@ -50,13 +50,15 @@ internal fun rememberRemoteKeyController(
     onClick: () -> Unit,
     onRepeat: (() -> Unit)? = null,
     onSelectState: (() -> Unit)? = null,
-    onUnavailable: (() -> Unit)? = null
+    onUnavailable: (() -> Unit)? = null,
+    busy: Boolean = false
 ): RemoteKeyController {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val sceneActive = LocalMotionActive.current
     val latestSceneActive by rememberUpdatedState(sceneActive)
     val latestEnabled by rememberUpdatedState(enabled)
     val latestLearning by rememberUpdatedState(learning)
+    val latestBusy by rememberUpdatedState(busy)
     val latestClick by rememberUpdatedState(onClick)
     val latestRepeat by rememberUpdatedState(onRepeat)
     val latestSelect by rememberUpdatedState(onSelectState)
@@ -65,17 +67,19 @@ internal fun rememberRemoteKeyController(
     val gesture = remember(interactionSource) { RemoteKeyGesture() }
     val haptic = LocalHapticFeedback.current
     val context = LocalContext.current
-    val clickHaptic = rememberPressHaptic(interactionSource, enabled && sceneActive && resumed, learning)
+    val clickHaptic = rememberPressHaptic(interactionSource, enabled && !busy && sceneActive && resumed, learning)
     val latestClickHaptic by rememberUpdatedState(clickHaptic)
     val longPressTimeout = LocalViewConfiguration.current.longPressTimeoutMillis
     val canInteract = { latestSceneActive && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) }
     val canHold = { canInteract() && latestEnabled && !latestLearning && latestRepeat != null }
+    val canRepeat = { canHold() && !latestBusy }
     val repeatAction: () -> Unit = {
         HapticHelper.performSelection(haptic, context)
         latestRepeat?.invoke()
     }
-    val accessibleRepeat = rememberAccessibleRepeat(enabled && !learning && sceneActive && resumed,
-        onRepeat?.let { repeatAction }, canHold)
+    val accessibleRepeat = rememberAccessibleRepeat(enabled && !busy && !learning && sceneActive && resumed,
+        onRepeat?.let { repeatAction }, canRepeat)
+    LaunchedEffect(busy) { if (busy) accessibleRepeat.cancel() }
 
     DisposableEffect(lifecycle, gesture, accessibleRepeat) {
         val observer = LifecycleEventObserver { _, _ ->
@@ -98,7 +102,7 @@ internal fun rememberRemoteKeyController(
     }
 
     val selectState: () -> Boolean = {
-        if (!canInteract() || !latestEnabled || latestLearning || latestSelect == null) false
+        if (!canInteract() || !latestEnabled || latestBusy || latestLearning || latestSelect == null) false
         else {
             HapticHelper.performSelection(haptic, context)
             latestSelect?.invoke()
@@ -112,8 +116,8 @@ internal fun rememberRemoteKeyController(
                 is PressInteraction.Press -> {
                     gesture.job?.cancel()
                     gesture.press = interaction
-                    gesture.consumed = !canInteract()
-                    if (canInteract() && latestEnabled && !latestLearning) {
+                    gesture.consumed = !canInteract() || latestBusy
+                    if (canInteract() && latestEnabled && !latestBusy && !latestLearning) {
                         gesture.job = launch {
                             if (latestSelect != null) {
                                 delay(longPressTimeout)
@@ -125,7 +129,7 @@ internal fun rememberRemoteKeyController(
                                 delay(450)
                                 while (canHold()) {
                                     gesture.consumed = true
-                                    repeatAction()
+                                    if (!latestBusy) repeatAction()
                                     delay(180)
                                 }
                             }
@@ -145,7 +149,7 @@ internal fun rememberRemoteKeyController(
     }
 
     fun diagnose(immediate: Boolean): Boolean {
-        if (!canInteract() || latestEnabled || latestUnavailable == null) return false
+        if (!canInteract() || latestBusy || latestEnabled || latestUnavailable == null) return false
         val taps = gesture.unavailableTaps
         val now = SystemClock.uptimeMillis()
         while (taps.isNotEmpty() && now - taps.first() > 5_000) taps.removeFirst()
@@ -157,7 +161,7 @@ internal fun rememberRemoteKeyController(
         return true
     }
     val semanticsClick: () -> Boolean = {
-        if (!canInteract()) false
+        if (!canInteract() || latestBusy) false
         else if (!latestEnabled) diagnose(false)
         else {
             latestClickHaptic()

@@ -64,7 +64,8 @@ fun AcTemperatureCard(
     modeIcon: ImageVector? = null,
     fanLabel: String? = null,
     fanIcon: ImageVector? = null,
-    timerLabel: String? = null
+    timerLabel: String? = null,
+    isTransmitting: Boolean = false
 ) {
     SoundEffectOnInteraction(enabled = false) {
     MaterialTheme(motionScheme = MotionScheme.standard()) {
@@ -143,13 +144,15 @@ fun AcTemperatureCard(
                 val stacked = maxWidth < (144 + 136 * fontScale).dp
                 val decrease: @Composable () -> Unit = {
                     RemoteIconButton(decreaseLabel, Icons.Rounded.Remove, onDecrease, enabled = canDecrease,
-                        isLearningMode = isLearningMode, onLearn = onDecrease,
+                        isLearningMode = isLearningMode, onLearn = onDecrease, isBusy = isTransmitting,
+                        onRepeat = { if (canDecrease) onDecrease() },
                         onUnavailable = onUnavailable?.let { { it(AcAction.TEMP_DOWN) } },
                         unavailableDescription = unavailableDescriptions[AcAction.TEMP_DOWN])
                 }
                 val increase: @Composable () -> Unit = {
                     RemoteIconButton(increaseLabel, Icons.Rounded.Add, onIncrease, enabled = canIncrease,
-                        isLearningMode = isLearningMode, onLearn = onIncrease,
+                        isLearningMode = isLearningMode, onLearn = onIncrease, isBusy = isTransmitting,
+                        onRepeat = { if (canIncrease) onIncrease() },
                         onUnavailable = onUnavailable?.let { { it(AcAction.TEMP_UP) } },
                         unavailableDescription = unavailableDescriptions[AcAction.TEMP_UP])
                 }

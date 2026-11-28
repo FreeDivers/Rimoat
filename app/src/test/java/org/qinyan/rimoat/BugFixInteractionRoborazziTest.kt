@@ -44,6 +44,8 @@ import org.qinyan.rimoat.ui.components.*
 import org.qinyan.rimoat.ui.learning.*
 import org.qinyan.rimoat.ui.motion.LocalMotionActive
 import org.qinyan.rimoat.ui.motion.MotionContent
+import org.qinyan.rimoat.ui.screens.AcRemoteLayout
+import org.qinyan.rimoat.ui.screens.AcLayoutPart
 import org.qinyan.rimoat.ui.screens.AddRemoteScreen
 import org.qinyan.rimoat.ui.screens.RemoteControlScreen
 import org.qinyan.rimoat.ui.screens.RemoteListScreen
@@ -669,11 +671,11 @@ class BugFixInteractionRoborazziTest {
         var active by mutableStateOf(true)
         var enabled by mutableStateOf(true)
         var learning by mutableStateOf(false)
-        val clicks = IntArray(2)
-        val repeats = IntArray(2)
+        val clicks = IntArray(3)
+        val repeats = IntArray(3)
         var learned = 0
         var appliedInputs = Triple(true, true, false)
-        val labels = listOf("Channel", app.getString(DpadDirection.UP.labelRes))
+        val labels = listOf("Channel", app.getString(DpadDirection.UP.labelRes), "Temperature")
         compose.setContent {
             CompositionLocalProvider(LocalMotionActive provides active, LocalLifecycleOwner provides owner) {
                 IrRemoteTheme(dynamicColor = false) {
@@ -685,6 +687,8 @@ class BugFixInteractionRoborazziTest {
                         DpadController(onUp = { clicks[1]++ }, onDown = {}, onLeft = {}, onRight = {}, onOk = {},
                             onRepeat = { repeats[1]++ }, availableKeys = if (enabled) DpadDirection.entries.toSet() else emptySet(),
                             isLearningMode = learning, onLearn = { learned++ })
+                        RemoteIconButton(labels[2], Icons.Rounded.Add, { clicks[2]++ }, enabled = enabled,
+                            onRepeat = { repeats[2]++ }, isLearningMode = learning, onLearn = { learned++ })
                     }
                 }
             }
@@ -810,6 +814,66 @@ class BugFixInteractionRoborazziTest {
         }
     }
 
+    @Test fun temperatureHoldStopsAtBothBoundsAndAccessibleBurstsStayBounded() {
+        AppStrings.initialize(app)
+        val owner = object : LifecycleOwner {
+            val registry = LifecycleRegistry(this)
+            override val lifecycle: Lifecycle get() = registry
+        }
+        owner.registry.currentState = Lifecycle.State.RESUMED
+        var temperature by mutableIntStateOf(28)
+        var active by mutableStateOf(true)
+        val temperatures = mutableListOf<Int>()
+        compose.setContent {
+            CompositionLocalProvider(LocalMotionActive provides active, LocalLifecycleOwner provides owner) {
+                IrRemoteTheme(dynamicColor = false) {
+                    AcTemperatureCard(temperature, true, false, temperature < 30, temperature > 16,
+                        true, false,
+                        { temperature++; temperatures += temperature },
+                        { temperature--; temperatures += temperature }, {})
+                }
+            }
+        }
+        val up = compose.onNodeWithContentDescription(app.getString(R.string.control_temp_up))
+        val down = compose.onNodeWithContentDescription(app.getString(R.string.control_temp_down))
+        compose.mainClock.autoAdvance = false
+        up.performTouchInput { down(center) }
+        compose.mainClock.advanceTimeBy(1_500)
+        compose.runOnIdle { assertEquals(listOf(29, 30), temperatures) }
+        up.assertIsNotEnabled().performTouchInput { up() }
+        down.performTouchInput { down(center) }
+        compose.mainClock.advanceTimeBy(3_500)
+        compose.runOnIdle {
+            assertEquals(16, temperature)
+            assertEquals((29 downTo 16).toList(), temperatures.drop(2))
+        }
+        down.assertIsNotEnabled().performTouchInput { up() }
+        up.checkCustomActions { actions ->
+            assertTrue(actions.single().action())
+            assertFalse("A second burst cannot queue", actions.single().action())
+        }
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.runOnIdle { assertEquals(19, temperature) }
+        up.checkCustomActions { assertTrue(it.single().action()) }
+        compose.mainClock.advanceTimeBy(32)
+        compose.runOnUiThread { active = false }
+        compose.mainClock.advanceTimeByFrame()
+        val afterLeaving = temperature
+        compose.runOnUiThread { active = true }
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.runOnIdle { assertEquals(afterLeaving, temperature) }
+        up.checkCustomActions { assertTrue(it.single().action()) }
+        compose.mainClock.advanceTimeBy(32)
+        val beforePause = temperature
+        compose.runOnUiThread { owner.registry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE) }
+        up.performSemanticsAction(SemanticsActions.OnClick) { it() }
+        up.checkCustomActions { assertFalse(it.single().action()) }
+        compose.runOnUiThread { owner.registry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME) }
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.runOnIdle { assertEquals(beforePause, temperature) }
+        compose.mainClock.autoAdvance = true
+    }
+
     @Test
     @Config(shadows = [CountingSystemVibrator::class])
     fun missingLearningActionHasNoHaptic() {
@@ -842,7 +906,7 @@ class BugFixInteractionRoborazziTest {
                     RemoteButtonView("Mode", onClick = { sends++ }, onRepeat = { repeats++ },
                         onSelectState = { selections++ }, onLongClick = { learned++ }, isLearningMode = learning)
                     RemoteIconButton("Temperature", Icons.Rounded.Add, { sends++ },
-                        isLearningMode = learning, onLearn = { learned++ })
+                        onRepeat = { repeats++ }, isLearningMode = learning, onLearn = { learned++ })
                 }
             }
         }
@@ -868,5 +932,51 @@ class BugFixInteractionRoborazziTest {
         compose.mainClock.autoAdvance = true
     }
 
+
+    @Test fun temperatureHoldSkipsBusySendsAndContinuesUntilTheBoundary() {
+        AppStrings.initialize(app)
+        var settings by mutableStateOf(AcSettings(temperature = 27, powerOn = true))
+        var busy by mutableStateOf(false)
+        var sends = 0
+        compose.setContent {
+            val scope = rememberCoroutineScope()
+            IrRemoteTheme(dynamicColor = false) {
+                AcRemoteLayout(
+                    profile = RemoteProfile("ac", "Air conditioner", category = DeviceCategory.AC, acProtocolId = 670),
+                    acState = settings, isDemonstrating = false, isTransmitting = busy,
+                    onTogglePower = {}, onTempDown = {}, onCycleMode = {}, onCycleWind = {},
+                    onTempUp = {
+                        check(!busy)
+                        sends++
+                        busy = true
+                        scope.launch {
+                            delay(240)
+                            settings = settings.copy(temperature = settings.temperature + 1)
+                            busy = false
+                        }
+                    },
+                    availableActions = setOf(AcAction.POWER_ON, AcAction.POWER_OFF, AcAction.TEMP_UP, AcAction.TEMP_DOWN),
+                    onAction = { _, _ -> }, onSendButton = {}, part = AcLayoutPart.TEMPERATURE
+                )
+            }
+        }
+        val key = compose.onNodeWithContentDescription(app.getString(R.string.control_temp_up))
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        key.performTouchInput { down(center) }
+        compose.mainClock.advanceTimeBy(480)
+        compose.runOnIdle { assertEquals(1, sends); assertTrue(busy) }
+        key.assertIsNotEnabled().assertHasNoClickAction()
+        compose.mainClock.advanceTimeBy(1_600)
+        compose.runOnIdle {
+            assertEquals(3, sends)
+            assertEquals(30, settings.temperature)
+            assertFalse(busy)
+        }
+        key.performTouchInput { up() }
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.runOnIdle { assertEquals(3, sends); assertEquals(30, settings.temperature) }
+        compose.mainClock.autoAdvance = true
+    }
 
 }
