@@ -3,17 +3,25 @@ package org.qinyan.rimoat.ui.screens
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.*
 import org.junit.rules.ErrorCollector
+import org.qinyan.rimoat.ui.components.SettingsAction
+import org.qinyan.rimoat.ui.components.UpdateSettingsRow
 import org.qinyan.rimoat.ui.components.shortLabelRes
+import org.qinyan.rimoat.ui.motion.LocalMotionActive
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 import org.qinyan.rimoat.ui.theme.ProvideExpressiveCanvas
+import org.qinyan.rimoat.ui.viewmodel.AppUpdateState
+import org.qinyan.rimoat.ui.viewmodel.UpdatePhase
 
 import android.app.Application
 import android.content.Context
@@ -397,6 +405,41 @@ class SettingsTransmitterRoborazziTest {
                 SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, app.getString(type.shortLabelRes())))
         }
         capture("transmitter_status_ready")
+    }
+
+    @Test
+    fun actionsStopAcceptingClicksAsSoonAsSettingsExits() {
+        val app = RuntimeEnvironment.getApplication()
+        AppStrings.initialize(app)
+        val active = mutableStateOf(true)
+        val ids = listOf(R.string.settings_rooms, R.string.settings_trash, R.string.settings_about)
+        val counts = IntArray(5)
+        composeRule.setContent {
+            IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                ProvideExpressiveCanvas {
+                    CompositionLocalProvider(LocalMotionActive provides active.value) {
+                        Surface(color = ExpressiveSurface.canvas) {
+                            Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                                ids.forEachIndexed { index, id ->
+                                    SettingsAction(app.getString(id), Icons.Rounded.Info, index = index, count = 5) { counts[index]++ }
+                                }
+                                UpdateSettingsRow(AppUpdateState(), 3, 5) { counts[3]++ }
+                                UpdateSettingsRow(AppUpdateState(phase = UpdatePhase.DOWNLOADED, minimized = true), 4, 5) { counts[4]++ }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        val actions = composeRule.onAllNodes(hasClickAction())
+        actions.assertCountEquals(5)
+        repeat(5) { actions[it].assertIsEnabled().performTouchInput { click() } }
+        assertTrue(counts.all { it == 1 })
+        capture("settings_actions_active")
+        composeRule.runOnIdle { active.value = false }
+        repeat(5) { actions[it].assertIsNotEnabled().performTouchInput { click() } }
+        assertTrue(counts.all { it == 1 })
+        capture("settings_actions_exiting")
     }
 
     @Test

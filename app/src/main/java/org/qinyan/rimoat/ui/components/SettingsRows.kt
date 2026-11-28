@@ -269,6 +269,7 @@ internal fun UpdateSettingsRow(
     }
     val progressWidth = if (updateState.phase == UpdatePhase.DOWNLOADING) 56.dp + Spacing.small else 0.dp
     val trailingControlWidth = progressWidth + 24.dp + Spacing.small
+    val actionEnabled = LocalMotionActive.current
     ExpressiveSegmentedSurface(
         index = index,
         count = count,
@@ -281,6 +282,7 @@ internal fun UpdateSettingsRow(
                 .clickable(
                     interactionSource = interactionSource,
                     indication = ripple(),
+                    enabled = actionEnabled,
                     role = Role.Button,
                     onClick = onClick,
                 )
@@ -359,9 +361,10 @@ internal fun SettingsAction(
     count: Int = 1,
     onClick: () -> Unit,
 ) {
+    val actionEnabled = enabled && LocalMotionActive.current
     val interactionSource = remember { MutableInteractionSource() }
-    val contentColor = MaterialTheme.colorScheme.onSurface.let { if (enabled) it else it.copy(alpha = 0.38f) }
-    val iconColor = MaterialTheme.colorScheme.onSurfaceVariant.let { if (enabled) it else it.copy(alpha = 0.38f) }
+    val contentColor = MaterialTheme.colorScheme.onSurface.let { if (actionEnabled) it else it.copy(alpha = 0.38f) }
+    val iconColor = MaterialTheme.colorScheme.onSurfaceVariant.let { if (actionEnabled) it else it.copy(alpha = 0.38f) }
     ExpressiveSegmentedSurface(
         index = index,
         count = count,
@@ -370,7 +373,7 @@ internal fun SettingsAction(
     ) {
         ListItem(
             modifier = Modifier
-                .clickable(interactionSource = interactionSource, indication = ripple(), enabled = enabled, role = Role.Button, onClick = onClick)
+                .clickable(interactionSource = interactionSource, indication = ripple(), enabled = actionEnabled, role = Role.Button, onClick = onClick)
                 .heightIn(min = 64.dp),
             headlineContent = { Text(title) },
             leadingContent = { Icon(icon, null, Modifier.size(24.dp)) },
