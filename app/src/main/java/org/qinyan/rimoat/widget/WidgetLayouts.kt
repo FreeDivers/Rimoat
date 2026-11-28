@@ -97,7 +97,7 @@ private fun PanelKey(id: Int, shortcut: WidgetShortcut, state: WidgetSnapshot, b
         Row(GlanceModifier.fillMaxWidth().height(48.dp).widgetContainer(LocalWidgetSurfaces.current.container),
             verticalAlignment = Alignment.CenterVertically) {
             if (profile != null) Identity(profile, GlanceModifier.defaultWeight().fillMaxHeight().padding(start = 8.dp), compact = true)
-            else Text(LocalContext.current.getString(R.string.widget_removed), modifier = GlanceModifier.defaultWeight(),
+            else Text(LocalContext.current.getString(R.string.widget_removed), modifier = GlanceModifier.defaultWeight().padding(start = 8.dp),
                 style = TextStyle(color = GlanceTheme.colors.error, fontSize = 14.sp), maxLines = 1)
             Spacer(GlanceModifier.width(8.dp))
             ShortcutIcon(id, shortcut, state, busy)
@@ -163,7 +163,7 @@ internal fun DeviceContent(id: Int, profile: RemoteProfile, config: WidgetConfig
         Column(GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
             Row(GlanceModifier.fillMaxWidth().height(headerHeight.dp)
                 .widgetContainer(LocalWidgetSurfaces.current.container), verticalAlignment = Alignment.CenterVertically) {
-                Column(GlanceModifier.defaultWeight(), verticalAlignment = Alignment.CenterVertically) {
+                Column(GlanceModifier.defaultWeight().padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(profile.name, style = TextStyle(color = GlanceTheme.colors.onSurface, fontSize = 14.sp,
                         fontWeight = FontWeight.Bold), maxLines = 1)
                     if (ac) AcReading(profile, state, compact = true, showMode = false)
