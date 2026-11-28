@@ -323,7 +323,7 @@ fun CodeMatchingActions(state: AddRemoteUiState, onMatched: () -> Unit, onConfir
                                         enabled = canAnswer,
                                         modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                                     ) { Text(noResponse, textAlign = TextAlign.Center) }
-                                    Button(
+                                    FilledTonalButton(
                                         onClick = answerYes,
                                         shapes = ButtonDefaults.shapes(),
                                         enabled = canAnswer,
@@ -341,7 +341,7 @@ fun CodeMatchingActions(state: AddRemoteUiState, onMatched: () -> Unit, onConfir
                                         enabled = canAnswer,
                                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                                     ) { Text(noResponse, textAlign = TextAlign.Center) }
-                                    Button(
+                                    FilledTonalButton(
                                         onClick = answerYes,
                                         shapes = ButtonDefaults.shapes(),
                                         enabled = canAnswer,
