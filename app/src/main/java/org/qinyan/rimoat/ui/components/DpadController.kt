@@ -29,21 +29,10 @@ import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.SoundEffectOnInteraction
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -58,8 +47,6 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import org.qinyan.rimoat.ui.HapticHelper
-import org.qinyan.rimoat.ui.motion.LocalMotionActive
 
 @Composable
 fun DpadController(
@@ -132,103 +119,40 @@ private fun DpadKey(
     modifier: Modifier
 ) {
     val motion = AppMotion.current
-    val haptic = LocalHapticFeedback.current
-    val context = LocalContext.current
-    val active = LocalMotionActive.current
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
     val interactionSource = remember { MutableInteractionSource() }
     val pressShape = rememberExpressiveShape(
         interactionSource,
         CircleShape,
         if (direction == DpadDirection.OK) RoundedCornerShape(20.dp) else RoundedCornerShape(40)
     )
-    val clickHaptic = org.qinyan.rimoat.ui.rememberPressHaptic(interactionSource, enabled, isLearningMode)
     val pressed by interactionSource.collectIsPressedAsState()
-    var repeated by remember { mutableStateOf(false) }
-    var unavailableTaps by remember(direction, enabled) { mutableStateOf(0) }
-    var lastUnavailableTap by remember(direction, enabled) { mutableStateOf(0L) }
-    val diagnose: () -> Unit = {
-        if (active && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-            val now = android.os.SystemClock.uptimeMillis()
-            unavailableTaps = if (now - lastUnavailableTap > 5000) 1 else unavailableTaps + 1
-            lastUnavailableTap = now
-            if (unavailableTaps >= 3) { unavailableTaps = 0; onUnavailable?.invoke() }
-        }
-    }
+    val controller = rememberRemoteKeyController(
+        interactionSource, enabled, isLearningMode,
+        onClick = if (isLearningMode) onLearn else onClick,
+        onRepeat = onRepeat, onUnavailable = onUnavailable
+    )
     val acceptsClick = enabled || onUnavailable != null
-    var holdCancelled by remember { mutableStateOf(false) }
-    val repeatAction by rememberUpdatedState(onRepeat)
-    DisposableEffect(lifecycle) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_PAUSE) holdCancelled = true
-        }
-        lifecycle.addObserver(observer)
-        onDispose { lifecycle.removeObserver(observer) }
-    }
-    LaunchedEffect(active, enabled, isLearningMode) {
-        if (!active || !enabled || isLearningMode) holdCancelled = true
-    }
-    LaunchedEffect(pressed) {
-        if (pressed && active && enabled && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-            repeated = false
-            holdCancelled = false
-        }
-    }
-    LaunchedEffect(pressed, enabled, isLearningMode, active, holdCancelled) {
-        if (pressed && active && !holdCancelled) {
-            if (enabled && !isLearningMode && repeatAction != null) {
-                delay(450)
-                while (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-                    repeated = true
-                    HapticHelper.performSelection(haptic, context)
-                    repeatAction?.invoke()
-                    delay(180)
-                }
-            }
-        }
-    }
     val scale = animateFloatAsState(if (pressed) 0.97f else 1f, motion.fastSpatialSpec(), label = "DpadPress")
-    val click = {
-        if (!enabled && onUnavailable != null) diagnose()
-        if (active && enabled && (isLearningMode || !holdCancelled) && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-            if (isLearningMode) {
-                clickHaptic()
-                onLearn()
-            } else if (!repeated) {
-                clickHaptic()
-                onClick()
-            }
-        }
-        repeated = false
-    }
-    val accessibilityRepeat = rememberAccessibleRepeat(enabled && !isLearningMode, onRepeat)
+    val click = controller.click
     val label = stringResource(direction.labelRes)
     val spokenLabel = if (isLearningMode) stringResource(R.string.control_learn, label) else label
     val unavailableActionLabel = stringResource(R.string.control_unavailable_action, spokenLabel)
     val showReasonLabel = stringResource(R.string.control_show_reason)
     val repeatActionLabel = stringResource(R.string.control_repeat_action, spokenLabel)
-    val keyModifier = Modifier.then(clickHaptic.modifier).size(if (direction == DpadDirection.OK) 64.dp else 56.dp)
+    val keyModifier = Modifier.then(controller.hapticModifier).size(if (direction == DpadDirection.OK) 64.dp else 56.dp)
         .graphicsLayer { scaleX = scale.value; scaleY = scale.value }
         .clearAndSetSemantics {
             role = Role.Button
             if (!enabled && onUnavailable == null) disabled()
             contentDescription = spokenLabel
             traversalIndex = traversalOrder
-            if (enabled) onClick {
-                if (!active || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@onClick false
-                clickHaptic()
-                if (isLearningMode) onLearn() else onClick()
-                true
-            }
+            if (enabled) onClick(action = controller.semanticsClick)
             if (!enabled && onUnavailable != null) {
-                onClick(unavailableActionLabel) { diagnose(); true }
-                customActions = listOf(CustomAccessibilityAction(showReasonLabel) {
-                    if (!active || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) false
-                    else { onUnavailable(); true }
-                })
+                onClick(unavailableActionLabel, controller.diagnose)
+                customActions = listOf(CustomAccessibilityAction(showReasonLabel, controller.showReason))
             }
             if (enabled && !isLearningMode && onRepeat != null) {
-                customActions = listOf(CustomAccessibilityAction(repeatActionLabel) { accessibilityRepeat() })
+                customActions = listOf(CustomAccessibilityAction(repeatActionLabel, controller.accessibleRepeat))
             }
         }
     Box(modifier) {

@@ -1,7 +1,6 @@
 package org.qinyan.rimoat.ui.components
 
 import org.qinyan.rimoat.R
-import org.qinyan.rimoat.i18n.localizedLabel
 import org.qinyan.rimoat.data.AcAction
 import org.qinyan.rimoat.ui.motion.AppMotion
 import androidx.compose.animation.AnimatedContent
@@ -19,19 +18,13 @@ import androidx.compose.material.icons.rounded.PowerOff
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.SoundEffectOnInteraction
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -49,7 +42,6 @@ import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import org.qinyan.rimoat.ui.HapticHelper
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -77,8 +69,6 @@ fun AcTemperatureCard(
     SoundEffectOnInteraction(enabled = false) {
     MaterialTheme(motionScheme = MotionScheme.standard()) {
     val motion = AppMotion.current
-    val haptic = LocalHapticFeedback.current
-    val context = LocalContext.current
     val powerInteraction = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val powerHaptic = org.qinyan.rimoat.ui.rememberPressHaptic(powerInteraction, canTogglePower, isLearningMode)
     val powerShape = rememberExpressiveShape(powerInteraction, CircleShape, RoundedCornerShape(40))
@@ -249,37 +239,23 @@ private fun UnavailableAcControl(
         content()
         return
     }
-    var taps by remember(label, reason) { mutableIntStateOf(0) }
-    var lastTap by remember(label, reason) { mutableLongStateOf(0L) }
-    val sceneActive = org.qinyan.rimoat.ui.motion.LocalMotionActive.current
-    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    val interactionSource = remember(label, reason) { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val controller = rememberRemoteKeyController(interactionSource, enabled = false, learning = false,
+        onClick = {}, onUnavailable = onUnavailable)
     val unavailableActionLabel = stringResource(R.string.control_unavailable_action, label)
     val reasonActionLabel = stringResource(R.string.control_show_reason)
     val reasonDescription = reason ?: stringResource(R.string.control_reason_unknown)
-    val canDiagnose = {
-        sceneActive && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
-    }
-    val diagnose = {
-        if (canDiagnose()) {
-            val now = android.os.SystemClock.uptimeMillis()
-            taps = if (now - lastTap > 5000) 1 else taps + 1
-            lastTap = now
-            if (taps >= 3) { taps = 0; onUnavailable() }
-        }
-    }
     Box(Modifier.clearAndSetSemantics {
         contentDescription = label
         role = if (checked == null) Role.Button else Role.Switch
         checked?.let { toggleableState = ToggleableState(it) }
         stateDescription = reasonDescription
-        onClick(unavailableActionLabel) { diagnose(); true }
-        customActions = listOf(CustomAccessibilityAction(reasonActionLabel) {
-            if (canDiagnose()) { taps = 0; onUnavailable(); true } else false
-        })
+        onClick(unavailableActionLabel, controller.diagnose)
+        customActions = listOf(CustomAccessibilityAction(reasonActionLabel, controller.showReason))
     }, contentAlignment = Alignment.Center) {
         content()
         // Disabled Material buttons consume pointer input. A sibling above the disabled
         // visual receives taps without enabling its transmission callback or adding a focus target.
-        Box(Modifier.matchParentSize().clip(CircleShape).clickable(onClick = diagnose))
+        Box(Modifier.matchParentSize().clip(CircleShape).clickable(interactionSource = interactionSource, indication = androidx.compose.foundation.LocalIndication.current, onClick = controller.click))
     }
 }

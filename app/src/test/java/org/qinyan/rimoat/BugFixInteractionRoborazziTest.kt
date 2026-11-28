@@ -33,7 +33,12 @@ import org.qinyan.rimoat.hardware.*
 import org.qinyan.rimoat.hardware.learning.IrLearnerManager
 import org.qinyan.rimoat.i18n.AppStrings
 import org.qinyan.rimoat.testing.collectScreenshotDifference
-import org.qinyan.rimoat.ui.components.RemoteSearchBar
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import org.qinyan.rimoat.ui.components.*
 import org.qinyan.rimoat.ui.learning.*
 import org.qinyan.rimoat.ui.motion.LocalMotionActive
 import org.qinyan.rimoat.ui.motion.MotionContent
@@ -636,4 +641,209 @@ class BugFixInteractionRoborazziTest {
             runBlocking { scope.coroutineContext[Job]!!.cancelAndJoin() }
         }
     }
+
+    private fun SemanticsNodeInteraction.checkCustomActions(
+        assertion: (List<androidx.compose.ui.semantics.CustomAccessibilityAction>) -> Unit
+    ) {
+        val actions = fetchSemanticsNode().config[SemanticsActions.CustomActions]
+        compose.runOnIdle { assertion(actions) }
+    }
+
+    @Test fun remoteKeysRepeatAtTheSameCadenceAndDoNotSendOnRelease() = exerciseRemoteHold("release")
+
+    @Test fun remoteKeysCancelHeldCommandsWhenSceneLeavesAndReturns() = exerciseRemoteHold("scene")
+
+    @Test fun remoteKeysCancelHeldCommandsAcrossPauseAndResume() = exerciseRemoteHold("lifecycle")
+
+    @Test fun remoteKeysCancelHeldCommandsWhenBusyOrLearningChanges() = exerciseRemoteHold("mode")
+
+    private fun exerciseRemoteHold(cancellation: String) {
+        AppStrings.initialize(app)
+        val owner = object : LifecycleOwner {
+            val registry = LifecycleRegistry(this)
+            override val lifecycle: Lifecycle get() = registry
+        }
+        owner.registry.currentState = Lifecycle.State.RESUMED
+        var active by mutableStateOf(true)
+        var enabled by mutableStateOf(true)
+        var learning by mutableStateOf(false)
+        val clicks = IntArray(2)
+        val repeats = IntArray(2)
+        var learned = 0
+        var appliedInputs = Triple(true, true, false)
+        val labels = listOf("Channel", app.getString(DpadDirection.UP.labelRes))
+        compose.setContent {
+            CompositionLocalProvider(LocalMotionActive provides active, LocalLifecycleOwner provides owner) {
+                IrRemoteTheme(dynamicColor = false) {
+                    Column {
+                        val inputs = Triple(active, enabled, learning)
+                        SideEffect { appliedInputs = inputs }
+                        RemoteButtonView(labels[0], onClick = { clicks[0]++ }, onRepeat = { repeats[0]++ },
+                            enabled = enabled, isLearningMode = learning, onLongClick = { learned++ })
+                        DpadController(onUp = { clicks[1]++ }, onDown = {}, onLeft = {}, onRight = {}, onOk = {},
+                            onRepeat = { repeats[1]++ }, availableKeys = if (enabled) DpadDirection.entries.toSet() else emptySet(),
+                            isLearningMode = learning, onLearn = { learned++ })
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        fun awaitInputs() {
+            compose.runOnUiThread { androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications() }
+            compose.waitForIdle()
+            compose.mainClock.advanceTimeUntil(timeoutMillis = 1_000) {
+                appliedInputs == Triple(active, enabled, learning)
+            }
+            compose.waitForIdle()
+        }
+        labels.forEachIndexed { index, label ->
+            val key = compose.onNodeWithContentDescription(label)
+            key.performTouchInput { down(center) }
+            compose.mainClock.advanceTimeBy(400)
+            compose.runOnIdle { assertEquals(0, repeats[index]) }
+            compose.mainClock.advanceTimeBy(80)
+            compose.runOnIdle { assertEquals(1, repeats[index]) }
+            compose.mainClock.advanceTimeBy(180)
+            compose.runOnIdle { assertEquals("$label repeat count after $cancellation", 2, repeats[index]) }
+            when (cancellation) {
+                "scene" -> {
+                    compose.runOnUiThread { active = false }
+                    awaitInputs()
+                    key.performSemanticsAction(SemanticsActions.OnClick) { it() }
+                    compose.runOnIdle { assertEquals(0, clicks[index]) }
+                    compose.runOnUiThread { active = true }
+                    awaitInputs()
+                }
+                "lifecycle" -> compose.runOnUiThread {
+                    owner.registry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
+                    owner.registry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
+                }
+                "mode" -> {
+                    compose.runOnUiThread { enabled = false }
+                    awaitInputs()
+                    compose.runOnUiThread { enabled = true; learning = true }
+                    awaitInputs()
+                    compose.runOnUiThread { learning = false }
+                    awaitInputs()
+                }
+            }
+            if (cancellation != "release") {
+                compose.mainClock.advanceTimeBy(600)
+                compose.runOnIdle { assertEquals("$label repeat count after $cancellation", 2, repeats[index]) }
+            }
+            key.performTouchInput { up() }
+            compose.mainClock.advanceTimeBy(600)
+            compose.runOnIdle {
+                assertEquals("$label repeat count after $cancellation", 2, repeats[index])
+                assertEquals(0, clicks[index])
+                assertEquals(0, learned)
+            }
+            key.performClick()
+            compose.runOnIdle { assertEquals(1, clicks[index]) }
+        }
+        compose.mainClock.autoAdvance = true
+    }
+
+    @Test fun unavailableRemoteKeysShareTheDiagnosticWindowAndVisibilityGuards() {
+        AppStrings.initialize(app)
+        val owner = object : LifecycleOwner {
+            val registry = LifecycleRegistry(this)
+            override val lifecycle: Lifecycle get() = registry
+        }
+        owner.registry.currentState = Lifecycle.State.RESUMED
+        var active by mutableStateOf(true)
+        val diagnoses = IntArray(5)
+        var sends = 0
+        val labels = listOf("Volume", app.getString(DpadDirection.UP.labelRes),
+            app.getString(R.string.control_power_on), app.getString(R.string.control_temp_down),
+            app.getString(R.string.control_temp_up))
+        compose.setContent {
+            CompositionLocalProvider(LocalMotionActive provides active, LocalLifecycleOwner provides owner) {
+                IrRemoteTheme(dynamicColor = false) {
+                    Column {
+                        RemoteButtonView(labels[0], onClick = { sends++ }, enabled = false,
+                            onUnavailable = { diagnoses[0]++ })
+                        DpadController({}, {}, {}, {}, {}, availableKeys = emptySet(),
+                            visibleKeys = setOf(DpadDirection.UP), onUnavailable = { diagnoses[1]++ })
+                        AcTemperatureCard(24, false, false, false, false, false, false,
+                            { sends++ }, { sends++ }, { sends++ }, onUnavailable = {
+                                diagnoses[when (it) { AcAction.POWER_ON -> 2; AcAction.TEMP_DOWN -> 3; else -> 4 }]++
+                            })
+                    }
+                }
+            }
+        }
+        labels.forEachIndexed { index, label ->
+            val key = compose.onNodeWithContentDescription(label)
+            key.performTouchInput { click() }
+            org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(3_000))
+            key.performTouchInput { click() }
+            org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(3_000))
+            key.performTouchInput { click() }
+            compose.runOnIdle { assertEquals(0, diagnoses[index]) }
+            key.performTouchInput { click() }
+            compose.runOnIdle { assertEquals(1, diagnoses[index]) }
+            key.checkCustomActions { assertTrue(it.single().action()) }
+            compose.runOnIdle { assertEquals(2, diagnoses[index]) }
+            repeat(3) { key.performClick() }
+            compose.runOnIdle { assertEquals(3, diagnoses[index]) }
+        }
+        compose.runOnIdle { active = false }
+        labels.forEach { label ->
+            val key = compose.onNodeWithContentDescription(label)
+            key.performSemanticsAction(SemanticsActions.OnClick) { assertFalse(it()) }
+            key.checkCustomActions { assertFalse(it.single().action()) }
+        }
+        compose.runOnIdle { active = true; owner.registry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE) }
+        labels.forEach { label ->
+            val key = compose.onNodeWithContentDescription(label)
+            key.performSemanticsAction(SemanticsActions.OnClick) { assertFalse(it()) }
+            key.checkCustomActions { assertFalse(it.single().action()) }
+        }
+        compose.runOnIdle {
+            assertEquals(listOf(3, 3, 3, 3, 3), diagnoses.toList())
+            assertEquals(0, sends)
+            owner.registry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
+        }
+    }
+
+    @Test fun selectionHoldRunsOnceAndLearningNeverRepeats() {
+        AppStrings.initialize(app)
+        var learning by mutableStateOf(false)
+        var selections = 0
+        var sends = 0
+        var repeats = 0
+        var learned = 0
+        compose.setContent {
+            IrRemoteTheme(dynamicColor = false) {
+                Column {
+                    RemoteButtonView("Mode", onClick = { sends++ }, onRepeat = { repeats++ },
+                        onSelectState = { selections++ }, onLongClick = { learned++ }, isLearningMode = learning)
+                }
+            }
+        }
+        val mode = compose.onNodeWithContentDescription("Mode")
+        compose.mainClock.autoAdvance = false
+        mode.performTouchInput { down(center) }
+        compose.mainClock.advanceTimeBy(1_200)
+        compose.runOnIdle { assertEquals(1, selections); assertEquals(0, repeats); assertEquals(0, sends) }
+        mode.performTouchInput { up() }
+        compose.mainClock.autoAdvance = true
+        compose.runOnIdle { learning = true }
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        listOf("Mode").forEachIndexed { index, label ->
+            val key = compose.onNodeWithContentDescription(app.getString(R.string.control_learn, label))
+            assertFalse(key.fetchSemanticsNode().config.contains(SemanticsActions.CustomActions))
+            key.performTouchInput { down(center) }
+            compose.mainClock.advanceTimeBy(1_000)
+            compose.runOnIdle { assertEquals(index, learned); assertEquals(0, repeats) }
+            key.performTouchInput { up() }
+            compose.runOnIdle { assertEquals(index + 1, learned); assertEquals(0, sends) }
+        }
+        compose.mainClock.autoAdvance = true
+    }
+
+
 }

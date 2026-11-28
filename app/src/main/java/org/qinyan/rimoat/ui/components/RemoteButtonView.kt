@@ -1,7 +1,6 @@
 package org.qinyan.rimoat.ui.components
 
 import androidx.compose.ui.res.stringResource
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.qinyan.rimoat.R
 import org.qinyan.rimoat.ui.motion.AppMotion
 import androidx.compose.animation.core.animateFloatAsState
@@ -18,9 +17,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.SoundEffectOnInteraction
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.SoundEffectOnInteraction
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
@@ -39,8 +37,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import org.qinyan.rimoat.ui.HapticHelper
-import kotlinx.coroutines.delay
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import org.qinyan.rimoat.data.ButtonKey
@@ -76,92 +72,35 @@ fun RemoteButtonView(
     SoundEffectOnInteraction(enabled = false) {
     MaterialTheme(motionScheme = MotionScheme.standard()) {
     val motion = AppMotion.current
-    val haptic = LocalHapticFeedback.current
-    val context = LocalContext.current
     val interactionSource = remember { MutableInteractionSource() }
     val pressShape = rememberExpressiveShape(interactionSource, CircleShape, RoundedCornerShape(40))
-    val clickHaptic = org.qinyan.rimoat.ui.rememberPressHaptic(interactionSource, enabled, isLearningMode)
     val isPressed by interactionSource.collectIsPressedAsState()
     val pressScale = animateFloatAsState(
         targetValue = if (isPressed && enabled) 0.97f else 1f,
         animationSpec = motion.fastSpatialSpec(), label = "RemotePress"
     )
-    var holdCancelled by remember { mutableStateOf(false) }
-    var repeated by remember { mutableStateOf(false) }
-    var unavailableTaps by remember(accessibilityLabel, enabled) { mutableStateOf(0) }
-    var lastUnavailableTap by remember(accessibilityLabel, enabled) { mutableStateOf(0L) }
-    val diagnose: () -> Unit = {
-        val now = android.os.SystemClock.uptimeMillis()
-        unavailableTaps = if (now - lastUnavailableTap > 5000) 1 else unavailableTaps + 1
-        lastUnavailableTap = now
-        if (unavailableTaps >= 3) { unavailableTaps = 0; onUnavailable?.invoke() }
-    }
-    val latestRepeat by rememberUpdatedState(onRepeat)
-    val latestSelectState by rememberUpdatedState(onSelectState)
-    val longPressTimeout = LocalViewConfiguration.current.longPressTimeoutMillis
-    val sceneActive = org.qinyan.rimoat.ui.motion.LocalMotionActive.current
-    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
-    val lifecycleState by lifecycle.currentStateFlow.collectAsStateWithLifecycle(
-        minActiveState = androidx.lifecycle.Lifecycle.State.CREATED
+    val controller = rememberRemoteKeyController(
+        interactionSource, enabled, isLearningMode,
+        onClick = if (isLearningMode && onLongClick != null) onLongClick else onClick,
+        onRepeat = onRepeat, onSelectState = onSelectState, onUnavailable = onUnavailable
     )
-    LaunchedEffect(isPressed, enabled, isLearningMode, sceneActive, lifecycleState) {
-        if (!isPressed) holdCancelled = false
-        if (isPressed && (!sceneActive || !lifecycleState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED))) holdCancelled = true
-        if (isPressed && !holdCancelled && sceneActive && lifecycleState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
-            repeated = false
-            if (enabled && !isLearningMode && latestSelectState != null) {
-                delay(longPressTimeout)
-                repeated = true
-                HapticHelper.performSelection(haptic, context)
-                latestSelectState?.invoke()
-            } else if (enabled && !isLearningMode && latestRepeat != null) {
-                delay(450)
-                while (true) {
-                    repeated = true
-                    HapticHelper.performSelection(haptic, context)
-                    latestRepeat?.invoke()
-                    delay(180)
-                }
-            }
-        }
-    }
-    val click: () -> Unit = {
-        if (!sceneActive || !lifecycleState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) || holdCancelled) {
-            // A release after leaving the panel cannot send an old press.
-        } else if (!enabled) {
-            diagnose()
-        } else if (isLearningMode && onLongClick != null) {
-            clickHaptic()
-            onLongClick()
-        } else if (!repeated) {
-            clickHaptic()
-            onClick()
-        }
-        repeated = false
-    }
-    val accessibilityRepeat = rememberAccessibleRepeat(enabled && !isLearningMode, onRepeat)
+    val click = controller.click
     val spokenLabel = if (isLearningMode) stringResource(R.string.control_learn, accessibilityLabel) else accessibilityLabel
     val unavailableActionLabel = stringResource(R.string.control_unavailable_action, accessibilityLabel)
     val reasonActionLabel = stringResource(R.string.control_show_reason)
     val toggleStateLabel = stringResource(if (active == true) R.string.control_set_on else R.string.control_set_off)
     val selectActionLabel = stringResource(R.string.control_select, accessibilityLabel)
     val repeatActionLabel = stringResource(R.string.control_repeat_action, accessibilityLabel)
-    val buttonModifier = Modifier.then(clickHaptic.modifier).width(diameter.coerceAtLeast(48.dp)).aspectRatio(1f)
+    val buttonModifier = Modifier.then(controller.hapticModifier).width(diameter.coerceAtLeast(48.dp)).aspectRatio(1f)
         .graphicsLayer { scaleX = pressScale.value; scaleY = pressScale.value }
         .clearAndSetSemantics {
             role = Role.Button
             if (!enabled && onUnavailable == null) disabled()
             contentDescription = spokenLabel
-            if (enabled) onClick {
-                clickHaptic()
-                if (isLearningMode && onLongClick != null) onLongClick() else onClick()
-                true
-            }
+            if (enabled) onClick(action = controller.semanticsClick)
             else if (onUnavailable != null) {
-                onClick(unavailableActionLabel) { diagnose(); true }
-                customActions = listOf(CustomAccessibilityAction(reasonActionLabel) {
-                    onUnavailable(); true
-                })
+                onClick(unavailableActionLabel, controller.diagnose)
+                customActions = listOf(CustomAccessibilityAction(reasonActionLabel, controller.showReason))
             }
             currentState?.let { stateDescription = it }
             if (active != null && !isLearningMode && isToggle) {
@@ -170,12 +109,12 @@ fun RemoteButtonView(
                 if (currentState == null) stateDescription = toggleStateLabel
             }
             if (enabled && !isLearningMode && onSelectState != null) {
-                onLongClick(selectActionLabel) { onSelectState(); true }
+                onLongClick(selectActionLabel, controller.selectState)
             }
             if (enabled && !isLearningMode && onRepeat != null) {
                 customActions = listOf(CustomAccessibilityAction(
                     repeatActionLabel
-                ) { accessibilityRepeat() })
+                ) { controller.accessibleRepeat() })
             }
         }
     val resolvedIcon = remember(icon, iconName, buttonKey) {

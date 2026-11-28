@@ -1,46 +1,38 @@
 package org.qinyan.rimoat.ui.components
 
 import androidx.compose.runtime.*
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import org.qinyan.rimoat.ui.motion.LocalMotionActive
+
+internal class AccessibleRepeat(private val start: () -> Boolean, val cancel: () -> Unit) {
+    operator fun invoke(): Boolean = start()
+}
 
 /** A short, bounded burst through the existing busy-aware repeat pipeline. Never queues bursts. */
 @Composable
-internal fun rememberAccessibleRepeat(enabled: Boolean, action: (() -> Unit)?): () -> Boolean {
+internal fun rememberAccessibleRepeat(
+    enabled: Boolean,
+    action: (() -> Unit)?,
+    canRepeat: () -> Boolean
+): AccessibleRepeat {
     val scope = rememberCoroutineScope()
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val active = LocalMotionActive.current
     val latestAction by rememberUpdatedState(action)
-    val latestEnabled by rememberUpdatedState(enabled && active)
+    val latestEnabled by rememberUpdatedState(enabled)
+    val latestCanRepeat by rememberUpdatedState(canRepeat)
     var job by remember { mutableStateOf<Job?>(null) }
-    DisposableEffect(lifecycle) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_PAUSE) job?.cancel()
-        }
-        lifecycle.addObserver(observer)
-        onDispose {
-            lifecycle.removeObserver(observer)
-            job?.cancel()
-        }
-    }
-    LaunchedEffect(enabled, active) { if (!enabled || !active) job?.cancel() }
-    return {
+    return remember(scope) { AccessibleRepeat(start = {
         if (!latestEnabled || latestAction == null || job?.isActive == true ||
-            !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) false
+            !latestCanRepeat()) false
         else {
             job = scope.launch {
                 repeat(3) {
-                    if (!latestEnabled || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@launch
+                    if (!latestEnabled || !latestCanRepeat()) return@launch
                     latestAction?.invoke()
                     delay(300)
                 }
             }
             true
         }
-    }
+    }, cancel = { job?.cancel() }) }
 }
