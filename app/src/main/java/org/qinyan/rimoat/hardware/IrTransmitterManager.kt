@@ -54,6 +54,14 @@ data class TransmitLog(
 
 data class TransmissionReceipt(val simulated: Boolean)
 
+sealed interface ChannelChoice {
+    data object Auto : ChannelChoice
+    data object Demo : ChannelChoice
+    data class Hardware(val type: TransmitterType) : ChannelChoice {
+        init { require(type.isPhysical) }
+    }
+}
+
 /**
  * Unified IR hardware manager coordinating built-in, USB dongles,
  * 3.5mm audio jack PCM, and Mock transmitters.
@@ -102,6 +110,11 @@ class IrTransmitterManager(
     private val _selectedTransmitterType = MutableStateFlow(
         preferences?.getString("selected_type", null)?.let { name -> TransmitterType.entries.firstOrNull { it.name == name } })
     val selectedTransmitterType: StateFlow<TransmitterType?> = _selectedTransmitterType.asStateFlow()
+
+    private val _channelChoice = MutableStateFlow(
+        choiceFor(_forceMockMode.value, _selectedTransmitterType.value)
+    )
+    val channelChoice: StateFlow<ChannelChoice> = _channelChoice.asStateFlow()
 
     private val _lastTransmitLog = MutableStateFlow<TransmitLog?>(null)
     val lastTransmitLog: StateFlow<TransmitLog?> = _lastTransmitLog.asStateFlow()
@@ -179,13 +192,34 @@ class IrTransmitterManager(
         initialHardwareChecked = true
     }
 
+    @Synchronized
     fun setForceMockMode(forced: Boolean) {
-        preferences?.edit()?.putBoolean("force_mock", forced)?.apply()
-        _forceMockMode.value = forced
+        applyChannelChoice(forced, _selectedTransmitterType.value)
     }
 
+    @Synchronized
     fun selectTransmitterType(type: TransmitterType?) {
-        preferences?.edit()?.putString("selected_type", type?.name)?.apply()
+        applyChannelChoice(_forceMockMode.value, type)
+    }
+
+    @Synchronized
+    fun setChannelChoice(choice: ChannelChoice) {
+        applyChannelChoice(choice == ChannelChoice.Demo, (choice as? ChannelChoice.Hardware)?.type)
+    }
+
+    private fun choiceFor(forced: Boolean, type: TransmitterType?): ChannelChoice = when {
+        forced -> ChannelChoice.Demo
+        type == null -> ChannelChoice.Auto
+        type.isPhysical -> ChannelChoice.Hardware(type)
+        else -> ChannelChoice.Demo
+    }
+
+    private fun applyChannelChoice(forced: Boolean, type: TransmitterType?) {
+        preferences?.edit()?.putBoolean("force_mock", forced)?.putString("selected_type", type?.name)?.apply()
+        // Routing and channel pickers observe one complete choice. The legacy fields
+        // retain manual selection when callers temporarily enable simulation.
+        _channelChoice.value = choiceFor(forced, type)
+        _forceMockMode.value = forced
         _selectedTransmitterType.value = type
     }
 
@@ -219,15 +253,15 @@ class IrTransmitterManager(
      *    - Fallback -> MockIrTransmitter
      */
     private fun resolveActiveTransmitter(): IrTransmitter {
-        val forceMock = _forceMockMode.value
-        val manualType = _selectedTransmitterType.value
+        val choice = _channelChoice.value
+        val manualType = (choice as? ChannelChoice.Hardware)?.type
         val tiqiaaReady = tiqiaaTransmitter.isReady.value
         val elkSmartReady = elkSmartTransmitter.isReady.value
         val serialReady = usbSerialTransmitter.isReady.value
         val audioReady = audioTransmitter.isReady.value
         val builtInReady = builtInTransmitter.isReady.value
 
-        if (forceMock) return mockTransmitter
+        if (choice == ChannelChoice.Demo) return mockTransmitter
         if (manualType != null) return when (manualType) {
             TransmitterType.USB_TIQIAA -> tiqiaaTransmitter
             TransmitterType.USB_ELKSMART -> elkSmartTransmitter
@@ -248,7 +282,7 @@ class IrTransmitterManager(
     }
 
     val activeTransmitter: StateFlow<IrTransmitter> = combine(
-        combine(_forceMockMode, _selectedTransmitterType) { force, manual -> Pair(force, manual) },
+        _channelChoice,
         combine(
             tiqiaaTransmitter.isReady,
             elkSmartTransmitter.isReady,
@@ -261,7 +295,7 @@ class IrTransmitterManager(
     }.stateIn(
         scope,
         SharingStarted.Eagerly,
-        if (builtInTransmitter.isReady.value) builtInTransmitter else mockTransmitter
+        resolveActiveTransmitter()
     )
 
     val transmitterType: StateFlow<TransmitterType> = combine(

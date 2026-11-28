@@ -155,6 +155,65 @@ class IrTransmitterManagerMultiSourceTest {
     }
 
     @Test
+    fun atomicChoicesNeverRouteThroughAutomaticHardware() = runTest {
+        val app = configureWiredAudio(hasEmitter = true)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val manager = IrTransmitterManager(app, scope)
+        try {
+            manager.refreshHardware()
+            manager.setChannelChoice(ChannelChoice.Hardware(TransmitterType.AUDIO))
+            val routes = mutableListOf<TransmitterType>()
+            val choices = mutableListOf<ChannelChoice>()
+            val routeJob = scope.launch { manager.activeTransmitter.collect { routes += it.type } }
+            val choiceJob = scope.launch { manager.channelChoice.collect { choices += it } }
+            manager.setChannelChoice(ChannelChoice.Demo)
+            assertEquals(TransmitterType.MOCK, manager.currentTransmitterType())
+            assertTrue(manager.forceMockMode.value)
+            assertEquals(null, manager.selectedTransmitterType.value)
+            manager.setChannelChoice(ChannelChoice.Hardware(TransmitterType.AUDIO))
+            assertEquals(TransmitterType.AUDIO, manager.currentTransmitterType())
+            assertFalse(manager.forceMockMode.value)
+            assertEquals(TransmitterType.AUDIO, manager.selectedTransmitterType.value)
+            assertEquals(listOf(TransmitterType.AUDIO, TransmitterType.MOCK, TransmitterType.AUDIO), routes)
+            assertEquals(listOf(ChannelChoice.Hardware(TransmitterType.AUDIO), ChannelChoice.Demo,
+                ChannelChoice.Hardware(TransmitterType.AUDIO)), choices)
+            manager.setChannelChoice(ChannelChoice.Auto)
+            assertEquals(TransmitterType.BUILT_IN, manager.currentTransmitterType())
+            assertEquals(null, manager.selectedTransmitterType.value)
+            val preferences = app.getSharedPreferences("rimoat_transmitter", Context.MODE_PRIVATE)
+            assertFalse(preferences.getBoolean("force_mock", true))
+            assertEquals(null, preferences.getString("selected_type", null))
+            routeJob.cancel()
+            choiceJob.cancel()
+        } finally {
+            manager.release()
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun legacySimulationToggleRestoresManualChannelAndPersistsAtomicChoice() = runTest {
+        val app = configureWiredAudio(hasEmitter = true)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val manager = IrTransmitterManager(app, scope)
+        try {
+            manager.setChannelChoice(ChannelChoice.Hardware(TransmitterType.AUDIO))
+            manager.setForceMockMode(true)
+            assertEquals(ChannelChoice.Demo, manager.channelChoice.value)
+            manager.setForceMockMode(false)
+            assertEquals(ChannelChoice.Hardware(TransmitterType.AUDIO), manager.channelChoice.value)
+            val restored = IrTransmitterManager(app, scope)
+            try {
+                assertEquals(manager.channelChoice.value, restored.channelChoice.value)
+                assertEquals(TransmitterType.AUDIO, restored.currentTransmitterType())
+            } finally { restored.release() }
+        } finally {
+            manager.release()
+            scope.cancel()
+        }
+    }
+
+    @Test
     fun testDefaultResolutionToMockWhenNoPhysicalHardware() = runTest {
         val manager = IrTransmitterManager(createMockContext(), CoroutineScope(Dispatchers.Unconfined))
 

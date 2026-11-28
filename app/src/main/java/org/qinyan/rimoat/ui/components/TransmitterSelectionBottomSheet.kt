@@ -39,6 +39,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import org.qinyan.rimoat.hardware.ChannelChoice
 import org.qinyan.rimoat.hardware.IrTransmitterManager
 import org.qinyan.rimoat.hardware.TransmitterType
 import org.qinyan.rimoat.ui.motion.ExpandSection
@@ -58,16 +59,16 @@ fun TransmitterSelectionBottomSheet(
     var showUnavailable by rememberSaveable { mutableStateOf(false) }
     val currentActive by transmitterManager.transmitterType.collectAsStateWithLifecycle()
     val ready by transmitterManager.isReady.collectAsStateWithLifecycle()
-    val manualSelection by transmitterManager.selectedTransmitterType.collectAsStateWithLifecycle()
-    val forceMock by transmitterManager.forceMockMode.collectAsStateWithLifecycle()
+    val channelChoice by transmitterManager.channelChoice.collectAsStateWithLifecycle()
+    val manualSelection = (channelChoice as? ChannelChoice.Hardware)?.type
     val available by transmitterManager.availableTransmitters.collectAsStateWithLifecycle()
     val usbDevices by transmitterManager.usbDevices.collectAsStateWithLifecycle()
     val serialSettings by transmitterManager.serialSettings.collectAsStateWithLifecycle()
     val serialSettingsLoaded by transmitterManager.serialSettingsLoaded.collectAsStateWithLifecycle()
     val haptic = LocalHapticFeedback.current
     val context = androidx.compose.ui.platform.LocalContext.current
-    val demoSelected = forceMock || manualSelection == TransmitterType.MOCK
-    val automatic = manualSelection == null && !forceMock
+    val demoSelected = channelChoice == ChannelChoice.Demo
+    val automatic = channelChoice == ChannelChoice.Auto
     val availableTypes = remember(available) { available.map { it.type }.toSet() }
     val channels = remember(availableTypes, manualSelection, demoSelected, usbDevices, serialSettings, serialSettingsLoaded) {
         transmitterChannels(
@@ -79,10 +80,11 @@ fun TransmitterSelectionBottomSheet(
     val attention = channels.filter { it.needsAttention }
     val unavailable = channels.filter { !it.available && !it.needsAttention }
     val inlineSerialSettings = attention.any { it.type == TransmitterType.USB_SERIAL }
-    val select: (TransmitterType?) -> Unit = { type ->
-        org.qinyan.rimoat.ui.HapticHelper.performSelection(haptic, context)
-        transmitterManager.selectTransmitterType(if (type == TransmitterType.MOCK) null else type)
-        transmitterManager.setForceMockMode(type == TransmitterType.MOCK)
+    val select: (ChannelChoice) -> Unit = remember(transmitterManager, haptic, context) {
+        { choice ->
+            org.qinyan.rimoat.ui.HapticHelper.performSelection(haptic, context)
+            transmitterManager.setChannelChoice(choice)
+        }
     }
     val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) { transmitterManager.refreshHardware() }
@@ -103,14 +105,14 @@ fun TransmitterSelectionBottomSheet(
             }
             val choices: @Composable () -> Unit = {
                 Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ChannelChoice(stringResource(R.string.control_auto_select), Icons.Rounded.AutoMode, automatic, onClick = { select(null) })
+                    ChannelChoice(stringResource(R.string.control_auto_select), Icons.Rounded.AutoMode, automatic, onClick = { select(ChannelChoice.Auto) })
                     if (usable.isNotEmpty()) {
                         ChannelSectionTitle(stringResource(R.string.control_available_devices))
                         Column(verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap)) {
                             usable.forEachIndexed { index, channel ->
                                 HardwareChannelItem(channel, usbDevices.any { it.pending },
                                     index = index, count = usable.size,
-                                    onSelect = { select(channel.type) },
+                                    onSelect = { select(ChannelChoice.Hardware(channel.type)) },
                                     onPermission = transmitterManager::requestUsbPermission)
                             }
                         }
@@ -121,7 +123,7 @@ fun TransmitterSelectionBottomSheet(
                             attention.forEachIndexed { index, channel ->
                                 HardwareChannelItem(channel, usbDevices.any { it.pending },
                                     index = index, count = attention.size,
-                                    onSelect = { select(channel.type) },
+                                    onSelect = { select(ChannelChoice.Hardware(channel.type)) },
                                     onPermission = transmitterManager::requestUsbPermission,
                                     onConfigure = if (channel.type == TransmitterType.USB_SERIAL) {
                                         { showSerialSettings = true }
@@ -152,7 +154,7 @@ fun TransmitterSelectionBottomSheet(
                     }
                     Spacer(Modifier.height(4.dp))
                     ChannelChoice(stringResource(TransmitterType.MOCK.titleRes()), Icons.Rounded.SensorsOff, demoSelected,
-                        onClick = { select(TransmitterType.MOCK) })
+                        onClick = { select(ChannelChoice.Demo) })
                 }
                 if (!inlineSerialSettings) {
                     OutlinedButton(onClick = { showSerialSettings = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shapes = ButtonDefaults.shapes()) {

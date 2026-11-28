@@ -46,6 +46,7 @@ import org.qinyan.rimoat.R
 import org.qinyan.rimoat.data.BackupFileStore
 import org.qinyan.rimoat.data.RemoteRepository
 import org.qinyan.rimoat.data.ThemePreferences
+import org.qinyan.rimoat.hardware.ChannelChoice
 import org.qinyan.rimoat.hardware.IrTransmitterManager
 import org.qinyan.rimoat.hardware.FakeConsumerIrManager
 import org.qinyan.rimoat.hardware.TransmitterType
@@ -201,8 +202,10 @@ class SettingsTransmitterRoborazziTest {
             }
             capture("settings_transmitter_sheet", dialog = true)
 
+            assertEquals(ChannelChoice.Auto, transmitterManager.channelChoice.value)
             demoOption.performClick()
             composeRule.waitForIdle()
+            assertEquals(ChannelChoice.Demo, transmitterManager.channelChoice.value)
             assertTrue(transmitterManager.forceMockMode.value)
             assertNull(transmitterManager.selectedTransmitterType.value)
 
@@ -236,6 +239,7 @@ class SettingsTransmitterRoborazziTest {
             }
             composeRule.waitForIdle()
             composeRule.onNode(audioOptionMatcher).assertIsSelected()
+            assertEquals(ChannelChoice.Hardware(TransmitterType.AUDIO), transmitterManager.channelChoice.value)
             assertFalse(transmitterManager.forceMockMode.value)
             assertEquals(TransmitterType.AUDIO, transmitterManager.selectedTransmitterType.value)
 

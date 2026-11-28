@@ -31,6 +31,7 @@ import org.qinyan.rimoat.ui.components.AppSnackbarHost
 import org.qinyan.rimoat.ui.components.openStorageSettings
 import org.qinyan.rimoat.ui.components.showAppError
 import org.qinyan.rimoat.ui.components.shortLabelRes
+import org.qinyan.rimoat.hardware.ChannelChoice
 import org.qinyan.rimoat.ui.screens.settings.BackupSavedDialog
 import androidx.compose.material3.Switch
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -60,7 +61,6 @@ import org.qinyan.rimoat.data.AppColorMode
 import org.qinyan.rimoat.data.ScreenRotationCondition
 import org.qinyan.rimoat.data.ScreenRotationDirection
 import org.qinyan.rimoat.data.ScreenRotationScope
-import org.qinyan.rimoat.hardware.TransmitterType
 import org.qinyan.rimoat.ui.components.TransmitterSelectionBottomSheet
 import org.qinyan.rimoat.ui.motion.ExpandSection
 import org.qinyan.rimoat.ui.motion.LocalMotionActive
@@ -86,8 +86,7 @@ internal fun SettingsScreen(viewModel: RemoteListViewModel, onBack: () -> Unit, 
         selectedLanguage = AppLanguage.choiceTag(AppLanguage.selectedTag(context))
         onPauseOrDispose { }
     }
-    val isForceMock by viewModel.isForceMock.collectAsStateWithLifecycle()
-    val selectedTransmitterType by viewModel.selectedTransmitterType.collectAsStateWithLifecycle()
+    val channelChoice by viewModel.transmitterManager.channelChoice.collectAsStateWithLifecycle()
     val useDynamicColor by viewModel.useDynamicColor.collectAsStateWithLifecycle()
     val colorMode by viewModel.colorMode.collectAsStateWithLifecycle()
     val pureBlackBackground by viewModel.pureBlackBackground.collectAsStateWithLifecycle()
@@ -381,7 +380,7 @@ internal fun SettingsScreen(viewModel: RemoteListViewModel, onBack: () -> Unit, 
                         SettingsValueRow(
                             title = stringResource(R.string.control_ir_channel),
                             icon = Icons.Rounded.SettingsInputAntenna,
-                            value = currentTransmitterLabel(selectedTransmitterType, isForceMock),
+                            value = currentTransmitterLabel(channelChoice),
                             trailingIcon = Icons.Rounded.ChevronRight,
                             trailingIconSize = 24.dp,
                             enabled = screenActive,
@@ -464,16 +463,11 @@ internal fun SettingsScreen(viewModel: RemoteListViewModel, onBack: () -> Unit, 
 }
 
 @Composable
-private fun currentTransmitterLabel(
-    selectedType: TransmitterType?,
-    forceMock: Boolean
-): String = if (forceMock) {
-    stringResource(R.string.control_demo_mode)
-} else if (selectedType == null) {
-    stringResource(R.string.control_auto_select)
-} else {
-    stringResource(selectedType.shortLabelRes())
-}
+private fun currentTransmitterLabel(choice: ChannelChoice): String = stringResource(when (choice) {
+    ChannelChoice.Auto -> R.string.control_auto_select
+    ChannelChoice.Demo -> R.string.control_demo_mode
+    is ChannelChoice.Hardware -> choice.type.shortLabelRes()
+})
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
