@@ -30,7 +30,7 @@ import androidx.compose.material3.LinearWavyProgressIndicator
 import org.qinyan.rimoat.ui.components.AppSnackbarHost
 import org.qinyan.rimoat.ui.components.openStorageSettings
 import org.qinyan.rimoat.ui.components.showAppError
-import org.qinyan.rimoat.ui.components.transmitterShortLabelRes
+import org.qinyan.rimoat.ui.components.shortLabelRes
 import org.qinyan.rimoat.ui.screens.settings.BackupSavedDialog
 import androidx.compose.material3.Switch
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -472,7 +472,7 @@ private fun currentTransmitterLabel(
 } else if (selectedType == null) {
     stringResource(R.string.control_auto_select)
 } else {
-    stringResource(transmitterShortLabelRes(selectedType))
+    stringResource(selectedType.shortLabelRes())
 }
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {

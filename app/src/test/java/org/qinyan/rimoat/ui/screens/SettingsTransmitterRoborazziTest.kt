@@ -1,5 +1,7 @@
 package org.qinyan.rimoat.ui.screens
 
+import org.junit.rules.ErrorCollector
+
 import android.app.Application
 import android.content.Context
 import android.hardware.ConsumerIrManager
@@ -73,6 +75,8 @@ class SettingsTransmitterRoborazziTest {
     @get:Rule
     val composeRule = createComposeRule()
 
+    @get:Rule val screenshotChecks = ErrorCollector()
+
     private val screenshotOptions = RoborazziOptions(
         recordOptions = RoborazziOptions.RecordOptions(
             imageIoFormat = LosslessWebPImageIoFormat()
@@ -111,25 +115,19 @@ class SettingsTransmitterRoborazziTest {
             }
 
             val autoLabel = app.getString(R.string.control_auto_select)
-            val builtInLabel = app.getString(R.string.control_builtin_accessory)
-            val audioLabel = app.getString(R.string.control_audio_accessory)
+            val builtInLabel = app.getString(R.string.control_builtin_ir)
+            val audioLabel = app.getString(R.string.control_audio_ir)
             composeRule.onNode(hasText(autoLabel) and hasClickAction()).assertIsSelected()
             composeRule.onNode(hasText(builtInLabel) and !hasClickAction()).assertIsDisplayed()
             assertEquals(TransmitterType.BUILT_IN, manager.currentTransmitterType())
-            composeRule.onNode(isDialog()).captureRoboImage(
-                filePath = "src/test/screenshots/transmitter_auto_builtin_with_headset.webp",
-                roborazziOptions = screenshotOptions
-            )
+            capture("transmitter_auto_builtin_with_headset", dialog = true)
 
             composeRule.onNode(hasText(audioLabel) and hasClickAction()).performClick()
             composeRule.waitUntil(10_000) { manager.transmitterType.value == TransmitterType.AUDIO }
             composeRule.onNode(hasText(audioLabel) and hasClickAction()).assertIsSelected()
             composeRule.onNode(hasText(audioLabel) and !hasClickAction()).assertIsDisplayed()
             assertEquals(TransmitterType.AUDIO, manager.currentTransmitterType())
-            composeRule.onNode(isDialog()).captureRoboImage(
-                filePath = "src/test/screenshots/transmitter_manual_audio_with_builtin.webp",
-                roborazziOptions = screenshotOptions
-            )
+            capture("transmitter_manual_audio_with_builtin", dialog = true)
 
             composeRule.onNode(hasText(autoLabel) and hasClickAction()).performClick()
             composeRule.waitUntil(10_000) { manager.transmitterType.value == TransmitterType.BUILT_IN }
@@ -186,10 +184,7 @@ class SettingsTransmitterRoborazziTest {
             composeRule.onNodeWithText(autoLabel).assertIsDisplayed()
             composeRule.onNodeWithText(aboutLabel).assertIsDisplayed()
 
-            composeRule.onRoot().captureRoboImage(
-                filePath = "src/test/screenshots/settings_transmitter_before.webp",
-                roborazziOptions = screenshotOptions
-            )
+            capture("settings_transmitter_before", dialog = false)
 
             composeRule.onNodeWithText(channelTitle).performClick()
             composeRule.waitForIdle()
@@ -204,10 +199,7 @@ class SettingsTransmitterRoborazziTest {
             composeRule.onAllNodesWithText(demoLabel).fetchSemanticsNodes().let { nodes ->
                 assertEquals(2, nodes.size)
             }
-            composeRule.onNode(isDialog()).captureRoboImage(
-                filePath = "src/test/screenshots/settings_transmitter_sheet.webp",
-                roborazziOptions = screenshotOptions
-            )
+            capture("settings_transmitter_sheet", dialog = true)
 
             demoOption.performClick()
             composeRule.waitForIdle()
@@ -218,10 +210,7 @@ class SettingsTransmitterRoborazziTest {
             composeRule.waitForIdle()
 
             composeRule.onNodeWithText(demoLabel).assertIsDisplayed()
-            composeRule.onRoot().captureRoboImage(
-                filePath = "src/test/screenshots/settings_transmitter_after.webp",
-                roborazziOptions = screenshotOptions
-            )
+            capture("settings_transmitter_after", dialog = false)
 
             // Switch to an available physical channel and verify Settings updates its displayed value.
             audioManager.isWiredHeadsetOn = true
@@ -232,7 +221,7 @@ class SettingsTransmitterRoborazziTest {
             composeRule.onNodeWithText(channelTitle).performClick()
             composeRule.waitForIdle()
 
-            val audioChannelTitle = app.getString(R.string.control_audio_accessory)
+            val audioChannelTitle = app.getString(R.string.control_audio_ir)
             val audioOptionMatcher = hasText(audioChannelTitle) and hasClickAction() and
                 hasAnyAncestor(isDialog())
             composeRule.waitUntil(10_000) {
@@ -282,5 +271,13 @@ class SettingsTransmitterRoborazziTest {
             SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, demoLabel)
         ).assertIsDisplayed()
         composeRule.onNodeWithContentDescription(contentDesc).assertIsDisplayed()
+    }
+
+    private fun capture(name: String, dialog: Boolean = false) {
+        screenshotChecks.checkSucceeds {
+            (if (dialog) composeRule.onNode(isDialog()) else composeRule.onRoot()).captureRoboImage(
+                "src/test/screenshots/$name.webp", roborazziOptions = screenshotOptions
+            )
+        }
     }
 }

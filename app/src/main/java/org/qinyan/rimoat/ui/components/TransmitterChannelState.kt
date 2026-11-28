@@ -63,32 +63,3 @@ internal fun transmitterChannels(
     }
     TransmitterChannelState(type, available, selected, status, devices)
 }
-
-@StringRes
-internal fun channelTitleRes(type: TransmitterType): Int = when (type) {
-    TransmitterType.USB_TIQIAA -> R.string.control_tiqiaa_accessory
-    TransmitterType.USB_ELKSMART -> R.string.control_elksmart_accessory
-    TransmitterType.USB_SERIAL -> R.string.control_serial_accessory
-    TransmitterType.AUDIO -> R.string.control_audio_accessory
-    TransmitterType.BUILT_IN -> R.string.control_builtin_accessory
-    TransmitterType.USB -> R.string.control_usb
-    TransmitterType.MOCK -> R.string.control_demo_mode
-    TransmitterType.NONE -> R.string.control_no_hardware
-}
-
-@StringRes
-internal fun transmitterShortLabelRes(
-    type: TransmitterType?,
-    isReady: Boolean = true,
-    forceMock: Boolean = false
-): Int = when {
-    forceMock || type == TransmitterType.MOCK -> R.string.control_demo_mode
-    type == TransmitterType.USB_TIQIAA -> R.string.control_tiqiaa
-    type == TransmitterType.USB_ELKSMART -> R.string.control_elksmart
-    type == TransmitterType.USB_SERIAL -> R.string.control_serial_ir
-    type == TransmitterType.USB -> R.string.control_usb
-    type == TransmitterType.AUDIO -> R.string.control_audio_ir
-    type == TransmitterType.BUILT_IN && isReady -> R.string.control_builtin_ir
-    type == TransmitterType.BUILT_IN -> R.string.control_no_ir
-    else -> R.string.control_no_hardware
-}

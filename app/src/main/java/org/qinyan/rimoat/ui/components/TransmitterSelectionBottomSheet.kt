@@ -151,7 +151,7 @@ fun TransmitterSelectionBottomSheet(
                         }
                     }
                     Spacer(Modifier.height(4.dp))
-                    ChannelChoice(stringResource(R.string.control_demo_mode), Icons.Rounded.SensorsOff, demoSelected,
+                    ChannelChoice(stringResource(TransmitterType.MOCK.titleRes()), Icons.Rounded.SensorsOff, demoSelected,
                         onClick = { select(TransmitterType.MOCK) })
                 }
                 if (!inlineSerialSettings) {
@@ -225,9 +225,9 @@ private fun ActiveChannelSummary(active: TransmitterType, ready: Boolean) {
                     style = MaterialTheme.typography.labelMedium,
                     color = if (unavailable) colors.onErrorContainer else colors.onSurfaceVariant)
                 Text(when {
-                    unavailable -> stringResource(channelTitleRes(active))
+                    unavailable -> stringResource(active.titleRes())
                     simulated -> stringResource(R.string.control_demo_mode)
-                    else -> stringResource(channelTitleRes(active))
+                    else -> stringResource(active.titleRes())
                 }, style = MaterialTheme.typography.titleMedium)
             }
         }
@@ -253,7 +253,7 @@ private fun HardwareChannelItem(
 ) {
     Column {
         if (channel.available) {
-            ChannelChoice(stringResource(channelTitleRes(channel.type)), channelIcon(channel.type), channel.selected,
+            ChannelChoice(stringResource(channel.type.titleRes()), channelIcon(channel.type), channel.selected,
                 description = stringResource(channel.status.labelRes), index = index, count = count, onClick = onSelect)
         } else {
             UnavailableChannel(channel, index, count)
@@ -299,7 +299,7 @@ private fun UnavailableChannel(channel: TransmitterChannelState, index: Int = 0,
                 disabled()
                 stateDescription = unavailableStateText
             },
-            headlineContent = { Text(stringResource(channelTitleRes(channel.type))) },
+            headlineContent = { Text(stringResource(channel.type.titleRes())) },
             supportingContent = { Text(if (channel.selected) stringResource(R.string.control_selected_status, statusText) else statusText) },
             leadingContent = { Icon(channelIcon(channel.type), null, Modifier.size(24.dp)) },
             colors = ListItemDefaults.colors(

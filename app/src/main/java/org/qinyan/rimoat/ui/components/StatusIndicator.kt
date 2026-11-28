@@ -60,7 +60,11 @@ fun HardwareStatusButton(
             latestOnFeedbackFinished(transmitFeedback)
         }
     }
-    val label = stringResource(transmitterShortLabelRes(transmitterType, isReady = isReady, forceMock = forceMock))
+    val type = if (forceMock) TransmitterType.MOCK else transmitterType
+    val channelLabel = stringResource(type.shortLabelRes())
+    val label = if (type == TransmitterType.BUILT_IN && !isReady) {
+        stringResource(R.string.control_no_ir)
+    } else channelLabel
     val feedbackStateText = stringResource(
         if (forceMock || transmitterType == TransmitterType.MOCK) {
             R.string.control_simulated_send
@@ -146,7 +150,7 @@ fun TransmitFeedbackBanner(
                     log.transmitterType == TransmitterType.MOCK -> context.getString(R.string.control_simulated_send)
                     else -> context.getString(
                         R.string.control_sent_channel,
-                        context.getString(transmitterShortLabelRes(log.transmitterType))
+                        context.getString(log.transmitterType.shortLabelRes())
                     )
                 },
                 duration = if (log.isSuccess) SnackbarDuration.Short else SnackbarDuration.Long

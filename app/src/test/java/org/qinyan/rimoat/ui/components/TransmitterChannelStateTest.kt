@@ -5,8 +5,27 @@ import org.qinyan.rimoat.hardware.UsbAccessState
 import org.qinyan.rimoat.hardware.serial.SerialIrSettings
 import org.junit.Assert.*
 import org.junit.Test
+import org.qinyan.rimoat.R
 
 class TransmitterChannelStateTest {
+    @Test fun everyChannelUsesTheSameNameInSettingsAndThePicker() {
+        val expected = mapOf(
+            TransmitterType.BUILT_IN to R.string.control_builtin_ir,
+            TransmitterType.USB to R.string.control_usb,
+            TransmitterType.USB_TIQIAA to R.string.control_tiqiaa,
+            TransmitterType.USB_ELKSMART to R.string.control_elksmart,
+            TransmitterType.USB_SERIAL to R.string.control_serial_ir,
+            TransmitterType.AUDIO to R.string.control_audio_ir,
+            TransmitterType.MOCK to R.string.control_demo_mode,
+            TransmitterType.NONE to R.string.control_no_hardware
+        )
+        assertEquals(TransmitterType.entries.toSet(), expected.keys)
+        expected.forEach { (type, resource) ->
+            assertEquals(resource, type.shortLabelRes())
+            assertEquals(resource, type.titleRes())
+        }
+    }
+
     private fun channels(
         available: Set<TransmitterType> = emptySet(),
         selected: TransmitterType? = null,
