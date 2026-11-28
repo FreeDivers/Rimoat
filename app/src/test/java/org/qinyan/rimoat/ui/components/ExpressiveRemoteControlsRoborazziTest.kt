@@ -642,6 +642,53 @@ class ExpressiveRemoteControlsRoborazziTest {
         }
     }
 
+    @Test fun acPowerOffRemainsActionableInLightTheme() = exerciseAcPower("light")
+    @Test fun acPowerOffRemainsActionableInDarkTheme() = exerciseAcPower("dark", dark = true)
+    @Test fun acPowerOffRemainsActionableOnAmoled() = exerciseAcPower("amoled", dark = true, pureBlack = true)
+    @Test fun acPowerOffRemainsActionableWithDynamicLightColors() = exerciseAcPower("dynamic_light", dynamic = true)
+    @Test fun acPowerOffRemainsActionableWithDynamicDarkColors() = exerciseAcPower("dynamic_dark", dark = true, dynamic = true)
+    @Test fun acPowerOffRemainsActionableWithDynamicAmoledColors() = exerciseAcPower("dynamic_amoled", dark = true, pureBlack = true, dynamic = true)
+
+    private fun exerciseAcPower(name: String, dark: Boolean = false, pureBlack: Boolean = false, dynamic: Boolean = false) {
+        var state by mutableStateOf(AcSettings(powerOn = false))
+        var busy by mutableStateOf(false)
+        var supported by mutableStateOf(true)
+        var sends = 0
+        compose.setContent {
+            IrRemoteTheme(darkTheme = dark, dynamicColor = dynamic, pureBlackBackground = pureBlack) {
+                ProvideExpressiveCanvas {
+                    Surface(Modifier.fillMaxSize(), color = ExpressiveSurface.canvas) {
+                        Box(Modifier.padding(20.dp)) {
+                            AcTemperatureCard(state.temperature, state.powerOn, false,
+                                canIncrease = supported, canDecrease = supported, canTogglePower = !busy,
+                                isLearningMode = false, isTransmitting = busy,
+                                onIncrease = { sends++; state = state.apply(AcAction.TEMP_UP) },
+                                onDecrease = { sends++; state = state.apply(AcAction.TEMP_DOWN) },
+                                onTogglePower = { sends++; state = state.apply(if (state.powerOn) AcAction.POWER_OFF else AcAction.POWER_ON) })
+                        }
+                    }
+                }
+            }
+        }
+        val increase = compose.onNodeWithContentDescription(app.getString(R.string.control_temp_up))
+        compose.onNodeWithContentDescription(app.getString(R.string.control_power_on))
+            .assertIsEnabled().assertIsOff().assertWidthIsEqualTo(72.dp).assertHeightIsEqualTo(72.dp)
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, app.getString(R.string.control_set_off)))
+        increase.assertIsEnabled()
+        capture("ac_power_${name}_off")
+        increase.performTouchInput { click() }
+        compose.runOnIdle { assertEquals(1, sends); assertEquals(AcSettings(temperature = 27), state) }
+        compose.onNodeWithContentDescription(app.getString(R.string.control_power_off)).assertIsOn()
+        capture("ac_power_${name}_on")
+        compose.runOnIdle { busy = true }
+        increase.assertIsNotEnabled()
+        compose.onNodeWithContentDescription(app.getString(R.string.control_power_off)).assertIsNotEnabled()
+        compose.runOnIdle { busy = false; supported = false; state = state.copy(powerOn = false) }
+        increase.assertIsNotEnabled()
+        compose.onNodeWithContentDescription(app.getString(R.string.control_power_on)).assertIsEnabled().performClick()
+        compose.runOnIdle { assertEquals(2, sends); assertTrue(state.powerOn) }
+    }
+
     @Test fun powerKeysKeepTheirAccentInLightTheme() = exercisePowerPanels("light")
 
     @Test fun powerKeysKeepTheirAccentInDarkTheme() = exercisePowerPanels("dark", dark = true)

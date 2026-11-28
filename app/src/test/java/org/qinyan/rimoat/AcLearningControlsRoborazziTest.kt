@@ -162,6 +162,11 @@ class AcLearningControlsRoborazziTest {
             }
             assertEquals(vm.acState.value, runBlocking { repo.getRemote(profile.id) }!!.acSettings)
             capture("${prefix}_recorded")
+            compose.onNodeWithContentDescription(app.getString(R.string.control_power_off)).performScrollTo().performClick()
+            awaitUi { !vm.acState.value.powerOn && !vm.isTransmitting.value }
+            compose.onNodeWithContentDescription(app.getString(R.string.control_power_on)).assertIsEnabled().assertIsOff()
+            capture("${prefix}_off")
+
         } finally {
             compose.runOnIdle { store.clear() }
             runBlocking { scope.coroutineContext.job.cancelAndJoin() }

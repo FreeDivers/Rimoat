@@ -222,7 +222,8 @@ fun RemoteIconButton(
     onRepeat: (() -> Unit)? = null,
     onUnavailable: (() -> Unit)? = null,
     unavailableDescription: String? = null,
-    isBusy: Boolean = false
+    isBusy: Boolean = false,
+    subdued: Boolean = false
 ) {
     SoundEffectOnInteraction(enabled = false) {
     MaterialTheme(motionScheme = MotionScheme.standard()) {
@@ -264,7 +265,10 @@ fun RemoteIconButton(
                 modifier = Modifier.size(56.dp), shape = pressShape, interactionSource = interactionSource) {
                 Icon(icon, contentDescription = null)
             } else FilledTonalIconButton(onClick = controller.click, enabled = acceptsPress,
-                colors = IconButtonDefaults.filledTonalIconButtonColors().let { colors ->
+                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                    containerColor = if (subdued) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = if (subdued) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSecondaryContainer
+                ).let { colors ->
                     if (isBusy) colors.copy(containerColor = colors.disabledContainerColor,
                         contentColor = colors.disabledContentColor) else colors
                 },

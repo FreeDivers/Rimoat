@@ -14,7 +14,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.PowerSettingsNew
-import androidx.compose.material.icons.rounded.PowerOff
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -121,12 +120,12 @@ fun AcTemperatureCard(
                     enabled = canTogglePower,
                     colors = IconButtonDefaults.filledIconToggleButtonColors(
                         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        contentColor = MaterialTheme.colorScheme.primary,
                         checkedContainerColor = MaterialTheme.colorScheme.primary,
                         checkedContentColor = MaterialTheme.colorScheme.onPrimary),
                     onCheckedChange = { powerHaptic(); onTogglePower() }
                 ) {
-                    Icon(if (powerOn) Icons.Rounded.PowerSettingsNew else Icons.Rounded.PowerOff,
+                    Icon(Icons.Rounded.PowerSettingsNew,
                         contentDescription = null, modifier = Modifier.size(28.dp))
                 }
                 }
@@ -144,14 +143,14 @@ fun AcTemperatureCard(
                 val stacked = maxWidth < (144 + 136 * fontScale).dp
                 val decrease: @Composable () -> Unit = {
                     RemoteIconButton(decreaseLabel, Icons.Rounded.Remove, onDecrease, enabled = canDecrease,
-                        isLearningMode = isLearningMode, onLearn = onDecrease, isBusy = isTransmitting,
+                        isLearningMode = isLearningMode, onLearn = onDecrease, isBusy = isTransmitting, subdued = !powerOn,
                         onRepeat = { if (canDecrease) onDecrease() },
                         onUnavailable = onUnavailable?.let { { it(AcAction.TEMP_DOWN) } },
                         unavailableDescription = unavailableDescriptions[AcAction.TEMP_DOWN])
                 }
                 val increase: @Composable () -> Unit = {
                     RemoteIconButton(increaseLabel, Icons.Rounded.Add, onIncrease, enabled = canIncrease,
-                        isLearningMode = isLearningMode, onLearn = onIncrease, isBusy = isTransmitting,
+                        isLearningMode = isLearningMode, onLearn = onIncrease, isBusy = isTransmitting, subdued = !powerOn,
                         onRepeat = { if (canIncrease) onIncrease() },
                         onUnavailable = onUnavailable?.let { { it(AcAction.TEMP_UP) } },
                         unavailableDescription = unavailableDescriptions[AcAction.TEMP_UP])
