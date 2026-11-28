@@ -295,7 +295,7 @@ fun RemotePanelEditor(
             state = gridState,
             modifier = Modifier.fillMaxSize().testTag("panel_editor_controls"),
             contentPadding = PaddingValues(horizontal = if (wide) 0.dp else 20.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(org.qinyan.rimoat.ui.components.RemoteControlSizes.ColumnGap),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             groups.forEach { group ->

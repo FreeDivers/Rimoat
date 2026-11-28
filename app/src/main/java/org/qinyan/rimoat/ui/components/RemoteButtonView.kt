@@ -54,7 +54,7 @@ fun RemoteButtonView(
     isLearningMode: Boolean = false,
     variant: RemoteButtonVariant = RemoteButtonVariant.STANDARD,
     enabled: Boolean = true,
-    diameter: Dp = 64.dp,
+    diameter: Dp = RemoteControlSizes.RegularDiameter,
     icon: ImageVector? = null,
     accessibilityLabel: String = label,
     currentState: String? = null,
@@ -153,7 +153,7 @@ fun RemoteButtonView(
         }
         if (!textKey && label.isNotEmpty()) {
             val compact = LocalCompactRemoteButtons.current
-            val labelTopPadding = if (compact) 4.dp else 8.dp
+            val labelTopPadding = RemoteControlSizes.labelTopPadding(compact)
             if (showSelectionEntry && onSelectState != null && enabled && !isLearningMode) {
                 val selectionLabel = stringResource(R.string.control_select_current, label, accessibilityLabel)
                 Box(
@@ -190,7 +190,7 @@ fun RemoteButtonView(
                     }
                 }
             } else Box(
-                Modifier.padding(top = labelTopPadding).heightIn(min = 48.dp),
+                Modifier.padding(top = labelTopPadding).heightIn(min = RemoteControlSizes.LabelMinHeight),
                 contentAlignment = Alignment.Center
             ) { Text(
                 label,

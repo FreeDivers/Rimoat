@@ -278,14 +278,14 @@ fun AcRemoteLayout(
                     color = ExpressiveSurface.card,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 14.dp)) {
+                    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = org.qinyan.rimoat.ui.components.RemoteControlSizes.CardHorizontalPadding, vertical = org.qinyan.rimoat.ui.components.RemoteControlSizes.CardVerticalPadding)) {
                         val columns = org.qinyan.rimoat.ui.components.extensionColumns(displayButtons.map {
                             it.acAction?.let { action -> stringResource(action.labelRes) } ?: localizedAcRawButtonLabel(it)
                         }, maxWidth)
                             .coerceAtMost(displayButtons.size.coerceAtLeast(1))
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(org.qinyan.rimoat.ui.components.RemoteControlSizes.RowGap)) {
                             displayButtons.chunked(columns).forEach { row ->
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(org.qinyan.rimoat.ui.components.RemoteControlSizes.ColumnGap)) {
                                     row.forEach { renderExtensionButton(it) }
                                     repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                                 }

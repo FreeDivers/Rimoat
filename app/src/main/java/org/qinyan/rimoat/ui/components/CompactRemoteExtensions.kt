@@ -1,6 +1,7 @@
 package org.qinyan.rimoat.ui.components
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.material3.MaterialTheme
@@ -8,16 +9,27 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
+private val WordBoundary = Regex("\\s+")
+
 /** Keep complete words readable without shrinking the circular touch targets. */
 @Composable
-internal fun extensionColumns(labels: List<String>, width: Dp): Int {
+internal fun extensionColumns(
+    labels: List<String>,
+    width: Dp,
+    columnGap: Dp = RemoteControlSizes.ColumnGap,
+    labelHorizontalPadding: Dp = 8.dp
+): Int {
     val density = LocalDensity.current
     val measurer = rememberTextMeasurer()
     val style = MaterialTheme.typography.labelLarge
-    val minimum = labels.flatMap { it.split(Regex("\\s+")) }.maxOfOrNull {
-        with(density) { measurer.measure(it, style).size.width.toDp().value }
-    }?.coerceAtLeast(64f) ?: 64f
-    return (3 downTo 2).firstOrNull { (width.value - (it - 1) * 12f) / it >= minimum + 8f } ?: 1
+    val minimum = remember(labels, style, density.density, density.fontScale, measurer) {
+        labels.flatMap { it.split(WordBoundary) }.maxOfOrNull {
+            with(density) { measurer.measure(it, style, maxLines = 1).size.width.toDp() }
+        }?.coerceAtLeast(RemoteControlSizes.RegularDiameter) ?: RemoteControlSizes.RegularDiameter
+    }
+    return (3 downTo 2).firstOrNull {
+        (width - columnGap * (it - 1)) / it >= minimum + labelHorizontalPadding
+    } ?: 1
 }
 
 /** Conservative space budget: at most two rows, with full labels and the existing 64dp circles. */

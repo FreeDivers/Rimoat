@@ -103,7 +103,7 @@ fun RemoteFunctionGroups(buttons: List<RemoteButton>, onSend: (RemoteButton) -> 
                         color = ExpressiveSurface.card,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Box(Modifier.padding(horizontal = 12.dp, vertical = 14.dp)) {
+                        Box(Modifier.padding(horizontal = RemoteControlSizes.CardHorizontalPadding, vertical = RemoteControlSizes.CardVerticalPadding)) {
                             RemoteFunctionGrid(card.buttons, onSend, onLearn, learning, onRepeat, enabled, buttonContent, onUnavailable, buttonLabel)
                         }
                     }
@@ -113,7 +113,7 @@ fun RemoteFunctionGroups(buttons: List<RemoteButton>, onSend: (RemoteButton) -> 
                     color = ExpressiveSurface.card,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 14.dp)) {
+                    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = RemoteControlSizes.CardHorizontalPadding, vertical = RemoteControlSizes.CardVerticalPadding)) {
                         val allCardButtons = card.groups.flatMap { it.second }
                         val columns = extensionColumns(allCardButtons.map(buttonLabel), maxWidth)
                             .coerceAtMost(allCardButtons.size.coerceAtLeast(1))
@@ -164,9 +164,9 @@ private fun RemoteFunctionGridRows(
     onUnavailable: ((RemoteButton) -> Unit)?,
     buttonLabel: (RemoteButton) -> String
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(RemoteControlSizes.RowGap)) {
         buttons.chunked(columns).forEach { row ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(RemoteControlSizes.ColumnGap)) {
                 row.forEach { button ->
                     val isPower = button.isPowerKey()
                     if (buttonContent != null) buttonContent(button) else
@@ -174,7 +174,7 @@ private fun RemoteFunctionGridRows(
                         onRepeat = onRepeat?.let { { it(button) } }, onLongClick = onLearn?.let { { it(button) } },
                         isLearningMode = learning, enabled = learning || enabled(button),
                         onUnavailable = onUnavailable?.let { explain -> { explain(button) } },
-                        diameter = if (isPower) 72.dp else 64.dp,
+                        diameter = if (isPower) RemoteControlSizes.PowerDiameter else RemoteControlSizes.RegularDiameter,
                         variant = if (isPower) RemoteButtonVariant.POWER else RemoteButtonVariant.STANDARD,
                         buttonId = button.id, builtinLabel = button.builtinLabel, buttonKey = button.key)
                 }
