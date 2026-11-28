@@ -47,6 +47,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.SoundEffectOnInteraction
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
@@ -57,7 +58,9 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import org.qinyan.rimoat.ui.motion.AppMotion
 import org.qinyan.rimoat.ui.motion.StateFade
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import org.qinyan.rimoat.data.popularCatalogBrands
 import org.qinyan.rimoat.data.db.IrBrand
 import org.qinyan.rimoat.data.db.IrCategory
@@ -374,11 +377,12 @@ private fun BrandAlphabetIndexRail(
     val previousLetterLabel = stringResource(R.string.screen_previous_letter)
     val nextLetterLabel = stringResource(R.string.screen_next_letter)
     val measurer = rememberTextMeasurer()
-    val labelStyle = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, lineHeight = 14.sp,
-        fontWeight = FontWeight.Medium)
+    val density = LocalDensity.current
+    val slotHeight = 18.dp * density.fontScale.coerceAtMost(1.3f)
+    val labelStyle = MaterialTheme.typography.labelSmall
     val cachedLayouts = remember(letters, labelStyle, measurer) { arrayOfNulls<List<TextLayoutResult>>(1) }
 
-    Box(modifier.width(48.dp).heightIn(max = (letters.size * 18).dp).fillMaxHeight()) {
+    Box(modifier.width(48.dp).heightIn(max = slotHeight * letters.size).fillMaxHeight()) {
         Canvas(Modifier.fillMaxSize()
             .drawWithCache {
                 val railWidth = 24.dp.toPx()
@@ -461,13 +465,22 @@ private fun BrandAlphabetIndexRail(
                 }
             }
         }
-        if (pressedLetter != null) Surface(
-            modifier = Modifier.align(Alignment.CenterEnd).offset(x = (-56).dp).requiredSize(56.dp).clearAndSetSemantics { },
-            color = colors.primaryContainer, shape = MaterialTheme.shapes.large
+        if (pressedLetter != null) Popup(
+            alignment = Alignment.CenterStart,
+            offset = IntOffset(with(density) { (-64).dp.roundToPx() }, 0),
+            properties = PopupProperties(focusable = false)
         ) {
-            Box(contentAlignment = Alignment.Center) {
-                Text(pressedLetter.toString(), style = MaterialTheme.typography.headlineMedium,
-                    color = colors.onPrimaryContainer)
+            SoundEffectOnInteraction(enabled = false) {
+                Surface(
+                    modifier = Modifier.requiredSize(56.dp).testTag("brand_index_bubble").clearAndSetSemantics { },
+                    color = colors.primaryContainer,
+                    shape = MaterialTheme.shapes.large
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(pressedLetter.toString(), style = MaterialTheme.typography.titleLarge,
+                            color = colors.onPrimaryContainer)
+                    }
+                }
             }
         }
     }
