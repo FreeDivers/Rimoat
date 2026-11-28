@@ -18,4 +18,6 @@
     <string name="panel_group_extensions">その他の操作</string>
     <string name="panel_group_navigation">ナビゲーション</string>
     <string name="shortcut_unavailable">このリモコンは利用できなくなりました</string>
+    <string name="panel_preview_title">リモコンのプレビュー</string>
+    <string name="common_cancel">キャンセル</string>
 </resources>

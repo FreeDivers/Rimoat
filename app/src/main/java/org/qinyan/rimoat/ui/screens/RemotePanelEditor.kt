@@ -3,7 +3,6 @@
 package org.qinyan.rimoat.ui.screens
 
 import org.qinyan.rimoat.i18n.AppError
-import org.qinyan.rimoat.i18n.AppStrings
 import org.qinyan.rimoat.i18n.ErrorAction
 import org.qinyan.rimoat.ui.components.openStorageSettings
 import org.qinyan.rimoat.ui.components.showAppError
@@ -23,7 +22,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridItemInfo
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
@@ -47,7 +46,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -63,7 +64,7 @@ import org.qinyan.rimoat.data.*
 import org.qinyan.rimoat.i18n.UiText
 import org.qinyan.rimoat.i18n.localizedButtonLabel
 import org.qinyan.rimoat.i18n.labelRes
-import org.qinyan.rimoat.i18n.localizedLabel
+import org.qinyan.rimoat.i18n.localizedAcRawButtonLabel
 import org.qinyan.rimoat.ui.components.*
 import org.qinyan.rimoat.ui.motion.AppMotion
 import org.qinyan.rimoat.ui.motion.LocalMotionActive
@@ -73,7 +74,16 @@ import org.qinyan.rimoat.ui.theme.ProvideExpressiveCanvas
 
 private data class PanelEntry(val id: String, val label: String, val icon: ImageVector?)
 
-private data class PanelGroup(@StringRes val title: Int, val entries: List<PanelEntry>)
+private data class PanelGroup(@StringRes val title: Int, val entries: List<PanelEntry>) {
+    val ids = entries.map { it.id }
+}
+
+private data class PanelEditorLabels(
+    val buttons: Map<String, String>,
+    val rawButtons: Map<String, String>,
+    val actions: Map<AcAction, String>,
+    val presets: List<String>
+)
 
 private val PanelLayoutSaver = Saver<RemotePanelLayout, String>(
     save = { Json.encodeToString(it) },
@@ -81,6 +91,39 @@ private val PanelLayoutSaver = Saver<RemotePanelLayout, String>(
 )
 
 private fun buttonEntry(button: RemoteButton, label: String) = PanelEntry(panelKey(button), label, resolveButtonIcon(button))
+
+private fun panelEditorGroups(
+    profile: RemoteProfile,
+    available: Set<AcAction>,
+    labels: PanelEditorLabels
+): List<PanelGroup> = buildList {
+    val dynamic = profile.category == DeviceCategory.AC && !profile.useStaticAcButtons && profile.acProtocolId != null
+    if (dynamic) {
+        val main = setOf(AcAction.MODE, AcAction.FAN, AcAction.SWING, AcAction.HORIZONTAL_SWING, AcAction.WIND_DIRECTION)
+        val actions = acPanelActions(profile.copy(panelLayout = RemotePanelLayout()), available, false)
+        val defaults = AcSettings()
+        fun actionEntry(action: AcAction) = PanelEntry(panelAction(action), labels.actions.getValue(action), defaults.controlIcon(action))
+        add(PanelGroup(R.string.panel_group_controls, actions.filter { it in main }.map(::actionEntry)))
+        add(PanelGroup(R.string.panel_group_ac_actions, actions.filter { it !in main }.map(::actionEntry)))
+        add(PanelGroup(R.string.panel_group_raw_keys, acRawExtensionButtons(profile).map { buttonEntry(it, labels.rawButtons.getValue(it.id)) }))
+        add(PanelGroup(R.string.panel_group_presets, listOf(
+            PanelEntry("preset:0", labels.presets[0], Icons.Rounded.Refresh),
+            PanelEntry("preset:1", labels.presets[1], Icons.Rounded.AcUnit),
+            PanelEntry("preset:2", labels.presets[2], Icons.Rounded.WbSunny))))
+    } else {
+        val fixed = fixedPanelKeys(profile)
+        val editable = profile.buttons.filter { it.id !in fixed }
+        fun entry(button: RemoteButton) = buttonEntry(button, labels.buttons.getValue(button.id))
+        if (profile.category == DeviceCategory.TV) {
+            val standard = tvStandardButtons(profile)
+            val top = listOfNotNull(standard.source, standard.mute)
+            val nav = standard.navigation
+            add(PanelGroup(R.string.panel_group_controls, top.map(::entry)))
+            add(PanelGroup(R.string.panel_group_navigation, nav.map(::entry)))
+            add(PanelGroup(R.string.panel_group_extensions, (editable - top.toSet() - nav.toSet()).map(::entry)))
+        } else add(PanelGroup(R.string.panel_group_controls, editable.map(::entry)))
+    }
+}.filter { it.entries.isNotEmpty() }
 
 /** The preview and editable groups share the same saved visibility and ordering. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -99,6 +142,12 @@ fun RemotePanelEditor(
     var layout by rememberSaveable(profile.id, stateSaver = PanelLayoutSaver) {
         mutableStateOf(profile.panelLayout)
     }
+    var draggingId by remember(profile.id) { mutableStateOf<String?>(null) }
+    var dragMoved by remember(profile.id) { mutableStateOf(false) }
+    val committedLayout by rememberUpdatedState(profile.panelLayout)
+    LaunchedEffect(profile.id, profile.panelLayout) {
+        if (draggingId == null) layout = profile.panelLayout
+    }
     var confirmReset by rememberSaveable { mutableStateOf(false) }
     val wide = rememberWideLayout()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -107,7 +156,11 @@ fun RemotePanelEditor(
     val activeSaveError = saveAppError ?: saveError?.let { AppError.Resource(it) }
     LaunchedEffect(screenActive, activeSaveError) {
         if (screenActive) activeSaveError?.let { appError ->
+            draggingId = null
+            dragMoved = false
+            layout = profile.panelLayout
             val result = snackbarHostState.showAppError(context, appError)
+            onDismissSaveError()
             if (result == SnackbarResult.ActionPerformed) {
                 when (appError.action) {
                     is ErrorAction.Retry -> onRetrySave()
@@ -115,51 +168,39 @@ fun RemotePanelEditor(
                     else -> Unit
                 }
             }
-            onDismissSaveError()
         }
     }
     fun update(value: RemotePanelLayout, persist: Boolean = true) {
         layout = value
-        if (persist) onSave(value)
+        if (persist) {
+            if (activeSaveError != null) onDismissSaveError()
+            onSave(value)
+        }
     }
 
-    val baseGroups = buildList {
-        val dynamic = profile.category == DeviceCategory.AC && !profile.useStaticAcButtons && profile.acProtocolId != null
-        if (dynamic) {
-            val main = setOf(AcAction.MODE, AcAction.FAN, AcAction.SWING, AcAction.HORIZONTAL_SWING, AcAction.WIND_DIRECTION)
-            val actions = acPanelActions(profile.copy(panelLayout = RemotePanelLayout()), available, false)
-            val defaults = AcSettings()
-            fun actionEntry(action: AcAction) = PanelEntry(panelAction(action), context.getString(action.labelRes), defaults.controlAppearance(action, context).icon)
-            add(PanelGroup(R.string.panel_group_controls, actions.filter { it in main }.map(::actionEntry)))
-            add(PanelGroup(R.string.panel_group_ac_actions, actions.filter { it !in main }.map(::actionEntry)))
-            add(PanelGroup(R.string.panel_group_raw_keys, acRawExtensionButtons(profile).map { buttonEntry(it, org.qinyan.rimoat.i18n.localizedAcRawButtonLabel(it)) }))
-            add(PanelGroup(R.string.panel_group_presets, listOf(
-                PanelEntry("preset:0", stringResource(R.string.screen_resend), Icons.Rounded.Refresh),
-                PanelEntry("preset:1", stringResource(R.string.screen_cool_preset), Icons.Rounded.AcUnit),
-                PanelEntry("preset:2", stringResource(R.string.screen_heat_preset), Icons.Rounded.WbSunny))))
-        } else {
-            val fixed = fixedPanelKeys(profile)
-            val editable = profile.buttons.filter { it.id !in fixed }
-            if (profile.category == DeviceCategory.TV) {
-                val standard = tvStandardButtons(profile)
-                val top = listOfNotNull(standard.source, standard.mute)
-                val nav = standard.navigation
-                add(PanelGroup(R.string.panel_group_controls, top.map { buttonEntry(it, localizedButtonLabel(it)) }))
-                add(PanelGroup(R.string.panel_group_navigation, nav.map { buttonEntry(it, localizedButtonLabel(it)) }))
-                add(PanelGroup(R.string.panel_group_extensions, (editable - top.toSet() - nav.toSet()).map { buttonEntry(it, localizedButtonLabel(it)) }))
-            } else add(PanelGroup(R.string.panel_group_controls, editable.map { buttonEntry(it, localizedButtonLabel(it)) }))
-        }
-    }.filter { it.entries.isNotEmpty() }
-    val groups = baseGroups.map { group -> group.copy(entries = group.entries.sortedBy { layout.rank(it.id) }) }
+    val configuration = LocalConfiguration.current
+    val presetLabels = listOf(stringResource(R.string.screen_resend), stringResource(R.string.screen_cool_preset),
+        stringResource(R.string.screen_heat_preset))
+    val labels = remember(profile.buttons, context, configuration, presetLabels) {
+        PanelEditorLabels(
+            buttons = profile.buttons.associate { it.id to localizedButtonLabel(it, context) },
+            rawButtons = profile.buttons.associate { it.id to localizedAcRawButtonLabel(it, context) },
+            actions = AcAction.entries.associateWith { context.getString(it.labelRes) },
+            presets = presetLabels
+        )
+    }
+    val baseGroups = remember(profile, available, labels) { panelEditorGroups(profile, available, labels) }
+    val groups = remember(baseGroups, layout.order) {
+        baseGroups.map { group -> group.copy(entries = group.entries.sortedBy { layout.rank(it.id) }) }
+    }
+    val entryLabels = remember(baseGroups) { baseGroups.flatMap { group -> group.entries.map { it.label } } }
 
     val haptic = LocalHapticFeedback.current
     val gridState = rememberLazyGridState()
     val previewState = rememberLazyListState()
     val currentBaseGroups by rememberUpdatedState(baseGroups)
-    var draggingId by remember { mutableStateOf<String?>(null) }
     var dragOrigin by remember { mutableStateOf(Offset.Zero) }
     var dragDelta by remember { mutableStateOf(Offset.Zero) }
-    var dragMoved by remember { mutableStateOf(false) }
     var lastSwapLayoutInfo by remember { mutableStateOf<Any?>(null) }
     var lastSwapTarget by remember { mutableStateOf<String?>(null) }
 
@@ -201,7 +242,7 @@ fun RemotePanelEditor(
         dragDelta = Offset.Zero
         lastSwapLayoutInfo = null
         lastSwapTarget = null
-        if (dragMoved) onSave(layout)
+        if (dragMoved) update(layout) else layout = committedLayout
         dragMoved = false
     }
     LaunchedEffect(wide) { finishDrag() }
@@ -246,8 +287,9 @@ fun RemotePanelEditor(
     ) { padding ->
         val editor: @Composable () -> Unit = {
         BoxWithConstraints(Modifier.fillMaxSize()) {
-        val columns = if (wide) extensionColumns(groups.flatMap { it.entries }.map { it.label }, maxWidth)
-            .coerceAtMost((maxWidth.value / 88).toInt().coerceAtLeast(1)) else 3
+        val columns = if (wide) extensionColumns(entryLabels, maxWidth)
+            .coerceAtMost((maxWidth.value / 88).toInt().coerceAtLeast(1))
+        else extensionColumns(entryLabels, maxWidth - 40.dp).coerceIn(1, 3)
         LazyVerticalGrid(
             columns = GridCells.Fixed(columns),
             state = gridState,
@@ -258,13 +300,11 @@ fun RemotePanelEditor(
         ) {
             groups.forEach { group ->
                 item(key = "title_${group.title}", span = { GridItemSpan(maxLineSpan) }, contentType = "title") {
-                    Text(stringResource(group.title), style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 16.dp, bottom = 8.dp).semantics { heading() })
+                    SectionHeader(stringResource(group.title),
+                        modifier = Modifier.padding(top = 16.dp, bottom = 8.dp))
                 }
-                items(group.entries, key = { it.id }, contentType = { "key" }) { entry ->
-                    val ids = group.entries.map { it.id }
-                    val index = ids.indexOf(entry.id)
+                itemsIndexed(group.entries, key = { _, entry -> entry.id }, contentType = { _, _ -> "key" }) { index, entry ->
+                    val ids = group.ids
                     val dragged = draggingId == entry.id
                     val visible = entry.id !in layout.hidden
                     val moveBefore = stringResource(R.string.panel_move_before, entry.label)
@@ -336,24 +376,32 @@ fun RemotePanelEditor(
         }
         if (wide) {
             TwoPaneLayout(Modifier.padding(padding), primary = {
-                val presented = profile.copy(panelLayout = layout).withPanelPresentation()
-                val hideFromPreview: (RemoteButton) -> Unit = { button ->
-                    if (groups.any { group -> group.entries.any { it.id == panelKey(button) } })
-                        update(layout.copy(hidden = layout.hidden + panelKey(button)))
-                }
-                LazyColumn(Modifier.fillMaxSize().testTag("panel_editor_preview"), state = previewState,
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(vertical = 12.dp)) {
-                    item { Text(stringResource(R.string.widget_preview), style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.fillMaxWidth().semantics { heading() }) }
-                    when {
-                        profile.category == DeviceCategory.AC && !profile.useStaticAcButtons && profile.acProtocolId != null -> item {
-                            AcRemoteLayout(presented, profile.acSettings, false, {}, {}, {}, {}, {}, available,
-                                onAction = { _, _ -> }, onSendButton = hideFromPreview, inlineExtensions = true)
+                val presented = remember(profile, layout) { profile.copy(panelLayout = layout).withPanelPresentation() }
+                Column(Modifier.fillMaxSize()) {
+                    SectionHeader(stringResource(R.string.panel_preview_title),
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp))
+                    Box(Modifier.weight(1f).clearAndSetSemantics {}.pointerInput(Unit) {
+                        awaitPointerEventScope {
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                // Block presses before controls see them; leave movement to the preview's scroll container.
+                                event.changes.filter { it.pressed != it.previousPressed }.forEach { it.consume() }
+                            }
                         }
-                        profile.category == DeviceCategory.TV -> tvRemoteItems(presented, hideFromPreview, inlineExtensions = true)
-                        profile.category == DeviceCategory.FAN -> fanRemoteItems(presented, hideFromPreview, inlineExtensions = true)
-                        else -> genericRemoteItems(presented, hideFromPreview, inlineExtensions = true)
+                    }) {
+                        LazyColumn(Modifier.fillMaxSize().testTag("panel_editor_preview"), state = previewState,
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(vertical = 12.dp)) {
+                            when {
+                                profile.category == DeviceCategory.AC && !profile.useStaticAcButtons && profile.acProtocolId != null -> item {
+                                    AcRemoteLayout(presented, profile.acSettings, false, {}, {}, {}, {}, {}, available,
+                                        onAction = { _, _ -> }, onSendButton = {}, inlineExtensions = true)
+                                }
+                                profile.category == DeviceCategory.TV -> tvRemoteItems(presented, {}, inlineExtensions = true)
+                                profile.category == DeviceCategory.FAN -> fanRemoteItems(presented, {}, inlineExtensions = true)
+                                else -> genericRemoteItems(presented, {}, inlineExtensions = true)
+                            }
+                        }
                     }
                 }
             }, secondary = editor)
@@ -363,7 +411,7 @@ fun RemotePanelEditor(
     if (LocalMotionActive.current && confirmReset) MotionAlertDialog(onDismissRequest = { confirmReset = false }, title = { Text(stringResource(R.string.panel_restore_default)) },
         text = { Text(stringResource(R.string.panel_restore_confirm)) },
         confirmButton = { TextButton(onClick = { update(RemotePanelLayout()); confirmReset = false }, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.panel_restore_default)) } },
-        dismissButton = { TextButton(onClick = { confirmReset = false }, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.screen_close)) } })
+        dismissButton = { TextButton(onClick = { confirmReset = false }, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.common_cancel)) } })
 }
 
 /** A key preview with the same circle and label as the panel; the corner mark shows whether it is on the panel. */

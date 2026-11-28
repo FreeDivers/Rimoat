@@ -7,8 +7,6 @@ import androidx.compose.runtime.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.unit.dp
 import org.qinyan.rimoat.data.RemoteButton
 import org.qinyan.rimoat.data.AcAction
@@ -96,11 +94,9 @@ fun RemoteFunctionGroups(buttons: List<RemoteButton>, onSend: (RemoteButton) -> 
         cards.forEach { card ->
             when (card) {
                 is FunctionCard.Single -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
+                    SectionHeader(
                         stringResource(card.group.labelRes),
-                        modifier = Modifier.padding(horizontal = 4.dp).semantics { heading() },
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.primary
+                        modifier = Modifier.padding(horizontal = 4.dp)
                     )
                     Surface(
                         shape = RoundedCornerShape(24.dp),
@@ -124,11 +120,9 @@ fun RemoteFunctionGroups(buttons: List<RemoteButton>, onSend: (RemoteButton) -> 
                         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                             card.groups.forEach { (group, keys) ->
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text(
+                                    SectionHeader(
                                         stringResource(group.labelRes),
-                                        modifier = Modifier.padding(horizontal = 4.dp).semantics { heading() },
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = MaterialTheme.colorScheme.primary
+                                        modifier = Modifier.padding(horizontal = 4.dp)
                                     )
                                     RemoteFunctionGridRows(
                                         keys, columns, onSend, onLearn, learning,

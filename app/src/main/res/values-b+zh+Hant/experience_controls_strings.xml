@@ -18,4 +18,6 @@
     <string name="panel_group_extensions">擴充按鍵</string>
     <string name="panel_group_navigation">導覽按鍵</string>
     <string name="shortcut_unavailable">此遙控器已無法使用</string>
+    <string name="panel_preview_title">面板預覽</string>
+    <string name="common_cancel">取消</string>
 </resources>

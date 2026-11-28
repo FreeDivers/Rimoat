@@ -4,18 +4,32 @@ import android.app.Application
 import android.content.ContextWrapper
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.swipeUp
 import androidx.lifecycle.ViewModelStore
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.LosslessWebPImageIoFormat
@@ -35,12 +49,19 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.qinyan.rimoat.R
 import org.qinyan.rimoat.data.ButtonKey
+import org.qinyan.rimoat.data.AcAction
+import org.qinyan.rimoat.data.buttonKey
 import org.qinyan.rimoat.data.DeviceCategory
 import org.qinyan.rimoat.data.RemoteButton
 import org.qinyan.rimoat.data.RemotePanelLayout
 import org.qinyan.rimoat.data.RemoteProfile
 import org.qinyan.rimoat.data.RemoteRepository
 import org.qinyan.rimoat.i18n.AppStrings
+import org.qinyan.rimoat.i18n.AppError
+import org.qinyan.rimoat.i18n.ErrorAction
+import org.qinyan.rimoat.i18n.UiText
+import org.qinyan.rimoat.i18n.labelRes
+import org.qinyan.rimoat.ui.components.RemoteFunctionGroups
 import org.qinyan.rimoat.ui.components.icon
 import org.qinyan.rimoat.ui.components.resolveButtonIcon
 import org.qinyan.rimoat.ui.theme.IrRemoteTheme
@@ -216,6 +237,8 @@ class RemotePanelEditorRoborazziTest {
                     .fetchSemanticsNodes().isNotEmpty()
             }
             composeRule.onNode(hasText(expectedErrorPrefix, substring = true)).assertIsDisplayed()
+            composeRule.onNodeWithContentDescription(app.getString(R.string.panel_show_control, "定时")).assertIsOn()
+            composeRule.onNodeWithText(app.getString(R.string.screen_retry)).assertIsDisplayed()
 
             // Return immediately after another failing edit so any pending error must survive the transition.
             composeRule.onNodeWithContentDescription(app.getString(R.string.panel_show_control, "睡眠")).performClick()
@@ -235,6 +258,200 @@ class RemotePanelEditorRoborazziTest {
             scope.cancel()
             dir.deleteRecursively()
         }
+    }
+
+    @Test
+    fun failedVisibilityAndOrderRollBackThenRetryCommitsTheFailedLayout() {
+        val app = RuntimeEnvironment.getApplication()
+        AppStrings.initialize(app)
+        val committed = mutableStateOf(profile)
+        val error = mutableStateOf<AppError?>(null)
+        var attempted = profile.panelLayout
+        var fail = false
+        var retries = 0
+        composeRule.setContent {
+            IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                RemotePanelEditor(committed.value, emptySet(), onSave = {
+                    attempted = it
+                    if (fail) error.value = AppError.Resource(UiText.Resource(R.string.msg_storage_unavailable), ErrorAction.Retry)
+                    else committed.value = committed.value.copy(panelLayout = it)
+                }, onBack = {}, saveAppError = error.value, onDismissSaveError = { error.value = null }, onRetrySave = {
+                    retries++
+                    committed.value = committed.value.copy(panelLayout = attempted)
+                })
+            }
+        }
+        fun tile(label: String) = composeRule.onNodeWithContentDescription(app.getString(R.string.panel_show_control, label))
+        tile("定时").performClick()
+        tile("定时").assertIsOff()
+        composeRule.runOnIdle { fail = true }
+        tile("睡眠").performClick()
+        tile("睡眠").assertIsOn()
+        tile("定时").assertIsOff()
+        composeRule.onNodeWithText(app.getString(R.string.screen_retry)).performClick()
+        tile("睡眠").assertIsOff()
+        assertEquals(1, retries)
+
+        val originalSpeed = tile("风速").fetchSemanticsNode().boundsInRoot
+        val actions = tile("风速").fetchSemanticsNode().config[SemanticsActions.CustomActions]
+        composeRule.runOnIdle {
+            assertTrue(actions.single { it.label == app.getString(R.string.panel_move_after, "风速") }.action())
+        }
+        composeRule.waitForIdle()
+        assertEquals(originalSpeed, tile("风速").fetchSemanticsNode().boundsInRoot)
+        composeRule.onNodeWithText(app.getString(R.string.screen_retry)).performClick()
+        composeRule.waitForIdle()
+        assertEquals(2, retries)
+        assertTrue(tile("摇头").fetchSemanticsNode().boundsInRoot.left < tile("风速").fetchSemanticsNode().boundsInRoot.left)
+        assertEquals(attempted, committed.value.panelLayout)
+    }
+
+    @Test
+    fun externalLayoutUpdatesSyncWithoutInterruptingAnActiveDrag() {
+        val app = RuntimeEnvironment.getApplication()
+        AppStrings.initialize(app)
+        val committed = mutableStateOf(profile)
+        val saves = mutableListOf<RemotePanelLayout>()
+        composeRule.setContent {
+            IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                RemotePanelEditor(committed.value, emptySet(), onSave = { saves += it }, onBack = {})
+            }
+        }
+        fun tile(label: String) = composeRule.onNodeWithContentDescription(app.getString(R.string.panel_show_control, label))
+        val external = RemotePanelLayout(hidden = setOf("key:timer"), order = listOf("key:swing", "key:speed"))
+        composeRule.runOnIdle { committed.value = profile.copy(panelLayout = external) }
+        tile("定时").assertIsOff()
+        assertTrue(tile("摇头").fetchSemanticsNode().boundsInRoot.left < tile("风速").fetchSemanticsNode().boundsInRoot.left)
+        composeRule.mainClock.autoAdvance = false
+        tile("风速").performTouchInput {
+            down(center)
+            advanceEventTime(viewConfiguration.longPressTimeoutMillis + 100)
+            moveBy(Offset(1f, 0f))
+        }
+        composeRule.runOnIdle { committed.value = profile.copy(panelLayout = external.copy(hidden = setOf("key:sleep"))) }
+        composeRule.mainClock.advanceTimeByFrame()
+        tile("定时").assertIsOff()
+        tile("睡眠").assertIsOn()
+        tile("风速").performTouchInput { up() }
+        composeRule.mainClock.autoAdvance = true
+        tile("定时").assertIsOn()
+        tile("睡眠").assertIsOff()
+        assertTrue(saves.isEmpty())
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w900dp-h600dp-mdpi")
+    fun fanPreviewIgnoresPressesInLightTheme() = exerciseReadOnlyPreview("fan_light", DeviceCategory.FAN)
+
+    @Test
+    @Config(qualifiers = "zh-rCN-w900dp-h600dp-mdpi")
+    fun acPreviewIgnoresPressesInDarkTheme() = exerciseReadOnlyPreview("ac_dark", DeviceCategory.AC, dark = true)
+
+    @Test
+    @Config(qualifiers = "b+zh+Hant-w900dp-h600dp-mdpi")
+    fun tvPreviewIgnoresPressesInAmoledTheme() = exerciseReadOnlyPreview("tv_amoled", DeviceCategory.TV, dark = true, pureBlack = true)
+
+    @Test
+    @Config(qualifiers = "ja-w900dp-h600dp-mdpi")
+    fun genericPreviewIgnoresPressesInDynamicTheme() = exerciseReadOnlyPreview("generic_dynamic", DeviceCategory.CUSTOM, dynamic = true)
+
+    private fun exerciseReadOnlyPreview(name: String, category: DeviceCategory, dark: Boolean = false,
+        pureBlack: Boolean = false, dynamic: Boolean = false) {
+        val app = RuntimeEnvironment.getApplication()
+        AppStrings.initialize(app)
+        val previewProfile = if (category == DeviceCategory.AC) profile.copy(category = category, acProtocolId = 27,
+            buttons = emptyList()) else profile.copy(category = category)
+        val saves = mutableListOf<RemotePanelLayout>()
+        composeRule.setContent {
+            IrRemoteTheme(darkTheme = dark, dynamicColor = dynamic, pureBlackBackground = pureBlack) {
+                RemotePanelEditor(previewProfile, AcAction.entries.toSet(), onSave = { saves += it }, onBack = {})
+            }
+        }
+        composeRule.onNodeWithText(app.getString(R.string.panel_preview_title)).assertIsDisplayed()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Heading, Unit))
+        composeRule.onAllNodes(hasAnyAncestor(hasTestTag("panel_editor_preview")) and hasClickAction())
+            .assertCountEquals(0)
+        val preview = composeRule.onNodeWithTag("panel_editor_preview", useUnmergedTree = true)
+        val buttons = composeRule.onAllNodes(hasAnyAncestor(hasTestTag("panel_editor_preview")) and hasClickAction(),
+            useUnmergedTree = true).fetchSemanticsNodes().filter { it.boundsInRoot.height > 0f }
+        assertTrue(buttons.isNotEmpty())
+        composeRule.onRoot().captureScreenshot("src/test/screenshots/panel_editor_preview_${name}_before.webp", options)
+        val bounds = preview.fetchSemanticsNode().boundsInRoot
+        buttons.filter { bounds.contains(it.boundsInRoot.center) }.forEach { button ->
+            val position = button.boundsInRoot.center - bounds.topLeft
+            preview.performTouchInput { click(position); longClick(position) }
+        }
+        composeRule.waitForIdle()
+        assertTrue(saves.isEmpty())
+        composeRule.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.IsPopup, Unit)).assertCountEquals(0)
+        composeRule.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.IsDialog, Unit)).assertCountEquals(0)
+        composeRule.onRoot().captureScreenshot("src/test/screenshots/panel_editor_preview_${name}_after.webp", options)
+        if (category == DeviceCategory.AC) {
+            preview.performTouchInput { swipeUp() }
+            composeRule.waitForIdle()
+            val range = preview.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+            assertTrue("Read-only preview must still scroll", range.value() > 0f)
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h891dp-mdpi")
+    fun longEnglishLabelsUseTwoColumnsAtDoubleFontScale() = exerciseLongLabels("en", false, 2)
+
+    @Test
+    @Config(qualifiers = "ja-w320dp-h891dp-mdpi")
+    fun longJapaneseLabelsUseOneColumnAtDoubleFontScale() = exerciseLongLabels("ja", true, 1)
+
+    private fun exerciseLongLabels(name: String, dark: Boolean, columns: Int) {
+        val original = RuntimeEnvironment.getApplication().resources.configuration.fontScale
+        RuntimeEnvironment.setFontScale(2f)
+        try {
+            val app = RuntimeEnvironment.getApplication()
+            AppStrings.initialize(app)
+            val actions = listOf(AcAction.HORIZONTAL_SWING, AcAction.WIND_DIRECTION)
+            val buttons = actions.map { key(it.name, app.getString(it.labelRes), semanticKey = it.buttonKey) }
+            val saved = mutableListOf<RemotePanelLayout>()
+            composeRule.setContent {
+                IrRemoteTheme(darkTheme = dark, dynamicColor = false) {
+                    RemotePanelEditor(profile.copy(category = DeviceCategory.CUSTOM, buttons = buttons), emptySet(),
+                        onSave = { saved += it }, onBack = {})
+                }
+            }
+            val nodes = buttons.map { composeRule.onNodeWithContentDescription(app.getString(R.string.panel_show_control, it.label)) }
+            val first = nodes[0].assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            val second = nodes[1].assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            assertEquals((280f - (columns - 1) * 8f) / columns, first.width, 1f)
+            if (columns == 1) assertTrue(second.top >= first.bottom)
+            else assertEquals(first.top, second.top, 1f)
+            composeRule.onRoot().captureScreenshot("src/test/screenshots/panel_editor_long_${name}_before.webp", options)
+            nodes[0].performClick().assertIsOff()
+            nodes[1].assertIsOn()
+            assertEquals(setOf("key:${buttons[0].id}"), saved.single().hidden)
+            composeRule.onRoot().captureScreenshot("src/test/screenshots/panel_editor_long_${name}_after.webp", options)
+        } finally {
+            RuntimeEnvironment.setFontScale(original)
+        }
+    }
+
+    @Test
+    fun functionGroupHeadersShareHeadingSemanticsForMergedAndSingleCards() {
+        val app = RuntimeEnvironment.getApplication()
+        AppStrings.initialize(app)
+        val buttons = listOf(ButtonKey.PLAY, ButtonKey.PAUSE, ButtonKey.STOP, ButtonKey.LIGHT, ButtonKey.SLEEP)
+            .map { key(it.name, app.getString(it.labelRes), semanticKey = it) }
+        val sends = mutableListOf<RemoteButton>()
+        composeRule.setContent {
+            IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                RemoteFunctionGroups(buttons, onSend = { sends += it }, onLearn = null, learning = false)
+            }
+        }
+        listOf(R.string.control_play, R.string.control_display_group, R.string.control_mode_group).forEach {
+            composeRule.onNodeWithText(app.getString(it)).assert(SemanticsMatcher.expectValue(SemanticsProperties.Heading, Unit))
+        }
+        composeRule.onRoot().captureScreenshot("src/test/screenshots/panel_editor_function_headers_before.webp", options)
+        composeRule.onNodeWithContentDescription(buttons.first().label).performClick()
+        assertEquals(listOf(buttons.first()), sends)
+        composeRule.onRoot().captureScreenshot("src/test/screenshots/panel_editor_function_headers_after.webp", options)
     }
 
     @Test
@@ -324,10 +541,18 @@ class RemotePanelEditorRoborazziTest {
             assertEquals(listOf(source, custom), customProfile.buttons)
             composeRule.onRoot().captureScreenshot("src/test/screenshots/panel_editor_semantic_${name}_after.webp",
                 roborazziOptions = options)
+            composeRule.onNodeWithText(app.getString(R.string.panel_restore_default)).performScrollTo().performClick()
+            composeRule.onNodeWithText(app.getString(R.string.common_cancel)).assertIsDisplayed()
+            composeRule.onNode(isDialog()).captureScreenshot("src/test/screenshots/panel_editor_reset_${name}_before.webp", options)
+            composeRule.onNodeWithText(app.getString(R.string.common_cancel)).performTouchInput { click() }
+            tile(custom).performScrollTo().assertIsOff()
+            assertEquals(setOf("key:scene"), saved.value?.hidden)
+            composeRule.onRoot().captureScreenshot("src/test/screenshots/panel_editor_reset_${name}_after.webp", options)
         } finally {
             RuntimeEnvironment.setFontScale(originalFontScale)
         }
     }
+
 
     private fun androidx.compose.ui.test.SemanticsNodeInteraction.captureScreenshot(
         path: String, roborazziOptions: RoborazziOptions

@@ -18,4 +18,6 @@
     <string name="panel_group_extensions">More controls</string>
     <string name="panel_group_navigation">Navigation</string>
     <string name="shortcut_unavailable">This remote is no longer available</string>
+    <string name="panel_preview_title">Remote preview</string>
+    <string name="common_cancel">Cancel</string>
 </resources>
