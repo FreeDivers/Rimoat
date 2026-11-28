@@ -9,17 +9,12 @@ import androidx.activity.result.ActivityResultRegistryOwner
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.hasScrollAction
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.*
+import androidx.compose.ui.graphics.asAndroidBitmap
+import org.robolectric.shadows.ShadowDialog
+import org.qinyan.rimoat.data.ConflictChoice
+import org.qinyan.rimoat.data.SkippedIrSignal
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollToNode
 import androidx.core.app.ActivityOptionsCompat
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.LosslessWebPImageIoFormat
@@ -142,7 +137,7 @@ class SettingsBackupRoborazziTest {
                 Shadows.shadowOf(app.contentResolver).registerInputStreamSupplier(inputUri) { file.inputStream() }
                 val action = app.getString(if (file == irFile) R.string.migration_ir_import else R.string.settings_import_backup)
                 composeRule.onNode(hasScrollAction()).performScrollToNode(hasText(action))
-                composeRule.onNodeWithText(action).performClick()
+                composeRule.onNodeWithText(action).performScrollTo().assertIsDisplayed().performClick()
                 if (file == irFile) {
                     composeRule.onNodeWithText(app.getString(R.string.migration_choose_file)).performClick()
                 }
@@ -156,7 +151,7 @@ class SettingsBackupRoborazziTest {
                     viewModel.pendingImport.value!!.backup.remotes.single().name)
                 composeRule.onNodeWithText(app.getString(R.string.migration_import_title)).assertIsDisplayed()
                 screenshotDifferences.collectScreenshotDifference {
-                    composeRule.onNode(isDialog()).captureRoboImage(
+                    composeRule.onNode(isDialog()).captureToImage().asAndroidBitmap().captureRoboImage(
                         "src/test/screenshots/large_library_${kind}_before.webp", roborazziOptions = screenshotOptions
                     )
                 }
@@ -177,6 +172,9 @@ class SettingsBackupRoborazziTest {
                     composeRule.onRoot().captureRoboImage(
                         "src/test/screenshots/large_library_${kind}_after.webp", roborazziOptions = screenshotOptions
                     )
+                }
+                composeRule.mainClock.advanceTimeUntil(timeoutMillis = 10_000) {
+                    composeRule.onAllNodesWithText(success).fetchSemanticsNodes().isEmpty()
                 }
             }
         } finally {
@@ -379,7 +377,7 @@ class SettingsBackupRoborazziTest {
             composeRule.onNodeWithText(app.getString(R.string.migration_dynamic_colors)).assertDoesNotExist()
             composeRule.onNodeWithText(app.getString(R.string.migration_pure_black)).assertIsDisplayed()
             screenshotDifferences.collectScreenshotDifference {
-                composeRule.onNode(isDialog()).captureRoboImage(
+                composeRule.onNode(isDialog()).captureToImage().asAndroidBitmap().captureRoboImage(
                     filePath = "src/test/screenshots/import_dialog_no_dynamic_color.webp",
                     roborazziOptions = screenshotOptions
                 )
@@ -457,6 +455,47 @@ class SettingsBackupRoborazziTest {
         composeRule.onNodeWithText(app.getString(R.string.migration_import_confirm)).performClick()
         composeRule.runOnIdle {
             assertEquals(PortablePreferences(dynamicColors = true, pureBlack = null), importedPreferences)
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "zh-rCN-w320dp-h640dp-mdpi")
+    fun nonzeroStatisticsWrapAndFollowConflictSelectionAtLargeFont() {
+        RuntimeEnvironment.setFontScale(2f)
+        val app = RuntimeEnvironment.getApplication()
+        AppStrings.initialize(app)
+        val document = ImportDocument(RemoteBackup(remotes = listOf(
+            RemoteProfile(id = "existing", name = "TV", category = DeviceCategory.TV),
+            RemoteProfile(id = "new", name = "AC", category = DeviceCategory.AC)
+        )), skippedSignals = listOf(SkippedIrSignal("Fan", "unknown")))
+        var choices: Map<String, ConflictChoice>? = null
+        composeRule.setContent {
+            IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                MigrationImportDialog(document, setOf("existing"), false, {}, { selected, _ -> choices = selected })
+            }
+        }
+        fun count(resource: Int, value: Int) = app.resources.getQuantityString(resource, value, value)
+        composeRule.onNodeWithText(count(R.plurals.migration_added_count, 1)).assertIsDisplayed()
+        composeRule.onNodeWithText(count(R.plurals.migration_conflict_count, 1)).assertIsDisplayed()
+        composeRule.onNodeWithText(count(R.plurals.migration_skipped_count, 2)).assertIsDisplayed()
+        composeRule.onNodeWithText(count(R.plurals.migration_overwritten_count, 0)).assertDoesNotExist()
+        assertEquals(2f, ShadowDialog.getLatestDialog().context.resources.configuration.fontScale, 0f)
+        captureImport("statistics_before")
+        composeRule.onNodeWithText(app.getString(R.string.migration_keep)).performScrollTo().performClick()
+        composeRule.onNodeWithText(app.getString(R.string.migration_overwrite)).performClick()
+        composeRule.onNodeWithText(count(R.plurals.migration_added_count, 1)).performScrollTo()
+        composeRule.onNodeWithText(count(R.plurals.migration_skipped_count, 1)).assertIsDisplayed()
+        composeRule.onNodeWithText(count(R.plurals.migration_overwritten_count, 1)).assertIsDisplayed()
+        captureImport("statistics_overwrite")
+        composeRule.onNode(hasScrollAction()).performScrollToNode(hasText(app.getString(R.string.migration_import_confirm)))
+        composeRule.onNodeWithText(app.getString(R.string.migration_import_confirm)).assertIsDisplayed().performClick()
+        assertEquals(mapOf("existing" to ConflictChoice.OVERWRITE), choices)
+    }
+
+    private fun captureImport(name: String) {
+        screenshotDifferences.collectScreenshotDifference {
+            composeRule.onNode(isDialog()).captureToImage().asAndroidBitmap().captureRoboImage("src/test/screenshots/import_dialog_$name.webp",
+                roborazziOptions = screenshotOptions)
         }
     }
 

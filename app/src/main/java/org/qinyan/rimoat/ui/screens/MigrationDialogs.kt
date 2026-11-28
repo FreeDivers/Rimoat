@@ -20,6 +20,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -51,8 +52,18 @@ fun MigrationImportDialog(document: ImportDocument, existingIds: Set<String>, bu
                 contentPadding = PaddingValues(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 item { Text(stringResource(R.string.migration_import_title), style = MaterialTheme.typography.headlineSmall,
                     modifier = Modifier.semantics { heading() }) }
-                item { Text(stringResource(R.string.migration_summary, summary.added, summary.conflicts,
-                    summary.skipped + document.skippedSignals.size, summary.overwritten)) }
+                item {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(
+                            R.plurals.migration_added_count to summary.added,
+                            R.plurals.migration_conflict_count to summary.conflicts,
+                            R.plurals.migration_skipped_count to summary.skipped + document.skippedSignals.size,
+                            R.plurals.migration_overwritten_count to summary.overwritten
+                        ).filter { it.second > 0 }.forEach { (resource, count) ->
+                            Text(pluralStringResource(resource, count, count))
+                        }
+                    }
+                }
                 if (document.backup.rooms.isNotEmpty()) item { Text(stringResource(R.string.migration_rooms, document.backup.rooms.size)) }
                 items(document.backup.remotes, key = { it.id }) { profile ->
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

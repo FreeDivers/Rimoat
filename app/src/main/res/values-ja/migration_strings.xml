@@ -8,7 +8,18 @@
     <string name="migration_dynamic_colors">カラーテーマ</string>
     <string name="migration_pure_black">完全な黒の背景</string>
     <string name="migration_import_title">読み込み内容を確認</string>
-    <string name="migration_summary">新規：%1$d　競合：%2$d　スキップ：%3$d　置換：%4$d</string>
+    <plurals name="migration_added_count">
+        <item quantity="other">新規：%1$d</item>
+    </plurals>
+    <plurals name="migration_conflict_count">
+        <item quantity="other">競合：%1$d</item>
+    </plurals>
+    <plurals name="migration_skipped_count">
+        <item quantity="other">スキップ：%1$d</item>
+    </plurals>
+    <plurals name="migration_overwritten_count">
+        <item quantity="other">置換：%1$d</item>
+    </plurals>
     <string name="migration_rooms">ファイル内の部屋：%1$d</string>
     <string name="migration_snapshot_note">読み込み前にローカルスナップショットを保存します。システムウィジェット ID、USB の許可、機器の接続情報は移行しません。</string>
     <string name="migration_keep">既存を保持</string>

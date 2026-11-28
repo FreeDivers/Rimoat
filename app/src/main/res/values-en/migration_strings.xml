@@ -8,7 +8,22 @@
     <string name="migration_dynamic_colors">Color theme</string>
     <string name="migration_pure_black">Pure black background</string>
     <string name="migration_import_title">Review import</string>
-    <string name="migration_summary">New: %1$d   Conflicts: %2$d   Skipped: %3$d   Replaced: %4$d</string>
+    <plurals name="migration_added_count">
+        <item quantity="one">New: %1$d</item>
+        <item quantity="other">New: %1$d</item>
+    </plurals>
+    <plurals name="migration_conflict_count">
+        <item quantity="one">Conflict: %1$d</item>
+        <item quantity="other">Conflicts: %1$d</item>
+    </plurals>
+    <plurals name="migration_skipped_count">
+        <item quantity="one">Skipped: %1$d</item>
+        <item quantity="other">Skipped: %1$d</item>
+    </plurals>
+    <plurals name="migration_overwritten_count">
+        <item quantity="one">Replaced: %1$d</item>
+        <item quantity="other">Replaced: %1$d</item>
+    </plurals>
     <string name="migration_rooms">Rooms in file: %1$d</string>
     <string name="migration_snapshot_note">A local snapshot is saved before import. System widget IDs, USB permissions and device connections are not transferred.</string>
     <string name="migration_keep">Keep existing</string>
