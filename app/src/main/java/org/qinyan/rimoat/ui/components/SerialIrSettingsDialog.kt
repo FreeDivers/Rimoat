@@ -20,20 +20,19 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Usb
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -47,7 +46,7 @@ import org.qinyan.rimoat.hardware.serial.SerialDeviceOption
 import kotlinx.coroutines.launch
 import org.qinyan.rimoat.ui.motion.MotionAlertDialog
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SerialIrSettingsDialog(manager: IrTransmitterManager, onDismiss: () -> Unit) {
     val saved by manager.serialSettings.collectAsStateWithLifecycle()
@@ -57,7 +56,7 @@ fun SerialIrSettingsDialog(manager: IrTransmitterManager, onDismiss: () -> Unit)
         loaded = loaded)
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun SerialIrSettingsForm(
     saved: SerialIrSettings,
@@ -141,57 +140,33 @@ internal fun SerialIrSettingsForm(
                                     selectedDevice != null -> stringResource(R.string.control_port_count, selectedDevice.portCount)
                                     else -> null
                                 }
-                                Box(Modifier.fillMaxWidth()) {
-                                    Surface(
-                                        onClick = { deviceMenu = true },
+                                ExposedDropdownMenuBox(
+                                    expanded = deviceMenu && selectorInteractive,
+                                    onExpandedChange = { deviceMenu = it && selectorInteractive }
+                                ) {
+                                    ExpressiveTextField(
+                                        value = deviceLabel,
+                                        onValueChange = {},
+                                        readOnly = true,
                                         enabled = selectorInteractive,
-                                        shape = RoundedCornerShape(16.dp),
-                                        color = if (hasDevices) ExpressiveSurface.card else ExpressiveSurface.card.copy(alpha = 0.65f),
+                                        shape = MaterialTheme.shapes.large,
+                                        leadingIcon = { Icon(Icons.Rounded.Usb, null) },
+                                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(deviceMenu && selectorInteractive) },
+                                        supportingText = deviceSupport?.let { support -> {
+                                            Text(support, Modifier.semantics {
+                                                if (selectionMissing) liveRegion = LiveRegionMode.Polite
+                                            })
+                                        } },
+                                        isError = selectionMissing,
                                         modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .heightIn(min = 56.dp)
-                                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Usb,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(20.dp),
-                                                tint = if (hasDevices) MaterialTheme.colorScheme.onSurfaceVariant
-                                                    else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-                                            )
-                                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                                Text(
-                                                    text = deviceLabel,
-                                                    style = MaterialTheme.typography.bodyLarge,
-                                                    color = if (hasDevices || selectionMissing) MaterialTheme.colorScheme.onSurface
-                                                        else MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
-                                                if (deviceSupport != null) {
-                                                    Text(
-                                                        text = deviceSupport,
-                                                        style = MaterialTheme.typography.bodySmall,
-                                                        color = if (selectionMissing) MaterialTheme.colorScheme.error
-                                                            else MaterialTheme.colorScheme.onSurfaceVariant
-                                                    )
-                                                }
+                                            .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled = selectorInteractive)
+                                            .semantics {
+                                                selected = selectedDevice != null
+                                                stateDescription = deviceLabel
                                             }
-                                            if (hasDevices) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.ExpandMore,
-                                                    contentDescription = null,
-                                                    modifier = Modifier.size(20.dp),
-                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
-                                            }
-                                        }
-                                    }
+                                    )
                                     ExpressiveDropdownMenu(
-                                        expanded = deviceMenu,
+                                        expanded = deviceMenu && selectorInteractive,
                                         onDismissRequest = { deviceMenu = false },
                                         selectable = true
                                     ) {

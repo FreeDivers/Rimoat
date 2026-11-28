@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.*
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.rules.ErrorCollector
 import org.qinyan.rimoat.testing.collectScreenshotDifference
 import org.junit.Assert.assertSame
@@ -190,7 +191,9 @@ class SerialIrSettingsRoborazziTest {
                 )
             }
         }
-        composeRule.onNodeWithText(app.getString(R.string.control_select_serial)).performScrollTo().performClick()
+        composeRule.onNodeWithText(app.getString(R.string.control_select_serial)).performScrollTo().assertIsDisplayed()
+        capture("serial_dialog_selector_before")
+        composeRule.onNodeWithText(app.getString(R.string.control_select_serial)).performClick()
         composeRule.onNodeWithText("CH340 USB Serial").assertIsDisplayed().performClick()
         composeRule.onNodeWithText(app.getString(R.string.control_authorize_usb)).performScrollTo().assertIsDisplayed().performClick()
         composeRule.runOnIdle { assertEquals("/dev/bus/usb/001/002", requestedDevice) }
@@ -298,6 +301,64 @@ class SerialIrSettingsRoborazziTest {
         }
         composeRule.onNodeWithText(app.getString(R.string.control_save)).performClick()
         composeRule.runOnIdle { assertEquals(1, saves) }
+    }
+
+    @Test
+    @Config(qualifiers = "zh-rCN-w320dp-h640dp-mdpi")
+    fun darkSelectorAndErrors() = selectorAndError("dark", dark = true)
+
+    @Test
+    @Config(qualifiers = "zh-rCN-w320dp-h640dp-mdpi")
+    fun amoledSelectorAndErrorsAtLargeFont() = selectorAndError("amoled_large", dark = true, black = true, fontScale = 2f)
+
+    @Test
+    @Config(qualifiers = "zh-rCN-w320dp-h640dp-mdpi")
+    fun dynamicLightSelectorAndErrors() = selectorAndError("dynamic_light", dynamic = true)
+    @Test
+    @Config(qualifiers = "zh-rCN-w320dp-h640dp-mdpi")
+    fun dynamicDarkSelectorAndErrors() = selectorAndError("dynamic_dark", dark = true, dynamic = true)
+
+    private fun selectorAndError(name: String, dark: Boolean = false, black: Boolean = false,
+        dynamic: Boolean = false, fontScale: Float = 1f) {
+        RuntimeEnvironment.setFontScale(fontScale)
+        val app = RuntimeEnvironment.getApplication()
+        AppStrings.initialize(app)
+        val device = SerialDeviceOption(deviceName = "/dev/bus/usb/001/002", label = "USB Serial",
+            vendorId = 123, productId = 456, portCount = 2, granted = true, serialNumber = null, connectionId = "test-connection")
+        val saveResult = CompletableDeferred<Result<Unit>>()
+        var saves = 0
+        composeRule.setContent {
+            IrRemoteTheme(darkTheme = dark, dynamicColor = dynamic, pureBlackBackground = black) {
+                SerialIrSettingsForm(SerialIrSettings(module = SerialIrModule.YS_IRTM), listOf(device), {},
+                    onSave = { _, connection ->
+                        assertEquals(device.connectionId, connection)
+                        saves++
+                        saveResult.await()
+                    }, onDismiss = {})
+            }
+        }
+        composeRule.waitForIdle()
+        assertEquals(fontScale, ShadowDialog.getLatestDialog().context.resources.configuration.fontScale, 0f)
+        composeRule.onNodeWithText(app.getString(R.string.control_select_serial)).performScrollTo().performClick()
+        composeRule.onNodeWithText(device.label).performClick()
+        composeRule.onNodeWithText(device.label).performScrollTo().assertIsSelected()
+        capture("serial_selector_${name}_selected")
+        field(R.string.control_module_address).performScrollTo().performTextReplacement("FA")
+        composeRule.onNodeWithText(app.getString(R.string.control_save)).assertIsDisplayed().performClick()
+        assertFieldError(R.string.control_module_address, R.string.msg_module_address_range)
+        capture("serial_selector_${name}_invalid")
+        field(R.string.control_module_address).performTextReplacement("A1")
+        composeRule.onNodeWithText(app.getString(R.string.control_save)).performClick()
+        composeRule.onNodeWithText(app.getString(R.string.control_saving)).assertIsNotEnabled()
+        composeRule.onNodeWithText(app.getString(R.string.control_cancel)).assertIsNotEnabled()
+        composeRule.onNodeWithText(device.label).performScrollTo().assertIsNotEnabled()
+        composeRule.runOnIdle {
+            assertEquals(1, saves)
+            saveResult.complete(Result.failure(java.io.IOException("ENOSPC")))
+        }
+        composeRule.onNodeWithText(app.getString(R.string.error_storage_full)).performScrollTo().assertIsDisplayed()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+        composeRule.onNodeWithText(app.getString(R.string.control_save)).assertIsEnabled()
     }
 
     private fun field(label: Int) = composeRule.onNode(
