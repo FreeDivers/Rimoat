@@ -142,7 +142,6 @@ internal fun SettingsValueRow(
     val rowContent: @Composable () -> Unit = {
     BoxWithConstraints(
         modifier = modifier.fillMaxWidth()
-            .semantics { stateDescription = value }
             .clickable(interactionSource = interactionSource, indication = ripple(), enabled = enabled, role = Role.Button, onClick = onClick)
             .heightIn(min = 64.dp),
     ) {
