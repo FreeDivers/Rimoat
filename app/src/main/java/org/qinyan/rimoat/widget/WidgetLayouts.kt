@@ -51,21 +51,26 @@ internal fun PanelContent(id: Int, config: WidgetConfiguration, state: WidgetSna
     // Sparse panels use complete rows. A single shortcut never sits in a mostly empty grid.
     val list = config.arrangement == WidgetArrangement.LIST || largeFont || config.shortcuts.size <= 2
     if (compact) {
+        val capacity = if (wide && !largeFont) 2 else 1
+        val overflow = config.shortcuts.size > capacity
         Row(GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-            config.shortcuts.take(if (wide && !largeFont) 2 else 1).forEachIndexed { index, shortcut ->
-                if (index > 0) Spacer(GlanceModifier.width(12.dp))
-                Box(GlanceModifier.defaultWeight()) { PanelKey(id, shortcut, state, busy, list = true, showRoom = !largeFont) }
+            config.shortcuts.take(capacity).forEachIndexed { index, shortcut ->
+                if (index > 0) Spacer(GlanceModifier.width(8.dp))
+                Box(GlanceModifier.defaultWeight()) {
+                    PanelKey(id, shortcut, state, busy, list = true, showRoom = false,
+                        more = overflow && index == capacity - 1)
+                }
             }
         }
     } else {
         val columns = if (list) 1 else ((contentWidth + 8) / 64).toInt().coerceIn(1, minOf(4, config.shortcuts.size))
         val showRoom = !largeFont && config.shortcuts.any { key -> state.profiles.any { it.id == key.remoteId && it.room.isNotBlank() } }
-        val rowHeight = if (list) (if (largeFont && showRoom) 80 else 56) else (if (showRoom) 96 else 80)
+        val rowHeight = if (list) (if (largeFont) 64 else 56) else (if (showRoom) 96 else 80)
         val rows = config.shortcuts.chunked(columns)
         val capacity = (contentHeight / rowHeight).toInt().coerceAtLeast(1)
-        if (rows.size <= capacity || size.height < 240.dp) {
+        if (rows.size <= capacity) {
             Column(GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                rows.take(capacity).forEach { row ->
+                rows.forEach { row ->
                     PanelRow(id, row, state, busy, list, showRoom, columns, rowHeight)
                 }
             }
@@ -91,7 +96,7 @@ private fun PanelRow(id: Int, shortcuts: List<WidgetShortcut>, state: WidgetSnap
 
 @Composable
 private fun PanelKey(id: Int, shortcut: WidgetShortcut, state: WidgetSnapshot, busy: Boolean,
-                     list: Boolean, showRoom: Boolean) {
+                     list: Boolean, showRoom: Boolean, more: Boolean = false) {
     val profile = state.profiles.firstOrNull { it.id == shortcut.remoteId }
     if (list) {
         Row(GlanceModifier.fillMaxWidth().height(48.dp).widgetContainer(LocalWidgetSurfaces.current.container),
@@ -100,7 +105,7 @@ private fun PanelKey(id: Int, shortcut: WidgetShortcut, state: WidgetSnapshot, b
             else Text(LocalContext.current.getString(R.string.widget_removed), modifier = GlanceModifier.defaultWeight().padding(start = 8.dp),
                 style = TextStyle(color = GlanceTheme.colors.error, fontSize = 14.sp), maxLines = 1)
             Spacer(GlanceModifier.width(8.dp))
-            ShortcutIcon(id, shortcut, state, busy)
+            if (more) MoreControls() else ShortcutIcon(id, shortcut, state, busy)
         }
     } else Column(GlanceModifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         ShortcutIcon(id, shortcut, state, busy)
@@ -136,7 +141,7 @@ internal fun DeviceContent(id: Int, profile: RemoteProfile, config: WidgetConfig
                 else IndependentReading(profile, state, compact = true)
             }
             Spacer(GlanceModifier.width(8.dp))
-            ShortcutIcon(id, first, state, busy, primary = true)
+            if (rest.isNotEmpty()) MoreControls(profile.id) else ShortcutIcon(id, first, state, busy, primary = true)
         }
     } else if (tall && !wide && rest.size <= columns * 2) {
         // Keep the reading and both rows of common controls visible in narrow previews.
@@ -170,13 +175,19 @@ internal fun DeviceContent(id: Int, profile: RemoteProfile, config: WidgetConfig
                     else IndependentReading(profile, state, compact = true)
                 }
                 Spacer(GlanceModifier.width(8.dp))
-                ShortcutIcon(id, first, state, busy, primary = true)
+                if (rowCount == 0 && rest.isNotEmpty()) MoreControls(profile.id)
+                else ShortcutIcon(id, first, state, busy, primary = true)
             }
             if (rowCount > 0) {
                 Spacer(GlanceModifier.height(8.dp))
-                rest.chunked(columns).take(rowCount).forEachIndexed { index, row ->
+                val rows = rest.chunked(columns)
+                if (rows.size <= rowCount) rows.forEachIndexed { index, row ->
                     if (index > 0) Spacer(GlanceModifier.height(8.dp))
                     KeyRow(id, row, state, busy, GlanceModifier.fillMaxWidth())
+                } else LazyColumn(GlanceModifier.fillMaxWidth().defaultWeight()) {
+                    rows.forEachIndexed { index, row -> item(itemId = index.toLong()) {
+                        KeyRow(id, row, state, busy, GlanceModifier.fillMaxWidth().height(56.dp))
+                    } }
                 }
             }
         }
@@ -185,13 +196,13 @@ internal fun DeviceContent(id: Int, profile: RemoteProfile, config: WidgetConfig
         val headerHeight = if (largeFont && tall) 80 else if (largeFont) 56 else 48
         val readingHeight = if (largeFont) 56 else if (tall && ac) (if (widgetAcSettings(profile, state.records[profile.id], state.simulated).timerMinutes > 0) 112 else 88) else 40
         val needed = headerHeight + 12 + readingHeight + if (rows.isEmpty()) 0 else 12 + rows.size * 56
-        if (tall && needed > height) {
+        if ((tall && needed > height) || (!tall && rest.size > 3)) {
             Column(GlanceModifier.fillMaxSize()) {
                 DeviceHeader(id, profile, first, state, busy, headerHeight)
                 Spacer(GlanceModifier.height(12.dp))
                 LazyColumn(GlanceModifier.fillMaxWidth().defaultWeight()) {
                     item(itemId = 0) {
-                        if (ac) AcReading(profile, state, expanded = true) else IndependentReading(profile, state)
+                        if (ac) AcReading(profile, state, expanded = !largeFont) else IndependentReading(profile, state)
                     }
                     rows.forEachIndexed { index, row -> item(itemId = index.toLong() + 1) {
                         KeyRow(id, row, state, busy, GlanceModifier.fillMaxWidth().padding(top = 8.dp))
@@ -209,7 +220,7 @@ internal fun DeviceContent(id: Int, profile: RemoteProfile, config: WidgetConfig
                         else IndependentReading(profile, state, compact = true)
                     }
                     Spacer(GlanceModifier.width(8.dp))
-                    KeyRow(id, rest.take(if (largeFont) 2 else 3), state, busy)
+                    KeyRow(id, rest, state, busy)
                 }
             } else {
                 Spacer(GlanceModifier.height(12.dp))

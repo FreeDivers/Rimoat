@@ -63,5 +63,6 @@
     <string name="widget_preview">预览</string>
     <string name="widget_preview_unavailable">预览暂不可用</string>
     <string name="widget_open_remote_status">打开%1$s。%2$s</string>
+    <string name="widget_more_controls">更多操作</string>
     <string name="widget_temperature_short">%1$s°</string>
 </resources>

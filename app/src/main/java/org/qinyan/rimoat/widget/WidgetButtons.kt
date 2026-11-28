@@ -18,6 +18,15 @@ import org.qinyan.rimoat.data.*
 import org.qinyan.rimoat.ui.components.controlAppearance
 
 @Composable
+internal fun MoreControls(remoteId: String = "") {
+    CircleIconButton(widgetImage(Icons.Rounded.MoreHoriz), LocalContext.current.getString(R.string.widget_more_controls),
+        actionStartActivity(remoteWidgetIntent(LocalContext.current, remoteId,
+            if (remoteId.isBlank()) "list" else "remote")),
+        modifier = GlanceModifier.size(WidgetLayoutSpec.MinimumTouchSize),
+        backgroundColor = LocalWidgetSurfaces.current.container, contentColor = GlanceTheme.colors.onSurface)
+}
+
+@Composable
 internal fun KeyRow(id: Int, shortcuts: List<WidgetShortcut>, state: WidgetSnapshot, busy: Boolean,
                    modifier: GlanceModifier = GlanceModifier) {
     Row(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalAlignment = Alignment.CenterVertically) {

@@ -59,11 +59,15 @@ import org.robolectric.annotation.LooperMode
 import org.robolectric.util.ReflectionHelpers
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS-mdpi", application = Application::class)
+@Config(sdk = [35], qualifiers = "en-rUS-mdpi", application = Application::class,
+    shadows = [WidgetExpressiveRoborazziTest.FrameworkWidgetHostShadow::class])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @LooperMode(LooperMode.Mode.PAUSED)
 @OptIn(ExperimentalRoborazziApi::class, ExperimentalGlanceApi::class, ExperimentalGlanceRemoteViewsApi::class)
 class WidgetExpressiveRoborazziTest {
+    @org.robolectric.annotation.Implements(android.appwidget.AppWidgetHostView::class)
+    class FrameworkWidgetHostShadow : org.robolectric.shadows.ShadowViewGroup()
+
     @get:Rule val screenshotDifferences = org.junit.rules.ErrorCollector()
 
     @get:Rule val compose = createComposeRule()
@@ -397,6 +401,89 @@ class WidgetExpressiveRoborazziTest {
         compose.runOnIdle { assertEquals(1, saves) }
     }
 
+    @Test fun overflowScrollReachesEveryConfiguredAction() = runBlocking {
+        for (fontScale in listOf(1f, 2f)) {
+            RuntimeEnvironment.setFontScale(fontScale)
+            val profile = television.copy(buttons = (1..12).map {
+                RemoteButton("key_$it", "Key $it", iconName = "power", rawPattern = listOf(9000, 4500, 560))
+            })
+            for (kind in listOf(WidgetKind.PANEL, WidgetKind.STATUS)) {
+                val (initial, snapshot) = fixture(WidgetKind.PANEL, fontScale, profile)
+                val configuration = initial.copy(kind = kind)
+                render("overflow_${kind.name.lowercase()}_${fontScale.toInt()}_before", DpSize(320.dp, 168.dp),
+                    configuration, snapshot, capture = false) { root ->
+                    val list = descendants(root).filterIsInstance<android.widget.ListView>().single()
+                    assertTrue(list.adapter.count > list.childCount)
+                    root.captureScreenshot("src/test/screenshots/widget_expressive_overflow_${kind.name.lowercase()}_${fontScale.toInt()}_before.webp",
+                        roborazziOptions = options)
+                    val seen = mutableSetOf<String>()
+                    for (position in 0 until list.adapter.count) {
+                        list.setSelection(position)
+                        shadowOf(Looper.getMainLooper()).idle()
+                        root.measure(View.MeasureSpec.makeMeasureSpec(320, View.MeasureSpec.EXACTLY),
+                            View.MeasureSpec.makeMeasureSpec(168, View.MeasureSpec.EXACTLY))
+                        root.layout(0, 0, 320, 168)
+                        descendants(root).filter { fullyVisible(it) }.forEach { view ->
+                            val intent = commandIntent(view)
+                            intent?.getBundleExtra("ActionCallbackBroadcastReceiver:parameters")?.getString("button")?.let(seen::add)
+                        }
+                    }
+                    assertEquals(configuration.shortcuts.map { it.buttonId }.toSet(), seen)
+                    root.captureScreenshot("src/test/screenshots/widget_expressive_overflow_${kind.name.lowercase()}_${fontScale.toInt()}_after.webp",
+                        roborazziOptions = options)
+                }
+            }
+        }
+    }
+
+    @Test fun scrollingConfigurationPreviewNeverLaunchesOrSendsCommands() = runBlocking {
+        val controller = Robolectric.buildActivity(Activity::class.java).setup()
+        try {
+            val activity = controller.get()
+            val profile = television.copy(buttons = (1..12).map {
+                RemoteButton("key_$it", "Key $it", iconName = "power", rawPattern = listOf(9000, 4500, 560))
+            })
+            val (configuration, snapshot) = fixture(WidgetKind.PANEL, profile = profile)
+            val provider = AppWidgetProviderInfo().apply {
+                this.provider = ComponentName(activity, RemotePanelWidgetReceiver::class.java)
+            }
+            ReflectionHelpers.setField(provider, "providerInfo", ActivityInfo().apply {
+                packageName = activity.packageName
+                name = provider.provider.className
+                applicationInfo = activity.applicationInfo
+            })
+            val pending = ArrayDeque<Runnable>()
+            val host = createConfigurationPreviewHost(activity, 7, provider, pending::addLast)
+            activity.setContentView(host, ViewGroup.LayoutParams(320, 168))
+            host.updateAppWidget(composeConfigurationPreview(activity, configuration, snapshot, DpSize(320.dp, 168.dp)))
+            while (pending.isNotEmpty()) pending.removeFirst().run()
+            shadowOf(Looper.getMainLooper()).idle()
+            host.measure(View.MeasureSpec.makeMeasureSpec(320, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(168, View.MeasureSpec.EXACTLY))
+            host.layout(0, 0, 320, 168)
+            val list = descendants(host).filterIsInstance<android.widget.ListView>().single()
+            val application = shadowOf(activity.application)
+            val broadcasts = application.broadcastIntents.size
+            for (position in 0 until list.count) {
+                list.setSelection(position)
+                shadowOf(Looper.getMainLooper()).idle()
+                host.measure(View.MeasureSpec.makeMeasureSpec(320, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(168, View.MeasureSpec.EXACTLY))
+                host.layout(0, 0, 320, 168)
+                host.viewTreeObserver.dispatchOnPreDraw()
+                descendants(host).filter { fullyVisible(it) }.forEach {
+                    assertFalse(it.isSoundEffectsEnabled)
+                    assertFalse(it.performClick())
+                    assertFalse(it.performLongClick())
+                }
+                assertNull(list.onItemClickListener)
+                assertNull(list.onItemLongClickListener)
+            }
+            assertNull(application.nextStartedActivity)
+            assertEquals(broadcasts, application.broadcastIntents.size)
+        } finally { controller.pause().stop().destroy() }
+    }
+
     @Test fun changedCategoryNeverShowsDynamicAcReadingOrState() = runBlocking {
         val profile = television.copy(acProtocolId = 670)
         for (kind in listOf(WidgetKind.SINGLE, WidgetKind.STATUS)) {
@@ -420,8 +507,13 @@ class WidgetExpressiveRoborazziTest {
         }
         for ((name, size, snapshot) in layouts) {
             render("${kind.name.lowercase()}_$name", size, configuration, snapshot) { root ->
-                val targets = assertCommandTargets(root, configuration, expectedMinimum = 1)
-                if (kind == WidgetKind.SINGLE || size.height == 64.dp) assertEquals(1, targets.size)
+                val overflow = kind != WidgetKind.SINGLE && size.height == 64.dp
+                val targets = assertCommandTargets(root, configuration, expectedMinimum = if (overflow) 0 else 1)
+                if (kind == WidgetKind.SINGLE) assertEquals(1, targets.size)
+                if (overflow) {
+                    assertEquals(0, targets.size)
+                    assertTrue(descendants(root).any { it.contentDescription?.toString() == root.context.getString(R.string.widget_more_controls) })
+                }
                 if (kind == WidgetKind.STATUS) {
                     assertTrue("The actual AC setting remains visible", texts(root).any { it.text.toString() == "26°" })
                 } else {
@@ -473,7 +565,22 @@ class WidgetExpressiveRoborazziTest {
             }.remoteViews
             val parent = FrameLayout(context)
             activity.setContentView(parent, ViewGroup.LayoutParams(size.width.value.toInt(), size.height.value.toInt()))
-            parent.addView(remoteViews.apply(context, parent))
+            val rendered = remoteViews.apply(context, parent)
+            if (descendants(rendered).any { it is android.widget.ListView }) {
+                val host = android.appwidget.AppWidgetHostView(context)
+                val provider = AppWidgetProviderInfo().apply {
+                    this.provider = ComponentName(context, RemotePanelWidgetReceiver::class.java)
+                }
+                ReflectionHelpers.setField(provider, "providerInfo", ActivityInfo().apply {
+                    packageName = context.packageName
+                    this.name = provider.provider.className
+                    applicationInfo = context.applicationInfo
+                })
+                host.setAppWidget(AppWidgetManager.INVALID_APPWIDGET_ID, provider)
+                host.setPadding(0, 0, 0, 0)
+                parent.addView(host, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+                host.addView(remoteViews.apply(context, host))
+            } else parent.addView(rendered)
             shadowOf(Looper.getMainLooper()).idle()
             parent.measure(View.MeasureSpec.makeMeasureSpec(size.width.value.toInt(), View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(size.height.value.toInt(), View.MeasureSpec.EXACTLY))
@@ -491,9 +598,8 @@ class WidgetExpressiveRoborazziTest {
         assertEquals("Every configured command has one visible target", configuration.shortcuts.size, targets.size)
         val pendingIntentTag = root.resources.getIdentifier("pending_intent_tag", "id", "android")
         val actual = targets.map { target ->
-            val pendingIntent = target.getTag(pendingIntentTag) as PendingIntent
-            val parameters = requireNotNull(shadowOf(pendingIntent).savedIntent
-                .getBundleExtra("ActionCallbackBroadcastReceiver:parameters"))
+            val parameters = requireNotNull(commandIntent(target)
+                ?.getBundleExtra("ActionCallbackBroadcastReceiver:parameters"))
             WidgetShortcut(requireNotNull(parameters.getString("remote")), requireNotNull(parameters.getString("button")))
         }
         assertEquals("Every visible command keeps its configured binding", configuration.shortcuts.toSet(), actual.toSet())
@@ -508,15 +614,17 @@ class WidgetExpressiveRoborazziTest {
         val pendingIntentTag = root.resources.getIdentifier("pending_intent_tag", "id", "android")
         assertTrue("Framework PendingIntent tag is available", pendingIntentTag != 0)
         val targets = descendants(root).mapNotNull { view ->
-            val pendingIntent = view.getTag(pendingIntentTag) as? PendingIntent ?: return@mapNotNull null
-            val pending = shadowOf(pendingIntent)
-            val intent = pending.savedIntent
+            val pendingIntent = view.getTag(pendingIntentTag) as? PendingIntent
+            val intent = commandIntent(view) ?: return@mapNotNull null
             if (intent.getStringExtra("ActionCallbackBroadcastReceiver:callbackClass") != SendWidgetCommand::class.java.name) return@mapNotNull null
             val parameters = requireNotNull(intent.getBundleExtra("ActionCallbackBroadcastReceiver:parameters"))
             val shortcut = WidgetShortcut(requireNotNull(parameters.getString("remote")), requireNotNull(parameters.getString("button")))
             assertTrue(configuration.shortcuts.contains(shortcut))
-            assertTrue(pending.isBroadcast)
-            assertTrue(pending.isImmutable)
+            if (insideCollection(view) && !fullyVisible(view)) return@mapNotNull null
+            if (pendingIntent != null) {
+                assertTrue(shadowOf(pendingIntent).isBroadcast)
+                assertTrue(shadowOf(pendingIntent).isImmutable)
+            }
             assertEquals(AppWidgetManager.INVALID_APPWIDGET_ID,
                 intent.getIntExtra("ActionCallbackBroadcastReceiver:appWidgetId", -1))
             val icon = descendants(view).filterIsInstance<ImageView>().single {
@@ -542,7 +650,7 @@ class WidgetExpressiveRoborazziTest {
     }
 
     private fun assertRenderedContentIsFullyVisible(root: ViewGroup) {
-        for (text in texts(root).filter { it.text.isNotBlank() }) {
+        for (text in texts(root).filter { it.text.isNotBlank() && (!insideCollection(it) || fullyVisible(it)) }) {
             val label = text.text.toString()
             val layout = requireNotNull(text.layout) { "Text has a measured layout: $label" }
             assertTrue("Text has a complete line: $label", layout.lineCount > 0)
@@ -558,12 +666,40 @@ class WidgetExpressiveRoborazziTest {
                 visible.top <= offset.y + text.scrollY + lineTop &&
                     visible.bottom >= offset.y + text.scrollY + lineBottom)
         }
-        for (icon in descendants(root).filterIsInstance<ImageView>().filter { !it.contentDescription.isNullOrBlank() }) {
+        for (icon in descendants(root).filterIsInstance<ImageView>().filter { !it.contentDescription.isNullOrBlank() && (!insideCollection(it) || fullyVisible(it)) }) {
             val visible = Rect()
             assertTrue("The icon is visible: ${icon.contentDescription}", icon.getGlobalVisibleRect(visible))
             assertEquals("The full icon width is visible: ${icon.contentDescription}", icon.width, visible.width())
             assertEquals("The full icon height is visible: ${icon.contentDescription}", icon.height, visible.height())
         }
+    }
+
+    private fun commandIntent(view: View): android.content.Intent? {
+        val pendingTag = view.resources.getIdentifier("pending_intent_tag", "id", "android")
+        (view.getTag(pendingTag) as? PendingIntent)?.let { return shadowOf(it).savedIntent }
+        if (!insideCollection(view)) return null
+        val fillTag = view.resources.getIdentifier("fillInIntent", "id", "android")
+        var response: Any? = view.getTag(fillTag)
+        if (response == null) {
+            val info = ReflectionHelpers.getField<Any?>(view, "mListenerInfo") ?: return null
+            val listener = ReflectionHelpers.getField<Any?>(info, "mOnClickListener") ?: return null
+            val action = listener.javaClass.declaredFields.firstNotNullOfOrNull { field ->
+                field.isAccessible = true
+                field.get(listener)?.takeIf { it.javaClass.simpleName == "SetOnClickResponse" }
+            } ?: return null
+            response = ReflectionHelpers.getField<Any>(action, "mResponse")
+        }
+        val fill = ReflectionHelpers.getField<android.content.Intent?>(response, "mFillIntent")
+        @Suppress("DEPRECATION")
+        return fill?.getParcelableExtra<android.content.Intent>("ACTION_INTENT") ?: fill
+    }
+
+    private fun insideCollection(view: View): Boolean =
+        generateSequence(view.parent as? View) { it.parent as? View }.any { it is android.widget.AbsListView }
+
+    private fun fullyVisible(view: View): Boolean {
+        val bounds = Rect()
+        return view.getGlobalVisibleRect(bounds) && bounds.width() == view.width && bounds.height() == view.height
     }
 
     private fun descendants(view: View): List<View> = listOf(view) +
