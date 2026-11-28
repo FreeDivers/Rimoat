@@ -259,7 +259,10 @@ class LandscapeLayoutRoborazziTest {
         val appearance = bounds(app.getString(R.string.settings_group_appearance))
         val remotes = bounds(app.getString(R.string.settings_group_remotes))
         assertTrue("appearance sits in left column", appearance.center.x < width / 2)
-        assertTrue("remotes sits in right column", remotes.center.x > width / 2)
+        assertTrue("remotes sits at the top of the left column", remotes.center.x < width / 2 && remotes.top < appearance.top)
+        val channel = bounds(app.getString(R.string.control_ir_channel))
+        val rooms = bounds(app.getString(R.string.settings_rooms))
+        assertTrue("channel is the first remote setting", channel.top < rooms.top)
         capture("settings")
     }
 }

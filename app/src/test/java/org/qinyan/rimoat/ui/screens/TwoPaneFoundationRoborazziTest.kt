@@ -37,6 +37,7 @@ import org.robolectric.annotation.*
 @OptIn(ExperimentalRoborazziApi::class)
 class TwoPaneFoundationRoborazziTest {
     @get:Rule val compose = createComposeRule()
+    @get:Rule val screenshotChecks = org.junit.rules.ErrorCollector()
     private val app get() = RuntimeEnvironment.getApplication()
     private val job = SupervisorJob()
     private val scope = CoroutineScope(job + Dispatchers.IO)
@@ -65,8 +66,9 @@ class TwoPaneFoundationRoborazziTest {
     }
 
     private fun scrollPane(tag: String) = compose.onNode(hasScrollAction() and hasAnyAncestor(hasTestTag(tag)))
-    private fun capture(name: String) = compose.onRoot().captureRoboImage(
-        "src/test/screenshots/landscape_foundation_$name.webp", roborazziOptions = options)
+    private fun capture(name: String) = screenshotChecks.checkSucceeds {
+        compose.onRoot().captureRoboImage("src/test/screenshots/landscape_foundation_$name.webp", roborazziOptions = options)
+    }
 
     @Test fun narrowHomeKeepsAddAndSearchBesideResults() {
         val tv = RemoteProfile(id = "living_tv", name = "客厅电视", category = DeviceCategory.TV)
@@ -142,7 +144,7 @@ class TwoPaneFoundationRoborazziTest {
         compose.setContent { IrRemoteTheme(darkTheme = false, dynamicColor = false) {
             SettingsScreen(vm, {}, onAboutClick = { aboutClicks++ })
         } }
-        val rooms = app.getString(R.string.settings_group_remotes)
+        val rooms = app.getString(R.string.settings_group_rotation)
         val initialRight = compose.onNodeWithText(rooms).fetchSemanticsNode().boundsInRoot
         capture("settings_480_before")
         scrollPane("two_pane_primary").performScrollToNode(hasText(app.getString(R.string.settings_backup_all)))
@@ -160,6 +162,7 @@ class TwoPaneFoundationRoborazziTest {
         RuntimeEnvironment.setFontScale(2f)
         val vm = model()
         compose.setContent { IrRemoteTheme(darkTheme = true, dynamicColor = false) { SettingsScreen(vm, {}) } }
+        scrollPane("two_pane_primary").performScrollToNode(hasText(app.getString(R.string.settings_color_mode)))
         compose.onNodeWithText(app.getString(R.string.settings_color_mode)).assertIsDisplayed().performClick()
         compose.onNodeWithText(app.getString(R.string.color_mode_dark)).assertIsDisplayed().performClick()
         compose.waitForIdle()

@@ -263,6 +263,19 @@ internal fun SettingsScreen(viewModel: RemoteListViewModel, onBack: () -> Unit, 
                 } }
                 item("remotes") { SettingsSection(stringResource(R.string.settings_group_remotes)) {
                     item { index, count ->
+                        SettingsValueRow(
+                            title = stringResource(R.string.control_ir_channel),
+                            icon = Icons.Rounded.SettingsInputAntenna,
+                            value = currentTransmitterLabel(channelChoice),
+                            trailingIcon = Icons.Rounded.ChevronRight,
+                            trailingIconSize = 24.dp,
+                            enabled = screenActive,
+                            onClick = { showTransmitterSheet = true },
+                            index = index,
+                            count = count
+                        )
+                    }
+                    item { index, count ->
                         SettingsAction(stringResource(R.string.settings_rooms), Icons.Rounded.MeetingRoom, index = index, count = count, onClick = onRoomsClick)
                     }
                     item { index, count ->
@@ -377,19 +390,6 @@ internal fun SettingsScreen(viewModel: RemoteListViewModel, onBack: () -> Unit, 
                 } }
                 item("application") { SettingsSection(stringResource(R.string.settings_group_application)) {
                     item { index, count ->
-                        SettingsValueRow(
-                            title = stringResource(R.string.control_ir_channel),
-                            icon = Icons.Rounded.SettingsInputAntenna,
-                            value = currentTransmitterLabel(channelChoice),
-                            trailingIcon = Icons.Rounded.ChevronRight,
-                            trailingIconSize = 24.dp,
-                            enabled = screenActive,
-                            onClick = { showTransmitterSheet = true },
-                            index = index,
-                            count = count
-                        )
-                    }
-                    item { index, count ->
                         UpdateSettingsRow(
                             updateState = updateState,
                             index = index,
@@ -410,8 +410,8 @@ internal fun SettingsScreen(viewModel: RemoteListViewModel, onBack: () -> Unit, 
                 }
                 if (twoColumn) {
                     val sections = recordItems(settingsItems)
-                    val left = sections.filter { it.key == "appearance" || it.key == "data" }
-                    val right = sections.filter { it.key != "appearance" && it.key != "data" }
+                    val left = listOf("remotes", "appearance", "data").flatMap { key -> sections.filter { it.key == key } }
+                    val right = sections.filter { it.key != "remotes" && it.key != "appearance" && it.key != "data" }
                     TwoPaneLayout(primary = {
                         LazyColumn(Modifier.fillMaxSize(), state = appearanceScroll,
                             contentPadding = PaddingValues(bottom = 16.dp),

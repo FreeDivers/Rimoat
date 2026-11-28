@@ -171,19 +171,17 @@ class SettingsTransmitterRoborazziTest {
                 }
             }
 
-            val aboutLabel = app.getString(R.string.settings_about)
             val channelTitle = app.getString(R.string.control_ir_channel)
             val autoLabel = app.getString(R.string.control_auto_select)
             val demoLabel = app.getString(R.string.control_demo_mode)
             val doneLabel = app.getString(R.string.control_done)
 
-            composeRule.onNode(hasScrollAction()).performScrollToNode(hasText(aboutLabel))
+            composeRule.onNode(hasScrollAction()).performScrollToNode(hasText(channelTitle))
             composeRule.waitForIdle()
 
             composeRule.onNodeWithText("模拟模式").assertDoesNotExist()
             composeRule.onNodeWithText(channelTitle).assertIsDisplayed()
             composeRule.onNodeWithText(autoLabel).assertIsDisplayed()
-            composeRule.onNodeWithText(aboutLabel).assertIsDisplayed()
 
             capture("settings_transmitter_before", dialog = false)
 
