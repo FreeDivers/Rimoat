@@ -202,5 +202,6 @@
     <string name="screen_leave_learning_title">学習を終了しますか？</string>
     <string name="screen_leave_learning_message">このまま移動すると、保存されていない学習内容が破棄されます。</string>
     <string name="screen_discard_and_switch">破棄して移動</string>
+    <string name="add_brand_empty_category">この機器の種類にはブランドがありません。</string>
     <string name="add_brand_loading_codes">%1$sのリモコンコードを読み込み中</string>
 </resources>

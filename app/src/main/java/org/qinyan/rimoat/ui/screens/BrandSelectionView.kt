@@ -238,7 +238,8 @@ fun BrandSelectionView(
                 } else {
                     StateFade(!isLoading, Modifier.align(Alignment.Center)) { showNoMatch ->
                         if (showNoMatch) Text(
-                            stringResource(R.string.screen_no_brand_match, searchQuery),
+                            if (searchQuery.isBlank()) stringResource(R.string.add_brand_empty_category)
+                            else stringResource(R.string.screen_no_brand_match, searchQuery),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.fillMaxWidth().padding(24.dp)

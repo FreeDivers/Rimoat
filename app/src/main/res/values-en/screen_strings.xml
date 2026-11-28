@@ -203,5 +203,6 @@
     <string name="screen_leave_learning_title">Leave remote learning?</string>
     <string name="screen_leave_learning_message">Switching now will discard your unsaved learning progress.</string>
     <string name="screen_discard_and_switch">Discard and switch</string>
+    <string name="add_brand_empty_category">No brands are available for this appliance type.</string>
     <string name="add_brand_loading_codes">Loading remote codes for %1$s</string>
 </resources>
