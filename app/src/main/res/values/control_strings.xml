@@ -191,7 +191,7 @@
     <string name="control_invalid_port">Enter a valid port index</string>
     <string name="control_invalid_baud">Enter a valid baud rate</string>
     <string name="control_invalid_address">Enter a valid hexadecimal address</string>
-    <string name="control_channel_settings">IR transmitter settings</string>
+    <string name="control_channel_settings">Transmitter channel settings</string>
     <string name="control_simulation_mode">Simulation mode</string>
     <string name="control_tiqiaa">Tiqiaa USB</string>
     <string name="control_elksmart">ElkSmart USB</string>
@@ -204,16 +204,16 @@
     <string name="control_simulated_send">Simulated send</string>
     <string name="control_signal_sent">Signal sent</string>
     <string name="control_unknown_error">Unknown error</string>
-    <string name="control_ir_channel">IR output</string>
+    <string name="control_ir_channel">Transmitter channel</string>
     <string name="control_done">Done</string>
     <string name="control_auto_select">Automatic</string>
-    <string name="control_available_devices">Available devices</string>
-    <string name="control_pending_devices">Devices needing attention</string>
+    <string name="control_available_devices">Available channels</string>
+    <string name="control_pending_devices">Unavailable channels</string>
     <string name="control_expanded">Expanded</string>
     <string name="control_collapsed">Collapsed</string>
     <string name="control_demo_mode">Demo mode</string>
     <string name="control_current_not_ready">Current output is not ready</string>
-    <string name="control_current_output">Current output</string>
+    <string name="control_current_output">Current transmitter channel</string>
     <string name="control_waiting_permission">Waiting for permission</string>
     <string name="control_reauthorize">Allow again</string>
     <string name="control_authorize_device">Allow device</string>
@@ -243,7 +243,7 @@
     <string name="control_status_feedback">%1$s, %2$s</string>
     <string name="control_send_failed">Send failed: %1$s</string>
     <string name="control_sent_channel">Sent [%1$s]</string>
-    <string name="control_unavailable_count">Unavailable outputs (%1$d)</string>
+    <string name="control_unavailable_count">Unavailable channels (%1$d)</string>
     <string name="control_selected_status">Selected: %1$s</string>
     <string name="control_category_ac">Air conditioner</string>
     <string name="control_category_tv">TV</string>
@@ -261,5 +261,7 @@
     <string name="control_reason_hardware">The selected IR transmitter is unavailable.</string>
     <string name="control_reason_unknown">Availability could not be confirmed.</string>
     <string name="control_learned_button_name">Learned: %1$s</string>
+    <string name="control_demo_heading">Demo</string>
+    <string name="control_auto_demo_fallback">No available devices. Using demo mode.</string>
 </resources>
 

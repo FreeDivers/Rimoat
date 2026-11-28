@@ -191,7 +191,7 @@
     <string name="control_invalid_port">请输入有效的串口序号</string>
     <string name="control_invalid_baud">请输入有效的波特率</string>
     <string name="control_invalid_address">请输入有效的十六进制地址</string>
-    <string name="control_channel_settings">红外发射器通道设置</string>
+    <string name="control_channel_settings">发射通道设置</string>
     <string name="control_simulation_mode">模拟模式</string>
     <string name="control_tiqiaa">遥控精灵 USB</string>
     <string name="control_elksmart">小蛮腰 USB</string>
@@ -204,16 +204,16 @@
     <string name="control_simulated_send">模拟发送</string>
     <string name="control_signal_sent">信号已发送</string>
     <string name="control_unknown_error">未知错误</string>
-    <string name="control_ir_channel">红外发射通道</string>
+    <string name="control_ir_channel">发射通道</string>
     <string name="control_done">完成</string>
     <string name="control_auto_select">自动选择</string>
-    <string name="control_available_devices">可用设备</string>
-    <string name="control_pending_devices">待处理设备</string>
+    <string name="control_available_devices">可用通道</string>
+    <string name="control_pending_devices">不可用通道</string>
     <string name="control_expanded">已展开</string>
     <string name="control_collapsed">已收起</string>
     <string name="control_demo_mode">演示模式</string>
     <string name="control_current_not_ready">当前通道未就绪</string>
-    <string name="control_current_output">当前发射</string>
+    <string name="control_current_output">当前发射通道</string>
     <string name="control_waiting_permission">等待授权</string>
     <string name="control_reauthorize">重新授权</string>
     <string name="control_authorize_device">授权设备</string>
@@ -259,5 +259,7 @@
     <string name="control_reason_hardware">当前选择的红外发射器不可用。</string>
     <string name="control_reason_unknown">无法确认此功能是否可用。</string>
     <string name="control_learned_button_name">已学习：%1$s</string>
+    <string name="control_demo_heading">演示</string>
+    <string name="control_auto_demo_fallback">没有可用设备，正在使用演示模式</string>
 </resources>
 

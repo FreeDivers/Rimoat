@@ -191,7 +191,7 @@
     <string name="control_invalid_port">有効なポート番号を入力してください</string>
     <string name="control_invalid_baud">有効なボーレートを入力してください</string>
     <string name="control_invalid_address">有効な16進数アドレスを入力してください</string>
-    <string name="control_channel_settings">赤外線送信機の設定</string>
+    <string name="control_channel_settings">送信チャンネル設定</string>
     <string name="control_simulation_mode">シミュレーションモード</string>
     <string name="control_tiqiaa">Tiqiaa USB</string>
     <string name="control_elksmart">ElkSmart USB</string>
@@ -204,16 +204,16 @@
     <string name="control_simulated_send">送信シミュレーション</string>
     <string name="control_signal_sent">信号を送信しました</string>
     <string name="control_unknown_error">不明なエラー</string>
-    <string name="control_ir_channel">赤外線送信先</string>
+    <string name="control_ir_channel">送信チャンネル</string>
     <string name="control_done">完了</string>
     <string name="control_auto_select">自動選択</string>
-    <string name="control_available_devices">使用可能なデバイス</string>
-    <string name="control_pending_devices">設定が必要なデバイス</string>
+    <string name="control_available_devices">使用可能なチャンネル</string>
+    <string name="control_pending_devices">使用できないチャンネル</string>
     <string name="control_expanded">展開中</string>
     <string name="control_collapsed">折りたたみ中</string>
     <string name="control_demo_mode">デモモード</string>
     <string name="control_current_not_ready">現在の送信先は準備未完了</string>
-    <string name="control_current_output">現在の送信先</string>
+    <string name="control_current_output">現在の送信チャンネル</string>
     <string name="control_waiting_permission">許可待ち</string>
     <string name="control_reauthorize">再許可</string>
     <string name="control_authorize_device">デバイスを許可</string>
@@ -241,7 +241,7 @@
     <string name="control_status_feedback">%1$s、%2$s</string>
     <string name="control_send_failed">送信失敗：%1$s</string>
     <string name="control_sent_channel">送信済み [%1$s]</string>
-    <string name="control_unavailable_count">使用不可の送信先（%1$d）</string>
+    <string name="control_unavailable_count">使用できないチャンネル（%1$d）</string>
     <string name="control_selected_status">選択中：%1$s</string>
     <string name="control_category_ac">エアコン</string>
     <string name="control_category_tv">テレビ</string>
@@ -259,5 +259,7 @@
     <string name="control_reason_hardware">選択した赤外線送信機を利用できません。</string>
     <string name="control_reason_unknown">利用可否を確認できませんでした。</string>
     <string name="control_learned_button_name">学習済み：%1$s</string>
+    <string name="control_demo_heading">デモ</string>
+    <string name="control_auto_demo_fallback">使用可能なデバイスがないため、デモモードを使用しています</string>
 </resources>
 

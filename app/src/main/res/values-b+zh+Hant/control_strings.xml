@@ -191,7 +191,7 @@
     <string name="control_invalid_port">請輸入有效的串列埠序號</string>
     <string name="control_invalid_baud">請輸入有效的鮑率</string>
     <string name="control_invalid_address">請輸入有效的十六進位地址</string>
-    <string name="control_channel_settings">紅外線發射器通道設定</string>
+    <string name="control_channel_settings">發射通道設定</string>
     <string name="control_simulation_mode">模擬模式</string>
     <string name="control_tiqiaa">遙控精靈 USB</string>
     <string name="control_elksmart">小蠻腰 USB</string>
@@ -204,16 +204,16 @@
     <string name="control_simulated_send">模擬傳送</string>
     <string name="control_signal_sent">訊號已傳送</string>
     <string name="control_unknown_error">未知錯誤</string>
-    <string name="control_ir_channel">紅外線發射通道</string>
+    <string name="control_ir_channel">發射通道</string>
     <string name="control_done">完成</string>
     <string name="control_auto_select">自動選擇</string>
-    <string name="control_available_devices">可用裝置</string>
-    <string name="control_pending_devices">待處理裝置</string>
+    <string name="control_available_devices">可用通道</string>
+    <string name="control_pending_devices">不可用通道</string>
     <string name="control_expanded">已展開</string>
     <string name="control_collapsed">已收起</string>
     <string name="control_demo_mode">示範模式</string>
     <string name="control_current_not_ready">目前通道未就緒</string>
-    <string name="control_current_output">目前發射</string>
+    <string name="control_current_output">目前發射通道</string>
     <string name="control_waiting_permission">等待授權</string>
     <string name="control_reauthorize">重新授權</string>
     <string name="control_authorize_device">授權裝置</string>
@@ -259,5 +259,7 @@
     <string name="control_reason_hardware">目前選取的紅外線發射器無法使用。</string>
     <string name="control_reason_unknown">無法確認此功能是否可用。</string>
     <string name="control_learned_button_name">已學習：%1$s</string>
+    <string name="control_demo_heading">示範</string>
+    <string name="control_auto_demo_fallback">沒有可用裝置，正在使用示範模式</string>
 </resources>
 

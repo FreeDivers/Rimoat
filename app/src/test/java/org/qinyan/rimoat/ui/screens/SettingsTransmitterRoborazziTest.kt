@@ -1,5 +1,7 @@
 package org.qinyan.rimoat.ui.screens
 
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.*
 import org.junit.rules.ErrorCollector
 
 import android.app.Application
@@ -200,6 +202,7 @@ class SettingsTransmitterRoborazziTest {
             }
             capture("settings_transmitter_sheet", dialog = true)
 
+            composeRule.onNodeWithText(app.getString(R.string.control_auto_demo_fallback)).assertIsDisplayed()
             assertEquals(ChannelChoice.Auto, transmitterManager.channelChoice.value)
             demoOption.performClick()
             composeRule.waitForIdle()
@@ -280,6 +283,100 @@ class SettingsTransmitterRoborazziTest {
             (if (dialog) composeRule.onNode(isDialog()) else composeRule.onRoot()).captureRoboImage(
                 "src/test/screenshots/$name.webp", roborazziOptions = screenshotOptions
             )
+        }
+    }
+
+    @Test @Config(qualifiers = "zh-rCN-w320dp-h891dp-mdpi")
+    fun lightNarrowLargeTextChannelChoice() = themedChannelChoice("light", dark = false)
+
+    @Test @Config(qualifiers = "en-w320dp-h891dp-mdpi")
+    fun darkNarrowLargeTextChannelChoice() = themedChannelChoice("dark", dark = true)
+
+    @Test @Config(qualifiers = "zh-rCN-w320dp-h891dp-mdpi")
+    fun amoledNarrowLargeTextChannelChoice() = themedChannelChoice("amoled", dark = true, black = true)
+
+    @Test @Config(qualifiers = "ja-w320dp-h891dp-mdpi")
+    fun dynamicLightNarrowLargeTextChannelChoice() = themedChannelChoice("dynamic_light", dark = false, dynamic = true)
+
+    @Test @Config(qualifiers = "b+zh+Hant-w320dp-h891dp-mdpi")
+    fun dynamicDarkNarrowLargeTextChannelChoice() = themedChannelChoice("dynamic_dark", dark = true, dynamic = true)
+
+    private fun themedChannelChoice(name: String, dark: Boolean, black: Boolean = false, dynamic: Boolean = false) {
+        RuntimeEnvironment.setFontScale(2f)
+        val app = RuntimeEnvironment.getApplication()
+        AppStrings.initialize(app)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val repository = RemoteRepository(app, scope)
+        runBlocking { repository.awaitLoaded() }
+        val manager = IrTransmitterManager(app, scope)
+        manager.setChannelChoice(ChannelChoice.Auto)
+        val vm = RemoteListViewModel(repository, manager, ThemePreferences(app), BackupFileStore(app))
+        var actualFontScale = 0f
+        try {
+            composeRule.setContent {
+                actualFontScale = LocalDensity.current.fontScale
+                IrRemoteTheme(darkTheme = dark, dynamicColor = dynamic, pureBlackBackground = black) {
+                    SettingsScreen(vm, {})
+                }
+            }
+            assertEquals(2f, app.resources.configuration.fontScale)
+            composeRule.waitForIdle()
+            assertEquals(2f, actualFontScale)
+            val title = app.getString(R.string.control_ir_channel)
+            val demo = app.getString(R.string.control_demo_mode)
+            composeRule.onNode(hasScrollAction()).performScrollToNode(hasText(title))
+            capture("settings_transmitter_${name}_320_200_before")
+            composeRule.onNodeWithText(title).performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText(app.getString(R.string.control_auto_demo_fallback)).assertExists()
+            composeRule.onNodeWithText(app.getString(R.string.control_demo_heading)).assertExists()
+            val demoOption = composeRule.onNode(hasText(demo) and hasClickAction() and hasAnyAncestor(isDialog()))
+            demoOption.performScrollTo().assertIsDisplayed()
+            capture("transmitter_${name}_320_200_before", dialog = true)
+            demoOption.performClick().assertIsSelected()
+            assertEquals(ChannelChoice.Demo, manager.channelChoice.value)
+            composeRule.onNodeWithText(app.getString(R.string.control_auto_demo_fallback)).assertDoesNotExist()
+            capture("transmitter_${name}_320_200_after", dialog = true)
+            composeRule.onNodeWithText(app.getString(R.string.control_done)).assertIsDisplayed().performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText(demo).assertIsDisplayed()
+            capture("settings_transmitter_${name}_320_200_after")
+        } finally {
+            manager.release()
+            runBlocking { scope.coroutineContext[Job]!!.cancelAndJoin() }
+        }
+    }
+
+    @Test
+    @OptIn(ExperimentalMaterial3Api::class)
+    fun unavailableManualChannelKeepsItsNameAndCanReturnToAutomatic() {
+        val app = RuntimeEnvironment.getApplication()
+        AppStrings.initialize(app)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val manager = IrTransmitterManager(app, scope)
+        manager.setChannelChoice(ChannelChoice.Hardware(TransmitterType.USB_TIQIAA))
+        try {
+            composeRule.setContent {
+                IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                    TransmitterSelectionBottomSheet(manager,
+                        rememberModalBottomSheetState(skipPartiallyExpanded = true), {})
+                }
+            }
+            composeRule.waitUntil(5_000) { manager.transmitterType.value == TransmitterType.USB_TIQIAA && !manager.isReady.value }
+            composeRule.onNodeWithText(app.getString(R.string.control_current_not_ready)).assertIsDisplayed()
+            composeRule.onNodeWithText(app.getString(R.string.control_pending_devices)).assertIsDisplayed()
+            val unavailable = composeRule.onNodeWithText(app.getString(R.string.control_unavailable_count, 4))
+            unavailable.performScrollTo().performClick()
+            composeRule.onNodeWithText(app.getString(R.string.control_elksmart)).performScrollTo().assertIsDisplayed()
+            capture("transmitter_unavailable_manual", dialog = true)
+            composeRule.onNodeWithText(app.getString(R.string.control_auto_select)).performScrollTo().performClick().assertIsSelected()
+            assertEquals(ChannelChoice.Auto, manager.channelChoice.value)
+            composeRule.waitUntil(5_000) { manager.transmitterType.value == TransmitterType.MOCK }
+            composeRule.onNodeWithText(app.getString(R.string.control_auto_demo_fallback)).assertExists()
+            capture("transmitter_unavailable_auto", dialog = true)
+        } finally {
+            manager.release()
+            runBlocking { scope.coroutineContext[Job]!!.cancelAndJoin() }
         }
     }
 }

@@ -117,6 +117,9 @@ fun TransmitterSelectionBottomSheet(
                             }
                         }
                     }
+                    ChannelSectionTitle(stringResource(R.string.control_demo_heading))
+                    ChannelChoice(stringResource(TransmitterType.MOCK.titleRes()), Icons.Rounded.SensorsOff, demoSelected,
+                        onClick = { select(ChannelChoice.Demo) })
                     if (attention.isNotEmpty()) {
                         ChannelSectionTitle(stringResource(R.string.control_pending_devices))
                         Column(verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap)) {
@@ -152,9 +155,6 @@ fun TransmitterSelectionBottomSheet(
                             }
                         }
                     }
-                    Spacer(Modifier.height(4.dp))
-                    ChannelChoice(stringResource(TransmitterType.MOCK.titleRes()), Icons.Rounded.SensorsOff, demoSelected,
-                        onClick = { select(ChannelChoice.Demo) })
                 }
                 if (!inlineSerialSettings) {
                     OutlinedButton(onClick = { showSerialSettings = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shapes = ButtonDefaults.shapes()) {
@@ -169,7 +169,7 @@ fun TransmitterSelectionBottomSheet(
                     TwoPaneLayout(primaryFraction = .4f, primaryMaxWidth = 320.dp,
                         primary = {
                             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                                ActiveChannelSummary(currentActive, ready)
+                                ActiveChannelSummary(currentActive, ready, automatic)
                             }
                         }, secondary = {
                             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
@@ -179,7 +179,7 @@ fun TransmitterSelectionBottomSheet(
                     Column(Modifier.verticalScroll(rememberScrollState())
                         .padding(horizontal = 20.dp).padding(bottom = 24.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        ActiveChannelSummary(currentActive, ready)
+                        ActiveChannelSummary(currentActive, ready, automatic)
                         choices()
                     }
                 }
@@ -194,7 +194,7 @@ fun TransmitterSelectionBottomSheet(
 }
 
 @Composable
-private fun ActiveChannelSummary(active: TransmitterType, ready: Boolean) {
+private fun ActiveChannelSummary(active: TransmitterType, ready: Boolean, automatic: Boolean) {
     val simulated = !active.isPhysical
     val unavailable = !simulated && !ready
     val colors = MaterialTheme.colorScheme
@@ -231,6 +231,9 @@ private fun ActiveChannelSummary(active: TransmitterType, ready: Boolean) {
                     simulated -> stringResource(R.string.control_demo_mode)
                     else -> stringResource(active.titleRes())
                 }, style = MaterialTheme.typography.titleMedium)
+                if (automatic && simulated) {
+                    Text(stringResource(R.string.control_auto_demo_fallback), style = MaterialTheme.typography.bodyMedium)
+                }
             }
         }
     }
