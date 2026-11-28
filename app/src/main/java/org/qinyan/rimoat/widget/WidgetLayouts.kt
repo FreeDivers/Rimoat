@@ -58,7 +58,7 @@ internal fun PanelContent(id: Int, config: WidgetConfiguration, state: WidgetSna
             }
         }
     } else {
-        val columns = if (list) 1 else ((contentWidth + 8) / 64).toInt().coerceIn(1, 4)
+        val columns = if (list) 1 else ((contentWidth + 8) / 64).toInt().coerceIn(1, minOf(4, config.shortcuts.size))
         val showRoom = !largeFont && config.shortcuts.any { key -> state.profiles.any { it.id == key.remoteId && it.room.isNotBlank() } }
         val rowHeight = if (list) (if (largeFont && showRoom) 80 else 56) else (if (showRoom) 96 else 80)
         val rows = config.shortcuts.chunked(columns)
