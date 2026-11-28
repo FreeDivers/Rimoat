@@ -30,6 +30,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.onClick
@@ -105,7 +106,7 @@ fun AcTimerBottomSheet(options: List<Int>, currentMinutes: Int, powerOn: Boolean
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    val durationText = if (minutes == 0) stringResource(R.string.control_zero_minutes) else localizedTimerDurationLabel(minutes, context)
+    val durationText = localizedTimerDurationLabel(minutes, context)
     var sending by remember { mutableStateOf(false) }
     val timeFormatter = rememberLocalizedDateTimeFormatter(includeDate = false)
     val now by produceState(nowMillis()) {
@@ -125,7 +126,8 @@ fun AcTimerBottomSheet(options: List<Int>, currentMinutes: Int, powerOn: Boolean
     SoundEffectOnInteraction(enabled = false) {
         Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Text(if (powerOn) stringResource(R.string.control_timer_off) else stringResource(R.string.control_timer_on), style = MaterialTheme.typography.titleLarge)
+            Text(if (powerOn) stringResource(R.string.control_timer_off) else stringResource(R.string.control_timer_on),
+                style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
             Surface(
                 shape = RoundedCornerShape(24.dp),
                 color = ExpressiveSurface.card,
@@ -138,8 +140,10 @@ fun AcTimerBottomSheet(options: List<Int>, currentMinutes: Int, powerOn: Boolean
                                 stateDescription = durationText
                                 liveRegion = LiveRegionMode.Polite
                             })
-                        Text(if (minutes == 0) "" else if (powerOn) stringResource(R.string.control_expected_off, localizedTimerTargetLabel(context, now, minutes, timeFormatter)) else stringResource(R.string.control_expected_on, localizedTimerTargetLabel(context, now, minutes, timeFormatter)),
-                            style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (minutes > 0) {
+                            Text(if (powerOn) stringResource(R.string.control_expected_off, localizedTimerTargetLabel(context, now, minutes, timeFormatter)) else stringResource(R.string.control_expected_on, localizedTimerTargetLabel(context, now, minutes, timeFormatter)),
+                                style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         TimerStepButton(stringResource(R.string.control_shorten_timer), { selected = (selected - 1).coerceAtLeast(0) }, enabled = selected > 0 && !sending) {

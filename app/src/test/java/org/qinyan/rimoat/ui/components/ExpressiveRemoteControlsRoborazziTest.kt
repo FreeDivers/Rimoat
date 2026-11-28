@@ -292,6 +292,7 @@ class ExpressiveRemoteControlsRoborazziTest {
         }
         val prefix = "expressive_timer_slider_${protocol}_$theme"
         val title = compose.onNodeWithText(AppStrings.get(R.string.control_timer_off))
+        title.assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
         val layouts = mutableListOf<TextLayoutResult>()
         title.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         assertEquals(fontScale, layouts.single().layoutInput.density.fontScale, 0f)
@@ -319,8 +320,19 @@ class ExpressiveRemoteControlsRoborazziTest {
         val next = stops[progress.current.toInt() + 1]
         reading.assertTextEquals(localizedTimerDurationLabel(next))
         assertTrue(sent.isEmpty())
-        set.performClick()
-        compose.runOnIdle { assertEquals(listOf(next), sent) }
+        if (theme == "light" || fontScale > 1f) {
+            slider.performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(0f)) }
+            reading.performScrollTo().assertTextEquals(localizedTimerDurationLabel(0))
+            compose.onNodeWithText("").assertDoesNotExist()
+            compose.onNode(hasText("Expected off:", substring = true)).assertDoesNotExist()
+            compose.onNodeWithContentDescription(AppStrings.get(R.string.control_shorten_timer)).assertIsNotEnabled()
+            capture("${prefix}_zero", dialog = true)
+            disable.performClick()
+            compose.runOnIdle { assertEquals(listOf(0), sent) }
+        } else {
+            set.performClick()
+            compose.runOnIdle { assertEquals(listOf(next), sent) }
+        }
         compose.waitForIdle()
         compose.onNode(isDialog()).assertDoesNotExist()
     }
