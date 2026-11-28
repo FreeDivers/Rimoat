@@ -131,11 +131,11 @@ internal fun SettingsValueRow(
     val valueStyle = MaterialTheme.typography.bodyMedium
     // The narrowest legal wrap preserves complete words (and uses the language's
     // own break opportunities for scripts such as Japanese).
-    val titleMinimum = with(density) {
-        measurer.measure(title, titleStyle).multiParagraph.minIntrinsicWidth.toDp() + 1.dp
+    val titleMinimum = remember(title, titleStyle, density, measurer) {
+        with(density) { measurer.measure(title, titleStyle).multiParagraph.minIntrinsicWidth.toDp() + 1.dp }
     }
-    val valueMinimum = with(density) {
-        measurer.measure(value, valueStyle).multiParagraph.minIntrinsicWidth.toDp() + 1.dp
+    val valueMinimum = remember(value, valueStyle, density, measurer) {
+        with(density) { measurer.measure(value, valueStyle).multiParagraph.minIntrinsicWidth.toDp() + 1.dp }
     }
     val trailingWidth = 4.dp + trailingIconSize
 
