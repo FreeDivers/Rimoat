@@ -261,5 +261,6 @@
     <string name="control_learned_button_name">学習済み：%1$s</string>
     <string name="control_demo_heading">デモ</string>
     <string name="control_auto_demo_fallback">使用可能なデバイスがないため、デモモードを使用しています</string>
+    <string name="control_channel_not_ready">%1$s は準備できていません</string>
 </resources>
 

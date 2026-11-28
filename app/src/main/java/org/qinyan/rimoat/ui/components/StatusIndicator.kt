@@ -62,8 +62,8 @@ fun HardwareStatusButton(
     }
     val type = if (forceMock) TransmitterType.MOCK else transmitterType
     val channelLabel = stringResource(type.shortLabelRes())
-    val label = if (type == TransmitterType.BUILT_IN && !isReady) {
-        stringResource(R.string.control_no_ir)
+    val label = if (type.isPhysical && !isReady) {
+        stringResource(R.string.control_channel_not_ready, channelLabel)
     } else channelLabel
     val feedbackStateText = stringResource(
         if (forceMock || transmitterType == TransmitterType.MOCK) {

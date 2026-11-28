@@ -1,8 +1,19 @@
 package org.qinyan.rimoat.ui.screens
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.*
 import org.junit.rules.ErrorCollector
+import org.qinyan.rimoat.ui.components.shortLabelRes
+import org.qinyan.rimoat.ui.theme.ExpressiveSurface
+import org.qinyan.rimoat.ui.theme.ProvideExpressiveCanvas
 
 import android.app.Application
 import android.content.Context
@@ -349,6 +360,40 @@ class SettingsTransmitterRoborazziTest {
             manager.release()
             runBlocking { scope.coroutineContext[Job]!!.cancelAndJoin() }
         }
+    }
+
+    @Test
+    fun physicalChannelStatusAnnouncesReadinessWithoutChangingItsName() {
+        val app = RuntimeEnvironment.getApplication()
+        AppStrings.initialize(app)
+        val ready = mutableStateOf(false)
+        val types = TransmitterType.entries.filter { it.isPhysical }
+        composeRule.setContent {
+            IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                ProvideExpressiveCanvas {
+                    Surface(color = ExpressiveSurface.canvas) {
+                        Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                            types.forEach { type ->
+                                Text(app.getString(type.shortLabelRes()))
+                                HardwareStatusButton(type, ready.value, false, {}, contentDescription = type.name)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        types.forEach { type ->
+            composeRule.onNodeWithContentDescription(type.name).assert(
+                SemanticsMatcher.expectValue(SemanticsProperties.StateDescription,
+                    app.getString(R.string.control_channel_not_ready, app.getString(type.shortLabelRes()))))
+        }
+        capture("transmitter_status_not_ready")
+        composeRule.runOnIdle { ready.value = true }
+        types.forEach { type ->
+            composeRule.onNodeWithContentDescription(type.name).assert(
+                SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, app.getString(type.shortLabelRes())))
+        }
+        capture("transmitter_status_ready")
     }
 
     @Test

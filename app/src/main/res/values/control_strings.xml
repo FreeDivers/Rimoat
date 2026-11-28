@@ -263,5 +263,6 @@
     <string name="control_learned_button_name">Learned: %1$s</string>
     <string name="control_demo_heading">Demo</string>
     <string name="control_auto_demo_fallback">No available devices. Using demo mode.</string>
+    <string name="control_channel_not_ready">%1$s is not ready</string>
 </resources>
 
