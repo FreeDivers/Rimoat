@@ -119,9 +119,14 @@ fun AcRemoteLayout(
         profile.acProtocolId?.let { org.qinyan.rimoat.data.AcTimerOptions.forProtocol(it, acState.powerOn) }.orEmpty()
     }
 
-    val modeAppearance = acState.controlAppearance(AcAction.MODE, context)
-    val fanAppearance = acState.controlAppearance(AcAction.FAN, context)
-    val timerBadge = if (acState.timerMinutes > 0) org.qinyan.rimoat.i18n.localizedTimerDurationLabel(acState.timerMinutes, context) else null
+    val actions = acPanelActions(profile, availableActions, isLearningMode)
+    val mainActions = actions.filter { it in setOf(AcAction.MODE, AcAction.FAN, AcAction.SWING, AcAction.HORIZONTAL_SWING, AcAction.WIND_DIRECTION) }
+    val visibleActions = if (inlineExtensions) actions else mainActions
+    val statusLabels = if (isLearningMode) emptyList() else listOf(
+        AcAction.TIMER, AcAction.SWING, AcAction.HORIZONTAL_SWING, AcAction.SLEEP
+    ).filter { it !in visibleActions }.mapNotNull { action ->
+        acState.controlAppearance(action, context).takeIf { it.active == true }?.label
+    }
     val temperatureCard: @Composable () -> Unit = {
     if (staticAc) {
         Surface(shape = RoundedCornerShape(28.dp), color = ExpressiveSurface.card,
@@ -174,11 +179,7 @@ fun AcRemoteLayout(
         onTogglePower = { click(powerBtn, onTogglePower) },
         unavailableDescriptions = headerReasons.mapValues { stringResource(it.value.messageResource()) },
         onUnavailable = if (isTransmitting) null else ({ action -> headerReasons[action]?.let { onUnavailable(key(action), it) } }),
-        modeLabel = modeAppearance.label,
-        modeIcon = modeAppearance.icon,
-        fanLabel = fanAppearance.label,
-        fanIcon = fanAppearance.icon,
-        timerLabel = timerBadge,
+        statusLabels = statusLabels,
         statusSummary = stringResource(R.string.control_ac_status,
             stringResource(if (isDemonstrating) R.string.control_simulation_setting else R.string.control_target_temp),
             stringResource(if (acState.powerOn) R.string.control_enabled else R.string.control_disabled), acState.temperature,
@@ -186,7 +187,6 @@ fun AcRemoteLayout(
     )
     }
     }
-    val actions = acPanelActions(profile, availableActions, isLearningMode)
     val actionButtons = actions.associateWith { key(it) }
     val renderAction: @Composable androidx.compose.foundation.layout.RowScope.(AcAction) -> Unit = { action ->
         val button = actionButtons.getValue(action)
@@ -252,7 +252,6 @@ fun AcRemoteLayout(
                 }
                 }
     }
-    val mainActions = actions.filter { it in setOf(AcAction.MODE, AcAction.FAN, AcAction.SWING, AcAction.HORIZONTAL_SWING, AcAction.WIND_DIRECTION) }
     val extensionGroups = listOf(actions.filter { it !in mainActions }.map { actionButtons.getValue(it) }, acRawExtensionButtons(profile))
     val renderExtensionButton: @Composable androidx.compose.foundation.layout.RowScope.(RemoteButton) -> Unit = { button ->
         val action = button.acAction

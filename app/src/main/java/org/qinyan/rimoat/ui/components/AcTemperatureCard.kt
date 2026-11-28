@@ -38,7 +38,6 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
@@ -59,11 +58,7 @@ fun AcTemperatureCard(
     statusSummary: String? = null,
     unavailableDescriptions: Map<AcAction, String> = emptyMap(),
     onUnavailable: ((AcAction) -> Unit)? = null,
-    modeLabel: String? = null,
-    modeIcon: ImageVector? = null,
-    fanLabel: String? = null,
-    fanIcon: ImageVector? = null,
-    timerLabel: String? = null,
+    statusLabels: List<String> = emptyList(),
     isTransmitting: Boolean = false
 ) {
     SoundEffectOnInteraction(enabled = false) {
@@ -189,30 +184,24 @@ fun AcTemperatureCard(
                     decrease(); readout(); increase()
                 }
             }
-            val statusChips = buildList {
-                if (!modeLabel.isNullOrBlank()) add(Triple(modeIcon, modeLabel, false))
-                if (!fanLabel.isNullOrBlank()) add(Triple(fanIcon, fanLabel, false))
-                if (!timerLabel.isNullOrBlank()) add(Triple(null, timerLabel, true))
-            }
-            if (statusChips.isNotEmpty()) {
+            if (statusLabels.isNotEmpty()) {
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
                 FlowRow(
                     modifier = Modifier.fillMaxWidth().clearAndSetSemantics {},
                     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    statusChips.forEach { (chipIcon, chipLabel, highlighted) ->
+                    statusLabels.forEach { chipLabel ->
                         Surface(
                             shape = CircleShape,
-                            color = if (highlighted) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.surfaceContainer,
-                            contentColor = if (highlighted) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.tertiaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onTertiaryContainer
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                chipIcon?.let { Icon(it, contentDescription = null, modifier = Modifier.size(16.dp)) }
                                 Text(chipLabel, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium)
                             }
                         }

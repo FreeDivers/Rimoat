@@ -42,6 +42,7 @@ import org.robolectric.annotation.LooperMode
 @LooperMode(LooperMode.Mode.PAUSED)
 @OptIn(ExperimentalRoborazziApi::class)
 class LandscapeRemotePanelRoborazziTest {
+    @get:Rule val screenshotErrors = org.junit.rules.ErrorCollector()
     @get:Rule val composeRule = createAndroidComposeRule<ComponentActivity>()
     private val options = RoborazziOptions(recordOptions = RoborazziOptions.RecordOptions(imageIoFormat = LosslessWebPImageIoFormat()))
     private val sent = mutableListOf<String>()
@@ -87,7 +88,11 @@ class LandscapeRemotePanelRoborazziTest {
         composeRule.waitForIdle()
     }
 
-    private fun capture(name: String) = composeRule.onRoot().captureRoboImage("src/test/screenshots/$name.webp", roborazziOptions = options)
+    private fun capture(name: String) {
+        screenshotErrors.checkSucceeds(java.util.concurrent.Callable {
+            composeRule.onRoot().captureRoboImage("src/test/screenshots/$name.webp", roborazziOptions = options)
+        })
+    }
 
     @Test
     fun narrowTvKeepsDirectionPadWhileRightPaneExpandsAndScrolls() {
@@ -290,6 +295,38 @@ class LandscapeRemotePanelRoborazziTest {
         composeRule.onNodeWithContentDescription(app.getString(R.string.control_temp_up)).performScrollTo().performClick()
         composeRule.onNode(hasContentDescription("27", substring = true)).performScrollTo().assertIsDisplayed()
         capture("landscape_ac_narrow_large_text_after")
+    }
+
+    @Test
+    @Config(qualifiers = "zh-rCN-w891dp-h411dp-land-mdpi")
+    fun acLandscapeShowsModeOnce() {
+        val app = RuntimeEnvironment.getApplication()
+        AppStrings.initialize(app)
+        val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
+        val store = androidx.lifecycle.ViewModelStore()
+        val profile = RemoteProfile("land_ac", "主卧空调", category = DeviceCategory.AC, acProtocolId = 670)
+        val repository = RemoteRepository(app, scope)
+        kotlinx.coroutines.runBlocking { repository.awaitLoaded(); repository.saveRemote(profile) }
+        val vm = org.qinyan.rimoat.ui.viewmodel.RemoteControlViewModel(
+            profile.id, initialProfile = profile, repository = repository,
+            transmitterManager = org.qinyan.rimoat.hardware.IrTransmitterManager(app, scope),
+            learnerManager = org.qinyan.rimoat.hardware.learning.IrLearnerManager(app, scope)
+        ).also { store.put("control", it) }
+        try {
+            composeRule.setContent {
+                IrRemoteTheme(darkTheme = false, dynamicColor = false) { RemoteControlScreen(vm, onBack = {}) }
+            }
+            composeRule.waitForIdle()
+            composeRule.onAllNodesWithContentDescription(app.getString(AcAction.MODE.labelRes)).assertCountEquals(1)
+            composeRule.onAllNodesWithContentDescription(app.getString(AcAction.FAN.labelRes)).assertCountEquals(1)
+            capture("landscape_ac")
+            composeRule.onNodeWithContentDescription(app.getString(R.string.control_enter_learning)).performClick()
+            composeRule.onNodeWithContentDescription(app.getString(R.string.control_learn_power)).assertIsEnabled()
+            capture("landscape_ac_after")
+        } finally {
+            composeRule.runOnIdle { store.clear() }
+            scope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
+        }
     }
 
     @Test
