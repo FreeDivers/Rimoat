@@ -205,6 +205,7 @@ class LanguageSwitchRoborazziTest {
                 composeRule.onAllNodes(androidx.compose.ui.test.hasText(zhMessage)).fetchSemanticsNodes().isNotEmpty()
             }
             composeRule.onNodeWithText(zhMessage).assertIsDisplayed()
+            composeRule.onNodeWithText(zhActivity.getString(R.string.error_action_learn)).assertIsDisplayed()
             if (Build.VERSION.SDK_INT == 35) composeRule.onRoot().captureRoboImage(
                 "src/test/screenshots/language_remote_error_zh.webp", roborazziOptions = options
             )
@@ -231,6 +232,11 @@ class LanguageSwitchRoborazziTest {
             if (Build.VERSION.SDK_INT == 35) composeRule.onRoot().captureRoboImage(
                 "src/test/screenshots/language_remote_error_en.webp", roborazziOptions = options
             )
+            composeRule.onNodeWithText(controller.get().getString(R.string.error_action_learn)).assertIsDisplayed().performClick()
+            composeRule.waitUntil(5_000) { controlViewModel.learningDialogButton.value?.id == missingSignalButton.id }
+            assertEquals(missingSignalButton.id, controlViewModel.learningDialogButton.value?.id)
+            composeRule.onNode(androidx.compose.ui.test.isDialog()).assertIsDisplayed()
+
         } finally {
             controller.pause().stop().destroy()
             app.transmitterManager.release()
