@@ -49,12 +49,14 @@ internal fun TimerDurationSlider(options: List<Int>, selected: Int, enabled: Boo
     val context = LocalContext.current
     val durationLabel = stringResource(R.string.control_timer_duration)
     val selectedDurationLabel = localizedTimerDurationLabel(options[selected], context)
-    key(options.size) {
+    key(options) {
         val sliderState = rememberSliderState(
             value = selected.toFloat(), steps = options.size - 2,
             trackRange = 0f..options.lastIndex.toFloat()
         )
-        sliderState.value = selected.toFloat()
+        LaunchedEffect(selected) {
+            if (sliderState.value.roundToInt() != selected) sliderState.value = selected.toFloat()
+        }
         Slider(state = sliderState, onValueChange = { value ->
             val next = value.roundToInt().coerceIn(options.indices)
             if (next != selected) {

@@ -53,6 +53,8 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.SoundEffect
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsDisplayed
@@ -199,6 +201,25 @@ class ExpressiveRemoteControlsRoborazziTest {
     }
 
     @Test fun timerTogglePresetUpdatesSelectionBeforeToolbarSends() = exerciseTimer(fontScale = 1f)
+
+    @Test fun timerSliderUpdatesWhenSameSizeOptionsChange() {
+        var timerOptions by mutableStateOf((0..60).toList())
+        var selected by mutableIntStateOf(31)
+        compose.setContent {
+            IrRemoteTheme(dynamicColor = false) {
+                TimerDurationSlider(timerOptions, selected, true, { selected = it })
+            }
+        }
+        val slider = compose.onNodeWithContentDescription(AppStrings.get(R.string.control_timer_duration))
+        assertEquals(59, slider.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].steps)
+        compose.runOnIdle { timerOptions = (0..120 step 2).toList() }
+        assertEquals(59, slider.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].steps)
+        slider.performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(45f)) }
+        compose.runOnIdle { assertEquals(90, timerOptions[selected]) }
+        compose.runOnIdle { selected = 17 }
+        slider.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, localizedTimerDurationLabel(34)))
+        assertEquals(17f, slider.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current)
+    }
 
     @Test fun timerSliderRebuildsItsRangeWhenOptionsExpand() {
         var timerOptions by mutableStateOf(listOf(0, 60))
