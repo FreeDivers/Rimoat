@@ -166,6 +166,24 @@ class AddLearningLandscapeRoborazziTest {
         assertEquals(2, saves)
     }
 
+    @Test fun pairingPreviewUsesExpressiveCanvas() {
+        compose.setContent { CodeMatchingLandscapePreview() }
+        compose.onNodeWithText(app.getString(R.string.screen_responded)).assertIsDisplayed()
+        capture("preview_pairing")
+    }
+
+    @Test fun savePreviewUsesExpressiveCanvas() {
+        compose.setContent { SaveRemoteLandscapePreview() }
+        compose.onNode(hasSetTextAction()).assertIsDisplayed()
+        capture("preview_save")
+    }
+
+    @Test fun learningPreviewUsesExpressiveCanvas() {
+        compose.setContent { LearningSetupPreview() }
+        compose.onNodeWithText(app.getString(R.string.screen_start_learning)).performScrollTo().assertIsDisplayed()
+        capture("preview_learning_setup")
+    }
+
     @Test fun categoriesKeepLearningEntryAboveFullWidthGrid() {
         var clicks = 0
         var selected: IrCategory? = null
