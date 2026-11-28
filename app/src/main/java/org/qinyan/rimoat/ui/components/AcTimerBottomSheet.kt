@@ -26,6 +26,8 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.foundation.shape.CircleShape
@@ -91,7 +93,7 @@ fun AcTimerBottomSheet(options: List<Int>, currentMinutes: Int, powerOn: Boolean
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    val setDurationLabel = stringResource(R.string.control_set_duration)
+    val durationText = if (minutes == 0) stringResource(R.string.control_zero_minutes) else localizedTimerDurationLabel(minutes, context)
     var sending by remember { mutableStateOf(false) }
     val timeFormatter = rememberLocalizedDateTimeFormatter(includeDate = false)
     val now by produceState(nowMillis()) {
@@ -119,8 +121,11 @@ fun AcTimerBottomSheet(options: List<Int>, currentMinutes: Int, powerOn: Boolean
             ) {
                 Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(if (minutes == 0) stringResource(R.string.control_zero_minutes) else localizedTimerDurationLabel(minutes, context), style = MaterialTheme.typography.displaySmall.copy(fontFeatureSettings = "tnum"),
-                            color = MaterialTheme.colorScheme.primary, modifier = Modifier.semantics { contentDescription = setDurationLabel })
+                        Text(durationText, style = MaterialTheme.typography.displaySmall.copy(fontFeatureSettings = "tnum"),
+                            color = MaterialTheme.colorScheme.primary, modifier = Modifier.semantics {
+                                stateDescription = durationText
+                                liveRegion = LiveRegionMode.Polite
+                            })
                         Text(if (minutes == 0) "" else if (powerOn) stringResource(R.string.control_expected_off, localizedTimerTargetLabel(context, now, minutes, timeFormatter)) else stringResource(R.string.control_expected_on, localizedTimerTargetLabel(context, now, minutes, timeFormatter)),
                             style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }

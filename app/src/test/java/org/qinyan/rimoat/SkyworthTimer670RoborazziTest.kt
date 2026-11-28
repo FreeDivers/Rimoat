@@ -4,6 +4,8 @@ import android.app.Application
 import android.os.SystemClock
 import android.provider.Settings
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.lifecycle.ViewModelStore
@@ -101,10 +103,11 @@ class SkyworthTimer670RoborazziTest {
                 app.getString(R.string.control_today_time, "13:31"))).assertIsDisplayed()
             capture("${prefix}_before", dialog = true)
 
+            val reading = compose.onNode(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
+                and hasAnyAncestor(isDialog()))
             compose.onNodeWithContentDescription(app.getString(R.string.control_timer_duration))
                 .performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(1440f)) }
-            compose.onNodeWithContentDescription(app.getString(R.string.control_set_duration))
-                .assertTextEquals(localizedTimerDurationLabel(1440))
+            reading.assertTextEquals(localizedTimerDurationLabel(1440))
             compose.onNodeWithContentDescription(app.getString(R.string.control_extend_timer)).assertIsNotEnabled()
             compose.onNodeWithText(app.getString(expectedTimeResource,
                 app.getString(R.string.control_tomorrow_time, "12:31"))).assertIsDisplayed()
