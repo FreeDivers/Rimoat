@@ -89,13 +89,14 @@ class WidgetExpressiveRoborazziTest {
             val command = context.getString(R.string.widget_power)
             val state = context.getString(R.string.widget_on)
             val failure = context.getString(R.string.widget_failure_retry, "Disconnected")
-            assertEquals("TV  One Room  Two $command $state $failure",
+            assertEquals(context.getString(R.string.widget_shortcut_failure_description,
+                context.getString(R.string.widget_shortcut_room_state_description, profile.name, profile.room, command, state), failure),
                 widgetShortcutDescription(context, profile, command, state, failure))
-            assertEquals("TV  One Room  Two $command",
+            assertEquals(context.getString(R.string.widget_shortcut_room_description, profile.name, profile.room, command),
                 widgetShortcutDescription(context, profile, command, null, null))
-            assertEquals("TV  One $command $state",
+            assertEquals(context.getString(R.string.widget_shortcut_state_description, profile.name, command, state),
                 widgetShortcutDescription(context, profile.copy(room = ""), command, state, null))
-            assertEquals("TV  One $command",
+            assertEquals(context.getString(R.string.widget_shortcut_description, profile.name, command),
                 widgetShortcutDescription(context, profile.copy(room = ""), command, null, null))
             assertEquals(command, widgetShortcutDescription(context, null, command, null, null))
         }

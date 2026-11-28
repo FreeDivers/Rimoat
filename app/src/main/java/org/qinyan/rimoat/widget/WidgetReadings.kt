@@ -65,7 +65,8 @@ internal fun AcReading(profile: RemoteProfile, snapshot: WidgetSnapshot, compact
                       expanded: Boolean = false, showMode: Boolean = true) {
     val context = LocalContext.current
     val settings = widgetAcSettings(profile, snapshot.records[profile.id], snapshot.simulated)
-    val label = if (settings.powerOn) context.getString(R.string.control_temperature_value, settings.temperature)
+    val label = if (settings.powerOn) context.getString(R.string.widget_temperature_short,
+        java.text.NumberFormat.getIntegerInstance(context.resources.configuration.locales[0]).format(settings.temperature))
         else context.getString(R.string.widget_off)
     Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
