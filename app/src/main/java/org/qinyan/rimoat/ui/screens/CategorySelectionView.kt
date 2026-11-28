@@ -8,8 +8,6 @@ import org.qinyan.rimoat.ui.components.getCategoryIcon
 import androidx.compose.foundation.layout.fillMaxHeight
 import org.qinyan.rimoat.ui.components.contentWidth
 import org.qinyan.rimoat.ui.components.ExpressiveShapeTokens
-import org.qinyan.rimoat.ui.components.TwoPaneLayout
-import org.qinyan.rimoat.ui.components.rememberWideLayout
 import org.qinyan.rimoat.R
 import org.qinyan.rimoat.ui.theme.Spacing
 import androidx.compose.foundation.layout.Arrangement
@@ -30,12 +28,9 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Sensors
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.Icon
@@ -96,7 +91,6 @@ fun CategorySelectionView(
         } ?: 0
         with(density) { labelWidth.toDp() } + Spacing.extraLarge
     }
-    val wide = rememberWideLayout()
     val learnEntry: @Composable () -> Unit = {
                 val interactionSource = remember { MutableInteractionSource() }
                 val shape = rememberExpressiveShape(interactionSource, RoundedCornerShape(20.dp), RoundedCornerShape(ExpressiveShapeTokens.LargeContainerRadius))
@@ -163,24 +157,14 @@ fun CategorySelectionView(
                 verticalArrangement = Arrangement.spacedBy(Spacing.medium),
                 modifier = Modifier.fillMaxSize()
             ) {
-                if (!wide) item(key = "learn_physical_hero", span = { GridItemSpan(maxLineSpan) }) { learnEntry() }
+                item(key = "learn_physical_hero", span = { GridItemSpan(maxLineSpan) }) { learnEntry() }
                 items(categoryLabels, key = { (cat, _) -> cat.id }) { (cat, label) ->
                     CategoryGridCard(category = cat, label = label, onClick = { onCategoryClick(cat) })
                 }
             }
         }
     }
-    if (wide) {
-        TwoPaneLayout(
-            modifier = Modifier.fillMaxSize(), primaryFraction = .4f, primaryMaxWidth = 320.dp,
-            primary = {
-                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) { learnEntry() }
-            },
-            secondary = categoriesContent
-        )
-    } else {
-        Box(Modifier.contentWidth(720.dp).fillMaxHeight()) { categoriesContent() }
-    }
+    Box(Modifier.contentWidth(720.dp).fillMaxHeight()) { categoriesContent() }
 }
 
 @Composable

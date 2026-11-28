@@ -101,15 +101,15 @@ class AddLearningLandscapeRoborazziTest {
             pairingKeyGroup(RemoteButton("custom", "Power"), app))
     }
 
-    @Test fun categoriesKeepLearningEntryBesideSelectableTypes() {
+    @Test fun categoriesKeepLearningEntryAboveFullWidthGrid() {
         var clicks = 0
         var selected: IrCategory? = null
         show { CategorySelectionView(listOf(category, IrCategory(2, "空调", "Air conditioner", "air")), false,
             { selected = it; clicks++ }) }
-        panes()
+        compose.onNodeWithTag("two_pane_primary").assertDoesNotExist()
         val learning = compose.onNodeWithText(app.getString(R.string.screen_learn_physical)).fetchSemanticsNode().boundsInRoot
         val tv = compose.onNodeWithText(category.displayName(app)).fetchSemanticsNode().boundsInRoot
-        assertTrue(learning.right < tv.left)
+        assertTrue(learning.bottom < tv.top)
         capture("categories_before")
         compose.onNodeWithText(category.displayName(app)).performClick()
         assertEquals(category, selected)
