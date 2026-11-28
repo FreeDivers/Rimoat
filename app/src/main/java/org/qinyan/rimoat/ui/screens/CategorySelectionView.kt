@@ -46,6 +46,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -83,11 +84,17 @@ fun CategorySelectionView(
     val textMeasurer = rememberTextMeasurer()
     val categoryGridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
     val labelStyle = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
-    val categoryLabels = categories.map { it to it.displayName(context) }
-    val labelWidth = categoryLabels.maxOfOrNull { (_, label) ->
-        textMeasurer.measure(label, labelStyle, softWrap = false).size.width
-    } ?: 0
-    val minimumCardWidth = with(LocalDensity.current) { labelWidth.toDp() } + 24.dp
+    val locales = LocalConfiguration.current.locales.toLanguageTags()
+    val density = LocalDensity.current
+    val categoryLabels = remember(categories, locales, context) {
+        categories.map { it to it.displayName(context) }
+    }
+    val minimumCardWidth = remember(categoryLabels, labelStyle, density, textMeasurer) {
+        val labelWidth = categoryLabels.maxOfOrNull { (_, label) ->
+            textMeasurer.measure(label, labelStyle, softWrap = false).size.width
+        } ?: 0
+        with(density) { labelWidth.toDp() } + 24.dp
+    }
     val wide = rememberWideLayout()
     val learnEntry: @Composable () -> Unit = {
                 val interactionSource = remember { MutableInteractionSource() }

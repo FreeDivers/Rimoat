@@ -27,6 +27,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -114,13 +115,19 @@ fun CodeMatchingWizardView(
         MotionContent(targetState = state, contentKey = { it.currentRemote?.remoteId ?: "empty" },
             isBack = { from, to -> to.currentRemoteIndex < from.currentRemoteIndex }, modifier = Modifier.fillMaxSize()) { page ->
             val keys = remember(page.primaryTestKey, page.secondaryTestKey, page.allPreviewButtons) { pairingKeys(page) }
-            val recommended = (keys.filter { it.id in page.distinguishingKeys } +
-                keys.filter { it.label.toIntOrNull() == null } + keys).distinctBy { it.id }.take(6)
+            val recommended = remember(keys, page.distinguishingKeys) {
+                (keys.filter { it.id in page.distinguishingKeys } +
+                    keys.filter { it.label.toIntOrNull() == null } + keys).distinctBy { it.id }.take(6)
+            }
             val measurer = rememberTextMeasurer()
             val style = MaterialTheme.typography.labelLarge
-            val minimumWidth = with(LocalDensity.current) {
-                (keys.maxOfOrNull { measurer.measure(localizedButtonLabel(it, context), style, softWrap = false).size.width } ?: 0).toDp()
-            }.plus(16.dp).coerceAtLeast(80.dp)
+            val density = LocalDensity.current
+            val locales = LocalConfiguration.current.locales.toLanguageTags()
+            val minimumWidth = remember(keys, style, density, locales, context, measurer) {
+                with(density) {
+                    (keys.maxOfOrNull { measurer.measure(localizedButtonLabel(it, context), style, softWrap = false).size.width } ?: 0).toDp()
+                }.plus(16.dp).coerceAtLeast(80.dp)
+            }
             BoxWithConstraints(Modifier.fillMaxSize()) {
             val columns = (((maxWidth - 24.dp) + 12.dp) / (minimumWidth + 12.dp)).toInt().coerceIn(1, 3)
             RemoteControlPages(keys.size > recommended.size, labels = listOf(stringResource(R.string.screen_test_keys), stringResource(R.string.screen_all_keys)),
