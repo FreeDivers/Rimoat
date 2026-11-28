@@ -495,6 +495,20 @@ class WidgetExpressiveRoborazziTest {
         }
     }
 
+    @Test fun threeKeyPanelFillsItsColumns() = runBlocking {
+        val (configuration, snapshot) = fixture(WidgetKind.PANEL)
+        render("panel_three_columns", DpSize(280.dp, 144.dp), configuration, snapshot) { root ->
+            assertAllConfiguredCommandTargets(root, configuration)
+            assertEquals(1, texts(root).count { it.text.toString() == television.name })
+            for (command in WidgetCommands.choices(television))
+                assertTrue(texts(root).any { it.text.toString() == command.displayLabel(television, root.context) })
+            assertFalse(texts(root).any { it.text.toString() == television.room })
+            val targets = assertCommandTargets(root, configuration, 3)
+            val centers = targets.map { view -> val point = IntArray(2); view.getLocationOnScreen(point); point[0] + view.width / 2 }.sorted()
+            assertTrue(kotlin.math.abs((centers[1] - centers[0]) - (centers[2] - centers[1])) <= 1)
+        }
+    }
+
     private suspend fun exerciseLayouts(kind: WidgetKind) {
         val (configuration, initial) = fixture(kind)
         val layouts = buildList {

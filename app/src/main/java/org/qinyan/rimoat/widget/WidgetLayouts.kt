@@ -48,7 +48,6 @@ internal fun PanelContent(id: Int, config: WidgetConfiguration, state: WidgetSna
     val size = LocalSize.current
     val contentWidth = size.width.value - if (compact) 16 else 24
     val contentHeight = size.height.value - if (compact) 8 else 24
-    // Sparse panels use complete rows. A single shortcut never sits in a mostly empty grid.
     val list = config.arrangement == WidgetArrangement.LIST || largeFont || config.shortcuts.size <= 2
     if (compact) {
         val capacity = if (wide && !largeFont) 2 else 1
@@ -57,63 +56,74 @@ internal fun PanelContent(id: Int, config: WidgetConfiguration, state: WidgetSna
             config.shortcuts.take(capacity).forEachIndexed { index, shortcut ->
                 if (index > 0) Spacer(GlanceModifier.width(8.dp))
                 Box(GlanceModifier.defaultWeight()) {
-                    PanelKey(id, shortcut, state, busy, list = true, showRoom = false,
-                        more = overflow && index == capacity - 1)
+                    PanelKey(id, shortcut, state, busy, list = true, showRemote = false,
+                        showRoom = false, more = overflow && index == capacity - 1)
                 }
             }
         }
     } else {
         val columns = if (list) 1 else ((contentWidth + 8) / 64).toInt().coerceIn(1, minOf(4, config.shortcuts.size))
-        val showRoom = !largeFont && config.shortcuts.any { key -> state.profiles.any { it.id == key.remoteId && it.room.isNotBlank() } }
-        val rowHeight = if (list) (if (largeFont) 64 else 56) else (if (showRoom) 96 else 80)
+        val commonRemote = config.shortcuts.map { it.remoteId }.distinct().singleOrNull()
+            ?.let { remote -> state.profiles.firstOrNull { it.id == remote } }
+        val heading = !list && commonRemote != null
+        val showRemote = !list && commonRemote == null
+        val rowHeight = if (list) (if (largeFont) 64 else 56) else if (showRemote) 96 else 80
         val rows = config.shortcuts.chunked(columns)
-        val capacity = (contentHeight / rowHeight).toInt().coerceAtLeast(1)
-        if (rows.size <= capacity) {
-            Column(GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                rows.forEach { row ->
-                    PanelRow(id, row, state, busy, list, showRoom, columns, rowHeight)
-                }
+        val availableHeight = contentHeight - if (heading) 28 else 0
+        Column(GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+            if (heading) {
+                Text(commonRemote!!.name, style = TextStyle(color = GlanceTheme.colors.onSurface,
+                    fontSize = 14.sp, fontWeight = FontWeight.Bold), maxLines = 1)
+                Spacer(GlanceModifier.height(8.dp))
             }
-        } else LazyColumn(GlanceModifier.fillMaxSize()) {
-            rows.forEachIndexed { index, row -> item(itemId = index.toLong()) {
-                PanelRow(id, row, state, busy, list, showRoom, columns, rowHeight)
-            } }
+            if (rows.size * rowHeight <= availableHeight) {
+                rows.forEach { row -> PanelRow(id, row, state, busy, list, showRemote, columns, rowHeight) }
+            } else LazyColumn(GlanceModifier.fillMaxWidth().defaultWeight()) {
+                rows.forEachIndexed { index, row -> item(itemId = index.toLong()) {
+                    PanelRow(id, row, state, busy, list, showRemote, columns, rowHeight)
+                } }
+            }
         }
     }
 }
 
 @Composable
 private fun PanelRow(id: Int, shortcuts: List<WidgetShortcut>, state: WidgetSnapshot, busy: Boolean,
-                     list: Boolean, showRoom: Boolean, columns: Int, height: Int) {
+                     list: Boolean, showRemote: Boolean, columns: Int, height: Int) {
     Row(GlanceModifier.fillMaxWidth().height(height.dp), verticalAlignment = Alignment.CenterVertically) {
-        shortcuts.forEach { shortcut ->
-            Box(GlanceModifier.defaultWeight()) { PanelKey(id, shortcut, state, busy, list, showRoom) }
+        repeat(columns) { index ->
+            if (index > 0) Spacer(GlanceModifier.width(8.dp))
+            val shortcut = shortcuts.getOrNull(index)
+            if (shortcut == null) Spacer(GlanceModifier.defaultWeight())
+            else Box(GlanceModifier.defaultWeight()) { PanelKey(id, shortcut, state, busy, list, showRemote) }
         }
-        // Keep columns aligned between complete and incomplete rows, without stretching row height.
-        repeat(columns - shortcuts.size) { Spacer(GlanceModifier.defaultWeight()) }
     }
 }
 
 @Composable
 private fun PanelKey(id: Int, shortcut: WidgetShortcut, state: WidgetSnapshot, busy: Boolean,
-                     list: Boolean, showRoom: Boolean, more: Boolean = false) {
+                     list: Boolean, showRemote: Boolean, showRoom: Boolean = true, more: Boolean = false) {
+    val context = LocalContext.current
     val profile = state.profiles.firstOrNull { it.id == shortcut.remoteId }
     if (list) {
         Row(GlanceModifier.fillMaxWidth().height(48.dp).widgetContainer(LocalWidgetSurfaces.current.container),
             verticalAlignment = Alignment.CenterVertically) {
-            if (profile != null) Identity(profile, GlanceModifier.defaultWeight().fillMaxHeight().padding(start = 8.dp), compact = true)
-            else Text(LocalContext.current.getString(R.string.widget_removed), modifier = GlanceModifier.defaultWeight().padding(start = 8.dp),
+            if (profile != null) Identity(profile, GlanceModifier.defaultWeight().fillMaxHeight().padding(start = 8.dp),
+                compact = true, showRoom = showRoom)
+            else Text(context.getString(R.string.widget_removed), modifier = GlanceModifier.defaultWeight().padding(start = 8.dp),
                 style = TextStyle(color = GlanceTheme.colors.error, fontSize = 14.sp), maxLines = 1)
             Spacer(GlanceModifier.width(8.dp))
             if (more) MoreControls() else ShortcutIcon(id, shortcut, state, busy)
         }
     } else Column(GlanceModifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        val command = state.commands[shortcut.remoteId]?.firstOrNull { it.id == shortcut.buttonId }
         ShortcutIcon(id, shortcut, state, busy)
         Spacer(GlanceModifier.height(4.dp))
-        Text(profile?.name ?: LocalContext.current.getString(R.string.widget_removed), modifier = GlanceModifier.fillMaxWidth(),
+        Text(command?.displayLabel(profile, context) ?: context.getString(R.string.widget_removed),
+            modifier = GlanceModifier.fillMaxWidth(),
             style = TextStyle(color = GlanceTheme.colors.onSurface, fontSize = 13.sp, fontWeight = FontWeight.Bold,
                 textAlign = androidx.glance.text.TextAlign.Center), maxLines = 1)
-        if (showRoom && profile?.room?.isNotBlank() == true) Text(profile.room,
+        if (showRemote && profile != null) Text(profile.name,
             modifier = GlanceModifier.fillMaxWidth(), style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant,
                 fontSize = 12.sp, textAlign = androidx.glance.text.TextAlign.Center), maxLines = 1)
     }
