@@ -132,9 +132,8 @@ class WidgetExpressiveRoborazziTest {
         val configuration = initialConfiguration.copy(shortcuts = listOf(
             WidgetShortcut(profile.id, WidgetCommands.POWER), WidgetShortcut(profile.id, timer.id)))
         for (localeTags in locales) {
-            render("timer_duration_$localeTags", DpSize(280.dp, 240.dp), configuration,
-                initialSnapshot.copy(localeTags = localeTags, colorMode = AppColorMode.LIGHT),
-                capture = false) { root ->
+            render("timer_duration_$localeTags", DpSize(280.dp, 320.dp), configuration,
+                initialSnapshot.copy(localeTags = localeTags, colorMode = AppColorMode.LIGHT)) { root ->
                 assertAllConfiguredCommandTargets(root, configuration)
                 val duration = org.qinyan.rimoat.i18n.localizedTimerDurationLabel(90, root.context)
                 val reading = texts(root).single { it.text.toString() == duration }

@@ -183,7 +183,7 @@ internal fun DeviceContent(id: Int, profile: RemoteProfile, config: WidgetConfig
     } else {
         val rows = rest.chunked(columns)
         val headerHeight = if (largeFont && tall) 80 else if (largeFont) 56 else 48
-        val readingHeight = if (largeFont) 56 else if (tall && ac) 88 else 40
+        val readingHeight = if (largeFont) 56 else if (tall && ac) (if (widgetAcSettings(profile, state.records[profile.id], state.simulated).timerMinutes > 0) 112 else 88) else 40
         val needed = headerHeight + 12 + readingHeight + if (rows.isEmpty()) 0 else 12 + rows.size * 56
         if (tall && needed > height) {
             Column(GlanceModifier.fillMaxSize()) {

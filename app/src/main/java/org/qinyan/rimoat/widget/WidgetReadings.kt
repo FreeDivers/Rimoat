@@ -80,16 +80,22 @@ internal fun AcReading(profile: RemoteProfile, snapshot: WidgetSnapshot, compact
                     GlanceModifier.size(20.dp), colorFilter = ColorFilter.tint(GlanceTheme.colors.onSurfaceVariant))
             }
         }
-        if (expanded) Row(GlanceModifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            listOf(AcAction.FAN, AcAction.SWING).forEachIndexed { index, action ->
-                if (index > 0) Spacer(GlanceModifier.width(12.dp))
-                val appearance = settings.controlAppearance(action, context)
-                Image(widgetImage(appearance.icon), context.getString(R.string.widget_control_state_description,
-                    localizedLabel(action, context), appearance.state.orEmpty()),
-                    GlanceModifier.size(24.dp), colorFilter = ColorFilter.tint(GlanceTheme.colors.onSurfaceVariant))
+        if (expanded) Column(GlanceModifier.padding(top = 8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                listOf(AcAction.FAN, AcAction.SWING).forEachIndexed { index, action ->
+                    if (index > 0) Spacer(GlanceModifier.width(12.dp))
+                    val appearance = settings.controlAppearance(action, context)
+                    Image(widgetImage(appearance.icon), context.getString(R.string.widget_control_state_description,
+                        localizedLabel(action, context), appearance.state.orEmpty()),
+                        GlanceModifier.size(24.dp), colorFilter = ColorFilter.tint(GlanceTheme.colors.onSurfaceVariant))
+                    if (LocalSize.current.width >= 224.dp) {
+                        Spacer(GlanceModifier.width(4.dp))
+                        Text(appearance.state.orEmpty(), style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant,
+                            fontSize = 12.sp), maxLines = 1)
+                    }
+                }
             }
-            if (settings.timerMinutes > 0) {
-                Spacer(GlanceModifier.width(12.dp))
+            if (settings.timerMinutes > 0) Row(GlanceModifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Image(widgetImage(Icons.Rounded.Timer), LocalContext.current.getString(R.string.widget_timer), GlanceModifier.size(20.dp),
                     colorFilter = ColorFilter.tint(GlanceTheme.colors.onSurfaceVariant))
                 Text(localizedTimerDurationLabel(settings.timerMinutes, context), style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 12.sp), maxLines = 1)
