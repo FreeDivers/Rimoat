@@ -7,6 +7,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import org.qinyan.rimoat.ui.components.getCategoryIcon
 import androidx.compose.foundation.layout.fillMaxHeight
 import org.qinyan.rimoat.ui.components.contentWidth
+import org.qinyan.rimoat.ui.components.ExpressiveShapeTokens
 import org.qinyan.rimoat.ui.components.TwoPaneLayout
 import org.qinyan.rimoat.ui.components.rememberWideLayout
 import org.qinyan.rimoat.R
@@ -93,12 +94,12 @@ fun CategorySelectionView(
         val labelWidth = categoryLabels.maxOfOrNull { (_, label) ->
             textMeasurer.measure(label, labelStyle, softWrap = false).size.width
         } ?: 0
-        with(density) { labelWidth.toDp() } + 24.dp
+        with(density) { labelWidth.toDp() } + Spacing.extraLarge
     }
     val wide = rememberWideLayout()
     val learnEntry: @Composable () -> Unit = {
                 val interactionSource = remember { MutableInteractionSource() }
-                val shape = rememberExpressiveShape(interactionSource, RoundedCornerShape(20.dp), RoundedCornerShape(28.dp))
+                val shape = rememberExpressiveShape(interactionSource, RoundedCornerShape(20.dp), RoundedCornerShape(ExpressiveShapeTokens.LargeContainerRadius))
                 Card(
                     shape = shape, interactionSource = interactionSource,
                     onClick = onCustomWizardClick,
@@ -111,7 +112,7 @@ fun CategorySelectionView(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(16.dp),
+                            .padding(Spacing.large),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Surface(
@@ -152,12 +153,12 @@ fun CategorySelectionView(
     }
     val categoriesContent: @Composable () -> Unit = {
         BoxWithConstraints(Modifier.fillMaxSize()) {
-            val availableWidth = (maxWidth - 32.dp).coerceAtLeast(0.dp)
+            val availableWidth = (maxWidth - Spacing.large * 2).coerceAtLeast(0.dp)
             val columns = ((availableWidth + Spacing.medium) / (minimumCardWidth + Spacing.medium)).toInt().coerceIn(1, 3)
             LazyVerticalGrid(
                 columns = GridCells.Fixed(columns),
                 state = categoryGridState,
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                contentPadding = PaddingValues(horizontal = Spacing.large, vertical = Spacing.medium),
                 horizontalArrangement = Arrangement.spacedBy(Spacing.medium),
                 verticalArrangement = Arrangement.spacedBy(Spacing.medium),
                 modifier = Modifier.fillMaxSize()
@@ -190,7 +191,7 @@ fun CategoryGridCard(
 ) {
     val icon = getCategoryIcon(category.code)
     val interactionSource = remember { MutableInteractionSource() }
-    val shape = rememberExpressiveShape(interactionSource, RoundedCornerShape(20.dp), RoundedCornerShape(28.dp))
+    val shape = rememberExpressiveShape(interactionSource, RoundedCornerShape(20.dp), RoundedCornerShape(ExpressiveShapeTokens.LargeContainerRadius))
 
     Card(
         shape = shape, interactionSource = interactionSource,
@@ -204,13 +205,13 @@ fun CategoryGridCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth().heightIn(min = 96.dp)
-                .padding(12.dp),
+                .padding(Spacing.medium),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
             Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                shape = MaterialTheme.shapes.medium,
+                color = MaterialTheme.colorScheme.surfaceContainer,
                 modifier = Modifier.size(44.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {

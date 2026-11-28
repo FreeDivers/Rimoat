@@ -32,6 +32,7 @@ import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import org.qinyan.rimoat.ui.components.ExpressiveTextField
+import org.qinyan.rimoat.ui.components.ExpressiveShapeTokens
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -116,11 +117,11 @@ fun ConfirmRemoteView(
     }
     val form: @Composable () -> Unit = {
         Surface(
-            shape = RoundedCornerShape(24.dp),
+            shape = RoundedCornerShape(ExpressiveShapeTokens.ContentCardRadius),
             color = ExpressiveSurface.card,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.fillMaxWidth().padding(Spacing.large), verticalArrangement = Arrangement.spacedBy(Spacing.medium)) {
                 ExpressiveTextField(
                     value = name,
                     onValueChange = onNameChange,
@@ -144,7 +145,7 @@ fun ConfirmRemoteView(
                 }
             }
         }
-        Spacer(modifier = Modifier.height(20.dp))
+        Spacer(modifier = Modifier.height(Spacing.page))
 
         Button(
             onClick = onSave,
@@ -180,15 +181,15 @@ fun ConfirmRemoteView(
         TwoPaneLayout(
             modifier = modifier.fillMaxSize().imePadding(), primaryFraction = .4f,
             primary = {
-                Column(Modifier.fillMaxSize().verticalScroll(primaryScroll).padding(12.dp),
+                Column(Modifier.fillMaxSize().verticalScroll(primaryScroll).padding(Spacing.medium),
                     horizontalAlignment = Alignment.CenterHorizontally) { summary() }
             },
             secondary = {
-                Column(Modifier.fillMaxSize().verticalScroll(secondaryScroll).padding(8.dp)) { form() }
+                Column(Modifier.fillMaxSize().verticalScroll(secondaryScroll).padding(Spacing.small)) { form() }
             }
         )
     } else {
-        Column(modifier.fillMaxSize().imePadding().verticalScroll(secondaryScroll).padding(24.dp),
+        Column(modifier.fillMaxSize().imePadding().verticalScroll(secondaryScroll).padding(Spacing.extraLarge),
             horizontalAlignment = Alignment.CenterHorizontally) { summary(); form() }
     }
 }

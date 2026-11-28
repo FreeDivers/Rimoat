@@ -32,6 +32,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.shape.RoundedCornerShape
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
+import org.qinyan.rimoat.ui.theme.Spacing
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -86,11 +87,11 @@ fun CodeMatchingWizardView(
     var selectedPage by rememberSaveable { mutableIntStateOf(0) }
     val navigation: @Composable () -> Unit = {
         Surface(
-            shape = RoundedCornerShape(24.dp),
+            shape = RoundedCornerShape(ExpressiveShapeTokens.ContentCardRadius),
             color = ExpressiveSurface.card,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+            modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.large, vertical = Spacing.small)
         ) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = Spacing.small, vertical = Spacing.small), verticalAlignment = Alignment.CenterVertically) {
                 ActionIconButton(prevCodeLabel, onPrevModel, enabled = !busy && state.currentRemoteIndex > 0) {
                     Icon(Icons.AutoMirrored.Rounded.NavigateBefore, contentDescription = null)
                 }
@@ -126,24 +127,24 @@ fun CodeMatchingWizardView(
             val minimumWidth = remember(keys, style, density, locales, context, measurer) {
                 with(density) {
                     (keys.maxOfOrNull { measurer.measure(localizedButtonLabel(it, context), style, softWrap = false).size.width } ?: 0).toDp()
-                }.plus(16.dp).coerceAtLeast(80.dp)
+                }.plus(Spacing.large).coerceAtLeast(80.dp)
             }
             BoxWithConstraints(Modifier.fillMaxSize()) {
-            val columns = (((maxWidth - 24.dp) + 12.dp) / (minimumWidth + 12.dp)).toInt().coerceIn(1, 3)
+            val columns = (((maxWidth - Spacing.extraLarge) + Spacing.medium) / (minimumWidth + Spacing.medium)).toInt().coerceIn(1, 3)
             RemoteControlPages(keys.size > recommended.size, labels = listOf(stringResource(R.string.screen_test_keys), stringResource(R.string.screen_all_keys)),
                 selectedPage = selectedPage, onPageSelected = { selectedPage = it }) { all ->
                 val groups = if (all) keys.groupBy { pairingKeyGroup(it, context) } else linkedMapOf("" to recommended)
-                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(Spacing.medium), verticalArrangement = Arrangement.spacedBy(Spacing.large)) {
                     groups.entries.forEach { (name, buttons) ->
                         item(key = "group_$name") {
                             Surface(
-                                shape = RoundedCornerShape(24.dp),
+                                shape = RoundedCornerShape(ExpressiveShapeTokens.ContentCardRadius),
                                 color = ExpressiveSurface.card,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Column(
-                                    Modifier.fillMaxWidth().padding(16.dp),
-                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                    Modifier.fillMaxWidth().padding(Spacing.large),
+                                    verticalArrangement = Arrangement.spacedBy(Spacing.medium)
                                 ) {
                                     if (name.isNotBlank()) {
                                         Text(
@@ -154,7 +155,7 @@ fun CodeMatchingWizardView(
                                         )
                                     }
                                     buttons.chunked(columns).forEach { row ->
-                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.medium)) {
                                             row.forEach { button ->
                                                 val observation = page.observations[button.id]
                                                 val result = observation?.result
@@ -166,7 +167,7 @@ fun CodeMatchingWizardView(
                                                 Column(
                                                     Modifier.weight(1f),
                                                     horizontalAlignment = Alignment.CenterHorizontally,
-                                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                                    verticalArrangement = Arrangement.spacedBy(Spacing.compact)
                                                 ) {
                                                     RemoteButtonView(
                                                         localizedButtonLabel(button, context),
@@ -188,7 +189,7 @@ fun CodeMatchingWizardView(
                                                         val badgeColor = if (isValid) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                                                         Row(
                                                             modifier = Modifier.clearAndSetSemantics { },
-                                                            horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+                                                            horizontalArrangement = Arrangement.spacedBy(Spacing.compact, Alignment.CenterHorizontally),
                                                             verticalAlignment = Alignment.CenterVertically
                                                         ) {
                                                             Icon(
@@ -270,14 +271,14 @@ fun CodeMatchingActions(state: AddRemoteUiState, onMatched: () -> Unit, onConfir
     val visible = currentFeedback != null ||
         (state.isSendingTest && lastFeedback.value != null && lastFeedback.value?.remoteId == remoteId)
     Surface(
-        shape = if (wide) RoundedCornerShape(24.dp) else RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        shape = if (wide) RoundedCornerShape(ExpressiveShapeTokens.ContentCardRadius) else RoundedCornerShape(topStart = ExpressiveShapeTokens.LargeContainerRadius, topEnd = ExpressiveShapeTokens.LargeContainerRadius),
         color = ExpressiveSurface.card
     ) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = Spacing.page, vertical = Spacing.large), verticalArrangement = Arrangement.spacedBy(Spacing.medium)) {
             AnimatedVisibility(visible, Modifier.fillMaxWidth(),
                 enter = expandVertically(motion.defaultSpatialSpec(), expandFrom = Alignment.Bottom) + fadeIn(motion.defaultEffectsSpec()),
                 exit = shrinkVertically(motion.fastSpatialSpec(), shrinkTowards = Alignment.Bottom) + fadeOut(motion.fastEffectsSpec())) {
-                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.medium)) {
                     if (feedback?.question != null) {
                         Text(
                             stringResource(R.string.screen_response_question, feedback.question),
@@ -306,7 +307,7 @@ fun CodeMatchingActions(state: AddRemoteUiState, onMatched: () -> Unit, onConfir
                             if (maxWidth >= sideBySideWidth) {
                                 Row(
                                     Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(Spacing.medium)
                                 ) {
                                     FilledTonalButton(
                                         onClick = answerNo,
@@ -324,7 +325,7 @@ fun CodeMatchingActions(state: AddRemoteUiState, onMatched: () -> Unit, onConfir
                             } else {
                                 Column(
                                     Modifier.fillMaxWidth(),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    verticalArrangement = Arrangement.spacedBy(Spacing.small)
                                 ) {
                                     FilledTonalButton(
                                         onClick = answerNo,

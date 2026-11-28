@@ -16,6 +16,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 
 object ExpressiveShapeTokens {
+    val ContentCardRadius: Dp = 24.dp
+    val LargeContainerRadius: Dp = 28.dp
     val SegmentedOuterRadius: Dp = 20.dp
     val SegmentedInnerRadius: Dp = 4.dp
     val SegmentedPressedRadius: Dp = 14.dp

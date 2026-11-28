@@ -336,7 +336,7 @@ private fun BrandListItem(
 private fun BrandMark(brand: IrBrand) {
     val mark = remember(brand.brandIdx, brand.nameEn, brand.pinyin, brand.nameCn) { brandMonogram(brand) }
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.primaryContainer,
         modifier = Modifier.size(38.dp)
     ) {

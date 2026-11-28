@@ -31,6 +31,8 @@ import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.junit.rules.ErrorCollector
+import org.qinyan.rimoat.testing.collectScreenshotDifference
 import org.qinyan.rimoat.R
 import org.qinyan.rimoat.data.*
 import org.qinyan.rimoat.data.db.IrDatabaseRepository
@@ -55,6 +57,7 @@ import org.robolectric.annotation.LooperMode
 @LooperMode(LooperMode.Mode.PAUSED)
 @OptIn(ExperimentalRoborazziApi::class)
 class DeviceCategoryIconsRoborazziTest {
+    @get:Rule val screenshotDifferences = ErrorCollector()
     @get:Rule val compose = createComposeRule()
     private val app get() = RuntimeEnvironment.getApplication()
     private val originalTimeZone = TimeZone.getDefault()
@@ -99,7 +102,9 @@ class DeviceCategoryIconsRoborazziTest {
     private fun capture(name: String) {
         compose.mainClock.advanceTimeBy(400)
         compose.waitForIdle()
-        compose.onRoot().captureRoboImage("src/test/screenshots/device_icons_$name.webp", roborazziOptions = options)
+        screenshotDifferences.collectScreenshotDifference {
+            compose.onRoot().captureRoboImage("src/test/screenshots/device_icons_$name.webp", roborazziOptions = options)
+        }
     }
 
     @Test fun everyCatalogTypeKeepsItsIconAfterSavingAndJsonRoundTrip() = runBlocking {
