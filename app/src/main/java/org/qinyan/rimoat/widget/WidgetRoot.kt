@@ -7,6 +7,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.glance.*
 import androidx.glance.action.Action
@@ -76,11 +77,11 @@ internal fun RemoteWidgetContent(kind: WidgetKind, widgetId: Int, snapshot: Widg
     Box(GlanceModifier.fillMaxSize().padding(horizontal = if (compact) WidgetLayoutSpec.CompactHorizontalPadding else WidgetLayoutSpec.ContentPadding,
         vertical = if (compact) WidgetLayoutSpec.CompactVerticalPadding else WidgetLayoutSpec.ContentPadding)) {
         when {
-            !snapshot.loaded -> StatusMessage(LocalContext.current.getString(R.string.widget_loading), "", open)
-            snapshot.error != null -> StatusMessage(LocalContext.current.getString(R.string.widget_read_failed), LocalContext.current.getString(R.string.widget_tap_retry), actionRunCallback<ReloadWidgets>())
-            snapshot.profiles.isEmpty() -> StatusMessage(LocalContext.current.getString(R.string.widget_no_remotes), LocalContext.current.getString(R.string.widget_add_remote), actionStartActivity(remoteWidgetIntent(context, destination = "add")))
+            !snapshot.loaded -> StatusMessage(LocalContext.current.getString(R.string.widget_loading), "", open, Icons.Rounded.HourglassEmpty)
+            snapshot.error != null -> StatusMessage(LocalContext.current.getString(R.string.widget_read_failed), LocalContext.current.getString(R.string.widget_tap_retry), actionRunCallback<ReloadWidgets>(), Icons.Rounded.ErrorOutline)
+            snapshot.profiles.isEmpty() -> StatusMessage(LocalContext.current.getString(R.string.widget_no_remotes), LocalContext.current.getString(R.string.widget_add_remote), actionStartActivity(remoteWidgetIntent(context, destination = "add")), Icons.Rounded.Add)
             configuration == null || configuration.shortcuts.isEmpty() ->
-                StatusMessage("Rimoat", LocalContext.current.getString(R.string.widget_select_remote), actionStartActivity(configurationIntent(context, widgetId)))
+                StatusMessage(context.getString(R.string.app_name), LocalContext.current.getString(R.string.widget_select_remote), actionStartActivity(configurationIntent(context, widgetId)))
             kind != WidgetKind.PANEL && profile == null ->
                 StatusMessage(LocalContext.current.getString(R.string.widget_remote_removed), LocalContext.current.getString(R.string.widget_select_again), actionStartActivity(configurationIntent(context, widgetId)))
             kind == WidgetKind.SINGLE -> SingleContent(widgetId, profile!!, configuration, snapshot, feedback, compact, wide)
@@ -93,17 +94,37 @@ internal fun RemoteWidgetContent(kind: WidgetKind, widgetId: Int, snapshot: Widg
 }
 
 @Composable
-internal fun StatusMessage(title: String, actionLabel: String, action: Action) {
+internal fun StatusMessage(title: String, actionLabel: String, action: Action,
+                           icon: androidx.compose.ui.graphics.vector.ImageVector = Icons.Rounded.SettingsRemote) {
     val context = LocalContext.current
-    Column(GlanceModifier.fillMaxSize().clickable(action), verticalAlignment = Alignment.CenterVertically) {
-        if (LocalSize.current.height < 140.dp && LocalWidgetFontScale.current >= WidgetLayoutSpec.LargeFontScale) {
-            Text(actionLabel.ifBlank { title }, style = TextStyle(color = GlanceTheme.colors.onSurface, fontSize = 14.sp), maxLines = 1,
-                modifier = GlanceModifier.semantics {
-                    contentDescription = context.getString(R.string.widget_status_action_description, title, actionLabel)
-                })
-        } else {
-            Text(title, style = TextStyle(color = GlanceTheme.colors.onSurface, fontSize = 16.sp, fontWeight = FontWeight.Bold), maxLines = 1)
-            if (actionLabel.isNotBlank()) Text(actionLabel, style = TextStyle(color = GlanceTheme.colors.primary, fontSize = 14.sp, fontWeight = FontWeight.Medium), maxLines = 1)
+    val compact = LocalSize.current.height < 140.dp
+    val largeFont = LocalWidgetFontScale.current >= WidgetLayoutSpec.LargeFontScale
+    val description = context.getString(R.string.widget_status_action_description, title, actionLabel)
+    Column(GlanceModifier.fillMaxSize().clickable(action),
+        verticalAlignment = Alignment.CenterVertically, horizontalAlignment = Alignment.CenterHorizontally) {
+        if (!compact) {
+            Image(widgetImage(icon), null, GlanceModifier.size(24.dp),
+                colorFilter = ColorFilter.tint(GlanceTheme.colors.onSurfaceVariant))
+            Spacer(GlanceModifier.height(8.dp))
+            Text(title, style = TextStyle(color = GlanceTheme.colors.onSurface, fontSize = 16.sp,
+                fontWeight = FontWeight.Bold, textAlign = androidx.glance.text.TextAlign.Center), maxLines = 1)
+            Spacer(GlanceModifier.height(8.dp))
         }
+        if (actionLabel.isNotBlank()) {
+            Row(GlanceModifier.fillMaxWidth().height(if (largeFont && !compact) 64.dp else 48.dp)
+                .background(GlanceTheme.colors.primaryContainer).cornerRadius(32.dp).clickable(action)
+                .padding(horizontal = 12.dp).semantics { contentDescription = description },
+                horizontalAlignment = Alignment.CenterHorizontally, verticalAlignment = Alignment.CenterVertically) {
+                if (compact && !largeFont) {
+                    Image(widgetImage(icon), null, GlanceModifier.size(24.dp),
+                        colorFilter = ColorFilter.tint(GlanceTheme.colors.onPrimaryContainer))
+                    Spacer(GlanceModifier.width(8.dp))
+                }
+                Text(actionLabel, style = TextStyle(color = GlanceTheme.colors.onPrimaryContainer,
+                    fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                    textAlign = androidx.glance.text.TextAlign.Center), maxLines = 1)
+            }
+        } else if (compact) Text(title, style = TextStyle(color = GlanceTheme.colors.onSurface, fontSize = 14.sp),
+            maxLines = 1)
     }
 }

@@ -32,6 +32,7 @@ import org.robolectric.annotation.LooperMode
 @LooperMode(LooperMode.Mode.PAUSED)
 @OptIn(ExperimentalRoborazziApi::class)
 class WidgetRecoveryRoborazziTest {
+    @get:org.junit.Rule val screenshotDifferences = org.junit.rules.ErrorCollector()
     private val options = RoborazziOptions(recordOptions = RoborazziOptions.RecordOptions(imageIoFormat = LosslessWebPImageIoFormat()))
 
     @Test fun previewContextRetainsConfigurationWithoutActivityInItsBaseChain() {
@@ -52,6 +53,65 @@ class WidgetRecoveryRoborazziTest {
             assertEquals(1.5f, preview.resources.configuration.fontScale, 0f)
             assertEquals(Configuration.UI_MODE_NIGHT_YES,
                 preview.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK)
+        } finally { controller.pause().stop().destroy() }
+    }
+
+    @Test fun recoveryGuidesHaveReachableActionsAtDoubleFontSize() = runBlocking {
+        RuntimeEnvironment.setFontScale(2f)
+        val app = RuntimeEnvironment.getApplication()
+        assertEquals(2f, app.resources.configuration.fontScale, 0f)
+        val profile = RemoteProfile("remote", "Living room TV", buttons = listOf(
+            RemoteButton("power", "Power", iconName = "power", rawPattern = listOf(9000, 4500, 560))))
+        val configured = WidgetConfiguration(WidgetKind.SINGLE, profile.id, listOf(WidgetShortcut(profile.id, "power")))
+        val unconfigured = configured.copy(shortcuts = emptyList())
+        val controller = Robolectric.buildActivity(Activity::class.java).setup()
+        try {
+            for (dark in listOf(false, true)) {
+                val resources = Configuration(app.resources.configuration).apply {
+                    setLocales(LocaleList.forLanguageTags("en"))
+                    uiMode = if (dark) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
+                }
+                val context = controller.get().createConfigurationContext(resources)
+                val base = WidgetSnapshot(loaded = true, localeTags = "en", fontScale = 2f,
+                    profiles = listOf(profile), commands = mapOf(profile.id to WidgetCommands.choices(profile)),
+                    colorMode = if (dark) org.qinyan.rimoat.data.AppColorMode.DARK else org.qinyan.rimoat.data.AppColorMode.LIGHT)
+                for ((name, configuration, state) in listOf(
+                    Triple("empty", configured, base.copy(profiles = emptyList())),
+                    Triple("unconfigured", unconfigured, base),
+                    Triple("removed", configured.copy(remoteId = "removed"), base),
+                    Triple("failed", configured, base.copy(error = UiText.Resource(R.string.widget_read_failed)))
+                )) {
+                    val views = composeConfigurationPreview(context, configuration, state, DpSize(320.dp, 240.dp))
+                    val parent = FrameLayout(context)
+                    controller.get().setContentView(parent, android.view.ViewGroup.LayoutParams(320, 240))
+                    parent.addView(views.apply(context, parent))
+                    parent.measure(View.MeasureSpec.makeMeasureSpec(320, View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(240, View.MeasureSpec.EXACTLY))
+                    parent.layout(0, 0, 320, 240)
+                    fun descendants(view: View): List<View> = listOf(view) +
+                        if (view is android.view.ViewGroup) (0 until view.childCount).flatMap { descendants(view.getChildAt(it)) } else emptyList()
+                    val tag = context.resources.getIdentifier("pending_intent_tag", "id", "android")
+                    val button = descendants(parent).filter { it.getTag(tag) is android.app.PendingIntent }
+                        .minBy { it.height }
+                    assertTrue(button.width >= 48 && button.height >= 48)
+                    val bounds = android.graphics.Rect()
+                    assertTrue(button.getGlobalVisibleRect(bounds))
+                    assertEquals(button.height, bounds.height())
+                    val pending = button.getTag(tag) as android.app.PendingIntent
+                    val intent = org.robolectric.Shadows.shadowOf(pending).savedIntent
+                    if (name == "failed") assertEquals(ReloadWidgets::class.java.name,
+                        intent.getStringExtra("ActionCallbackBroadcastReceiver:callbackClass"))
+                    else {
+                        assertEquals(if (name == "empty") org.qinyan.rimoat.MainActivity::class.java.name
+                            else WidgetConfigurationActivity::class.java.name, intent.component?.className)
+                        assertTrue(button.performClick())
+                    }
+                    val mode = if (dark) "dark" else "light"
+                    screenshotDifferences.checkSucceeds {
+                        parent.captureRoboImage("src/test/screenshots/widget_recovery_${name}_${mode}_large.webp", roborazziOptions = options)
+                    }
+                }
+            }
         } finally { controller.pause().stop().destroy() }
     }
 
@@ -77,7 +137,7 @@ class WidgetRecoveryRoborazziTest {
             parent.measure(View.MeasureSpec.makeMeasureSpec(250, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(160, View.MeasureSpec.EXACTLY))
             parent.layout(0, 0, 250, 160)
-            parent.captureRoboImage("src/test/screenshots/$name.webp", roborazziOptions = options)
+            screenshotDifferences.checkSucceeds { parent.captureRoboImage("src/test/screenshots/$name.webp", roborazziOptions = options) }
             fun texts(view: View): List<String> = when (view) {
                 is android.widget.TextView -> listOf(view.text.toString())
                 is android.view.ViewGroup -> (0 until view.childCount).flatMap { texts(view.getChildAt(it)) }
