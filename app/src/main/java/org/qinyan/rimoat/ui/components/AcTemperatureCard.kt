@@ -142,18 +142,16 @@ fun AcTemperatureCard(
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val stacked = maxWidth < (144 + 136 * fontScale).dp
                 val decrease: @Composable () -> Unit = {
-                    UnavailableAcControl(canDecrease, decreaseLabel,
-                        unavailableDescriptions[AcAction.TEMP_DOWN], onUnavailable?.let { { it(AcAction.TEMP_DOWN) } }) {
                     RemoteIconButton(decreaseLabel, Icons.Rounded.Remove, onDecrease, enabled = canDecrease,
-                        isLearningMode = isLearningMode, onLearn = onDecrease)
-                    }
+                        isLearningMode = isLearningMode, onLearn = onDecrease,
+                        onUnavailable = onUnavailable?.let { { it(AcAction.TEMP_DOWN) } },
+                        unavailableDescription = unavailableDescriptions[AcAction.TEMP_DOWN])
                 }
                 val increase: @Composable () -> Unit = {
-                    UnavailableAcControl(canIncrease, increaseLabel,
-                        unavailableDescriptions[AcAction.TEMP_UP], onUnavailable?.let { { it(AcAction.TEMP_UP) } }) {
                     RemoteIconButton(increaseLabel, Icons.Rounded.Add, onIncrease, enabled = canIncrease,
-                        isLearningMode = isLearningMode, onLearn = onIncrease)
-                    }
+                        isLearningMode = isLearningMode, onLearn = onIncrease,
+                        onUnavailable = onUnavailable?.let { { it(AcAction.TEMP_UP) } },
+                        unavailableDescription = unavailableDescriptions[AcAction.TEMP_UP])
                 }
                 val settingLabel = stringResource(if (isDemonstrating) R.string.control_simulation_setting else R.string.control_target_temp)
                 val temperatureDescription = statusSummary ?: stringResource(R.string.control_temperature_description, settingLabel, temperature)

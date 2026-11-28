@@ -1,5 +1,15 @@
 package org.qinyan.rimoat.ui.components
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.AcUnit
+import androidx.compose.material3.Snackbar
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.test.assertHasNoClickAction
+import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import android.app.Application
 import android.os.Looper
 import androidx.compose.foundation.lazy.LazyColumn
@@ -596,6 +606,96 @@ class ExpressiveRemoteControlsRoborazziTest {
             assertEquals(AcMode.HEAT, settings.mode)
         }
         capture("remote_ac_semantic_icons_${name}_after")
+    }
+
+    @Test fun remoteKeyDiagnosticsAndSelectionInLightTheme() = exerciseKeyActions("light")
+
+    @Test fun remoteKeyDiagnosticsAndSelectionInDarkTheme() = exerciseKeyActions("dark", dark = true)
+
+    @Test fun remoteKeyDiagnosticsAndSelectionOnAmoledCanvas() = exerciseKeyActions("amoled", dark = true, pureBlack = true)
+
+    @Test fun remoteKeyDiagnosticsAndSelectionWithDynamicColors() = exerciseKeyActions("dynamic", dynamic = true)
+
+    @Test fun remoteKeyDiagnosticsAndSelectionWithDarkDynamicColors() = exerciseKeyActions("dynamic_dark", dark = true, dynamic = true)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h891dp-mdpi")
+    fun remoteKeyDiagnosticsAndSelectionAtDoubleFontSize() = exerciseKeyActions("large", fontScale = 2f)
+
+    private fun exerciseKeyActions(
+        name: String,
+        dark: Boolean = false,
+        pureBlack: Boolean = false,
+        dynamic: Boolean = false,
+        fontScale: Float = 1f
+    ) {
+        RuntimeEnvironment.setFontScale(fontScale)
+        assertEquals(fontScale, app.resources.configuration.fontScale, 0f)
+        var menuOpen by mutableStateOf(false)
+        var mode by mutableStateOf(AcMode.COOL)
+        var diagnosed by mutableStateOf(false)
+        var sends = 0
+        var selections = 0
+        val modeLabel = app.getString(AcAction.MODE.labelRes)
+        val increaseLabel = app.getString(R.string.control_temp_up)
+        val decreaseLabel = app.getString(R.string.control_temp_down)
+        val learnLabel = app.getString(R.string.control_learn, decreaseLabel)
+        val reason = app.getString(R.string.control_reason_unknown)
+        compose.setContent {
+            IrRemoteTheme(darkTheme = dark, dynamicColor = dynamic, pureBlackBackground = pureBlack) {
+                ProvideExpressiveCanvas {
+                    Surface(Modifier.fillMaxSize(), color = ExpressiveSurface.canvas) {
+                        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Box {
+                                RemoteButtonView(app.getString(mode.labelRes), icon = Icons.Rounded.AcUnit,
+                                    accessibilityLabel = modeLabel, currentState = app.getString(mode.labelRes),
+                                    onClick = { sends++ }, onSelectState = { menuOpen = true; selections++ },
+                                    showSelectionEntry = true)
+                                ExpressiveDropdownMenu(menuOpen, { menuOpen = false }, selectable = true) {
+                                    listOf(AcMode.COOL, AcMode.HEAT).forEachIndexed { index, option ->
+                                        ExpressiveSelectableMenuItem(mode == option, { mode = option; menuOpen = false },
+                                            text = { Text(app.getString(option.labelRes)) }, index = index, count = 2)
+                                    }
+                                }
+                            }
+                            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(increaseLabel)
+                                RemoteIconButton(increaseLabel, Icons.Rounded.Add, { sends++ }, enabled = false,
+                                    onUnavailable = { diagnosed = true }, unavailableDescription = reason)
+                            }
+                            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(learnLabel)
+                                RemoteIconButton(decreaseLabel, Icons.Rounded.Remove, { sends++ }, isLearningMode = true)
+                            }
+                            if (diagnosed) Snackbar { Text(reason) }
+                        }
+                    }
+                }
+            }
+        }
+        compose.onNodeWithContentDescription(learnLabel).assertIsNotEnabled().assertHasNoClickAction()
+        val entry = compose.onNodeWithContentDescription(app.getString(R.string.control_select_current, app.getString(AcMode.COOL.labelRes), modeLabel))
+        entry.assertIsDisplayed().assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
+        capture("remote_key_actions_${name}_before")
+        entry.performTouchInput { click() }
+        compose.onNodeWithText(app.getString(AcMode.HEAT.labelRes)).assertIsDisplayed().performClick()
+        compose.waitForIdle()
+        val key = compose.onNodeWithContentDescription(increaseLabel)
+        repeat(2) { key.performTouchInput { click() } }
+        compose.runOnIdle { assertFalse(diagnosed) }
+        key.performTouchInput { click() }
+        compose.onNodeWithText(reason).performScrollTo().assertIsDisplayed()
+        compose.runOnIdle {
+            assertTrue(diagnosed)
+            assertEquals(AcMode.HEAT, mode)
+            assertEquals(1, selections)
+            assertEquals(0, sends)
+        }
+        compose.onNodeWithContentDescription(app.getString(R.string.control_select_current, app.getString(AcMode.HEAT.labelRes), modeLabel))
+            .assertIsDisplayed()
+        compose.onNodeWithContentDescription(learnLabel).assertIsNotEnabled().assertIsDisplayed()
+        capture("remote_key_actions_${name}_after")
     }
 
     private fun capture(name: String, dialog: Boolean = false) =

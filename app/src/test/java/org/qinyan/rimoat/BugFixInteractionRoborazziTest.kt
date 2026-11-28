@@ -33,6 +33,8 @@ import org.qinyan.rimoat.hardware.*
 import org.qinyan.rimoat.hardware.learning.IrLearnerManager
 import org.qinyan.rimoat.i18n.AppStrings
 import org.qinyan.rimoat.testing.collectScreenshotDifference
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
@@ -808,6 +810,25 @@ class BugFixInteractionRoborazziTest {
         }
     }
 
+    @Test
+    @Config(shadows = [CountingSystemVibrator::class])
+    fun missingLearningActionHasNoHaptic() {
+        AppStrings.initialize(app)
+        Settings.System.putInt(app.contentResolver, Settings.System.HAPTIC_FEEDBACK_ENABLED, 1)
+        val shadow = Shadow.extract<CountingSystemVibrator>(app.getSystemService(VibratorManager::class.java).defaultVibrator)
+        shadow.setHasVibrator(true)
+        var sends = 0
+        compose.setContent {
+            IrRemoteTheme(dynamicColor = false) {
+                RemoteIconButton("Temperature", Icons.Rounded.Add, { sends++ }, isLearningMode = true)
+            }
+        }
+        val missing = compose.onNodeWithContentDescription(app.getString(R.string.control_learn, "Temperature"))
+        missing.assertIsNotEnabled().performTouchInput { click() }
+        compose.runOnIdle { assertTrue(shadow.effects.isEmpty()); assertEquals(0, sends) }
+    }
+
+
     @Test fun selectionHoldRunsOnceAndLearningNeverRepeats() {
         AppStrings.initialize(app)
         var learning by mutableStateOf(false)
@@ -820,6 +841,8 @@ class BugFixInteractionRoborazziTest {
                 Column {
                     RemoteButtonView("Mode", onClick = { sends++ }, onRepeat = { repeats++ },
                         onSelectState = { selections++ }, onLongClick = { learned++ }, isLearningMode = learning)
+                    RemoteIconButton("Temperature", Icons.Rounded.Add, { sends++ },
+                        isLearningMode = learning, onLearn = { learned++ })
                 }
             }
         }
@@ -833,7 +856,7 @@ class BugFixInteractionRoborazziTest {
         compose.runOnIdle { learning = true }
         compose.waitForIdle()
         compose.mainClock.autoAdvance = false
-        listOf("Mode").forEachIndexed { index, label ->
+        listOf("Mode", "Temperature").forEachIndexed { index, label ->
             val key = compose.onNodeWithContentDescription(app.getString(R.string.control_learn, label))
             assertFalse(key.fetchSemanticsNode().config.contains(SemanticsActions.CustomActions))
             key.performTouchInput { down(center) }

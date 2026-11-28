@@ -16,8 +16,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.SoundEffectOnInteraction
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -220,32 +218,53 @@ fun RemoteIconButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     isLearningMode: Boolean = false,
-    onLearn: (() -> Unit)? = null
+    onLearn: (() -> Unit)? = null,
+    onUnavailable: (() -> Unit)? = null,
+    unavailableDescription: String? = null
 ) {
     SoundEffectOnInteraction(enabled = false) {
     MaterialTheme(motionScheme = MotionScheme.standard()) {
-    val haptic = LocalHapticFeedback.current
-    val context = LocalContext.current
     val interactionSource = remember { MutableInteractionSource() }
     val pressShape = rememberExpressiveShape(interactionSource, CircleShape, RoundedCornerShape(40))
-    val clickHaptic = org.qinyan.rimoat.ui.rememberPressHaptic(interactionSource, enabled, isLearningMode)
-    val click: () -> Unit = {
-        clickHaptic()
-        if (isLearningMode) onLearn?.invoke() else onClick()
-    }
+    val keyEnabled = enabled && (!isLearningMode || onLearn != null)
+    val diagnostic = onUnavailable.takeUnless { isLearningMode && onLearn == null }
+    val controller = rememberRemoteKeyController(
+        interactionSource, keyEnabled, isLearningMode,
+        onClick = if (isLearningMode) onLearn ?: {} else onClick,
+        onUnavailable = diagnostic
+    )
+    val pressed by interactionSource.collectIsPressedAsState()
     val spokenLabel = if (isLearningMode) stringResource(R.string.control_learn, label) else label
-    val accessibleModifier = modifier.then(clickHaptic.modifier).size(56.dp).clearAndSetSemantics {
+    val unavailableActionLabel = stringResource(R.string.control_unavailable_action, spokenLabel)
+    val reasonActionLabel = stringResource(R.string.control_show_reason)
+    val reasonDescription = unavailableDescription ?: stringResource(R.string.control_reason_unknown)
+    val accessibleModifier = modifier.then(controller.hapticModifier).size(56.dp).clearAndSetSemantics {
         contentDescription = spokenLabel
         role = Role.Button
-        if (enabled) onClick { click(); true } else disabled()
+        if (keyEnabled) {
+            onClick(action = controller.semanticsClick)
+        } else if (diagnostic != null) {
+            stateDescription = reasonDescription
+            onClick(unavailableActionLabel, controller.diagnose)
+            customActions = listOf(CustomAccessibilityAction(reasonActionLabel, controller.showReason))
+        } else disabled()
     }
-    ActionTooltip(spokenLabel) {
-    if (isLearningMode) OutlinedIconButton(onClick = click, enabled = enabled, modifier = accessibleModifier, shape = pressShape, interactionSource = interactionSource) {
-        Icon(icon, contentDescription = null)
-    } else FilledTonalIconButton(onClick = click, enabled = enabled, modifier = accessibleModifier, shape = pressShape, interactionSource = interactionSource) {
-        Icon(icon, contentDescription = null)
+    val content: @Composable () -> Unit = {
+        Box(accessibleModifier, contentAlignment = Alignment.Center) {
+            if (isLearningMode) OutlinedIconButton(onClick = controller.click, enabled = keyEnabled,
+                modifier = Modifier.size(56.dp), shape = pressShape, interactionSource = interactionSource) {
+                Icon(icon, contentDescription = null)
+            } else FilledTonalIconButton(onClick = controller.click, enabled = keyEnabled,
+                modifier = Modifier.size(56.dp), shape = pressShape, interactionSource = interactionSource) {
+                Icon(icon, contentDescription = null)
+            }
+            if (!keyEnabled && diagnostic != null) {
+                Box(Modifier.matchParentSize().clip(CircleShape).clickable(
+                    interactionSource = interactionSource, indication = null, onClick = controller.click))
+            }
+        }
     }
-    }
+    HoldTooltip(spokenLabel, pressed, content = content)
     }
     }
 }
