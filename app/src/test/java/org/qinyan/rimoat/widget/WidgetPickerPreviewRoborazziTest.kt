@@ -51,6 +51,7 @@ import kotlin.math.roundToInt
 @LooperMode(LooperMode.Mode.PAUSED)
 @OptIn(ExperimentalRoborazziApi::class)
 class WidgetPickerPreviewRoborazziTest {
+    @get:org.junit.Rule val screenshotDifferences = org.junit.rules.ErrorCollector()
     private val options = RoborazziOptions(
         recordOptions = RoborazziOptions.RecordOptions(imageIoFormat = LosslessWebPImageIoFormat())
     )
@@ -105,10 +106,10 @@ class WidgetPickerPreviewRoborazziTest {
                         }
                         assertEquals("The widget surface is rendered", 255,
                             Color.alpha(bitmap.getPixel(width / 2, height / 2)))
-                        bitmap.captureRoboImage(
+                        screenshotDifferences.checkSucceeds { bitmap.captureRoboImage(
                             "src/test/screenshots/widget_picker_${language}_${kind.name.lowercase()}_$mode.webp",
                             roborazziOptions = options
-                        )
+                        ) }
                     } finally {
                         bitmap.recycle()
                     }
