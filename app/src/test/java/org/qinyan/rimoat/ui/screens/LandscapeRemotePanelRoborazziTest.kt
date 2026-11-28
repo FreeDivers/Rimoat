@@ -289,17 +289,26 @@ class LandscapeRemotePanelRoborazziTest {
 
     @Test
     @Config(qualifiers = "en-rUS-w480dp-h320dp-land-mdpi")
-    fun largeTextAcKeepsReadoutUnitAndTemperatureActionsReachable() {
+    fun largeTextAcKeepsReadoutUnitAndTemperatureActionsReachable() = exerciseLargeTextAc("landscape_ac_narrow_large_text")
+
+    @Test
+    @Config(qualifiers = "ja-w480dp-h320dp-land-mdpi")
+    fun japaneseLargeTextAcKeepsReadoutOnOneLine() = exerciseLargeTextAc("landscape_ac_narrow_large_text_ja")
+
+    private fun exerciseLargeTextAc(prefix: String) {
         val app = RuntimeEnvironment.getApplication()
         show(RemoteProfile("pane_ac", "Air conditioner", category = DeviceCategory.AC, acProtocolId = 670), dark = true, fontScale = 2f)
         composeRule.onNodeWithText("°C", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
         val readout = composeRule.onNodeWithText("°C", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         val pane = composeRule.onNodeWithTag("two_pane_primary").fetchSemanticsNode().boundsInRoot
         assertTrue(readout.left >= pane.left && readout.right <= pane.right)
-        capture("landscape_ac_narrow_large_text_before")
+        val digits = composeRule.onNodeWithText("26", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        assertTrue("Temperature and unit share one row", kotlin.math.abs(digits.center.y - readout.center.y) < 2f)
+        assertTrue(digits.right <= readout.left)
+        capture("${prefix}_before")
         composeRule.onNodeWithContentDescription(app.getString(R.string.control_temp_up)).performScrollTo().performClick()
         composeRule.onNode(hasContentDescription("27", substring = true)).performScrollTo().assertIsDisplayed()
-        capture("landscape_ac_narrow_large_text_after")
+        capture("${prefix}_after")
     }
 
     @Test

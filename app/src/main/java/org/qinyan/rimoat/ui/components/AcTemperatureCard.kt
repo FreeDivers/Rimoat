@@ -14,6 +14,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.PowerSettingsNew
+import androidx.compose.material.icons.rounded.Science
+import androidx.compose.material.icons.rounded.Thermostat
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -39,6 +41,8 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 
@@ -72,25 +76,43 @@ fun AcTemperatureCard(
     val decreaseLabel = stringResource(R.string.control_temp_down)
     val increaseLabel = stringResource(R.string.control_temp_up)
     val powerAction = if (powerOn) AcAction.POWER_OFF else AcAction.POWER_ON
-    val fontScale = LocalDensity.current.fontScale
+    val density = LocalDensity.current
+    val measurer = rememberTextMeasurer()
+    val settingLabel = stringResource(if (isDemonstrating) R.string.control_simulation_setting else R.string.control_target_temp)
+    val titleStyle = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium)
+    val digitsStyle = MaterialTheme.typography.displayLarge.copy(fontFeatureSettings = "tnum")
+    val unitStyle = MaterialTheme.typography.headlineSmall
+    val unitLabel = stringResource(R.string.control_temperature_unit_celsius)
+    val titleWidth = with(density) { measurer.measure(settingLabel, titleStyle, maxLines = 1).size.width.toDp() } + 24.dp
+    val readoutWidth = with(density) {
+        (measurer.measure(temperature.toString(), digitsStyle, maxLines = 1).size.width +
+            measurer.measure(unitLabel, unitStyle, maxLines = 1).size.width).toDp()
+    } + 4.dp
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(28.dp),
         color = ExpressiveSurface.card
     ) {
-        Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val horizontalPadding = if (maxWidth < readoutWidth + 40.dp) 8.dp else 20.dp
+        Column(Modifier.fillMaxWidth().padding(horizontal = horizontalPadding, vertical = 20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             BoxWithConstraints(Modifier.fillMaxWidth()) {
-                val stackedHeader = maxWidth < (72 + 112 * fontScale).dp
+                val iconTitle = titleWidth + 72.dp + 8.dp > maxWidth
                 val title: @Composable () -> Unit = {
                     Surface(
+                        modifier = Modifier.clearAndSetSemantics { contentDescription = settingLabel },
                         shape = CircleShape,
                         color = if (isDemonstrating) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
                         contentColor = if (isDemonstrating) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
                     ) {
-                        Text(
-                            text = if (isDemonstrating) stringResource(R.string.control_simulation_setting) else stringResource(R.string.control_target_temp),
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Medium,
+                        if (iconTitle) Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                            Icon(if (isDemonstrating) Icons.Rounded.Science else Icons.Rounded.Thermostat,
+                                contentDescription = null, modifier = Modifier.size(24.dp))
+                        } else Text(
+                            text = settingLabel,
+                            style = titleStyle,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                         )
                     }
@@ -126,16 +148,14 @@ fun AcTemperatureCard(
                 }
                 }
                 }
-                if (stackedHeader) Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally) {
-                    title(); power()
-                } else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box(Modifier.weight(1f)) { title() }
                     power()
                 }
             }
             BoxWithConstraints(Modifier.fillMaxWidth()) {
-                val stacked = maxWidth < (144 + 136 * fontScale).dp
+                val stacked = maxWidth < readoutWidth + 56.dp * 2 + 8.dp * 2
                 val decrease: @Composable () -> Unit = {
                     RemoteIconButton(decreaseLabel, Icons.Rounded.Remove, onDecrease, enabled = canDecrease,
                         isLearningMode = isLearningMode, onLearn = onDecrease, isBusy = isTransmitting, subdued = !powerOn,
@@ -150,7 +170,6 @@ fun AcTemperatureCard(
                         onUnavailable = onUnavailable?.let { { it(AcAction.TEMP_UP) } },
                         unavailableDescription = unavailableDescriptions[AcAction.TEMP_UP])
                 }
-                val settingLabel = stringResource(if (isDemonstrating) R.string.control_simulation_setting else R.string.control_target_temp)
                 val temperatureDescription = statusSummary ?: stringResource(R.string.control_temperature_description, settingLabel, temperature)
                 val readout: @Composable () -> Unit = {
                     AnimatedContent(
@@ -163,22 +182,20 @@ fun AcTemperatureCard(
                         }
                     ) { value ->
                         val digits: @Composable () -> Unit = {
-                            Text(value.toString(), style = MaterialTheme.typography.displayLarge.copy(fontFeatureSettings = "tnum"),
+                            Text(value.toString(), style = digitsStyle, maxLines = 1, softWrap = false,
                                 color = if (powerOn) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         val unit: @Composable () -> Unit = {
-                            Text(stringResource(R.string.control_temperature_unit_celsius), style = MaterialTheme.typography.headlineSmall,
+                            Text(unitLabel, style = unitStyle, maxLines = 1, softWrap = false,
                                 modifier = Modifier.padding(start = 4.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        if (maxWidth < (176 * fontScale).dp) Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            digits(); unit()
-                        } else Row(verticalAlignment = Alignment.CenterVertically) { digits(); unit() }
+                        Row(verticalAlignment = Alignment.CenterVertically) { digits(); unit() }
                     }
                 }
                 if (stacked) Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                    readout()
-                    Spacer(Modifier.height(16.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(32.dp)) { decrease(); increase() }
+                    Spacer(Modifier.height(16.dp))
+                    readout()
                 } else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween) {
                     decrease(); readout(); increase()
@@ -208,6 +225,7 @@ fun AcTemperatureCard(
                     }
                 }
             }
+        }
         }
     }
     }

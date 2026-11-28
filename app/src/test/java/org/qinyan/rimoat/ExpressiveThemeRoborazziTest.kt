@@ -50,6 +50,7 @@ import org.robolectric.annotation.LooperMode
 @LooperMode(LooperMode.Mode.PAUSED)
 @OptIn(ExperimentalRoborazziApi::class)
 class ExpressiveThemeRoborazziTest {
+    @get:Rule val screenshotErrors = org.junit.rules.ErrorCollector()
     @get:Rule val compose = createComposeRule()
     private val app get() = RuntimeEnvironment.getApplication()
     private val options = RoborazziOptions(
@@ -143,7 +144,9 @@ class ExpressiveThemeRoborazziTest {
         capture("${prefix}_light")
     }
 
-    private fun capture(name: String) = compose.onRoot().captureRoboImage(
-        "src/test/screenshots/$name.webp", roborazziOptions = options
-    )
+    private fun capture(name: String) {
+        screenshotErrors.checkSucceeds(java.util.concurrent.Callable {
+            compose.onRoot().captureRoboImage("src/test/screenshots/$name.webp", roborazziOptions = options)
+        })
+    }
 }
