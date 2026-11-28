@@ -138,6 +138,22 @@ class RemoteControlViewModelTest {
         assertEquals(30, vm.acState.value.temperature)
     }
 
+    @Test fun temperatureBoundsKeepTheirReasonWithoutActionsOrTransmission() {
+        for ((temperature, action, message) in listOf(
+            Triple(16, AcAction.TEMP_DOWN, R.string.control_reason_temperature_minimum),
+            Triple(30, AcAction.TEMP_UP, R.string.control_reason_temperature_maximum)
+        )) {
+            val encoder = RecordingEncoder()
+            val vm = tracked(RemoteControlViewModel("ac", initialProfile = profile(AcSettings(temperature = temperature)), acSignalEncoder = encoder))
+            if (action == AcAction.TEMP_UP) vm.increaseTemp() else vm.decreaseTemp()
+            dispatcher.scheduler.advanceUntilIdle()
+            assertEquals(UiText.resource(R.string.msg_send_incomplete, UiText.Resource(message)), vm.operationError.value)
+            assertNull(vm.operationAppError.value?.action)
+            assertEquals(temperature, vm.acState.value.temperature)
+            assertTrue(encoder.requests.isEmpty())
+        }
+    }
+
     @Test fun powerUsesExplicitOnOffActionsAndKeepsPreviousSettings() {
         val encoder = RecordingEncoder()
         val vm = tracked(RemoteControlViewModel("ac", initialProfile = profile(AcSettings(mode = AcMode.HEAT, temperature = 22)), acSignalEncoder = encoder))

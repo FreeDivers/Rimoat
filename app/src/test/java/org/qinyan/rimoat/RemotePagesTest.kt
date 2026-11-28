@@ -8,6 +8,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -64,6 +65,7 @@ import java.nio.file.Files
 @LooperMode(LooperMode.Mode.PAUSED)
 @OptIn(ExperimentalRoborazziApi::class)
 class RemotePagesTest {
+    @get:Rule val screenshotErrors = org.junit.rules.ErrorCollector()
     @get:Rule
     val composeRule = createComposeRule()
 
@@ -93,7 +95,7 @@ class RemotePagesTest {
         assertEquals(listOf("G", "上"), remoteExtraButtons(p).map { it.label })
     }
 
-    @Test fun acTemperatureLimitReasonDialogShowsConciseCopy() {
+    @Test fun acTemperatureLimitsShowDirectSnackbarWithoutReasonDialog() {
         val app = RuntimeEnvironment.getApplication()
         AppStrings.initialize(app)
         val encoder = object : AcSignalEncoder {
@@ -128,15 +130,16 @@ class RemotePagesTest {
             }
             composeRule.waitForIdle()
 
+            captureTemperatureLimit("remote_ac_temp_min_before")
             repeat(3) { composeRule.onNodeWithContentDescription("降低温度").performClick() }
             composeRule.waitForIdle()
-            composeRule.onNodeWithText("原因").performClick()
-            composeRule.waitForIdle()
+            composeRule.onNodeWithText("原因").assertDoesNotExist()
+            composeRule.onAllNodes(isDialog()).assertCountEquals(0)
             composeRule.onNodeWithText("已达最低温度 16 °C。").assertIsDisplayed()
             composeRule.onNodeWithText("学习模式").assertDoesNotExist()
-            composeRule.onRoot().captureRoboImage("src/test/screenshots/remote_ac_temp_min_reason_dialog.webp", roborazziOptions = options)
+            captureTemperatureLimit("remote_ac_temp_min_snackbar")
 
-            composeRule.onNodeWithText("关闭").performClick()
+            composeRule.mainClock.advanceTimeBy(5_000)
             composeRule.waitForIdle()
 
             vm.setProfileForTesting(maxAc)
@@ -145,16 +148,23 @@ class RemotePagesTest {
                 vm.availableAcActions.value.contains(AcAction.TEMP_DOWN)
             }
             composeRule.waitForIdle()
+            captureTemperatureLimit("remote_ac_temp_max_before")
             repeat(3) { composeRule.onNodeWithContentDescription("升高温度").performClick() }
             composeRule.waitForIdle()
-            composeRule.onNodeWithText("原因").performClick()
-            composeRule.waitForIdle()
+            composeRule.onNodeWithText("原因").assertDoesNotExist()
+            composeRule.onAllNodes(isDialog()).assertCountEquals(0)
             composeRule.onNodeWithText("已达最高温度 30 °C。").assertIsDisplayed()
             composeRule.onNodeWithText("学习模式").assertDoesNotExist()
-            composeRule.onRoot().captureRoboImage("src/test/screenshots/remote_ac_temp_max_reason_dialog.webp", roborazziOptions = options)
+            captureTemperatureLimit("remote_ac_temp_max_snackbar")
         } finally {
             store.clear()
         }
+    }
+
+    private fun captureTemperatureLimit(name: String) {
+        screenshotErrors.checkSucceeds(java.util.concurrent.Callable {
+            composeRule.onRoot().captureRoboImage("src/test/screenshots/$name.webp", roborazziOptions = options)
+        })
     }
 
     @Test fun interleavedFunctionGroupsProduceSingleHeading() {

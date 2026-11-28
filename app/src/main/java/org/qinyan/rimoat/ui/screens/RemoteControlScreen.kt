@@ -216,13 +216,16 @@ private fun RemoteControlContent(
     val explainUnavailable: (RemoteButton, AcUnavailableReason) -> Unit = { button, reason ->
         feedbackScope.launch {
             snackbarHostState.currentSnackbarData?.dismiss()
+            val temperatureLimit = reason == AcUnavailableReason.TEMPERATURE_MINIMUM ||
+                reason == AcUnavailableReason.TEMPERATURE_MAXIMUM
             val result = snackbarHostState.showSnackbar(
-                message = context.getString(R.string.control_unavailable_tapped, localizedButtonLabel(button)),
-                actionLabel = context.getString(R.string.control_show_reason),
+                message = if (temperatureLimit) context.getString(reason.messageResource())
+                    else context.getString(R.string.control_unavailable_tapped, localizedButtonLabel(button)),
+                actionLabel = if (temperatureLimit) null else context.getString(R.string.control_show_reason),
                 withDismissAction = true,
                 // Keep the explicit Reason/Close actions available while TalkBack traverses the panel.
-                duration = androidx.compose.material3.SnackbarDuration.Indefinite)
-            if (result == androidx.compose.material3.SnackbarResult.ActionPerformed)
+                duration = if (temperatureLimit) androidx.compose.material3.SnackbarDuration.Short else androidx.compose.material3.SnackbarDuration.Indefinite)
+            if (!temperatureLimit && result == androidx.compose.material3.SnackbarResult.ActionPerformed)
                 unavailableDetail = UnavailableControl(button, reason)
         }
     }
