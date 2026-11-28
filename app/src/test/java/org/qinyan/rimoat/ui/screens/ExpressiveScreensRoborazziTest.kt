@@ -436,5 +436,7 @@ class ExpressiveScreensRoborazziTest {
         assertAnswerLayout()
         respondedNode.assertIsNotEnabled().performTouchInput { click() }
         compose.runOnIdle { assertEquals(listOf(false, true), answers) }
+        compose.runOnIdle { page = page.copy(remotes = listOf(model.copy(remoteId = "other_code"))) }
+        compose.onNodeWithText(app.getString(R.string.screen_response_question, "Power")).assertDoesNotExist()
     }
 }

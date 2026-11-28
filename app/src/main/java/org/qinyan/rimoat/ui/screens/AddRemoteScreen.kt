@@ -73,13 +73,15 @@ fun AddRemoteScreen(
     val lastTransmitLog by viewModel.lastTransmitLog.collectAsStateWithLifecycle()
 
     val screenActive = LocalMotionActive.current
-    var settledUiState by remember { mutableStateOf(liveUiState) }
-    androidx.compose.runtime.SideEffect {
-        if (screenActive || (settledUiState.step == liveUiState.step && settledUiState.isLoading && !liveUiState.isLoading)) {
-            settledUiState = liveUiState
-        }
+    val settledUiState = remember { object { var value = liveUiState } }
+    val previousState = settledUiState.value
+    val uiState = if (screenActive ||
+        (previousState.step == liveUiState.step && previousState.isLoading && !liveUiState.isLoading)) {
+        liveUiState
+    } else {
+        previousState
     }
-    val uiState = if (screenActive) liveUiState else settledUiState
+    androidx.compose.runtime.SideEffect { settledUiState.value = uiState }
 
     org.qinyan.rimoat.ui.components.StandaloneScreenRotationScope(
         isTargetRotationScreen = uiState.step == AddRemoteStep.WIZARD,

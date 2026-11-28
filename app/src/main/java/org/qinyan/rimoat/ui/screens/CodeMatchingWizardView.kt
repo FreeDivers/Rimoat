@@ -262,13 +262,13 @@ fun CodeMatchingActions(state: AddRemoteUiState, onMatched: () -> Unit, onConfir
             state.verifiedCount
         )
     } else null
-    var lastFeedback by remember { mutableStateOf<PairingFeedback?>(null) }
-    SideEffect { if (currentFeedback != null) lastFeedback = currentFeedback }
+    val lastFeedback = remember { object { var value: PairingFeedback? = null } }
+    SideEffect { if (currentFeedback != null) lastFeedback.value = currentFeedback }
     // Retain the measured content during another send and while the exit animation finishes.
     // It is presentation only: confirmation always uses the live state and is disabled while busy.
-    val feedback = currentFeedback ?: lastFeedback
+    val feedback = currentFeedback ?: lastFeedback.value
     val visible = currentFeedback != null ||
-        (state.isSendingTest && lastFeedback != null && lastFeedback?.remoteId == remoteId)
+        (state.isSendingTest && lastFeedback.value != null && lastFeedback.value?.remoteId == remoteId)
     Surface(
         shape = if (wide) RoundedCornerShape(24.dp) else RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         color = ExpressiveSurface.card
