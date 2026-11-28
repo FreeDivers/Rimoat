@@ -39,6 +39,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
@@ -127,13 +132,22 @@ fun ConfirmRemoteView(
                     onValueChange = onNameChange,
                     enabled = !state.isSaving,
                     label = { Text(stringResource(R.string.screen_remote_name)) },
-                    singleLine = true,
+                    singleLine = false,
+                    maxLines = 3,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = {
                         keyboard?.hide()
                         if (canSave) onSave()
                     }),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth().onPreviewKeyEvent { event ->
+                        if (event.key == Key.Enter || event.key == Key.NumPadEnter) {
+                            if (event.type == KeyEventType.KeyUp) {
+                                keyboard?.hide()
+                                if (canSave) onSave()
+                            }
+                            true
+                        } else false
+                    }
                 )
 
                 state.error?.let {

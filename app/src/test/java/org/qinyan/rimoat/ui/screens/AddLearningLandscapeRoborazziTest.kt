@@ -7,6 +7,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -29,6 +30,8 @@ import org.qinyan.rimoat.i18n.AppStrings
 import org.qinyan.rimoat.testing.collectScreenshotDifference
 import org.qinyan.rimoat.ui.learning.*
 import org.qinyan.rimoat.ui.theme.IrRemoteTheme
+import org.qinyan.rimoat.ui.theme.ProvideExpressiveCanvas
+import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 import org.qinyan.rimoat.ui.viewmodel.AddRemoteUiState
 import org.qinyan.rimoat.ui.viewmodel.PairingObservation
 import org.qinyan.rimoat.ui.viewmodel.PairingResult
@@ -99,6 +102,68 @@ class AddLearningLandscapeRoborazziTest {
         } }
         assertEquals(app.getString(R.string.control_other_group),
             pairingKeyGroup(RemoteButton("custom", "Power"), app))
+    }
+
+    @Test
+    @Config(qualifiers = "en-w320dp-h568dp-port-mdpi")
+    fun addAndSaveFitLightNarrowLargeText() = exerciseAddAndSave("light_large")
+
+    @Test
+    @Config(qualifiers = "ja-w320dp-h568dp-port-mdpi")
+    fun addAndSaveFitDarkJapaneseNarrowLargeText() = exerciseAddAndSave("dark_ja_large", dark = true)
+
+    @Test
+    @Config(qualifiers = "en-w320dp-h568dp-port-mdpi")
+    fun addAndSaveFitAmoledNarrowLargeText() = exerciseAddAndSave("amoled_large", dark = true, black = true)
+
+    @Test
+    @Config(qualifiers = "en-w320dp-h568dp-port-mdpi")
+    fun addAndSaveFitDynamicNarrowLargeText() = exerciseAddAndSave("dynamic_large", dynamic = true)
+
+    private fun exerciseAddAndSave(name: String, dark: Boolean = false, black: Boolean = false, dynamic: Boolean = false) {
+        RuntimeEnvironment.setFontScale(2f)
+        AppStrings.initialize(app)
+        var state by mutableStateOf(AddRemoteUiState(remotes = listOf(model)))
+        var saves = 0
+        var selections = 0
+        var learns = 0
+        compose.setContent {
+            IrRemoteTheme(darkTheme = dark, dynamicColor = dynamic, pureBlackBackground = black) {
+                ProvideExpressiveCanvas {
+                    Surface(Modifier.fillMaxSize(), color = ExpressiveSurface.canvas) {
+                        if (state.selectedCategory == null) {
+                            CategorySelectionView(listOf(category, IrCategory(2, "Air", "Air conditioner", "air")), false,
+                                { selections++; state = state.copy(selectedCategory = it) }, { learns++ })
+                        } else {
+                            ConfirmRemoteView(state, { state = state.copy(customRemoteName = it) }, { saves++ })
+                        }
+                    }
+                }
+            }
+        }
+        assertEquals(2f, app.resources.configuration.fontScale, 0f)
+        capture("add_${name}_category")
+        compose.onNodeWithText(app.getString(R.string.screen_learn_physical)).performClick()
+        assertEquals(1, learns)
+        compose.onNodeWithText(category.displayName(app)).performScrollTo().performClick()
+        assertEquals(1, selections)
+        val field = compose.onNode(hasSetTextAction()).performScrollTo()
+        val save = compose.onNodeWithText(app.getString(R.string.screen_save))
+        save.assertIsNotEnabled()
+        field.performTextInput("Living room television")
+        val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+        field.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        assertTrue(layouts.single().lineCount > 1)
+        capture("add_${name}_save")
+        field.performImeAction()
+        assertEquals(1, saves)
+        field.performKeyInput { pressKey(Key.Enter) }
+        assertEquals(2, saves)
+        assertEquals("Living room television", state.customRemoteName)
+        compose.runOnIdle { state = state.copy(isSaving = true) }
+        compose.onNodeWithText("Living room television").assertIsNotEnabled()
+        compose.onNodeWithText(app.getString(R.string.screen_saving)).performScrollTo().assertIsNotEnabled().performClick()
+        assertEquals(2, saves)
     }
 
     @Test fun categoriesKeepLearningEntryAboveFullWidthGrid() {
@@ -189,6 +254,9 @@ class AddLearningLandscapeRoborazziTest {
         panes()
         capture("save_large_before")
         compose.onNode(hasSetTextAction()).performTextInput("Living room television")
+        val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+        compose.onNode(hasSetTextAction()).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        assertTrue(layouts.single().lineCount > 1)
         compose.onNodeWithText(app.getString(R.string.screen_save)).performScrollTo().assertIsDisplayed().performClick()
         assertEquals("Living room television", state.customRemoteName)
         assertEquals(1, saves)
