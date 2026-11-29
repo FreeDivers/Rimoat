@@ -192,6 +192,40 @@ class ExpressiveLearningRoborazziTest {
         assertEquals(1, closes)
     }
 
+    @Test
+    @Config(qualifiers = "en-w320dp-h891dp-port-mdpi")
+    fun singleDialogStartAndRetryAreDisabledDuringSavingAndTesting() {
+        RuntimeEnvironment.setFontScale(2f)
+        AppStrings.initialize(app)
+        var state by mutableStateOf<LearningState>(LearningState.Idle)
+        var saving by mutableStateOf(false)
+        var testing by mutableStateOf(false)
+        var starts = 0
+        compose.setContent {
+            IrRemoteTheme(dynamicColor = false, darkTheme = false) {
+                SingleButtonLearningDialogContent(RemoteButton("power", "Power"), state, testing,
+                    isSaving = saving, learnerType = LearnerType.MOCK, isHardwareAvailable = true,
+                    onStartLearning = { starts++ }, onCancelLearning = {}, onTestEmit = {}, onSave = {}, onDismiss = {})
+            }
+        }
+        listOf("start" to LearningState.Idle, "retry" to LearningState.Timeout).forEach { (name, value) ->
+            compose.runOnIdle { state = value; saving = false; testing = false }
+            val label = app.getString(if (value is LearningState.Idle) R.string.screen_start_record else R.string.screen_retry)
+            compose.onNodeWithText(label).assertIsEnabled().assertIsDisplayed()
+            capture("single_${name}_ready", dialog = true)
+            compose.runOnIdle { saving = true }
+            compose.onNodeWithText(label).assertIsNotEnabled().performTouchInput { click() }
+            capture("single_${name}_saving", dialog = true)
+            compose.runOnIdle { saving = false; testing = true }
+            compose.onNodeWithText(label).assertIsNotEnabled().performTouchInput { click() }
+            capture("single_${name}_testing", dialog = true)
+            assertEquals(if (name == "start") 0 else 1, starts)
+            compose.runOnIdle { testing = false }
+            compose.onNodeWithText(label).assertIsEnabled().performTouchInput { click() }
+        }
+        assertEquals(2, starts)
+    }
+
     @Test fun leaveLearningDialogCoversLightDarkAmoledAndDynamicColors() {
         AppStrings.initialize(app)
         var dark by mutableStateOf(false)

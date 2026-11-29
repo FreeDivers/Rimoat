@@ -466,7 +466,7 @@ fun SingleButtonLearningDialogContent(
                 is LearningState.Listening -> TextButton(onCancelLearning, shapes = ButtonDefaults.shapes(), modifier = Modifier.heightIn(min = 48.dp)) {
                     Text(stringResource(R.string.screen_cancel_receive))
                 }
-                else -> Button(onStartLearning, shapes = ButtonDefaults.shapes(), enabled = isHardwareAvailable, modifier = Modifier.heightIn(min = 48.dp)) {
+                else -> Button(onStartLearning, shapes = ButtonDefaults.shapes(), enabled = isHardwareAvailable && !isSaving && !isTesting, modifier = Modifier.heightIn(min = 48.dp)) {
                     Text(if (state is LearningState.Idle) stringResource(R.string.screen_start_record) else stringResource(R.string.screen_retry))
                 }
             }
