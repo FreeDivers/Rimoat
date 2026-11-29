@@ -9,7 +9,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
+import org.qinyan.rimoat.ui.components.ExpressiveShapeTokens
+import org.qinyan.rimoat.ui.theme.Spacing
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -30,7 +31,7 @@ internal fun LearningActionBar(
     secondaryLabel: String? = null,
     modifier: Modifier = Modifier,
     containerColor: Color = ExpressiveSurface.card,
-    secondary: @Composable () -> Unit,
+    secondary: (@Composable () -> Unit)? = null,
     primary: @Composable (Modifier) -> Unit
 ) {
     val measurer = rememberTextMeasurer()
@@ -44,24 +45,26 @@ internal fun LearningActionBar(
         primaryWidth.toDp() + (secondaryWidth?.toDp()?.plus(32.dp) ?: 56.dp) + 64.dp
     }
     val motion = AppMotion.current
-    val contentPadding = if (containerColor == Color.Transparent) 0.dp else 12.dp
+    val contentPadding = if (containerColor == Color.Transparent) 0.dp else Spacing.medium
     Surface(
         modifier = modifier.animateContentSize(motion.defaultSpatialSpec()),
-        shape = RoundedCornerShape(24.dp),
+        shape = ExpressiveShapeTokens.Card24,
         color = containerColor
     ) {
         BoxWithConstraints(Modifier.fillMaxWidth().padding(contentPadding)) {
-            if (maxWidth >= minimumWidth) {
+            if (secondary == null) {
+                primary(Modifier.fillMaxWidth())
+            } else if (maxWidth >= minimumWidth) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     secondary()
-                    Spacer(Modifier.width(10.dp))
+                    Spacer(Modifier.width(Spacing.small))
                     primary(Modifier.weight(1f))
                 }
             } else {
-                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.small)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End,
                         verticalAlignment = Alignment.CenterVertically) { secondary() }
                     primary(Modifier.fillMaxWidth())

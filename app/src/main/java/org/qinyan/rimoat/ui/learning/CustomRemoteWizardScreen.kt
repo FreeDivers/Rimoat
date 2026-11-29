@@ -60,11 +60,11 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import org.qinyan.rimoat.ui.theme.Spacing
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 import org.qinyan.rimoat.ui.theme.ProvideExpressiveCanvas
 import org.qinyan.rimoat.ui.motion.MotionAlertDialog
@@ -161,7 +161,7 @@ fun CustomRemoteWizardScreen(viewModel: CustomRemoteWizardViewModel, onBack: () 
                 val barActions: @Composable RowScope.() -> Unit = {
                     ScreenRotationIconButton()
                     if (page.step == WizardStep.LEARNING) {
-                        Spacer(Modifier.width(4.dp))
+                        Spacer(Modifier.width(Spacing.compact))
                         TextButton(
                             shapes = ButtonDefaults.shapes(),
                             onClick = {
@@ -305,13 +305,13 @@ internal fun LearningSetupContent(
         )
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val columns = ((maxWidth + 8.dp) / (minimumCardWidth + 8.dp)).toInt().coerceIn(1, 3)
-            Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(Spacing.small)) {
                 categoryLabels.chunked(columns).forEach { row ->
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.small)) {
                         row.forEach { (category, label) ->
                             val selected = page.selectedApplianceType == category
                             val interactionSource = remember { MutableInteractionSource() }
-                            val shape = rememberExpressiveShape(interactionSource, RoundedCornerShape(20.dp), RoundedCornerShape(26.dp))
+                            val shape = rememberExpressiveShape(interactionSource, ExpressiveShapeTokens.Tile20, ExpressiveShapeTokens.TilePressed26)
                             Surface(
                                 shape = shape,
                                 color = if (selected) MaterialTheme.colorScheme.primaryContainer else ExpressiveSurface.card,
@@ -332,7 +332,7 @@ internal fun LearningSetupContent(
                                     }
 
                             ) {
-                                Box(Modifier.fillMaxWidth().heightIn(min = 96.dp).padding(10.dp)) {
+                                Box(Modifier.fillMaxWidth().heightIn(min = 96.dp).padding(Spacing.medium)) {
                                     if (selected) {
                                         Icon(
                                             imageVector = Icons.Rounded.CheckCircle,
@@ -347,7 +347,7 @@ internal fun LearningSetupContent(
                                         verticalArrangement = Arrangement.Center
                                     ) {
                                         Surface(
-                                            shape = RoundedCornerShape(14.dp),
+                                            shape = ExpressiveShapeTokens.Badge14,
                                             color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
                                             contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
                                             modifier = Modifier.size(44.dp)
@@ -356,7 +356,7 @@ internal fun LearningSetupContent(
                                                 Icon(getCategoryIcon(category.catalogCode), null, Modifier.size(24.dp))
                                             }
                                         }
-                                        Spacer(Modifier.height(8.dp))
+                                        Spacer(Modifier.height(Spacing.small))
                                         Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
                                     }
                                 }
@@ -371,11 +371,11 @@ internal fun LearningSetupContent(
     }
     val form: @Composable () -> Unit = {
         Surface(
-            shape = RoundedCornerShape(24.dp),
+            shape = ExpressiveShapeTokens.Card24,
             color = ExpressiveSurface.card,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.fillMaxWidth().padding(Spacing.large), verticalArrangement = Arrangement.spacedBy(Spacing.medium)) {
                 ExpressiveTextField(
                     value = page.remoteName,
                     onValueChange = onNameChange,
@@ -426,16 +426,16 @@ internal fun LearningSetupContent(
     if (wide) {
         TwoPaneLayout(modifier.fillMaxSize().imePadding(),
             primary = {
-                Column(Modifier.fillMaxSize().verticalScroll(primaryScroll).padding(8.dp),
-    verticalArrangement = Arrangement.spacedBy(12.dp)) { types() }
+                Column(Modifier.fillMaxSize().verticalScroll(primaryScroll).padding(Spacing.small),
+    verticalArrangement = Arrangement.spacedBy(Spacing.medium)) { types() }
             },
             secondary = {
-                Column(Modifier.fillMaxSize().verticalScroll(secondaryScroll).padding(8.dp),
-    verticalArrangement = Arrangement.spacedBy(12.dp)) { form() }
+                Column(Modifier.fillMaxSize().verticalScroll(secondaryScroll).padding(Spacing.small),
+    verticalArrangement = Arrangement.spacedBy(Spacing.medium)) { form() }
             })
     } else {
         Column(modifier.fillMaxSize().imePadding().verticalScroll(secondaryScroll).contentWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            .padding(horizontal = Spacing.large, vertical = Spacing.small), verticalArrangement = Arrangement.spacedBy(Spacing.medium)) {
             types(); form()
         }
     }
@@ -451,14 +451,14 @@ internal fun LearningReviewContent(page: CustomRemoteWizardUiState, onContinue: 
     val wide = rememberWideLayout()
     val summary: @Composable () -> Unit = {
         Surface(
-            shape = RoundedCornerShape(24.dp),
+            shape = ExpressiveShapeTokens.Card24,
             color = ExpressiveSurface.card,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.fillMaxWidth().padding(Spacing.page), verticalArrangement = Arrangement.spacedBy(Spacing.small)) {
                 Text(page.remoteName, style = MaterialTheme.typography.headlineSmall,
                     modifier = Modifier.semantics { heading() })
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.medium), verticalArrangement = Arrangement.spacedBy(Spacing.small)) {
                     Text(page.selectedApplianceType.label(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (page.brand.isNotBlank()) Text(page.catalogBrand?.displayText?.asString() ?: page.brand,
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -495,7 +495,7 @@ internal fun LearningReviewContent(page: CustomRemoteWizardUiState, onContinue: 
                     headlineContent = { Text(key.displayLabel()) },
                     leadingContent = {
                         Surface(
-                            shape = RoundedCornerShape(12.dp),
+                            shape = MaterialTheme.shapes.medium,
                             color = MaterialTheme.colorScheme.primaryContainer,
                             modifier = Modifier.size(36.dp)
                         ) {
@@ -513,8 +513,8 @@ internal fun LearningReviewContent(page: CustomRemoteWizardUiState, onContinue: 
     if (wide) {
         TwoPaneLayout(modifier.fillMaxSize(), primaryFraction = .4f,
             primary = {
-                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)) { summary(); actions() }
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Spacing.small),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.medium)) { summary(); actions() }
             },
             secondary = {
                 LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(8.dp),
@@ -523,9 +523,9 @@ internal fun LearningReviewContent(page: CustomRemoteWizardUiState, onContinue: 
     } else {
         LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap)) {
-            item { Box(Modifier.padding(bottom = 12.dp)) { summary() } }
+            item { Box(Modifier.padding(bottom = Spacing.medium)) { summary() } }
             learned()
-            item { Column(Modifier.padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { actions() } }
+            item { Column(Modifier.padding(top = Spacing.large), verticalArrangement = Arrangement.spacedBy(10.dp)) { actions() } }
         }
     }
 }
@@ -567,8 +567,8 @@ private fun ChangeLearningTypeDialog(
         Surface(shape = AlertDialogDefaults.shape, color = AlertDialogDefaults.containerColor) {
             Column(
                 Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
-                    .padding(24.dp).testTag("wizard_change_type_dialog"),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                    .padding(Spacing.extraLarge).testTag("wizard_change_type_dialog"),
+                verticalArrangement = Arrangement.spacedBy(Spacing.large)
             ) {
                 Text(stringResource(R.string.wizard_change_type_title, type.label()),
                     style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
