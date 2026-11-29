@@ -134,32 +134,27 @@ internal fun WidgetConfigurationContent(
     val configurationListState = androidx.compose.foundation.lazy.rememberLazyListState()
     fun change(value: WidgetConfiguration) = onChange(value)
     val title = when (kind) { WidgetKind.SINGLE -> stringResource(R.string.widget_single_name); WidgetKind.PANEL -> stringResource(R.string.widget_panel_name); WidgetKind.STATUS -> stringResource(R.string.widget_status_name) }
-    val actions: @Composable () -> Unit = {
-            Surface(color = ExpressiveSurface.canvas) {
-                if (wide) {
-                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(onClick = onCancel, shapes = ButtonDefaults.shapes(), enabled = !saving, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.widget_cancel)) }
-                        Button(onClick = onSave, shapes = ButtonDefaults.shapes(), enabled = !saving && currentDraft?.shortcuts?.isNotEmpty() == true, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                            Text(if (saving) stringResource(R.string.widget_saving) else stringResource(R.string.widget_done))
-                        }
-                    }
-                } else {
-                    Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(onClick = onCancel, shapes = ButtonDefaults.shapes(), enabled = !saving) { Text(stringResource(R.string.widget_cancel)) }
-                        Button(onClick = onSave, shapes = ButtonDefaults.shapes(), enabled = !saving && currentDraft?.shortcuts?.isNotEmpty() == true, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
-                            Text(if (saving) stringResource(R.string.widget_saving) else stringResource(R.string.widget_done))
-                        }
-                    }
-                }
-            }
+    val actions: @Composable RowScope.() -> Unit = {
+        TextButton(onClick = onCancel, shapes = ButtonDefaults.shapes(), enabled = !saving) {
+            Text(stringResource(R.string.widget_cancel))
+        }
+        Spacer(Modifier.width(8.dp))
+        Button(onClick = onSave, shapes = ButtonDefaults.shapes(),
+            enabled = !saving && currentDraft?.shortcuts?.isNotEmpty() == true,
+            modifier = (if (wide) Modifier else Modifier.weight(1f)).heightIn(min = 48.dp)) {
+            Text(if (saving) stringResource(R.string.widget_saving) else stringResource(R.string.widget_done))
+        }
     }
     ProvideExpressiveCanvas {
     Scaffold(
         containerColor = ExpressiveSurface.canvas,
         topBar = { ExpressiveCompactTopBar(title = title, navigationIcon = {
             IconButton(onClick = onCancel, shapes = IconButtonDefaults.shapes(), enabled = !saving) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.widget_cancel_config)) }
-        }) },
-        bottomBar = { if (!wide) Box(Modifier.navigationBarsPadding()) { actions() } }
+        }, actions = { if (wide) actions() }) },
+        bottomBar = { if (!wide) Surface(color = ExpressiveSurface.canvas) {
+            Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically, content = actions)
+        } }
     ) { padding ->
         val content = recordItems {
             if (!snapshot.loaded || currentDraft == null) item(key = "preview_loading") { LinearWavyProgressIndicator(Modifier.fillMaxWidth()) }
@@ -248,11 +243,13 @@ internal fun WidgetConfigurationContent(
                     ConfigurationHeading(R.string.widget_button_layout)
                     FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         ToggleButton(checked = draft.arrangement == WidgetArrangement.GRID,
+                            enabled = !saving,
                             onCheckedChange = { change(draft.copy(arrangement = WidgetArrangement.GRID)) },
                             modifier = Modifier.heightIn(min = 48.dp).semantics {
                                 selected = draft.arrangement == WidgetArrangement.GRID; role = Role.RadioButton
                             }) { Text(stringResource(R.string.widget_grid)) }
                         ToggleButton(checked = draft.arrangement == WidgetArrangement.LIST,
+                            enabled = !saving,
                             onCheckedChange = { change(draft.copy(arrangement = WidgetArrangement.LIST)) },
                             modifier = Modifier.heightIn(min = 48.dp).semantics {
                                 selected = draft.arrangement == WidgetArrangement.LIST; role = Role.RadioButton
@@ -260,7 +257,6 @@ internal fun WidgetConfigurationContent(
                     }
                 }
             }
-            if (wide) item(key = "configuration_actions") { actions() }
         }
         if (wide) TwoPaneLayout(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding(), primaryFraction = .45f,
             primary = { LazyColumn(Modifier.fillMaxSize(), state = previewListState) {

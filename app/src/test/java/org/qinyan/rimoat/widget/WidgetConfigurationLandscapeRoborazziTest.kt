@@ -203,6 +203,11 @@ class WidgetConfigurationLandscapeRoborazziTest {
                     composeRule.onAllNodes(configurationPaneMatcher).fetchSemanticsNodes().size == 1
             }
             val configurationPane = composeRule.onNode(configurationPaneMatcher)
+            val cancelBounds = composeRule.onNodeWithText(app.getString(R.string.widget_cancel)).fetchSemanticsNode().boundsInRoot
+            val doneBounds = composeRule.onNodeWithText(app.getString(R.string.widget_done)).fetchSemanticsNode().boundsInRoot
+            assertTrue(cancelBounds.right < doneBounds.left)
+            assertEquals(cancelBounds.center.y, doneBounds.center.y, 1f)
+            assertTrue(doneBounds.bottom <= 64f)
             configurationPane.performScrollToIndex(0)
             composeRule.onNodeWithText(powerLabel).assertIsDisplayed()
             val left = composeRule.onNodeWithTag("two_pane_primary").fetchSemanticsNode().boundsInRoot
@@ -231,7 +236,7 @@ class WidgetConfigurationLandscapeRoborazziTest {
             composeRule.onNodeWithText(app.getString(R.string.widget_grid)).assertIsSelected()
             composeRule.onNodeWithText(app.getString(R.string.widget_list)).assertIsNotSelected().performClick().assertIsSelected()
             composeRule.onNodeWithText(app.getString(R.string.widget_grid)).assertIsNotSelected()
-            configurationPane.performScrollToNode(hasText(app.getString(R.string.widget_done)))
+            composeRule.onNodeWithText(app.getString(R.string.widget_done)).assertIsDisplayed()
             composeRule.onNodeWithText(app.getString(R.string.widget_done)).performClick()
             composeRule.waitUntil(10_000) { saved == 1 }
             assertEquals(listOf(input, power), app.widgets.store.configurations.value[widgetId]?.shortcuts)
@@ -293,7 +298,7 @@ class WidgetConfigurationLandscapeRoborazziTest {
             }
             composeRule.onNode(hasText("Mute") and dialog).performClick()
             composeRule.onNode(isDialog()).assertDoesNotExist()
-            configurationPane.performScrollToNode(hasText(app.getString(R.string.widget_done)))
+            composeRule.onNodeWithText(app.getString(R.string.widget_done)).assertIsDisplayed()
             composeRule.onNodeWithText(app.getString(R.string.widget_done)).performClick()
             composeRule.waitUntil(10_000) { saved == 1 }
             val stored = app.widgets.store.configurations.value.getValue(widgetId)
@@ -334,6 +339,29 @@ class WidgetConfigurationLandscapeRoborazziTest {
             assertTrue(fixture.draft.shortcuts.all { it.remoteId == fixture.other.id })
             fixture.draft.validate()
             capture("widget_configuration_remote_changed")
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h320dp-land-night-mdpi")
+    fun landscapeLargeTextKeepsActionsVisibleAndDisablesThemWhileSaving() {
+        RuntimeEnvironment.setFontScale(2f)
+        withConfiguration(WidgetKind.PANEL, dark = true, black = true) { fixture ->
+            val app = RuntimeEnvironment.getApplication()
+            val cancel = composeRule.onNodeWithText(app.getString(R.string.widget_cancel)).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            val done = composeRule.onNodeWithText(app.getString(R.string.widget_done)).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            assertTrue(cancel.right < done.left)
+            assertEquals(cancel.center.y, done.center.y, 1f)
+            capture("widget_configuration_landscape_large_before")
+            val pane = composeRule.onNode(hasScrollAction() and hasAnyAncestor(hasTestTag("two_pane_secondary")))
+            pane.performScrollToNode(hasText(app.getString(R.string.widget_list)))
+            composeRule.onNodeWithText(app.getString(R.string.widget_list)).performClick().assertIsSelected()
+            composeRule.onNodeWithText(app.getString(R.string.widget_done)).performClick()
+            composeRule.onNodeWithText(app.getString(R.string.widget_saving)).assertIsDisplayed().assertIsNotEnabled()
+            composeRule.onNodeWithText(app.getString(R.string.widget_list)).assertIsNotEnabled()
+            composeRule.onNodeWithText(app.getString(R.string.widget_cancel)).assertIsNotEnabled()
+            assertEquals(1, fixture.saves)
+            capture("widget_configuration_landscape_large_saving")
         }
     }
 
