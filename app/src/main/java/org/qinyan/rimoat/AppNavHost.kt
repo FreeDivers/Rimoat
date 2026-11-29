@@ -14,6 +14,13 @@ import org.qinyan.rimoat.ui.motion.MotionContent
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import org.qinyan.rimoat.data.DeviceCategory
+import org.qinyan.rimoat.data.isExternalIrActive
+import org.qinyan.rimoat.i18n.UiText
+import org.qinyan.rimoat.ui.components.ScreenRotationHost
+import org.qinyan.rimoat.ui.components.rememberWideLayout
+import org.qinyan.rimoat.ui.screens.RoomManagementScreen
+import org.qinyan.rimoat.ui.screens.TrashScreen
+import org.qinyan.rimoat.ui.viewmodel.AddRemoteStep
 import org.qinyan.rimoat.ui.learning.CustomRemoteWizardScreen
 import org.qinyan.rimoat.ui.learning.LeaveLearningDraftDialog
 import org.qinyan.rimoat.ui.screens.AddRemoteScreen
@@ -117,19 +124,19 @@ internal fun AppNavHost(
     }
 
     val listViewModel = viewModel<RemoteListViewModel>(
-        factory = factories.remoteList()
+        factory = factories.remoteList
     )
 
     val addViewModel: AddRemoteViewModel? = if (addFlowInitialized || currentScreen == AppScreen.AddRemote || currentScreen is AppScreen.CustomRemoteWizard) {
         viewModel<AddRemoteViewModel>(
-            factory = factories.addRemote()
+            factory = factories.addRemote
         )
     } else null
 
     fun applyExternalDestination(destination: AppScreen, discardWizardDraft: Boolean) {
         if (destination is AppScreen.RemoteControl && repository.remotes.value.none { it.id == destination.remoteId }) {
             navigate(AppScreen.RemoteList, discardWizardDraft = discardWizardDraft)
-            listViewModel.reportError(org.qinyan.rimoat.i18n.UiText.resource(R.string.shortcut_unavailable))
+            listViewModel.reportError(UiText.resource(R.string.shortcut_unavailable))
         } else {
             if (destination == AppScreen.AddRemote) {
                 addViewModel?.reset()
@@ -173,18 +180,18 @@ internal fun AppNavHost(
     val isTargetRotationScreen = when (currentScreen) {
         is AppScreen.RemoteControl -> true
         is AppScreen.CustomRemoteWizard -> true
-        AppScreen.AddRemote -> addUiState?.step == org.qinyan.rimoat.ui.viewmodel.AddRemoteStep.WIZARD
+        AppScreen.AddRemote -> addUiState?.step == AddRemoteStep.WIZARD
         else -> false
     }
     val targetScreenKey = when (val s = currentScreen) {
         is AppScreen.RemoteControl -> "control:${s.remoteId}"
         is AppScreen.CustomRemoteWizard -> "wizard:${s.sessionId}"
-        AppScreen.AddRemote -> if (addUiState?.step == org.qinyan.rimoat.ui.viewmodel.AddRemoteStep.WIZARD) {
+        AppScreen.AddRemote -> if (addUiState?.step == AddRemoteStep.WIZARD) {
             "add_matching:${addUiState.selectedBrand?.brandIdx ?: 0}"
         } else ""
         else -> ""
     }
-    val isExternalConnected = org.qinyan.rimoat.data.isExternalIrActive(
+    val isExternalConnected = isExternalIrActive(
         transmitterType = transmitterType,
         isTransmitterReady = isTransmitterReady,
         isTransmitterForceMock = isTransmitterMock,
@@ -192,9 +199,9 @@ internal fun AppNavHost(
         isLearnerAvailable = isLearnerAvailable,
         isLearnerForceMock = isLearnerMock
     )
-    val wide = org.qinyan.rimoat.ui.components.rememberWideLayout()
+    val wide = rememberWideLayout()
 
-    org.qinyan.rimoat.ui.components.ScreenRotationHost(
+    ScreenRotationHost(
         themePreferences = themePreferences,
         isTargetRotationScreen = isTargetRotationScreen,
         targetScreenKey = targetScreenKey,
@@ -221,7 +228,7 @@ internal fun AppNavHost(
             is AppScreen.RemoteList -> {
                 RemoteListScreen(
                     viewModel = listViewModel,
-                    backupViewModel = viewModel(factory = factories.backup(), key = "home_backup"),
+                    backupViewModel = viewModel(factory = factories.backup, key = "home_backup"),
                     onSettingsClick = { navigate(AppScreen.Settings) },
                     onRemoteClick = { id -> navigate(AppScreen.RemoteControl(id)) },
                     onAddRemoteClick = {
@@ -231,11 +238,14 @@ internal fun AppNavHost(
                     }
                 )
             }
-            AppScreen.Rooms -> org.qinyan.rimoat.ui.screens.RoomManagementScreen(viewModel(factory = factories.rooms(listViewModel::onRoomEdited))) { navigate(AppScreen.Settings) }
-            AppScreen.Trash -> org.qinyan.rimoat.ui.screens.TrashScreen(viewModel(factory = factories.trash())) { navigate(AppScreen.Settings) }
+            AppScreen.Rooms -> {
+                val roomFactory = remember(factories, listViewModel) { factories.rooms(listViewModel::onRoomEdited) }
+                RoomManagementScreen(viewModel(factory = roomFactory)) { navigate(AppScreen.Settings) }
+            }
+            AppScreen.Trash -> TrashScreen(viewModel(factory = factories.trash)) { navigate(AppScreen.Settings) }
             AppScreen.Settings -> {
-                SettingsScreen(viewModel(factory = factories.settings()),
-                    backupViewModel = viewModel(factory = factories.backup(), key = "settings_backup"), onBack = { navigate(AppScreen.RemoteList) },
+                SettingsScreen(viewModel(factory = factories.settings),
+                    backupViewModel = viewModel(factory = factories.backup, key = "settings_backup"), onBack = { navigate(AppScreen.RemoteList) },
                     onRoomsClick = { navigate(AppScreen.Rooms) }, onTrashClick = { navigate(AppScreen.Trash) },
                     onAboutClick = { navigate(AppScreen.About) })
             }
@@ -247,7 +257,7 @@ internal fun AppNavHost(
                 onLibraryClick = { navigate(AppScreen.LibraryLicense(it)) })
             is AppScreen.AddRemote -> {
                 val resolvedAddVm = addViewModel ?: viewModel<AddRemoteViewModel>(
-                    factory = factories.addRemote()
+                    factory = factories.addRemote
                 )
                 AddRemoteScreen(
                     viewModel = resolvedAddVm,
@@ -278,7 +288,7 @@ internal fun AppNavHost(
             is AppScreen.RemoteControl -> {
                 val controlViewModel = viewModel<RemoteControlViewModel>(
                     viewModelStoreOwner = pageViewModelOwner(screen, pageViewModels, isChangingConfigurations),
-                    factory = factories.remoteControl(screen)
+                    factory = remember(factories, screen) { factories.remoteControl(screen) }
                 )
 
                 RemoteControlScreen(

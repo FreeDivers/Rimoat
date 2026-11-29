@@ -1,6 +1,8 @@
 package org.qinyan.rimoat
 
 import android.os.Bundle
+import android.content.Intent
+import android.os.SystemClock
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.appcompat.app.AppCompatActivity
 import androidx.activity.compose.setContent
@@ -15,17 +17,21 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
+import org.qinyan.rimoat.data.RemoteShortcutManager
+import org.qinyan.rimoat.ui.DisplayRefreshRateController
 import org.qinyan.rimoat.ui.theme.IrRemoteTheme
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 class MainActivity : AppCompatActivity() {
     private val pageViewModels by viewModels<PageViewModelStores>()
-    private val refreshRateController by lazy { org.qinyan.rimoat.ui.DisplayRefreshRateController(this) }
+    private val refreshRateController by lazy { DisplayRefreshRateController(this) }
     private var widgetDestination by mutableStateOf<AppScreen?>(null)
     private var initialColdResumeConsumed = false
 
-    private fun readWidgetDestination(intent: android.content.Intent?) {
-        org.qinyan.rimoat.data.RemoteShortcutManager.remoteIdFromIntent(intent)?.let {
+    private fun readWidgetDestination(intent: Intent?) {
+        RemoteShortcutManager.remoteIdFromIntent(intent)?.let {
             widgetDestination = AppScreen.RemoteControl(it)
             return
         }
@@ -38,7 +44,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    override fun onNewIntent(intent: android.content.Intent) {
+    override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         readWidgetDestination(intent)
@@ -49,12 +55,12 @@ class MainActivity : AppCompatActivity() {
         refreshRateController.start()
         (application as IrRemoteApplication).let { app ->
             val justCreatedProcess = !initialColdResumeConsumed &&
-                (android.os.SystemClock.uptimeMillis() - app.coldLaunchTimestampUptimeMs) in 0L..1500L
+                (SystemClock.uptimeMillis() - app.coldLaunchTimestampUptimeMs) in 0L..1500L
             initialColdResumeConsumed = true
             app.learnerManager.noHardwareLearner.refreshLanguage()
             app.applicationScope.launch { app.widgets.configurationChanged() }
             if (!justCreatedProcess) {
-                app.applicationScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                app.applicationScope.launch(Dispatchers.IO) {
                     app.transmitterManager.refreshHardware()
                 }
                 app.refreshShortcuts()
@@ -82,7 +88,7 @@ class MainActivity : AppCompatActivity() {
         val themePreferences = app.themePreferences
 
         setContent {
-            val composeView = androidx.compose.ui.platform.LocalView.current
+            val composeView = LocalView.current
             DisposableEffect(composeView) {
                 refreshRateController.bind(composeView)
                 onDispose { refreshRateController.bind(null) }
