@@ -77,17 +77,18 @@ import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
 import org.qinyan.rimoat.data.DeviceCategory
 import org.qinyan.rimoat.R
+import org.qinyan.rimoat.i18n.homeLabelRes
 
 private data class CategoryOption(val category: DeviceCategory?, @androidx.annotation.StringRes val labelRes: Int)
 
 private val categoryOptions = listOf(
     CategoryOption(null, R.string.screen_category_all),
-    CategoryOption(DeviceCategory.TV, R.string.screen_category_tv),
-    CategoryOption(DeviceCategory.AC, R.string.screen_category_ac),
-    CategoryOption(DeviceCategory.FAN, R.string.screen_category_fan),
-    CategoryOption(DeviceCategory.PROJECTOR, R.string.screen_category_projector),
-    CategoryOption(DeviceCategory.AUDIO, R.string.screen_category_audio),
-    CategoryOption(DeviceCategory.CUSTOM, R.string.screen_category_custom)
+    CategoryOption(DeviceCategory.TV, DeviceCategory.TV.homeLabelRes),
+    CategoryOption(DeviceCategory.AC, DeviceCategory.AC.homeLabelRes),
+    CategoryOption(DeviceCategory.FAN, DeviceCategory.FAN.homeLabelRes),
+    CategoryOption(DeviceCategory.PROJECTOR, DeviceCategory.PROJECTOR.homeLabelRes),
+    CategoryOption(DeviceCategory.AUDIO, DeviceCategory.AUDIO.homeLabelRes),
+    CategoryOption(DeviceCategory.CUSTOM, DeviceCategory.CUSTOM.homeLabelRes)
 )
 internal val remoteCategoryFilters = categoryOptions.map { it.category }
 

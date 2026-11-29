@@ -89,6 +89,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.LayoutDirection
 import org.qinyan.rimoat.R
+import org.qinyan.rimoat.data.DeviceCategory
+import org.qinyan.rimoat.i18n.homeLabelRes
 import org.qinyan.rimoat.i18n.UiText
 import org.qinyan.rimoat.data.RemoteProfile
 import org.qinyan.rimoat.ui.components.HardwareStatusButton
@@ -142,6 +144,8 @@ fun RemoteListScreen(
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val selectedCategory by viewModel.selectedCategory.collectAsStateWithLifecycle()
     val categories = remoteCategoryFilters
+    val categoryLabels = DeviceCategory.entries.associateWith { stringResource(it.homeLabelRes) }
+    LaunchedEffect(categoryLabels) { viewModel.setCategoryLabels(categoryLabels) }
     val layoutDirection = LocalLayoutDirection.current
     val transmitterType by viewModel.transmitterType.collectAsStateWithLifecycle()
     val isHardwareReady by viewModel.isHardwareReady.collectAsStateWithLifecycle()

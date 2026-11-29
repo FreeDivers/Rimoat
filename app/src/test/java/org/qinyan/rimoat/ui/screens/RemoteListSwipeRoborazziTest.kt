@@ -2,6 +2,7 @@ package org.qinyan.rimoat.ui.screens
 
 import android.app.Application
 import org.qinyan.rimoat.i18n.UiText
+import org.qinyan.rimoat.i18n.homeLabelRes
 import org.qinyan.rimoat.testing.collectScreenshotDifference
 import org.junit.rules.ErrorCollector
 import androidx.compose.ui.platform.LocalDensity
@@ -355,6 +356,20 @@ class RemoteListSwipeRoborazziTest {
         assertCategory(vm, DeviceCategory.TV, R.string.screen_category_tv)
         swipeBlank()
         assertCategory(vm, null, R.string.screen_category_all)
+    }
+
+    @Test fun categorySearchRecomputesWhenDisplayLanguageChanges() {
+        val vm = showHome(listOf(RemoteProfile("stable_tv", "Remote", category = DeviceCategory.TV)))
+        compose.runOnIdle {
+            vm.home.setCategoryLabels(mapOf(DeviceCategory.TV to "Television"))
+            vm.home.setSearchQuery("Television")
+        }
+        compose.waitUntil(5_000) { vm.home.filteredRemotes.value.size == 1 }
+        compose.runOnIdle { vm.home.setCategoryLabels(mapOf(DeviceCategory.TV to "テレビ")) }
+        compose.waitUntil(5_000) { vm.home.filteredRemotes.value.isEmpty() }
+        compose.runOnIdle { vm.home.setSearchQuery("テレビ") }
+        compose.waitUntil(5_000) { vm.home.filteredRemotes.value.size == 1 }
+        assertEquals("Remote", vm.home.allRemotes.value.single().name)
     }
 
     @Test fun roomEditsKeepHomeFilterAndIndependentErrors() {

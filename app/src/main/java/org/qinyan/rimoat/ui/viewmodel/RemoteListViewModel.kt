@@ -3,7 +3,6 @@ package org.qinyan.rimoat.ui.viewmodel
 import org.qinyan.rimoat.R
 import org.qinyan.rimoat.i18n.AppError
 import org.qinyan.rimoat.i18n.UiText
-import org.qinyan.rimoat.i18n.localizedLabel
 import org.qinyan.rimoat.i18n.toAppError
 import org.qinyan.rimoat.i18n.wrapped
 import androidx.lifecycle.viewModelScope
@@ -60,19 +59,24 @@ class RemoteListViewModel(
     }
     fun setRecentFirst(value: Boolean) { _recentFirst.value = value }
 
+    private val categoryLabels = MutableStateFlow<Map<DeviceCategory, String>>(emptyMap())
+    fun setCategoryLabels(labels: Map<DeviceCategory, String>) { categoryLabels.value = labels.toMap() }
+
+    private val queryAndLabels = combine(_searchQuery, categoryLabels) { query, labels -> query to labels }
+
     val filteredRemotes: StateFlow<List<RemoteProfile>> = combine(
         repository.remotes,
-        _searchQuery,
+        queryAndLabels,
         _selectedCategory, selectedRoom, _recentFirst
-    ) { remotes, query, category, room, recent ->
+    ) { remotes, search, category, room, recent ->
+        val (query, labels) = search
         remotes.filter { remote ->
             val matchesCategory = category == null || remote.category == category
             val matchesQuery = query.isBlank() ||
                 remote.name.contains(query, ignoreCase = true) ||
                 remote.brand.contains(query, ignoreCase = true) ||
                 remote.room.contains(query, ignoreCase = true) ||
-                remote.category.catalogSearchAlias.contains(query, ignoreCase = true) ||
-                localizedLabel(remote.category).contains(query, ignoreCase = true)
+                labels[remote.category]?.contains(query, ignoreCase = true) == true
             matchesCategory && matchesQuery && (room == null || remote.room == room)
         }.let { if (recent) it.sortedByDescending { remote -> remote.lastUsedAt } else it }
     }.distinctUntilChanged { old, new ->

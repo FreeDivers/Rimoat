@@ -16,6 +16,16 @@ val DeviceCategory.labelRes: Int
         DeviceCategory.CUSTOM -> R.string.control_custom
     }
 
+val DeviceCategory.homeLabelRes: Int
+    @StringRes get() = when (this) {
+        DeviceCategory.TV -> R.string.screen_category_tv
+        DeviceCategory.AC -> R.string.screen_category_ac
+        DeviceCategory.FAN -> R.string.screen_category_fan
+        DeviceCategory.AUDIO -> R.string.screen_category_audio
+        DeviceCategory.PROJECTOR -> R.string.screen_category_projector
+        DeviceCategory.CUSTOM -> R.string.screen_category_custom
+    }
+
 fun localizedLabel(value: DeviceCategory, context: Context? = null): String =
     context?.getString(value.labelRes) ?: AppStrings.get(value.labelRes)
 
