@@ -321,22 +321,16 @@ internal fun LearningKeyActions(
             )
             KeyLearnStatus.CAPTURED, KeyLearnStatus.LEARNED -> LearningActionBar(
                 primaryLabel = stringResource(R.string.screen_confirm_continue),
+                secondaryLabel = stringResource(if (page.isTestingTransmit) R.string.screen_sending else R.string.screen_test_transmit),
                 secondary = {
-                    SoundEffectOnInteraction(enabled = false) {
-                        ActionTooltip(stringResource(R.string.screen_test_transmit)) {
-                            val testLabel = stringResource(
-                                if (page.isTestingTransmit) R.string.screen_sending else R.string.screen_test_transmit
-                            )
-                            FilledTonalIconButton(
-                                onTest,
-                                modifier = Modifier.size(56.dp).semantics { contentDescription = testLabel },
-                                enabled = !page.isTestingTransmit,
-                                shapes = IconButtonDefaults.shapes()
-                            ) {
-                                if (page.isTestingTransmit) LoadingIndicator(Modifier.size(24.dp))
-                                else Icon(Icons.Rounded.PlayArrow, null, Modifier.size(24.dp))
-                            }
-                        }
+                    FilledTonalButton(
+                        onClick = onTest, shapes = ButtonDefaults.shapes(),
+                        modifier = Modifier.heightIn(min = 56.dp), enabled = !page.isTestingTransmit
+                    ) {
+                        if (page.isTestingTransmit) LoadingIndicator(Modifier.size(24.dp))
+                        else Icon(Icons.Rounded.PlayArrow, null, Modifier.size(24.dp))
+                        Spacer(Modifier.width(Spacing.small))
+                        Text(stringResource(if (page.isTestingTransmit) R.string.screen_sending else R.string.screen_test_transmit))
                     }
                 },
                 primary = { actionModifier ->

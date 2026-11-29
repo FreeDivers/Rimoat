@@ -42,7 +42,7 @@ internal fun LearningActionBar(
             secondaryLabel?.let { measurer.measure(it, style, softWrap = false).size.width }
     }
     val minimumWidth = with(LocalDensity.current) {
-        primaryWidth.toDp() + (secondaryWidth?.toDp()?.plus(32.dp) ?: 56.dp) + 64.dp
+        primaryWidth.toDp() + (secondaryWidth?.toDp()?.plus(64.dp) ?: 56.dp) + 64.dp
     }
     val motion = AppMotion.current
     val contentPadding = if (containerColor == Color.Transparent) 0.dp else Spacing.medium

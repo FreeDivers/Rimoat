@@ -103,8 +103,8 @@ class ExpressiveLearningRoborazziTest {
         }
         compose.onNode(hasText("Power") and hasClickAction()).assertIsSelected()
         capture("captured_before")
-        compose.onNodeWithContentDescription(app.getString(R.string.screen_test_transmit)).performTouchInput { click() }
-        compose.onNodeWithContentDescription(app.getString(R.string.screen_sending)).assertIsNotEnabled()
+        compose.onNodeWithText(app.getString(R.string.screen_test_transmit)).performTouchInput { click() }
+        compose.onNodeWithText(app.getString(R.string.screen_sending)).assertIsNotEnabled()
         compose.onNodeWithText(app.getString(R.string.screen_confirm_continue)).assertIsNotEnabled()
         assertEquals(1, sends)
         assertEquals(0, sounds)
@@ -428,5 +428,30 @@ class ExpressiveLearningRoborazziTest {
             learner.cancel()
             scope.cancel()
         }
+    }
+
+    @Test fun skipRemainingIsHiddenForLastKeyAndReviewKeepsSavedKeys() {
+        AppStrings.initialize(app)
+        val page = CustomRemoteWizardUiState(step = WizardStep.LEARNING, remoteName = "Remote",
+            keyQueue = listOf(
+                WizardKeyItem("power", "Power", status = KeyLearnStatus.LEARNED, capturedSignal = signal),
+                WizardKeyItem("mute", "Mute")))
+        val folder = java.nio.file.Files.createTempDirectory("learning-draft").toFile()
+        val vm = CustomRemoteWizardViewModel(
+            savedStateHandle = androidx.lifecycle.SavedStateHandle(mapOf("wizard_state" to kotlinx.serialization.json.Json.encodeToString(page))),
+            draftFile = java.io.File(folder, "draft.json"))
+        val store = androidx.lifecycle.ViewModelStore().apply { put("skip", vm) }
+        try {
+            compose.setContent { IrRemoteTheme(dynamicColor = false, darkTheme = false) { CustomRemoteWizardScreen(vm, {}, {}) } }
+            compose.onNodeWithText(app.getString(R.string.learning_skip_remaining)).assertIsDisplayed()
+            capture("skip_remaining_before")
+            compose.runOnIdle { vm.selectKey(1) }
+            compose.onNodeWithText(app.getString(R.string.learning_skip_remaining)).assertDoesNotExist()
+            capture("skip_remaining_last")
+            compose.runOnIdle { vm.selectKey(0) }
+            compose.onNodeWithText(app.getString(R.string.learning_skip_remaining)).performClick()
+            assertEquals(WizardStep.REVIEW, vm.uiState.value.step)
+            assertEquals(1, vm.uiState.value.learnedCount)
+        } finally { compose.runOnIdle { store.clear() }; folder.deleteRecursively() }
     }
 }

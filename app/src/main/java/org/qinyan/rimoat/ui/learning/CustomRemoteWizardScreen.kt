@@ -160,7 +160,8 @@ fun CustomRemoteWizardScreen(viewModel: CustomRemoteWizardViewModel, onBack: () 
                 }
                 val barActions: @Composable RowScope.() -> Unit = {
                     ScreenRotationIconButton()
-                    if (page.step == WizardStep.LEARNING) {
+                    if (page.step == WizardStep.LEARNING && page.currentIndex < page.keyQueue.lastIndex &&
+                        page.keyQueue.any { it.status != KeyLearnStatus.LEARNED }) {
                         Spacer(Modifier.width(Spacing.compact))
                         TextButton(
                             shapes = ButtonDefaults.shapes(),
@@ -170,7 +171,7 @@ fun CustomRemoteWizardScreen(viewModel: CustomRemoteWizardViewModel, onBack: () 
                             },
                             enabled = page.canFinishEarly,
                             modifier = Modifier.heightIn(min = 48.dp)
-                        ) { Text(stringResource(R.string.screen_done)) }
+                        ) { Text(stringResource(R.string.learning_skip_remaining)) }
                     }
                 }
                 if (page.step == WizardStep.LEARNING) {

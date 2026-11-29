@@ -34,7 +34,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LoadingIndicator
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -372,7 +372,7 @@ fun SingleButtonLearningDialogContent(
                                     containerColor = Color.Transparent,
                                     secondary = {
                                         SoundEffectOnInteraction(enabled = false) {
-                                            OutlinedButton(onClick = { onTestEmit(visibleState.signal) },
+                                            FilledTonalButton(onClick = { onTestEmit(visibleState.signal) },
                                                 shapes = ButtonDefaults.shapes(), enabled = !isTesting && !isSaving,
                                                 modifier = Modifier.heightIn(min = 48.dp)) {
                                                 if (isTesting) LoadingIndicator(Modifier.size(20.dp))
