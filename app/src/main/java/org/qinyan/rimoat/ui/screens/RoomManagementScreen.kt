@@ -50,6 +50,7 @@ private data class RoomPage(val room: String?, val assigning: Boolean = false)
 fun RoomManagementScreen(viewModel: RoomViewModel, onBack: () -> Unit) {
     val rooms by viewModel.rooms.collectAsStateWithLifecycle()
     val remotes by viewModel.allRemotes.collectAsStateWithLifecycle()
+    val remotesByRoom = remember(remotes) { remotes.groupBy { it.room } }
     val error by viewModel.errorMessage.collectAsStateWithLifecycle()
     val displayedError = error?.asString()
     val active = LocalMotionActive.current
@@ -93,7 +94,7 @@ fun RoomManagementScreen(viewModel: RoomViewModel, onBack: () -> Unit) {
         val roomListState = if (destination.assigning) assigningRoomsScroll else roomsScroll
         val memberListState = if (destination.assigning) assignmentScroll else membersScroll
         val room = destination.room
-        val members = remotes.filter { it.room == room }
+        val members = remotesByRoom[room].orEmpty()
         val isRoomListRoot = !wide && room == null
         val scrollBehavior = if (isRoomListRoot) TopAppBarDefaults.exitUntilCollapsedScrollBehavior() else null
         Scaffold(
@@ -151,7 +152,7 @@ fun RoomManagementScreen(viewModel: RoomViewModel, onBack: () -> Unit) {
                     }
                     itemsIndexed(allRooms, key = { _, item -> "room_$item" }) { index, item ->
                         val interactionSource = remember { MutableInteractionSource() }
-                        val count = remotes.count { it.room == item }
+                        val count = remotesByRoom[item]?.size ?: 0
                         val isSelected = wide && item == room
                         val color = if (isSelected) MaterialTheme.colorScheme.secondaryContainer else ExpressiveSurface.card
                         ExpressiveSegmentedSurface(
