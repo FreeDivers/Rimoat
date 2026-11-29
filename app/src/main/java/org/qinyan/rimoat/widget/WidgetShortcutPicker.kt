@@ -1,29 +1,28 @@
 package org.qinyan.rimoat.widget
 
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.selection.selectableGroup
+import org.qinyan.rimoat.data.RemoteProfile
+import org.qinyan.rimoat.ui.components.ExpressiveSingleChoiceRow
+import org.qinyan.rimoat.ui.components.getCategoryIcon
 import org.qinyan.rimoat.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
-import androidx.glance.appwidget.compose
 import org.qinyan.rimoat.ui.motion.MotionAlertDialog
 import org.qinyan.rimoat.ui.components.TwoPaneLayout
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun WidgetShortcutPicker(
     choosingRemote: Boolean,
@@ -40,25 +39,36 @@ internal fun WidgetShortcutPicker(
 ) {
     val context = LocalContext.current
     if (choosingRemote && currentDraft != null) {
-        MotionAlertDialog(onDismissRequest = { onDismissRemote() }, title = { Text(stringResource(R.string.widget_select_remote)) }, text = {
-            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 400.dp)) {
-                items(snapshot.profiles, key = { it.id }) { profile ->
-                    val selected = profile.id == currentDraft.remoteId
-                    ListItem(headlineContent = { Text(profile.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-                        colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
-                        supportingContent = profile.room.takeIf(String::isNotBlank)?.let { { Text(it) } },
-                        trailingContent = { RadioButton(selected, onClick = null) },
-                        modifier = Modifier.clip(MaterialTheme.shapes.medium).selectable(selected, role = Role.RadioButton) {
-                            val commands = snapshot.commands[profile.id].orEmpty()
-                            val primary = WidgetCommands.default(profile, commands, context)
-                            val keys = if (kind == WidgetKind.SINGLE) listOfNotNull(primary) else
-                                (listOfNotNull(primary) + commands.take(6).map { WidgetShortcut(profile.id, it.id) }).distinct().take(6)
-                            change(currentDraft.copy(remoteId = profile.id, shortcuts = keys))
-                            onDismissRemote()
-                        })
+        fun selectRemote(profile: RemoteProfile) {
+            val commands = snapshot.commands[profile.id].orEmpty()
+            val primary = WidgetCommands.default(profile, commands, context)
+            val keys = if (kind == WidgetKind.SINGLE) listOfNotNull(primary) else
+                (listOfNotNull(primary) + commands.take(6).map { WidgetShortcut(profile.id, it.id) }).distinct().take(6)
+            change(currentDraft.copy(remoteId = profile.id, shortcuts = keys))
+            onDismissRemote()
+        }
+        MotionAlertDialog(
+            onDismissRequest = onDismissRemote,
+            title = { Text(stringResource(R.string.widget_select_remote)) },
+            text = {
+                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 400.dp).selectableGroup(),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    itemsIndexed(snapshot.profiles, key = { _, profile -> profile.id }) { index, profile ->
+                        ExpressiveSingleChoiceRow(
+                            title = profile.name, description = profile.room.takeIf(String::isNotBlank),
+                            icon = getCategoryIcon(profile), index = index, count = snapshot.profiles.size,
+                            selected = profile.id == currentDraft.remoteId,
+                            onClick = { selectRemote(profile) }
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = onDismissRemote, shapes = ButtonDefaults.shapes()) {
+                    Text(stringResource(R.string.widget_cancel))
                 }
             }
-        }, confirmButton = { TextButton(shapes = ButtonDefaults.shapes(), onClick = { onDismissRemote() }) { Text(stringResource(R.string.widget_cancel)) } })
+        )
     }
     if (choosing && currentDraft != null) {
         val draft = currentDraft
