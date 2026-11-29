@@ -1,6 +1,7 @@
 package org.qinyan.rimoat.ui.screens
 
 import android.app.Application
+import android.content.ClipboardManager
 import android.content.res.Configuration
 import android.os.Looper
 import androidx.compose.runtime.CompositionLocalProvider
@@ -228,9 +229,11 @@ class ManagementLandscapeRoborazziTest {
         var opened = 0
         composeRule.setContent { IrRemoteTheme(darkTheme = true, dynamicColor = false) { AboutScreen({}, { opened++ }) } }
         assertPanes()
-        val repository = composeRule.onNodeWithText(app.getString(R.string.about_repository_url))
+        val repository = composeRule.onNodeWithContentDescription(app.getString(R.string.about_repository_url))
         repository.assertHeightIsAtLeast(64.dp)
         capture("about_large_before")
+        repository.performTouchInput { longClick() }
+        assertEquals(app.getString(R.string.about_repository_url), app.getSystemService(ClipboardManager::class.java).primaryClip!!.getItemAt(0).text.toString())
         composeRule.onNodeWithText(app.getString(R.string.about_license)).performScrollTo().performClick()
         assertEquals(1, opened)
         capture("about_large_scrolled")
@@ -259,8 +262,9 @@ class ManagementLandscapeRoborazziTest {
         }
         assertEquals(2f, app.resources.configuration.fontScale, 0f)
         capture("about_narrow_${name}_before")
-        val repository = composeRule.onNodeWithText(app.getString(R.string.about_repository_url))
-        repository.performScrollTo().assertHeightIsAtLeast(64.dp)
+        val repository = composeRule.onNodeWithContentDescription(app.getString(R.string.about_repository_url))
+        repository.performScrollTo().assertHeightIsAtLeast(64.dp).performTouchInput { longClick() }
+        assertEquals(app.getString(R.string.about_repository_url), app.getSystemService(ClipboardManager::class.java).primaryClip!!.getItemAt(0).text.toString())
         composeRule.onNodeWithText(app.getString(R.string.about_license)).performScrollTo().performClick()
         assertEquals(1, opened)
         capture("about_narrow_${name}_after")

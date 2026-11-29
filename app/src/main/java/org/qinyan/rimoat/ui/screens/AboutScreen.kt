@@ -2,9 +2,12 @@ package org.qinyan.rimoat.ui.screens
 
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.res.Configuration
 import androidx.core.net.toUri
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
@@ -31,7 +34,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import org.qinyan.rimoat.R
@@ -61,6 +67,8 @@ fun AboutScreen(onBack: () -> Unit, onLicensesClick: () -> Unit, modifier: Modif
 private fun AboutContent(versionName: String, onBack: () -> Unit, onLicensesClick: () -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val repositoryUrl = stringResource(R.string.about_repository_url)
+    val repositoryLabel = stringResource(R.string.about_repository)
+    val copyLabel = stringResource(android.R.string.copy)
     val unavailableMessage = stringResource(R.string.about_repository_unavailable)
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -146,16 +154,27 @@ private fun AboutContent(versionName: String, onBack: () -> Unit, onLicensesClic
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     ListItem(
-                        modifier = Modifier.clickable(interactionSource = repositoryInteraction, indication = ripple(), role = Role.Button) {
-                            try {
-                                context.startActivity(Intent(Intent.ACTION_VIEW, repositoryUrl.toUri()))
-                            } catch (_: ActivityNotFoundException) {
-                                scope.launch { snackbar.showSnackbar(unavailableMessage, duration = SnackbarDuration.Short) }
+                        modifier = Modifier.combinedClickable(
+                            interactionSource = repositoryInteraction, indication = ripple(), role = Role.Button,
+                            onLongClickLabel = copyLabel,
+                            onLongClick = {
+                                context.getSystemService(ClipboardManager::class.java)
+                                    .setPrimaryClip(ClipData.newPlainText(repositoryLabel, repositoryUrl))
+                            },
+                            onClick = {
+                                try {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, repositoryUrl.toUri()))
+                                } catch (_: ActivityNotFoundException) {
+                                    scope.launch { snackbar.showSnackbar(unavailableMessage, duration = SnackbarDuration.Short) }
+                                }
                             }
-                        }.heightIn(min = 64.dp),
+                        ).heightIn(min = 64.dp),
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                         headlineContent = { Text(stringResource(R.string.about_repository)) },
-                        supportingContent = { Text(repositoryUrl) },
+                        supportingContent = {
+                            Text(repositoryUrl.removePrefix("https://"), maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.clearAndSetSemantics { contentDescription = repositoryUrl })
+                        },
                         leadingContent = {
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
