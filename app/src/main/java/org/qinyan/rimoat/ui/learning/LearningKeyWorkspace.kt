@@ -5,6 +5,7 @@ import org.qinyan.rimoat.R
 import org.qinyan.rimoat.i18n.asString
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
@@ -20,6 +21,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -33,24 +35,24 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import org.qinyan.rimoat.hardware.learning.LearnerType
 import org.qinyan.rimoat.hardware.learning.LearningState
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.role
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 import org.qinyan.rimoat.ui.components.*
 
 /** One current key, one status region, and a separate fixed action dock. */
 @Composable
 internal fun LearningKeyWorkspace(
-    page: CustomRemoteWizardUiState, learner: LearningState, learnerType: LearnerType,
+    page: CustomRemoteWizardUiState, learner: () -> LearningState, learnerType: LearnerType,
     available: Boolean, receiveConfirmed: Boolean, mock: Boolean,
     onMock: (Boolean) -> Unit, onSelect: (Int) -> Unit, onAdd: () -> Unit,
     onRecord: () -> Unit,
@@ -106,9 +108,7 @@ internal fun LearningKeyWorkspace(
                                     Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
                                     style = MaterialTheme.typography.bodyLarge
                                 )
-                                IrListeningRipple(
-                                    remainingSeconds = (learner as? LearningState.Listening)?.remainingSeconds ?: 30,
-                                    totalSeconds = (learner as? LearningState.Listening)?.totalSeconds ?: 30)
+                                LearningReceiverCountdown(learner)
                             }
                             KeyLearnStatus.CAPTURED, KeyLearnStatus.LEARNED -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 Text(
@@ -149,16 +149,22 @@ internal fun LearningKeyWorkspace(
             }
         }
     }
-    val keyGrid: @Composable ColumnScope.() -> Unit = {
+    val labels = page.keyQueue.map { it.displayLabel() }
+    val textMeasurer = rememberTextMeasurer()
+    val labelStyle = MaterialTheme.typography.labelLarge
+    val density = LocalDensity.current
+    val labelWidth = remember(labels, labelStyle, density, textMeasurer) {
+        labels.maxOfOrNull { textMeasurer.measure(it, labelStyle, softWrap = false).size.width } ?: 0
+    }
+    val minimumKeyWidth = with(density) { labelWidth.toDp() } + 80.dp
+    val gridHeader: @Composable () -> Unit = {
         Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.screen_buttons), Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleSmall)
             ActionIconButton(stringResource(R.string.screen_add_button), onAdd) { Icon(Icons.Rounded.Add, contentDescription = null) }
         }
-        val textMeasurer = rememberTextMeasurer()
-        val labelStyle = MaterialTheme.typography.labelLarge
-        val labelWidth = page.keyQueue.maxOfOrNull { textMeasurer.measure(it.displayLabel(), labelStyle, softWrap = false).size.width } ?: 0
-        // Reserve enough room for the label, checkmark, and toggle button padding.
-        val minimumKeyWidth = with(LocalDensity.current) { labelWidth.toDp() } + 80.dp
+    }
+    val keyGrid: @Composable ColumnScope.() -> Unit = {
+        gridHeader()
         BoxWithConstraints(Modifier.fillMaxWidth()) {
         val columns = (3 downTo 1).first { maxWidth >= minimumKeyWidth * it + 8.dp * (it - 1) || it == 1 }
         Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 12.dp)) {
@@ -166,61 +172,8 @@ internal fun LearningKeyWorkspace(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     row.forEachIndexed { columnIndex, item ->
                         val index = rowIndex * columns + columnIndex
-                        val learned = item.status == KeyLearnStatus.LEARNED
-                        val current = page.currentIndex == index
-                        val container by animateColorAsState(
-                            when {
-                                learned -> MaterialTheme.colorScheme.primaryContainer
-                                current -> MaterialTheme.colorScheme.secondaryContainer
-                                else -> ExpressiveSurface.card
-                            },
-                            motion.fastEffectsSpec(), label = "LearnedKeyColor")
-                        val content = when {
-                            learned -> MaterialTheme.colorScheme.onPrimaryContainer
-                            current -> MaterialTheme.colorScheme.onSecondaryContainer
-                            else -> MaterialTheme.colorScheme.onSurface
-                        }
-                        val keyStateDescription = stringResource(when (item.status) {
-                            KeyLearnStatus.LEARNED -> R.string.screen_learned
-                            KeyLearnStatus.CAPTURED -> R.string.screen_awaiting_confirm
-                            KeyLearnStatus.LEARNING -> R.string.screen_receiving
-                            KeyLearnStatus.SKIPPED -> R.string.screen_skipped
-                            KeyLearnStatus.PENDING -> R.string.screen_unlearned
-                        })
-                        val interactionSource = remember { MutableInteractionSource() }
-                        val keyShape = rememberExpressiveShape(interactionSource, RoundedCornerShape(16.dp), RoundedCornerShape(22.dp))
-                        Surface(
-                            shape = keyShape,
-                            color = container,
-                            contentColor = content,
-                            border = if (current) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp)
-                                .clip(keyShape)
-                                .clickable(
-                                    interactionSource = interactionSource,
-                                    indication = ripple(),
-                                    role = Role.RadioButton
-                                ) {
-                                    HapticHelper.performSelection(haptic, context)
-                                    onSelect(index)
-                                }
-                                .semantics {
-                                    stateDescription = keyStateDescription
-                                    selected = current
-                                    role = Role.RadioButton
-                                }
-                        ) {
-                            Box(
-                                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(item.displayLabel(), Modifier.fillMaxWidth().padding(horizontal = 20.dp), style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center)
-                                if (learned)
-                                    Icon(Icons.Rounded.Check, null, Modifier.align(Alignment.CenterStart).size(16.dp))
-                            }
-                        }
+                        LearningKeyTile(item, labels[index], page.currentIndex == index,
+                            onSelect = { onSelect(index) }, modifier = Modifier.weight(1f))
                     }
                     repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                 }
@@ -230,6 +183,27 @@ internal fun LearningKeyWorkspace(
     }
     val wide = rememberWideLayout()
     BoxWithConstraints(modifier) {
+        val lazyKeys = page.keyQueue.size > 32
+        val lazyGrid: @Composable (Modifier, Boolean) -> Unit = { gridModifier, withStatus ->
+            BoxWithConstraints(gridModifier) {
+                val cellWidth = maxOf(minimumKeyWidth, (maxWidth - 16.dp) / 3).coerceAtMost(maxWidth)
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(cellWidth),
+                    modifier = Modifier.fillMaxSize().testTag("learning_key_grid"),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(bottom = 12.dp)
+                ) {
+                    if (withStatus) item(span = { GridItemSpan(maxLineSpan) }) {
+                        Column { status(); Spacer(Modifier.height(8.dp)) }
+                    }
+                    item(span = { GridItemSpan(maxLineSpan) }) { gridHeader() }
+                    itemsIndexed(page.keyQueue, key = { _, item -> item.id }) { index, item ->
+                        LearningKeyTile(item, labels[index], page.currentIndex == index, { onSelect(index) })
+                    }
+                }
+            }
+        }
         if (wide) {
             TwoPaneLayout(Modifier.fillMaxSize(),
                 primary = {
@@ -239,8 +213,11 @@ internal fun LearningKeyWorkspace(
                     }
                 },
                 secondary = {
-                    Column(Modifier.fillMaxSize().verticalScroll(secondaryScroll).padding(8.dp)) { keyGrid() }
+                    if (lazyKeys) lazyGrid(Modifier.fillMaxSize().padding(8.dp), false)
+                    else Column(Modifier.fillMaxSize().verticalScroll(secondaryScroll).padding(8.dp)) { keyGrid() }
                 })
+        } else if (lazyKeys) {
+            lazyGrid(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp), true)
         } else {
             Column(Modifier.fillMaxSize().verticalScroll(primaryScroll).padding(horizontal = 16.dp, vertical = 8.dp)) {
                 status()
@@ -249,6 +226,77 @@ internal fun LearningKeyWorkspace(
             }
         }
     }
+}
+
+@Composable
+private fun LearningKeyTile(
+    item: WizardKeyItem, label: String, current: Boolean, onSelect: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val haptic = LocalHapticFeedback.current
+    val context = LocalContext.current
+    val motion = AppMotion.current
+    val learned = item.status == KeyLearnStatus.LEARNED
+    val container by animateColorAsState(
+        when {
+            learned -> MaterialTheme.colorScheme.primaryContainer
+            current -> MaterialTheme.colorScheme.secondaryContainer
+            else -> ExpressiveSurface.card
+        },
+        motion.fastEffectsSpec(), label = "LearnedKeyColor")
+    val content = when {
+        learned -> MaterialTheme.colorScheme.onPrimaryContainer
+        current -> MaterialTheme.colorScheme.onSecondaryContainer
+        else -> MaterialTheme.colorScheme.onSurface
+    }
+    val keyStateDescription = stringResource(when (item.status) {
+        KeyLearnStatus.LEARNED -> R.string.screen_learned
+        KeyLearnStatus.CAPTURED -> R.string.screen_awaiting_confirm
+        KeyLearnStatus.LEARNING -> R.string.screen_receiving
+        KeyLearnStatus.SKIPPED -> R.string.screen_skipped
+        KeyLearnStatus.PENDING -> R.string.screen_unlearned
+    })
+    val interactionSource = remember { MutableInteractionSource() }
+    val keyShape = rememberExpressiveShape(interactionSource, RoundedCornerShape(16.dp), RoundedCornerShape(22.dp))
+    Surface(
+        shape = keyShape,
+        color = container,
+        contentColor = content,
+        border = if (current) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .clip(keyShape)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = ripple(),
+                role = Role.RadioButton
+            ) {
+                HapticHelper.performSelection(haptic, context)
+                onSelect()
+            }
+            .semantics {
+                stateDescription = keyStateDescription
+                selected = current
+                role = Role.RadioButton
+            }
+    ) {
+        Box(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(label, Modifier.fillMaxWidth().padding(horizontal = 20.dp), style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center)
+            if (learned)
+                Icon(Icons.Rounded.Check, null, Modifier.align(Alignment.CenterStart).size(16.dp))
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun LearningReceiverCountdown(learner: () -> LearningState) {
+    val listening = learner() as? LearningState.Listening
+    IrListeningRipple(remainingSeconds = listening?.remainingSeconds ?: 30,
+        totalSeconds = listening?.totalSeconds ?: 30)
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)

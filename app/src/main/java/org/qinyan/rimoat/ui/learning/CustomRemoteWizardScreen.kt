@@ -96,7 +96,7 @@ fun CustomRemoteWizardScreen(viewModel: CustomRemoteWizardViewModel, onBack: () 
         learnerManager = viewModel.learnerManager
     ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val learner by viewModel.learnerState.collectAsStateWithLifecycle()
+    val learner = viewModel.learnerState.collectAsStateWithLifecycle()
     val learnerType by viewModel.learnerType.collectAsStateWithLifecycle()
     val available by viewModel.isHardwareAvailable.collectAsStateWithLifecycle()
     val mock by viewModel.forceMockMode.collectAsStateWithLifecycle()
@@ -206,7 +206,7 @@ fun CustomRemoteWizardScreen(viewModel: CustomRemoteWizardViewModel, onBack: () 
                     modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)
                 )
                 WizardStep.LEARNING -> LearningKeyWorkspace(
-                    page = page, learner = learner, learnerType = learnerType,
+                    page = page, learner = { learner.value }, learnerType = learnerType,
                     available = available, receiveConfirmed = confirmed, mock = mock,
                     onMock = { viewModel.setForceMockMode(it) },
                     onSelect = viewModel::selectKey,
@@ -286,9 +286,12 @@ internal fun LearningSetupContent(
     val textMeasurer = rememberTextMeasurer()
     val categoryLabelStyle = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
     val categoryLabels = ApplianceType.entries.map { it to it.label() }
-    val labelWidth = categoryLabels.maxOfOrNull { (_, label) ->
-        textMeasurer.measure(label, categoryLabelStyle, softWrap = false).size.width
-    } ?: 0
+    val density = LocalDensity.current
+    val labelWidth = remember(categoryLabels, categoryLabelStyle, density, textMeasurer) {
+        categoryLabels.maxOfOrNull { (_, label) ->
+            textMeasurer.measure(label, categoryLabelStyle, softWrap = false).size.width
+        } ?: 0
+    }
     val minimumCardWidth = with(LocalDensity.current) { labelWidth.toDp() } + 24.dp
     val brandFocusRequester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current

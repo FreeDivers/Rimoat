@@ -306,7 +306,7 @@ class AddLearningLandscapeRoborazziTest {
                 if (index == page.currentIndex) key.copy(status = KeyLearnStatus.LEARNING) else key })
         }
         show {
-            LearningKeyWorkspace(page, LearningState.Idle, LearnerType.MOCK, true, false, true, {},
+            LearningKeyWorkspace(page, { LearningState.Idle }, LearnerType.MOCK, true, false, true, {},
                 { page = page.copy(currentIndex = it) }, {}, record, Modifier.fillMaxSize(), actions = {
                     LearningKeyActions(page, true, record, {}, {}, {}, {}, inPane = true)
                 })

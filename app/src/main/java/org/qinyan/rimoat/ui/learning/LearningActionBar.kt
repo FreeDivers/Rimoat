@@ -13,6 +13,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -34,8 +35,11 @@ internal fun LearningActionBar(
 ) {
     val measurer = rememberTextMeasurer()
     val style = MaterialTheme.typography.labelLarge
-    val primaryWidth = measurer.measure(primaryLabel, style, softWrap = false).size.width
-    val secondaryWidth = secondaryLabel?.let { measurer.measure(it, style, softWrap = false).size.width }
+    val density = LocalDensity.current
+    val (primaryWidth, secondaryWidth) = remember(primaryLabel, secondaryLabel, style, density, measurer) {
+        measurer.measure(primaryLabel, style, softWrap = false).size.width to
+            secondaryLabel?.let { measurer.measure(it, style, softWrap = false).size.width }
+    }
     val minimumWidth = with(LocalDensity.current) {
         primaryWidth.toDp() + (secondaryWidth?.toDp()?.plus(32.dp) ?: 56.dp) + 64.dp
     }

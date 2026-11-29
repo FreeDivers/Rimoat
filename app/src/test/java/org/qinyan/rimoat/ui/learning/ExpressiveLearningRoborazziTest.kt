@@ -93,7 +93,7 @@ class ExpressiveLearningRoborazziTest {
                             page = page.copy(isTestingTransmit = true)
                         })
                     }) { padding ->
-                        LearningKeyWorkspace(page, LearningState.Captured(signal), LearnerType.MOCK,
+                        LearningKeyWorkspace(page, { LearningState.Captured(signal) }, LearnerType.MOCK,
                             available = true, receiveConfirmed = false, mock = true,
                             onMock = {}, onSelect = { page = page.copy(currentIndex = it) }, onAdd = {}, onRecord = {},
                             modifier = Modifier.fillMaxSize().padding(padding))
@@ -266,7 +266,7 @@ class ExpressiveLearningRoborazziTest {
             IrRemoteTheme(dynamicColor = false) {
                 CapturedSignalFeedback(item) { captures++ }
                 LearningKeyWorkspace(CustomRemoteWizardUiState(step = WizardStep.LEARNING, keyQueue = listOf(item)),
-                    LearningState.Idle, LearnerType.MOCK, true, false, true, {}, {}, {}, {})
+                    { LearningState.Idle }, LearnerType.MOCK, true, false, true, {}, {}, {}, {})
             }
         }
         compose.runOnIdle { item = item.copy(status = KeyLearnStatus.CAPTURED, capturedSignal = signal) }
@@ -285,6 +285,26 @@ class ExpressiveLearningRoborazziTest {
         compose.runOnIdle { item = item.copy(capturedSignal = signal.copy(patternMicros = intArrayOf(9000, 2250, 560))) }
         compose.waitForIdle()
         assertEquals(3, captures)
+    }
+
+    @Test fun largeQueueComposesVisibleKeysAndKeepsSelectionWhileCountdownChanges() {
+        var seconds by mutableStateOf(20)
+        var page by mutableStateOf(CustomRemoteWizardUiState(step = WizardStep.LEARNING,
+            keyQueue = List(256) { WizardKeyItem("key_$it", "Key $it", status = if (it == 0) KeyLearnStatus.LEARNING else KeyLearnStatus.PENDING) }))
+        compose.setContent {
+            IrRemoteTheme(dynamicColor = false) {
+                LearningKeyWorkspace(page, { LearningState.Listening(seconds, 30) }, LearnerType.MOCK,
+                    true, false, true, {}, { page = page.copy(currentIndex = it) }, {}, {}, Modifier.fillMaxSize())
+            }
+        }
+        compose.onNode(hasText("Key 255") and hasClickAction()).assertDoesNotExist()
+        compose.onNodeWithContentDescription(app.getString(R.string.screen_receive_remaining, 20)).assertIsDisplayed()
+        compose.runOnIdle { seconds = 10 }
+        compose.onNodeWithContentDescription(app.getString(R.string.screen_receive_remaining, 10)).assertIsDisplayed()
+        compose.onNodeWithTag("learning_key_grid").performScrollToNode(hasText("Key 255"))
+        compose.onNode(hasText("Key 255") and hasClickAction()).performClick().assertIsSelected()
+        assertEquals(255, page.currentIndex)
+        assertEquals(256, page.keyQueue.size)
     }
 
     @Test fun brandLoadFailureCanRetryWithoutLosingQuery() {
