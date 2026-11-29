@@ -2,7 +2,12 @@ package org.qinyan.rimoat
 
 import android.content.Intent
 import android.graphics.Bitmap
+import android.window.BackEvent
+import android.window.OnBackAnimationCallback
 import androidx.activity.BackEventCompat
+import androidx.navigationevent.OnBackInvokedDefaultInput
+import androidx.navigationevent.OnBackInvokedInput
+import androidx.navigationevent.findViewTreeNavigationEventDispatcherOwner
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
@@ -195,6 +200,85 @@ class PredictiveBackRoborazziTest {
             completeMovingBack(scenario)
             compose.onNodeWithText(app.getString(R.string.settings_title)).assertIsDisplayed()
         }
+    }
+
+    @Test fun onBackAnimationCallbackTracksAboutToSettingsAndHomeInDarkTheme() {
+        app.themePreferences.setColorMode(AppColorMode.DARK)
+        launch().use { scenario ->
+            awaitHome()
+            scenario.onActivity { activity ->
+                assertEquals(activity, activity.window.decorView.findViewTreeNavigationEventDispatcherOwner())
+                assertFalse(activity.onBackPressedDispatcher.hasEnabledCallbacks())
+            }
+
+            openSettings()
+            compose.onNode(hasScrollAction())
+                .performScrollToNode(hasText(app.getString(R.string.settings_about)))
+            compose.onNodeWithText(app.getString(R.string.settings_about)).performClick()
+            compose.onNodeWithText(app.getString(R.string.about_title)).assertIsDisplayed()
+            val beforeAbout = frame()
+
+            val animationCallback = resolveDefaultOnBackAnimationCallback(scenario)
+            scenario.onActivity {
+                animationCallback.onBackStarted(BackEvent(0f, 0f, 0f, BackEvent.EDGE_RIGHT))
+                animationCallback.onBackProgressed(BackEvent(0f, 0f, 0.35f, BackEvent.EDGE_RIGHT))
+            }
+            compose.waitForIdle()
+            assertFramesDiffer(beforeAbout, frame())
+            capture("about_back_right_preview")
+
+            scenario.onActivity { animationCallback.onBackInvoked() }
+            compose.waitForIdle()
+            compose.onNodeWithText(app.getString(R.string.settings_title)).assertIsDisplayed()
+            capture("about_back_right_settled")
+
+            val beforeSettings = frame()
+            scenario.onActivity {
+                animationCallback.onBackStarted(BackEvent(0f, 0f, 0f, BackEvent.EDGE_RIGHT))
+                animationCallback.onBackProgressed(BackEvent(0f, 0f, 0.4f, BackEvent.EDGE_RIGHT))
+            }
+            compose.waitForIdle()
+            assertFramesDiffer(beforeSettings, frame())
+
+            scenario.onActivity { animationCallback.onBackInvoked() }
+            compose.waitForIdle()
+            compose.onNodeWithContentDescription(app.getString(R.string.screen_settings)).assertIsDisplayed()
+            scenario.onActivity { activity ->
+                assertFalse(activity.onBackPressedDispatcher.hasEnabledCallbacks())
+            }
+        }
+    }
+
+    private fun resolveDefaultOnBackAnimationCallback(scenario: ActivityScenario<MainActivity>): OnBackAnimationCallback {
+        lateinit var callback: OnBackAnimationCallback
+        scenario.onActivity { activity ->
+            assertTrue(activity.onBackPressedDispatcher.hasEnabledCallbacks())
+            val dispatcher = activity.navigationEventDispatcher
+            val processorField = dispatcher.javaClass.getDeclaredField("sharedProcessor").apply { isAccessible = true }
+            val processor = processorField.get(dispatcher)!!
+            val inputsField = processor.javaClass.getDeclaredField("defaultInputs").apply { isAccessible = true }
+            val inputs = inputsField.get(processor)!!
+            var defaultInput: OnBackInvokedDefaultInput? = null
+            inputs.javaClass.methods.firstOrNull { it.name == "forEach" }?.let { _ -> }
+            val elementsField = inputs.javaClass.superclass.getDeclaredField("elements").apply { isAccessible = true }
+            val elements = elementsField.get(inputs) as Array<*>
+            for (element in elements) {
+                if (element is OnBackInvokedDefaultInput) {
+                    defaultInput = element
+                    break
+                }
+            }
+            val input = requireNotNull(defaultInput) { "Expected OnBackInvokedDefaultInput on NavigationEventDispatcher" }
+            val registeredField = OnBackInvokedInput::class.java.getDeclaredField("backInvokedCallbackRegistered").apply {
+                isAccessible = true
+            }
+            assertTrue(registeredField.getBoolean(input))
+            val cbField = OnBackInvokedInput::class.java.getDeclaredField("onBackInvokedCallback").apply {
+                isAccessible = true
+            }
+            callback = cbField.get(input) as OnBackAnimationCallback
+        }
+        return callback
     }
 
     private fun launch(): ActivityScenario<MainActivity> =
