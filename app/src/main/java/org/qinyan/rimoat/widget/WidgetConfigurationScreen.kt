@@ -33,6 +33,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.unit.dp
 import org.qinyan.rimoat.IrRemoteApplication
 import org.qinyan.rimoat.data.RemoteProfile
@@ -175,9 +176,10 @@ internal fun WidgetConfigurationContent(
                     TextButton(onClick = onAddRemote, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.widget_add_remote)) }
                 }
                 if (kind != WidgetKind.PANEL) {
-                    item { Text(stringResource(R.string.widget_category_remote), style = MaterialTheme.typography.titleSmall) }
+                    item { ConfigurationHeading(R.string.widget_category_remote) }
                     item(key = "selected_remote") {
                         val profile = snapshot.profiles.firstOrNull { it.id == draft.remoteId }
+                        val selectLabel = stringResource(R.string.widget_select_remote)
                         val interaction = remember { MutableInteractionSource() }
                         ExpressiveSegmentedSurface(index = 0, count = 1, interactionSource = interaction) {
                         ListItem(headlineContent = { Text(profile?.name ?: stringResource(R.string.widget_select_remote)) },
@@ -186,11 +188,11 @@ internal fun WidgetConfigurationContent(
                             trailingContent = { Icon(Icons.Rounded.ChevronRight, null) },
                             colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
                             modifier = Modifier.clickable(interactionSource = interaction, indication = ripple(),
-                                enabled = !saving) { choosingRemote = true })
+                                enabled = !saving, role = Role.Button, onClickLabel = selectLabel) { choosingRemote = true })
                         }
                     }
                 }
-                item { Text(stringResource(R.string.widget_shortcuts), style = MaterialTheme.typography.titleSmall) }
+                item { ConfigurationHeading(R.string.widget_shortcuts) }
                 items(draft.shortcuts, key = { "shortcut:${it.remoteId}:${it.buttonId}" }) { shortcut ->
                     val index = draft.shortcuts.indexOf(shortcut)
                     val profile = snapshot.profiles.firstOrNull { it.id == shortcut.remoteId }
@@ -243,7 +245,7 @@ internal fun WidgetConfigurationContent(
                     }
                 }
                 if (kind == WidgetKind.PANEL) item {
-                    Text(stringResource(R.string.widget_button_layout), style = MaterialTheme.typography.titleSmall)
+                    ConfigurationHeading(R.string.widget_button_layout)
                     FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         ToggleButton(checked = draft.arrangement == WidgetArrangement.GRID,
                             onCheckedChange = { change(draft.copy(arrangement = WidgetArrangement.GRID)) },
@@ -273,6 +275,11 @@ internal fun WidgetConfigurationContent(
         change = ::change, onChooseRemote = { chooseRemoteId = it },
         onDismissRemote = { choosingRemote = false }, onDismissShortcut = { choosing = false })
     }
+}
+
+@Composable
+private fun ConfigurationHeading(@androidx.annotation.StringRes label: Int) {
+    Text(stringResource(label), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleSmall)
 }
 
 private fun LazyListScope.configurationItems(entries: List<RecordedItem>) {
@@ -419,7 +426,7 @@ internal fun ConfigurationPreview(widgetId: Int, preview: WidgetPreview, kind: W
         AppWidgetManager.getInstance(context).getAppWidgetInfo(widgetId)
     }
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(stringResource(R.string.widget_preview), Modifier.align(Alignment.Start), style = MaterialTheme.typography.labelMedium,
+        Text(stringResource(R.string.widget_preview), Modifier.align(Alignment.Start).semantics { heading() }, style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(12.dp))
         BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {

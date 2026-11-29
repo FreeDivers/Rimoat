@@ -82,13 +82,17 @@ internal fun WidgetShortcutPicker(
             properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = !showTwoPane),
             text = {
                 val remotes: @Composable () -> Unit = {
-                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 400.dp)) {
-                    items(snapshot.profiles, key = { it.id }) { profile ->
-                        ListItem(headlineContent = { Text(profile.name) }, supportingContent = if (profile.room.isNotBlank()) ({ Text(profile.room) }) else null,
-                            colors = ListItemDefaults.colors(containerColor = if (showTwoPane && selectedProfile?.id == profile.id) MaterialTheme.colorScheme.secondaryContainer else androidx.compose.ui.graphics.Color.Transparent),
-                            modifier = Modifier.clickable { onChooseRemote(profile.id) })
+                    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 400.dp).selectableGroup(),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        itemsIndexed(snapshot.profiles, key = { _, profile -> profile.id }) { index, profile ->
+                            ExpressiveSingleChoiceRow(
+                                title = profile.name, description = profile.room.takeIf(String::isNotBlank),
+                                index = index, count = snapshot.profiles.size,
+                                selected = profile.id == selectedProfile?.id,
+                                onClick = { onChooseRemote(profile.id) }
+                            )
+                        }
                     }
-                }
                 }
                 val buttons: @Composable () -> Unit = {
                 LazyColumn(Modifier.fillMaxWidth().heightIn(max = 400.dp)) {
@@ -97,9 +101,10 @@ internal fun WidgetShortcutPicker(
                         if (commands.isEmpty()) item { Text(stringResource(R.string.widget_no_buttons)) }
                         items(commands, key = { it.id }) { command ->
                             val shortcut = WidgetShortcut(selectedProfile.id, command.id)
+                            val clickLabel = stringResource(R.string.widget_select_shortcut)
                             ListItem(headlineContent = { Text(command.displayLabel(selectedProfile, context)) }, trailingContent = if (shortcut in draft.shortcuts) ({ Icon(Icons.Rounded.Check, stringResource(R.string.widget_selected)) }) else null,
                                 colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
-                                modifier = Modifier.clickable {
+                                modifier = Modifier.clickable(role = Role.Button, onClickLabel = clickLabel) {
                                     val next = when (kind) {
                                         WidgetKind.SINGLE -> listOf(shortcut)
                                         WidgetKind.PANEL -> (draft.shortcuts + shortcut).distinct()

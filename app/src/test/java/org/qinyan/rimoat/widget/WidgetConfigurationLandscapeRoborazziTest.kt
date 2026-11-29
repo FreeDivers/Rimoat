@@ -1,5 +1,6 @@
 package org.qinyan.rimoat.widget
 
+import androidx.compose.ui.semantics.SemanticsProperties
 import android.app.Activity
 import android.os.Looper
 import android.view.View
@@ -212,6 +213,9 @@ class WidgetConfigurationLandscapeRoborazziTest {
             composeRule.onNode(hasText("Input") and dialog).performClick()
             composeRule.onNode(isDialog()).assertDoesNotExist()
             configurationPane.performScrollToNode(hasText(app.getString(R.string.widget_list)))
+            val heading = composeRule.onNodeWithText(app.getString(R.string.widget_button_layout))
+                .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)).fetchSemanticsNode().boundsInRoot
+            assertTrue(heading.bottom <= composeRule.onNodeWithText(app.getString(R.string.widget_grid)).fetchSemanticsNode().boundsInRoot.top)
             composeRule.onNodeWithText(app.getString(R.string.widget_grid)).assertIsSelected()
             composeRule.onNodeWithText(app.getString(R.string.widget_list)).assertIsNotSelected().performClick().assertIsSelected()
             composeRule.onNodeWithText(app.getString(R.string.widget_grid)).assertIsNotSelected()
