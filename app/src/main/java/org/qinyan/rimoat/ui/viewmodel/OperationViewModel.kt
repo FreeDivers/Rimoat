@@ -26,13 +26,13 @@ abstract class OperationViewModel : ViewModel() {
 
     fun clearError() = setOperationError(null)
 
-    protected fun performStorageOperation(block: suspend () -> Unit) {
+    protected fun performStorageOperation(onError: ((UiText) -> Unit)? = null, block: suspend () -> Unit) {
         viewModelScope.launch {
             try { block() }
             catch (e: CancellationException) { throw e }
             catch (e: Exception) {
                 val error = e.toAppError(R.string.msg_storage_unavailable).wrapped(R.string.msg_operation_failed)
-                setOperationError(error)
+                if (onError != null) onError(error.message) else setOperationError(error)
             }
         }
     }

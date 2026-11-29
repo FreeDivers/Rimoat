@@ -116,7 +116,7 @@ class RemoteListViewModel(
             }
         }
     }
-    fun updateDetails(id: String, name: String, room: String, onSaved: () -> Unit) = performStorageOperation {
+    fun updateDetails(id: String, name: String, room: String, onError: (UiText) -> Unit, onSaved: () -> Unit) = performStorageOperation(onError) {
         repository.updateDetails(id, name, room); onSaved()
     }
     fun deleteRemote(remoteId: String): Deferred<Boolean> = viewModelScope.async {

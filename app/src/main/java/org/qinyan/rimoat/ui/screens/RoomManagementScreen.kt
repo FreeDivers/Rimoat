@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import org.qinyan.rimoat.ui.components.contentWidth
 import org.qinyan.rimoat.R
 import org.qinyan.rimoat.i18n.asString
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -55,6 +57,8 @@ fun RoomManagementScreen(viewModel: RoomViewModel, onBack: () -> Unit) {
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
     var assigning by rememberSaveable { mutableStateOf(false) }
     var edit by rememberSaveable { mutableStateOf(false) }
+    var editingError by remember(edit) { mutableStateOf<org.qinyan.rimoat.i18n.UiText?>(null) }
+    var editingBusy by remember(edit) { mutableStateOf(false) }
     var oldName by rememberSaveable { mutableStateOf<String?>(null) }
     var name by rememberSaveable { mutableStateOf("") }
     var removing by rememberSaveable { mutableStateOf<String?>(null) }
@@ -76,7 +80,7 @@ fun RoomManagementScreen(viewModel: RoomViewModel, onBack: () -> Unit) {
             previousAssigning = assigning
         }
     }
-    LaunchedEffect(active, error, displayedError) { if (active && displayedError != null) { snackbar.showSnackbar(displayedError, duration = SnackbarDuration.Long); viewModel.clearError() } }
+    LaunchedEffect(active, error, displayedError, edit) { if (active && !edit && displayedError != null) { snackbar.showSnackbar(displayedError, duration = SnackbarDuration.Long); viewModel.clearError() } }
     val motion = AppMotion.current
     val page = RoomPage(currentRoom, assigning)
     fun back() { if (assigning) assigning = false else if (wide) onBack() else if (selected != null) selected = null else onBack() }
@@ -306,8 +310,8 @@ fun RoomManagementScreen(viewModel: RoomViewModel, onBack: () -> Unit) {
     }
     }
     if (active && edit) MotionAlertDialog(onDismissRequest = { edit = false }, title = { Text(if (oldName == null) stringResource(R.string.screen_add_room) else stringResource(R.string.screen_rename_room)) },
-        text = { Column { ExpressiveTextField(name, { name = it.take(60) }, label = { Text(stringResource(R.string.screen_room_name)) }, modifier = Modifier.fillMaxWidth(), singleLine = true); displayedError?.let { Text(it, color = MaterialTheme.colorScheme.error) } } },
-        confirmButton = { TextButton(onClick = { viewModel.editRoom(oldName, name) { if (selected == oldName && oldName != null) selected = name.trim(); edit = false } }, enabled = name.isNotBlank(), shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.screen_save)) } },
+        text = { Column(Modifier.verticalScroll(rememberScrollState())) { ExpressiveTextField(name, { name = it.take(60); editingError = null }, label = { Text(stringResource(R.string.screen_room_name)) }, modifier = Modifier.fillMaxWidth(), singleLine = true); editingError?.asString()?.let { Text(it, color = MaterialTheme.colorScheme.error) } } },
+        confirmButton = { TextButton(onClick = { editingBusy = true; editingError = null; viewModel.editRoom(oldName, name, onError = { editingError = it; editingBusy = false }) { if (selected == oldName && oldName != null) selected = name.trim(); edit = false } }, enabled = !editingBusy && name.isNotBlank(), shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.screen_save)) } },
         dismissButton = { TextButton(onClick = { edit = false }, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.screen_cancel)) } })
     if (active) removing?.let { room -> MotionAlertDialog(onDismissRequest = { removing = null }, title = { Text(stringResource(R.string.screen_remove_room_question, room)) },
         text = { Text(stringResource(R.string.screen_keep_unassigned)) },

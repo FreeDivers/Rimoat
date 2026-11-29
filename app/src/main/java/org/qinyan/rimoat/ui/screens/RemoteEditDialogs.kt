@@ -32,7 +32,9 @@ internal fun RemoteEditDialog(
     profile: RemoteProfile,
     displayedError: String?,
     onDismiss: () -> Unit,
-    onSave: (String, String) -> Unit
+    onSave: (String, String) -> Unit,
+    busy: Boolean = false,
+    onInputChanged: () -> Unit = {}
 ) {
     var name by rememberSaveable(profile.id) { mutableStateOf(profile.name) }
     var room by rememberSaveable(profile.id) { mutableStateOf(profile.room) }
@@ -40,10 +42,10 @@ internal fun RemoteEditDialog(
         modifier = Modifier.safeDrawingPadding(),
         properties = DialogProperties(decorFitsSystemWindows = false),
         text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            ExpressiveTextField(value = name, onValueChange = { if (it.length <= 100) name = it }, label = { Text(stringResource(R.string.screen_remote_name)) }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-            ExpressiveTextField(value = room, onValueChange = { if (it.length <= 60) room = it }, label = { Text(stringResource(R.string.screen_room_optional)) }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+            ExpressiveTextField(value = name, onValueChange = { if (it.length <= 100) { name = it; onInputChanged() } }, label = { Text(stringResource(R.string.screen_remote_name)) }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+            ExpressiveTextField(value = room, onValueChange = { if (it.length <= 60) { room = it; onInputChanged() } }, label = { Text(stringResource(R.string.screen_room_optional)) }, modifier = Modifier.fillMaxWidth(), singleLine = true)
             displayedError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         } },
-        confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = { onSave(name, room) }, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.screen_save)) } },
+        confirmButton = { TextButton(enabled = !busy && name.isNotBlank(), onClick = { onSave(name, room) }, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.screen_save)) } },
         dismissButton = { TextButton(onClick = onDismiss, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.screen_cancel)) } })
 }

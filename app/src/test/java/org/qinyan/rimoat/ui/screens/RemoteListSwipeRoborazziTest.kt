@@ -1,6 +1,11 @@
 package org.qinyan.rimoat.ui.screens
 
 import android.app.Application
+import org.qinyan.rimoat.i18n.UiText
+import org.qinyan.rimoat.testing.collectScreenshotDifference
+import org.junit.rules.ErrorCollector
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -45,6 +50,7 @@ import org.robolectric.annotation.LooperMode
 @OptIn(ExperimentalRoborazziApi::class)
 class RemoteListSwipeRoborazziTest {
     @get:Rule val compose = createComposeRule()
+    @get:Rule val screenshotDifferences = ErrorCollector()
     private val app get() = RuntimeEnvironment.getApplication()
     private val job = SupervisorJob()
     private val scope = CoroutineScope(job + Dispatchers.IO)
@@ -105,9 +111,13 @@ class RemoteListSwipeRoborazziTest {
         compose.onNodeWithText(app.getString(label)).assertIsSelected()
     }
 
-    private fun capture(name: String) = compose.onRoot().captureRoboImage(
-        "src/test/screenshots/home_swipe_$name.webp", roborazziOptions = options
-    )
+    private fun capture(name: String) = screenshotDifferences.collectScreenshotDifference {
+        compose.onRoot().captureRoboImage("src/test/screenshots/home_swipe_$name.webp", roborazziOptions = options)
+    }
+    private fun captureDialog(name: String) = screenshotDifferences.collectScreenshotDifference {
+        compose.waitForIdle()
+        compose.onNode(isDialog()).captureRoboImage("src/test/screenshots/home_dialog_$name.webp", roborazziOptions = options)
+    }
 
     @Test fun blankSwipesFollowTabsInBothDirectionsIncludingEmptyCategoriesAndEdges() {
         val vm = showHome()
@@ -372,5 +382,107 @@ class RemoteListSwipeRoborazziTest {
             org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
             vm.home.selectedRoom.value == null && vm.home.allRemotes.value.single().room.isBlank()
         }
+    }
+
+    @Test
+    @Config(qualifiers = "zh-rCN-w320dp-h891dp-mdpi")
+    fun editSaveIsDisabledWhileTheOperationIsPending() {
+        RuntimeEnvironment.setFontScale(2f)
+        try {
+        var busy by mutableStateOf(false)
+        var open by mutableStateOf(false)
+        var saves = 0
+        compose.setContent { IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+            Box(Modifier.fillMaxSize()) {
+                androidx.compose.material3.Button(onClick = { open = true }) { Text("Open") }
+                if (open) RemoteEditDialog(tv, null, {}, { _, _ -> saves++; busy = true }, busy = busy)
+            }
+        } }
+        compose.onNodeWithText("Open").performClick()
+        compose.waitForIdle()
+        val save = compose.onNodeWithText(app.getString(R.string.screen_save))
+        save.performClick().assertIsNotEnabled()
+        save.performClick()
+        assertEquals(1, saves)
+        compose.runOnIdle { busy = false }
+        save.assertIsEnabled()
+        compose.runOnIdle { open = false }
+        } finally { RuntimeEnvironment.setFontScale(1f) }
+    }
+
+    @Test
+    @Config(qualifiers = "zh-rCN-w320dp-h891dp-mdpi")
+    fun editFailureStaysInDialogWithoutConsumingPageOrBackupErrors() {
+        RuntimeEnvironment.setFontScale(2f)
+        try {
+            val vm = showHome(listOf(tv), dark = true, pureBlackBackground = true)
+            compose.onNodeWithContentDescription(app.getString(R.string.screen_manage_name, tv.name)).performClick()
+            compose.onNodeWithText(app.getString(R.string.screen_edit_details)).performClick()
+            compose.waitForIdle()
+            val fields = compose.onAllNodes(hasSetTextAction() and hasAnyAncestor(isDialog()))
+            fields[0].performTextReplacement("Changed TV")
+            captureDialog("edit_before")
+            val roomsFile = java.io.File(app.filesDir, "rooms.json")
+            val savedRooms = roomsFile.readText()
+            assertTrue(roomsFile.delete())
+            assertTrue(roomsFile.mkdir())
+            try {
+                compose.onNodeWithText(app.getString(R.string.screen_save)).performClick()
+                val message = app.getString(R.string.msg_operation_failed, app.getString(R.string.msg_storage_unavailable))
+                compose.waitUntil(5_000) { compose.onAllNodesWithText(message).fetchSemanticsNodes().isNotEmpty() }
+                compose.onAllNodesWithText(message).assertCountEquals(1)
+                compose.runOnIdle {
+                    vm.home.reportError(UiText.Resource(R.string.shortcut_unavailable))
+                    vm.backup.reportTransferError(UiText.Resource(R.string.backup_export_write_failed))
+                }
+                compose.mainClock.advanceTimeBy(15_000)
+                compose.onNodeWithText(message).assertIsDisplayed()
+                compose.onNodeWithText(app.getString(R.string.shortcut_unavailable)).assertDoesNotExist()
+                captureDialog("edit_error_after")
+                assertEquals(tv.name, vm.home.allRemotes.value.single().name)
+                assertNotNull(vm.home.errorMessage.value)
+                assertNotNull(vm.backup.errorMessage.value)
+                assertNull(vm.homeBackup.errorMessage.value)
+                fields[0].performTextReplacement("Retry TV")
+                compose.onNodeWithText(message).assertDoesNotExist()
+            } finally { assertTrue(roomsFile.delete()); roomsFile.writeText(savedRooms) }
+            compose.onNodeWithText(app.getString(R.string.screen_save)).performClick()
+            compose.waitUntil(5_000) { vm.home.allRemotes.value.single().name == "Retry TV" }
+            compose.onNode(isDialog()).assertDoesNotExist()
+        } finally { RuntimeEnvironment.setFontScale(1f) }
+    }
+
+    @Test
+    @Config(qualifiers = "zh-rCN-w320dp-h891dp-mdpi")
+    fun roomDuplicateErrorStaysLocalUntilInputChanges() {
+        RuntimeEnvironment.setFontScale(2f)
+        AppStrings.initialize(app)
+        val repository = RemoteRepository(app, scope)
+        runBlocking { repository.awaitLoaded(); repository.editRoom(null, "Study") }
+        manager = IrTransmitterManager(app, scope)
+        val vm = PageViewModelFixture(repository, manager, ThemePreferences(app)).also { store.put("rooms", it) }
+        var actualScale = 0f
+        try {
+            compose.setContent { IrRemoteTheme(darkTheme = false, dynamicColor = true) {
+                actualScale = LocalDensity.current.fontScale
+                RoomManagementScreen(vm.rooms, {})
+            } }
+            compose.onNodeWithContentDescription(app.getString(R.string.screen_new_room)).performClick()
+            compose.onNode(hasSetTextAction()).performTextInput("Study")
+            captureDialog("room_before")
+            compose.onNodeWithText(app.getString(R.string.screen_save)).performClick()
+            val error = app.getString(R.string.msg_operation_failed, app.getString(R.string.msg_room_duplicate))
+            compose.waitUntil(5_000) { compose.onAllNodesWithText(error).fetchSemanticsNodes().isNotEmpty() }
+            compose.mainClock.advanceTimeBy(15_000)
+            compose.onAllNodesWithText(error).assertCountEquals(1)
+            compose.onNodeWithText(error).performScrollTo().assertIsDisplayed()
+            assertEquals(2f, actualScale, 0f)
+            assertNull(vm.rooms.errorMessage.value)
+            captureDialog("room_error_after")
+            compose.onNode(hasSetTextAction()).performTextReplacement("Bedroom")
+            compose.onNodeWithText(error).assertDoesNotExist()
+            compose.onNodeWithText(app.getString(R.string.screen_save)).performClick()
+            compose.waitUntil(5_000) { "Bedroom" in vm.rooms.rooms.value }
+        } finally { RuntimeEnvironment.setFontScale(1f) }
     }
 }

@@ -9,7 +9,7 @@ class RoomViewModel(
 ) : OperationViewModel() {
     val rooms = repository.rooms
     val allRemotes = repository.remotes
-    fun editRoom(oldName: String?, newName: String?, onSaved: () -> Unit) = performStorageOperation {
+    fun editRoom(oldName: String?, newName: String?, onError: ((org.qinyan.rimoat.i18n.UiText) -> Unit)? = null, onSaved: () -> Unit) = performStorageOperation(onError) {
         repository.editRoom(oldName, newName)
         onRoomEdited(oldName, newName?.trim())
         onSaved()

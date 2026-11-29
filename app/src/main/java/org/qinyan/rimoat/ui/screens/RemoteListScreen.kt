@@ -89,6 +89,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.LayoutDirection
 import org.qinyan.rimoat.R
+import org.qinyan.rimoat.i18n.UiText
 import org.qinyan.rimoat.data.RemoteProfile
 import org.qinyan.rimoat.ui.components.HardwareStatusButton
 import org.qinyan.rimoat.ui.components.TransmitterSelectionBottomSheet
@@ -150,9 +151,10 @@ fun RemoteListScreen(
     val context = androidx.compose.ui.platform.LocalContext.current
     val errorMessage by viewModel.errorMessage.collectAsStateWithLifecycle()
     val errorAppMessage by viewModel.errorAppMessage.collectAsStateWithLifecycle()
-    val displayedError = errorMessage?.asString()
     val snackbar = remember { SnackbarHostState() }
     var editingId by rememberSaveable { mutableStateOf<String?>(null) }
+    var editingError by remember(editingId) { mutableStateOf<UiText?>(null) }
+    var editingBusy by remember(editingId) { mutableStateOf(false) }
     var exportId by rememberSaveable { mutableStateOf<String?>(null) }
     var exportedUri by rememberSaveable { mutableStateOf<String?>(null) }
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
@@ -161,8 +163,8 @@ fun RemoteListScreen(
     val backupError by backupViewModel.errorAppMessage.collectAsStateWithLifecycle()
     val storageError by viewModel.storageError.collectAsStateWithLifecycle()
     val activeError = errorAppMessage ?: backupError ?: storageError
-    LaunchedEffect(screenActive, activeError) {
-        if (screenActive) activeError?.let { appError ->
+    LaunchedEffect(screenActive, activeError, editingId) {
+        if (screenActive && editingId == null) activeError?.let { appError ->
             val result = snackbar.showAppError(context, appError)
             if (result == androidx.compose.material3.SnackbarResult.ActionPerformed) {
                 when (appError.action) {
@@ -435,9 +437,17 @@ fun RemoteListScreen(
         remotes.firstOrNull { it.id == editingId }?.let { profile ->
             RemoteEditDialog(
                 profile = profile,
-                displayedError = displayedError,
+                displayedError = editingError?.asString(),
+                busy = editingBusy,
+                onInputChanged = { editingError = null },
                 onDismiss = { editingId = null },
-                onSave = { name, room -> viewModel.updateDetails(profile.id, name, room) { editingId = null } }
+                onSave = { name, room ->
+                    editingError = null
+                    editingBusy = true
+                    viewModel.updateDetails(profile.id, name, room, onError = {
+                        if (editingId == profile.id) { editingError = it; editingBusy = false }
+                    }) { editingId = null }
+                }
             )
         }
         exportedUri?.let { saved ->
