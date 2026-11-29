@@ -27,6 +27,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -64,6 +65,13 @@ private fun AboutContent(versionName: String, onBack: () -> Unit, onLicensesClic
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val wide = rememberWideLayout()
+    val compactCorners = wide && LocalDensity.current.fontScale >= 1.5f
+    val iconShape = when {
+        compactCorners -> MaterialTheme.shapes.medium
+        wide -> MaterialTheme.shapes.large
+        else -> MaterialTheme.shapes.extraLarge
+    }
+    val versionShape = if (compactCorners) MaterialTheme.shapes.small else MaterialTheme.shapes.medium
     val identityScroll = rememberScrollState()
     val linksScroll = rememberScrollState()
     val scrollBehavior = if (wide) null else TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
@@ -102,12 +110,12 @@ private fun AboutContent(versionName: String, onBack: () -> Unit, onLicensesClic
                 ) {
                     Image(
                         painterResource(R.drawable.ic_launcher), contentDescription = null,
-                        modifier = Modifier.size(if (wide) 68.dp else 88.dp).clip(RoundedCornerShape(if (wide) 18.dp else 22.dp))
+                        modifier = Modifier.size(if (wide) 68.dp else 88.dp).clip(iconShape)
                     )
                     if (!wide) Spacer(Modifier.height(6.dp))
                     Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineSmall)
                     Surface(
-                        shape = RoundedCornerShape(14.dp),
+                        shape = versionShape,
                         color = MaterialTheme.colorScheme.surfaceContainer
                     ) {
                         Text(
@@ -144,7 +152,7 @@ private fun AboutContent(versionName: String, onBack: () -> Unit, onLicensesClic
                             } catch (_: ActivityNotFoundException) {
                                 scope.launch { snackbar.showSnackbar(unavailableMessage, duration = SnackbarDuration.Short) }
                             }
-                        },
+                        }.heightIn(min = 64.dp),
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                         headlineContent = { Text(stringResource(R.string.about_repository)) },
                         supportingContent = { Text(repositoryUrl) },

@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.res.Configuration
 import android.os.Looper
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.test.junit4.StateRestorationTester
@@ -227,9 +228,42 @@ class ManagementLandscapeRoborazziTest {
         var opened = 0
         composeRule.setContent { IrRemoteTheme(darkTheme = true, dynamicColor = false) { AboutScreen({}, { opened++ }) } }
         assertPanes()
+        val repository = composeRule.onNodeWithText(app.getString(R.string.about_repository_url))
+        repository.assertHeightIsAtLeast(64.dp)
         capture("about_large_before")
         composeRule.onNodeWithText(app.getString(R.string.about_license)).performScrollTo().performClick()
         assertEquals(1, opened)
         capture("about_large_scrolled")
     }
+
+    @Test @Config(qualifiers = "en-w320dp-h640dp-port-mdpi")
+    fun aboutNarrowLargeLight() = exerciseAbout("light")
+
+    @Test @Config(qualifiers = "ja-w320dp-h640dp-port-mdpi")
+    fun aboutNarrowLargeDark() = exerciseAbout("dark", dark = true)
+
+    @Test @Config(qualifiers = "zh-rCN-w320dp-h640dp-port-mdpi")
+    fun aboutNarrowLargeAmoled() = exerciseAbout("amoled", dark = true, black = true)
+
+    @Test @Config(qualifiers = "b+zh+Hant-w320dp-h640dp-port-mdpi")
+    fun aboutNarrowLargeDynamic() = exerciseAbout("dynamic", dynamic = true)
+
+    private fun exerciseAbout(name: String, dark: Boolean = false, black: Boolean = false, dynamic: Boolean = false) {
+        RuntimeEnvironment.setFontScale(2f)
+        AppStrings.initialize(app)
+        var opened = 0
+        composeRule.setContent {
+            IrRemoteTheme(darkTheme = dark, dynamicColor = dynamic, pureBlackBackground = black) {
+                AboutScreen({}, { opened++ })
+            }
+        }
+        assertEquals(2f, app.resources.configuration.fontScale, 0f)
+        capture("about_narrow_${name}_before")
+        val repository = composeRule.onNodeWithText(app.getString(R.string.about_repository_url))
+        repository.performScrollTo().assertHeightIsAtLeast(64.dp)
+        composeRule.onNodeWithText(app.getString(R.string.about_license)).performScrollTo().performClick()
+        assertEquals(1, opened)
+        capture("about_narrow_${name}_after")
+    }
+
 }
