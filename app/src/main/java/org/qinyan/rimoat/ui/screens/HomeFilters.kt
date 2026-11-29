@@ -8,8 +8,6 @@ import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.ButtonGroup
-import androidx.compose.material3.ButtonGroupDefaults
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.ui.semantics.Role
@@ -30,7 +28,6 @@ import androidx.compose.material3.FilledTonalButton
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.ui.platform.SoundEffectOnInteraction
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
@@ -78,6 +75,7 @@ import androidx.compose.ui.unit.constrainWidth
 import org.qinyan.rimoat.data.DeviceCategory
 import org.qinyan.rimoat.R
 import org.qinyan.rimoat.i18n.homeLabelRes
+import org.qinyan.rimoat.ui.components.scrollEdgeFade
 
 private data class CategoryOption(val category: DeviceCategory?, @androidx.annotation.StringRes val labelRes: Int)
 
@@ -205,9 +203,10 @@ fun CategoryFilterBar(
         vertical = 8.dp
     )
 
+    val scroll = rememberScrollState()
     ButtonGroup(
-        overflowIndicator = { ButtonGroupDefaults.OverflowIndicator(it) },
-        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+        overflowIndicator = {},
+        modifier = Modifier.fillMaxWidth().scrollEdgeFade(scroll).horizontalScroll(scroll)
             .padding(horizontal = 16.dp, vertical = 4.dp).selectableGroup(),
         expandedRatio = .08f,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -247,14 +246,7 @@ fun CategoryFilterBar(
                         }
                     }
                 },
-                menuContent = { menu ->
-                    SoundEffectOnInteraction(enabled = false) {
-                        DropdownMenuItem(
-                            text = { Text(stringResource(labelRes)) },
-                            onClick = { menu.dismiss(); onSelectCategory(category) }
-                        )
-                    }
-                }
+                menuContent = {}
             )
         }
     }
