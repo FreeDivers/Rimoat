@@ -160,6 +160,40 @@ class TwoPaneFoundationRoborazziTest {
     }
 
     @Test
+    @Config(qualifiers = "zh-rCN-w891dp-h411dp-land-mdpi")
+    fun emptyRotationTracksTheNewResultPosition() {
+        val vm = model((0..24).map { RemoteProfile("remote_$it", "Remote $it", category = DeviceCategory.TV) })
+        var portrait = true
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent {
+            val configuration = Configuration(LocalConfiguration.current).apply {
+                screenWidthDp = if (portrait) 411 else 891
+                screenHeightDp = if (portrait) 891 else 411
+            }
+            CompositionLocalProvider(LocalConfiguration provides configuration, LocalInspectionMode provides true) {
+                IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                    Box(Modifier.width(configuration.screenWidthDp.dp)) { RemoteListScreen(vm.home, {}, {}, backupViewModel = vm.homeBackup) }
+                }
+            }
+        }
+        compose.waitUntil(5_000) { vm.home.filteredRemotes.value.size == 25 }
+        compose.onNodeWithTag("home_results").performScrollToIndex(16)
+        compose.runOnIdle { vm.home.setSearchQuery("missing") }
+        compose.waitUntil(5_000) { vm.home.filteredRemotes.value.isEmpty() }
+        portrait = false
+        restoration.emulateSavedInstanceStateRestore()
+        compose.runOnIdle { vm.home.setSearchQuery("") }
+        compose.waitUntil(5_000) { vm.home.filteredRemotes.value.size == 25 }
+        compose.onNodeWithText(vm.home.filteredRemotes.value.first().name).assertIsDisplayed()
+        compose.onNodeWithTag("home_results").performScrollToIndex(4)
+        val anchor = vm.home.filteredRemotes.value[4].name
+        compose.onNodeWithText(anchor).assertIsDisplayed()
+        portrait = true
+        restoration.emulateSavedInstanceStateRestore()
+        compose.onNodeWithText(anchor).assertIsDisplayed()
+    }
+
+    @Test
     @Config(qualifiers = "en-w1024dp-h600dp-land-mdpi")
     fun largeTextDarkSettingsKeepValuesAndActionsReachable() {
         RuntimeEnvironment.setFontScale(2f)

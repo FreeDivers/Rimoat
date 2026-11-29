@@ -73,7 +73,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.collect
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -124,9 +123,10 @@ fun RemoteListScreen(
     val currentRemotes by rememberUpdatedState(remotes)
     LaunchedEffect(wide) {
         if (previousWide != wide) {
-            val loaded = snapshotFlow { currentRemotes }.first { it.isNotEmpty() }
-            val index = loaded.indexOfFirst { it.id == anchorRemoteId }.coerceAtLeast(0)
-            if (wide) gridState.scrollToItem(index, anchorOffset) else listState.scrollToItem(index, anchorOffset)
+            homeAnchorIndex(currentRemotes, anchorRemoteId)?.let { index ->
+                if (wide) gridState.scrollToItem(index, anchorOffset) else listState.scrollToItem(index, anchorOffset)
+            }
+            if (currentRemotes.isEmpty()) { anchorRemoteId = null; anchorOffset = 0 }
             previousWide = wide
         }
         snapshotFlow {
@@ -136,6 +136,9 @@ fun RemoteListScreen(
             if (position?.first is String) {
                 anchorRemoteId = position.first as String
                 anchorOffset = position.second
+            } else if (currentRemotes.isEmpty()) {
+                anchorRemoteId = null
+                anchorOffset = 0
             }
         }
     }

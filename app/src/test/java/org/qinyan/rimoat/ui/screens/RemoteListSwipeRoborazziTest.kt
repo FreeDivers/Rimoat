@@ -470,6 +470,12 @@ class RemoteListSwipeRoborazziTest {
         } finally { RuntimeEnvironment.setFontScale(1f) }
     }
 
+    @Test fun emptyRotationHasNoAnchorAndNewResultsUseTheirOwnPosition() {
+        assertNull(homeAnchorIndex(emptyList(), "old"))
+        assertEquals(0, homeAnchorIndex(listOf(tv, fan), "missing"))
+        assertEquals(1, homeAnchorIndex(listOf(tv, fan), fan.id))
+    }
+
     @Test
     @Config(qualifiers = "zh-rCN-w320dp-h891dp-mdpi")
     fun editFailureStaysInDialogWithoutConsumingPageOrBackupErrors() {
