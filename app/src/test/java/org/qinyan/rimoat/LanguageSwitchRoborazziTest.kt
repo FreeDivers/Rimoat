@@ -25,6 +25,7 @@ import org.junit.Assert.assertNotSame
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.qinyan.rimoat.testing.collectScreenshotDifference
 import org.qinyan.rimoat.data.AppColorMode
 import org.qinyan.rimoat.data.DeviceCategory
 import org.qinyan.rimoat.data.RemoteButton
@@ -46,6 +47,7 @@ import org.robolectric.annotation.LooperMode
 @LooperMode(LooperMode.Mode.PAUSED)
 @OptIn(ExperimentalRoborazziApi::class)
 class LanguageSwitchRoborazziTest {
+    @get:Rule val screenshotDifferences = org.junit.rules.ErrorCollector()
     @get:Rule val composeRule = createEmptyComposeRule()
 
     private var previousActivityContexts: String? = null
@@ -68,28 +70,40 @@ class LanguageSwitchRoborazziTest {
     )
 
     @Test
-    fun settingsSwitchRefreshesRetainedHomeAndWidgetStateAcrossRecreation() {
+    fun settingsSwitchRefreshesRetainedHomeAndWidgetStateAcrossRecreation() = switchLanguages(captureHome = true)
+
+    @Test
+    fun settingsLanguageScreenAfterSwitch() = switchLanguages(captureHome = false)
+
+    private fun switchLanguages(captureHome: Boolean) {
         val app = (RuntimeEnvironment.getApplication() as IrRemoteApplication)
         Shadows.shadowOf(app).grantPermissions("${app.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
         app.themePreferences.setColorMode(AppColorMode.LIGHT)
         val profile = RemoteProfile(id = "language_remote", name = "Living room TV", room = "Living room",
-            category = DeviceCategory.TV,
+            category = DeviceCategory.TV, brand = "松下", brandIdx = 48,
             buttons = listOf(RemoteButton("power", "Power", rawPattern = listOf(9000, 4500, 560))))
         runBlocking {
             app.repository.awaitLoaded()
             app.repository.saveRemote(profile)
+            assertEquals("Panasonic", app.irDatabaseRepository.getBrandsById(setOf(48))[48]?.nameEn)
             app.widgets.awaitReady()
         }
         val controller = Robolectric.buildActivity(MainActivity::class.java).setup().visible()
         fun currentString(id: Int) = controller.get().getString(id)
         fun capture(name: String) {
-            if (Build.VERSION.SDK_INT == 35) composeRule.onRoot().captureRoboImage(
-                "src/test/screenshots/language_$name.webp", roborazziOptions = options)
+            if (Build.VERSION.SDK_INT == 35 && name.startsWith("home_") == captureHome) screenshotDifferences.collectScreenshotDifference {
+                composeRule.onRoot().captureRoboImage("src/test/screenshots/language_$name.webp", roborazziOptions = options)
+            }
         }
         try {
             composeRule.waitUntil(10_000) { app.repository.remotes.value.any { it.id == profile.id } }
             composeRule.onNodeWithText("Living room TV").assertIsDisplayed()
             composeRule.onNodeWithText("All rooms").assertIsDisplayed()
+            composeRule.waitUntil(10_000) {
+                composeRule.onAllNodes(androidx.compose.ui.test.hasContentDescription(
+                    controller.get().getString(R.string.screen_remote_room_brand, profile.room, "Panasonic")))
+                    .fetchSemanticsNodes().isNotEmpty()
+            }
             capture("home_before")
 
             val choices = listOf(
@@ -125,6 +139,9 @@ class LanguageSwitchRoborazziTest {
                 composeRule.onNodeWithText(currentString(R.string.screen_all_rooms)).assertIsDisplayed()
                 composeRule.onNodeWithText(currentString(R.string.screen_category_tv)).assertIsDisplayed()
                 composeRule.onNodeWithText("Living room TV").assertIsDisplayed()
+                val expectedBrand = if (tag.startsWith("zh")) "松下" else "Panasonic"
+                composeRule.onNodeWithContentDescription(controller.get().getString(
+                    R.string.screen_remote_room_brand, profile.room, expectedBrand)).assertIsDisplayed()
                 capture("home_$screenshot")
 
                 val expectedLocales = AppLanguage.wrap(app).resources.configuration.locales.toLanguageTags()
@@ -140,6 +157,7 @@ class LanguageSwitchRoborazziTest {
                 assertEquals(expectedLocales, app.widgets.state.value.localeTags)
                 assertEquals(profile.name, app.repository.remotes.value.single().name)
                 assertEquals(profile.room, app.repository.remotes.value.single().room)
+                assertEquals(profile.brand, app.repository.remotes.value.single().brand)
             }
         } finally {
             controller.pause().stop().destroy()

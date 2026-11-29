@@ -1,18 +1,9 @@
 package org.qinyan.rimoat.ui.screens
 
 import android.app.Application
-import org.qinyan.rimoat.i18n.UiText
-import org.qinyan.rimoat.i18n.homeLabelRes
-import org.qinyan.rimoat.testing.collectScreenshotDifference
-import org.junit.rules.ErrorCollector
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.foundation.background
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
@@ -39,6 +30,16 @@ import org.qinyan.rimoat.R
 import org.qinyan.rimoat.data.*
 import org.qinyan.rimoat.hardware.IrTransmitterManager
 import org.qinyan.rimoat.i18n.AppStrings
+import org.qinyan.rimoat.i18n.UiText
+import org.qinyan.rimoat.i18n.cardBrandLabel
+import org.qinyan.rimoat.i18n.homeLabelRes
+import org.qinyan.rimoat.testing.collectScreenshotDifference
+import org.junit.rules.ErrorCollector
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.Color
 import org.qinyan.rimoat.ui.components.SwipeRemoteCard
 import org.qinyan.rimoat.ui.theme.IrRemoteTheme
 import org.qinyan.rimoat.PageViewModelFixture
@@ -89,7 +90,8 @@ class RemoteListSwipeRoborazziTest {
             profiles.forEach { repository.saveRemote(it) }
         }
         manager = IrTransmitterManager(app, scope)
-        val vm = PageViewModelFixture(repository, manager, ThemePreferences(app), BackupFileStore(app))
+        val vm = PageViewModelFixture(repository, manager, ThemePreferences(app), BackupFileStore(app),
+            org.qinyan.rimoat.data.db.IrDatabaseRepository(app)::getBrandsById)
         store.put("home", vm)
         compose.setContent {
             CompositionLocalProvider(LocalLayoutDirection provides direction) {
@@ -404,9 +406,12 @@ class RemoteListSwipeRoborazziTest {
         try {
             val profile = RemoteProfile("brand_tv", "Study TV", brand = "松下", brandIdx = 48,
                 room = "Study", category = DeviceCategory.TV)
+            val catalogBrand = runBlocking { org.qinyan.rimoat.data.db.IrDatabaseRepository(app).getBrandsById(setOf(48)) }
+            assertEquals("Panasonic", catalogBrand[48]?.nameEn)
             val vm = showHome(listOf(profile), dark = dark, pureBlackBackground = black, dynamic = dynamic)
+            compose.waitUntil(5_000) { vm.home.catalogBrands.value[48] != null }
             compose.waitForIdle()
-            val expectedBrand = "松下"
+            val expectedBrand = if (app.resources.configuration.locales[0].language == "zh") "松下" else "Panasonic"
             compose.onNodeWithContentDescription(app.getString(R.string.screen_remote_room_brand, "Study", expectedBrand)).assertExists()
             compose.onNodeWithText(profile.name).assertIsDisplayed()
             capture("compact_${name}_before")
@@ -445,6 +450,24 @@ class RemoteListSwipeRoborazziTest {
         assertTrue(fileName.length <= 92)
         assertFalse(fileName.contains('\n'))
         assertNotEquals(remoteExportFileName("TV"), remoteExportFileName("AC"))
+    }
+
+    @Test fun brandSubtitlesUseStableCatalogIdsAndPreserveCustomNames() {
+        val brand = org.qinyan.rimoat.data.db.IrBrand(48, "松下", "Panasonic", "songxia", 1)
+        val profile = RemoteProfile("brand", "Study TV", brand = "松下", brandIdx = 48)
+        listOf("zh-CN", "zh-Hant", "en", "ja").forEach { tag ->
+            val configuration = android.content.res.Configuration(app.resources.configuration).apply {
+                setLocale(java.util.Locale.forLanguageTag(tag))
+            }
+            val context = app.createConfigurationContext(configuration)
+            assertEquals(if (tag.startsWith("zh")) "松下" else "Panasonic", profile.cardBrandLabel(brand, context))
+            assertNull(profile.copy(name = "松下电视").cardBrandLabel(brand, context))
+            assertNull(profile.copy(name = "Panasonic TV").cardBrandLabel(brand, context))
+            assertEquals("My brand", profile.copy(brand = "My brand").cardBrandLabel(brand, context))
+            assertEquals("松下", profile.copy(brandIdx = null).cardBrandLabel(brand, context))
+        }
+        assertEquals("Study TV", profile.name)
+        assertEquals("松下", profile.brand)
     }
 
     @Test fun roomEditsKeepHomeFilterAndIndependentErrors() {

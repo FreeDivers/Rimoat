@@ -11,10 +11,11 @@ class PageViewModelFixture(
     repository: RemoteRepository,
     transmitterManager: IrTransmitterManager,
     themePreferences: ThemePreferences,
-    backupFiles: BackupFileStore? = null
+    backupFiles: BackupFileStore? = null,
+    loadBrands: suspend (Set<Int>) -> Map<Int, org.qinyan.rimoat.data.db.IrBrand> = { emptyMap() }
 ) : ViewModel() {
     private val store = ViewModelStore()
-    val home = RemoteListViewModel(repository, transmitterManager).also { store.put("home", it) }
+    val home = RemoteListViewModel(repository, transmitterManager, loadBrands).also { store.put("home", it) }
     val rooms = RoomViewModel(repository, home::onRoomEdited).also { store.put("rooms", it) }
     val trashModel = TrashViewModel(repository).also { store.put("trash", it) }
     val settings = SettingsViewModel(themePreferences, transmitterManager).also { store.put("settings", it) }

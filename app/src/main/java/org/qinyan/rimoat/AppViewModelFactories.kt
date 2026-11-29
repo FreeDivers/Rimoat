@@ -17,7 +17,7 @@ internal class AppViewModelFactories(private val app: IrRemoteApplication) {
     fun remoteList(): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return RemoteListViewModel(app.repository, app.transmitterManager) as T
+            return RemoteListViewModel(app.repository, app.transmitterManager, app.irDatabaseRepository::getBrandsById) as T
         }
     }
 

@@ -11,6 +11,17 @@ fun RemoteProfile.localizedBrand(catalogBrand: IrBrand?, context: Context): Stri
     return catalogBrand.displayText.resolve(context)
 }
 
+/** Avoid repeating a catalog brand already present in the user-owned title in either catalog language. */
+fun RemoteProfile.cardBrandLabel(catalogBrand: IrBrand?, context: Context): String? {
+    val aliases = if (brandIdx == catalogBrand?.brandIdx && catalogBrand != null &&
+        brand in setOf(catalogBrand.nameCn, catalogBrand.nameEn)) {
+        listOf(catalogBrand.nameCn, catalogBrand.nameEn)
+    } else listOf(brand)
+    return localizedBrand(catalogBrand, context).takeIf { label ->
+        label.isNotBlank() && aliases.filter(String::isNotBlank).none { name.contains(it, ignoreCase = true) }
+    }
+}
+
 val IrBrand.displayText: UiText.CatalogBrand get() = UiText.CatalogBrand(nameCn, nameEn, isOther)
 
 internal fun catalogPrefersEnglish(context: Context): Boolean =

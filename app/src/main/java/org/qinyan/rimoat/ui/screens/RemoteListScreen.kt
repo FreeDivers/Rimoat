@@ -154,6 +154,7 @@ fun RemoteListScreen(
     val categories = remoteCategoryFilters
     val categoryLabels = DeviceCategory.entries.associateWith { stringResource(it.homeLabelRes) }
     LaunchedEffect(categoryLabels) { viewModel.setCategoryLabels(categoryLabels) }
+    val catalogBrands by viewModel.catalogBrands.collectAsStateWithLifecycle()
     val layoutDirection = LocalLayoutDirection.current
     val transmitterType by viewModel.transmitterType.collectAsStateWithLifecycle()
     val isHardwareReady by viewModel.isHardwareReady.collectAsStateWithLifecycle()
@@ -341,7 +342,8 @@ fun RemoteListScreen(
                         onEdit = { editingId = remote.id },
                         onExport = { exportId = remote.id; exportFileName = remoteExportFileName(remote.name); exportLauncher.launch(exportFileName) },
                         index = index,
-                        count = count
+                        count = count,
+                        catalogBrand = catalogBrands[remote.brandIdx]
                     )
                 }
             }

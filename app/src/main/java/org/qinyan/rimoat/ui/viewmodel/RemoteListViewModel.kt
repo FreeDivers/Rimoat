@@ -26,10 +26,14 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
+import org.qinyan.rimoat.data.db.IrBrand
 
 class RemoteListViewModel(
     private val repository: RemoteRepository,
-    val transmitterManager: IrTransmitterManager
+    val transmitterManager: IrTransmitterManager,
+    private val loadBrands: suspend (Set<Int>) -> Map<Int, IrBrand> = { emptyMap() }
 ) : OperationViewModel() {
 
     private val _searchQuery = MutableStateFlow("")
@@ -61,6 +65,14 @@ class RemoteListViewModel(
 
     private val categoryLabels = MutableStateFlow<Map<DeviceCategory, String>>(emptyMap())
     fun setCategoryLabels(labels: Map<DeviceCategory, String>) { categoryLabels.value = labels.toMap() }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val catalogBrands = repository.remotes.map { remotes -> remotes.mapNotNull { it.brandIdx }.toSet() }
+        .distinctUntilChanged().mapLatest { ids ->
+            try { if (ids.isEmpty()) emptyMap() else loadBrands(ids) }
+            catch (e: CancellationException) { throw e }
+            catch (_: Exception) { emptyMap() }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
     private val queryAndLabels = combine(_searchQuery, categoryLabels) { query, labels -> query to labels }
 

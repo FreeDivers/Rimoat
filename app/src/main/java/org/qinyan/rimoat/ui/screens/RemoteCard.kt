@@ -54,7 +54,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import org.qinyan.rimoat.R
 import org.qinyan.rimoat.data.RemoteProfile
+import org.qinyan.rimoat.data.db.IrBrand
+import org.qinyan.rimoat.i18n.cardBrandLabel
 import org.qinyan.rimoat.ui.components.CategoryIconBadge
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material.icons.rounded.MeetingRoom
 import androidx.compose.material.icons.rounded.Label
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -69,7 +72,8 @@ fun RemoteCard(
     onEdit: () -> Unit = {},
     onExport: () -> Unit = {},
     index: Int = 0,
-    count: Int = 1
+    count: Int = 1,
+    catalogBrand: IrBrand? = null
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val cardShape = rememberSegmentedExpressiveShape(interactionSource, index, count)
@@ -81,7 +85,7 @@ fun RemoteCard(
             showActions = false
         }
     }
-    val visibleBrand = remote.brand.takeIf { it.isNotBlank() && !remote.name.contains(it, ignoreCase = true) }
+    val visibleBrand = remote.cardBrandLabel(catalogBrand, LocalContext.current)
     val subtitle = when {
         remote.room.isNotBlank() && visibleBrand != null -> stringResource(R.string.screen_remote_room_brand, remote.room, visibleBrand)
         remote.room.isNotBlank() -> remote.room

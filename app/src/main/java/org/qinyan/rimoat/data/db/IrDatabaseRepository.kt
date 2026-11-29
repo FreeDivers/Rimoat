@@ -108,6 +108,25 @@ class IrDatabaseRepository(
         }
     }
 
+    /** Resolve saved catalog identities without changing user-entered brand names. */
+    suspend fun getBrandsById(ids: Set<Int>): Map<Int, IrBrand> = withContext(Dispatchers.IO) {
+        if (ids.isEmpty()) return@withContext emptyMap()
+        val db = getDb()
+        buildMap {
+            ids.chunked(500).forEach { chunk ->
+                val placeholders = chunk.joinToString(",") { "?" }
+                db.rawQuery("SELECT brand_idx, name_cn, name_en, pinyin FROM brands WHERE brand_idx IN ($placeholders)",
+                    chunk.map(Int::toString).toTypedArray()).use { cursor ->
+                    while (cursor.moveToNext()) {
+                        val brand = IrBrand(cursor.getInt(0), cursor.getString(1).orEmpty(),
+                            cursor.getString(2).orEmpty(), cursor.getString(3).orEmpty(), 0)
+                        put(brand.brandIdx, brand)
+                    }
+                }
+            }
+        }
+    }
+
     override suspend fun getBrandsForCategory(
         categoryId: Int,
         searchQuery: String
