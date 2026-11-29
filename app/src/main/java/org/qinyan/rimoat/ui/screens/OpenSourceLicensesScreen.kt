@@ -105,7 +105,6 @@ private fun OpenSourceLicensesContent(
     LaunchedEffect(wide, library?.id, active) {
         if (active && wide && library != null) {
             selectedId = library.id
-            if (libraryId != library.id) onLibraryClick(library.id)
         }
     }
     val isListRoot = !wide && libraryId == null

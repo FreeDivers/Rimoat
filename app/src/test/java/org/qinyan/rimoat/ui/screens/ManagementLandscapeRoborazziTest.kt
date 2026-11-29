@@ -1,6 +1,11 @@
 package org.qinyan.rimoat.ui.screens
 
 import android.app.Application
+import android.content.res.Configuration
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import android.os.Looper
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -147,15 +152,61 @@ class ManagementLandscapeRoborazziTest {
         } }
         waitFor { composeRule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
         assertPanes()
+        assertNull(selected)
         capture("licenses_before")
         composeRule.onNode(hasSetTextAction()).performTextInput("mik3y")
         composeRule.waitForIdle()
-        assertEquals("com.github.mik3y:usb-serial-for-android:3.9.0", selected)
+        assertNull(selected)
         composeRule.onAllNodesWithText("usb-serial-for-android").assertCountEquals(2)
         composeRule.onNode(hasText("com.github.mik3y:usb-serial-for-android:3.9.0") and hasAnyAncestor(hasTestTag("two_pane_secondary"))).assertIsDisplayed()
         capture("licenses_filtered")
+        composeRule.onNode(hasText("usb-serial-for-android") and hasAnyAncestor(hasTestTag("two_pane_primary"))).performClick()
+        assertEquals("com.github.mik3y:usb-serial-for-android:3.9.0", selected)
         composeRule.onNode(hasSetTextAction()).performTextReplacement("no_matching_library")
         composeRule.onAllNodesWithText(app.getString(R.string.licenses_empty)).assertCountEquals(2)
+    }
+
+    @Test fun automaticLicenseSelectionNeverNavigatesAcrossRecreation() {
+        AppStrings.initialize(app)
+        var portrait = false
+        var route by mutableStateOf<String?>(null)
+        var clicks = 0
+        val restoration = StateRestorationTester(composeRule)
+        restoration.setContent {
+            val configuration = Configuration(LocalConfiguration.current).apply {
+                screenWidthDp = if (portrait) 320 else 640
+                screenHeightDp = if (portrait) 640 else 360
+            }
+            CompositionLocalProvider(LocalConfiguration provides configuration, LocalInspectionMode provides true) {
+                IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                    OpenSourceLicensesScreen({}, { route = it; clicks++ }, route)
+                }
+            }
+        }
+        fun waitForSearch() = waitFor { composeRule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
+        waitForSearch()
+        assertNull(route)
+        composeRule.onNode(hasSetTextAction()).performTextInput("mik3y")
+        composeRule.waitForIdle()
+        assertNull(route)
+        portrait = true
+        restoration.emulateSavedInstanceStateRestore()
+        waitForSearch()
+        composeRule.onNodeWithTag("two_pane_secondary").assertDoesNotExist()
+        composeRule.onNodeWithText("usb-serial-for-android").assertIsDisplayed()
+        assertEquals(0, clicks)
+        assertNull(route)
+        portrait = false
+        restoration.emulateSavedInstanceStateRestore()
+        waitForSearch()
+        composeRule.onNode(hasText("usb-serial-for-android") and hasAnyAncestor(hasTestTag("two_pane_primary")))
+            .performClick()
+        assertEquals(1, clicks)
+        portrait = true
+        restoration.emulateSavedInstanceStateRestore()
+        waitFor { composeRule.onAllNodesWithText("com.github.mik3y:usb-serial-for-android:3.9.0").fetchSemanticsNodes().isNotEmpty() }
+        composeRule.onNode(hasSetTextAction()).assertDoesNotExist()
+        assertEquals(1, clicks)
     }
 
     @Test @Config(qualifiers = "en-rUS-w480dp-h320dp-land-mdpi")
