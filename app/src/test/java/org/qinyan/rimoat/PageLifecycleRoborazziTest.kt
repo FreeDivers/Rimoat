@@ -1,6 +1,8 @@
 package org.qinyan.rimoat
 
 import android.content.Intent
+import androidx.activity.compose.setContent
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
@@ -22,11 +24,15 @@ import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.captureRoboImage
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.qinyan.rimoat.data.RemoteProfile
+import org.qinyan.rimoat.data.db.IrBrand
+import org.qinyan.rimoat.ui.viewmodel.AddRemoteStep
+import org.qinyan.rimoat.ui.viewmodel.AddRemoteUiState
 import org.qinyan.rimoat.ui.viewmodel.RemoteControlViewModel
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
@@ -57,6 +63,35 @@ class PageLifecycleRoborazziTest {
 
     private fun capture(name: String) {
         compose.onRoot().captureRoboImage("src/test/screenshots/$name.webp", roborazziOptions = options)
+    }
+
+    @Test fun rotationConsumerDoesNotRecomposeForSearchOrTransmissionChanges() {
+        val state = MutableStateFlow(AddRemoteUiState())
+        var compositions = 0
+        var rotation: AddRemoteRotationState? = null
+        launch("list").use { scenario ->
+            scenario.onActivity { activity ->
+                activity.setContent {
+                    val current = rememberAddRemoteRotationState(state)
+                    SideEffect { compositions++; rotation = current }
+                }
+            }
+            compose.waitForIdle()
+            val before = compositions
+            compose.runOnIdle { state.value = state.value.copy(brandSearchQuery = "query", isLoading = true) }
+            compose.waitForIdle()
+            compose.runOnIdle { state.value = state.value.copy(isSendingTest = true, customRemoteName = "Living room") }
+            compose.waitForIdle()
+            assertEquals(before, compositions)
+            compose.runOnIdle {
+                state.value = state.value.copy(
+                    step = AddRemoteStep.WIZARD,
+                    selectedBrand = IrBrand(12, "品牌", "Brand", "brand", 1)
+                )
+            }
+            compose.waitUntil { rotation == AddRemoteRotationState(AddRemoteStep.WIZARD, 12) }
+            assertTrue(compositions > before)
+        }
     }
 
     @Test fun systemBackLeavesWizardAndRemovesDraft() {

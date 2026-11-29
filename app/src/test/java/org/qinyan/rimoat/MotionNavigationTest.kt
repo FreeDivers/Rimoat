@@ -1,5 +1,9 @@
 package org.qinyan.rimoat
 
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.runBlocking
+import org.qinyan.rimoat.data.db.IrBrand
 import org.qinyan.rimoat.ui.learning.CustomRemoteWizardUiState
 import org.qinyan.rimoat.ui.learning.KeyLearnStatus
 import org.qinyan.rimoat.ui.learning.WizardKeyItem
@@ -14,6 +18,30 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class MotionNavigationTest {
+    @Test fun rotationCollectionIgnoresSearchLoadingAndTestFeedbackButTracksStepAndBrand() = runBlocking {
+        val initial = AddRemoteUiState()
+        val brand = IrBrand(12, "品牌", "Brand", "brand", 1)
+        val matching = initial.copy(step = AddRemoteStep.WIZARD, selectedBrand = brand)
+        val states = flowOf(
+            initial,
+            initial.copy(brandSearchQuery = "query", isLoading = true),
+            initial.copy(isSendingTest = true, customRemoteName = "Living room"),
+            matching,
+            matching.copy(isSendingTest = true, canConfirmTest = true),
+            matching.copy(selectedBrand = brand.copy(nameEn = "Renamed brand")),
+            matching.copy(selectedBrand = brand.copy(brandIdx = 24)),
+            matching.copy(step = AddRemoteStep.CONFIRM),
+            initial
+        ).rotationStates().toList()
+        assertEquals(listOf(
+            AddRemoteRotationState(AddRemoteStep.CATEGORY, null),
+            AddRemoteRotationState(AddRemoteStep.WIZARD, 12),
+            AddRemoteRotationState(AddRemoteStep.WIZARD, 24),
+            AddRemoteRotationState(AddRemoteStep.CONFIRM, 12),
+            AddRemoteRotationState(AddRemoteStep.CATEGORY, null)
+        ), states)
+    }
+
     @Test fun wizardReturnsToAddInTheOppositeDirection() {
         val wizard = AppScreen.CustomRemoteWizard(sessionId = "test")
         assertEquals(AppScreen.AddRemote, wizard.backDestination())
