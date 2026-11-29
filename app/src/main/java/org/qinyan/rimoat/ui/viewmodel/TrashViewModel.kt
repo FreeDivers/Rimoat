@@ -21,6 +21,21 @@ class TrashViewModel(private val repository: RemoteRepository) : OperationViewMo
     fun loadTrash() = performStorageOperation { _trash.value = repository.deletedEntries() }
     private val _trashBusy = MutableStateFlow(false)
     val trashBusy = _trashBusy.asStateFlow()
+    fun emptyTrash(onDeleted: () -> Unit = {}) {
+        if (!_trashBusy.compareAndSet(false, true)) return
+        viewModelScope.launch {
+            try {
+                repository.emptyTrash()
+                _trash.value = repository.deletedEntries()
+                onDeleted()
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) {
+                _trash.value = repository.deletedEntries()
+                setOperationError(e.toAppError(R.string.msg_storage_unavailable).wrapped(R.string.msg_permanent_delete_failed))
+            }
+            finally { _trashBusy.value = false }
+        }
+    }
     fun restoreDeleted(id: String, entryId: String? = null) {
         if (!_trashBusy.compareAndSet(false, true)) return
         viewModelScope.launch {

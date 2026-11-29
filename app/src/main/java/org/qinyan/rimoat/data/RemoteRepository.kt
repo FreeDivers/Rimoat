@@ -301,6 +301,17 @@ class RemoteRepository(
 
     suspend fun deletedRemotes(): List<RemoteProfile> = deletedEntries().map { it.profile }
 
+    suspend fun emptyTrash() = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val trashDir = File(storageDir, ".trash")
+            deletedEntriesLocked().forEach { entry ->
+                val file = File(trashDir, entry.entryId)
+                checkUiText(file.canonicalFile.parentFile == trashDir.canonicalFile, R.string.msg_trash_path_invalid)
+                checkUiText(file.delete(), R.string.msg_permanent_delete_retry)
+            }
+        }
+    }
+
     /** Remove exactly one trash version; never interpret an external entry id as a path. */
     suspend fun permanentlyDelete(entryId: String) = withContext(Dispatchers.IO) {
         mutex.withLock {

@@ -18,8 +18,8 @@ class RemoteStorageRegressionTest {
         override fun getFilesDir(): File = dir
     }
 
-    @Test fun roomNamesReuseExistingSpelling() = runBlocking {
-        val dir = Files.createTempDirectory("rooms-").toFile()
+    @Test fun roomNamesReuseExistingSpellingAndTrashClearsOnlyDeletedVersions() = runBlocking {
+        val dir = Files.createTempDirectory("rooms-trash-").toFile()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         try {
             val repo = RemoteRepository(context(dir), scope)
@@ -31,6 +31,20 @@ class RemoteStorageRegressionTest {
             repo.saveRemote(RemoteProfile("kept", "Active remote"))
             repo.updateDetails("kept", "Active remote", " study ")
             assertEquals("Study", repo.remotes.value.single().room)
+            repeat(2) {
+                repo.saveRemote(RemoteProfile("deleted", "Deleted version $it"))
+                repo.deleteRemote("deleted")
+            }
+            assertEquals(2, repo.deletedEntries().size)
+            repo.emptyTrash()
+            assertTrue(repo.deletedEntries().isEmpty())
+            assertEquals("kept", repo.remotes.value.single().id)
+            assertEquals(listOf("Study"), repo.rooms.value)
+            val cold = RemoteRepository(context(dir), scope)
+            cold.awaitLoaded()
+            assertTrue(cold.deletedEntries().isEmpty())
+            assertEquals("kept", cold.remotes.value.single().id)
+            repo.emptyTrash()
         } finally { scope.cancel(); dir.deleteRecursively() }
     }
 

@@ -4,4 +4,7 @@
     <string name="room_picker_create">新增房間…</string>
     <string name="room_action_move">移到其他房間</string>
     <string name="room_action_remove">移出房間</string>
+    <string name="trash_action_empty">清空</string>
+    <string name="trash_empty_title">清空資源回收筒？</string>
+    <string name="trash_empty_message">資源回收筒中的所有遙控器將被永久刪除，無法復原。</string>
 </resources>

@@ -166,6 +166,7 @@ class ManagementLandscapeRoborazziTest {
             vm.trashModel.restoreDeleted(entry.profile.id, entry.entryId)
             assertTrue(vm.trashModel.trashBusy.value)
             vm.trashModel.permanentlyDelete(entry.entryId) { deletes++ }
+            vm.trashModel.emptyTrash { deletes++ }
         }
         waitFor { !vm.trashModel.trashBusy.value }
         assertEquals(0, deletes)
@@ -208,28 +209,61 @@ class ManagementLandscapeRoborazziTest {
         assign.assertIsDisplayed()
     }
 
+    @Test fun trashEmptyDisablesDialogUntilStorageCompletes() {
+        TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
+        val vm = viewModel()
+        runBlocking {
+            repository.saveRemote(RemoteProfile("deleted", "Remote"))
+            repository.deleteRemote("deleted")
+        }
+        val entry = runBlocking { repository.deletedEntries().single() }
+        val trashDirectory = File(app.filesDir, "remotes/.trash")
+        assertTrue(File(trashDirectory, entry.entryId).renameTo(File(trashDirectory, "deleted-1600000000000-fixture.json")))
+        composeRule.setContent { IrRemoteTheme(darkTheme = false, dynamicColor = false) { TrashScreen(vm.trashModel) {} } }
+        waitFor { vm.trashModel.trash.value?.size == 1 }
+        composeRule.onNodeWithText(app.getString(R.string.trash_action_empty)).performClick()
+        val storageLock = RemoteRepository::class.java.getDeclaredField("mutex").apply { isAccessible = true }
+            .get(repository) as kotlinx.coroutines.sync.Mutex
+        runBlocking { storageLock.lock() }
+        try {
+            composeRule.onNode(hasText(app.getString(R.string.trash_action_empty)) and hasAnyAncestor(isDialog())).performClick()
+            composeRule.onNodeWithText(app.getString(R.string.screen_deleting)).assertIsNotEnabled().performClick()
+            composeRule.onNodeWithText(app.getString(R.string.screen_cancel)).assertIsNotEnabled()
+            composeRule.onNodeWithText(app.getString(R.string.trash_action_empty)).assertIsNotEnabled()
+            assertTrue(vm.trashModel.trashBusy.value)
+            assertEquals(1, vm.trashModel.trash.value!!.size)
+            captureDialog("trash_empty_busy_before")
+        } finally { storageLock.unlock() }
+        waitFor { vm.trashModel.trash.value?.isEmpty() == true && !vm.trashModel.trashBusy.value }
+        composeRule.onNode(isDialog()).assertDoesNotExist()
+        composeRule.onNodeWithText(app.getString(R.string.screen_trash_empty)).assertIsDisplayed()
+        capture("trash_empty_busy_after")
+    }
+
     @Test @Config(qualifiers = "en-w320dp-h740dp-port-mdpi")
-    fun roomsNarrowLargeLight() = exerciseRooms("light")
+    fun roomsAndTrashNarrowLargeLight() = exerciseRoomsAndTrash("light")
 
     @Test @Config(qualifiers = "ja-w320dp-h740dp-port-mdpi")
-    fun roomsNarrowLargeDark() = exerciseRooms("dark", dark = true)
+    fun roomsAndTrashNarrowLargeDark() = exerciseRoomsAndTrash("dark", dark = true)
 
     @Test @Config(qualifiers = "zh-rCN-w320dp-h740dp-port-mdpi")
-    fun roomsNarrowLargeAmoled() = exerciseRooms("amoled", dark = true, black = true)
+    fun roomsAndTrashNarrowLargeAmoled() = exerciseRoomsAndTrash("amoled", dark = true, black = true)
 
     @Test @Config(qualifiers = "b+zh+Hant-w320dp-h740dp-port-mdpi")
-    fun roomsNarrowLargeDynamic() = exerciseRooms("dynamic", dynamic = true)
+    fun roomsAndTrashNarrowLargeDynamic() = exerciseRoomsAndTrash("dynamic", dynamic = true)
 
-    private fun exerciseRooms(name: String, dark: Boolean = false, black: Boolean = false, dynamic: Boolean = false) {
+    private fun exerciseRoomsAndTrash(name: String, dark: Boolean = false, black: Boolean = false, dynamic: Boolean = false) {
         RuntimeEnvironment.setFontScale(2f)
+        TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
         val vm = viewModel()
         runBlocking {
             repository.saveRemote(RemoteProfile("moving", "Remote", room = "Study"))
             repository.editRoom(null, "Bedroom")
         }
+        var trashPage by mutableStateOf(false)
         composeRule.setContent {
             IrRemoteTheme(darkTheme = dark, dynamicColor = dynamic, pureBlackBackground = black) {
-                RoomManagementScreen(vm.rooms) {}
+                if (trashPage) TrashScreen(vm.trashModel) {} else RoomManagementScreen(vm.rooms) {}
             }
         }
         assertEquals(2f, app.resources.configuration.fontScale, 0f)
@@ -257,6 +291,26 @@ class ManagementLandscapeRoborazziTest {
         composeRule.onNode(hasText("Bedroom") and hasAnyAncestor(isDialog())).performScrollTo().performClick()
         waitFor { repository.remotes.value.single().room == "Bedroom" }
         capture("rooms_move_${name}_after")
+        runBlocking { repository.deleteRemote("moving") }
+        val entry = runBlocking { repository.deletedEntries().single() }
+        val trashDirectory = File(app.filesDir, "remotes/.trash")
+        assertTrue(File(trashDirectory, entry.entryId).renameTo(File(trashDirectory, "moving-1600000000000-fixture.json")))
+        composeRule.runOnIdle { trashPage = true }
+        waitFor { vm.trashModel.trash.value?.size == 1 }
+        composeRule.onNodeWithText(app.getString(R.string.trash_action_empty)).performClick()
+        composeRule.onNodeWithText(app.getString(R.string.screen_cancel)).performClick()
+        assertEquals(1, runBlocking { repository.deletedEntries().size })
+        composeRule.onNodeWithText(app.getString(R.string.trash_action_empty)).performClick()
+        val empty = composeRule.onNode(hasText(app.getString(R.string.trash_action_empty)) and hasAnyAncestor(isDialog()))
+        empty.assertIsDisplayed()
+        captureDialog("trash_empty_${name}_before")
+        empty.performClick()
+        waitFor { vm.trashModel.trash.value?.isEmpty() == true && !vm.trashModel.trashBusy.value }
+        composeRule.onNode(isDialog()).assertDoesNotExist()
+        composeRule.onNodeWithText(app.getString(R.string.trash_action_empty)).assertIsNotEnabled()
+        composeRule.onNodeWithText(app.getString(R.string.screen_trash_empty)).assertIsDisplayed()
+        assertEquals(setOf("Study", "Bedroom"), repository.rooms.value.toSet())
+        capture("trash_empty_${name}_after")
     }
 
     @Test fun licensesSearchSelectsMatchingTextWithoutLeavingTwoPanes() {

@@ -49,6 +49,7 @@ fun TrashScreen(viewModel: TrashViewModel, onBack: () -> Unit) {
     val displayedError = error?.asString()
     val busy by viewModel.trashBusy.collectAsStateWithLifecycle()
     var deleteEntryId by rememberSaveable { mutableStateOf<String?>(null) }
+    var emptying by rememberSaveable { mutableStateOf(false) }
     var selectedEntryId by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedIndex by rememberSaveable { mutableIntStateOf(0) }
     val wide = rememberWideLayout()
@@ -73,6 +74,11 @@ fun TrashScreen(viewModel: TrashViewModel, onBack: () -> Unit) {
                 title = stringResource(R.string.screen_trash),
                 wide = wide,
                 scrollBehavior = scrollBehavior,
+                actions = {
+                    TextButton(onClick = { emptying = true }, enabled = !busy && entries.isNotEmpty(),
+                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                        shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.trash_action_empty)) }
+                },
                 navigationIcon = {
                     ActionIconButton(stringResource(R.string.screen_back), onBack) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.screen_back))
@@ -195,6 +201,19 @@ fun TrashScreen(viewModel: TrashViewModel, onBack: () -> Unit) {
         }
     }
     }
+    if (active && emptying) MotionAlertDialog(
+        onDismissRequest = { if (!busy) emptying = false },
+        title = { Text(stringResource(R.string.trash_empty_title)) },
+        text = { Text(stringResource(R.string.trash_empty_message), Modifier.verticalScroll(rememberScrollState())) },
+        confirmButton = {
+            TextButton(onClick = { viewModel.emptyTrash { emptying = false } }, enabled = !busy && entries.isNotEmpty(),
+                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                shapes = ButtonDefaults.shapes()) {
+                Text(stringResource(if (busy) R.string.screen_deleting else R.string.trash_action_empty))
+            }
+        },
+        dismissButton = { TextButton(onClick = { emptying = false }, enabled = !busy, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.screen_cancel)) } }
+    )
     if (active) trash?.firstOrNull { it.entryId == deleteEntryId }?.let { entry ->
         MotionAlertDialog(onDismissRequest = { if (!busy) deleteEntryId = null },
             title = { Text(stringResource(R.string.screen_delete_forever_question)) },

@@ -4,4 +4,7 @@
     <string name="room_picker_create">New room…</string>
     <string name="room_action_move">Move to another room</string>
     <string name="room_action_remove">Remove from room</string>
+    <string name="trash_action_empty">Empty</string>
+    <string name="trash_empty_title">Empty trash?</string>
+    <string name="trash_empty_message">All remotes in the trash will be permanently deleted. This cannot be undone.</string>
 </resources>
