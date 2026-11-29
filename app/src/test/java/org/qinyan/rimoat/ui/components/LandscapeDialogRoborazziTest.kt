@@ -110,14 +110,67 @@ class LandscapeDialogRoborazziTest {
         }
         panes()
         val left = compose.onNodeWithTag("two_pane_primary").fetchSemanticsNode().boundsInRoot
+        val actionBounds = compose.onNodeWithTag("single_learning_actions").fetchSemanticsNode().boundsInRoot
+        assertTrue(actionBounds.top >= left.bottom)
         capture("learning_before")
-        compose.onNodeWithText(app.getString(R.string.screen_test_transmit)).performScrollTo().assertIsDisplayed().performClick()
+        compose.onNodeWithText(app.getString(R.string.screen_test_transmit)).assertIsDisplayed().performClick()
         compose.onNodeWithText(app.getString(R.string.screen_simulated_send)).performScrollTo().assertIsDisplayed()
         capture("learning_tested")
-        compose.onNodeWithText(app.getString(R.string.screen_save_button)).performScrollTo().assertIsDisplayed().performClick()
+        compose.onNodeWithText(app.getString(R.string.screen_save_button)).assertIsDisplayed().performClick()
         assertEquals(1, tests); assertEquals(1, saves)
         assertEquals(left, compose.onNodeWithTag("two_pane_primary").fetchSemanticsNode().boundsInRoot)
+        assertEquals(actionBounds, compose.onNodeWithTag("single_learning_actions").fetchSemanticsNode().boundsInRoot)
         capture("learning_saved")
+    }
+
+    @Test
+    @Config(qualifiers = "en-w640dp-h360dp-land-mdpi")
+    fun largeTextLearningActionsStayFixedWhileDetailsScroll() = exerciseLearningActions("large", 2f)
+
+    @Test
+    @Config(qualifiers = "zh-rCN-w480dp-h320dp-land-mdpi")
+    fun compactLandscapeLearningUsesSafeWindowWidth() = exerciseLearningActions("compact", 1f)
+
+    private fun exerciseLearningActions(name: String, fontScale: Float) {
+        RuntimeEnvironment.setFontScale(fontScale)
+        AppStrings.initialize(app)
+        var testing by mutableStateOf(false)
+        var feedback by mutableStateOf<UiText?>(null)
+        var tests = 0
+        var saves = 0
+        val signal = IrSignal.Raw(patternMicros = intArrayOf(9000, 4500, 560, 560, 560, 1690))
+        compose.setContent {
+            IrRemoteTheme(dynamicColor = false, darkTheme = false) {
+                SingleButtonLearningDialogContent(RemoteButton("power", "Power"), LearningState.Captured(signal), testing,
+                    learnerType = LearnerType.MOCK, isHardwareAvailable = true, testFeedbackMessage = feedback,
+                    onStartLearning = {}, onCancelLearning = {}, onTestEmit = { tests++; testing = true },
+                    onSave = { saves++ }, onDismiss = {})
+            }
+        }
+        val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+        compose.onNodeWithText(app.getString(R.string.screen_rerecord))
+            .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        assertEquals(fontScale, layouts.single().layoutInput.density.fontScale, 0f)
+        val left = compose.onNodeWithTag("two_pane_primary").fetchSemanticsNode().boundsInRoot
+        val right = compose.onNodeWithTag("two_pane_secondary").fetchSemanticsNode().boundsInRoot
+        assertTrue(left.right < right.left)
+        val before = compose.onNodeWithTag("single_learning_actions").fetchSemanticsNode().boundsInRoot
+        assertTrue(before.top >= right.bottom)
+        listOf(R.string.screen_save_button, R.string.screen_test_transmit, R.string.screen_rerecord, R.string.screen_close).forEach {
+            compose.onNodeWithText(app.getString(it)).assertIsDisplayed()
+                .assertHeightIsAtLeast(androidx.compose.ui.unit.Dp(48f))
+        }
+        capture("learning_${name}_before")
+        compose.onNodeWithText(app.getString(R.string.screen_test_transmit)).performTouchInput { click() }
+        compose.onNodeWithText(app.getString(R.string.screen_save_button)).assertIsNotEnabled()
+        compose.onNodeWithText(app.getString(R.string.screen_rerecord)).assertIsNotEnabled()
+        assertEquals(1, tests)
+        compose.runOnIdle { testing = false; feedback = UiText.Resource(R.string.screen_simulated_send) }
+        compose.onNodeWithText(app.getString(R.string.screen_simulated_send)).performScrollTo().assertIsDisplayed()
+        assertEquals(before, compose.onNodeWithTag("single_learning_actions").fetchSemanticsNode().boundsInRoot)
+        compose.onNodeWithText(app.getString(R.string.screen_save_button)).assertIsDisplayed().performTouchInput { click() }
+        assertEquals(1, saves)
+        capture("learning_${name}_saved")
     }
 
     @Test

@@ -177,19 +177,54 @@ class ExpressiveLearningRoborazziTest {
         }
         compose.onNodeWithText(app.getString(R.string.screen_close)).assertIsDisplayed().assertIsEnabled()
         compose.onNodeWithText(app.getString(R.string.screen_test_transmit))
-            .performScrollTo().assertIsDisplayed().assertIsEnabled().assertHeightIsAtLeast(48.dp)
+            .assertIsDisplayed().assertIsEnabled().assertHeightIsAtLeast(48.dp)
         capture("dialog_large_before", dialog = true)
         compose.onNodeWithText(app.getString(R.string.screen_test_transmit)).performTouchInput { click() }
         compose.onNodeWithText(app.getString(R.string.screen_save_button))
-            .performScrollTo().assertIsDisplayed().assertIsNotEnabled().assertHeightIsAtLeast(48.dp)
+            .assertIsDisplayed().assertIsNotEnabled().assertHeightIsAtLeast(48.dp)
         assertEquals(1, tests)
         compose.runOnIdle { testing = false }
         compose.onNodeWithText(app.getString(R.string.screen_save_button))
-            .performScrollTo().assertIsDisplayed().assertIsEnabled().performTouchInput { click() }
+            .assertIsDisplayed().assertIsEnabled().performTouchInput { click() }
         assertEquals(1, saves)
         capture("dialog_large_saved", dialog = true)
         compose.onNodeWithText(app.getString(R.string.screen_close)).assertIsDisplayed().performTouchInput { click() }
         assertEquals(1, closes)
+    }
+
+    @Test fun singleDialogActionsCoverLightDarkAmoledAndDynamicColors() {
+        AppStrings.initialize(app)
+        var dark by mutableStateOf(false)
+        var amoled by mutableStateOf(false)
+        var dynamic by mutableStateOf(false)
+        var testing by mutableStateOf(false)
+        var saves = 0
+        var tests = 0
+        compose.setContent {
+            IrRemoteTheme(darkTheme = dark, pureBlackBackground = amoled, dynamicColor = dynamic) {
+                SingleButtonLearningDialogContent(RemoteButton("power", "Power"), LearningState.Captured(signal), testing,
+                    learnerType = LearnerType.MOCK, isHardwareAvailable = true,
+                    onStartLearning = {}, onCancelLearning = {}, onTestEmit = { tests++; testing = true },
+                    onSave = { saves++ }, onDismiss = {})
+            }
+        }
+        listOf("light", "dark", "amoled", "dynamic_light", "dynamic_dark").forEach { theme ->
+            compose.runOnIdle {
+                dark = theme in listOf("dark", "amoled", "dynamic_dark")
+                amoled = theme == "amoled"
+                dynamic = theme.startsWith("dynamic")
+                testing = false
+            }
+            capture("single_${theme}_ready", dialog = true)
+            compose.onNodeWithText(app.getString(R.string.screen_test_transmit)).performTouchInput { click() }
+            compose.onNodeWithText(app.getString(R.string.screen_save_button)).assertIsNotEnabled()
+            compose.onNodeWithText(app.getString(R.string.screen_rerecord)).assertIsNotEnabled()
+            capture("single_${theme}_testing", dialog = true)
+            compose.runOnIdle { testing = false }
+            compose.onNodeWithText(app.getString(R.string.screen_save_button)).performTouchInput { click() }
+        }
+        assertEquals(5, tests)
+        assertEquals(5, saves)
     }
 
     @Test
@@ -270,7 +305,7 @@ class ExpressiveLearningRoborazziTest {
         capture("single_silent_before", dialog = true)
         compose.onNodeWithText(app.getString(R.string.screen_test_transmit)).performTouchInput { click() }
         compose.onNodeWithText(app.getString(R.string.screen_save_button)).performTouchInput { click() }
-        compose.onNodeWithContentDescription(app.getString(R.string.screen_rerecord)).performTouchInput { click() }
+        compose.onNodeWithText(app.getString(R.string.screen_rerecord)).performTouchInput { click() }
         compose.onNodeWithContentDescription(app.getString(R.string.screen_receive_settings)).performTouchInput { click() }
         compose.onNodeWithText(app.getString(R.string.screen_exit_demo)).assertIsDisplayed()
         screenshotDifferences.collectScreenshotDifference {
@@ -283,6 +318,42 @@ class ExpressiveLearningRoborazziTest {
         assertEquals(0, sounds)
         assertEquals("Dialog and Popup hosts must not call the platform click sound", 0, ClickSoundView.clicks)
         capture("single_silent_after", dialog = true)
+    }
+
+    @Test
+    @Config(qualifiers = "ja-w320dp-h891dp-port-mdpi")
+    fun singleDialogJapaneseLargeTextKeepsEveryActionReachable() = localizedLargeDialog("ja")
+
+    @Test
+    @Config(qualifiers = "b+zh+Hant-w320dp-h891dp-port-mdpi")
+    fun singleDialogTraditionalChineseLargeTextKeepsEveryActionReachable() = localizedLargeDialog("hant")
+
+    private fun localizedLargeDialog(locale: String) {
+        RuntimeEnvironment.setFontScale(2f)
+        AppStrings.initialize(app)
+        var saving by mutableStateOf(false)
+        var saves = 0
+        compose.setContent {
+            IrRemoteTheme(darkTheme = true, dynamicColor = false) {
+                SingleButtonLearningDialogContent(RemoteButton("power", app.getString(R.string.control_power)),
+                    LearningState.Captured(signal), false, isSaving = saving,
+                    learnerType = LearnerType.MOCK, isHardwareAvailable = true,
+                    onStartLearning = {}, onCancelLearning = {}, onTestEmit = {},
+                    onSave = { saves++; saving = true }, onDismiss = {})
+            }
+        }
+        val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+        compose.onNodeWithText(app.getString(R.string.screen_rerecord))
+            .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        assertEquals(2f, layouts.single().layoutInput.density.fontScale, 0f)
+        listOf(R.string.screen_rerecord, R.string.screen_test_transmit, R.string.screen_save_button, R.string.screen_close).forEach {
+            compose.onNodeWithText(app.getString(it)).assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        }
+        capture("single_${locale}_large_ready", dialog = true)
+        compose.onNodeWithText(app.getString(R.string.screen_save_button)).performTouchInput { click() }
+        compose.onNodeWithText(app.getString(R.string.screen_saving_progress)).assertIsNotEnabled().assertIsDisplayed()
+        assertEquals(1, saves)
+        capture("single_${locale}_large_saving", dialog = true)
     }
 
     @Test fun wizardRerecordTimeoutKeepsWaveformAndShowsNeutralNotice() {
@@ -647,14 +718,14 @@ class ExpressiveLearningRoborazziTest {
                 }
             }
             capture("single_save_before", dialog = true)
-            compose.onNodeWithText(app.getString(R.string.screen_save_button)).performScrollTo().performClick()
+            compose.onNodeWithText(app.getString(R.string.screen_save_button)).performClick()
             compose.waitUntil(5000) { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle(); vm.learningError.value != null && !vm.isSavingButton.value }
             assertEquals(0, saved)
             assertFalse(haptics.effects.any { it == android.os.VibrationEffect.createOneShot(12L, 100) })
             compose.onNodeWithContentDescription(app.getString(R.string.screen_received_waveform)).assertExists()
             capture("single_save_failed", dialog = true)
             runBlocking { repository.saveRemote(profile) }
-            compose.onNodeWithText(app.getString(R.string.screen_save_button)).performScrollTo().performClick()
+            compose.onNodeWithText(app.getString(R.string.screen_save_button)).performClick()
             compose.waitUntil(5000) { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle(); saved == 1 }
             assertEquals(1, haptics.effects.count { it == android.os.VibrationEffect.createOneShot(12L, 100) })
         } finally {

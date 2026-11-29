@@ -102,7 +102,7 @@ class SingleButtonLearningDialogRegressionTest {
                 }
             }
             compose.onNodeWithText(app.getString(R.string.screen_save_button)).assertIsDisplayed().assertIsEnabled()
-            compose.onNodeWithContentDescription(app.getString(R.string.screen_rerecord)).performClick()
+            compose.onNodeWithText(app.getString(R.string.screen_rerecord)).performClick()
             compose.waitUntil(3_000) {
                 compose.onAllNodesWithText(app.getString(R.string.screen_cancel_receive)).fetchSemanticsNodes().isNotEmpty()
             }
@@ -151,7 +151,7 @@ class SingleButtonLearningDialogRegressionTest {
                     }
                 }
             }
-            compose.onNodeWithContentDescription(app.getString(R.string.screen_rerecord)).performClick()
+            compose.onNodeWithText(app.getString(R.string.screen_rerecord)).performClick()
             compose.waitUntil(3_000) {
                 compose.onAllNodesWithText(app.getString(R.string.screen_cancel_receive)).fetchSemanticsNodes().isNotEmpty()
             }
@@ -200,7 +200,7 @@ class SingleButtonLearningDialogRegressionTest {
                 }
             }
             capture("rerecord_timeout_before")
-            compose.onNodeWithContentDescription(app.getString(R.string.screen_rerecord)).performTouchInput { click() }
+            compose.onNodeWithText(app.getString(R.string.screen_rerecord)).performTouchInput { click() }
             compose.waitUntil(3_000) {
                 compose.onAllNodesWithText(app.getString(R.string.learning_rerecord_timeout_retained)).fetchSemanticsNodes().isNotEmpty()
             }
@@ -253,7 +253,7 @@ class SingleButtonLearningDialogRegressionTest {
                 R.string.screen_learning_error_e,
                 app.getString(R.string.msg_mock_failure)
             )
-            compose.onNodeWithContentDescription(app.getString(R.string.screen_rerecord)).performClick()
+            compose.onNodeWithText(app.getString(R.string.screen_rerecord)).performClick()
             compose.waitUntil(3_000) {
                 compose.onAllNodesWithText(expectedError).fetchSemanticsNodes().isNotEmpty()
             }
