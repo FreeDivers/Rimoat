@@ -20,7 +20,7 @@ import org.qinyan.rimoat.ui.components.DpadDirection
 import org.qinyan.rimoat.ui.components.genericDirectionButtons
 import org.qinyan.rimoat.ui.learning.*
 import org.qinyan.rimoat.ui.viewmodel.RemoteControlViewModel
-import org.qinyan.rimoat.ui.viewmodel.RemoteListViewModel
+import org.qinyan.rimoat.PageViewModelFixture
 import org.qinyan.rimoat.widget.WidgetSnapshot
 import org.qinyan.rimoat.widget.withRepositoryError
 import org.robolectric.RobolectricTestRunner
@@ -82,18 +82,18 @@ class StateRecoveryRegressionTest {
             val repo = RemoteRepository(context, scope)
             repo.awaitLoaded()
             repo.saveRemote(RemoteProfile("remote", "电视", room = "客厅"))
-            val vm = RemoteListViewModel(repo, transmitter, ThemePreferences(app)).also { store.put("rooms", it) }
-            vm.selectRoom("客厅")
+            val vm = PageViewModelFixture(repo, transmitter, ThemePreferences(app)).also { store.put("rooms", it) }
+            vm.home.selectRoom("客厅")
             var saved = false
-            vm.editRoom("客厅", "  卧室  ") { saved = true }
+            vm.rooms.editRoom("客厅", "  卧室  ") { saved = true }
             pump(dispatcher) { saved }
-            assertEquals("卧室", vm.selectedRoom.value)
+            assertEquals("卧室", vm.home.selectedRoom.value)
             assertEquals("卧室", repo.remotes.value.single().room)
-            val errors = scope.launch { vm.errorMessage.collect {} }
-            vm.editRoom("卧室", "   ") { fail("Invalid room must not commit") }
-            pump(dispatcher) { vm.errorMessage.value != null }
+            val errors = scope.launch { vm.rooms.errorMessage.collect {} }
+            vm.rooms.editRoom("卧室", "   ") { fail("Invalid room must not commit") }
+            pump(dispatcher) { vm.rooms.errorMessage.value != null }
             errors.cancel()
-            assertEquals("卧室", vm.selectedRoom.value)
+            assertEquals("卧室", vm.home.selectedRoom.value)
             assertEquals("卧室", repo.remotes.value.single().room)
         } finally {
             clearViewModelsAndAwait(store, dispatcher)
@@ -187,21 +187,21 @@ class StateRecoveryRegressionTest {
             repo.saveRemote(RemoteProfile("first", "客厅电视"))
             repo.saveRemote(RemoteProfile("second", "卧室空调"))
             repo.saveRemote(RemoteProfile("third", "书房风扇"))
-            val vm = RemoteListViewModel(repo, transmitter, ThemePreferences(app)).also { store.put("home", it) }
-            val d1 = vm.deleteRemote("first")
-            val d2 = vm.deleteRemote("second")
+            val vm = PageViewModelFixture(repo, transmitter, ThemePreferences(app)).also { store.put("home", it) }
+            val d1 = vm.home.deleteRemote("first")
+            val d2 = vm.home.deleteRemote("second")
             pump(dispatcher) { d1.isCompleted && d2.isCompleted }
             assertTrue(d1.await())
             assertTrue(d2.await())
-            assertEquals(listOf("first", "second"), vm.deletedIds.value)
+            assertEquals(listOf("first", "second"), vm.home.deletedIds.value)
             assertEquals(listOf("third"), repo.remotes.value.map { it.id })
 
             // Stale snapshot consumption must not drop newer deletions.
-            vm.consumeDeleted(listOf("first"))
-            assertEquals(listOf("first", "second"), vm.deletedIds.value)
+            vm.home.consumeDeleted(listOf("first"))
+            assertEquals(listOf("first", "second"), vm.home.deletedIds.value)
 
-            vm.restoreDeleted(vm.deletedIds.value)
-            pump(dispatcher) { !vm.trashBusy.value && vm.deletedIds.value.isEmpty() }
+            vm.home.restoreDeleted(vm.home.deletedIds.value)
+            pump(dispatcher) { !vm.home.trashBusy.value && vm.home.deletedIds.value.isEmpty() }
             assertEquals(setOf("first", "second", "third"), repo.remotes.value.map { it.id }.toSet())
             assertTrue(repo.deletedEntries().isEmpty())
         } finally {
@@ -223,12 +223,12 @@ class StateRecoveryRegressionTest {
             val repo = RemoteRepository(context, scope)
             repo.awaitLoaded()
             repo.saveRemote(RemoteProfile("valid_remote", "客厅电视"))
-            val vm = RemoteListViewModel(repo, transmitter, ThemePreferences(app)).also { store.put("home", it) }
-            val errors = scope.launch { vm.errorMessage.collect {} }
-            val invalidResult = vm.deleteRemote("bad/id")
-            pump(dispatcher) { invalidResult.isCompleted && vm.errorMessage.value != null }
+            val vm = PageViewModelFixture(repo, transmitter, ThemePreferences(app)).also { store.put("home", it) }
+            val errors = scope.launch { vm.home.errorMessage.collect {} }
+            val invalidResult = vm.home.deleteRemote("bad/id")
+            pump(dispatcher) { invalidResult.isCompleted && vm.home.errorMessage.value != null }
             assertFalse(invalidResult.await())
-            assertTrue(vm.deletedIds.value.isEmpty())
+            assertTrue(vm.home.deletedIds.value.isEmpty())
             assertEquals(listOf("valid_remote"), repo.remotes.value.map { it.id })
             errors.cancel()
         } finally {

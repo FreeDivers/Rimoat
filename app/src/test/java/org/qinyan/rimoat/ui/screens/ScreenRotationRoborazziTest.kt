@@ -58,7 +58,7 @@ import org.qinyan.rimoat.ui.theme.IrRemoteTheme
 import org.qinyan.rimoat.ui.viewmodel.AddRemoteStep
 import org.qinyan.rimoat.ui.viewmodel.AddRemoteViewModel
 import org.qinyan.rimoat.ui.viewmodel.RemoteControlViewModel
-import org.qinyan.rimoat.ui.viewmodel.RemoteListViewModel
+import org.qinyan.rimoat.PageViewModelFixture
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
@@ -275,7 +275,7 @@ class ScreenRotationRoborazziTest {
             setRotationCondition(ScreenRotationCondition.EXTERNAL_ONLY)
             setRotationScope(ScreenRotationScope.REMOTE_AND_MATCHING)
         }
-        val viewModel = RemoteListViewModel(
+        val viewModel = PageViewModelFixture(
             repository = repository,
             transmitterManager = transmitterManager,
             themePreferences = themePreferences
@@ -290,7 +290,7 @@ class ScreenRotationRoborazziTest {
                         targetScreenKey = "settings",
                         isExternalIrConnected = false
                     ) {
-                        SettingsScreen(viewModel = viewModel, onBack = {})
+                        SettingsScreen(viewModel = viewModel.settings, onBack = {}, backupViewModel = viewModel.backup)
                     }
                 }
             }

@@ -62,7 +62,7 @@ import org.qinyan.rimoat.hardware.IrTransmitterManager
 import org.qinyan.rimoat.i18n.AppStrings
 import org.qinyan.rimoat.ui.screens.SettingsScreen
 import org.qinyan.rimoat.ui.theme.IrRemoteTheme
-import org.qinyan.rimoat.ui.viewmodel.RemoteListViewModel
+import org.qinyan.rimoat.PageViewModelFixture
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
@@ -311,7 +311,7 @@ class ExpressiveDropdownMenuRoborazziTest {
         val transmitterManager = IrTransmitterManager(app, scope)
         val themePreferences = ThemePreferences(app)
         themePreferences.setColorMode(AppColorMode.SYSTEM)
-        val viewModel = RemoteListViewModel(
+        val viewModel = PageViewModelFixture(
             repository = repository,
             transmitterManager = transmitterManager,
             themePreferences = themePreferences,
@@ -321,7 +321,7 @@ class ExpressiveDropdownMenuRoborazziTest {
         try {
             composeRule.setContent {
                 IrRemoteTheme(darkTheme = false, dynamicColor = false) {
-                    SettingsScreen(viewModel = viewModel, onBack = {})
+                    SettingsScreen(viewModel = viewModel.settings, onBack = {}, backupViewModel = viewModel.backup)
                 }
             }
 

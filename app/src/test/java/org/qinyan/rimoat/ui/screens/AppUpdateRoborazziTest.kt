@@ -34,6 +34,7 @@ import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.qinyan.rimoat.PageViewModelFixture
 import org.qinyan.rimoat.R
 import org.qinyan.rimoat.data.*
 import org.qinyan.rimoat.data.update.*
@@ -88,13 +89,13 @@ class AppUpdateRoborazziTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val repository = RemoteRepository(app, scope)
         val manager = IrTransmitterManager(app, scope)
-        val vm = RemoteListViewModel(repository, manager, ThemePreferences(app), BackupFileStore(app))
+        val vm = PageViewModelFixture(repository, manager, ThemePreferences(app), BackupFileStore(app))
             .also { stores.put("settings", it) }
         try {
             runBlocking { repository.awaitLoaded() }
             compose.setContent {
                 IrRemoteTheme(darkTheme = false, dynamicColor = false) {
-                    SettingsScreen(vm, onBack = {}, updateViewModel = update)
+                    SettingsScreen(vm.settings, onBack = {}, updateViewModel = update, backupViewModel = vm.backup)
                 }
             }
             settle()
@@ -407,14 +408,14 @@ class AppUpdateRoborazziTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val repository = RemoteRepository(app, scope)
         val manager = IrTransmitterManager(app, scope)
-        val vm = RemoteListViewModel(repository, manager, ThemePreferences(app), BackupFileStore(app))
+        val vm = PageViewModelFixture(repository, manager, ThemePreferences(app), BackupFileStore(app))
             .also { stores.put("settings_large_bg", it) }
         try {
             runBlocking { repository.awaitLoaded() }
             compose.mainClock.autoAdvance = true
             compose.setContent {
                 IrRemoteTheme(darkTheme = false, dynamicColor = true) {
-                    SettingsScreen(vm, onBack = {}, updateViewModel = update)
+                    SettingsScreen(vm.settings, onBack = {}, updateViewModel = update, backupViewModel = vm.backup)
                 }
             }
             settle()
@@ -468,14 +469,14 @@ class AppUpdateRoborazziTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val repository = RemoteRepository(app, scope)
         val manager = IrTransmitterManager(app, scope)
-        val vm = RemoteListViewModel(repository, manager, ThemePreferences(app), BackupFileStore(app))
+        val vm = PageViewModelFixture(repository, manager, ThemePreferences(app), BackupFileStore(app))
             .also { stores.put("settings_bg_stay", it) }
         try {
             runBlocking { repository.awaitLoaded() }
             compose.mainClock.autoAdvance = true
             compose.setContent {
                 IrRemoteTheme(darkTheme = false, dynamicColor = false) {
-                    SettingsScreen(vm, onBack = {}, updateViewModel = update)
+                    SettingsScreen(vm.settings, onBack = {}, updateViewModel = update, backupViewModel = vm.backup)
                 }
             }
             settle()

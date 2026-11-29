@@ -39,7 +39,7 @@ import org.qinyan.rimoat.hardware.learning.IrLearnerManager
 import org.qinyan.rimoat.i18n.AppStrings
 import org.qinyan.rimoat.ui.theme.IrRemoteTheme
 import org.qinyan.rimoat.ui.viewmodel.RemoteControlViewModel
-import org.qinyan.rimoat.ui.viewmodel.RemoteListViewModel
+import org.qinyan.rimoat.PageViewModelFixture
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
@@ -226,10 +226,10 @@ class LandscapeLayoutRoborazziTest {
         assertEquals(listOf("land_tv2", "land_fan", "land_ac", "land_tv"), repository.remotes.value.map { it.id })
         assertEquals(profiles.associate { it.id to it.updatedAt }, repository.remotes.value.associate { it.id to it.updatedAt })
         var opened: String? = null
-        val viewModel = RemoteListViewModel(repository, IrTransmitterManager(app, scope), ThemePreferences(app), BackupFileStore(app))
+        val viewModel = PageViewModelFixture(repository, IrTransmitterManager(app, scope), ThemePreferences(app), BackupFileStore(app))
         composeRule.setContent {
             IrRemoteTheme(darkTheme = false, dynamicColor = false) {
-                RemoteListScreen(viewModel = viewModel, onRemoteClick = { opened = it }, onAddRemoteClick = {})
+                RemoteListScreen(viewModel = viewModel.home, onRemoteClick = { opened = it }, onAddRemoteClick = {}, backupViewModel = viewModel.homeBackup)
             }
         }
         composeRule.waitForIdle()
@@ -248,10 +248,10 @@ class LandscapeLayoutRoborazziTest {
         AppStrings.initialize(app)
         val repository = RemoteRepository(app, scope)
         runBlocking { repository.awaitLoaded() }
-        val viewModel = RemoteListViewModel(repository, IrTransmitterManager(app, scope), ThemePreferences(app), BackupFileStore(app))
+        val viewModel = PageViewModelFixture(repository, IrTransmitterManager(app, scope), ThemePreferences(app), BackupFileStore(app))
         composeRule.setContent {
             IrRemoteTheme(darkTheme = false, dynamicColor = false) {
-                SettingsScreen(viewModel = viewModel, onBack = {})
+                SettingsScreen(viewModel = viewModel.settings, onBack = {}, backupViewModel = viewModel.backup)
             }
         }
         composeRule.waitForIdle()

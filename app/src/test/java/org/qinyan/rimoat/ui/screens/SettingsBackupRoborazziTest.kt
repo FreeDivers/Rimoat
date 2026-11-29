@@ -54,7 +54,7 @@ import org.qinyan.rimoat.hardware.IrTransmitterManager
 import org.qinyan.rimoat.i18n.AppStrings
 import org.qinyan.rimoat.i18n.UiText
 import org.qinyan.rimoat.ui.theme.IrRemoteTheme
-import org.qinyan.rimoat.ui.viewmodel.RemoteListViewModel
+import org.qinyan.rimoat.PageViewModelFixture
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows
@@ -124,7 +124,7 @@ class SettingsBackupRoborazziTest {
                 duty_cycle: 0.33
                 data: 9000 4500 560
             """.trimIndent())
-            val viewModel = RemoteListViewModel(
+            val viewModel = PageViewModelFixture(
                 repository = repository,
                 transmitterManager = IrTransmitterManager(app, scope),
                 themePreferences = ThemePreferences(app),
@@ -148,10 +148,10 @@ class SettingsBackupRoborazziTest {
                 composeRule.runOnIdle { picker.select(inputUri) }
                 composeRule.waitUntil(timeoutMillis = 30_000) {
                     Shadows.shadowOf(Looper.getMainLooper()).idle()
-                    !viewModel.transferBusy.value && viewModel.pendingImport.value != null
+                    !viewModel.backup.transferBusy.value && viewModel.backup.pendingImport.value != null
                 }
                 assertEquals(if (file == irFile) "风扇遥控" else incoming.name,
-                    viewModel.pendingImport.value!!.backup.remotes.single().name)
+                    viewModel.backup.pendingImport.value!!.backup.remotes.single().name)
                 composeRule.onNodeWithText(app.getString(R.string.migration_import_title)).assertIsDisplayed()
                 screenshotDifferences.collectScreenshotDifference {
                     composeRule.onNode(isDialog()).captureToImage().asAndroidBitmap().captureRoboImage(
@@ -162,11 +162,11 @@ class SettingsBackupRoborazziTest {
                 val success = app.resources.getQuantityString(R.plurals.msg_import_finished, 1, 1)
                 composeRule.waitUntil(timeoutMillis = 30_000) {
                     Shadows.shadowOf(Looper.getMainLooper()).idle()
-                    !viewModel.transferBusy.value &&
+                    !viewModel.backup.transferBusy.value &&
                         composeRule.onAllNodesWithText(success).fetchSemanticsNodes().isNotEmpty()
                 }
-                assertNull(viewModel.errorMessage.value)
-                assertNull(viewModel.pendingImport.value)
+                assertNull(viewModel.backup.errorMessage.value)
+                assertNull(viewModel.backup.pendingImport.value)
                 assertEquals(before.size + 1, repository.remotes.value.size)
                 assertTrue(repository.remotes.value.containsAll(before))
                 assertEquals(before, runBlocking { repository.readRecoverySnapshot() }.remotes)
@@ -205,7 +205,7 @@ class SettingsBackupRoborazziTest {
         }
         val transmitterManager = IrTransmitterManager(app, scope)
         val themePreferences = ThemePreferences(app)
-        val viewModel = RemoteListViewModel(
+        val viewModel = PageViewModelFixture(
             repository = repository,
             transmitterManager = transmitterManager,
             themePreferences = themePreferences,
@@ -243,9 +243,9 @@ class SettingsBackupRoborazziTest {
             composeRule.runOnIdle { picker.select(Uri.fromFile(outputFile)) }
             composeRule.waitUntil(timeoutMillis = 10_000) {
                 Shadows.shadowOf(Looper.getMainLooper()).idle()
-                !viewModel.transferBusy.value && (outputFile.length() > 0 || viewModel.errorMessage.value != null)
+                !viewModel.backup.transferBusy.value && (outputFile.length() > 0 || viewModel.backup.errorMessage.value != null)
             }
-            assertNull("Unexpected export error: ${viewModel.errorMessage.value}", viewModel.errorMessage.value)
+            assertNull("Unexpected export error: ${viewModel.backup.errorMessage.value}", viewModel.backup.errorMessage.value)
             composeRule.onNodeWithText(app.getString(R.string.screen_backup_saved)).assertIsDisplayed()
 
             val decoded = RemoteBackupCodec.decodeBackup(outputFile.readText(Charsets.UTF_8))
@@ -288,7 +288,7 @@ class SettingsBackupRoborazziTest {
                     override fun close() = stream.close()
                 }
             }
-            val viewModel = RemoteListViewModel(
+            val viewModel = PageViewModelFixture(
                 repository = repository,
                 transmitterManager = IrTransmitterManager(app, scope),
                 themePreferences = ThemePreferences(app),
@@ -316,7 +316,7 @@ class SettingsBackupRoborazziTest {
                 composeRule.onAllNodesWithText(warning).fetchSemanticsNodes().isNotEmpty()
             }
 
-            assertEquals(UiText.resource(warningId), viewModel.errorMessage.value)
+            assertEquals(UiText.resource(warningId), viewModel.backup.errorMessage.value)
             assertEquals(bytesBeforeFailure.toLong(), outputFile.length())
             assertTrue(outputFile.readText().startsWith("{"))
             composeRule.onNodeWithText(app.getString(R.string.screen_backup_saved)).assertDoesNotExist()
@@ -354,7 +354,7 @@ class SettingsBackupRoborazziTest {
             assertFalse(themePreferences.isDynamicColorSupported)
             assertFalse(themePreferences.useDynamicColor.value)
 
-            val viewModel = RemoteListViewModel(
+            val viewModel = PageViewModelFixture(
                 repository = repository,
                 transmitterManager = IrTransmitterManager(app, scope),
                 themePreferences = themePreferences,
@@ -373,7 +373,7 @@ class SettingsBackupRoborazziTest {
             composeRule.runOnIdle { picker.select(inputUri) }
             composeRule.waitUntil(timeoutMillis = 15_000) {
                 Shadows.shadowOf(Looper.getMainLooper()).idle()
-                !viewModel.transferBusy.value && viewModel.pendingImport.value != null
+                !viewModel.backup.transferBusy.value && viewModel.backup.pendingImport.value != null
             }
 
             composeRule.onNodeWithText(app.getString(R.string.migration_import_title)).assertIsDisplayed()
@@ -391,7 +391,7 @@ class SettingsBackupRoborazziTest {
             val success = app.resources.getQuantityString(R.plurals.msg_import_finished, 1, 1)
             composeRule.waitUntil(timeoutMillis = 15_000) {
                 Shadows.shadowOf(Looper.getMainLooper()).idle()
-                !viewModel.transferBusy.value &&
+                !viewModel.backup.transferBusy.value &&
                     composeRule.onAllNodesWithText(success).fetchSemanticsNodes().isNotEmpty()
             }
 
@@ -581,11 +581,11 @@ class SettingsBackupRoborazziTest {
         }
     }
 
-    private fun showSettings(viewModel: RemoteListViewModel, picker: TestDocumentPicker) {
+    private fun showSettings(viewModel: PageViewModelFixture, picker: TestDocumentPicker) {
         composeRule.setContent {
             IrRemoteTheme(darkTheme = false, dynamicColor = false) {
                 CompositionLocalProvider(LocalActivityResultRegistryOwner provides picker) {
-                    SettingsScreen(viewModel = viewModel, onBack = {})
+                    SettingsScreen(viewModel = viewModel.settings, onBack = {}, backupViewModel = viewModel.backup)
                 }
             }
         }

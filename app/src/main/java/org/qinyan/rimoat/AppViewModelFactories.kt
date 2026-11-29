@@ -17,9 +17,18 @@ internal class AppViewModelFactories(private val app: IrRemoteApplication) {
     fun remoteList(): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return RemoteListViewModel(app.repository, app.transmitterManager, app.themePreferences, org.qinyan.rimoat.data.BackupFileStore(app)) as T
+            return RemoteListViewModel(app.repository, app.transmitterManager) as T
         }
     }
+
+    fun rooms(onRoomEdited: (String?, String?) -> Unit) = viewModelFactory {
+        initializer { org.qinyan.rimoat.ui.viewmodel.RoomViewModel(app.repository, onRoomEdited) }
+    }
+    fun trash() = viewModelFactory { initializer { org.qinyan.rimoat.ui.viewmodel.TrashViewModel(app.repository) } }
+    fun settings() = viewModelFactory { initializer { org.qinyan.rimoat.ui.viewmodel.SettingsViewModel(app.themePreferences, app.transmitterManager) } }
+    fun backup() = viewModelFactory { initializer {
+        org.qinyan.rimoat.ui.viewmodel.BackupViewModel(app.repository, org.qinyan.rimoat.data.BackupFileStore(app), app.themePreferences.isDynamicColorSupported)
+    } }
 
     fun addRemote(): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")

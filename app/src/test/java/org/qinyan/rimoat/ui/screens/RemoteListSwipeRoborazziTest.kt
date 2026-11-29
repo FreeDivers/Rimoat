@@ -31,7 +31,7 @@ import org.qinyan.rimoat.hardware.IrTransmitterManager
 import org.qinyan.rimoat.i18n.AppStrings
 import org.qinyan.rimoat.ui.components.SwipeRemoteCard
 import org.qinyan.rimoat.ui.theme.IrRemoteTheme
-import org.qinyan.rimoat.ui.viewmodel.RemoteListViewModel
+import org.qinyan.rimoat.PageViewModelFixture
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
@@ -69,7 +69,7 @@ class RemoteListSwipeRoborazziTest {
         direction: LayoutDirection = LayoutDirection.Ltr,
         onOpen: (String) -> Unit = {},
         onAdd: () -> Unit = {}
-    ): RemoteListViewModel {
+    ): PageViewModelFixture {
         AppStrings.initialize(app)
         val repository = RemoteRepository(app, scope)
         runBlocking {
@@ -77,16 +77,16 @@ class RemoteListSwipeRoborazziTest {
             profiles.forEach { repository.saveRemote(it) }
         }
         manager = IrTransmitterManager(app, scope)
-        val vm = RemoteListViewModel(repository, manager, ThemePreferences(app), BackupFileStore(app))
+        val vm = PageViewModelFixture(repository, manager, ThemePreferences(app), BackupFileStore(app))
         store.put("home", vm)
         compose.setContent {
             CompositionLocalProvider(LocalLayoutDirection provides direction) {
                 IrRemoteTheme(darkTheme = dark, dynamicColor = false, pureBlackBackground = pureBlackBackground) {
-                    RemoteListScreen(vm, onOpen, onAdd)
+                    RemoteListScreen(vm.home, onOpen, onAdd, backupViewModel = vm.homeBackup)
                 }
             }
         }
-        compose.waitUntil(5_000) { vm.filteredRemotes.value.size == profiles.size }
+        compose.waitUntil(5_000) { vm.home.filteredRemotes.value.size == profiles.size }
         compose.waitForIdle()
         return vm
     }
@@ -100,8 +100,8 @@ class RemoteListSwipeRoborazziTest {
         compose.waitForIdle()
     }
 
-    private fun assertCategory(vm: RemoteListViewModel, category: DeviceCategory?, label: Int) {
-        compose.runOnIdle { assertEquals(category, vm.selectedCategory.value) }
+    private fun assertCategory(vm: PageViewModelFixture, category: DeviceCategory?, label: Int) {
+        compose.runOnIdle { assertEquals(category, vm.home.selectedCategory.value) }
         compose.onNodeWithText(app.getString(label)).assertIsSelected()
     }
 
@@ -116,13 +116,13 @@ class RemoteListSwipeRoborazziTest {
         assertCategory(vm, null, R.string.screen_category_all)
         swipeBlank()
         assertCategory(vm, DeviceCategory.TV, R.string.screen_category_tv)
-        compose.waitUntil(5_000) { vm.filteredRemotes.value.map { it.id } == listOf(tv.id) }
+        compose.waitUntil(5_000) { vm.home.filteredRemotes.value.map { it.id } == listOf(tv.id) }
         compose.onNodeWithText(tv.name).assertIsDisplayed()
         compose.onNodeWithText(fan.name).assertDoesNotExist()
         capture("tv_after")
         swipeBlank()
         assertCategory(vm, DeviceCategory.AC, R.string.screen_category_ac)
-        compose.waitUntil(5_000) { vm.filteredRemotes.value.isEmpty() }
+        compose.waitUntil(5_000) { vm.home.filteredRemotes.value.isEmpty() }
         compose.onNodeWithText(app.getString(R.string.screen_filter_empty)).assertIsDisplayed()
         capture("empty_ac_after")
         val remaining = listOf(
@@ -146,7 +146,7 @@ class RemoteListSwipeRoborazziTest {
             swipeBlank(left = false)
             assertCategory(vm, category, label)
         }
-        compose.waitUntil(5_000) { vm.filteredRemotes.value.size == 2 }
+        compose.waitUntil(5_000) { vm.home.filteredRemotes.value.size == 2 }
         compose.onNodeWithText(tv.name).assertIsDisplayed()
         compose.onNodeWithText(fan.name).assertIsDisplayed()
     }
@@ -155,8 +155,8 @@ class RemoteListSwipeRoborazziTest {
         val vm = showHome()
         compose.onNode(hasSetTextAction()).performTextInput("客厅")
         compose.runOnIdle {
-            vm.selectRoom("客厅")
-            vm.setRecentFirst(true)
+            vm.home.selectRoom("客厅")
+            vm.home.setRecentFirst(true)
         }
         swipeBlank()
         assertCategory(vm, DeviceCategory.TV, R.string.screen_category_tv)
@@ -164,12 +164,12 @@ class RemoteListSwipeRoborazziTest {
         compose.onNodeWithText(app.getString(R.string.screen_search_empty)).assertIsDisplayed()
         swipeBlank(left = false)
         assertCategory(vm, DeviceCategory.TV, R.string.screen_category_tv)
-        compose.waitUntil(5_000) { vm.filteredRemotes.value.map { it.id } == listOf(tv.id) }
+        compose.waitUntil(5_000) { vm.home.filteredRemotes.value.map { it.id } == listOf(tv.id) }
         compose.onNodeWithText(tv.name).assertIsDisplayed()
         compose.runOnIdle {
-            assertEquals("客厅", vm.searchQuery.value)
-            assertEquals("客厅", vm.selectedRoom.value)
-            assertTrue(vm.recentFirst.value)
+            assertEquals("客厅", vm.home.searchQuery.value)
+            assertEquals("客厅", vm.home.selectedRoom.value)
+            assertTrue(vm.home.recentFirst.value)
         }
     }
 
@@ -179,11 +179,11 @@ class RemoteListSwipeRoborazziTest {
         compose.onNodeWithText(tv.name).performTouchInput { click() }
         compose.runOnIdle { assertEquals(listOf(tv.id), opened) }
         compose.onNodeWithText(tv.name).performTouchInput { swipeRight() }
-        compose.waitUntil(5_000) { vm.allRemotes.value.first { it.id == tv.id }.isFavorite }
+        compose.waitUntil(5_000) { vm.home.allRemotes.value.first { it.id == tv.id }.isFavorite }
         assertCategory(vm, null, R.string.screen_category_all)
         capture("card_favorite")
         compose.onNodeWithText(tv.name).performTouchInput { swipeLeft() }
-        compose.waitUntil(5_000) { vm.allRemotes.value.none { it.id == tv.id } }
+        compose.waitUntil(5_000) { vm.home.allRemotes.value.none { it.id == tv.id } }
         compose.onNodeWithText(fan.name).assertIsDisplayed()
         assertCategory(vm, null, R.string.screen_category_all)
         val trashedOne = app.resources.getQuantityString(R.plurals.screen_trashed_remotes, 1, 1)
@@ -192,7 +192,7 @@ class RemoteListSwipeRoborazziTest {
         compose.onNodeWithText(undoLabel).assertIsDisplayed()
         capture("card_trashed")
         compose.onNodeWithText(undoLabel).performClick()
-        compose.waitUntil(5_000) { vm.allRemotes.value.any { it.id == tv.id } }
+        compose.waitUntil(5_000) { vm.home.allRemotes.value.any { it.id == tv.id } }
         compose.onNodeWithText(tv.name).assertIsDisplayed()
         capture("card_undone")
         compose.runOnIdle { assertEquals(listOf(tv.id), opened) }
@@ -205,11 +205,11 @@ class RemoteListSwipeRoborazziTest {
         try {
             val vm = showHome(dark = true, pureBlackBackground = true)
             compose.onNodeWithText(tv.name).performTouchInput { swipeLeft() }
-            compose.waitUntil(5_000) { vm.allRemotes.value.none { it.id == tv.id } }
+            compose.waitUntil(5_000) { vm.home.allRemotes.value.none { it.id == tv.id } }
             compose.waitForIdle()
             compose.onNodeWithText(fan.name).performScrollTo()
             compose.onNodeWithText(fan.name).performTouchInput { swipeLeft() }
-            compose.waitUntil(5_000) { vm.allRemotes.value.isEmpty() }
+            compose.waitUntil(5_000) { vm.home.allRemotes.value.isEmpty() }
             compose.waitForIdle()
 
             val trashedTwo = app.resources.getQuantityString(R.plurals.screen_trashed_remotes, 2, 2)
@@ -221,10 +221,10 @@ class RemoteListSwipeRoborazziTest {
             compose.onNodeWithText(undoLabel).performClick()
             compose.waitUntil(5_000) {
                 org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
-                !vm.trashBusy.value && vm.allRemotes.value.size == 2
+                !vm.home.trashBusy.value && vm.home.allRemotes.value.size == 2
             }
             compose.waitForIdle()
-            assertNull(vm.errorMessage.value)
+            assertNull(vm.home.errorMessage.value)
             compose.onNodeWithText(tv.name).assertIsDisplayed()
             compose.onNodeWithText(fan.name).assertIsDisplayed()
             capture("batch_undone_dark_compact")
@@ -306,12 +306,12 @@ class RemoteListSwipeRoborazziTest {
     @Test fun verticalListScrollDoesNotChangeCategory() {
         val profiles = (0..19).map { RemoteProfile("tv_$it", "电视 $it", category = DeviceCategory.TV) }
         val vm = showHome(profiles)
-        val firstVisibleName = vm.filteredRemotes.value.first().name
+        val firstVisibleName = vm.home.filteredRemotes.value.first().name
         compose.onNodeWithText(firstVisibleName).assertIsDisplayed()
         compose.onNodeWithTag("home_results").performTouchInput { swipeUp() }
         compose.onNodeWithText(firstVisibleName).assertDoesNotExist()
         assertCategory(vm, null, R.string.screen_category_all)
-        compose.runOnIdle { assertEquals(profiles.size, vm.allRemotes.value.size) }
+        compose.runOnIdle { assertEquals(profiles.size, vm.home.allRemotes.value.size) }
     }
 
     @Test fun emptyLibrarySwipesKeepTheAddActionAvailable() {
@@ -319,7 +319,7 @@ class RemoteListSwipeRoborazziTest {
         val vm = showHome(emptyList(), onAdd = { adds++ })
         swipeBlank()
         swipeBlank(left = false)
-        compose.runOnIdle { assertNull(vm.selectedCategory.value) }
+        compose.runOnIdle { assertNull(vm.home.selectedCategory.value) }
         compose.onNodeWithText(app.getString(R.string.screen_no_saved_remotes)).assertIsDisplayed()
         compose.onNodeWithText(app.getString(R.string.screen_add_remote)).performClick()
         compose.runOnIdle { assertEquals(1, adds) }
@@ -332,7 +332,7 @@ class RemoteListSwipeRoborazziTest {
         capture("landscape_before")
         swipeBlank()
         assertCategory(vm, DeviceCategory.TV, R.string.screen_category_tv)
-        compose.waitUntil(5_000) { vm.filteredRemotes.value.map { it.id } == listOf(tv.id) }
+        compose.waitUntil(5_000) { vm.home.filteredRemotes.value.map { it.id } == listOf(tv.id) }
         compose.onNodeWithText(tv.name).assertIsDisplayed()
         capture("landscape_after")
         swipeBlank(left = false)
@@ -345,5 +345,32 @@ class RemoteListSwipeRoborazziTest {
         assertCategory(vm, DeviceCategory.TV, R.string.screen_category_tv)
         swipeBlank()
         assertCategory(vm, null, R.string.screen_category_all)
+    }
+
+    @Test fun roomEditsKeepHomeFilterAndIndependentErrors() {
+        val vm = showHome(listOf(tv))
+        compose.runOnIdle { vm.home.selectRoom(tv.room) }
+        compose.runOnIdle { vm.rooms.editRoom(tv.room, "Study") {} }
+        compose.waitUntil(5_000) {
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            vm.home.selectedRoom.value == "Study" || vm.rooms.errorMessage.value != null
+        }
+        assertNull(vm.rooms.errorMessage.value)
+        compose.waitUntil(5_000) { vm.home.filteredRemotes.value.singleOrNull()?.room == "Study" }
+        compose.runOnIdle { vm.rooms.editRoom("Study", " ") {} }
+        compose.waitUntil(5_000) {
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            vm.rooms.errorMessage.value != null
+        }
+        assertNull(vm.home.errorMessage.value)
+        assertNull(vm.backup.errorMessage.value)
+        assertNull(vm.trashModel.errorMessage.value)
+        compose.runOnIdle { vm.home.clearError() }
+        assertNotNull(vm.rooms.errorMessage.value)
+        compose.runOnIdle { vm.rooms.editRoom("Study", null) {} }
+        compose.waitUntil(5_000) {
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            vm.home.selectedRoom.value == null && vm.home.allRemotes.value.single().room.isBlank()
+        }
     }
 }

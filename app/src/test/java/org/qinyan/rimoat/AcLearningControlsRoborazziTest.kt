@@ -33,7 +33,7 @@ import org.qinyan.rimoat.ui.screens.RemoteControlScreen
 import org.qinyan.rimoat.ui.screens.RemoteListScreen
 import org.qinyan.rimoat.ui.theme.IrRemoteTheme
 import org.qinyan.rimoat.ui.viewmodel.RemoteControlViewModel
-import org.qinyan.rimoat.ui.viewmodel.RemoteListViewModel
+import org.qinyan.rimoat.PageViewModelFixture
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows
@@ -346,12 +346,12 @@ class AcLearningControlsRoborazziTest {
             repo.loadAllRemotes()
         }
         val transmitter = IrTransmitterManager(app).apply { setForceMockMode(true) }
-        val vm = RemoteListViewModel(repo, transmitter, ThemePreferences(app)).also { store.put("list", it) }
+        val vm = PageViewModelFixture(repo, transmitter, ThemePreferences(app)).also { store.put("list", it) }
         try {
             compose.setContent {
-                IrRemoteTheme(darkTheme = false, dynamicColor = false) { RemoteListScreen(vm, {}, {}) }
+                IrRemoteTheme(darkTheme = false, dynamicColor = false) { RemoteListScreen(vm.home, {}, {}, backupViewModel = vm.homeBackup) }
             }
-            awaitUi { vm.filteredRemotes.value.size == 2 }
+            awaitUi { vm.home.filteredRemotes.value.size == 2 }
             fun assertAbove(first: String, second: String) {
                 assertTrue(compose.onNodeWithText(first).fetchSemanticsNode().boundsInRoot.top <
                     compose.onNodeWithText(second).fetchSemanticsNode().boundsInRoot.top)
@@ -367,7 +367,7 @@ class AcLearningControlsRoborazziTest {
             capture("ac_order_after")
             compose.onNodeWithContentDescription(app.getString(R.string.screen_sort)).performClick()
             compose.onNodeWithText(app.getString(R.string.screen_recent)).performClick()
-            awaitUi { vm.filteredRemotes.value.firstOrNull()?.id == older.id }
+            awaitUi { vm.home.filteredRemotes.value.firstOrNull()?.id == older.id }
             compose.waitForIdle()
             assertAbove(older.name, newer.name)
             capture("ac_order_recent")

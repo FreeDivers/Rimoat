@@ -4,7 +4,10 @@ import org.qinyan.rimoat.data.*
 import org.qinyan.rimoat.data.ThemePreferences
 import kotlinx.coroutines.flow.StateFlow
 
-internal class AppearanceSettingsViewModel(private val themePreferences: ThemePreferences) {
+class SettingsViewModel(
+    private val themePreferences: ThemePreferences,
+    val transmitterManager: org.qinyan.rimoat.hardware.IrTransmitterManager
+) : OperationViewModel() {
     val useDynamicColor: StateFlow<Boolean> = themePreferences.useDynamicColor
     val colorMode: StateFlow<AppColorMode> = themePreferences.colorMode
     val pureBlackBackground: StateFlow<Boolean> = themePreferences.pureBlackBackground

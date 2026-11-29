@@ -105,7 +105,8 @@ fun RemoteListScreen(
     viewModel: RemoteListViewModel,
     onRemoteClick: (String) -> Unit,
     onAddRemoteClick: () -> Unit,
-    onSettingsClick: () -> Unit = {}
+    onSettingsClick: () -> Unit = {},
+    backupViewModel: org.qinyan.rimoat.ui.viewmodel.BackupViewModel
 ) {
     val motion = org.qinyan.rimoat.ui.motion.AppMotion.current
     val wide = rememberWideLayout()
@@ -155,22 +156,29 @@ fun RemoteListScreen(
     var exportId by rememberSaveable { mutableStateOf<String?>(null) }
     var exportedUri by rememberSaveable { mutableStateOf<String?>(null) }
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
-        if (uri != null) viewModel.export(uri, exportId) { exportedUri = uri.toString() }
+        if (uri != null) backupViewModel.export(uri, exportId) { exportedUri = uri.toString() }
     }
-    val activeError = errorAppMessage ?: errorMessage?.let { org.qinyan.rimoat.i18n.AppError.Resource(it) }
+    val backupError by backupViewModel.errorAppMessage.collectAsStateWithLifecycle()
+    val storageError by viewModel.storageError.collectAsStateWithLifecycle()
+    val activeError = errorAppMessage ?: backupError ?: storageError
     LaunchedEffect(screenActive, activeError) {
         if (screenActive) activeError?.let { appError ->
             val result = snackbar.showAppError(context, appError)
             if (result == androidx.compose.material3.SnackbarResult.ActionPerformed) {
                 when (appError.action) {
-                    is ErrorAction.Retry -> if (!viewModel.retryLastExport()) {
+                    is ErrorAction.Retry -> if (!backupViewModel.retryLastExport()) {
                         exportLauncher.launch("Rimoat-remote.json")
                     }
                     is ErrorAction.OpenStorageSettings -> openStorageSettings(context)
                     else -> Unit
                 }
             }
-            viewModel.clearError()
+            when (appError) {
+                errorAppMessage -> viewModel.clearError()
+                backupError -> backupViewModel.clearError()
+                storageError -> viewModel.clearStorageError()
+                else -> Unit
+            }
         }
     }
 
@@ -185,8 +193,8 @@ fun RemoteListScreen(
     }
     val undoLabel = stringResource(R.string.screen_undo)
     val addRemoteLabel = stringResource(R.string.screen_add_remote)
-    val transferBusy by viewModel.transferBusy.collectAsStateWithLifecycle()
-    val transferMessage by viewModel.transferMessage.collectAsStateWithLifecycle()
+    val transferBusy by backupViewModel.transferBusy.collectAsStateWithLifecycle()
+    val transferMessage by backupViewModel.transferMessage.collectAsStateWithLifecycle()
     val displayedTransfer = transferMessage?.asString()
     LaunchedEffect(screenActive, deletedIds) {
         if (screenActive && deletedIds.isNotEmpty()) {
@@ -206,7 +214,7 @@ fun RemoteListScreen(
     LaunchedEffect(screenActive, transferMessage, displayedTransfer) {
         if (screenActive) transferMessage?.let {
             snackbar.showSnackbar(checkNotNull(displayedTransfer), duration = SnackbarDuration.Short)
-            viewModel.clearTransferMessage()
+            backupViewModel.clearTransferMessage()
         }
     }
 
@@ -433,7 +441,7 @@ fun RemoteListScreen(
             )
         }
         exportedUri?.let { saved ->
-            BackupSavedDialog(saved, onDismiss = { exportedUri = null }, onError = viewModel::reportTransferError)
+            BackupSavedDialog(saved, onDismiss = { exportedUri = null }, onError = backupViewModel::reportTransferError)
         }
         if (showTransmitterSheet) {
             TransmitterSelectionBottomSheet(

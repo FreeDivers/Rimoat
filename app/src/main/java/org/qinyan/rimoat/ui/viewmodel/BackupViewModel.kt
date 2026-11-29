@@ -14,15 +14,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
 
-import kotlinx.coroutines.CoroutineScope
-
-internal class BackupViewModel(
+class BackupViewModel(
     private val repository: RemoteRepository,
     private val backupFiles: BackupFileStore?,
-    private val isDynamicColorSupported: Boolean,
-    private val viewModelScope: CoroutineScope,
-    private val setOperationError: (AppError?) -> Unit
-) {
+    private val isDynamicColorSupported: Boolean
+) : OperationViewModel() {
+    val allRemotes = repository.remotes
     private val _pendingImport = MutableStateFlow<ImportDocument?>(null)
     val pendingImport = _pendingImport.asStateFlow()
     private val _transferBusy = MutableStateFlow(false)

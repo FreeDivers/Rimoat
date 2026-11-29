@@ -25,7 +25,7 @@ import org.qinyan.rimoat.data.*
 import org.qinyan.rimoat.hardware.IrTransmitterManager
 import org.qinyan.rimoat.i18n.AppStrings
 import org.qinyan.rimoat.ui.theme.IrRemoteTheme
-import org.qinyan.rimoat.ui.viewmodel.RemoteListViewModel
+import org.qinyan.rimoat.PageViewModelFixture
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.*
@@ -49,7 +49,7 @@ class TwoPaneFoundationRoborazziTest {
         runBlocking { job.cancelAndJoin() }
     }
 
-    private fun model(profiles: List<RemoteProfile> = emptyList()): RemoteListViewModel {
+    private fun model(profiles: List<RemoteProfile> = emptyList()): PageViewModelFixture {
         AppStrings.initialize(app)
         val remotes = app.filesDir.resolve("remotes").apply { mkdirs() }
         profiles.forEachIndexed { index, profile ->
@@ -62,7 +62,7 @@ class TwoPaneFoundationRoborazziTest {
             repository.awaitLoaded()
         }
         val manager = IrTransmitterManager(app, scope).also { managers += it }
-        return RemoteListViewModel(repository, manager, ThemePreferences(app), BackupFileStore(app))
+        return PageViewModelFixture(repository, manager, ThemePreferences(app), BackupFileStore(app))
     }
 
     private fun scrollPane(tag: String) = compose.onNode(hasScrollAction() and hasAnyAncestor(hasTestTag(tag)))
@@ -78,7 +78,7 @@ class TwoPaneFoundationRoborazziTest {
         var opens = 0
         var opened: String? = null
         compose.setContent { IrRemoteTheme(darkTheme = false, dynamicColor = false) {
-            RemoteListScreen(vm, { opened = it; opens++ }, { addClicks++ })
+            RemoteListScreen(vm.home, { opened = it; opens++ }, { addClicks++ }, backupViewModel = vm.homeBackup)
         } }
         val left = compose.onNodeWithTag("two_pane_primary").fetchSemanticsNode().boundsInRoot
         val right = compose.onNodeWithTag("two_pane_secondary").fetchSemanticsNode().boundsInRoot
@@ -86,7 +86,7 @@ class TwoPaneFoundationRoborazziTest {
         assertTrue(right.width > 240)
         capture("home_480_before")
         compose.onNode(hasSetTextAction()).performTextInput("客厅")
-        compose.waitUntil(5_000) { vm.filteredRemotes.value.size == 1 }
+        compose.waitUntil(5_000) { vm.home.filteredRemotes.value.size == 1 }
         compose.onNodeWithText(tv.name).assertIsDisplayed().performClick()
         assertEquals(tv.id, opened)
         assertEquals(1, opens)
@@ -100,7 +100,7 @@ class TwoPaneFoundationRoborazziTest {
         val vm = model()
         var clicks = 0
         compose.setContent { IrRemoteTheme(darkTheme = false, dynamicColor = false) {
-            RemoteListScreen(vm, {}, { clicks++ })
+            RemoteListScreen(vm.home, {}, { clicks++ }, backupViewModel = vm.homeBackup)
         } }
         compose.onNodeWithText(app.getString(R.string.screen_no_saved_remotes)).assertIsDisplayed()
         compose.onAllNodesWithText(app.getString(R.string.screen_add_remote)).assertCountEquals(1)
@@ -122,13 +122,13 @@ class TwoPaneFoundationRoborazziTest {
             }
             CompositionLocalProvider(LocalConfiguration provides configuration, LocalInspectionMode provides true) {
                 IrRemoteTheme(darkTheme = false, dynamicColor = false) {
-                    Box(Modifier.width(configuration.screenWidthDp.dp)) { RemoteListScreen(vm, {}, {}) }
+                    Box(Modifier.width(configuration.screenWidthDp.dp)) { RemoteListScreen(vm.home, {}, {}, backupViewModel = vm.homeBackup) }
                 }
             }
         }
         compose.onNodeWithTag("home_results").performScrollToIndex(8)
         compose.waitForIdle()
-        val anchor = vm.filteredRemotes.value[8].name
+        val anchor = vm.home.filteredRemotes.value[8].name
         compose.onNodeWithText(anchor).assertIsDisplayed()
         portrait = false
         restoration.emulateSavedInstanceStateRestore()
@@ -142,7 +142,7 @@ class TwoPaneFoundationRoborazziTest {
         val vm = model()
         var aboutClicks = 0
         compose.setContent { IrRemoteTheme(darkTheme = false, dynamicColor = false) {
-            SettingsScreen(vm, {}, onAboutClick = { aboutClicks++ })
+            SettingsScreen(vm.settings, {}, onAboutClick = { aboutClicks++ }, backupViewModel = vm.backup)
         } }
         val rooms = app.getString(R.string.settings_group_rotation)
         val initialRight = compose.onNodeWithText(rooms).fetchSemanticsNode().boundsInRoot
@@ -161,15 +161,16 @@ class TwoPaneFoundationRoborazziTest {
     fun largeTextDarkSettingsKeepValuesAndActionsReachable() {
         RuntimeEnvironment.setFontScale(2f)
         val vm = model()
-        compose.setContent { IrRemoteTheme(darkTheme = true, dynamicColor = false) { SettingsScreen(vm, {}) } }
+        compose.setContent { IrRemoteTheme(darkTheme = true, dynamicColor = false) { SettingsScreen(vm.settings, {}, backupViewModel = vm.backup) } }
         scrollPane("two_pane_primary").performScrollToNode(hasText(app.getString(R.string.settings_color_mode)))
         compose.onNodeWithText(app.getString(R.string.settings_color_mode)).assertIsDisplayed().performClick()
         compose.onNodeWithText(app.getString(R.string.color_mode_dark)).assertIsDisplayed().performClick()
         compose.waitForIdle()
-        assertEquals(AppColorMode.DARK, vm.colorMode.value)
+        assertEquals(AppColorMode.DARK, vm.settings.colorMode.value)
         scrollPane("two_pane_primary").performScrollToNode(hasText(app.getString(R.string.settings_backup_all)))
         scrollPane("two_pane_secondary").performScrollToNode(hasText(app.getString(R.string.settings_about)))
         compose.onNodeWithText(app.getString(R.string.settings_about)).assertIsDisplayed()
         capture("settings_1024_dark_200")
     }
+
 }

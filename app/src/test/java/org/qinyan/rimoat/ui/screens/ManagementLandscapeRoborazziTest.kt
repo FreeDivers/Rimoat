@@ -21,7 +21,7 @@ import org.qinyan.rimoat.data.*
 import org.qinyan.rimoat.hardware.IrTransmitterManager
 import org.qinyan.rimoat.i18n.AppStrings
 import org.qinyan.rimoat.ui.theme.IrRemoteTheme
-import org.qinyan.rimoat.ui.viewmodel.RemoteListViewModel
+import org.qinyan.rimoat.PageViewModelFixture
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
@@ -47,10 +47,10 @@ class ManagementLandscapeRoborazziTest {
         runBlocking { scope.coroutineContext[Job]!!.cancelAndJoin() }
     }
 
-    private fun viewModel(): RemoteListViewModel {
+    private fun viewModel(): PageViewModelFixture {
         AppStrings.initialize(app)
         runBlocking { repository.awaitLoaded() }
-        return RemoteListViewModel(repository, transmitter, ThemePreferences(app), BackupFileStore(app))
+        return PageViewModelFixture(repository, transmitter, ThemePreferences(app), BackupFileStore(app))
     }
     private fun capture(name: String) {
         composeRule.mainClock.advanceTimeBy(400)
@@ -71,7 +71,7 @@ class ManagementLandscapeRoborazziTest {
             repository.saveRemote(RemoteProfile("room_tv", "客厅电视", room = "客厅", category = DeviceCategory.TV))
             repository.saveRemote(RemoteProfile("room_fan", "卧室风扇", room = "卧室", category = DeviceCategory.FAN))
         }
-        composeRule.setContent { IrRemoteTheme(darkTheme = false, dynamicColor = false) { RoomManagementScreen(vm) {} } }
+        composeRule.setContent { IrRemoteTheme(darkTheme = false, dynamicColor = false) { RoomManagementScreen(vm.rooms) {} } }
         composeRule.waitForIdle()
         assertPanes()
         composeRule.onAllNodesWithText(app.getString(R.string.screen_new_room))
@@ -109,13 +109,13 @@ class ManagementLandscapeRoborazziTest {
                 File(trashDirectory, "${entry.profile.id}-$deletedAt-fixture.json")
             ))
         }
-        composeRule.setContent { IrRemoteTheme(darkTheme = false, dynamicColor = false) { TrashScreen(vm) {} } }
-        waitFor { vm.trash.value?.size == 2 }
+        composeRule.setContent { IrRemoteTheme(darkTheme = false, dynamicColor = false) { TrashScreen(vm.trashModel) {} } }
+        waitFor { vm.trashModel.trash.value?.size == 2 }
         assertPanes()
         composeRule.onAllNodesWithText("第二份遥控器").filter(hasAnyAncestor(hasTestTag("two_pane_primary"))).onFirst().performClick()
         capture("trash_before")
         composeRule.onNodeWithContentDescription(app.getString(R.string.screen_restore_name, "第二份遥控器")).performClick()
-        waitFor { vm.trash.value?.size == 1 }
+        waitFor { vm.trashModel.trash.value?.size == 1 }
         assertEquals("第二份遥控器", repository.remotes.value.firstOrNull { it.id == "history_remote" }?.name)
         composeRule.onNodeWithContentDescription(app.getString(R.string.screen_restore_name, "第一份遥控器")).assertIsDisplayed()
         capture("trash_restored")
@@ -130,11 +130,11 @@ class ManagementLandscapeRoborazziTest {
         val entry = runBlocking { repository.deletedEntries().single() }
         var deletes = 0
         composeRule.runOnUiThread {
-            vm.restoreDeleted(entry.profile.id, entry.entryId)
-            assertTrue(vm.trashBusy.value)
-            vm.permanentlyDelete(entry.entryId) { deletes++ }
+            vm.trashModel.restoreDeleted(entry.profile.id, entry.entryId)
+            assertTrue(vm.trashModel.trashBusy.value)
+            vm.trashModel.permanentlyDelete(entry.entryId) { deletes++ }
         }
-        waitFor { !vm.trashBusy.value }
+        waitFor { !vm.trashModel.trashBusy.value }
         assertEquals(0, deletes)
         assertEquals("保留的遥控器", repository.remotes.value.single().name)
     }

@@ -75,7 +75,7 @@ import org.qinyan.rimoat.i18n.AppStrings
 import org.qinyan.rimoat.ui.components.HardwareStatusButton
 import org.qinyan.rimoat.ui.components.TransmitterSelectionBottomSheet
 import org.qinyan.rimoat.ui.theme.IrRemoteTheme
-import org.qinyan.rimoat.ui.viewmodel.RemoteListViewModel
+import org.qinyan.rimoat.PageViewModelFixture
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
@@ -179,7 +179,7 @@ class SettingsTransmitterRoborazziTest {
         transmitterManager.setForceMockMode(false)
         transmitterManager.selectTransmitterType(null)
         val themePreferences = ThemePreferences(app)
-        val viewModel = RemoteListViewModel(
+        val viewModel = PageViewModelFixture(
             repository = repository,
             transmitterManager = transmitterManager,
             themePreferences = themePreferences,
@@ -190,7 +190,7 @@ class SettingsTransmitterRoborazziTest {
             composeRule.waitUntil(10_000) { transmitterManager.serialSettingsLoaded.value }
             composeRule.setContent {
                 IrRemoteTheme(darkTheme = false, dynamicColor = false) {
-                    SettingsScreen(viewModel = viewModel, onBack = {})
+                    SettingsScreen(viewModel = viewModel.settings, onBack = {}, backupViewModel = viewModel.backup)
                 }
             }
 
@@ -331,13 +331,13 @@ class SettingsTransmitterRoborazziTest {
         runBlocking { repository.awaitLoaded() }
         val manager = IrTransmitterManager(app, scope)
         manager.setChannelChoice(ChannelChoice.Auto)
-        val vm = RemoteListViewModel(repository, manager, ThemePreferences(app), BackupFileStore(app))
+        val vm = PageViewModelFixture(repository, manager, ThemePreferences(app), BackupFileStore(app))
         var actualFontScale = 0f
         try {
             composeRule.setContent {
                 actualFontScale = LocalDensity.current.fontScale
                 IrRemoteTheme(darkTheme = dark, dynamicColor = dynamic, pureBlackBackground = black) {
-                    SettingsScreen(vm, {})
+                    SettingsScreen(vm.settings, {}, backupViewModel = vm.backup)
                 }
             }
             assertEquals(2f, app.resources.configuration.fontScale)

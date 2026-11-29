@@ -53,7 +53,7 @@ import org.qinyan.rimoat.ui.theme.IrRemoteTheme
 import org.qinyan.rimoat.ui.viewmodel.AddRemoteStep
 import org.qinyan.rimoat.ui.viewmodel.AddRemoteViewModel
 import org.qinyan.rimoat.ui.viewmodel.RemoteControlViewModel
-import org.qinyan.rimoat.ui.viewmodel.RemoteListViewModel
+import org.qinyan.rimoat.PageViewModelFixture
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
@@ -285,7 +285,7 @@ class BugFixInteractionRoborazziTest {
         }
         val transmitter = IrTransmitterManager(app, scope)
         val store = ViewModelStore()
-        val vm = RemoteListViewModel(repository, transmitter, ThemePreferences(app), BackupFileStore(app))
+        val vm = PageViewModelFixture(repository, transmitter, ThemePreferences(app), BackupFileStore(app))
             .also { store.put("home", it) }
         var showCount = 0
         var hideCount = 0
@@ -296,19 +296,19 @@ class BugFixInteractionRoborazziTest {
         try {
             compose.setContent {
                 CompositionLocalProvider(LocalSoftwareKeyboardController provides keyboard) {
-                    IrRemoteTheme(darkTheme = false, dynamicColor = false) { RemoteListScreen(vm, {}, {}) }
+                    IrRemoteTheme(darkTheme = false, dynamicColor = false) { RemoteListScreen(vm.home, {}, {}, backupViewModel = vm.homeBackup) }
                 }
             }
-            compose.waitUntil(5_000) { vm.filteredRemotes.value.size == 2 }
+            compose.waitUntil(5_000) { vm.home.filteredRemotes.value.size == 2 }
             val searchField = compose.onNode(hasSetTextAction())
             searchField.performTouchInput { click() }
             searchField.assertIsFocused()
             searchField.performTextInput("客厅")
-            compose.waitUntil(5_000) { vm.filteredRemotes.value.map { it.id } == listOf(tv.id) }
+            compose.waitUntil(5_000) { vm.home.filteredRemotes.value.map { it.id } == listOf(tv.id) }
             capture("home_search_focused")
 
             compose.onNodeWithContentDescription(app.getString(R.string.control_clear_search)).performTouchInput { click() }
-            compose.waitUntil(5_000) { vm.filteredRemotes.value.size == 2 }
+            compose.waitUntil(5_000) { vm.home.filteredRemotes.value.size == 2 }
             searchField.assertIsFocused()
 
             val hidesBeforeOutsideTap = hideCount
@@ -321,7 +321,7 @@ class BugFixInteractionRoborazziTest {
             searchField.assertIsFocused()
             val hidesBeforeTabTap = hideCount
             compose.onNodeWithText(app.getString(R.string.screen_category_tv)).performTouchInput { click() }
-            compose.waitUntil(5_000) { vm.filteredRemotes.value.map { it.id } == listOf(tv.id) }
+            compose.waitUntil(5_000) { vm.home.filteredRemotes.value.map { it.id } == listOf(tv.id) }
             searchField.assertIsNotFocused()
             assertTrue(hideCount > hidesBeforeTabTap)
             capture("home_search_unfocused")
@@ -605,17 +605,17 @@ class BugFixInteractionRoborazziTest {
         }
         val transmitter = IrTransmitterManager(app, scope)
         val store = ViewModelStore()
-        val vm = RemoteListViewModel(repository, transmitter, ThemePreferences(app), BackupFileStore(app))
+        val vm = PageViewModelFixture(repository, transmitter, ThemePreferences(app), BackupFileStore(app))
             .also { store.put("home_delete_restore", it) }
         try {
             compose.setContent {
                 IrRemoteTheme(darkTheme = false, dynamicColor = false) {
-                    RemoteListScreen(vm, {}, {})
+                    RemoteListScreen(vm.home, {}, {}, backupViewModel = vm.homeBackup)
                 }
             }
             compose.waitUntil(5_000) {
                 org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
-                vm.filteredRemotes.value.any { it.id == tv.id }
+                vm.home.filteredRemotes.value.any { it.id == tv.id }
             }
             compose.onNodeWithContentDescription(app.getString(R.string.screen_manage_name, tv.name)).performClick()
             compose.waitForIdle()

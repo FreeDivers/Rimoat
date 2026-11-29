@@ -35,14 +35,14 @@ import org.qinyan.rimoat.ui.components.*
 import org.qinyan.rimoat.ui.motion.LocalMotionActive
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 import org.qinyan.rimoat.ui.theme.ProvideExpressiveCanvas
-import org.qinyan.rimoat.ui.viewmodel.RemoteListViewModel
+import org.qinyan.rimoat.ui.viewmodel.TrashViewModel
 import java.util.Date
 import org.qinyan.rimoat.ui.motion.MotionAlertDialog
 import org.qinyan.rimoat.ui.motion.StateFade
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TrashScreen(viewModel: RemoteListViewModel, onBack: () -> Unit) {
+fun TrashScreen(viewModel: TrashViewModel, onBack: () -> Unit) {
     val motion = org.qinyan.rimoat.ui.motion.AppMotion.current
     val trash by viewModel.trash.collectAsStateWithLifecycle()
     val error by viewModel.errorMessage.collectAsStateWithLifecycle()

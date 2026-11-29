@@ -64,12 +64,13 @@ import org.qinyan.rimoat.data.ScreenRotationScope
 import org.qinyan.rimoat.ui.components.TransmitterSelectionBottomSheet
 import org.qinyan.rimoat.ui.motion.ExpandSection
 import org.qinyan.rimoat.ui.motion.LocalMotionActive
-import org.qinyan.rimoat.ui.viewmodel.RemoteListViewModel
+import org.qinyan.rimoat.ui.viewmodel.SettingsViewModel
 import org.qinyan.rimoat.ui.motion.MotionAlertDialog
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-internal fun SettingsScreen(viewModel: RemoteListViewModel, onBack: () -> Unit, onRoomsClick: () -> Unit = {}, onTrashClick: () -> Unit = {}, onAboutClick: () -> Unit = {},
+internal fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, onRoomsClick: () -> Unit = {}, onTrashClick: () -> Unit = {}, onAboutClick: () -> Unit = {},
+    backupViewModel: org.qinyan.rimoat.ui.viewmodel.BackupViewModel,
     updateViewModel: org.qinyan.rimoat.ui.viewmodel.AppUpdateViewModel = appUpdateViewModel()) {
     val twoColumn = rememberWideLayout()
     val appearanceScroll = rememberLazyListState()
@@ -94,51 +95,50 @@ internal fun SettingsScreen(viewModel: RemoteListViewModel, onBack: () -> Unit, 
     val autoRotateScreen by viewModel.autoRotateScreen.collectAsStateWithLifecycle()
     val rotationCondition by viewModel.rotationCondition.collectAsStateWithLifecycle()
     val rotationScope by viewModel.rotationScope.collectAsStateWithLifecycle()
-    val errorMessage by viewModel.errorMessage.collectAsStateWithLifecycle()
-    val errorAppMessage by viewModel.errorAppMessage.collectAsStateWithLifecycle()
-    val transferMessage by viewModel.transferMessage.collectAsStateWithLifecycle()
+    val errorMessage by backupViewModel.errorMessage.collectAsStateWithLifecycle()
+    val errorAppMessage by backupViewModel.errorAppMessage.collectAsStateWithLifecycle()
+    val transferMessage by backupViewModel.transferMessage.collectAsStateWithLifecycle()
     val displayedTransfer = transferMessage?.asString()
-    val transferBusy by viewModel.transferBusy.collectAsStateWithLifecycle()
-    val pendingImport by viewModel.pendingImport.collectAsStateWithLifecycle()
-    val allRemotes by viewModel.allRemotes.collectAsStateWithLifecycle()
+    val transferBusy by backupViewModel.transferBusy.collectAsStateWithLifecycle()
+    val pendingImport by backupViewModel.pendingImport.collectAsStateWithLifecycle()
+    val allRemotes by backupViewModel.allRemotes.collectAsStateWithLifecycle()
     val updateState by updateViewModel.state.collectAsStateWithLifecycle()
     var showIrFormats by rememberSaveable { mutableStateOf(false) }
     var showTransmitterSheet by rememberSaveable { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     var exportedUri by rememberSaveable { mutableStateOf<String?>(null) }
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
-        if (uri != null) viewModel.export(uri, null) { exportedUri = uri.toString() }
+        if (uri != null) backupViewModel.export(uri, null) { exportedUri = uri.toString() }
     }
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) viewModel.readImport(uri)
+        if (uri != null) backupViewModel.readImport(uri)
     }
 
     val irImportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) viewModel.readInfraredImport(uri)
+        if (uri != null) backupViewModel.readInfraredImport(uri)
     }
 
-    // The home page also observes this ViewModel during transitions/back previews.
-    // Only the interactive page may display or consume operation feedback.
+    // Only the interactive page consumes its feedback during transitions.
     val activeError = errorAppMessage ?: errorMessage?.let { org.qinyan.rimoat.i18n.AppError.Resource(it) }
     LaunchedEffect(screenActive, activeError) {
         if (screenActive) activeError?.let { appError ->
             val result = snackbar.showAppError(context, appError)
             if (result == SnackbarResult.ActionPerformed) {
                 when (appError.action) {
-                    is ErrorAction.Retry -> if (!viewModel.retryLastExport()) {
+                    is ErrorAction.Retry -> if (!backupViewModel.retryLastExport()) {
                         exportLauncher.launch("Rimoat-backup.json")
                     }
                     is ErrorAction.OpenStorageSettings -> openStorageSettings(context)
                     else -> Unit
                 }
             }
-            viewModel.clearError()
+            backupViewModel.clearError()
         }
     }
     LaunchedEffect(screenActive, transferMessage, displayedTransfer) {
         if (screenActive) transferMessage?.let {
             snackbar.showSnackbar(checkNotNull(displayedTransfer), duration = SnackbarDuration.Short)
-            viewModel.clearTransferMessage()
+            backupViewModel.clearTransferMessage()
         }
     }
 
@@ -438,7 +438,7 @@ internal fun SettingsScreen(viewModel: RemoteListViewModel, onBack: () -> Unit, 
         AppUpdateHost(updateViewModel)
         pendingImport?.let { document ->
             MigrationImportDialog(document, allRemotes.map { it.id }.toSet(), transferBusy,
-                onDismiss = viewModel::cancelImport, onImport = viewModel::commitImport,
+                onDismiss = backupViewModel::cancelImport, onImport = backupViewModel::commitImport,
                 dynamicColorSupported = viewModel.isDynamicColorSupported)
         }
         if (showIrFormats) MotionAlertDialog(onDismissRequest = { showIrFormats = false },
@@ -449,7 +449,7 @@ internal fun SettingsScreen(viewModel: RemoteListViewModel, onBack: () -> Unit, 
                 Text(stringResource(R.string.migration_choose_file))
             } })
         exportedUri?.let { saved ->
-            BackupSavedDialog(saved, onDismiss = { exportedUri = null }, onError = viewModel::reportTransferError)
+            BackupSavedDialog(saved, onDismiss = { exportedUri = null }, onError = backupViewModel::reportTransferError)
         }
         if (showTransmitterSheet) {
             TransmitterSelectionBottomSheet(

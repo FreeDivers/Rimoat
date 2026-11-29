@@ -129,7 +129,7 @@ internal fun AppNavHost(
     fun applyExternalDestination(destination: AppScreen, discardWizardDraft: Boolean) {
         if (destination is AppScreen.RemoteControl && repository.remotes.value.none { it.id == destination.remoteId }) {
             navigate(AppScreen.RemoteList, discardWizardDraft = discardWizardDraft)
-            listViewModel.reportTransferError(org.qinyan.rimoat.i18n.UiText.resource(R.string.shortcut_unavailable))
+            listViewModel.reportError(org.qinyan.rimoat.i18n.UiText.resource(R.string.shortcut_unavailable))
         } else {
             if (destination == AppScreen.AddRemote) {
                 addViewModel?.reset()
@@ -221,6 +221,7 @@ internal fun AppNavHost(
             is AppScreen.RemoteList -> {
                 RemoteListScreen(
                     viewModel = listViewModel,
+                    backupViewModel = viewModel(factory = factories.backup(), key = "home_backup"),
                     onSettingsClick = { navigate(AppScreen.Settings) },
                     onRemoteClick = { id -> navigate(AppScreen.RemoteControl(id)) },
                     onAddRemoteClick = {
@@ -230,10 +231,11 @@ internal fun AppNavHost(
                     }
                 )
             }
-            AppScreen.Rooms -> org.qinyan.rimoat.ui.screens.RoomManagementScreen(listViewModel) { navigate(AppScreen.Settings) }
-            AppScreen.Trash -> org.qinyan.rimoat.ui.screens.TrashScreen(listViewModel) { navigate(AppScreen.Settings) }
+            AppScreen.Rooms -> org.qinyan.rimoat.ui.screens.RoomManagementScreen(viewModel(factory = factories.rooms(listViewModel::onRoomEdited))) { navigate(AppScreen.Settings) }
+            AppScreen.Trash -> org.qinyan.rimoat.ui.screens.TrashScreen(viewModel(factory = factories.trash())) { navigate(AppScreen.Settings) }
             AppScreen.Settings -> {
-                SettingsScreen(listViewModel, onBack = { navigate(AppScreen.RemoteList) },
+                SettingsScreen(viewModel(factory = factories.settings()),
+                    backupViewModel = viewModel(factory = factories.backup(), key = "settings_backup"), onBack = { navigate(AppScreen.RemoteList) },
                     onRoomsClick = { navigate(AppScreen.Rooms) }, onTrashClick = { navigate(AppScreen.Trash) },
                     onAboutClick = { navigate(AppScreen.About) })
             }

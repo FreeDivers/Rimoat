@@ -41,7 +41,7 @@ import org.qinyan.rimoat.i18n.AppStrings
 import org.qinyan.rimoat.ui.components.getCategoryIcon
 import org.qinyan.rimoat.ui.theme.IrRemoteTheme
 import org.qinyan.rimoat.ui.viewmodel.AddRemoteUiState
-import org.qinyan.rimoat.ui.viewmodel.RemoteListViewModel
+import org.qinyan.rimoat.PageViewModelFixture
 import org.qinyan.rimoat.widget.*
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
@@ -86,11 +86,11 @@ class DeviceCategoryIconsRoborazziTest {
         runBlocking { job.cancelAndJoin() }
     }
 
-    private fun viewModel(): RemoteListViewModel {
+    private fun viewModel(): PageViewModelFixture {
         AppStrings.initialize(app)
         runBlocking { repository.awaitLoaded() }
         transmitter = IrTransmitterManager(app, scope)
-        return RemoteListViewModel(repository, transmitter, ThemePreferences(app), BackupFileStore(app))
+        return PageViewModelFixture(repository, transmitter, ThemePreferences(app), BackupFileStore(app))
             .also { store.put("icons", it) }
     }
 
@@ -158,7 +158,7 @@ class DeviceCategoryIconsRoborazziTest {
             IrRemoteTheme(darkTheme = false, dynamicColor = false) {
                 Surface(Modifier.fillMaxSize()) {
                     when {
-                        saved -> RemoteListScreen(vm, {}, {})
+                        saved -> RemoteListScreen(vm.home, {}, {}, backupViewModel = vm.homeBackup)
                         state.selectedCategory != null -> ConfirmRemoteView(state,
                             onNameChange = { state = state.copy(customRemoteName = it) },
                             onSave = {
@@ -177,7 +177,7 @@ class DeviceCategoryIconsRoborazziTest {
         assertEquals("air", state.selectedCategory?.code)
         capture("confirmation")
         compose.onNodeWithText(app.getString(R.string.screen_save)).performScrollTo().performClick()
-        waitFor { vm.filteredRemotes.value.size == 1 }
+        waitFor { vm.home.filteredRemotes.value.size == 1 }
         compose.onNodeWithText(ac.name).assertIsDisplayed()
         assertEquals(ac.copy(updatedAt = 0), repository.remotes.value.single().copy(updatedAt = 0))
         capture("saved")
@@ -191,18 +191,19 @@ class DeviceCategoryIconsRoborazziTest {
         compose.setContent {
             IrRemoteTheme(darkTheme = true, dynamicColor = false) {
                 when (page) {
-                    0 -> RemoteListScreen(vm, {}, {})
-                    1 -> TrashScreen(vm, {})
-                    else -> RoomManagementScreen(vm, {})
+                    0 -> RemoteListScreen(vm.home, {}, {}, backupViewModel = vm.homeBackup)
+                    1 -> TrashScreen(vm.trashModel, {})
+                    else -> RoomManagementScreen(vm.rooms, {})
                 }
             }
         }
-        waitFor { vm.filteredRemotes.value.size == profiles.size }
+        waitFor { vm.home.filteredRemotes.value.size == profiles.size }
         profiles.forEach { compose.onNodeWithText(it.name).assertIsDisplayed() }
         capture("home_dark")
         val stb = profiles.first { it.id == "stb" }
         compose.onNodeWithContentDescription(app.getString(R.string.screen_manage_name, stb.name)).performClick()
         compose.onNodeWithText(app.getString(R.string.screen_trash_remote)).performClick()
+        compose.waitForIdle()
         waitFor { repository.remotes.value.none { it.id == stb.id } }
         val deleted = runBlocking { repository.deletedEntries().single() }
         val trashDirectory = File(app.filesDir, "remotes/.trash")
@@ -210,11 +211,11 @@ class DeviceCategoryIconsRoborazziTest {
             File(trashDirectory, "${stb.id}-1600000000000-fixture.json")
         ))
         compose.runOnIdle { page = 1 }
-        waitFor { vm.trash.value?.size == 1 }
+        waitFor { vm.trashModel.trash.value?.size == 1 }
         compose.onNodeWithText(stb.name).assertIsDisplayed()
         capture("trash_dark")
         compose.onNodeWithContentDescription(app.getString(R.string.screen_restore_name, stb.name)).performClick()
-        waitFor { vm.trash.value?.isEmpty() == true }
+        waitFor { vm.trashModel.trash.value?.isEmpty() == true }
         assertEquals(stb.copy(updatedAt = 0), repository.remotes.value.first { it.id == stb.id }.copy(updatedAt = 0))
         compose.runOnIdle { page = 2 }
         compose.onNodeWithText("客厅").performClick()

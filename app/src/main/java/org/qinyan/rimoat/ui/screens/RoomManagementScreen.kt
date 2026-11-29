@@ -38,14 +38,14 @@ import org.qinyan.rimoat.ui.components.*
 import org.qinyan.rimoat.ui.motion.*
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 import org.qinyan.rimoat.ui.theme.ProvideExpressiveCanvas
-import org.qinyan.rimoat.ui.viewmodel.RemoteListViewModel
+import org.qinyan.rimoat.ui.viewmodel.RoomViewModel
 import org.qinyan.rimoat.ui.motion.MotionAlertDialog
 
 private data class RoomPage(val room: String?, val assigning: Boolean = false)
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun RoomManagementScreen(viewModel: RemoteListViewModel, onBack: () -> Unit) {
+fun RoomManagementScreen(viewModel: RoomViewModel, onBack: () -> Unit) {
     val rooms by viewModel.rooms.collectAsStateWithLifecycle()
     val remotes by viewModel.allRemotes.collectAsStateWithLifecycle()
     val error by viewModel.errorMessage.collectAsStateWithLifecycle()
