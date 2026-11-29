@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -333,14 +334,22 @@ fun RoomManagementScreen(viewModel: RoomViewModel, onBack: () -> Unit) {
             shapes = ButtonDefaults.shapes()
         ) { Text(stringResource(R.string.screen_remove), color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton(onClick = { removing = null }, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.screen_cancel)) } }) }
-    if (active) movingRemote?.let { id -> MotionAlertDialog(onDismissRequest = { movingRemote = null }, title = { Text(stringResource(R.string.screen_move_to_room)) },
-        text = { LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) { items(rooms + "") { room ->
-            val interactionSource = remember { MutableInteractionSource() }
-            val shape = rememberExpressiveShape(interactionSource)
-            ListItem(headlineContent = { Text(room.ifBlank { stringResource(R.string.screen_unassigned) }) },
-                modifier = Modifier.clip(shape).clickable(interactionSource = interactionSource,
-                    indication = ripple(), role = Role.Button) { viewModel.moveToRoom(id, room); movingRemote = null })
-        } } }, confirmButton = {}, dismissButton = { TextButton(onClick = { movingRemote = null }, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.screen_cancel)) } }) }
+    if (active) remotes.firstOrNull { it.id == movingRemote }?.let { remote ->
+        MotionAlertDialog(onDismissRequest = { movingRemote = null }, title = { Text(stringResource(R.string.screen_move_to_room)) },
+            text = {
+                LazyColumn(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap)) {
+                    itemsIndexed(allRooms) { index, room ->
+                        ExpressiveSingleChoiceRow(
+                            title = room.ifBlank { stringResource(R.string.screen_unassigned) }, selected = remote.room == room,
+                            onClick = { if (remote.room != room) viewModel.moveToRoom(remote.id, room); movingRemote = null },
+                            index = index, count = allRooms.size
+                        )
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { movingRemote = null }, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.screen_cancel)) } }
+        )
+    }
 }
 
 @Composable

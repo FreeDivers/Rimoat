@@ -15,6 +15,7 @@ import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.Role
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -78,6 +79,12 @@ class ManagementLandscapeRoborazziTest {
         composeRule.waitForIdle()
         screenshotDifferences.collectScreenshotDifference {
             composeRule.onRoot().captureRoboImage("src/test/screenshots/management_landscape_$name.webp", roborazziOptions = options)
+        }
+    }
+    private fun captureDialog(name: String) {
+        composeRule.waitForIdle()
+        screenshotDifferences.collectScreenshotDifference {
+            composeRule.onNode(isDialog()).captureRoboImage("src/test/screenshots/management_landscape_$name.webp", roborazziOptions = options)
         }
     }
     private fun waitFor(condition: () -> Boolean) = composeRule.waitUntil(10_000) { shadowOf(Looper.getMainLooper()).idle(); condition() }
@@ -194,6 +201,50 @@ class ManagementLandscapeRoborazziTest {
         composeRule.onNodeWithText(app.getString(R.string.room_action_remove)).performClick()
         waitFor { repository.remotes.value.first { it.id == "member_0" }.room.isEmpty() }
         assign.assertIsDisplayed()
+    }
+
+    @Test @Config(qualifiers = "en-w320dp-h740dp-port-mdpi")
+    fun roomsNarrowLargeLight() = exerciseRooms("light")
+
+    @Test @Config(qualifiers = "ja-w320dp-h740dp-port-mdpi")
+    fun roomsNarrowLargeDark() = exerciseRooms("dark", dark = true)
+
+    @Test @Config(qualifiers = "zh-rCN-w320dp-h740dp-port-mdpi")
+    fun roomsNarrowLargeAmoled() = exerciseRooms("amoled", dark = true, black = true)
+
+    @Test @Config(qualifiers = "b+zh+Hant-w320dp-h740dp-port-mdpi")
+    fun roomsNarrowLargeDynamic() = exerciseRooms("dynamic", dynamic = true)
+
+    private fun exerciseRooms(name: String, dark: Boolean = false, black: Boolean = false, dynamic: Boolean = false) {
+        RuntimeEnvironment.setFontScale(2f)
+        val vm = viewModel()
+        runBlocking {
+            repository.saveRemote(RemoteProfile("moving", "Remote", room = "Study"))
+            repository.editRoom(null, "Bedroom")
+        }
+        composeRule.setContent {
+            IrRemoteTheme(darkTheme = dark, dynamicColor = dynamic, pureBlackBackground = black) {
+                RoomManagementScreen(vm.rooms) {}
+            }
+        }
+        assertEquals(2f, app.resources.configuration.fontScale, 0f)
+        composeRule.onNodeWithText("Study").performClick()
+        fun openMove() {
+            composeRule.onNodeWithContentDescription(app.getString(R.string.screen_manage_name, "Remote")).performScrollTo().performClick()
+            composeRule.onNodeWithText(app.getString(R.string.room_action_move)).performClick()
+        }
+        openMove()
+        val current = composeRule.onNode(hasText("Study") and hasAnyAncestor(isDialog()))
+        current.assertIsSelected().assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
+        val original = repository.remotes.value.single()
+        captureDialog("rooms_move_${name}_before")
+        current.performClick()
+        composeRule.onNode(isDialog()).assertDoesNotExist()
+        assertEquals(original, repository.remotes.value.single())
+        openMove()
+        composeRule.onNode(hasText("Bedroom") and hasAnyAncestor(isDialog())).performScrollTo().performClick()
+        waitFor { repository.remotes.value.single().room == "Bedroom" }
+        capture("rooms_move_${name}_after")
     }
 
     @Test fun licensesSearchSelectsMatchingTextWithoutLeavingTwoPanes() {
