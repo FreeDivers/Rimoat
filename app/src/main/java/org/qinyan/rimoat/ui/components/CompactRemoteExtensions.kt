@@ -73,26 +73,28 @@ internal fun compactExtensionsFit(
             labelHorizontalPadding = if (presets) 32.dp else 8.dp).coerceAtMost(combined.size)
         val leadingColumns = if (leading.isEmpty()) columns else
             extensionColumns(leading.map { it.label }, contentWidth).coerceAtMost(leading.size)
-        fun itemHeight(item: ExtensionLayoutItem, cellWidth: Dp): Dp {
-            if (!item.externalLabel && !item.preset) return item.diameter
-            val textWidth = (cellWidth - if (item.preset) 32.dp else 0.dp).coerceAtLeast(1.dp)
-            val labelHeight = with(density) {
-                measurer.measure(item.label, style,
-                    constraints = Constraints(maxWidth = textWidth.roundToPx().coerceAtLeast(1)))
-                    .size.height.toDp()
+        extraHeight += remember(items, leading, columns, leadingColumns, contentWidth, density, style, compact, measurer) {
+            fun itemHeight(item: ExtensionLayoutItem, cellWidth: Dp): Dp {
+                if (!item.externalLabel && !item.preset) return item.diameter
+                val textWidth = (cellWidth - if (item.preset) 32.dp else 0.dp).coerceAtLeast(1.dp)
+                val labelHeight = with(density) {
+                    measurer.measure(item.label, style,
+                        constraints = Constraints(maxWidth = textWidth.roundToPx().coerceAtLeast(1)))
+                        .size.height.toDp()
+                }
+                return if (item.preset) (labelHeight + 16.dp).coerceAtLeast(48.dp)
+                else item.diameter + RemoteControlSizes.labelTopPadding(compact) +
+                    labelHeight.coerceAtLeast(RemoteControlSizes.LabelMinHeight)
             }
-            return if (item.preset) (labelHeight + 16.dp).coerceAtLeast(48.dp)
-            else item.diameter + RemoteControlSizes.labelTopPadding(compact) +
-                labelHeight.coerceAtLeast(RemoteControlSizes.LabelMinHeight)
+            fun rowsHeight(values: List<ExtensionLayoutItem>, columnCount: Int): Dp {
+                val cellWidth = (contentWidth - RemoteControlSizes.ColumnGap * (columnCount - 1)) / columnCount
+                val rows = values.chunked(columnCount)
+                return rows.fold(0.dp) { total, row -> total + row.maxOf { itemHeight(it, cellWidth) } } +
+                    RemoteControlSizes.RowGap * (rows.size - 1).coerceAtLeast(0)
+            }
+            if (leading.isNotEmpty()) rowsHeight(combined, columns) - rowsHeight(leading, leadingColumns)
+            else rowsHeight(items, columns) + RemoteControlSizes.CardVerticalPadding * 2 + RemoteControlSizes.GroupGap
         }
-        fun rowsHeight(values: List<ExtensionLayoutItem>, columnCount: Int): Dp {
-            val cellWidth = (contentWidth - RemoteControlSizes.ColumnGap * (columnCount - 1)) / columnCount
-            val rows = values.chunked(columnCount)
-            return rows.fold(0.dp) { total, row -> total + row.maxOf { itemHeight(it, cellWidth) } } +
-                RemoteControlSizes.RowGap * (rows.size - 1).coerceAtLeast(0)
-        }
-        extraHeight += if (leading.isNotEmpty()) rowsHeight(combined, columns) - rowsHeight(leading, leadingColumns)
-        else rowsHeight(items, columns) + RemoteControlSizes.CardVerticalPadding * 2 + RemoteControlSizes.GroupGap
     }
     return canInlineExtensions(extensionCount, width.value, height.value, extraHeight.value)
 }

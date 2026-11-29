@@ -23,6 +23,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.stringResource
@@ -95,16 +97,20 @@ internal fun remotePaneButtons(profile: RemoteProfile): RemotePaneButtons {
 
 @Composable
 private fun tvLearningProfile(profile: RemoteProfile): RemoteProfile {
-    val standard = tvStandardButtons(profile)
-    val directions = DpadDirection.entries
-        .filter { direction -> standard.dpadButton(direction) == null && panelKey(direction.placeholderId) !in profile.panelLayout.hidden }
-        .map { direction -> direction.placeholderButton(stringResource(direction.labelRes)) }
-    val numbers = (0..9).mapNotNull { number ->
-        if (profile.buttons.any { remoteButtonNumber(it) == number } || "key:num_$number" in profile.panelLayout.hidden ||
-            "key:tv_num_$number" in profile.panelLayout.hidden) null
-        else RemoteButton("num_$number", "$number")
+    val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    return remember(profile, configuration) {
+        val standard = tvStandardButtons(profile)
+        val directions = DpadDirection.entries
+            .filter { direction -> standard.dpadButton(direction) == null && panelKey(direction.placeholderId) !in profile.panelLayout.hidden }
+            .map { direction -> direction.placeholderButton(context.getString(direction.labelRes)) }
+        val numbers = (0..9).mapNotNull { number ->
+            if (profile.buttons.any { remoteButtonNumber(it) == number } || "key:num_$number" in profile.panelLayout.hidden ||
+                "key:tv_num_$number" in profile.panelLayout.hidden) null
+            else RemoteButton("num_$number", "$number")
+        }
+        profile.copy(buttons = profile.buttons + directions + numbers)
     }
-    return profile.copy(buttons = profile.buttons + directions + numbers)
 }
 
 @Composable
@@ -137,16 +143,19 @@ internal fun LandscapeRemotePanel(
     transmitterType: TransmitterType,
     singleConfiguredKey: Boolean = profile.buttons.size == 1,
     primaryScroll: ScrollState = rememberScrollState(),
-    secondaryScroll: ScrollState = rememberScrollState()
+    secondaryScroll: ScrollState = rememberScrollState(),
+    controls: AcPanelControls = rememberAcPanelControls(profile, availableAcActions, isLearningMode)
 ) {
     val acPanel = profile.hasAcControlPanel()
     val dynamicAc = acPanel && !profile.useStaticAcButtons && profile.acProtocolId != null
+    val context = LocalContext.current
+    val configuration = LocalConfiguration.current
     val density = LocalDensity.current
     var commonHeight by remember(profile.id) { mutableStateOf(0.dp) }
     val explain: (RemoteButton) -> Unit = { onUnavailable(it, AcUnavailableReason.MISSING_SIGNAL) }
     val acContent: @Composable (AcLayoutPart) -> Unit = { part ->
         AcRemoteLayout(
-            profile = profile, acState = acState, isDemonstrating = isDemonstrating,
+            profile = profile, controls = controls, acState = acState, isDemonstrating = isDemonstrating,
             onTogglePower = onTogglePower, onTempUp = onTempUp, onTempDown = onTempDown,
             onCycleMode = onCycleMode, onCycleWind = onCycleWind, availableActions = availableAcActions,
             onAction = onAction, onSendButton = onSendButton, onLoadChoices = onLoadChoices,
@@ -170,9 +179,11 @@ internal fun LandscapeRemotePanel(
                     Box(Modifier.fillMaxWidth().onSizeChanged { commonHeight = with(density) { it.height.toDp() } }) {
                         acContent(AcLayoutPart.FUNCTIONS)
                     }
-                    val main = setOf(AcAction.MODE, AcAction.FAN, AcAction.SWING, AcAction.HORIZONTAL_SWING, AcAction.WIND_DIRECTION)
-                    val labels = acPanelActions(profile, availableAcActions, isLearningMode).filter { it !in main }.map { stringResource(it.labelRes) } +
-                        acRawExtensionButtons(profile).map { localizedAcRawButtonLabel(it) }
+                    val labels = remember(profile, controls, configuration) {
+                        val main = setOf(AcAction.MODE, AcAction.FAN, AcAction.SWING, AcAction.HORIZONTAL_SWING, AcAction.WIND_DIRECTION)
+                        controls.actions.filter { it !in main }.map { context.getString(it.labelRes) } +
+                            acRawExtensionButtons(profile).map { localizedAcRawButtonLabel(it, context) }
+                    }
                     BoxWithConstraints(Modifier.fillMaxWidth()) {
                         val inline = compactExtensionsFit(listOf(labels.map { ExtensionLayoutItem(it) }), maxWidth, (availableHeight - commonHeight - 16.dp).coerceAtLeast(0.dp))
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -195,7 +206,10 @@ internal fun LandscapeRemotePanel(
             })
         } else {
             val paneProfile = if (isLearningMode && profile.category == DeviceCategory.TV) tvLearningProfile(profile) else profile
-            val split = remotePaneButtons(paneProfile)
+            val split = remember(paneProfile, isLearningMode) { remotePaneButtons(paneProfile) }
+            val extensionItems = remember(split.extensions, configuration) {
+                split.extensions.map { it.extensionLayoutItem(localizedButtonLabel(it, context)) }
+            }
             TwoPaneLayout(primary = {
                 PanelScroll("remote_primary", primaryScroll) {
                     if (split.primary.isEmpty()) RemoteIdentity(profile, transmitterType)
@@ -220,7 +234,7 @@ internal fun LandscapeRemotePanel(
                         }
                     }
                     BoxWithConstraints(Modifier.fillMaxWidth()) {
-                        val inline = compactExtensionsFit(listOf(split.extensions.map { it.extensionLayoutItem(localizedButtonLabel(it)) }), maxWidth,
+                        val inline = compactExtensionsFit(listOf(extensionItems), maxWidth,
                             (availableHeight - commonHeight - 16.dp).coerceAtLeast(0.dp))
                         val tabs = split.extensions.isNotEmpty() && !inline && (split.common.isNotEmpty() || split.numbers.isNotEmpty())
                         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {

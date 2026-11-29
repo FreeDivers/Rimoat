@@ -411,24 +411,33 @@ private fun RemoteControlContent(
                 val dynamicAc = acPanel && !profile.useStaticAcButtons && profile.acProtocolId != null
                 val mainAc = setOf(AcAction.POWER_ON, AcAction.POWER_OFF, AcAction.TEMP_UP, AcAction.TEMP_DOWN,
                     AcAction.MODE, AcAction.FAN, AcAction.SWING, AcAction.HORIZONTAL_SWING, AcAction.WIND_DIRECTION)
-                val extras = if (acPanel) profile.buttons.filter { it.acAction !in mainAc } else remoteExtraButtons(profile)
-                val acMainActions = if (acPanel) acPanelActions(profile, availableAcActions, isLearningMode).filter { it in mainAc } else emptyList()
-                val acExtraLabels = if (acPanel) acPanelActions(profile, availableAcActions, isLearningMode)
-                    .filter { it !in mainAc }.map { stringResource(it.labelRes) } +
-                    acRawExtensionButtons(profile).map { localizedAcRawButtonLabel(it) } else emptyList()
-                val acPresetItems = if (dynamicAc && !isLearningMode) profile.visibleAcPresets().map {
-                    ExtensionLayoutItem(stringResource(it.labelRes), preset = true)
-                } else emptyList()
-                val extraLabels = if (acPanel) acExtraLabels + acPresetItems.map { it.label } else extras.map { localizedButtonLabel(it) }
-                val inlineGroups = if (acPanel) listOf(acExtraLabels.map { ExtensionLayoutItem(it) }, acPresetItems)
-                    else listOf(extras.map { it.extensionLayoutItem(localizedButtonLabel(it)) })
+                val controls = rememberAcPanelControls(profile, availableAcActions, isLearningMode)
+                val extras = remember(profile, acPanel) { if (acPanel) profile.buttons.filter { it.acAction !in mainAc } else remoteExtraButtons(profile) }
+                val configuration = androidx.compose.ui.platform.LocalConfiguration.current
+                val acMainActions = remember(controls, acPanel) { if (acPanel) controls.actions.filter { it in mainAc } else emptyList() }
+                val acExtraLabels = remember(profile, controls, acPanel, configuration) {
+                    if (acPanel) controls.actions.filter { it !in mainAc }.map { context.getString(it.labelRes) } +
+                        acRawExtensionButtons(profile).map { localizedAcRawButtonLabel(it, context) } else emptyList()
+                }
+                val acPresetItems = remember(profile, dynamicAc, isLearningMode, configuration) {
+                    if (dynamicAc && !isLearningMode) profile.visibleAcPresets().map {
+                        ExtensionLayoutItem(context.getString(it.labelRes), preset = true)
+                    } else emptyList()
+                }
+                val inlineGroups = remember(extras, acExtraLabels, acPresetItems, acPanel, configuration) {
+                    if (acPanel) listOf(acExtraLabels.map { ExtensionLayoutItem(it) }, acPresetItems)
+                    else listOf(extras.map { it.extensionLayoutItem(localizedButtonLabel(it, context)) })
+                }
+                val leadingItems = remember(acMainActions, configuration) {
+                    acMainActions.map { ExtensionLayoutItem(context.getString(it.labelRes)) }
+                }
                 val inline = !isLearningMode && compactExtensionsFit(
                     rowGroups = inlineGroups,
                     width = if (wide) maxWidth / 2 else maxWidth - 40.dp,
                     height = maxHeight,
-                    leadingItems = if (acPanel) acMainActions.map { ExtensionLayoutItem(stringResource(it.labelRes)) } else emptyList()
+                    leadingItems = leadingItems
                 )
-                val hasMore = if (acPanel) extraLabels.isNotEmpty() || dynamicAc && isLearningMode else extras.isNotEmpty()
+                val hasMore = if (acPanel) (acExtraLabels.isNotEmpty() || acPresetItems.isNotEmpty()) || dynamicAc && isLearningMode else extras.isNotEmpty()
                 if (wide) {
                     LandscapeRemotePanel(
                         profile = profile, acState = acState, isDemonstrating = isDemonstrating,
@@ -445,7 +454,7 @@ private fun RemoteControlContent(
                         onResend = viewModel::resendAcSettings, onPreset = viewModel::applyAcPreset,
                         transmitterType = transmitterType,
                         singleConfiguredKey = profile.buttons.size == 1,
-                        primaryScroll = primaryScroll, secondaryScroll = secondaryScroll
+                        primaryScroll = primaryScroll, secondaryScroll = secondaryScroll, controls = controls
                     )
                 } else {
                 RemoteControlPages(hasMore = hasMore && !inline, selectedPage = selectedControlPage,
@@ -471,6 +480,7 @@ private fun RemoteControlContent(
                             } else remoteItem("ac_controls") {
                             AcRemoteLayout(
                                 profile = profile,
+                                controls = controls,
                                 acState = acState,
                                 isDemonstrating = isDemonstrating,
                                 onTogglePower = { viewModel.toggleAcPower() },

@@ -54,9 +54,32 @@ import org.qinyan.rimoat.ui.viewmodel.AcControlState
  */
 enum class AcLayoutPart { ALL, TEMPERATURE, FUNCTIONS, EXTENSIONS }
 
+internal data class AcPanelControls(
+    val actions: List<AcAction>,
+    val buttons: Map<AcAction, RemoteButton>
+)
+
+@Composable
+internal fun rememberAcPanelControls(
+    profile: RemoteProfile,
+    availableActions: Set<AcAction>,
+    learning: Boolean
+): AcPanelControls = remember(profile, availableActions, learning) {
+    fun key(action: AcAction): RemoteButton {
+        val bound = acButtonForAction(profile, action)
+            ?: if (action == AcAction.POWER_OFF) profile.buttons.firstOrNull {
+                it.key == org.qinyan.rimoat.data.ButtonKey.POWER && it.acAction == AcAction.POWER_ON
+            } else null
+        return bound?.let { if (it.acAction == null) it.copy(acAction = action) else it }
+            ?: RemoteButton(id = "ac_function_${action.name}", label = action.name,
+                sourceKeyType = action.keyType, acAction = action)
+    }
+    AcPanelControls(acPanelActions(profile, availableActions, learning), AcAction.entries.associateWith(::key))
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun AcRemoteLayout(
+internal fun AcRemoteLayout(
     profile: RemoteProfile,
     acState: AcControlState,
     isDemonstrating: Boolean,
@@ -80,25 +103,18 @@ fun AcRemoteLayout(
     presetContent: (@Composable () -> Unit)? = null,
     part: AcLayoutPart = AcLayoutPart.ALL,
     unavailableReasons: Map<AcAction, AcUnavailableReason> = emptyMap(),
-    onUnavailable: (RemoteButton, AcUnavailableReason) -> Unit = { _, _ -> }
+    onUnavailable: (RemoteButton, AcUnavailableReason) -> Unit = { _, _ -> },
+    controls: AcPanelControls = rememberAcPanelControls(profile, availableActions, isLearningMode)
 ) {
     val staticAc = profile.useStaticAcButtons || profile.acProtocolId == null
     val context = androidx.compose.ui.platform.LocalContext.current
-    fun key(action: AcAction): RemoteButton {
-        val bound = acButtonForAction(profile, action)
-            ?: if (action == AcAction.POWER_OFF) profile.buttons.firstOrNull {
-                it.key == org.qinyan.rimoat.data.ButtonKey.POWER && it.acAction == AcAction.POWER_ON
-            } else null
-        return bound?.let { if (it.acAction == null) it.copy(acAction = action) else it }
-            ?: RemoteButton(id = "ac_function_${action.name}", label = action.name,
-                sourceKeyType = action.keyType, acAction = action)
-    }
+    fun key(action: AcAction): RemoteButton = controls.buttons.getValue(action)
     fun usesRecordedSignal(button: RemoteButton): Boolean = staticAc || button.isLearned
     val tempDownBtn = key(AcAction.TEMP_DOWN)
     val powerAction = if (acState.powerOn) AcAction.POWER_OFF else AcAction.POWER_ON
     val powerBtn = key(powerAction)
     val tempUpBtn = key(AcAction.TEMP_UP)
-    val headerReasons = listOf(AcAction.TEMP_DOWN, AcAction.TEMP_UP, powerAction).mapNotNull { action ->
+    val headerReasons = remember(controls, staticAc, availableActions, unavailableReasons, acState) { listOf(AcAction.TEMP_DOWN, AcAction.TEMP_UP, powerAction).mapNotNull { action ->
         val button = key(action)
         val reason = when {
             usesRecordedSignal(button) -> AcUnavailableReason.MISSING_SIGNAL.takeUnless { button.hasSignal }
@@ -106,7 +122,7 @@ fun AcRemoteLayout(
             else -> acState.temperatureBoundaryReason(action)
         }
         reason?.let { action to it }
-    }.toMap()
+    }.toMap() }
     fun click(button: RemoteButton, send: () -> Unit) {
         when {
             isLearningMode -> onLearnButton?.invoke(button)
@@ -119,8 +135,8 @@ fun AcRemoteLayout(
         profile.acProtocolId?.let { org.qinyan.rimoat.data.AcTimerOptions.forProtocol(it, acState.powerOn) }.orEmpty()
     }
 
-    val actions = acPanelActions(profile, availableActions, isLearningMode)
-    val mainActions = actions.filter { it in setOf(AcAction.MODE, AcAction.FAN, AcAction.SWING, AcAction.HORIZONTAL_SWING, AcAction.WIND_DIRECTION) }
+    val actions = controls.actions
+    val mainActions = remember(actions) { actions.filter { it in setOf(AcAction.MODE, AcAction.FAN, AcAction.SWING, AcAction.HORIZONTAL_SWING, AcAction.WIND_DIRECTION) } }
     val visibleActions = if (inlineExtensions) actions else mainActions
     val statusLabels = if (isLearningMode) emptyList() else listOf(
         AcAction.TIMER, AcAction.SWING, AcAction.HORIZONTAL_SWING, AcAction.SLEEP
@@ -187,7 +203,7 @@ fun AcRemoteLayout(
     )
     }
     }
-    val actionButtons = actions.associateWith { key(it) }
+    val actionButtons = controls.buttons
     val renderAction: @Composable androidx.compose.foundation.layout.RowScope.(AcAction) -> Unit = { action ->
         val button = actionButtons.getValue(action)
                 val appearance = acState.controlAppearance(action, context)
@@ -255,7 +271,7 @@ fun AcRemoteLayout(
     val extensionGroups = listOf(actions.filter { it !in mainActions }.map { actionButtons.getValue(it) }, acRawExtensionButtons(profile))
     val renderExtensionButton: @Composable androidx.compose.foundation.layout.RowScope.(RemoteButton) -> Unit = { button ->
         val action = button.acAction
-        if (action != null && action in actionButtons) renderAction(action)
+        if (action != null && action in actions) renderAction(action)
         else RemoteButtonView(localizedAcRawButtonLabel(button), button.iconName, { onSendButton(button) },
             modifier = Modifier.weight(1f), enabled = !isTransmitting && (isLearningMode || button.hasSignal),
             onUnavailable = if (isTransmitting) null else ({ onUnavailable(button, AcUnavailableReason.MISSING_SIGNAL) }),
