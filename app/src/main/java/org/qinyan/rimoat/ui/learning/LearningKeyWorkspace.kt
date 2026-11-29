@@ -40,9 +40,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import org.qinyan.rimoat.hardware.learning.LearnerType
 import org.qinyan.rimoat.hardware.learning.LearningState
-import androidx.compose.foundation.clickable
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.role
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -167,7 +166,7 @@ internal fun LearningKeyWorkspace(
         gridHeader()
         BoxWithConstraints(Modifier.fillMaxWidth()) {
         val columns = (3 downTo 1).first { maxWidth >= minimumKeyWidth * it + 8.dp * (it - 1) || it == 1 }
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 12.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.selectableGroup().padding(bottom = 12.dp)) {
             page.keyQueue.chunked(columns).forEachIndexed { rowIndex, row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     row.forEachIndexed { columnIndex, item ->
@@ -189,7 +188,7 @@ internal fun LearningKeyWorkspace(
                 val cellWidth = maxOf(minimumKeyWidth, (maxWidth - 16.dp) / 3).coerceAtMost(maxWidth)
                 LazyVerticalGrid(
                     columns = GridCells.Adaptive(cellWidth),
-                    modifier = Modifier.fillMaxSize().testTag("learning_key_grid"),
+                    modifier = Modifier.fillMaxSize().testTag("learning_key_grid").selectableGroup(),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     contentPadding = PaddingValues(bottom = 12.dp)
@@ -266,7 +265,8 @@ private fun LearningKeyTile(
         modifier = modifier
             .heightIn(min = 48.dp)
             .clip(keyShape)
-            .clickable(
+            .selectable(
+                selected = current,
                 interactionSource = interactionSource,
                 indication = ripple(),
                 role = Role.RadioButton
@@ -276,8 +276,6 @@ private fun LearningKeyTile(
             }
             .semantics {
                 stateDescription = keyStateDescription
-                selected = current
-                role = Role.RadioButton
             }
     ) {
         Box(

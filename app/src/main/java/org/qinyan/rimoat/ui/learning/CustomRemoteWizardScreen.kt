@@ -40,8 +40,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -59,7 +57,8 @@ import org.qinyan.rimoat.ui.components.*
 import org.qinyan.rimoat.ui.motion.*
 import org.qinyan.rimoat.ui.components.getCategoryIcon
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.TopAppBarDefaults
@@ -306,7 +305,7 @@ internal fun LearningSetupContent(
         )
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val columns = ((maxWidth + 8.dp) / (minimumCardWidth + 8.dp)).toInt().coerceIn(1, 3)
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 categoryLabels.chunked(columns).forEach { row ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         row.forEach { (category, label) ->
@@ -322,7 +321,8 @@ internal fun LearningSetupContent(
                                     .weight(1f)
                                     .heightIn(min = 96.dp)
                                     .clip(shape)
-                                    .clickable(
+                                    .selectable(
+                                        selected = selected,
                                         interactionSource = interactionSource,
                                         indication = ripple(),
                                         role = Role.RadioButton
@@ -330,10 +330,7 @@ internal fun LearningSetupContent(
                                         HapticHelper.performSelection(haptic, context)
                                         onCategory(category)
                                     }
-                                    .semantics(mergeDescendants = true) {
-                                        role = Role.RadioButton
-                                        this.selected = selected
-                                    }
+
                             ) {
                                 Box(Modifier.fillMaxWidth().heightIn(min = 96.dp).padding(10.dp)) {
                                     if (selected) {
