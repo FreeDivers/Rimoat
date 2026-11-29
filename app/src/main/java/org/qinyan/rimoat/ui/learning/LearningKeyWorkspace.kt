@@ -309,7 +309,9 @@ private fun LearningReceiverCountdown(learner: () -> LearningState) {
 internal fun LearningKeyActions(
     page: CustomRemoteWizardUiState, available: Boolean, onRecord: () -> Unit,
     onCancel: () -> Unit, onSkip: () -> Unit, onConfirm: () -> Unit, onTest: () -> Unit,
-    inPane: Boolean = false
+    inPane: Boolean = false,
+    receiverNeedsPermission: Boolean = false,
+    onSelectReceiver: () -> Unit = {}, onEnableMock: () -> Unit = {}
 ) {
     val key = page.currentKey ?: return
     val haptic = LocalHapticFeedback.current
@@ -350,7 +352,9 @@ internal fun LearningKeyActions(
                     ) { Text(stringResource(R.string.screen_confirm_continue), textAlign = TextAlign.Center) }
                 }
             )
-            else -> LearningActionBar(
+            else -> if (!available) {
+                LearningReceiverUnavailable(receiverNeedsPermission, onSelectReceiver, onEnableMock, onSkip)
+            } else LearningActionBar(
                 primaryLabel = stringResource(R.string.screen_record_signal),
                 secondaryLabel = stringResource(R.string.screen_skip),
                 secondary = {

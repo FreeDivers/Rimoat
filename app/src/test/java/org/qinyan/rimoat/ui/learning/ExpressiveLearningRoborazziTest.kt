@@ -21,10 +21,15 @@ import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertFalse
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.test.junit4.StateRestorationTester
+import androidx.compose.material3.Surface
+import org.qinyan.rimoat.ui.theme.ProvideExpressiveCanvas
+import org.qinyan.rimoat.ui.theme.ExpressiveSurface
+import org.qinyan.rimoat.i18n.UiText
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.serialization.encodeToString
 import kotlinx.coroutines.runBlocking
@@ -307,6 +312,78 @@ class ExpressiveLearningRoborazziTest {
         assertEquals(256, page.keyQueue.size)
     }
 
+    @Test @Config(qualifiers = "en-w320dp-h891dp-port-mdpi")
+    fun workspaceLightLargeText() = workspaceStates("light", false, false, false)
+    @Test @Config(qualifiers = "en-w320dp-h891dp-port-mdpi")
+    fun workspaceDarkLargeText() = workspaceStates("dark", true, false, false)
+    @Test @Config(qualifiers = "en-w320dp-h891dp-port-mdpi")
+    fun workspaceAmoledLargeText() = workspaceStates("amoled", true, true, false)
+    @Test @Config(qualifiers = "en-w320dp-h891dp-port-mdpi")
+    fun workspaceDynamicLargeText() = workspaceStates("dynamic", false, false, true)
+
+    private fun workspaceStates(name: String, dark: Boolean, black: Boolean, dynamic: Boolean) {
+        RuntimeEnvironment.setFontScale(2f)
+        AppStrings.initialize(app)
+        var available by mutableStateOf(false)
+        var permission by mutableStateOf(false)
+        var backend by mutableStateOf<LearningState>(LearningState.Idle)
+        var selected = 0
+        var demos = 0
+        var sends = 0
+        var cancels = 0
+        var page by mutableStateOf(CustomRemoteWizardUiState(step = WizardStep.LEARNING, remoteName = "Remote",
+            keyQueue = listOf(WizardKeyItem("power", "Power"), WizardKeyItem("volume", "Volume"))))
+        compose.setContent {
+            IrRemoteTheme(darkTheme = dark, pureBlackBackground = black, dynamicColor = dynamic) {
+                ProvideExpressiveCanvas {
+                    Scaffold(containerColor = ExpressiveSurface.canvas, bottomBar = {
+                        LearningKeyActions(page, available,
+                            onRecord = { page = page.copy(keyQueue = page.keyQueue.mapIndexed { i, k -> if (i == 0) k.copy(status = KeyLearnStatus.LEARNING) else k }) },
+                            onCancel = { cancels++ }, onSkip = {}, onConfirm = {},
+                            onTest = { sends++; page = page.copy(isTestingTransmit = true) },
+                            receiverNeedsPermission = permission, onSelectReceiver = { selected++ },
+                            onEnableMock = { demos++; available = true })
+                    }) { padding ->
+                        LearningKeyWorkspace(page, { backend }, if (available) LearnerType.MOCK else LearnerType.NONE,
+                            available, false, available, {}, { page = page.copy(currentIndex = it) }, {}, {},
+                            Modifier.fillMaxSize().padding(padding))
+                    }
+                }
+            }
+        }
+        assertEquals(2f, app.resources.configuration.fontScale, 0f)
+        compose.onNodeWithText(app.getString(R.string.learning_select_receiver)).performScrollTo().performClick()
+        assertEquals(1, selected)
+        capture("workspace_${name}_unavailable")
+        compose.runOnIdle { permission = true }
+        compose.onNodeWithText(app.getString(R.string.learning_receiver_permission_required)).performScrollTo().assertIsDisplayed()
+        capture("workspace_${name}_permission")
+        compose.onNodeWithText(app.getString(R.string.learning_use_demo)).performScrollTo().performClick()
+        assertEquals(1, demos)
+        compose.onNodeWithText(app.getString(R.string.screen_record_signal)).performClick()
+        compose.onNodeWithTag("learning_receiver_preparing").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.screen_seconds, 30), useUnmergedTree = true).assertDoesNotExist()
+        capture("workspace_${name}_preparing")
+        compose.runOnIdle { backend = LearningState.Listening(20, 30) }
+        compose.onNodeWithContentDescription(app.getString(R.string.screen_receive_remaining, 20)).performScrollTo().assertIsDisplayed()
+        capture("workspace_${name}_listening")
+        compose.onNodeWithText(app.getString(R.string.screen_cancel_receive)).performClick()
+        assertEquals(1, cancels)
+        compose.runOnIdle {
+            page = page.copy(keyQueue = page.keyQueue.mapIndexed { i, k ->
+                if (i == 0) k.copy(status = KeyLearnStatus.CAPTURED,
+                    capturedSignal = signal.copy(patternMicros = intArrayOf(9000, -4500, 560, -560, 560))) else k })
+        }
+        compose.onNodeWithText(app.getString(R.string.screen_test_transmit)).assertIsDisplayed().performClick()
+        compose.onNodeWithText(app.getString(R.string.screen_sending)).assertIsNotEnabled()
+        compose.onNodeWithText(app.getString(R.string.screen_confirm_continue)).assertIsNotEnabled()
+        assertEquals(1, sends)
+        capture("workspace_${name}_sending")
+        compose.runOnIdle { page = page.copy(isTestingTransmit = false) }
+        compose.onNodeWithText(app.getString(R.string.screen_duration_ms, "15.2")).performScrollTo().assertIsDisplayed()
+        capture("workspace_${name}_captured")
+    }
+
     @Test fun brandLoadFailureCanRetryWithoutLosingQuery() {
         AppStrings.initialize(app)
         var attempts = 0
@@ -334,6 +411,24 @@ class ExpressiveLearningRoborazziTest {
             compose.onNode(hasText("Example") and hasClickAction() and !hasSetTextAction()).assertIsDisplayed()
             compose.onNodeWithText(app.getString(R.string.screen_brand_load_failed)).assertDoesNotExist()
         } finally { compose.runOnIdle { store.clear() } }
+    }
+
+    @Test fun receiverPickerRequestsPermissionAndUsesAuthorizedReceiver() {
+        var permission: String? = null
+        var used = 0
+        var devices by mutableStateOf(listOf(org.qinyan.rimoat.hardware.UsbAccessState(
+            "receiver", "USB receiver", false, transmitterType = org.qinyan.rimoat.hardware.TransmitterType.USB_ELKSMART)))
+        compose.setContent { IrRemoteTheme(dynamicColor = false) {
+            LearningReceiverDialog(devices, { permission = it }, { used++ }, {})
+        } }
+        compose.onNodeWithText("USB receiver").performClick()
+        assertEquals("receiver", permission)
+        assertEquals(0, used)
+        compose.runOnIdle { devices = devices.map { it.copy(pending = true) } }
+        compose.onNodeWithText("USB receiver").assertIsNotEnabled()
+        compose.runOnIdle { devices = devices.map { it.copy(granted = true, pending = false) } }
+        compose.onNodeWithText("USB receiver").performClick()
+        assertEquals(1, used)
     }
 
     @Test

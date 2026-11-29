@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="learning_skip_remaining">略過其餘</string>
+    <string name="learning_select_receiver">選擇接收器</string>
+    <string name="learning_use_demo">使用示範模式</string>
+    <string name="learning_receiver_permission_required">紅外線接收器尚未授權</string>
     <string name="learning_receiver_preparing">正在準備接收器</string>
 </resources>

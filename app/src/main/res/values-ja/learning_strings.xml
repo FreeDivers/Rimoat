@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="learning_skip_remaining">残りをスキップ</string>
+    <string name="learning_select_receiver">受信機を選択</string>
+    <string name="learning_use_demo">デモモードを使用</string>
+    <string name="learning_receiver_permission_required">赤外線受信機の許可が必要です</string>
     <string name="learning_receiver_preparing">受信機を準備中</string>
 </resources>

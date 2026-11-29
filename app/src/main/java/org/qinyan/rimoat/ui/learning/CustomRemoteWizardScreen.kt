@@ -106,6 +106,9 @@ fun CustomRemoteWizardScreen(viewModel: CustomRemoteWizardViewModel, onBack: () 
     var keyName by rememberSaveable { mutableStateOf("") }
     var assignmentKeyId by rememberSaveable { mutableStateOf<String?>(null) }
     var assignmentAction by rememberSaveable { mutableStateOf<AcAction?>(null) }
+    var pickReceiver by rememberSaveable { mutableStateOf(false) }
+    val receiverDevices = viewModel.transmitterManager?.usbDevices?.collectAsStateWithLifecycle()?.value.orEmpty()
+        .filter { it.transmitterType in receiverTypes }
     var pickBrand by rememberSaveable { mutableStateOf(false) }
     val wide = rememberWideLayout()
     val active = LocalMotionActive.current
@@ -130,6 +133,12 @@ fun CustomRemoteWizardScreen(viewModel: CustomRemoteWizardViewModel, onBack: () 
     DisposableEffect(viewModel) { onDispose { viewModel.onScreenStopped() } }
     org.qinyan.rimoat.ui.CancelOperationsOnStop(viewModel::onScreenStopped)
     CapturedSignalFeedback(state.currentKey, active) { HapticHelper.performCaptured(haptic, context) }
+    if (active && pickReceiver) LearningReceiverDialog(
+        devices = receiverDevices,
+        onPermission = { viewModel.transmitterManager?.requestUsbPermission(it) },
+        onUse = { viewModel.setForceMockMode(false); pickReceiver = false },
+        onDismiss = { pickReceiver = false }
+    )
     BackHandler(enabled = active && (state.isSaving || state.isRestoring)) { }
     MotionContent(targetState = pickBrand, contentKey = { if (it) "brand" else "wizard" },
         isBack = { from, to -> from && !to }, backTarget = if (pickBrand) false else null,
@@ -195,7 +204,9 @@ fun CustomRemoteWizardScreen(viewModel: CustomRemoteWizardViewModel, onBack: () 
                     onCancel = viewModel::cancelCurrentKeyLearning,
                     onSkip = viewModel::skipCurrentKey,
                     onConfirm = viewModel::confirmCurrentKey,
-                    onTest = { HapticHelper.performTestEmit(haptic, context); viewModel.testTransmitCurrentKey() })
+                    onTest = { HapticHelper.performTestEmit(haptic, context); viewModel.testTransmitCurrentKey() },
+                    receiverNeedsPermission = receiverDevices.any { !it.granted },
+                    onSelectReceiver = { pickReceiver = true }, onEnableMock = { viewModel.setForceMockMode(true) })
             }
         ) { padding ->
             if (page.isRestoring) Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) { ContainedLoadingIndicator() }
@@ -219,7 +230,8 @@ fun CustomRemoteWizardScreen(viewModel: CustomRemoteWizardViewModel, onBack: () 
                             onCancel = viewModel::cancelCurrentKeyLearning, onSkip = viewModel::skipCurrentKey,
                             onConfirm = viewModel::confirmCurrentKey,
                             onTest = { HapticHelper.performTestEmit(haptic, context); viewModel.testTransmitCurrentKey() },
-                            inPane = true)
+                            inPane = true, receiverNeedsPermission = receiverDevices.any { !it.granted },
+                            onSelectReceiver = { pickReceiver = true }, onEnableMock = { viewModel.setForceMockMode(true) })
                     }
                 )
                 WizardStep.REVIEW -> LearningReviewContent(page, viewModel::returnToLearning,
