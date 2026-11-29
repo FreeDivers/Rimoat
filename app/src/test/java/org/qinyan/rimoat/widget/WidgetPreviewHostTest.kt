@@ -1,5 +1,8 @@
 package org.qinyan.rimoat.widget
 
+import android.app.Activity
+import org.junit.rules.ErrorCollector
+import org.qinyan.rimoat.testing.collectScreenshotDifference
 import android.app.Application
 import android.appwidget.AppWidgetHostView
 import android.appwidget.AppWidgetProviderInfo
@@ -66,6 +69,7 @@ import org.robolectric.util.ReflectionHelpers
 @LooperMode(LooperMode.Mode.PAUSED)
 class WidgetPreviewHostTest {
     @get:Rule val composeRule = createComposeRule()
+    @get:Rule val screenshotDifferences = ErrorCollector()
 
     // Exercise framework asynchronous inflation instead of the simplified host shadow.
     @Implements(AppWidgetHostView::class)
@@ -322,5 +326,38 @@ class WidgetPreviewHostTest {
         val before = key()
         device.fontScale = 2f
         assertNotEquals(before, key())
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = "en-rUS-mdpi")
+    fun singleRowPreviewRendersTheResponsiveBucketBeforeAndAfterResize() = runBlocking {
+        val controller = Robolectric.buildActivity(Activity::class.java).setup()
+        try {
+            val activity = controller.get()
+            val profile = RemoteProfile("remote", "Living room television", updatedAt = 1L, buttons = listOf(
+                RemoteButton("input", "Input", key = ButtonKey.SOURCE, rawPattern = listOf(9000, 4500, 560))))
+            val config = WidgetConfiguration(WidgetKind.SINGLE, profile.id, listOf(WidgetShortcut(profile.id, "input")))
+            val snapshot = WidgetSnapshot(loaded = true, localeTags = "en", profiles = listOf(profile),
+                commands = mapOf(profile.id to WidgetCommands.choices(profile)))
+            for ((name, width) in listOf("narrow" to 250, "wide" to 300)) {
+                val size = previewCanvasSize(DpSize(width.dp, 90.dp))
+                assertEquals(if (width < 280) 128f else 280f, size.width.value)
+                assertEquals(64f, size.height.value)
+                val parent = android.widget.FrameLayout(activity)
+                activity.setContentView(parent, ViewGroup.LayoutParams(size.width.value.toInt(), 64))
+                val views = composeConfigurationPreview(WidgetPreviewComposer.previewContext(activity), config, snapshot, size)
+                parent.addView(views.apply(activity, parent))
+                parent.measure(View.MeasureSpec.makeMeasureSpec(size.width.value.toInt(), View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(64, View.MeasureSpec.EXACTLY))
+                parent.layout(0, 0, size.width.value.toInt(), 64)
+                assertTrue(descendants(parent).filterIsInstance<TextView>().any { it.text.toString() == profile.name })
+                screenshotDifferences.collectScreenshotDifference {
+                    parent.captureRoboImage("src/test/screenshots/widget_configuration_single_row_$name.webp",
+                        roborazziOptions = RoborazziOptions(recordOptions = RoborazziOptions.RecordOptions(imageIoFormat = LosslessWebPImageIoFormat())))
+                }
+                assertEquals(size.width.value.toInt(), parent.width)
+                assertEquals(64, parent.height)
+            }
+        } finally { controller.pause().stop().destroy() }
     }
 }

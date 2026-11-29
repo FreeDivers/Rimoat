@@ -264,7 +264,7 @@ internal fun WidgetConfigurationContent(
 /**
  * Responsive Glance renders layout buckets, then the Launcher measures that
  * RemoteViews tree using the actual allocation. Keep those two sizes separate so the editor
- * preview uses the app's canonical canvas for multi-row layouts when launcher allocations
+ * preview uses the app's canonical canvas when launcher allocations
  * include space outside the widget's content view.
  */
 internal data class WidgetPreview(

@@ -77,10 +77,13 @@ class WidgetPreviewSizingTest {
     }
 
     @Test
-    fun singleRowWidgetsKeepTheReportedOptions() {
-        val twoByOne = DpSize(162.85715.dp, 80.57143.dp)
-        assertEquals(twoByOne, previewCanvasSize(twoByOne))
-        val fourByOne = DpSize(368.57144.dp, 80.57143.dp)
-        assertEquals(fourByOne, previewCanvasSize(fourByOne))
+    fun singleRowWidgetsUseResponsiveBucketsAtTheWidthBoundary() {
+        for (width in listOf(128f, 162.85715f, 250f, 279.99f, 280f, 368.57144f)) {
+            for (height in listOf(64f, 80.57143f, 90f, 119f)) {
+                val size = previewCanvasSize(DpSize(width.dp, height.dp))
+                assertSize(if (width >= 280f) 280 else 128, 64, size)
+                assertTrue(size in WidgetLayoutSizes)
+            }
+        }
     }
 }
