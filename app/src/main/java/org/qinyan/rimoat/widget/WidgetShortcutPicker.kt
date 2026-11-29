@@ -1,5 +1,6 @@
 package org.qinyan.rimoat.widget
 
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.selection.selectableGroup
 import org.qinyan.rimoat.data.RemoteProfile
@@ -39,6 +40,8 @@ internal fun WidgetShortcutPicker(
 ) {
     val context = LocalContext.current
     if (choosingRemote && currentDraft != null) {
+        var pendingRemoteId by rememberSaveable { mutableStateOf("") }
+        val pendingRemote = snapshot.profiles.firstOrNull { it.id == pendingRemoteId }
         fun selectRemote(profile: RemoteProfile) {
             val commands = snapshot.commands[profile.id].orEmpty()
             val primary = WidgetCommands.default(profile, commands, context)
@@ -47,7 +50,23 @@ internal fun WidgetShortcutPicker(
             change(currentDraft.copy(remoteId = profile.id, shortcuts = keys))
             onDismissRemote()
         }
-        MotionAlertDialog(
+        if (pendingRemote != null) {
+            MotionAlertDialog(
+                onDismissRequest = { pendingRemoteId = "" },
+                title = { Text(stringResource(R.string.widget_change_remote)) },
+                text = { Text(stringResource(R.string.widget_replace_shortcuts_confirmation, pendingRemote.name)) },
+                confirmButton = {
+                    TextButton(onClick = { selectRemote(pendingRemote) }, shapes = ButtonDefaults.shapes()) {
+                        Text(stringResource(R.string.widget_done))
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { pendingRemoteId = "" }, shapes = ButtonDefaults.shapes()) {
+                        Text(stringResource(R.string.widget_cancel))
+                    }
+                }
+            )
+        } else MotionAlertDialog(
             onDismissRequest = onDismissRemote,
             title = { Text(stringResource(R.string.widget_select_remote)) },
             text = {
@@ -58,7 +77,13 @@ internal fun WidgetShortcutPicker(
                             title = profile.name, description = profile.room.takeIf(String::isNotBlank),
                             icon = getCategoryIcon(profile), index = index, count = snapshot.profiles.size,
                             selected = profile.id == currentDraft.remoteId,
-                            onClick = { selectRemote(profile) }
+                            onClick = {
+                                when {
+                                    profile.id == currentDraft.remoteId -> onDismissRemote()
+                                    currentDraft.shortcuts.isNotEmpty() -> pendingRemoteId = profile.id
+                                    else -> selectRemote(profile)
+                                }
+                            }
                         )
                     }
                 }

@@ -1,5 +1,11 @@
 package org.qinyan.rimoat.widget
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Input
+import org.qinyan.rimoat.ui.components.resolveButtonIcon
 import androidx.compose.ui.semantics.SemanticsProperties
 import android.app.Activity
 import android.os.Looper
@@ -48,7 +54,7 @@ class WidgetConfigurationLandscapeRoborazziTest {
 
     @Test
     @Config(qualifiers = "en-rUS-w360dp-h640dp-port-mdpi")
-    fun selectingRemoteDefaultsToStablePowerKeyWithoutAnIcon() {
+    fun reselectingCurrentRemotePreservesSingleShortcutAndExplicitSelectionSaves() {
         val app = RuntimeEnvironment.getApplication() as IrRemoteApplication
         val profile = RemoteProfile("remote", "Living room television", category = DeviceCategory.TV,
             buttons = listOf(
@@ -72,7 +78,8 @@ class WidgetConfigurationLandscapeRoborazziTest {
                     if (view is ViewGroup) (0 until view.childCount).flatMap { descendants(view.getChildAt(it)) } else emptyList()
                 val children = descendants(parent)
                 assertTrue(children.filterIsInstance<TextView>().any { it.text.toString() == profile.name })
-                assertTrue(children.any { it.contentDescription?.toString() == "${profile.name} $label" && it.isEnabled })
+                val description = app.getString(R.string.widget_shortcut_description, profile.name, label)
+                assertTrue(children.any { it.contentDescription?.toString() == description && it.isEnabled })
                 screenshotDifferences.collectScreenshotDifference {
                     parent.captureRoboImage("src/test/screenshots/$filename.webp", roborazziOptions = options)
                 }
@@ -107,8 +114,13 @@ class WidgetConfigurationLandscapeRoborazziTest {
             composeRule.onNodeWithText("Input").assertIsDisplayed()
             composeRule.onNodeWithText(profile.name).performClick()
             composeRule.onNode(hasText(profile.name) and hasAnyAncestor(isDialog())).performClick()
-            composeRule.onNodeWithText("Power").assertIsDisplayed()
+            composeRule.onNode(isDialog()).assertDoesNotExist()
+            composeRule.onNodeWithText("Input").assertIsDisplayed()
             assertEquals(initial, app.widgets.store.configurations.value[widgetId])
+            composeRule.onNodeWithContentDescription(app.getString(R.string.widget_change_button)).performScrollTo().performClick()
+            composeRule.onNode(hasText("Power") and hasAnyAncestor(isDialog())).performClick()
+            composeRule.onNode(isDialog()).assertDoesNotExist()
+            composeRule.onNodeWithText("Power").assertIsDisplayed()
             composeRule.onNodeWithText(app.getString(R.string.widget_done)).performClick()
             composeRule.waitUntil(10_000) { saved == 1 }
             val configuration = app.widgets.store.configurations.value.getValue(widgetId)
@@ -291,6 +303,86 @@ class WidgetConfigurationLandscapeRoborazziTest {
             app.transmitterManager.release()
             app.learnerManager.unregisterReceiver()
             runBlocking { app.applicationScope.coroutineContext[Job]!!.cancelAndJoin() }
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h640dp-port-mdpi")
+    fun changingRemoteRequiresConfirmationAndPreservesCustomOrderOnCancel() {
+        RuntimeEnvironment.setFontScale(2f)
+        assertEquals(2f, RuntimeEnvironment.getApplication().resources.configuration.fontScale, 0f)
+        withConfiguration(WidgetKind.STATUS) { fixture ->
+            val app = RuntimeEnvironment.getApplication()
+            val initial = fixture.draft
+            val dialog = hasAnyAncestor(isDialog())
+            val list = composeRule.onNode(hasScrollAction())
+            list.performScrollToNode(hasText(fixture.profile.name))
+            composeRule.onNode(hasText(fixture.profile.name) and hasClickAction()).performClick()
+            capture("widget_configuration_remote_selected", dialog = true)
+            composeRule.onNode(hasText(fixture.profile.name) and dialog).assertIsSelected().performClick()
+            assertEquals(initial, fixture.draft)
+            composeRule.onNode(hasText(fixture.profile.name) and hasClickAction()).performClick()
+            composeRule.onNode(hasText(fixture.other.name) and dialog).performClick()
+            capture("widget_configuration_remote_change_confirmation", dialog = true)
+            assertEquals(initial, fixture.draft)
+            composeRule.onNode(hasText(app.getString(R.string.widget_cancel)) and dialog).performClick()
+            composeRule.onNode(hasText(fixture.profile.name) and dialog).assertIsSelected()
+            assertEquals(initial, fixture.draft)
+            composeRule.onNode(hasText(fixture.other.name) and dialog).performClick()
+            composeRule.onNode(hasText(app.getString(R.string.widget_done)) and dialog).performClick()
+            assertEquals(fixture.other.id, fixture.draft.remoteId)
+            assertTrue(fixture.draft.shortcuts.all { it.remoteId == fixture.other.id })
+            fixture.draft.validate()
+            capture("widget_configuration_remote_changed")
+        }
+    }
+
+    private class ConfigurationFixture(kind: WidgetKind, extraButtons: Boolean) {
+        val profile = RemoteProfile("tv", "Living room TV", category = DeviceCategory.TV, updatedAt = 1L, buttons = listOf(
+            RemoteButton("input", "Input", key = ButtonKey.SOURCE, rawPattern = listOf(9000, 4500, 560)),
+            RemoteButton("power", "Power", key = ButtonKey.POWER, rawPattern = listOf(9000, 4500, 560)),
+            RemoteButton("mute", "Mute", key = ButtonKey.MUTE, rawPattern = listOf(9000, 4500, 560))
+        ) + if (extraButtons) (4..13).map { RemoteButton("key_$it", "Key $it", rawPattern = listOf(9000, 4500, 560)) } else emptyList())
+        val other = RemoteProfile("fan", "Bedroom fan", category = DeviceCategory.FAN, updatedAt = 1L,
+            buttons = listOf(RemoteButton("speed", "Speed", rawPattern = listOf(9000, 4500, 560))))
+        var draft by mutableStateOf(WidgetConfiguration(kind, if (kind == WidgetKind.PANEL) "" else profile.id,
+            listOf(WidgetShortcut(profile.id, "input"), WidgetShortcut(profile.id, "power"))))
+        var saving by mutableStateOf(false)
+        var saves = 0
+        val snapshot = WidgetSnapshot(loaded = true, profiles = listOf(profile, other),
+            commands = listOf(profile, other).associate { it.id to WidgetCommands.choices(it) })
+    }
+
+    private fun withConfiguration(kind: WidgetKind, dark: Boolean = false, black: Boolean = false,
+                                  dynamic: Boolean = false, extraButtons: Boolean = false,
+                                  block: (ConfigurationFixture) -> Unit) {
+        val app = RuntimeEnvironment.getApplication() as IrRemoteApplication
+        val fixture = ConfigurationFixture(kind, extraButtons)
+        try {
+            assertEquals(Icons.AutoMirrored.Rounded.Input, resolveButtonIcon(fixture.profile.buttons.first()))
+            assertEquals(resolveButtonIcon(fixture.profile.buttons.first()),
+                widgetCommandVector(fixture.profile, fixture.snapshot.commands.getValue(fixture.profile.id).first(), fixture.snapshot, app))
+            composeRule.setContent {
+                IrRemoteTheme(darkTheme = dark, dynamicColor = dynamic, pureBlackBackground = black) {
+                    WidgetConfigurationContent(-1, kind, fixture.snapshot, fixture.draft,
+                        WidgetPreview(DpSize(152.dp, 168.dp), null, failed = true), fixture.saving, null,
+                        onChange = { fixture.draft = it }, onCancel = {},
+                        onSave = { fixture.saves++; fixture.saving = true }, onRetry = {}, onAddRemote = {})
+                }
+            }
+            block(fixture)
+        } finally {
+            app.transmitterManager.release()
+            app.learnerManager.unregisterReceiver()
+            runBlocking { app.applicationScope.coroutineContext[Job]!!.cancelAndJoin() }
+        }
+    }
+
+    private fun capture(name: String, dialog: Boolean = false) {
+        composeRule.waitForIdle()
+        screenshotDifferences.collectScreenshotDifference {
+            (if (dialog) composeRule.onNode(isDialog()) else composeRule.onRoot())
+                .captureRoboImage("src/test/screenshots/$name.webp", roborazziOptions = options)
         }
     }
 }

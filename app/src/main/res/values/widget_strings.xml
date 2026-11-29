@@ -65,4 +65,5 @@
     <string name="widget_open_remote_status">Open %1$s. %2$s</string>
     <string name="widget_more_controls">More controls</string>
     <string name="widget_temperature_short">%1$s°</string>
+    <string name="widget_replace_shortcuts_confirmation">Switch to %1$s and replace the current shortcuts with its default buttons?</string>
 </resources>
