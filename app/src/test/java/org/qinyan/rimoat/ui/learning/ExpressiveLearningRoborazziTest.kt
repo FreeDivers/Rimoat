@@ -287,6 +287,35 @@ class ExpressiveLearningRoborazziTest {
         assertEquals(3, captures)
     }
 
+    @Test fun brandLoadFailureCanRetryWithoutLosingQuery() {
+        AppStrings.initialize(app)
+        var attempts = 0
+        val library = object : org.qinyan.rimoat.data.db.IrCatalog by org.qinyan.rimoat.data.db.IrDatabaseRepository(app) {
+            override suspend fun getCategories(): List<org.qinyan.rimoat.data.db.IrCategory> {
+                attempts++
+                if (attempts == 1) error("Unavailable")
+                return listOf(org.qinyan.rimoat.data.db.IrCategory(1, "TV", "TV", "tv"))
+            }
+            override suspend fun getBrandsForCategory(categoryId: Int, searchQuery: String) =
+                listOf(org.qinyan.rimoat.data.db.IrBrand(1, "Example", "Example", "example", 1))
+        }
+        val vm = CustomRemoteWizardViewModel(brandLibrary = library)
+        val store = androidx.lifecycle.ViewModelStore().apply { put("brand", vm) }
+        try {
+            compose.setContent { IrRemoteTheme(dynamicColor = false) {
+                WizardBrandPicker(vm, CustomRemoteWizardUiState(applianceType = org.qinyan.rimoat.data.ApplianceType.TV), false, {})
+            } }
+            compose.onNodeWithText(app.getString(R.string.screen_brand_load_failed)).assertIsDisplayed()
+            compose.onNode(hasSetTextAction()).performTextInput("Example")
+            compose.onNodeWithText(app.getString(R.string.screen_retry)).performClick()
+            compose.waitForIdle()
+            assertEquals(2, attempts)
+            compose.onNode(hasSetTextAction()).assertTextContains("Example")
+            compose.onNode(hasText("Example") and hasClickAction() and !hasSetTextAction()).assertIsDisplayed()
+            compose.onNodeWithText(app.getString(R.string.screen_brand_load_failed)).assertDoesNotExist()
+        } finally { compose.runOnIdle { store.clear() } }
+    }
+
     @Test
     @Config(shadows = [CountingSystemVibrator::class])
     fun wizardSaveFailureHasNoSuccessHapticAndRetryCompletesOnce() {

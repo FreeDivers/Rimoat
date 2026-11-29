@@ -48,13 +48,23 @@ internal fun WizardBrandPicker(
     var query by rememberSaveable { mutableStateOf("") }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<UiText?>(null) }
-    LaunchedEffect(state.selectedApplianceType) {
+    var retry by remember { mutableIntStateOf(0) }
+    LaunchedEffect(state.selectedApplianceType, retry) {
         loading = true
         error = null
         try { brands = viewModel.brandsFor(state.selectedApplianceType) }
         catch (e: CancellationException) { throw e }
         catch (e: Exception) { error = UiText.Resource(R.string.screen_brand_load_failed) }
         finally { loading = false }
+    }
+    val filteredBrands = remember(brands, query) {
+        brands.filter { query.isBlank() || it.nameCn.contains(query, true) ||
+            it.nameEn.contains(query, true) || it.pinyin.contains(query, true) }
+    }
+    val type = state.selectedApplianceType
+    val label = type.label()
+    val category = remember(type, label) {
+        org.qinyan.rimoat.data.db.IrCategory(0, label, "", type.catalogCode)
     }
     val brandScrollBehavior = if (!wide) TopAppBarDefaults.exitUntilCollapsedScrollBehavior() else null
     ProvideExpressiveCanvas {
@@ -81,11 +91,12 @@ internal fun WizardBrandPicker(
                     color = MaterialTheme.colorScheme.error,
                     modifier = Modifier.padding(16.dp).semantics { liveRegion = LiveRegionMode.Polite }
                 )
+                TextButton(onClick = { HapticHelper.performSelection(haptic, context); retry++ },
+                    shapes = ButtonDefaults.shapes(), modifier = Modifier.padding(horizontal = 16.dp).heightIn(min = 48.dp)) {
+                    Text(stringResource(R.string.screen_retry))
+                }
             }
-            BrandSelectionView(brands.filter { query.isBlank() || it.nameCn.contains(query, true) || it.nameEn.contains(query, true) || it.pinyin.contains(query, true) },
-                rememberLazyListState(), query,
-                org.qinyan.rimoat.data.db.IrCategory(0, state.selectedApplianceType.label(), "",
-                    state.selectedApplianceType.catalogCode), loading, { query = it }, {
+            BrandSelectionView(filteredBrands, rememberLazyListState(), query, category, loading, { query = it }, {
                     HapticHelper.performRemoteClick(haptic, context)
                     viewModel.selectCatalogBrand(it)
                     onBack()
