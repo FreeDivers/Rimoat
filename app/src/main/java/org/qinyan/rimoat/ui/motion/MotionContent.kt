@@ -45,9 +45,19 @@ import org.qinyan.rimoat.ui.theme.LocalExpressiveCanvas
 /** Previewed and outgoing pages must not register back handlers or perform visible-page effects. */
 val LocalMotionActive = compositionLocalOf { true }
 
-private class Scene<T>(val from: T, val to: T, val back: Boolean, val direction: Float) {
-    val progress = Animatable(0f)
+private class Scene<T>(
+    val from: T,
+    val to: T,
+    val back: Boolean,
+    val direction: Float,
+    private val initialProgress: Float = 0f
+) {
+    val progress = Animatable(initialProgress)
     var reverting = false
+
+    fun offset(outgoing: Boolean): Float = pageOffset(
+        progress.value, outgoing, back, direction, minimumProgress = minOf(0f, initialProgress)
+    )
 }
 
 /**
@@ -147,19 +157,38 @@ fun <T : Any> MotionContent(
     // Register before child content so a step, dialog or sheet can take precedence.
     PredictiveBackHandler(enabled = active && backTarget != null) { events ->
         val destination = latestBack
-        if (scene != null || destination == null) {
+        if (destination == null) {
             events.collect { }
         } else {
             val origin = latestTarget
             var preview: Scene<T>? = null
+            var gestureStartProgress = 0f
             try {
                 events.collect { event ->
-                    if (preview == null) {
-                        preview = Scene(origin, destination, true,
-                            if (event.swipeEdge == BackEventCompat.EDGE_RIGHT) -1f else 1f)
+                    if (preview == null && contentKey(latestTarget) == contentKey(origin) &&
+                        latestBack?.let(contentKey) == contentKey(destination)
+                    ) {
+                        val interrupted = scene
+                        fun offsetOf(page: T): Float? = interrupted?.let {
+                            when (contentKey(page)) {
+                                contentKey(it.from) -> it.offset(true)
+                                contentKey(it.to) -> it.offset(false)
+                                else -> null
+                            }
+                        }
+                        val swipeDirection = if (event.swipeEdge == BackEventCompat.EDGE_RIGHT) -1f else 1f
+                        // Continue from the visible page, even when the new gesture uses the opposite edge.
+                        gestureStartProgress = (offsetOf(origin) ?: 0f) / swipeDirection
+                        preview = Scene(origin, destination, true, swipeDirection,
+                            initialProgress = gestureStartProgress)
+                        settled = origin
+                        pendingBack = null
                         scene = preview
+                        interrupted?.progress?.stop()
                     }
-                    if (scene === preview) preview?.progress?.snapTo(event.progress.coerceIn(0f, 1f))
+                    if (scene === preview) preview?.progress?.snapTo(
+                        gestureStartProgress + (1f - gestureStartProgress) * event.progress.coerceIn(0f, 1f)
+                    )
                 }
                 val stillValid = contentKey(latestTarget) == contentKey(origin) &&
                     latestBack?.let(contentKey) == contentKey(destination)
@@ -267,17 +296,21 @@ private fun motionPageModifier(
     }
     .zIndex(if (!visible) -1f else if (scene != null && outgoing == scene.back) 1f else 0f)
     .graphicsLayer {
-        translationX = if (scene == null) 0f else pageOffset(
-            scene.progress.value, outgoing, scene.back, scene.direction
-        ) * size.width
+        translationX = if (scene == null) 0f else scene.offset(outgoing) * size.width
     }
     .background(if (LocalExpressiveCanvas.current) ExpressiveSurface.canvas else MaterialTheme.colorScheme.background)
     .focusProperties { canFocus = visible && !outgoing }
     .onFocusChanged { onFocusChanged(it.hasFocus) }
     .then(if (interactive) Modifier else Modifier.clearAndSetSemantics { })
 
-internal fun pageOffset(progress: Float, outgoing: Boolean, back: Boolean, direction: Float): Float {
-    val p = progress.coerceIn(0f, 1f)
+internal fun pageOffset(
+    progress: Float,
+    outgoing: Boolean,
+    back: Boolean,
+    direction: Float,
+    minimumProgress: Float = 0f
+): Float {
+    val p = progress.coerceIn(minimumProgress, 1f)
     return direction * when {
         back && outgoing -> p
         back -> (p - 1f) * 0.25f
