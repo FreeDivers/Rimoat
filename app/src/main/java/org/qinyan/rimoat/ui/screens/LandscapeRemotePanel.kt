@@ -7,9 +7,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.rounded.AcUnit
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -18,10 +15,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -33,12 +30,11 @@ import org.qinyan.rimoat.hardware.TransmitterType
 import org.qinyan.rimoat.i18n.localizedButtonLabel
 import org.qinyan.rimoat.i18n.localizedAcRawButtonLabel
 import org.qinyan.rimoat.i18n.labelRes
-import org.qinyan.rimoat.i18n.localizedLabel
 import org.qinyan.rimoat.ui.components.*
 import org.qinyan.rimoat.ui.viewmodel.AcControlState
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
-import org.qinyan.rimoat.ui.theme.Spacing
 import org.qinyan.rimoat.ui.theme.IrRemoteTheme
+import org.qinyan.rimoat.ui.theme.Spacing
 
 internal data class RemotePaneButtons(
     val primary: List<RemoteButton>,
@@ -108,6 +104,7 @@ private fun tvLearningProfile(profile: RemoteProfile): RemoteProfile {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun LandscapeRemotePanel(
     profile: RemoteProfile,
@@ -189,13 +186,27 @@ internal fun LandscapeRemotePanel(
                 }
             })
         } else if (singleConfiguredKey && !(isLearningMode && profile.category == DeviceCategory.TV)) {
-            TwoPaneLayout(primary = {
-                PanelScroll("remote_primary", primaryScroll) { RemoteIdentity(profile, transmitterType) }
-            }, secondary = {
-                PanelScroll("remote_secondary", secondaryScroll) {
-                    RemoteFunctionGrid(profile.buttons, onSendButton, onLearnButton, isLearningMode, onRepeatButton, onUnavailable = explain)
+            CenteredRemotePanel(primaryScroll) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.small, Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.small)) {
+                    Text(profile.name, style = MaterialTheme.typography.titleLarge,
+                        modifier = Modifier.align(Alignment.CenterVertically).semantics { heading() })
+                    if (transmitterType == TransmitterType.MOCK) {
+                        Surface(shape = androidx.compose.foundation.shape.CircleShape,
+                            color = MaterialTheme.colorScheme.secondaryContainer) {
+                            Text(stringResource(R.string.control_simulation_mode), style = MaterialTheme.typography.labelMedium,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
+                        }
+                    }
                 }
-            })
+                if (profile.room.isNotBlank()) Text(profile.room, style = MaterialTheme.typography.bodyMedium)
+                val button = profile.buttons.single()
+                RemoteButtonView(localizedButtonLabel(button), button.iconName, { onSendButton(button) },
+                    diameter = 72.dp, variant = if (button.isPowerKey()) RemoteButtonVariant.POWER else RemoteButtonVariant.STANDARD,
+                    enabled = isLearningMode || button.hasSignal, isLearningMode = isLearningMode,
+                    onLongClick = { onLearnButton(button) }, onRepeat = { onRepeatButton(button) },
+                    onUnavailable = { explain(button) }, buttonId = button.id, builtinLabel = button.builtinLabel, buttonKey = button.key)
+            }
         } else {
             val paneProfile = if (isLearningMode && profile.category == DeviceCategory.TV) tvLearningProfile(profile) else profile
             val split = remember(paneProfile, isLearningMode) { remotePaneButtons(paneProfile) }
@@ -271,6 +282,16 @@ private fun MeasuredPanelSections(
     }
 }
 
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CenteredRemotePanel(state: ScrollState, content: @Composable ColumnScope.() -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxWidth().verticalScroll(state).heightIn(min = maxHeight).padding(Spacing.large),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(Spacing.medium, Alignment.CenterVertically), content = content)
+    }
+}
 
 @Composable
 private fun PanelScroll(tag: String, state: ScrollState, content: @Composable ColumnScope.() -> Unit) {

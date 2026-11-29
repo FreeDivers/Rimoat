@@ -194,7 +194,7 @@ class LandscapeLayoutRoborazziTest {
         showRemote(profile)
         val name = bounds("简化遥控器")
         val action = buttonBounds("静音")
-        assertTrue("identity sits beside the only visible button", name.right < action.left)
+        assertTrue("identity sits above the only visible button", name.bottom < action.top)
         composeRule.onAllNodes(androidx.compose.ui.test.hasContentDescription("菜单")).fetchSemanticsNodes().let {
             assertTrue("hidden button should not be displayed", it.isEmpty())
         }

@@ -416,11 +416,12 @@ class LandscapeRemotePanelRoborazziTest {
     }
 
     @Test
-    fun singleKeyKeepsIdentityBesideItsOnlyAction() {
+    fun singleKeyCentersIdentityAboveItsOnlyAction() {
         show(RemoteProfile("pane_single", "照明开关", room = "客厅", buttons = listOf(key("toggle", "开关", "power", ButtonKey.POWER))))
         val name = composeRule.onNodeWithText("照明开关").fetchSemanticsNode().boundsInRoot
         val action = composeRule.onNodeWithContentDescription("开关").fetchSemanticsNode().boundsInRoot
-        assertTrue(name.right < action.left)
+        assertTrue(name.bottom < action.top)
+        assertTrue(kotlin.math.abs(composeRule.onRoot().fetchSemanticsNode().boundsInRoot.center.x - action.center.x) < 1f)
         composeRule.onNodeWithContentDescription("开关").performClick()
         assertEquals(listOf("toggle"), sent)
         capture("landscape_single_key")
