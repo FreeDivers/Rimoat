@@ -300,4 +300,27 @@ class WidgetPreviewHostTest {
         composeRule.onNodeWithText(retryLabel).assertIsDisplayed()
         composeRule.onRoot().captureRoboImage("src/test/screenshots/widget_preview_failed_dark_large_text.webp", roborazziOptions = imageOptions)
     }
+
+    @Test
+    @Config(sdk = [35])
+    fun previewCacheKeyTracksVersionsReceiptsAndCollidingConfigurationHashes() {
+        val device = android.content.res.Configuration(RuntimeEnvironment.getApplication().resources.configuration)
+        val size = DpSize(128.dp, 64.dp)
+        val profile = RemoteProfile("remote", "TV", updatedAt = 1L)
+        val configuration = WidgetConfiguration(WidgetKind.SINGLE, profile.id, listOf(WidgetShortcut(profile.id, "Aa")))
+        val snapshot = WidgetSnapshot(loaded = true, profiles = listOf(profile))
+        fun key(config: WidgetConfiguration = configuration, state: WidgetSnapshot = snapshot) =
+            configurationPreviewKey(config, state, size, device)
+        val colliding = configuration.copy(shortcuts = listOf(WidgetShortcut(profile.id, "BB")))
+        assertEquals(configuration.hashCode(), colliding.hashCode())
+        assertNotEquals(key(), key(colliding))
+        assertEquals(key(), key(state = snapshot.copy(configurations = mapOf(123 to colliding))))
+        assertNotEquals(key(), key(state = snapshot.copy(profiles = listOf(profile.copy(updatedAt = 2L)))))
+        val receipt = org.qinyan.rimoat.data.RemoteCommandRecord(sentAt = 10L, buttonId = "Aa")
+        assertNotEquals(key(state = snapshot.copy(records = mapOf(profile.id to receipt))),
+            key(state = snapshot.copy(records = mapOf(profile.id to receipt.copy(buttonId = "BB")))))
+        val before = key()
+        device.fontScale = 2f
+        assertNotEquals(before, key())
+    }
 }

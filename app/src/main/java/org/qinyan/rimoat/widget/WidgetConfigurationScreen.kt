@@ -184,9 +184,15 @@ internal fun WidgetConfigurationContent(
                     val command = snapshot.commands[shortcut.remoteId].orEmpty().firstOrNull { it.id == shortcut.buttonId }
                     BoxWithConstraints(Modifier.fillMaxWidth()) {
                     val textMeasurer = rememberTextMeasurer()
-                    val label = command?.displayLabel(profile, context) ?: stringResource(R.string.widget_button_removed)
-                    val labelWidth = with(LocalDensity.current) {
-                        textMeasurer.measure(label, MaterialTheme.typography.bodyLarge).size.width.toDp()
+                    val localeTags = LocalConfiguration.current.locales.toLanguageTags()
+                    val removedLabel = stringResource(R.string.widget_button_removed)
+                    val label = remember(command, profile, context, localeTags, removedLabel) {
+                        command?.displayLabel(profile, context) ?: removedLabel
+                    }
+                    val density = LocalDensity.current
+                    val style = MaterialTheme.typography.bodyLarge
+                    val labelWidth = remember(label, style, textMeasurer, density) {
+                        with(density) { textMeasurer.measure(label, style).size.width.toDp() }
                     }
                     // Keep the label readable when large fonts and a narrow window meet.
                     val stacked = kind != WidgetKind.SINGLE && maxWidth < 240.dp + labelWidth
@@ -195,18 +201,18 @@ internal fun WidgetConfigurationContent(
                             if (kind != WidgetKind.SINGLE) {
                                 IconButton(shapes = IconButtonDefaults.shapes(), enabled = index > 0 && !saving, onClick = {
                                     val next = draft.shortcuts.toMutableList(); java.util.Collections.swap(next, index, index - 1); change(draft.copy(shortcuts = next))
-                                }) { Icon(Icons.Rounded.ArrowUpward, stringResource(R.string.widget_move_up, command?.displayLabel(profile, context).orEmpty())) }
+                                }) { Icon(Icons.Rounded.ArrowUpward, stringResource(R.string.widget_move_up, label)) }
                                 IconButton(shapes = IconButtonDefaults.shapes(), enabled = index < draft.shortcuts.lastIndex && !saving, onClick = {
                                     val next = draft.shortcuts.toMutableList(); java.util.Collections.swap(next, index, index + 1); change(draft.copy(shortcuts = next))
-                                }) { Icon(Icons.Rounded.ArrowDownward, stringResource(R.string.widget_move_down, command?.displayLabel(profile, context).orEmpty())) }
-                                IconButton(shapes = IconButtonDefaults.shapes(), enabled = !saving, onClick = { change(draft.copy(shortcuts = draft.shortcuts - shortcut)) }) { Icon(Icons.Rounded.Close, stringResource(R.string.widget_remove_button, command?.displayLabel(profile, context).orEmpty())) }
+                                }) { Icon(Icons.Rounded.ArrowDownward, stringResource(R.string.widget_move_down, label)) }
+                                IconButton(shapes = IconButtonDefaults.shapes(), enabled = !saving, onClick = { change(draft.copy(shortcuts = draft.shortcuts - shortcut)) }) { Icon(Icons.Rounded.Close, stringResource(R.string.widget_remove_button, label)) }
                             } else IconButton(shapes = IconButtonDefaults.shapes(), enabled = !saving, onClick = { chooseRemoteId = draft.remoteId; choosing = true }) { Icon(Icons.Rounded.Edit, stringResource(R.string.widget_change_button)) }
                         }
                     }
                     Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerLow) {
                     Column {
                     ListItem(
-                        headlineContent = { Text(command?.displayLabel(profile, context) ?: stringResource(R.string.widget_button_removed)) },
+                        headlineContent = { Text(label) },
                         supportingContent = if (kind == WidgetKind.PANEL) ({ Text(profile?.name.orEmpty()) }) else null,
                         leadingContent = { Icon(command?.let { widgetCommandVector(profile, it, snapshot, context) } ?: Icons.Rounded.Edit, null) },
                         trailingContent = if (stacked) null else controls,
@@ -284,7 +290,7 @@ private fun rememberConfigurationPreview(widgetId: Int, configuration: WidgetCon
     val availableSize = remember(widgetId, device.orientation, device.densityDpi) {
         widgetPreviewSize(context, widgetId, device.orientation)
     }
-    val selected = configuration?.let { value ->
+    val selected = remember(configuration, snapshot) { configuration?.let { value ->
         val ids = (value.shortcuts.map { it.remoteId } + value.remoteId).filter(String::isNotBlank).toSet()
         snapshot.copy(
             profiles = if (ids.isEmpty()) snapshot.profiles.take(1) else snapshot.profiles.filter { it.id in ids },
@@ -292,10 +298,10 @@ private fun rememberConfigurationPreview(widgetId: Int, configuration: WidgetCon
             commands = snapshot.commands.filterKeys { it in ids },
             records = snapshot.records.filterKeys { it in ids }
         )
-    }
+    } }
     val previewKey = remember(configuration, selected, availableSize, device.uiMode, device.fontScale,
         device.densityDpi, device.locales.toLanguageTags()) {
-        "$availableSize|${device.uiMode}|${device.fontScale}|${device.densityDpi}|${device.locales.toLanguageTags()}|${configuration?.hashCode()}|${selected?.hashCode()}"
+        configurationPreviewKey(configuration, selected, availableSize, device)
     }
     var views by remember { mutableStateOf(WidgetPreviewComposer.cached(previewKey)) }
     var failed by remember { mutableStateOf(false) }
@@ -334,6 +340,24 @@ private fun rememberConfigurationPreview(widgetId: Int, configuration: WidgetCon
 }
 
 private const val PREVIEW_TIMEOUT_MS = 10_000L
+
+/** Encode versions and display inputs without reducing content to a collision-prone hash. */
+internal fun configurationPreviewKey(
+    configuration: WidgetConfiguration?, snapshot: WidgetSnapshot?, size: DpSize,
+    device: android.content.res.Configuration
+): String = Json.encodeToString(listOf(
+    size.width.value.toString(), size.height.value.toString(), device.uiMode.toString(),
+    device.fontScale.toString(), device.densityDpi.toString(), device.locales.toLanguageTags(),
+    Json.encodeToString(configuration),
+    Json.encodeToString(snapshot?.profiles?.map { listOf(it.id, it.updatedAt.toString()) }),
+    Json.encodeToString(snapshot?.commands?.mapValues { (_, commands) -> commands.map { it.id } }),
+    // Receipts have a timestamp rather than a revision counter. Include their small state
+    // payload as well so two operations in the same millisecond cannot share a stale preview.
+    Json.encodeToString(snapshot?.records),
+    snapshot?.loaded.toString(), snapshot?.simulated.toString(), snapshot?.dynamicColor.toString(),
+    snapshot?.colorMode.toString(), snapshot?.fontScale.toString(), snapshot?.isRtl.toString(),
+    snapshot?.localeTags.orEmpty(), snapshot?.sending.toString(), (snapshot?.error != null).toString()
+))
 
 @Suppress("DEPRECATION")
 internal fun widgetPreviewSize(context: android.content.Context, id: Int, orientation: Int): DpSize {
