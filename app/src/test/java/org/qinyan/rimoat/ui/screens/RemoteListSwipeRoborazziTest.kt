@@ -342,6 +342,26 @@ class RemoteListSwipeRoborazziTest {
     }
 
     @Test
+    @Config(qualifiers = "en-w320dp-h891dp-mdpi")
+    fun largeTextLastCardRemainsAboveTheAddButton() {
+        RuntimeEnvironment.setFontScale(2f)
+        try {
+            val profiles = (0..19).map { RemoteProfile("tv_$it", "Remote ${it.toString().padStart(2, '0')}", category = DeviceCategory.TV) }
+            showHome(profiles, dark = true)
+            capture("large_text_list_before")
+            compose.onNodeWithTag("home_results").performScrollToIndex(profiles.lastIndex)
+            compose.waitForIdle()
+            val lastCard = compose.onNodeWithContentDescription(app.getString(R.string.screen_manage_name, profiles.last().name))
+            val addLabel = app.getString(R.string.screen_add_remote)
+            val add = compose.onNodeWithContentDescription(addLabel)
+            lastCard.assertIsDisplayed()
+            add.assertIsDisplayed().assertHasClickAction()
+            assertTrue(lastCard.fetchSemanticsNode().boundsInRoot.bottom <= add.fetchSemanticsNode().boundsInRoot.top)
+            capture("large_text_list_after")
+        } finally { RuntimeEnvironment.setFontScale(1f) }
+    }
+
+    @Test
     @Config(qualifiers = "zh-rCN-w891dp-h411dp-land-mdpi")
     fun landscapeBlankSwipesUpdateCategoryChips() {
         val vm = showHome(dark = true)

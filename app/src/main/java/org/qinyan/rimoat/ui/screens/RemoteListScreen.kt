@@ -88,10 +88,15 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.LayoutDirection
 import org.qinyan.rimoat.R
+import org.qinyan.rimoat.data.RemoteProfile
 import org.qinyan.rimoat.data.DeviceCategory
 import org.qinyan.rimoat.i18n.homeLabelRes
 import org.qinyan.rimoat.i18n.UiText
-import org.qinyan.rimoat.data.RemoteProfile
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import org.qinyan.rimoat.ui.components.HardwareStatusButton
 import org.qinyan.rimoat.ui.components.TransmitterSelectionBottomSheet
 import org.qinyan.rimoat.ui.components.clearSearchFocusOnTapOutside
@@ -227,6 +232,13 @@ fun RemoteListScreen(
         }
     }
 
+    val density = LocalDensity.current
+    val windowWidth = LocalConfiguration.current.screenWidthDp.dp
+    var fabHeightPx by remember { mutableIntStateOf(0) }
+    val scrolling by remember { derivedStateOf { listState.isScrollInProgress } }
+    val addLabelWidth = androidx.compose.ui.text.rememberTextMeasurer().measure(
+        androidx.compose.ui.text.AnnotatedString(addRemoteLabel), MaterialTheme.typography.labelLarge).size.width
+    val expandedFab = !scrolling && with(density) { addLabelWidth.toDp() } + 96.dp <= windowWidth - 32.dp
     val searchFocus = rememberSearchFocusController()
     val scrollBehavior = if (wide) null else TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
@@ -261,18 +273,14 @@ fun RemoteListScreen(
             FadeVisibility(visible = !trulyEmpty && !wide) {
                 ExtendedFloatingActionButton(
                     onClick = { if (!trulyEmpty) onAddRemoteClick() },
+                    expanded = expandedFab,
                     shape = CircleShape,
                     containerColor = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary,
                     modifier = Modifier
                         .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal))
-                        .clearAndSetSemantics {
-                        if (!trulyEmpty) {
-                            contentDescription = addRemoteLabel
-                            role = androidx.compose.ui.semantics.Role.Button
-                            onClick { onAddRemoteClick(); true }
-                        }
-                    },
+                        .onSizeChanged { fabHeightPx = it.height }
+                        .semantics { contentDescription = addRemoteLabel },
                     icon = { Icon(Icons.Rounded.Add, contentDescription = null) },
                     text = { Text(stringResource(R.string.screen_add_remote)) })
             }
@@ -420,7 +428,8 @@ fun RemoteListScreen(
                         LazyColumn(
                             modifier = Modifier.fillMaxSize().testTag("home_results"),
                             state = listState,
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp,
+                                bottom = if (trulyEmpty) 8.dp else with(density) { fabHeightPx.toDp() } + 32.dp),
                             verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap)
                         ) {
                             itemsIndexed(remotes, key = { _, item -> item.id }) { index, remote ->
@@ -429,10 +438,7 @@ fun RemoteListScreen(
                                     placementSpec = motion.defaultSpatialSpec(),
                                     fadeOutSpec = motion.fastEffectsSpec()))
                             }
-                            // Bottom space so FAB doesn't obscure the last card
-                            item {
-                                Spacer(modifier = Modifier.height(84.dp))
-                            }
+
                         }
                         emptyState()
                     }
