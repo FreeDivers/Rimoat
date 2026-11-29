@@ -5,6 +5,7 @@ import kotlinx.serialization.json.Json
 import org.junit.Assert.*
 import org.junit.Test
 import org.qinyan.rimoat.data.OpenSourceLicenseCatalog
+import org.qinyan.rimoat.ui.screens.licenseCoordinateDisplay
 
 class OpenSourceLicensesTest {
     private fun catalog() = Json { ignoreUnknownKeys = true }.decodeFromString<OpenSourceLicenseCatalog>(
@@ -17,6 +18,11 @@ class OpenSourceLicensesTest {
         val missing = complete.libraries.first().documents.first()
         val result = runCatching { complete.copy(documents = complete.documents - missing).validateDocuments() }
         assertTrue(result.exceptionOrNull() is IllegalArgumentException)
+    }
+
+    @Test fun coordinateAddsBreaksOnlyAfterColonsAndPreservesVersion() {
+        val coordinate = "org.example:library:1.2.3-beta01"
+        assertEquals("org.example:\u200Blibrary:\u200B1.2.3-beta01", licenseCoordinateDisplay(coordinate))
     }
 
     @Test fun everyLibraryHasUniqueIdentityAndReadableBundledTerms() {

@@ -26,6 +26,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -200,7 +203,14 @@ private fun OpenSourceLicensesContent(
                                     ) {
                                         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                             Text(library.name, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
-                                            SelectionContainer { Text(library.id, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                                            SelectionContainer {
+                                                Text(
+                                                    licenseCoordinateDisplay(library.id),
+                                                    modifier = Modifier.clearAndSetSemantics { text = AnnotatedString(library.id) },
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
                                             Surface(
                                                 shape = RoundedCornerShape(100),
                                                 color = MaterialTheme.colorScheme.surfaceContainer
@@ -244,6 +254,8 @@ private fun OpenSourceLicensesContent(
     }
     }
 }
+
+internal fun licenseCoordinateDisplay(coordinate: String): String = coordinate.replace(":", ":\u200B")
 
 @Preview(widthDp = 640, heightDp = 360, showBackground = true)
 @Preview(widthDp = 480, heightDp = 320, fontScale = 2f, uiMode = android.content.res.Configuration.UI_MODE_NIGHT_YES)
