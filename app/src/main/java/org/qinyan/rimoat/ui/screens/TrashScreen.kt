@@ -9,7 +9,6 @@ import org.qinyan.rimoat.i18n.rememberLocalizedDateTimeFormatter
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.fillMaxHeight
 import org.qinyan.rimoat.ui.components.contentWidth
@@ -124,8 +123,9 @@ fun TrashScreen(viewModel: TrashViewModel, onBack: () -> Unit) {
                                 supportingContent = { Text(date.format(Date(entry.deletedAt))) },
                                 leadingContent = {
                                     Surface(
-                                        shape = RoundedCornerShape(12.dp),
-                                        color = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceContainer,
+                                        shape = MaterialTheme.shapes.medium,
+                                        color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+                                        contentColor = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
                                         modifier = Modifier.size(40.dp)
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
@@ -151,14 +151,14 @@ fun TrashScreen(viewModel: TrashViewModel, onBack: () -> Unit) {
                 selectedEntry?.let { entry ->
                     Column(Modifier.fillMaxSize().verticalScroll(detailScroll).padding(8.dp)) {
                         Surface(
-                            shape = RoundedCornerShape(24.dp),
+                            shape = ExpressiveShapeTokens.Card24,
                             color = ExpressiveSurface.card,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                     Surface(
-                                        shape = RoundedCornerShape(14.dp),
+                                        shape = ExpressiveShapeTokens.Badge14,
                                         color = MaterialTheme.colorScheme.primaryContainer,
                                         contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                                         modifier = Modifier.size(48.dp)

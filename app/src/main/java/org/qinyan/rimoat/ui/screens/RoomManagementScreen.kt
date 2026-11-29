@@ -17,7 +17,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -169,8 +168,9 @@ fun RoomManagementScreen(viewModel: RoomViewModel, onBack: () -> Unit) {
                                 supportingContent = { Text(stringResource(R.string.screen_remote_count, count)) },
                                 leadingContent = {
                                     Surface(
-                                        shape = RoundedCornerShape(12.dp),
-                                        color = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceContainer,
+                                        shape = MaterialTheme.shapes.medium,
+                                        color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+                                        contentColor = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
                                         modifier = Modifier.size(40.dp)
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
@@ -206,7 +206,7 @@ fun RoomManagementScreen(viewModel: RoomViewModel, onBack: () -> Unit) {
                             index = index,
                             count = remotes.size,
                             interactionSource = interactionSource,
-                            containerColor = if (checked) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f) else ExpressiveSurface.card,
+                            containerColor = if (checked) MaterialTheme.colorScheme.secondaryContainer else ExpressiveSurface.card,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             ListItem(
@@ -214,8 +214,9 @@ fun RoomManagementScreen(viewModel: RoomViewModel, onBack: () -> Unit) {
                                 supportingContent = { Text(remote.room.ifBlank { stringResource(R.string.screen_unassigned) }) },
                                 leadingContent = {
                                     Surface(
-                                        shape = RoundedCornerShape(12.dp),
-                                        color = if (checked) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceContainer,
+                                        shape = MaterialTheme.shapes.medium,
+                                        color = if (checked) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+                                        contentColor = if (checked) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
                                         modifier = Modifier.size(40.dp)
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
@@ -233,7 +234,7 @@ fun RoomManagementScreen(viewModel: RoomViewModel, onBack: () -> Unit) {
                 } else if (room != null) {
                     if (room.isNotBlank()) item {
                         Surface(
-                            shape = RoundedCornerShape(20.dp),
+                            shape = ExpressiveShapeTokens.Tile20,
                             color = ExpressiveSurface.card,
                             modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)
                         ) {
@@ -272,7 +273,7 @@ fun RoomManagementScreen(viewModel: RoomViewModel, onBack: () -> Unit) {
                                 headlineContent = { Text(remote.name) },
                                 leadingContent = {
                                     Surface(
-                                        shape = RoundedCornerShape(12.dp),
+                                        shape = MaterialTheme.shapes.medium,
                                         color = MaterialTheme.colorScheme.surfaceContainer,
                                         modifier = Modifier.size(40.dp)
                                     ) {
