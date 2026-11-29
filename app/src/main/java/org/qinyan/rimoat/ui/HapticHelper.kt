@@ -114,22 +114,24 @@ fun rememberPressHaptic(source: MutableInteractionSource, enabled: Boolean, lear
     val haptic = LocalHapticFeedback.current
     val active by rememberUpdatedState(enabled)
     val isLearning by rememberUpdatedState(learning)
-    var delivered by remember(source) { mutableStateOf(false) }
-    fun emit() {
-        if (isLearning) HapticHelper.performSelection(haptic, context)
-        else HapticHelper.performRemoteClick(haptic, context)
-    }
-    val modifier = Modifier.pointerInput(source) {
-        awaitEachGesture {
-            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-            delivered = active
-            if (active) emit()
-            val up = waitForUpOrCancellation(PointerEventPass.Initial)
-            if (up != null) awaitPointerEvent(PointerEventPass.Final)
-            // Click handlers run in Main. Clear a held/repeated press afterwards,
-            // so a later keyboard/accessibility click still gets its own feedback.
-            delivered = false
+    return remember(source, context, haptic) {
+        var delivered = false
+        fun emit() {
+            if (isLearning) HapticHelper.performSelection(haptic, context)
+            else HapticHelper.performRemoteClick(haptic, context)
         }
+        val modifier = Modifier.pointerInput(source, context, haptic) {
+            awaitEachGesture {
+                awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                delivered = active
+                if (active) emit()
+                val up = waitForUpOrCancellation(PointerEventPass.Initial)
+                if (up != null) awaitPointerEvent(PointerEventPass.Final)
+                // Click handlers run in Main. Clear a held/repeated press afterwards,
+                // so a later keyboard/accessibility click still gets its own feedback.
+                delivered = false
+            }
+        }
+        PressHapticFeedback(modifier) { if (!delivered && active) emit(); delivered = false }
     }
-    return PressHapticFeedback(modifier) { if (!delivered && enabled) emit(); delivered = false }
 }

@@ -1,8 +1,25 @@
 package org.qinyan.rimoat
 
 import android.content.Intent
+import android.content.Context
+import android.content.ContextWrapper
+import android.os.ThrowingVibrator
+import android.os.ThrowingVibratorManager
+import android.os.VibrationAttributes
+import android.os.VibrationEffect
+import android.os.Vibrator
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.material3.Button
+import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
@@ -31,6 +48,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.qinyan.rimoat.data.RemoteProfile
 import org.qinyan.rimoat.data.db.IrBrand
+import org.qinyan.rimoat.ui.PressHapticFeedback
+import org.qinyan.rimoat.ui.rememberPressHaptic
+import org.qinyan.rimoat.ui.theme.IrRemoteTheme
 import org.qinyan.rimoat.ui.viewmodel.AddRemoteStep
 import org.qinyan.rimoat.ui.viewmodel.AddRemoteUiState
 import org.qinyan.rimoat.ui.viewmodel.RemoteControlViewModel
@@ -91,6 +111,82 @@ class PageLifecycleRoborazziTest {
             }
             compose.waitUntil { rotation == AddRemoteRotationState(AddRemoteStep.WIZARD, 12) }
             assertTrue(compositions > before)
+        }
+    }
+
+    @Test fun rememberedPressFeedbackSurvivesRecompositionAndEmitsOncePerTouchOrSemanticClick() {
+        val vibrator = object : ThrowingVibrator(throwOnVibrate = false) {
+            override fun areEffectsSupported(vararg effectIds: Int): IntArray =
+                IntArray(effectIds.size) { Vibrator.VIBRATION_EFFECT_SUPPORT_YES }
+            override fun vibrate(effect: VibrationEffect, attributes: VibrationAttributes) = vibrate(effect)
+        }
+        val manager = ThrowingVibratorManager(vibrator)
+        val context = object : ContextWrapper(app) {
+            override fun getApplicationContext(): Context = this
+            override fun getSystemService(name: String): Any? =
+                if (name == Context.VIBRATOR_MANAGER_SERVICE) manager else super.getSystemService(name)
+        }
+        val enabled = mutableStateOf(true)
+        val label = mutableStateOf("Power")
+        var clicks = 0
+        lateinit var feedback: PressHapticFeedback
+        launch("list").use { scenario ->
+            scenario.onActivity { activity ->
+                activity.setContent {
+                    CompositionLocalProvider(LocalContext provides context) {
+                        IrRemoteTheme(dynamicColor = false) {
+                            val source = remember { MutableInteractionSource() }
+                            val title = label.value
+                            val current = rememberPressHaptic(source, enabled.value)
+                            SideEffect { feedback = current }
+                            Button(
+                                onClick = { current(); clicks++ },
+                                enabled = enabled.value,
+                                interactionSource = source,
+                                modifier = current.modifier.testTag("haptic")
+                            ) { Text(title) }
+                        }
+                    }
+                }
+            }
+            compose.waitForIdle()
+            val original = feedback
+            compose.runOnIdle { label.value = "Power button" }
+            compose.waitForIdle()
+            assertSame(original, feedback)
+            assertSame(original.modifier, feedback.modifier)
+            compose.onNodeWithTag("haptic").performTouchInput { down(center) }
+            compose.runOnIdle {
+                assertEquals(1, vibrator.vibrateEffectCallCount)
+                assertEquals(0, clicks)
+            }
+            compose.onNodeWithTag("haptic").performTouchInput { up() }
+            compose.runOnIdle {
+                assertEquals(1, vibrator.vibrateEffectCallCount)
+                assertEquals(1, clicks)
+            }
+            compose.onNodeWithTag("haptic").performClick()
+            compose.runOnIdle {
+                assertEquals(2, vibrator.vibrateEffectCallCount)
+                assertEquals(2, clicks)
+            }
+            compose.onNodeWithTag("haptic").performTouchInput { down(center); cancel() }
+            compose.onNodeWithTag("haptic").performClick()
+            compose.runOnIdle {
+                assertEquals(4, vibrator.vibrateEffectCallCount)
+                assertEquals(3, clicks)
+                enabled.value = false
+            }
+            compose.waitForIdle()
+            compose.runOnIdle {
+                assertSame(original, feedback)
+                original()
+                assertEquals(4, vibrator.vibrateEffectCallCount)
+                enabled.value = true
+            }
+            compose.waitForIdle()
+            compose.onNodeWithTag("haptic").performClick()
+            compose.runOnIdle { assertEquals(5, vibrator.vibrateEffectCallCount) }
         }
     }
 
