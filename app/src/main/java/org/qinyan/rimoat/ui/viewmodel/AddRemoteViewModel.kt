@@ -60,6 +60,7 @@ data class AddRemoteUiState(
     val allPreviewButtons: List<RemoteButton> = emptyList(),
     val isSendingTest: Boolean = false,
     val customRemoteName: String = "",
+    val room: String = "",
     val defaultRemoteName: UiText? = null,
     val isLoading: Boolean = false,
     val loadingBrandId: Int? = null,
@@ -91,8 +92,9 @@ class AddRemoteViewModel(
     }
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(AddRemoteUiState(isLoading = true))
+    private val _uiState = MutableStateFlow(AddRemoteUiState(isLoading = true, room = savedStateHandle["remote_room"] ?: ""))
     val uiState: StateFlow<AddRemoteUiState> = _uiState.asStateFlow()
+    val rooms = remoteRepository.rooms
 
     private val progressStore = PairingProgressStore(savedStateHandle)
     private var progress: PairingProgress
@@ -252,7 +254,7 @@ class AddRemoteViewModel(
         restoring = false
         val epoch = cancelLoad()
         _uiState.update { AddRemoteUiState(categories = it.categories, selectedCategory = category,
-            step = AddRemoteStep.BRAND, isLoading = true, sessionRevision = it.sessionRevision) }
+            step = AddRemoteStep.BRAND, isLoading = true, sessionRevision = it.sessionRevision, room = it.room) }
         loadJob = viewModelScope.launch { loadBrands(category.id, "", epoch) }
     }
 
@@ -510,6 +512,13 @@ class AddRemoteViewModel(
         _uiState.update { it.copy(customRemoteName = name.take(100), defaultRemoteName = null, error = null, errorAction = null) }
     }
 
+    fun updateRoom(room: String) {
+        if (_uiState.value.isSaving) return
+        val selected = org.qinyan.rimoat.data.resolveRoomName(room, rooms.value)
+        savedStateHandle["remote_room"] = selected
+        _uiState.update { it.copy(room = selected) }
+    }
+
     fun saveRemote(displayedName: String? = null, onSaved: (RemoteProfile) -> Unit) {
         val state = _uiState.value
         val model = state.currentRemote ?: return
@@ -519,13 +528,14 @@ class AddRemoteViewModel(
         saveJob = viewModelScope.launch {
             try {
                 val built = LegacyRemoteMigration.normalizeKeys(irDbRepository.buildRemoteProfile(model, if (state.defaultRemoteName != null) displayedName else state.customRemoteName))
-                val profile = built.copy(verifiedFunctions = built.buttons
+                val profile = built.copy(room = org.qinyan.rimoat.data.resolveRoomName(state.room, rooms.value), verifiedFunctions = built.buttons
                     .filter { it.id in state.verifiedFunctions }.map { it.verifiedFunctionId }.distinct())
                 if (epoch != saveEpoch) return@launch
                 remoteRepository.saveRemote(profile)
                 if (epoch != saveEpoch) return@launch
                 flowCompleted = true
                 progressStore.clear()
+                savedStateHandle.remove<String>("remote_room")
                 testPressCounts.clear()
                 clearFeedback()
                 _uiState.update { it.copy(isLoading = false, isSaving = false) }
@@ -563,6 +573,7 @@ class AddRemoteViewModel(
     }
 
     fun reset() {
+        savedStateHandle.remove<String>("remote_room")
         flowCompleted = false
         restoring = false
         progressStore.clear()

@@ -18,6 +18,22 @@ class RemoteStorageRegressionTest {
         override fun getFilesDir(): File = dir
     }
 
+    @Test fun roomNamesReuseExistingSpelling() = runBlocking {
+        val dir = Files.createTempDirectory("rooms-").toFile()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val repo = RemoteRepository(context(dir), scope)
+            repo.awaitLoaded()
+            repo.editRoom(null, "  Study  ")
+            assertEquals(listOf("Study"), repo.rooms.value)
+            assertTrue(runCatching { repo.editRoom(null, "study") }.isFailure)
+            assertEquals("Study", resolveRoomName("  STUDY  ", repo.rooms.value))
+            repo.saveRemote(RemoteProfile("kept", "Active remote"))
+            repo.updateDetails("kept", "Active remote", " study ")
+            assertEquals("Study", repo.remotes.value.single().room)
+        } finally { scope.cancel(); dir.deleteRecursively() }
+    }
+
     @Test fun reloadClearsOldErrorsAndRetainsCurrentPartialFailures() = runBlocking {
         val dir = Files.createTempDirectory("reload-remotes-").toFile()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)

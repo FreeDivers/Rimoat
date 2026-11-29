@@ -299,7 +299,10 @@ fun AddRemoteScreen(
                         )
                     }
                     AddRemoteStep.CONFIRM -> {
+                        val rooms by viewModel.rooms.collectAsStateWithLifecycle()
                         ConfirmRemoteView(
+                            rooms = rooms,
+                            onRoomChange = viewModel::updateRoom,
                             modifier = Modifier.consumeWindowInsets(padding),
                             state = stepState,
                             onNameChange = { viewModel.updateCustomName(it) },

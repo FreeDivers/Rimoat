@@ -456,6 +456,7 @@ fun RemoteListScreen(
             RemoteEditDialog(
                 profile = profile,
                 displayedError = editingError?.asString(),
+                rooms = rooms,
                 busy = editingBusy,
                 onInputChanged = { editingError = null },
                 onDismiss = { editingId = null },

@@ -63,15 +63,18 @@ class AddRemoteLifecycleTest {
                 draftFile = draft).also { store.put("wizard", it) }
             runCurrent()
             vm.selectCatalogBrand(brand)
+            vm.setRoom("  Study  ")
             vm.onScreenStopped()
             withContext(Dispatchers.IO) { withTimeout(10000) { while (!draft.exists()) delay(10) } }
             val restored = Json { ignoreUnknownKeys = true }.decodeFromString<org.qinyan.rimoat.ui.learning.CustomRemoteWizardUiState>(draft.readText())
             assertEquals(brand.canonicalName, restored.brand)
             assertEquals(brand, restored.catalogBrand)
+            assertEquals("Study", restored.room)
             vm.saveRemote()
             withTimeout(10000) { while (vm.savedRemote.value == null) { runCurrent(); delay(10) } }
             assertEquals(brand.canonicalName, vm.savedRemote.value!!.brand)
             assertEquals(brand.brandIdx, vm.savedRemote.value!!.brandIdx)
+            assertEquals("Study", vm.savedRemote.value!!.room)
             vm.setBrand("  Personal brand  ")
             assertNull(vm.uiState.value.catalogBrand)
             assertEquals("  Personal brand  ", vm.uiState.value.brand)
@@ -253,6 +256,8 @@ class AddRemoteLifecycleTest {
         try {
             val catalog = Catalog()
             val repo = RemoteRepository(context, backgroundScope)
+            repo.awaitLoaded()
+            repo.editRoom(null, "Study")
             val manager = IrTransmitterManager(context, backgroundScope)
             val handle = androidx.lifecycle.SavedStateHandle()
             val vm = AddRemoteViewModel(catalog, repo, manager, handle)
@@ -270,6 +275,14 @@ class AddRemoteLifecycleTest {
             assertEquals(AddRemoteStep.CONFIRM, vm.uiState.value.step)
             assertNotNull(handle.get<String>("pairing_progress"))
 
+            vm.updateRoom("  sTUDy  ")
+            assertEquals("Study", vm.uiState.value.room)
+            assertEquals("Study", handle.get<String>("remote_room"))
+            val restoredRoom = AddRemoteViewModel(catalog, repo, manager,
+                androidx.lifecycle.SavedStateHandle(mapOf("remote_room" to handle.get<String>("remote_room"))))
+                .also { store.put("restored", it) }
+            assertEquals("Study", restoredRoom.uiState.value.room)
+
             var savedProfile: RemoteProfile? = null
             vm.saveRemote { savedProfile = it }
             withContext(Dispatchers.Default) {
@@ -280,6 +293,9 @@ class AddRemoteLifecycleTest {
             runCurrent()
 
             assertNotNull(savedProfile)
+            assertEquals("Study", savedProfile!!.room)
+            assertEquals("Study", repo.remotes.value.single().room)
+            assertNull(handle.get<String>("remote_room"))
             assertEquals(AddRemoteStep.CONFIRM, vm.uiState.value.step)
             assertFalse(vm.uiState.value.isSaving)
             assertFalse(vm.uiState.value.isLoading)
@@ -289,6 +305,7 @@ class AddRemoteLifecycleTest {
             runCurrent()
             assertEquals(AddRemoteStep.CATEGORY, vm.uiState.value.step)
             assertEquals(1, vm.uiState.value.sessionRevision)
+            assertEquals("", vm.uiState.value.room)
             assertNull(handle.get<String>("pairing_progress"))
             backgroundScope.coroutineContext.cancelChildren()
         } finally { store.clear(); runCurrent(); Dispatchers.resetMain(); dir.deleteRecursively() }

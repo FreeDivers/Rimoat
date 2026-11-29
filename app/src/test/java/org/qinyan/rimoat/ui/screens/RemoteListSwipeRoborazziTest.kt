@@ -497,6 +497,34 @@ class RemoteListSwipeRoborazziTest {
         }
     }
 
+    @Test @Config(qualifiers = "en-w320dp-h740dp-port-mdpi")
+    fun editRoomPickerNarrowLargeLight() = exerciseEditRoomPicker("light")
+
+    @Test @Config(qualifiers = "ja-w320dp-h740dp-port-mdpi")
+    fun editRoomPickerNarrowLargeDark() = exerciseEditRoomPicker("dark", dark = true)
+
+    @Test @Config(qualifiers = "zh-rCN-w320dp-h740dp-port-mdpi")
+    fun editRoomPickerNarrowLargeAmoled() = exerciseEditRoomPicker("amoled", dark = true, black = true)
+
+    @Test @Config(qualifiers = "b+zh+Hant-w320dp-h740dp-port-mdpi")
+    fun editRoomPickerNarrowLargeDynamic() = exerciseEditRoomPicker("dynamic", dynamic = true)
+
+    private fun exerciseEditRoomPicker(name: String, dark: Boolean = false, black: Boolean = false, dynamic: Boolean = false) {
+        RuntimeEnvironment.setFontScale(2f)
+        val vm = showHome(listOf(tv), dark = dark, dynamic = dynamic, pureBlackBackground = black)
+        assertEquals(2f, app.resources.configuration.fontScale, 0f)
+        compose.onNodeWithContentDescription(app.getString(R.string.screen_manage_name, tv.name)).performClick()
+        compose.onNodeWithText(app.getString(R.string.screen_edit_details)).performClick()
+        compose.onNodeWithTag("room_picker").performScrollTo().assertIsDisplayed()
+        captureDialog("room_${name}_before")
+        compose.onNodeWithTag("room_picker").performClick()
+        compose.onNodeWithText(app.getString(R.string.room_picker_none)).performClick()
+        captureDialog("room_${name}_after")
+        compose.onNode(hasText(app.getString(R.string.screen_save)) and hasAnyAncestor(isDialog())).assertIsDisplayed().performClick()
+        compose.waitUntil(5_000) { vm.home.allRemotes.value.single().room == "" }
+        compose.onNode(isDialog()).assertDoesNotExist()
+    }
+
     @Test
     @Config(qualifiers = "zh-rCN-w320dp-h891dp-mdpi")
     fun editSaveIsDisabledWhileTheOperationIsPending() {

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="room_picker_none">部屋なし</string>
+    <string name="room_picker_create">新しい部屋…</string>
+</resources>

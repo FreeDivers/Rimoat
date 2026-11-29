@@ -81,6 +81,7 @@ data class WizardKeyItem(
 data class CustomRemoteWizardUiState(
     val step: WizardStep = WizardStep.SETUP,
     val remoteName: String = "",
+    val room: String = "",
     val brand: String = "",
     val catalogBrand: org.qinyan.rimoat.data.db.IrBrand? = null,
     val category: DeviceCategory = DeviceCategory.CUSTOM,
@@ -119,6 +120,7 @@ data class CustomRemoteWizardUiState(
     val hasDraftProgress: Boolean
         get() = step != WizardStep.SETUP ||
             remoteName.isNotBlank() ||
+            room.isNotBlank() ||
             brand.isNotBlank() ||
             hasLearningProgress
 }
@@ -127,6 +129,7 @@ data class CustomRemoteWizardUiState(
 private data class WizardDraftSnapshot(
     val step: WizardStep,
     val remoteName: String,
+    val room: String = "",
     val brand: String,
     val category: DeviceCategory,
     val keyQueue: List<WizardKeyItem>,
@@ -140,6 +143,7 @@ private data class WizardDraftSnapshot(
 private fun CustomRemoteWizardUiState.toDraftSnapshot(): WizardDraftSnapshot = WizardDraftSnapshot(
     step = step,
     remoteName = remoteName,
+    room = room,
     brand = brand,
     catalogBrand = catalogBrand,
     category = category,
@@ -226,6 +230,12 @@ class CustomRemoteWizardViewModel(
         ).copy(isRestoring = shouldRestoreFromDisk)
     )
     val uiState: StateFlow<CustomRemoteWizardUiState> = _uiState.asStateFlow()
+    val rooms: StateFlow<List<String>> = repository?.rooms ?: MutableStateFlow(emptyList())
+
+    fun setRoom(room: String) {
+        if (_uiState.value.isSaving || _uiState.value.isRestoring) return
+        _uiState.update { it.copy(room = org.qinyan.rimoat.data.resolveRoomName(room, rooms.value)) }
+    }
     private val _savedRemote = MutableStateFlow<RemoteProfile?>(null)
     val savedRemote: StateFlow<RemoteProfile?> = _savedRemote.asStateFlow()
 
@@ -721,6 +731,7 @@ class CustomRemoteWizardViewModel(
         val profile = RemoteProfile(
             id = UUID.randomUUID().toString(),
             name = state.remoteName.trim(),
+            room = org.qinyan.rimoat.data.resolveRoomName(state.room, rooms.value),
             brand = state.brand.trim(),
             brandIdx = state.catalogBrand?.brandIdx,
             category = state.category,

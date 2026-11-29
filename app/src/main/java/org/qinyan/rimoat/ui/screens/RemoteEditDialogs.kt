@@ -34,7 +34,8 @@ internal fun RemoteEditDialog(
     onDismiss: () -> Unit,
     onSave: (String, String) -> Unit,
     busy: Boolean = false,
-    onInputChanged: () -> Unit = {}
+    onInputChanged: () -> Unit = {},
+    rooms: List<String> = emptyList()
 ) {
     var name by rememberSaveable(profile.id) { mutableStateOf(profile.name) }
     var room by rememberSaveable(profile.id) { mutableStateOf(profile.room) }
@@ -43,7 +44,7 @@ internal fun RemoteEditDialog(
         properties = DialogProperties(decorFitsSystemWindows = false),
         text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             ExpressiveTextField(value = name, onValueChange = { if (it.length <= 100) { name = it; onInputChanged() } }, label = { Text(stringResource(R.string.screen_remote_name)) }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-            ExpressiveTextField(value = room, onValueChange = { if (it.length <= 60) { room = it; onInputChanged() } }, label = { Text(stringResource(R.string.screen_room_optional)) }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+            org.qinyan.rimoat.ui.components.RoomPickerField(room, rooms, { room = it; onInputChanged() }, enabled = !busy)
             displayedError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         } },
         confirmButton = { TextButton(enabled = !busy && name.isNotBlank(), onClick = { onSave(name, room) }, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.screen_save)) } },

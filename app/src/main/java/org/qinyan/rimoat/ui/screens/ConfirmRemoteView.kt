@@ -68,7 +68,9 @@ fun ConfirmRemoteView(
     state: AddRemoteUiState,
     onNameChange: (String) -> Unit,
     onSave: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    rooms: List<String> = emptyList(),
+    onRoomChange: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -150,6 +152,10 @@ fun ConfirmRemoteView(
                     }
                 )
 
+                org.qinyan.rimoat.ui.components.RoomPickerField(
+                    room = state.room, rooms = rooms, onRoomChange = onRoomChange,
+                    enabled = !state.isSaving && !state.isLoading
+                )
                 state.error?.let {
                     Text(
                         it.asString(),

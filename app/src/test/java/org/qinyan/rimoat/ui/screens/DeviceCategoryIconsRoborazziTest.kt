@@ -41,6 +41,10 @@ import org.qinyan.rimoat.i18n.AppStrings
 import org.qinyan.rimoat.ui.components.getCategoryIcon
 import org.qinyan.rimoat.ui.theme.IrRemoteTheme
 import org.qinyan.rimoat.ui.viewmodel.AddRemoteUiState
+import org.qinyan.rimoat.ui.learning.CustomRemoteWizardUiState
+import org.qinyan.rimoat.ui.learning.LearningReviewContent
+import org.qinyan.rimoat.ui.learning.WizardKeyItem
+import org.qinyan.rimoat.ui.learning.KeyLearnStatus
 import org.qinyan.rimoat.PageViewModelFixture
 import org.qinyan.rimoat.widget.*
 import org.robolectric.Robolectric
@@ -146,6 +150,76 @@ class DeviceCategoryIconsRoborazziTest {
         assertSame(getCategoryIcon(DeviceCategory.CUSTOM), getCategoryIcon("unknown"))
         assertSame(getCategoryIcon("air"), getCategoryIcon("AIR"))
         assertNotSame(getCategoryIcon(DeviceCategory.AC), getCategoryIcon(DeviceCategory.FAN))
+    }
+
+    @Test @Config(qualifiers = "en-w320dp-h740dp-port-mdpi")
+    fun roomPickerNarrowLargeLight() = exerciseRoomPicker("light")
+
+    @Test @Config(qualifiers = "ja-w320dp-h740dp-port-mdpi")
+    fun roomPickerNarrowLargeDark() = exerciseRoomPicker("dark", dark = true)
+
+    @Test @Config(qualifiers = "zh-rCN-w320dp-h740dp-port-mdpi")
+    fun roomPickerNarrowLargeAmoled() = exerciseRoomPicker("amoled", dark = true, black = true)
+
+    @Test @Config(qualifiers = "b+zh+Hant-w320dp-h740dp-port-mdpi")
+    fun roomPickerNarrowLargeDynamic() = exerciseRoomPicker("dynamic", dynamic = true)
+
+    private fun exerciseRoomPicker(name: String, dark: Boolean = false, black: Boolean = false, dynamic: Boolean = false) {
+        RuntimeEnvironment.setFontScale(2f)
+        AppStrings.initialize(app)
+        var state by mutableStateOf(AddRemoteUiState(customRemoteName = "TV"))
+        var review by mutableStateOf(false)
+        var learned by mutableStateOf(CustomRemoteWizardUiState(remoteName = "TV", keyQueue = listOf(
+            WizardKeyItem("power", "Power", status = KeyLearnStatus.LEARNED,
+                capturedSignal = org.qinyan.rimoat.hardware.IrSignal.Raw(patternMicros = intArrayOf(9000, 4500, 560)))
+        )))
+        var saves = 0
+        compose.setContent {
+            IrRemoteTheme(darkTheme = dark, dynamicColor = dynamic, pureBlackBackground = black) {
+                Surface(Modifier.fillMaxSize()) {
+                    if (review) LearningReviewContent(learned, {}, { saves++; learned = learned.copy(isSaving = true) },
+                        rooms = listOf("Study"), onRoomChange = { learned = learned.copy(room = it) })
+                    else ConfirmRemoteView(state, { state = state.copy(customRemoteName = it) },
+                        { learned = learned.copy(room = state.room); review = true },
+                        rooms = listOf("Study"), onRoomChange = { state = state.copy(room = it) })
+                }
+            }
+        }
+        assertEquals(2f, app.resources.configuration.fontScale, 0f)
+        compose.onNodeWithTag("room_picker").performScrollTo().assertIsDisplayed()
+        capture("room_${name}_save_before")
+        compose.onNodeWithTag("room_picker").performClick()
+        compose.waitForIdle()
+        screenshotDifferences.collectScreenshotDifference {
+            compose.onNode(isPopup()).captureRoboImage("src/test/screenshots/device_icons_room_${name}_menu.webp", roborazziOptions = options)
+        }
+        compose.onNodeWithText("Study").performClick()
+        assertEquals("Study", state.room)
+        compose.onNodeWithTag("room_picker").performClick()
+        compose.onNodeWithText(app.getString(R.string.room_picker_create)).performScrollTo().performClick()
+        val field = compose.onNode(hasSetTextAction() and hasAnyAncestor(isDialog()))
+        field.performTextInput("  sTUDy  ")
+        compose.waitForIdle()
+        screenshotDifferences.collectScreenshotDifference {
+            compose.onNode(isDialog()).captureRoboImage("src/test/screenshots/device_icons_room_${name}_create.webp", roborazziOptions = options)
+        }
+        compose.onNode(hasText(app.getString(R.string.screen_save)) and hasAnyAncestor(isDialog())).assertIsDisplayed().performClick()
+        assertEquals("Study", state.room)
+        compose.onNodeWithText(app.getString(R.string.screen_save)).performScrollTo().performClick()
+        compose.onNodeWithTag("room_picker").performScrollTo()
+        capture("room_${name}_review_before")
+        compose.onNodeWithTag("room_picker").performScrollTo().performClick()
+        compose.onNodeWithText(app.getString(R.string.room_picker_none)).performClick()
+        assertEquals("", learned.room)
+        compose.onNodeWithTag("room_picker").performClick()
+        compose.onNodeWithText(app.getString(R.string.room_picker_create)).performScrollTo().performClick()
+        compose.onNode(hasSetTextAction() and hasAnyAncestor(isDialog())).performTextInput("  Bedroom  ")
+        compose.onNode(hasText(app.getString(R.string.screen_save)) and hasAnyAncestor(isDialog())).performClick()
+        assertEquals("Bedroom", learned.room)
+        capture("room_${name}_review_after")
+        compose.onNodeWithText(app.getString(R.string.screen_save)).performScrollTo().performClick()
+        compose.onNodeWithTag("room_picker").performScrollTo().assertIsNotEnabled()
+        assertEquals(1, saves)
     }
 
     @Test fun selectingAndSavingAirConditionerKeepsTheCategoryIcon() {

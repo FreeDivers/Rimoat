@@ -95,6 +95,7 @@ fun CustomRemoteWizardScreen(viewModel: CustomRemoteWizardViewModel, onBack: () 
         learnerManager = viewModel.learnerManager
     ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val rooms by viewModel.rooms.collectAsStateWithLifecycle()
     val learner = viewModel.learnerState.collectAsStateWithLifecycle()
     val learnerType by viewModel.learnerType.collectAsStateWithLifecycle()
     val available by viewModel.isHardwareAvailable.collectAsStateWithLifecycle()
@@ -235,7 +236,7 @@ fun CustomRemoteWizardScreen(viewModel: CustomRemoteWizardViewModel, onBack: () 
                     }
                 )
                 WizardStep.REVIEW -> LearningReviewContent(page, viewModel::returnToLearning,
-                    { viewModel.saveRemote() }, Modifier.fillMaxSize().padding(padding))
+                    { viewModel.saveRemote() }, Modifier.fillMaxSize().padding(padding), rooms, viewModel::setRoom)
             }
         }
         }
@@ -458,7 +459,7 @@ internal fun LearningSetupContent(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun LearningReviewContent(page: CustomRemoteWizardUiState, onContinue: () -> Unit,
-    onSave: () -> Unit, modifier: Modifier = Modifier) {
+    onSave: () -> Unit, modifier: Modifier = Modifier, rooms: List<String> = emptyList(), onRoomChange: (String) -> Unit = {}) {
     val haptic = LocalHapticFeedback.current
     val context = LocalContext.current
     val wide = rememberWideLayout()
@@ -471,6 +472,7 @@ internal fun LearningReviewContent(page: CustomRemoteWizardUiState, onContinue: 
             Column(Modifier.fillMaxWidth().padding(Spacing.page), verticalArrangement = Arrangement.spacedBy(Spacing.small)) {
                 Text(page.remoteName, style = MaterialTheme.typography.headlineSmall,
                     modifier = Modifier.semantics { heading() })
+                org.qinyan.rimoat.ui.components.RoomPickerField(page.room, rooms, onRoomChange, enabled = !page.isSaving)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.medium), verticalArrangement = Arrangement.spacedBy(Spacing.small)) {
                     Text(page.selectedApplianceType.label(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (page.brand.isNotBlank()) Text(page.catalogBrand?.displayText?.asString() ?: page.brand,

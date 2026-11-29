@@ -271,7 +271,7 @@ class RemoteRepository(
             recoverRoomMutation()
             val current = _remotes.value.find { it.id == id }
                 ?: throw UiTextException(UiText.Resource(R.string.msg_remote_missing))
-            saveRemoteLocked(current.copy(name = name.trim(), room = room.trim()))
+            saveRemoteLocked(current.copy(name = name.trim(), room = resolveRoomName(room, _rooms.value)))
         }
     }
 
@@ -488,7 +488,7 @@ class RemoteRepository(
             val name = newName?.trim()
             requireUiText(name == null || name.isNotBlank() && name.length <= 60, R.string.msg_room_name_length)
             requireUiText(oldName == null || oldName in _rooms.value, R.string.msg_room_missing)
-            requireUiText(name == null || name == oldName || name !in _rooms.value, R.string.msg_room_duplicate)
+            requireUiText(name == null || _rooms.value.none { it != oldName && it.equals(name, ignoreCase = true) }, R.string.msg_room_duplicate)
             val names = (_rooms.value.filter { it != oldName } + listOfNotNull(name)).sorted()
             val changed = if (oldName == null) emptyList() else _remotes.value.filter { it.room == oldName }
                 .map { it.copy(room = name.orEmpty()) }
