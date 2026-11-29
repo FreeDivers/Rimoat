@@ -10,16 +10,27 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.SnackbarVisuals
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
@@ -50,6 +61,7 @@ import org.qinyan.rimoat.data.RemoteProfile
 import org.qinyan.rimoat.data.db.IrBrand
 import org.qinyan.rimoat.ui.PressHapticFeedback
 import org.qinyan.rimoat.ui.rememberPressHaptic
+import org.qinyan.rimoat.ui.components.AppSnackbarHost
 import org.qinyan.rimoat.ui.theme.IrRemoteTheme
 import org.qinyan.rimoat.ui.viewmodel.AddRemoteStep
 import org.qinyan.rimoat.ui.viewmodel.AddRemoteUiState
@@ -187,6 +199,50 @@ class PageLifecycleRoborazziTest {
             compose.waitForIdle()
             compose.onNodeWithTag("haptic").performClick()
             compose.runOnIdle { assertEquals(5, vibrator.vibrateEffectCallCount) }
+        }
+    }
+
+    @Test fun snackbarCachedMeasurementUpdatesWithMessageActionAndWidthAndDismissesOnce() {
+        val messageState = mutableStateOf("已保存所有遥控器设置并恢复已删除的按键")
+        val action = mutableStateOf("Undo")
+        val width = mutableStateOf(320)
+        val host = SnackbarHostState()
+        var result: SnackbarResult? = null
+        val visuals = object : SnackbarVisuals {
+            override val message get() = messageState.value
+            override val actionLabel get() = action.value
+            override val withDismissAction = true
+            override val duration = SnackbarDuration.Indefinite
+        }
+        fun assertActionOnNewLine(expected: Boolean) {
+            compose.waitForIdle()
+            val messageBounds = compose.onNodeWithText(messageState.value).fetchSemanticsNode().boundsInRoot
+            val actionBounds = compose.onNodeWithText(action.value).fetchSemanticsNode().boundsInRoot
+            assertEquals(expected, actionBounds.top >= messageBounds.bottom)
+        }
+        launch("list").use { scenario ->
+            scenario.onActivity { activity ->
+                activity.setContent {
+                    IrRemoteTheme(dynamicColor = false) {
+                        Box(Modifier.width(width.value.dp)) { AppSnackbarHost(host) }
+                        LaunchedEffect(host) { result = host.showSnackbar(visuals) }
+                    }
+                }
+            }
+            compose.waitUntil { host.currentSnackbarData != null }
+            assertActionOnNewLine(true)
+            compose.runOnIdle { messageState.value = "Saved" }
+            assertActionOnNewLine(false)
+            compose.runOnIdle { width.value = 240; action.value = "Restore settings" }
+            assertActionOnNewLine(true)
+            compose.runOnIdle { width.value = 400 }
+            assertActionOnNewLine(false)
+            val dismissLabel = app.getString(R.string.control_dismiss_message)
+            compose.onAllNodesWithContentDescription(dismissLabel).assertCountEquals(1)
+            compose.onNodeWithContentDescription(dismissLabel).performClick()
+            compose.waitUntil { result != null }
+            assertEquals(SnackbarResult.Dismissed, result)
+            assertNull(host.currentSnackbarData)
         }
     }
 

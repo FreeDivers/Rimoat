@@ -24,6 +24,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.LocalDensity
@@ -41,6 +42,8 @@ import org.qinyan.rimoat.i18n.AppError
 import org.qinyan.rimoat.i18n.ErrorAction
 import org.qinyan.rimoat.i18n.labelRes
 import org.qinyan.rimoat.ui.motion.AppMotion
+
+private val SnackbarWhitespace = Regex("\\s+")
 
 class AppErrorSnackbarVisuals(
     val error: AppError,
@@ -118,7 +121,7 @@ fun AppSnackbarHost(
         val dismiss: (@Composable () -> Unit)? = if (visuals.withDismissAction) {
             {
                 ActionIconButton(dismissLabel, onClick = data::dismiss) {
-                    Icon(Icons.Rounded.Close, dismissLabel)
+                    Icon(Icons.Rounded.Close, contentDescription = null)
                 }
             }
         } else null
@@ -127,11 +130,16 @@ fun AppSnackbarHost(
             val measurer = rememberTextMeasurer()
             val messageStyle = MaterialTheme.typography.bodyMedium
             val actionStyle = MaterialTheme.typography.labelLarge
-            val longestWord = visuals.message.split(Regex("\\s+"))
-                .maxOfOrNull { measurer.measure(AnnotatedString(it), messageStyle).size.width } ?: 0
-            val actionWidth = label?.let { measurer.measure(AnnotatedString(it), actionStyle).size.width } ?: 0
-            val stackAction = label != null && with(density) {
-                (longestWord + actionWidth).toDp() + 88.dp + (if (dismiss != null) 48.dp else 0.dp) > maxWidth
+            val stackAction = remember(
+                visuals.message, label, maxWidth, visuals.withDismissAction,
+                density, measurer, messageStyle, actionStyle
+            ) {
+                val longestWord = visuals.message.split(SnackbarWhitespace)
+                    .maxOfOrNull { measurer.measure(AnnotatedString(it), messageStyle).size.width } ?: 0
+                val actionWidth = label?.let { measurer.measure(AnnotatedString(it), actionStyle).size.width } ?: 0
+                label != null && with(density) {
+                    (longestWord + actionWidth).toDp() + 88.dp + (if (visuals.withDismissAction) 48.dp else 0.dp) > maxWidth
+                }
             }
             Snackbar(
                 modifier = Modifier.padding(12.dp).semantics {
