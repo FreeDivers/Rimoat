@@ -226,6 +226,65 @@ class ExpressiveLearningRoborazziTest {
         assertEquals(2, starts)
     }
 
+    @org.robolectric.annotation.Implements(android.view.View::class)
+    class ClickSoundView : org.robolectric.shadows.ShadowView() {
+        companion object { var clicks = 0 }
+        @org.robolectric.annotation.Implementation
+        protected fun playSoundEffect(effect: Int) { clicks++ }
+    }
+
+    @Test
+    @Config(shadows = [ClickSoundView::class])
+    fun singleDialogAndReceiverPopupRemainSilentForRealTouches() {
+        AppStrings.initialize(app)
+        ClickSoundView.clicks = 0
+        android.view.View(app).playSoundEffect(android.view.SoundEffectConstants.CLICK)
+        assertEquals(1, ClickSoundView.clicks)
+        ClickSoundView.clicks = 0
+        var shown by mutableStateOf(false)
+        var sounds = 0
+        var tests = 0
+        var saves = 0
+        var records = 0
+        var closes = 0
+        var exits = 0
+        val sound = object : SoundEffect { override fun playClickSound() { sounds++ } }
+        compose.setContent {
+            IrRemoteTheme(dynamicColor = false, darkTheme = false) {
+                // Keep a live sound backend immediately outside the new Dialog host.
+                CompositionLocalProvider(LocalSoundEffect provides sound) {
+                    androidx.compose.material3.Button(onClick = { shown = true },
+                        modifier = Modifier.then(Modifier.padding(24.dp))) {
+                        androidx.compose.material3.Text(app.getString(R.string.screen_start_record))
+                    }
+                    if (shown) SingleButtonLearningDialogContent(RemoteButton("power", "Power"), LearningState.Captured(signal), false,
+                        learnerType = LearnerType.MOCK, isHardwareAvailable = true, onDisableMockMode = { exits++ },
+                        onStartLearning = { records++ }, onCancelLearning = {}, onTestEmit = { tests++ },
+                        onSave = { saves++ }, onDismiss = { closes++ })
+                }
+            }
+        }
+        compose.onNodeWithText(app.getString(R.string.screen_start_record)).performTouchInput { click() }
+        assertEquals("The sound probe must observe an enabled click before opening the dialog", 1, sounds)
+        sounds = 0
+        capture("single_silent_before", dialog = true)
+        compose.onNodeWithText(app.getString(R.string.screen_test_transmit)).performTouchInput { click() }
+        compose.onNodeWithText(app.getString(R.string.screen_save_button)).performTouchInput { click() }
+        compose.onNodeWithContentDescription(app.getString(R.string.screen_rerecord)).performTouchInput { click() }
+        compose.onNodeWithContentDescription(app.getString(R.string.screen_receive_settings)).performTouchInput { click() }
+        compose.onNodeWithText(app.getString(R.string.screen_exit_demo)).assertIsDisplayed()
+        screenshotDifferences.collectScreenshotDifference {
+            compose.onNode(isPopup()).captureRoboImage("src/test/screenshots/expressive_learning_single_silent_menu.webp",
+                roborazziOptions = options)
+        }
+        compose.onNodeWithText(app.getString(R.string.screen_exit_demo)).performTouchInput { click() }
+        compose.onNodeWithText(app.getString(R.string.screen_close)).performTouchInput { click() }
+        assertEquals(listOf(1, 1, 1, 1, 1), listOf(tests, saves, records, closes, exits))
+        assertEquals(0, sounds)
+        assertEquals("Dialog and Popup hosts must not call the platform click sound", 0, ClickSoundView.clicks)
+        capture("single_silent_after", dialog = true)
+    }
+
     @Test fun wizardRerecordTimeoutKeepsWaveformAndShowsNeutralNotice() {
         AppStrings.initialize(app)
         val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)

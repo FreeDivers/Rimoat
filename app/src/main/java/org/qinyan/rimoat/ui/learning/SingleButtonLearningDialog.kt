@@ -52,7 +52,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.SoundEffectOnInteraction
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
@@ -374,15 +373,13 @@ fun SingleButtonLearningDialogContent(
                                     secondaryLabel = testLabel,
                                     containerColor = Color.Transparent,
                                     secondary = {
-                                        SoundEffectOnInteraction(enabled = false) {
-                                            FilledTonalButton(onClick = { onTestEmit(visibleState.signal) },
-                                                shapes = ButtonDefaults.shapes(), enabled = !isTesting && !isSaving,
-                                                modifier = Modifier.heightIn(min = 48.dp)) {
-                                                if (isTesting) LoadingIndicator(Modifier.size(20.dp))
-                                                else Icon(Icons.Rounded.PlayArrow, null, Modifier.size(20.dp))
-                                                Spacer(Modifier.width(8.dp))
-                                                Text(testLabel)
-                                            }
+                                        FilledTonalButton(onClick = { onTestEmit(visibleState.signal) },
+                                            shapes = ButtonDefaults.shapes(), enabled = !isTesting && !isSaving,
+                                            modifier = Modifier.heightIn(min = 48.dp)) {
+                                            if (isTesting) LoadingIndicator(Modifier.size(20.dp))
+                                            else Icon(Icons.Rounded.PlayArrow, null, Modifier.size(20.dp))
+                                            Spacer(Modifier.width(8.dp))
+                                            Text(testLabel)
                                         }
                                     },
                                     primary = { actionModifier ->
