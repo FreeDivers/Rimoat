@@ -268,6 +268,22 @@ class PageLifecycleRoborazziTest {
         }
     }
 
+    @Test fun emptyRemoteOffersLearningAndPanelEditor() {
+        val profile = RemoteProfile(id = "empty-controls", name = "Empty remote")
+        runBlocking { app.repository.awaitLoaded(); app.repository.saveRemote(profile) }
+        launch("remote", profile.id).use {
+            awaitText(R.string.screen_no_buttons)
+            capture("remote_empty_actions_before")
+            compose.onNodeWithText(app.getString(R.string.screen_start_learning)).assertIsDisplayed().performClick()
+            compose.onNodeWithText(app.getString(R.string.screen_exit)).assertIsDisplayed().performClick()
+            compose.onNodeWithText(app.getString(R.string.control_edit_panel)).performClick()
+            awaitText(R.string.panel_edit_title)
+            compose.onNodeWithContentDescription(app.getString(R.string.screen_back)).performClick()
+            awaitText(R.string.screen_no_buttons)
+            capture("remote_empty_actions_returned")
+        }
+    }
+
     @Test fun leavingRemoteClearsItsViewModelAndReopeningCreatesAnother() {
         val profile = RemoteProfile(id = "fixture-remote", name = "Living room TV")
         runBlocking { app.repository.awaitLoaded(); app.repository.saveRemote(profile) }

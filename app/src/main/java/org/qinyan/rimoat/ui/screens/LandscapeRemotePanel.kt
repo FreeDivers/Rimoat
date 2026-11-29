@@ -136,7 +136,9 @@ internal fun LandscapeRemotePanel(
     singleConfiguredKey: Boolean = profile.buttons.size == 1,
     primaryScroll: ScrollState = rememberScrollState(),
     secondaryScroll: ScrollState = rememberScrollState(),
-    controls: AcPanelControls = rememberAcPanelControls(profile, availableAcActions, isLearningMode)
+    controls: AcPanelControls = rememberAcPanelControls(profile, availableAcActions, isLearningMode),
+    onStartLearning: () -> Unit = {},
+    onEdit: () -> Unit = {}
 ) {
     val acPanel = profile.hasAcControlPanel()
     val dynamicAc = acPanel && !profile.useStaticAcButtons && profile.acProtocolId != null
@@ -185,6 +187,8 @@ internal fun LandscapeRemotePanel(
                     }
                 }
             })
+        } else if (profile.buttons.isEmpty() && !(isLearningMode && profile.category == DeviceCategory.TV)) {
+            CenteredRemotePanel(primaryScroll) { RemoteEmptyState(onStartLearning, onEdit, isLearningMode) }
         } else if (singleConfiguredKey && !(isLearningMode && profile.category == DeviceCategory.TV)) {
             CenteredRemotePanel(primaryScroll) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.small, Alignment.CenterHorizontally),
@@ -244,7 +248,6 @@ internal fun LandscapeRemotePanel(
                                         RemoteFunctionGroups(split.extensions, onSendButton, onLearnButton, isLearningMode, onRepeatButton,
                                             preserveOrder = profile.panelLayout.order.isNotEmpty(), onUnavailable = explain)
                                     }
-                                    if (profile.buttons.isEmpty()) Text(stringResource(R.string.screen_no_buttons))
                                 }
                             }
                         }
@@ -281,7 +284,6 @@ private fun MeasuredPanelSections(
         }
     }
 }
-
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

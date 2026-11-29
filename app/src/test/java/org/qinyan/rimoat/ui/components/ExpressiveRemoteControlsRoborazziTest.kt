@@ -126,6 +126,40 @@ class ExpressiveRemoteControlsRoborazziTest {
         RuntimeEnvironment.setFontScale(1f)
     }
 
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h640dp-mdpi")
+    fun emptyActionsFitNarrowLargeText() = exerciseEmptyActions("narrow_large", fontScale = 2f)
+
+    @Test fun emptyActionsUseDarkSurfaces() = exerciseEmptyActions("dark", dark = true)
+    @Test fun emptyActionsUseAmoledSurfaces() = exerciseEmptyActions("amoled", dark = true, black = true)
+    @Test fun emptyActionsUseDynamicSurfaces() = exerciseEmptyActions("dynamic", dynamic = true)
+
+    private fun exerciseEmptyActions(name: String, dark: Boolean = false, black: Boolean = false,
+        dynamic: Boolean = false, fontScale: Float = 1f) {
+        RuntimeEnvironment.setFontScale(fontScale)
+        var learning by mutableStateOf(false)
+        var edits = 0
+        compose.setContent {
+            IrRemoteTheme(darkTheme = dark, dynamicColor = dynamic, pureBlackBackground = black) {
+                ProvideExpressiveCanvas {
+                    Surface(Modifier.fillMaxSize(), color = ExpressiveSurface.canvas) {
+                        Column(Modifier.verticalScroll(rememberScrollState())) {
+                            RemoteEmptyState(onStartLearning = { learning = true }, onEdit = { edits++ }, isLearningMode = learning)
+                        }
+                    }
+                }
+            }
+        }
+        compose.onNodeWithText(app.getString(R.string.screen_start_learning)).assertIsEnabled()
+        capture("remote_empty_${name}_before")
+        compose.onNodeWithText(app.getString(R.string.screen_start_learning)).performTouchInput { click() }
+        compose.onNodeWithText(app.getString(R.string.screen_start_learning)).assertIsNotEnabled()
+        compose.onNodeWithText(app.getString(R.string.control_edit_panel)).assertIsDisplayed().performTouchInput { click() }
+        assertTrue(learning)
+        assertEquals(1, edits)
+        capture("remote_empty_${name}_after")
+    }
+
     @Test fun remoteAccessibilityLabelsFollowCompositionLocaleChanges() {
         fun localizedContext(tag: String) = app.createConfigurationContext(
             android.content.res.Configuration(app.resources.configuration).apply {

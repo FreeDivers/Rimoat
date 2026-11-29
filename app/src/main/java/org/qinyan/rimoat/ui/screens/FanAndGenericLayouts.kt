@@ -3,26 +3,22 @@
 package org.qinyan.rimoat.ui.screens
 
 import org.qinyan.rimoat.ui.components.RemoteKeyCard
+import org.qinyan.rimoat.ui.components.RemoteEmptyState
+
 import org.qinyan.rimoat.ui.components.isPowerKey
 
 import org.qinyan.rimoat.i18n.labelRes
 import org.qinyan.rimoat.i18n.localizedButtonLabel
-import org.qinyan.rimoat.R
 import org.qinyan.rimoat.ui.components.remoteButtonNumber
 import org.qinyan.rimoat.ui.components.remoteExtraButtons
 import org.qinyan.rimoat.ui.components.RemoteFunctionGroups
 import org.qinyan.rimoat.ui.components.RemoteFunctionGrid
 import org.qinyan.rimoat.ui.theme.Spacing
 import androidx.compose.ui.res.stringResource
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import org.qinyan.rimoat.data.RemoteButton
@@ -30,8 +26,6 @@ import org.qinyan.rimoat.data.RemoteProfile
 import org.qinyan.rimoat.ui.components.DpadController
 import org.qinyan.rimoat.ui.components.RemoteButtonVariant
 import org.qinyan.rimoat.ui.components.RemoteButtonView
-import androidx.compose.foundation.shape.RoundedCornerShape
-import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 
 /**
  * Fan Appliance Layout: Power -> Speed -> Oscillation -> Timer -> Mode
@@ -93,7 +87,9 @@ internal fun LazyListScope.genericRemoteItems(
     onRepeatButton: ((RemoteButton) -> Unit)? = null,
     morePage: Boolean = false,
     inlineExtensions: Boolean = false,
-    onUnavailable: ((RemoteButton) -> Unit)? = null
+    onUnavailable: ((RemoteButton) -> Unit)? = null,
+    onStartLearning: () -> Unit = {},
+    onEdit: () -> Unit = {}
 ) {
     if (morePage) {
         remoteItem("generic_functions") { RemoteFunctionGroups(remoteExtraButtons(profile), onSendButton, onLearnButton, isLearningMode, onRepeatButton, preserveOrder = profile.panelLayout.order.isNotEmpty(), onUnavailable = onUnavailable) }
@@ -102,9 +98,7 @@ internal fun LazyListScope.genericRemoteItems(
 
     if (profile.buttons.isEmpty()) {
         remoteItem("empty_buttons") {
-            Text(stringResource(R.string.screen_no_buttons), style = MaterialTheme.typography.titleMedium)
-            Text(stringResource(R.string.screen_learn_custom_hint), style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            RemoteEmptyState(onStartLearning, onEdit, isLearningMode)
         }
         return
     }

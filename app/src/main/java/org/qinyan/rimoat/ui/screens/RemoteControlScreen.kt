@@ -475,7 +475,8 @@ private fun RemoteControlContent(
                         onResend = viewModel::resendAcSettings, onPreset = viewModel::applyAcPreset,
                         transmitterType = transmitterType,
                         singleConfiguredKey = profile.buttons.size == 1,
-                        primaryScroll = primaryScroll, secondaryScroll = secondaryScroll, controls = controls
+                        primaryScroll = primaryScroll, secondaryScroll = secondaryScroll, controls = controls,
+                        onStartLearning = { viewModel.setLearningMode(true) }, onEdit = onEdit
                     )
                 } else {
                 RemoteControlPages(hasMore = hasMore && !inline, selectedPage = selectedControlPage,
@@ -497,7 +498,7 @@ private fun RemoteControlContent(
                         }
                         DeviceCategory.AC -> {
                             if (!acPanel) {
-                                genericRemoteItems(profile, viewModel::sendButton, viewModel::startLearningButton, isLearningMode, viewModel::repeatButton, morePage, inline, { explainUnavailable(it, AcUnavailableReason.MISSING_SIGNAL) })
+                                genericRemoteItems(profile, viewModel::sendButton, viewModel::startLearningButton, isLearningMode, viewModel::repeatButton, morePage, inline, { explainUnavailable(it, AcUnavailableReason.MISSING_SIGNAL) }, onStartLearning = { viewModel.setLearningMode(true) }, onEdit = onEdit)
                             } else remoteItem("ac_controls") {
                             AcRemoteLayout(
                                 profile = profile,
@@ -548,7 +549,8 @@ private fun RemoteControlContent(
                                 isLearningMode = isLearningMode,
                                 onRepeatButton = viewModel::repeatButton, morePage = morePage,
                                 inlineExtensions = inline,
-                                onUnavailable = { explainUnavailable(it, AcUnavailableReason.MISSING_SIGNAL) }
+                                onUnavailable = { explainUnavailable(it, AcUnavailableReason.MISSING_SIGNAL) },
+                                onStartLearning = { viewModel.setLearningMode(true) }, onEdit = onEdit
                             )
                         }
                     }
