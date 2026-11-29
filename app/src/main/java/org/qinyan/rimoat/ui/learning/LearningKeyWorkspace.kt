@@ -128,6 +128,11 @@ internal fun LearningKeyWorkspace(
                         }
                         }
                     }
+                    page.learningNotice?.let {
+                        Text(it.asString(), style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                    }
                     page.testFeedbackMessage?.let {
                         Text(
                             it.asString(),

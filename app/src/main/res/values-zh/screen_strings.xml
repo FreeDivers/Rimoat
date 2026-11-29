@@ -111,6 +111,7 @@
     <string name="screen_receiver_missing">未检测到红外接收硬件。请插入遥控精灵或小蛮腰 USB 接收器。</string>
     <string name="screen_receiver_unavailable">红外接收器不可用</string>
     <string name="screen_transmitter_unavailable">红外发射器不可用</string>
+    <string name="learning_rerecord_timeout_retained">重录超时，已保留上次的信号</string>
     <string name="screen_learn_timeout">学习超时，未接收到红外信号</string>
     <string name="screen_simulated_send">模拟发送</string>
     <string name="screen_test_sent">测试信号已发送</string>

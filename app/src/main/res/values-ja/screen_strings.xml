@@ -111,6 +111,7 @@
     <string name="screen_receiver_missing">赤外線受信機が見つかりません。Tiqiaa または ElkSmart の USB 受信機を接続してください。</string>
     <string name="screen_receiver_unavailable">赤外線受信機を利用できません</string>
     <string name="screen_transmitter_unavailable">赤外線送信機を利用できません</string>
+    <string name="learning_rerecord_timeout_retained">再学習がタイムアウトしました。前回の信号は保持されています。</string>
     <string name="screen_learn_timeout">学習がタイムアウトしました。赤外線信号を受信できませんでした。</string>
     <string name="screen_simulated_send">送信をシミュレーションしました</string>
     <string name="screen_test_sent">テスト信号を送信しました</string>

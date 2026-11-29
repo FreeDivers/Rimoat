@@ -111,6 +111,7 @@
     <string name="screen_receiver_missing">未檢測到紅外線接收硬體。請插入遙控精靈或小蠻腰 USB 接收器。</string>
     <string name="screen_receiver_unavailable">紅外線接收器不可用</string>
     <string name="screen_transmitter_unavailable">紅外線發射器不可用</string>
+    <string name="learning_rerecord_timeout_retained">重新錄製逾時，已保留上次的訊號</string>
     <string name="screen_learn_timeout">學習逾時，未接收到紅外線訊號</string>
     <string name="screen_simulated_send">模擬傳送</string>
     <string name="screen_test_sent">測試訊號已傳送</string>

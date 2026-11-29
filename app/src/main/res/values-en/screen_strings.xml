@@ -112,6 +112,7 @@
     <string name="screen_receiver_missing">No IR receiver detected. Connect a Tiqiaa or ElkSmart USB receiver.</string>
     <string name="screen_receiver_unavailable">IR receiver unavailable</string>
     <string name="screen_transmitter_unavailable">IR transmitter unavailable</string>
+    <string name="learning_rerecord_timeout_retained">Recording timed out. The previous signal has been kept.</string>
     <string name="screen_learn_timeout">Learning timed out. No IR signal received.</string>
     <string name="screen_simulated_send">Simulated transmission</string>
     <string name="screen_test_sent">Test signal sent</string>

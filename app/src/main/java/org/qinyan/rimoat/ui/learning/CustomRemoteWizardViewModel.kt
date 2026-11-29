@@ -90,6 +90,7 @@ data class CustomRemoteWizardUiState(
     val isTestingTransmit: Boolean = false,
     @kotlinx.serialization.Transient val testFeedbackMessage: UiText? = null,
     @kotlinx.serialization.Transient val errorMessage: UiText? = null,
+    @kotlinx.serialization.Transient val learningNotice: UiText? = null,
     val isSaving: Boolean = false,
     val isRestoring: Boolean = false,
     val applianceType: ApplianceType? = null,
@@ -443,7 +444,29 @@ class CustomRemoteWizardViewModel(
             val updatedKey = currentKey.copy(status = KeyLearnStatus.LEARNING)
             val newQueue = current.keyQueue.toMutableList()
             newQueue[current.currentIndex] = updatedKey
-            current.copy(keyQueue = newQueue, testFeedbackMessage = null, errorMessage = null)
+            current.copy(keyQueue = newQueue, testFeedbackMessage = null, errorMessage = null, learningNotice = null)
+        }
+
+        fun restoreAfterFailure(error: Throwable) {
+            if (epoch != learningEpoch) return
+            val timeout = isLearningTimeout(error,
+                learnerManager?.state?.value ?: LearningState.Idle,
+                learnerManager?.activeLearner?.value?.state?.value ?: LearningState.Idle)
+            val retained = timeout && currentKey.capturedSignal != null
+            val restored = if (retained) currentKey.copy(status = KeyLearnStatus.CAPTURED) else currentKey
+            _uiState.update { current ->
+                if (current.step != WizardStep.LEARNING || current.currentKey?.id != currentKey.id) return@update current
+                current.copy(
+                    keyQueue = current.keyQueue.map { if (it.id == currentKey.id) restored else it },
+                    learningNotice = if (retained) UiText.Resource(R.string.learning_rerecord_timeout_retained) else null,
+                    errorMessage = when {
+                        retained -> null
+                        timeout -> UiText.Resource(R.string.screen_learn_timeout)
+                        error is CancellationException -> null
+                        else -> error.toAppError(R.string.screen_learn_failed).wrapped(R.string.screen_learning_error_e).message
+                    }
+                )
+            }
         }
 
         activeLearningJob = viewModelScope.launch {
@@ -461,53 +484,21 @@ class CustomRemoteWizardViewModel(
                 }
                 val result = lm.startLearning(timeoutSeconds = 30)
                 if (epoch != learningEpoch) return@launch
-                _uiState.update { current ->
-                    if (current.step != WizardStep.LEARNING || current.currentKey?.id != currentKey.id) return@update current
-                    val signal = result.getOrNull()
-                    val item = if (signal != null) currentKey.copy(status = KeyLearnStatus.CAPTURED,
-                        capturedSignal = signal, pulseCount = signal.patternMicros.size,
-                        durationMs = signal.patternMicros.sumOf { kotlin.math.abs(it.toLong()) } / 1000.0)
-                    else currentKey
-                    current.copy(keyQueue = current.keyQueue.map { if (it.id == item.id) item else it },
-                        errorMessage = result.exceptionOrNull()?.let {
-                            when {
-                                it is kotlinx.coroutines.TimeoutCancellationException ||
-                                    isLearningTimeout(it, lm.state.value, lm.activeLearner.value.state.value) ->
-                                    UiText.Resource(R.string.screen_learn_timeout)
-                                it is CancellationException -> null
-                                else -> it.toAppError(R.string.screen_learn_failed)
-                                    .wrapped(R.string.screen_learning_error_e)
-                                    .message
-                            }
-                        })
-                }
+                result.fold(onSuccess = { signal ->
+                    _uiState.update { current ->
+                        if (current.step != WizardStep.LEARNING || current.currentKey?.id != currentKey.id) return@update current
+                        val item = currentKey.copy(status = KeyLearnStatus.CAPTURED,
+                            capturedSignal = signal, pulseCount = signal.patternMicros.size,
+                            durationMs = signal.patternMicros.sumOf { kotlin.math.abs(it.toLong()) } / 1000.0)
+                        current.copy(keyQueue = current.keyQueue.map { if (it.id == item.id) item else it },
+                            errorMessage = null, learningNotice = null)
+                    }
+                }, onFailure = ::restoreAfterFailure)
             } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
-                if (epoch == learningEpoch) _uiState.update { current ->
-                    current.copy(
-                        keyQueue = current.keyQueue.map { if (it.id == currentKey.id) currentKey else it },
-                        errorMessage = UiText.Resource(R.string.screen_learn_timeout)
-                    )
-                }
+                restoreAfterFailure(e)
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
-                if (epoch == learningEpoch) _uiState.update { current ->
-                    val mapped = if (isLearningTimeout(
-                            e,
-                            learnerManager?.state?.value ?: LearningState.Idle,
-                            learnerManager?.activeLearner?.value?.state?.value ?: LearningState.Idle
-                        )
-                    ) {
-                        UiText.Resource(R.string.screen_learn_timeout)
-                    } else {
-                        e.toAppError(R.string.screen_learn_failed)
-                            .wrapped(R.string.screen_learning_error_e)
-                            .message
-                    }
-                    current.copy(
-                        keyQueue = current.keyQueue.map { if (it.id == currentKey.id) currentKey else it },
-                        errorMessage = mapped
-                    )
-                }
+                restoreAfterFailure(e)
             } finally {
                 if (epoch == learningEpoch) { activeLearningJob = null; keyBeforeLearning = null }
             }
@@ -521,14 +512,14 @@ class CustomRemoteWizardViewModel(
         learnerManager?.cancel()
         _uiState.update { current ->
             val key = current.currentKey ?: return@update current
-            if (key.status != KeyLearnStatus.LEARNING) return@update current
+            if (key.status != KeyLearnStatus.LEARNING) return@update current.copy(learningNotice = null)
             val updatedKey = keyBeforeLearning?.takeIf { it.id == key.id }
                 ?: key.copy(status = if (key.capturedSignal == null) KeyLearnStatus.PENDING else KeyLearnStatus.CAPTURED)
             val newQueue = current.keyQueue.toMutableList()
             if (current.currentIndex in newQueue.indices) {
                 newQueue[current.currentIndex] = updatedKey
             }
-            current.copy(keyQueue = newQueue, errorMessage = null)
+            current.copy(keyQueue = newQueue, errorMessage = null, learningNotice = null)
         }
         keyBeforeLearning = null
     }

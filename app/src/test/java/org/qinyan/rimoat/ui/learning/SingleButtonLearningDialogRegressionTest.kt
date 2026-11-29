@@ -2,6 +2,11 @@ package org.qinyan.rimoat.ui.learning
 
 import android.app.Application
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.*
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.semantics.SemanticsActions
+import org.junit.rules.ErrorCollector
+import org.qinyan.rimoat.testing.collectScreenshotDifference
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.isDialog
@@ -51,6 +56,8 @@ import org.robolectric.annotation.LooperMode
 @OptIn(ExperimentalRoborazziApi::class)
 class SingleButtonLearningDialogRegressionTest {
 
+    @get:Rule val screenshotDifferences = ErrorCollector()
+
     @get:Rule
     val compose = createComposeRule()
 
@@ -62,12 +69,11 @@ class SingleButtonLearningDialogRegressionTest {
     private val originalSignal = IrSignal.Raw(38000, intArrayOf(9000, 4500, 560, 560, 560, 1690))
 
     private fun capture(name: String) {
-        compose.mainClock.advanceTimeBy(600)
         compose.waitForIdle()
-        compose.onNode(isDialog()).captureRoboImage(
-            "src/test/screenshots/single_button_learning_$name.webp",
-            roborazziOptions = options
-        )
+        screenshotDifferences.collectScreenshotDifference {
+            compose.onNode(isDialog()).captureRoboImage(
+                "src/test/screenshots/single_button_learning_$name.webp", roborazziOptions = options)
+        }
     }
 
     @Test
@@ -177,9 +183,11 @@ class SingleButtonLearningDialogRegressionTest {
         val transmitter = IrTransmitterManager(app, scope).apply { setForceMockMode(true) }
         var capturedInHost: IrSignal.Raw? = originalSignal
         var savedSignal: IrSignal.Raw? = null
+        var noticeColor = androidx.compose.ui.graphics.Color.Unspecified
         try {
             compose.setContent {
                 IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                    noticeColor = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant
                     SingleButtonLearningDialog(
                         button = button,
                         learnerManager = learner,
@@ -191,14 +199,20 @@ class SingleButtonLearningDialogRegressionTest {
                     )
                 }
             }
-            compose.onNodeWithContentDescription(app.getString(R.string.screen_rerecord)).performClick()
+            capture("rerecord_timeout_before")
+            compose.onNodeWithContentDescription(app.getString(R.string.screen_rerecord)).performTouchInput { click() }
             compose.waitUntil(3_000) {
-                compose.onAllNodesWithText(app.getString(R.string.screen_learn_timeout)).fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodesWithText(app.getString(R.string.learning_rerecord_timeout_retained)).fetchSemanticsNodes().isNotEmpty()
             }
 
             assertEquals(originalSignal, capturedInHost)
-            compose.onNodeWithText(app.getString(R.string.screen_learn_timeout)).assertIsDisplayed()
+            compose.onNodeWithText(app.getString(R.string.learning_rerecord_timeout_retained)).assertIsDisplayed()
             compose.onNodeWithText(app.getString(R.string.screen_save_button)).assertIsDisplayed().assertIsEnabled()
+            compose.onNodeWithText(app.getString(R.string.screen_no_valid_ir)).assertDoesNotExist()
+            val layouts = mutableListOf<TextLayoutResult>()
+            compose.onNodeWithText(app.getString(R.string.learning_rerecord_timeout_retained))
+                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            assertEquals(noticeColor, layouts.single().layoutInput.style.color)
             capture("rerecord_timeout_restored")
             compose.onNodeWithText(app.getString(R.string.screen_save_button)).performClick()
             assertEquals(originalSignal, savedSignal)
@@ -288,6 +302,48 @@ class SingleButtonLearningDialogRegressionTest {
             }
             compose.onNodeWithText(expectedError).assertIsDisplayed()
             capture("initial_error")
+        } finally {
+            learner.cancel()
+            learner.unregisterReceiver()
+            transmitter.release()
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun firstTimeoutShowsErrorAndRetryWithoutRetainedSignal() {
+        AppStrings.initialize(app)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val learner = IrLearnerManager(app, scope).apply {
+            setForceMockMode(true)
+            mockLearner.setSimulationMode(MockIrLearner.SimulationMode.TIMEOUT)
+            mockLearner.setSimulatedDelayMs(0)
+        }
+        val transmitter = IrTransmitterManager(app, scope).apply { setForceMockMode(true) }
+        var captures = 0
+        var errorColor = androidx.compose.ui.graphics.Color.Unspecified
+        try {
+            compose.setContent {
+                IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                    errorColor = androidx.compose.material3.MaterialTheme.colorScheme.error
+                    SingleButtonLearningDialog(button, learner, transmitter, {}, { _, _ -> },
+                        onCaptureChanged = { captures++ })
+                }
+            }
+            capture("first_timeout_before")
+            compose.onNodeWithText(app.getString(R.string.screen_start_record)).performTouchInput { click() }
+            compose.waitUntil(3_000) {
+                compose.onAllNodesWithText(app.getString(R.string.screen_no_valid_ir)).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText(app.getString(R.string.screen_retry)).assertIsEnabled().assertIsDisplayed()
+            compose.onNodeWithText(app.getString(R.string.screen_save_button)).assertDoesNotExist()
+            compose.onNodeWithText(app.getString(R.string.learning_rerecord_timeout_retained)).assertDoesNotExist()
+            val layouts = mutableListOf<TextLayoutResult>()
+            compose.onNodeWithText(app.getString(R.string.screen_no_valid_ir))
+                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            assertEquals(errorColor, layouts.single().layoutInput.style.color)
+            assertEquals(0, captures)
+            capture("first_timeout_failed")
         } finally {
             learner.cancel()
             learner.unregisterReceiver()

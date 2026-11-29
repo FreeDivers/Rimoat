@@ -25,6 +25,57 @@ import org.junit.Assert.*
 @OptIn(ExperimentalCoroutinesApi::class)
 class WizardRestorationTest {
     @get:org.junit.Rule val strings = org.qinyan.rimoat.testing.AppStringsResourceRule()
+
+    @Test fun firstTimeoutRemainsAnErrorWithoutSavedSignal() = assertTimeoutRestoration(KeyLearnStatus.PENDING)
+    @Test fun rerecordTimeoutRetainsCapturedSignalWithNeutralNotice() = assertTimeoutRestoration(KeyLearnStatus.CAPTURED)
+    @Test fun learnedKeyTimeoutReturnsToCapturedAndRetainsSignal() = assertTimeoutRestoration(KeyLearnStatus.LEARNED)
+
+    private fun assertTimeoutRestoration(status: KeyLearnStatus) {
+        val dispatcher = StandardTestDispatcher()
+        Dispatchers.setMain(dispatcher)
+        val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Default)
+        val learner = org.qinyan.rimoat.hardware.learning.IrLearnerManager(null, scope).apply {
+            setForceMockMode(true)
+            mockLearner.setSimulationMode(org.qinyan.rimoat.hardware.learning.MockIrLearner.SimulationMode.TIMEOUT)
+            mockLearner.setSimulatedDelayMs(0)
+        }
+        val store = androidx.lifecycle.ViewModelStore()
+        try {
+            val signal = if (status == KeyLearnStatus.PENDING) null else IrSignal.Raw(38000, intArrayOf(9000, 4500, 560, 560))
+            val initial = CustomRemoteWizardUiState(step = WizardStep.LEARNING, remoteName = "Remote",
+                keyQueue = listOf(WizardKeyItem("power", "Power", status = status, capturedSignal = signal),
+                    WizardKeyItem("mute", "Mute")))
+            val vm = CustomRemoteWizardViewModel(learnerManager = learner, savedStateHandle = SavedStateHandle(mapOf(
+                "wizard_state" to Json.encodeToString(CustomRemoteWizardUiState.serializer(), initial))))
+                .also { store.put("wizard", it) }
+            vm.startLearningCurrentKey()
+            await(dispatcher) { vm.uiState.value.errorMessage != null || vm.uiState.value.learningNotice != null }
+            val result = vm.uiState.value
+            assertEquals(signal, result.currentKey?.capturedSignal)
+            if (signal == null) {
+                assertEquals(KeyLearnStatus.PENDING, result.currentKey?.status)
+                assertEquals(UiText.Resource(R.string.screen_learn_timeout), result.errorMessage)
+                assertNull(result.learningNotice)
+            } else {
+                assertEquals(KeyLearnStatus.CAPTURED, result.currentKey?.status)
+                assertNull(result.errorMessage)
+                assertEquals(UiText.Resource(R.string.learning_rerecord_timeout_retained), result.learningNotice)
+            }
+            val encoded = Json.encodeToString(CustomRemoteWizardUiState.serializer(), result)
+            assertFalse(encoded.contains("learningNotice"))
+            val restored = Json.decodeFromString(CustomRemoteWizardUiState.serializer(), encoded)
+            assertNull(restored.learningNotice)
+            assertEquals(result.keyQueue, restored.keyQueue)
+            vm.selectKey(1)
+            assertNull(vm.uiState.value.learningNotice)
+        } finally {
+            learner.cancel()
+            scope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
+            org.qinyan.rimoat.clearViewModelsAndAwait(store, dispatcher)
+            Dispatchers.resetMain()
+        }
+    }
+
     @Test fun editingNameAndTappingSelectedCategoryKeepDraftUntilExplicitRestart() {
         val dispatcher = StandardTestDispatcher()
         Dispatchers.setMain(dispatcher)

@@ -100,6 +100,7 @@ fun SingleButtonLearningDialog(
     }
     var capturedBeforeLearning by remember(button.id) { mutableStateOf<IrSignal.Raw?>(null) }
     var learningErrorMessage by remember(button.id) { mutableStateOf<UiText?>(null) }
+    var learningNotice by remember(button.id) { mutableStateOf<UiText?>(null) }
     var learningJob by remember(button.id) { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     var learningEpoch by remember(button.id) { mutableStateOf(0) }
     val learnerType by learnerManager.learnerType.collectAsStateWithLifecycle()
@@ -133,11 +134,10 @@ fun SingleButtonLearningDialog(
     fun handleLearningFailure(error: Throwable, previous: IrSignal.Raw?) {
         val observed = arrayOf(learnerManager.state.value, learnerManager.activeLearner.value.state.value)
         when {
-            isLearningTimeout(error, *observed) -> restoreCapturedOr(
-                fallbackState = LearningState.Timeout,
-                previous = previous,
-                errorMessage = if (previous != null) UiText.Resource(R.string.screen_learn_timeout) else null
-            )
+            isLearningTimeout(error, *observed) -> {
+                restoreCapturedOr(fallbackState = LearningState.Timeout, previous = previous, errorMessage = null)
+                learningNotice = if (previous != null) UiText.Resource(R.string.learning_rerecord_timeout_retained) else null
+            }
             error is kotlinx.coroutines.CancellationException -> restoreCapturedOr(
                 fallbackState = LearningState.Idle,
                 previous = previous,
@@ -159,6 +159,7 @@ fun SingleButtonLearningDialog(
         val previous = capturedBeforeLearning
         capturedBeforeLearning = null
         learningErrorMessage = null
+        learningNotice = null
         if (previous != null) {
             onCaptureChanged(previous)
             learningState = LearningState.Captured(previous)
@@ -241,6 +242,7 @@ fun SingleButtonLearningDialog(
         testFeedbackMessage = testFeedbackMessage,
         testFeedbackError = testFeedbackError,
         learningErrorMessage = learningErrorMessage,
+        learningNotice = learningNotice,
         isSaving = isSaving,
         saveError = saveError,
         learnerType = learnerType,
@@ -305,7 +307,8 @@ fun SingleButtonLearningDialogContent(
     saveError: UiText? = null,
     receiveConfirmed: Boolean = false,
     testFeedbackError: Boolean = false,
-    learningErrorMessage: UiText? = null
+    learningErrorMessage: UiText? = null,
+    learningNotice: UiText? = null
 ) {
     val configuration = LocalConfiguration.current
     val splitDialog = rememberWideLayout() && configuration.screenWidthDp >= 600
@@ -393,6 +396,11 @@ fun SingleButtonLearningDialogContent(
                                         }
                                     }
                                 )
+                                learningNotice?.let {
+                                    Text(it.asString(), style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                                }
                                 testFeedbackMessage?.asString()?.takeIf { it.isNotBlank() }?.let { feedback ->
                                     Text(
                                         feedback,

@@ -226,6 +226,52 @@ class ExpressiveLearningRoborazziTest {
         assertEquals(2, starts)
     }
 
+    @Test fun wizardRerecordTimeoutKeepsWaveformAndShowsNeutralNotice() {
+        AppStrings.initialize(app)
+        val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
+        val learner = org.qinyan.rimoat.hardware.learning.IrLearnerManager(null, scope).apply {
+            setForceMockMode(true)
+            mockLearner.setSimulationMode(org.qinyan.rimoat.hardware.learning.MockIrLearner.SimulationMode.TIMEOUT)
+            mockLearner.setSimulatedDelayMs(0)
+        }
+        val initial = CustomRemoteWizardUiState(step = WizardStep.LEARNING, remoteName = "Remote",
+            keyQueue = listOf(WizardKeyItem("power", "Power", status = KeyLearnStatus.CAPTURED, capturedSignal = signal)))
+        val vm = CustomRemoteWizardViewModel(learnerManager = learner,
+            savedStateHandle = androidx.lifecycle.SavedStateHandle(mapOf("wizard_state" to kotlinx.serialization.json.Json.encodeToString(initial))))
+        val store = androidx.lifecycle.ViewModelStore().apply { put("timeout", vm) }
+        var noticeColor = androidx.compose.ui.graphics.Color.Unspecified
+        try {
+            compose.setContent {
+                val page by vm.uiState.collectAsStateWithLifecycle()
+                IrRemoteTheme(dynamicColor = false, darkTheme = false) {
+                    noticeColor = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant
+                    Scaffold(bottomBar = { LearningKeyActions(page, true, {}, {}, {}, vm::confirmCurrentKey, {}) }) { padding ->
+                        LearningKeyWorkspace(page, { learner.state.value }, LearnerType.MOCK, true, false, true,
+                            {}, {}, {}, vm::startLearningCurrentKey, modifier = Modifier.fillMaxSize().padding(padding))
+                    }
+                }
+            }
+            capture("wizard_rerecord_before")
+            compose.onNodeWithContentDescription(app.getString(R.string.screen_rerecord)).performTouchInput { click() }
+            compose.waitUntil(5000) {
+                org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                vm.uiState.value.learningNotice != null
+            }
+            assertEquals(KeyLearnStatus.CAPTURED, vm.uiState.value.currentKey?.status)
+            assertEquals(signal, vm.uiState.value.currentKey?.capturedSignal)
+            assertEquals(null, vm.uiState.value.errorMessage)
+            val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+            compose.onNodeWithText(app.getString(R.string.learning_rerecord_timeout_retained))
+                .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            assertEquals(noticeColor, layouts.single().layoutInput.style.color)
+            capture("wizard_rerecord_retained")
+        } finally {
+            compose.runOnIdle { store.clear() }
+            learner.cancel()
+            scope.cancel()
+        }
+    }
+
     @Test fun leaveLearningDialogCoversLightDarkAmoledAndDynamicColors() {
         AppStrings.initialize(app)
         var dark by mutableStateOf(false)
