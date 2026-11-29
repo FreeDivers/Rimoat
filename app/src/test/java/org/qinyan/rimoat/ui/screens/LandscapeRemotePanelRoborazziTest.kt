@@ -446,17 +446,17 @@ class LandscapeRemotePanelRoborazziTest {
         }
         val tile = composeRule.onNodeWithContentDescription(app.getString(R.string.panel_show_control, "风速"))
         val previewSpeed = hasContentDescription("风速") and hasAnyAncestor(hasTestTag("panel_editor_preview"))
-        composeRule.onNode(previewSpeed).performScrollTo().assertIsDisplayed()
+        composeRule.onNode(previewSpeed, useUnmergedTree = true).performScrollTo().assertIsDisplayed()
         capture("landscape_editor_before")
         tile.performClick().assertIsOff()
         assertTrue("key:speed" in saved.hidden)
-        composeRule.onNode(previewSpeed).assertDoesNotExist()
+        composeRule.onNode(previewSpeed, useUnmergedTree = true).assertDoesNotExist()
         capture("landscape_editor_hidden")
         composeRule.onNodeWithText(app.getString(R.string.panel_restore_default)).performScrollTo().performClick()
         composeRule.onAllNodesWithText(app.getString(R.string.panel_restore_default)).onLast().performClick()
         assertTrue(saved.hidden.isEmpty())
         tile.performScrollTo().assertIsOn()
-        composeRule.onNode(previewSpeed).performScrollTo().assertIsDisplayed()
+        composeRule.onNode(previewSpeed, useUnmergedTree = true).performScrollTo().assertIsDisplayed()
         capture("landscape_editor_restored")
     }
 }
