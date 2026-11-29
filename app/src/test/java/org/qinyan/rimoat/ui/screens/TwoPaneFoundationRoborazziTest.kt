@@ -84,14 +84,14 @@ class TwoPaneFoundationRoborazziTest {
         val right = compose.onNodeWithTag("two_pane_secondary").fetchSemanticsNode().boundsInRoot
         assertTrue(left.right < right.left)
         assertTrue(right.width > 240)
-        assertTrue(left.width >= 200f)
         capture("home_480_before")
         compose.onNode(hasSetTextAction()).performTextInput("客厅")
         compose.waitUntil(5_000) { vm.home.filteredRemotes.value.size == 1 }
         compose.onNodeWithText(tv.name).assertIsDisplayed().performClick()
         assertEquals(tv.id, opened)
         assertEquals(1, opens)
-        scrollPane("two_pane_primary").performScrollToNode(hasText(app.getString(R.string.screen_add_remote)))
+        assertTrue(left.width >= 200f)
+        compose.onNodeWithText(app.getString(R.string.screen_add_remote)).assertIsDisplayed()
         compose.onNodeWithText(app.getString(R.string.screen_add_remote)).performClick()
         assertEquals(1, addClicks)
         compose.onNodeWithText(app.getString(R.string.screen_all_rooms)).performScrollTo().assertIsDisplayed()
@@ -176,4 +176,45 @@ class TwoPaneFoundationRoborazziTest {
         capture("settings_1024_dark_200")
     }
 
+    @Test
+    @Config(qualifiers = "en-w480dp-h320dp-land-mdpi")
+    fun narrowEnglishHomeKeepsSearchRoomAndAddReachable() = narrowLargeHome("en", dark = false)
+
+    @Test
+    @Config(qualifiers = "ja-w480dp-h320dp-land-mdpi")
+    fun narrowJapaneseHomeKeepsSearchRoomAndAddReachable() = narrowLargeHome("ja", dark = true)
+
+    @Test
+    @Config(qualifiers = "b+zh+Hant-w480dp-h320dp-land-mdpi")
+    fun narrowTraditionalHomeKeepsSearchRoomAndAddReachable() = narrowLargeHome("hant", dark = true, black = true)
+
+    @Test
+    fun narrowChineseHomeKeepsSearchRoomAndAddReachable() = narrowLargeHome("zh", dark = false, dynamic = true)
+
+    private fun narrowLargeHome(locale: String, dark: Boolean, black: Boolean = false, dynamic: Boolean = false) {
+        RuntimeEnvironment.setFontScale(2f)
+        try {
+            val vm = model(listOf(RemoteProfile("landscape_tv", "Study TV", room = "Study", category = DeviceCategory.TV)))
+            var additions = 0
+            compose.setContent { IrRemoteTheme(darkTheme = dark, dynamicColor = dynamic, pureBlackBackground = black) {
+                RemoteListScreen(vm.home, {}, { additions++ }, backupViewModel = vm.homeBackup)
+            } }
+            compose.waitUntil(5_000) { vm.home.filteredRemotes.value.size == 1 }
+            compose.onNodeWithText(app.getString(R.string.screen_search_short)).assertIsDisplayed()
+            val searchLayout = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+            compose.onNodeWithText(app.getString(R.string.screen_search_short), useUnmergedTree = true)
+                .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult) { it(searchLayout) }
+            assertEquals(1, searchLayout.single().lineCount)
+            compose.onNodeWithText(app.getString(R.string.screen_add_remote)).assertIsDisplayed()
+            capture("home_480_${locale}_200_before")
+            compose.onNodeWithText(app.getString(R.string.screen_all_rooms)).performScrollTo().assertIsDisplayed().performClick()
+            compose.onNodeWithText("Study").performClick()
+            compose.waitForIdle()
+            compose.onNodeWithContentDescription(app.getString(R.string.screen_room)).assertIsDisplayed()
+            compose.onNodeWithContentDescription(app.getString(R.string.screen_sort)).performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText(app.getString(R.string.screen_add_remote)).performClick()
+            assertEquals(1, additions)
+            capture("home_480_${locale}_200_after")
+        } finally { RuntimeEnvironment.setFontScale(1f) }
+    }
 }

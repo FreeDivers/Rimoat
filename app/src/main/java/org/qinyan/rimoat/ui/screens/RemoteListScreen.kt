@@ -353,8 +353,9 @@ fun RemoteListScreen(
             }
             if (wide) {
                 TwoPaneLayout(primaryFraction = .4f, primaryMaxWidth = 320.dp, primaryMinWidth = 200.dp, primary = {
-                    Column(Modifier.fillMaxSize().testTag("home_filters").verticalScroll(filtersScroll),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.fillMaxSize().testTag("home_filters"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(filtersScroll),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (!trulyEmpty) {
                                 searchBar(Modifier)
                                 CategoryFilterChips(
@@ -363,7 +364,7 @@ fun RemoteListScreen(
                                 )
                                 roomAndSortBar()
                         }
-                        Spacer(Modifier.weight(1f))
+                        }
                         androidx.compose.material3.Button(onClick = onAddRemoteClick, modifier = Modifier.fillMaxWidth(), shapes = ButtonDefaults.shapes()) {
                             Icon(Icons.Rounded.Add, contentDescription = null)
                             Spacer(Modifier.width(8.dp))
