@@ -6,6 +6,8 @@ import org.qinyan.rimoat.i18n.homeLabelRes
 import org.qinyan.rimoat.testing.collectScreenshotDifference
 import org.junit.rules.ErrorCollector
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -73,6 +75,7 @@ class RemoteListSwipeRoborazziTest {
         profiles: List<RemoteProfile> = listOf(tv, fan),
         dark: Boolean = false,
         pureBlackBackground: Boolean = false,
+        dynamic: Boolean = false,
         direction: LayoutDirection = LayoutDirection.Ltr,
         onOpen: (String) -> Unit = {},
         onAdd: () -> Unit = {}
@@ -88,7 +91,7 @@ class RemoteListSwipeRoborazziTest {
         store.put("home", vm)
         compose.setContent {
             CompositionLocalProvider(LocalLayoutDirection provides direction) {
-                IrRemoteTheme(darkTheme = dark, dynamicColor = false, pureBlackBackground = pureBlackBackground) {
+                IrRemoteTheme(darkTheme = dark, dynamicColor = dynamic, pureBlackBackground = pureBlackBackground) {
                     RemoteListScreen(vm.home, onOpen, onAdd, backupViewModel = vm.homeBackup)
                 }
             }
@@ -356,6 +359,46 @@ class RemoteListSwipeRoborazziTest {
         assertCategory(vm, DeviceCategory.TV, R.string.screen_category_tv)
         swipeBlank()
         assertCategory(vm, null, R.string.screen_category_all)
+    }
+
+    @Test
+    @Config(qualifiers = "zh-rCN-w320dp-h891dp-mdpi")
+    fun compactChineseHomeKeepsBrandAndEmptyAnnouncement() = compactHome("zh_light")
+
+    @Test
+    @Config(qualifiers = "b+zh+Hant-w320dp-h891dp-mdpi")
+    fun compactTraditionalHomeKeepsBrandAndEmptyAnnouncement() = compactHome("hant_dark", dark = true)
+
+    @Test
+    @Config(qualifiers = "en-w320dp-h891dp-mdpi")
+    fun compactEnglishHomeKeepsBrandAndEmptyAnnouncement() = compactHome("en_amoled", dark = true, black = true)
+
+    @Test
+    @Config(qualifiers = "ja-w320dp-h891dp-mdpi")
+    fun compactJapaneseHomeKeepsBrandAndEmptyAnnouncement() = compactHome("ja_dynamic", dynamic = true)
+
+    private fun compactHome(name: String, dark: Boolean = false, black: Boolean = false, dynamic: Boolean = false) {
+        RuntimeEnvironment.setFontScale(2f)
+        try {
+            val profile = RemoteProfile("brand_tv", "Study TV", brand = "松下", brandIdx = 48,
+                room = "Study", category = DeviceCategory.TV)
+            val vm = showHome(listOf(profile), dark = dark, pureBlackBackground = black, dynamic = dynamic)
+            compose.waitForIdle()
+            val expectedBrand = "松下"
+            compose.onNodeWithContentDescription(app.getString(R.string.screen_remote_room_brand, "Study", expectedBrand)).assertExists()
+            compose.onNodeWithText(profile.name).assertIsDisplayed()
+            capture("compact_${name}_before")
+            compose.onNodeWithContentDescription(app.getString(R.string.screen_sort)).performClick()
+            compose.onNodeWithText(app.getString(R.string.screen_recent)).performClick()
+            compose.onNodeWithContentDescription(app.getString(R.string.screen_sort))
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, app.getString(R.string.screen_recent)))
+            compose.onNode(hasSetTextAction()).performTextInput("no match")
+            compose.waitUntil(5_000) { vm.home.filteredRemotes.value.isEmpty() }
+            compose.onNode(hasText(app.getString(R.string.screen_search_empty)), useUnmergedTree = true)
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+            capture("compact_${name}_after")
+            assertEquals("松下", vm.home.allRemotes.value.single().brand)
+        } finally { RuntimeEnvironment.setFontScale(1f) }
     }
 
     @Test fun categorySearchRecomputesWhenDisplayLanguageChanges() {
