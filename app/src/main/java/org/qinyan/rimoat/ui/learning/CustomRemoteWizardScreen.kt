@@ -130,9 +130,7 @@ fun CustomRemoteWizardScreen(viewModel: CustomRemoteWizardViewModel, onBack: () 
     }
     DisposableEffect(viewModel) { onDispose { viewModel.onScreenStopped() } }
     org.qinyan.rimoat.ui.CancelOperationsOnStop(viewModel::onScreenStopped)
-    LaunchedEffect(state.currentKey?.id, state.currentKey?.status) {
-        if (state.currentKey?.status == KeyLearnStatus.CAPTURED) HapticHelper.performCaptured(haptic, context)
-    }
+    CapturedSignalFeedback(state.currentKey, active) { HapticHelper.performCaptured(haptic, context) }
     BackHandler(enabled = active && (state.isSaving || state.isRestoring)) { }
     MotionContent(targetState = pickBrand, contentKey = { if (it) "brand" else "wizard" },
         isBack = { from, to -> from && !to }, backTarget = if (pickBrand) false else null,

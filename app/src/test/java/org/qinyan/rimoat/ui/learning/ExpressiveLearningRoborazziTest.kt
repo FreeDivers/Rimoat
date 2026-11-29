@@ -22,6 +22,7 @@ import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertFalse
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.serialization.encodeToString
 import kotlinx.coroutines.runBlocking
@@ -249,6 +250,35 @@ class ExpressiveLearningRoborazziTest {
     }
 
     @org.junit.After fun resetFontScale() { RuntimeEnvironment.setFontScale(1f) }
+
+    @Test fun capturedFeedbackSurvivesRestorationAndRevisitingKeys() {
+        var item by mutableStateOf(WizardKeyItem("power", "Power"))
+        var captures = 0
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent {
+            IrRemoteTheme(dynamicColor = false) {
+                CapturedSignalFeedback(item) { captures++ }
+                LearningKeyWorkspace(CustomRemoteWizardUiState(step = WizardStep.LEARNING, keyQueue = listOf(item)),
+                    LearningState.Idle, LearnerType.MOCK, true, false, true, {}, {}, {}, {})
+            }
+        }
+        compose.runOnIdle { item = item.copy(status = KeyLearnStatus.CAPTURED, capturedSignal = signal) }
+        compose.waitForIdle()
+        assertEquals(1, captures)
+        compose.onNodeWithContentDescription(app.getString(R.string.screen_received_waveform)).assertIsDisplayed()
+        restoration.emulateSavedInstanceStateRestore()
+        compose.waitForIdle()
+        assertEquals(1, captures)
+        compose.runOnIdle { item = item.copy(id = "volume", capturedSignal = signal.copy(frequencyHz = 40000)) }
+        compose.waitForIdle()
+        assertEquals(2, captures)
+        compose.runOnIdle { item = item.copy(id = "power", capturedSignal = signal) }
+        compose.waitForIdle()
+        assertEquals(2, captures)
+        compose.runOnIdle { item = item.copy(capturedSignal = signal.copy(patternMicros = intArrayOf(9000, 2250, 560))) }
+        compose.waitForIdle()
+        assertEquals(3, captures)
+    }
 
     @Test
     @Config(shadows = [CountingSystemVibrator::class])
