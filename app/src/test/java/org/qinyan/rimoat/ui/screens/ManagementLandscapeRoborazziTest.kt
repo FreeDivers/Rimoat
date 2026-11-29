@@ -102,10 +102,10 @@ class ManagementLandscapeRoborazziTest {
         composeRule.onAllNodesWithText("卧室").filter(hasAnyAncestor(hasTestTag("two_pane_primary"))).onFirst().performClick()
         composeRule.onNodeWithText("卧室风扇").assertIsDisplayed()
         capture("rooms_before")
-        composeRule.onNodeWithText(app.getString(R.string.screen_assign_remotes)).performScrollTo().performClick()
+        composeRule.onNodeWithText(app.getString(R.string.screen_assign_remotes)).assertIsDisplayed().performClick()
         composeRule.onNodeWithText("客厅电视").performScrollTo().performClick()
         waitFor { repository.remotes.value.firstOrNull { it.id == "room_tv" }?.room == "卧室" }
-        composeRule.onNodeWithText(app.getString(R.string.screen_done)).performScrollTo().performClick()
+        composeRule.onNodeWithText(app.getString(R.string.screen_done)).assertIsDisplayed().performClick()
         composeRule.onNodeWithText("客厅电视").performScrollTo().assertIsDisplayed()
         capture("rooms_assigned")
     }
@@ -160,6 +160,29 @@ class ManagementLandscapeRoborazziTest {
         waitFor { !vm.trashModel.trashBusy.value }
         assertEquals(0, deletes)
         assertEquals("保留的遥控器", repository.remotes.value.single().name)
+    }
+
+    @Test fun roomAssignmentStaysAnchoredWithManyMembers() {
+        val vm = viewModel()
+        runBlocking {
+            repeat(20) { repository.saveRemote(RemoteProfile("member_$it", "Remote $it", room = "Study")) }
+        }
+        composeRule.setContent { IrRemoteTheme(darkTheme = false, dynamicColor = false) { RoomManagementScreen(vm.rooms) {} } }
+        composeRule.waitForIdle()
+        val assign = composeRule.onNodeWithText(app.getString(R.string.screen_assign_remotes))
+        assign.assertIsDisplayed().assertHeightIsAtLeast(52.dp)
+        val before = assign.fetchSemanticsNode().boundsInRoot
+        capture("rooms_many_before")
+        fun scrollToLastMember() {
+            composeRule.onNode(hasScrollToIndexAction() and hasAnyAncestor(hasTestTag("two_pane_secondary")))
+                .performScrollToNode(hasText("Remote 0"))
+        }
+        scrollToLastMember()
+        assertEquals(before, assign.fetchSemanticsNode().boundsInRoot)
+        assign.performClick()
+        scrollToLastMember()
+        capture("rooms_many_assigning")
+        composeRule.onNodeWithText(app.getString(R.string.screen_done)).assertIsDisplayed().performClick()
     }
 
     @Test fun licensesSearchSelectsMatchingTextWithoutLeavingTwoPanes() {

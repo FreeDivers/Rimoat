@@ -125,13 +125,7 @@ fun RoomManagementScreen(viewModel: RoomViewModel, onBack: () -> Unit) {
                     tonalElevation = 2.dp
                 ) {
                     Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 12.dp)) {
-                        Button(
-                            onClick = { assigning = !destination.assigning },
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-                            shapes = ButtonDefaults.shapes()
-                        ) {
-                            Text(if (destination.assigning) stringResource(R.string.screen_done) else stringResource(R.string.screen_assign_remotes))
-                        }
+                        RoomAssignmentButton(destination.assigning, { assigning = !destination.assigning })
                     }
                 }
             },
@@ -292,17 +286,17 @@ fun RoomManagementScreen(viewModel: RoomViewModel, onBack: () -> Unit) {
                         }
                     }
                 }
-                if (wide && !room.isNullOrBlank()) item(key = "assign_action") {
-                    Button(onClick = { assigning = !destination.assigning }, modifier = Modifier.fillMaxWidth().padding(top = 10.dp).heightIn(min = 48.dp), shapes = ButtonDefaults.shapes()) {
-                        Text(stringResource(if (destination.assigning) R.string.screen_done else R.string.screen_assign_remotes))
-                    }
-                }
             }
             if (wide) TwoPaneLayout(Modifier.fillMaxSize().padding(padding), primaryFraction = .4f, primaryMaxWidth = 320.dp,
                 primary = {
                     LazyColumn(Modifier.fillMaxSize(), state = roomListState, verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap), content = roomItems)
                 }, secondary = {
-                    LazyColumn(Modifier.fillMaxSize(), state = memberListState, verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap), content = detailItems)
+                    Column(Modifier.fillMaxSize()) {
+                        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = memberListState, verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap), content = detailItems)
+                        if (!room.isNullOrBlank()) Surface(color = ExpressiveSurface.canvas, tonalElevation = 2.dp) {
+                            RoomAssignmentButton(destination.assigning, { assigning = !destination.assigning }, Modifier.padding(top = 12.dp))
+                        }
+                    }
                 })
             else LazyColumn(Modifier.padding(padding).contentWidth().fillMaxHeight(), state = if (room == null) roomListState else memberListState,
                 contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap)) {
@@ -333,4 +327,11 @@ fun RoomManagementScreen(viewModel: RoomViewModel, onBack: () -> Unit) {
                 modifier = Modifier.clip(shape).clickable(interactionSource = interactionSource,
                     indication = ripple(), role = Role.Button) { viewModel.moveToRoom(id, room); movingRemote = null })
         } } }, confirmButton = {}, dismissButton = { TextButton(onClick = { movingRemote = null }, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.screen_cancel)) } }) }
+}
+
+@Composable
+private fun RoomAssignmentButton(assigning: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Button(onClick = onClick, modifier = modifier.fillMaxWidth().heightIn(min = 52.dp), shapes = ButtonDefaults.shapes()) {
+        Text(stringResource(if (assigning) R.string.screen_done else R.string.screen_assign_remotes))
+    }
 }
