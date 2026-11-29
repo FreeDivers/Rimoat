@@ -277,8 +277,22 @@ fun RoomManagementScreen(viewModel: RoomViewModel, onBack: () -> Unit) {
                                     }
                                 },
                                 trailingContent = {
-                                    ActionIconButton(stringResource(R.string.screen_move_name, remote.name), { movingRemote = remote.id }) {
-                                        Icon(Icons.AutoMirrored.Rounded.DriveFileMove, stringResource(R.string.screen_move_name, remote.name))
+                                    var expanded by remember { mutableStateOf(false) }
+                                    Box {
+                                        ActionIconButton(stringResource(R.string.screen_manage_name, remote.name), { expanded = true }) {
+                                            Icon(Icons.Rounded.MoreVert, null)
+                                        }
+                                        ExpressiveDropdownMenu(expanded, { expanded = false }) {
+                                            ExpressiveMenuItem(
+                                                onClick = { expanded = false; movingRemote = remote.id },
+                                                text = { Text(stringResource(R.string.room_action_move)) }, index = 0, count = 2
+                                            )
+                                            ExpressiveMenuItem(
+                                                onClick = { expanded = false; viewModel.moveToRoom(remote.id, "") },
+                                                text = { Text(stringResource(R.string.room_action_remove)) }, index = 1, count = 2,
+                                                enabled = remote.room.isNotBlank()
+                                            )
+                                        }
                                     }
                                 },
                                 colors = ListItemDefaults.colors(containerColor = Color.Transparent)

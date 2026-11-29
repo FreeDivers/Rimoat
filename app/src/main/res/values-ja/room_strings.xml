@@ -2,4 +2,6 @@
 <resources>
     <string name="room_picker_none">部屋なし</string>
     <string name="room_picker_create">新しい部屋…</string>
+    <string name="room_action_move">別の部屋に移動</string>
+    <string name="room_action_remove">部屋から外す</string>
 </resources>

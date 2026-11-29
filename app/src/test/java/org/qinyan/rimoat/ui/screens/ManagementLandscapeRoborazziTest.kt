@@ -162,7 +162,7 @@ class ManagementLandscapeRoborazziTest {
         assertEquals("保留的遥控器", repository.remotes.value.single().name)
     }
 
-    @Test fun roomAssignmentStaysAnchoredWithManyMembers() {
+    @Test fun roomAssignmentStaysAnchoredWithManyMembersAndMenusDescribeActions() {
         val vm = viewModel()
         runBlocking {
             repeat(20) { repository.saveRemote(RemoteProfile("member_$it", "Remote $it", room = "Study")) }
@@ -183,6 +183,17 @@ class ManagementLandscapeRoborazziTest {
         scrollToLastMember()
         capture("rooms_many_assigning")
         composeRule.onNodeWithText(app.getString(R.string.screen_done)).assertIsDisplayed().performClick()
+        scrollToLastMember()
+        composeRule.onNodeWithContentDescription(app.getString(R.string.screen_manage_name, "Remote 0")).performClick()
+        composeRule.onNodeWithText(app.getString(R.string.room_action_move)).assertIsDisplayed()
+        composeRule.onNodeWithText(app.getString(R.string.room_action_remove)).assertIsDisplayed()
+        composeRule.waitForIdle()
+        screenshotDifferences.collectScreenshotDifference {
+            composeRule.onNode(isPopup()).captureRoboImage("src/test/screenshots/management_landscape_rooms_member_menu.webp", roborazziOptions = options)
+        }
+        composeRule.onNodeWithText(app.getString(R.string.room_action_remove)).performClick()
+        waitFor { repository.remotes.value.first { it.id == "member_0" }.room.isEmpty() }
+        assign.assertIsDisplayed()
     }
 
     @Test fun licensesSearchSelectsMatchingTextWithoutLeavingTwoPanes() {

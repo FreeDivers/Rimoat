@@ -2,4 +2,6 @@
 <resources>
     <string name="room_picker_none">No room</string>
     <string name="room_picker_create">New room…</string>
+    <string name="room_action_move">Move to another room</string>
+    <string name="room_action_remove">Remove from room</string>
 </resources>
