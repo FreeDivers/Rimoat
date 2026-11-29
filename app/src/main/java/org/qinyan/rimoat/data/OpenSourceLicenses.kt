@@ -16,4 +16,10 @@ data class OpenSourceLibrary(
 data class OpenSourceLicenseCatalog(
     val libraries: List<OpenSourceLibrary>,
     val documents: Map<String, String>
-)
+) {
+    fun validateDocuments(): OpenSourceLicenseCatalog = apply {
+        require(libraries.all { library -> library.documents.all(documents::containsKey) }) {
+            "Missing license document"
+        }
+    }
+}

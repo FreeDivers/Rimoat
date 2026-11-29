@@ -11,6 +11,14 @@ class OpenSourceLicensesTest {
         File("src/main/assets/open_source_licenses.json").readText()
     )
 
+    @Test fun missingReferencedDocumentFailsDuringLoading() {
+        val complete = catalog()
+        assertSame(complete, complete.validateDocuments())
+        val missing = complete.libraries.first().documents.first()
+        val result = runCatching { complete.copy(documents = complete.documents - missing).validateDocuments() }
+        assertTrue(result.exceptionOrNull() is IllegalArgumentException)
+    }
+
     @Test fun everyLibraryHasUniqueIdentityAndReadableBundledTerms() {
         val catalog = catalog()
         assertTrue(catalog.libraries.isNotEmpty())

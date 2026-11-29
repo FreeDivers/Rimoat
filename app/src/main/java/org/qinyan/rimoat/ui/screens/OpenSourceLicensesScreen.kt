@@ -66,7 +66,7 @@ fun OpenSourceLicensesScreen(
         value = try {
             Result.success(withContext(Dispatchers.IO) {
                 val json = context.assets.open("open_source_licenses.json").bufferedReader().use { it.readText() }
-                licenseJson.decodeFromString<OpenSourceLicenseCatalog>(json)
+                licenseJson.decodeFromString<OpenSourceLicenseCatalog>(json).validateDocuments()
             })
         } catch (cancelled: CancellationException) {
             throw cancelled
