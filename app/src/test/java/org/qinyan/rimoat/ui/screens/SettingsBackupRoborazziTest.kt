@@ -327,6 +327,14 @@ class SettingsBackupRoborazziTest {
                     roborazziOptions = screenshotOptions
                 )
             }
+            Shadows.shadowOf(app.contentResolver).registerOutputStreamSupplier(outputUri) { outputFile.outputStream() }
+            composeRule.onNodeWithText(app.getString(R.string.screen_retry)).assertIsDisplayed().performClick()
+            composeRule.waitUntil(timeoutMillis = 10_000) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                composeRule.onAllNodesWithText(app.getString(R.string.screen_backup_saved)).fetchSemanticsNodes().isNotEmpty()
+            }
+            assertTrue(outputFile.length() > bytesBeforeFailure)
+            assertNull(viewModel.backup.errorMessage.value)
         } finally {
             outputFile.delete()
             runBlocking { scope.coroutineContext[Job]!!.cancelAndJoin() }
