@@ -76,6 +76,10 @@ import org.qinyan.rimoat.data.DeviceCategory
 import org.qinyan.rimoat.R
 import org.qinyan.rimoat.i18n.homeLabelRes
 import org.qinyan.rimoat.ui.components.scrollEdgeFade
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.AnnotatedString
 
 private data class CategoryOption(val category: DeviceCategory?, @androidx.annotation.StringRes val labelRes: Int)
 
@@ -252,13 +256,15 @@ fun CategoryFilterBar(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun RoomAndSortBar(
     rooms: List<String>,
     selectedRoom: String?,
     recentFirst: Boolean,
     onSelectRoom: (String?) -> Unit,
-    onSetRecentFirst: (Boolean) -> Unit
+    onSetRecentFirst: (Boolean) -> Unit,
+    horizontalPadding: Dp = 16.dp
 ) {
     val screenActive = LocalMotionActive.current
     var showRooms by remember { mutableStateOf(false) }
@@ -268,6 +274,7 @@ internal fun RoomAndSortBar(
     val selectedRoomLabel = selectedRoom ?: allRoomsLabel
     val roomExpansionLabel = stringResource(R.string.screen_room_expansion, selectedRoomLabel,
         stringResource(if (showRooms) R.string.screen_expanded else R.string.screen_collapsed))
+    val sortLabel = stringResource(R.string.screen_sort)
     val sortStateLabel = stringResource(if (recentFirst) R.string.screen_recent else R.string.screen_default_sort)
     LaunchedEffect(screenActive) {
         if (!screenActive) {
@@ -276,14 +283,22 @@ internal fun RoomAndSortBar(
         }
     }
 
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(Modifier.weight(1f)) {
+    val textMeasurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val labelStyle = MaterialTheme.typography.labelLarge
+    val roomTextWidth = maxOf(textMeasurer.measure(AnnotatedString(selectedRoomLabel), labelStyle, maxLines = 1).size.width,
+            textMeasurer.measure(AnnotatedString(allRoomsLabel), labelStyle, maxLines = 1).size.width)
+    val sortTextWidth = textMeasurer.measure(AnnotatedString(sortStateLabel), labelStyle, maxLines = 1).size.width
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = horizontalPadding, vertical = 6.dp)) {
+        val roomWidth = (with(density) { roomTextWidth.toDp() } + 78.dp).coerceAtMost(maxWidth)
+        val sortWidth = with(density) { sortTextWidth.toDp() } + 64.dp
+        val expandedSort = maxWidth >= 300.dp && roomWidth + 8.dp + sortWidth <= maxWidth
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+        Box(Modifier.width(roomWidth)) {
             val roomActive = selectedRoom != null
             FilledTonalButton(
                 onClick = { showRooms = true },
@@ -309,7 +324,7 @@ internal fun RoomAndSortBar(
                     text = selectedRoomLabel,
                     modifier = Modifier.weight(1f, fill = false),
                     style = MaterialTheme.typography.labelLarge,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
                 Spacer(Modifier.width(4.dp))
@@ -339,18 +354,20 @@ internal fun RoomAndSortBar(
             }
         }
         Box {
-            Surface(
-                shape = CircleShape,
-                color = if (recentFirst) MaterialTheme.colorScheme.secondaryContainer else ExpressiveSurface.card,
-                contentColor = if (recentFirst) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface
+            FilledTonalButton(
+                onClick = { showSort = true },
+                modifier = Modifier.heightIn(min = 48.dp).semantics {
+                    contentDescription = sortLabel
+                    stateDescription = sortStateLabel
+                },
+                contentPadding = if (expandedSort) PaddingValues(horizontal = 16.dp, vertical = 8.dp)
+                    else PaddingValues(12.dp),
+                shapes = ButtonDefaults.shapes()
             ) {
-                ActionIconButton(stringResource(R.string.screen_sort),
-                    onClick = { showSort = true },
-                    modifier = Modifier.semantics {
-                        stateDescription = sortStateLabel
-                    }
-                ) {
-                    Icon(Icons.AutoMirrored.Rounded.Sort, contentDescription = stringResource(R.string.screen_sort))
+                Icon(Icons.AutoMirrored.Rounded.Sort, contentDescription = null, modifier = Modifier.size(24.dp))
+                if (expandedSort) {
+                    Spacer(Modifier.width(8.dp))
+                    Text(sortStateLabel, maxLines = 1)
                 }
             }
             val sortOptions = listOf(
@@ -377,4 +394,5 @@ internal fun RoomAndSortBar(
             }
         }
     }
+}
 }

@@ -93,6 +93,8 @@ class TwoPaneFoundationRoborazziTest {
         scrollPane("two_pane_primary").performScrollToNode(hasText(app.getString(R.string.screen_add_remote)))
         compose.onNodeWithText(app.getString(R.string.screen_add_remote)).performClick()
         assertEquals(1, addClicks)
+        compose.onNodeWithText(app.getString(R.string.screen_all_rooms)).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription(app.getString(R.string.screen_sort)).performScrollTo().assertIsDisplayed()
         capture("home_480_after")
     }
 

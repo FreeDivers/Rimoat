@@ -22,7 +22,7 @@
     <string name="screen_collapsed">已收起</string>
     <string name="screen_sort">排序</string>
     <string name="screen_recent">最近使用</string>
-    <string name="screen_default_sort">默认排序</string>
+    <string name="screen_default_sort">名称</string>
     <string name="screen_favorite">收藏</string>
     <string name="screen_unfavorite">取消收藏</string>
     <string name="screen_favorited">已收藏</string>

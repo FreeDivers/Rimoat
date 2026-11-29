@@ -22,7 +22,7 @@
     <string name="screen_collapsed">折りたたみ済み</string>
     <string name="screen_sort">並べ替え</string>
     <string name="screen_recent">最近使った順</string>
-    <string name="screen_default_sort">標準の順序</string>
+    <string name="screen_default_sort">名前</string>
     <string name="screen_favorite">お気に入りに追加</string>
     <string name="screen_unfavorite">お気に入りから削除</string>
     <string name="screen_favorited">お気に入り</string>

@@ -78,7 +78,11 @@ class RemoteListViewModel(
                 remote.room.contains(query, ignoreCase = true) ||
                 labels[remote.category]?.contains(query, ignoreCase = true) == true
             matchesCategory && matchesQuery && (room == null || remote.room == room)
-        }.let { if (recent) it.sortedByDescending { remote -> remote.lastUsedAt } else it }
+        }.let { matches ->
+            if (recent) matches.sortedByDescending { it.lastUsedAt }
+            else matches.sortedWith(compareByDescending<RemoteProfile> { it.isFavorite }
+                .thenBy(String.CASE_INSENSITIVE_ORDER) { it.name })
+        }
     }.distinctUntilChanged { old, new ->
         old.size == new.size && old.indices.all { i ->
             old[i].copy(lastUsedAt = 0L, lastSentAt = 0L) == new[i].copy(lastUsedAt = 0L, lastSentAt = 0L)

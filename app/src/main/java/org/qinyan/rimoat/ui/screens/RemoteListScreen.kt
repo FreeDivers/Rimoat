@@ -314,7 +314,8 @@ fun RemoteListScreen(
                     selectedRoom = selectedRoom,
                     recentFirst = recentFirst,
                     onSetRecentFirst = viewModel::setRecentFirst,
-                    onSelectRoom = viewModel::selectRoom
+                    onSelectRoom = viewModel::selectRoom,
+                    horizontalPadding = if (wide) 0.dp else 16.dp
                 )
             }
             val remoteRow: @Composable (RemoteProfile, Int, Int, Modifier) -> Unit = { remote, index, count, itemModifier ->

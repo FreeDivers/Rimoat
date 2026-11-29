@@ -22,7 +22,7 @@
     <string name="screen_collapsed">Collapsed</string>
     <string name="screen_sort">Sort</string>
     <string name="screen_recent">Recently used</string>
-    <string name="screen_default_sort">Default order</string>
+    <string name="screen_default_sort">Name</string>
     <string name="screen_favorite">Add to favorites</string>
     <string name="screen_unfavorite">Remove from favorites</string>
     <string name="screen_favorited">Favorite</string>
