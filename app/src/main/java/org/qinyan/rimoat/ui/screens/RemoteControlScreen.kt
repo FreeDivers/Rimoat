@@ -381,7 +381,9 @@ private fun RemoteControlContent(
                         onCaptureChanged = { signal -> viewModel.updateLearningCapture(buttonToLearn.id, signal) },
                         onDismissRequest = { viewModel.dismissLearningDialog() },
                         onSaveLearnedButton = { btn, signal ->
-                            viewModel.saveLearnedButton(btn, signal)
+                            viewModel.saveLearnedButton(btn, signal) {
+                                org.qinyan.rimoat.ui.HapticHelper.performSaveSuccess(haptic, context)
+                            }
                         }
                     )
                 }

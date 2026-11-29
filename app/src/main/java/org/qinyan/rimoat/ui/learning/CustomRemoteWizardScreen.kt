@@ -123,7 +123,10 @@ fun CustomRemoteWizardScreen(viewModel: CustomRemoteWizardViewModel, onBack: () 
     val savedRemote by viewModel.savedRemote.collectAsStateWithLifecycle()
     val onCreated by rememberUpdatedState(onRemoteCreated)
     LaunchedEffect(active, savedRemote) {
-        if (active) savedRemote?.let(onCreated)
+        if (active) savedRemote?.let {
+            HapticHelper.performSaveSuccess(haptic, context)
+            onCreated(it)
+        }
     }
     DisposableEffect(viewModel) { onDispose { viewModel.onScreenStopped() } }
     org.qinyan.rimoat.ui.CancelOperationsOnStop(viewModel::onScreenStopped)
@@ -479,7 +482,7 @@ internal fun LearningReviewContent(page: CustomRemoteWizardUiState, onContinue: 
             enabled = !page.isSaving, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
         ) { Text(stringResource(R.string.screen_continue_learning)) }
         Button(
-            onClick = { HapticHelper.performSaveSuccess(haptic, context); onSave() },
+            onClick = { HapticHelper.performSelection(haptic, context); onSave() },
             shapes = ButtonDefaults.shapes(),
             enabled = page.learnedCount > 0 && !page.isSaving,
             modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)

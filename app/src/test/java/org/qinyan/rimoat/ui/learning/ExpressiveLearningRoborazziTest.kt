@@ -21,6 +21,12 @@ import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertFalse
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.serialization.encodeToString
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.cancel
+import org.qinyan.rimoat.BugFixInteractionRoborazziTest.CountingSystemVibrator
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -240,5 +246,101 @@ class ExpressiveLearningRoborazziTest {
             .assertIsDisplayed().performTouchInput { click() }
         assertEquals(1, confirms)
         assertEquals(1, dismisses)
+    }
+
+    @org.junit.After fun resetFontScale() { RuntimeEnvironment.setFontScale(1f) }
+
+    @Test
+    @Config(shadows = [CountingSystemVibrator::class])
+    fun wizardSaveFailureHasNoSuccessHapticAndRetryCompletesOnce() {
+        AppStrings.initialize(app)
+        val vibration = app.getSystemService(android.os.VibratorManager::class.java).defaultVibrator
+        val haptics = org.robolectric.shadow.api.Shadow.extract<CountingSystemVibrator>(vibration)
+        haptics.setHasVibrator(true)
+        val folder = java.nio.file.Files.createTempDirectory("learning-save").toFile()
+        val context = object : android.content.ContextWrapper(app) { override fun getFilesDir() = folder }
+        val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
+        val repository = org.qinyan.rimoat.data.RemoteRepository(context, scope)
+        runBlocking { repository.awaitLoaded() }
+        val storage = java.io.File(folder, "remotes")
+        check(storage.delete())
+        storage.writeText("unavailable")
+        val page = CustomRemoteWizardUiState(step = WizardStep.REVIEW, remoteName = "Saved remote",
+            keyQueue = listOf(WizardKeyItem("power", "Power", status = KeyLearnStatus.LEARNED, capturedSignal = signal)))
+        val vm = CustomRemoteWizardViewModel(repository = repository,
+            savedStateHandle = androidx.lifecycle.SavedStateHandle(mapOf("wizard_state" to kotlinx.serialization.json.Json.encodeToString(page))),
+            draftFile = java.io.File(folder, "draft.json"))
+        val store = androidx.lifecycle.ViewModelStore().apply { put("save", vm) }
+        var saved = 0
+        try {
+            compose.setContent { IrRemoteTheme(dynamicColor = false, darkTheme = false) {
+                CustomRemoteWizardScreen(vm, {}, { saved++ })
+            } }
+            capture("save_before")
+            compose.onNodeWithText(app.getString(R.string.screen_save)).performScrollTo().performClick()
+            compose.waitUntil(5000) { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle(); vm.uiState.value.errorMessage != null && !vm.uiState.value.isSaving }
+            assertEquals(0, saved)
+            assertFalse(haptics.effects.any { it == android.os.VibrationEffect.createOneShot(12L, 100) })
+            assertEquals(1, vm.uiState.value.learnedCount)
+            capture("save_failed")
+            check(storage.delete())
+            check(storage.mkdir())
+            compose.onNodeWithText(app.getString(R.string.screen_save)).performScrollTo().performClick()
+            compose.waitUntil(5000) { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle(); vm.savedRemote.value != null }
+            compose.waitForIdle()
+            assertEquals(1, saved)
+            assertEquals(1, haptics.effects.count { it == android.os.VibrationEffect.createOneShot(12L, 100) })
+        } finally {
+            compose.runOnIdle { store.clear() }
+            scope.cancel()
+            folder.deleteRecursively()
+        }
+    }
+
+    @Test
+    @Config(shadows = [CountingSystemVibrator::class])
+    fun singleButtonSaveFailureKeepsCaptureAndWaitsForSuccessfulCallback() {
+        AppStrings.initialize(app)
+        val vibration = app.getSystemService(android.os.VibratorManager::class.java).defaultVibrator
+        val haptics = org.robolectric.shadow.api.Shadow.extract<CountingSystemVibrator>(vibration)
+        haptics.setHasVibrator(true)
+        val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
+        val repository = org.qinyan.rimoat.data.RemoteRepository(app, scope)
+        runBlocking { repository.awaitLoaded() }
+        val learner = org.qinyan.rimoat.hardware.learning.IrLearnerManager(null, scope)
+        val transmitter = org.qinyan.rimoat.hardware.IrTransmitterManager(app, scope)
+        val button = RemoteButton("power", "Power")
+        val profile = org.qinyan.rimoat.data.RemoteProfile("save_test", "Remote", buttons = listOf(button))
+        val vm = org.qinyan.rimoat.ui.viewmodel.RemoteControlViewModel(profile.id, repository = repository,
+            initialProfile = profile, learnerManager = learner, transmitterManager = transmitter)
+        val store = androidx.lifecycle.ViewModelStore().apply { put("single_save", vm) }
+        var saved = 0
+        vm.startLearningButton(button)
+        try {
+            compose.setContent {
+                val saving by vm.isSavingButton.collectAsStateWithLifecycle()
+                val error by vm.learningError.collectAsStateWithLifecycle()
+                IrRemoteTheme(dynamicColor = false, darkTheme = false) {
+                    SingleButtonLearningDialog(button, learner, transmitter, {}, { btn, raw ->
+                        vm.saveLearnedButton(btn, raw) { saved++; org.qinyan.rimoat.ui.HapticHelper.performSaveSuccess(context = app) }
+                    }, isSaving = saving, saveError = error, initialCapturedSignal = signal)
+                }
+            }
+            capture("single_save_before", dialog = true)
+            compose.onNodeWithText(app.getString(R.string.screen_save_button)).performScrollTo().performClick()
+            compose.waitUntil(5000) { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle(); vm.learningError.value != null && !vm.isSavingButton.value }
+            assertEquals(0, saved)
+            assertFalse(haptics.effects.any { it == android.os.VibrationEffect.createOneShot(12L, 100) })
+            compose.onNodeWithContentDescription(app.getString(R.string.screen_received_waveform)).assertExists()
+            capture("single_save_failed", dialog = true)
+            runBlocking { repository.saveRemote(profile) }
+            compose.onNodeWithText(app.getString(R.string.screen_save_button)).performScrollTo().performClick()
+            compose.waitUntil(5000) { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle(); saved == 1 }
+            assertEquals(1, haptics.effects.count { it == android.os.VibrationEffect.createOneShot(12L, 100) })
+        } finally {
+            compose.runOnIdle { store.clear() }
+            learner.cancel()
+            scope.cancel()
+        }
     }
 }

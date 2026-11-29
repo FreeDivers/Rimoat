@@ -626,8 +626,11 @@ class AdversarialUiWorkflowTest {
         viewModel.startLearningButton(powerBtn)
 
         val learnedRaw = IrSignal.Raw(38000, intArrayOf(9000, 4500, 560, 560, 560, 1690))
-        viewModel.saveLearnedButton(powerBtn, learnedRaw)
+        var successfulSaves = 0
+        viewModel.saveLearnedButton(powerBtn, learnedRaw) { successfulSaves++ }
+        assertEquals(0, successfulSaves)
         testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(1, successfulSaves)
 
         // Dialog should be dismissed
         assertNull(viewModel.learningDialogButton.value)

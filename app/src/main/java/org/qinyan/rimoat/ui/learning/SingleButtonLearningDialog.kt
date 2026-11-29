@@ -276,7 +276,7 @@ fun SingleButtonLearningDialog(
             }
         },
         onSave = { signal ->
-            HapticHelper.performSaveSuccess(haptic, context)
+            HapticHelper.performSelection(haptic, context)
             onSaveLearnedButton(button, signal)
         },
         onDismiss = {

@@ -197,7 +197,7 @@ class RemoteControlViewModel(
         lastLearnedSave?.let { (button, signal) -> saveLearnedButton(button, signal) }
     }
 
-    fun saveLearnedButton(button: RemoteButton, signal: IrSignal.Raw) {
+    fun saveLearnedButton(button: RemoteButton, signal: IrSignal.Raw, onSaved: () -> Unit = {}) {
         if (_isSavingButton.value || !operationLifetime.isActive) return
         lastLearnedSave = button to signal
         _isSavingButton.value = true
@@ -220,7 +220,10 @@ class RemoteControlViewModel(
                         if (current.key != null) current else current.copy(key = invalidated.buttons.firstOrNull { it.id == current.id }?.key)
                     })
                 }
-                if (session == learningSession) dismissLearningDialog()
+                if (session == learningSession) {
+                    dismissLearningDialog()
+                    onSaved()
+                }
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
                 if (session == learningSession) {
