@@ -53,6 +53,7 @@ import java.io.File
 @LooperMode(LooperMode.Mode.PAUSED)
 @OptIn(ExperimentalRoborazziApi::class)
 class LandscapeLayoutRoborazziTest {
+    @get:Rule val screenshotErrors = org.junit.rules.ErrorCollector()
     @get:Rule
     val composeRule = createComposeRule()
 
@@ -133,8 +134,11 @@ class LandscapeLayoutRoborazziTest {
         composeRule.onAllNodes(androidx.compose.ui.test.hasContentDescription(description)).onFirst()
             .also { it.assertIsDisplayed() }.fetchSemanticsNode().boundsInRoot
 
-    private fun capture(name: String) =
-        composeRule.onRoot().captureRoboImage("src/test/screenshots/landscape_$name.webp", roborazziOptions = options)
+    private fun capture(name: String) {
+        screenshotErrors.checkSucceeds {
+            composeRule.onRoot().captureRoboImage("src/test/screenshots/landscape_$name.webp", roborazziOptions = options)
+        }
+    }
 
     @Test
     fun tvPanelUsesTwoPanesWithoutScrolling() {

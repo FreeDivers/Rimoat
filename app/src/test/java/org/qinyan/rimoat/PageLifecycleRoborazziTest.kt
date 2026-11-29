@@ -78,6 +78,7 @@ import org.robolectric.annotation.LooperMode
 @LooperMode(LooperMode.Mode.PAUSED)
 @OptIn(ExperimentalRoborazziApi::class)
 class PageLifecycleRoborazziTest {
+    @get:Rule val screenshotErrors = org.junit.rules.ErrorCollector()
     @get:Rule val compose = createEmptyComposeRule()
     private val app get() = RuntimeEnvironment.getApplication() as IrRemoteApplication
     private val options = RoborazziOptions(recordOptions = RoborazziOptions.RecordOptions(imageIoFormat = LosslessWebPImageIoFormat()))
@@ -93,8 +94,11 @@ class PageLifecycleRoborazziTest {
         compose.waitUntil(10_000) { compose.onAllNodesWithText(app.getString(res)).fetchSemanticsNodes().isNotEmpty() }
     }
 
-    private fun capture(name: String) {
-        compose.onRoot().captureRoboImage("src/test/screenshots/$name.webp", roborazziOptions = options)
+    private fun capture(name: String, dialog: Boolean = false) {
+        screenshotErrors.checkSucceeds {
+            (if (dialog) compose.onNode(isDialog()) else compose.onRoot()).captureRoboImage(
+                "src/test/screenshots/$name.webp", roborazziOptions = options)
+        }
     }
 
     @Test fun rotationConsumerDoesNotRecomposeForSearchOrTransmissionChanges() {
@@ -341,10 +345,7 @@ class PageLifecycleRoborazziTest {
                 .apply { isAccessible = true }
             scenario.onActivity { dispatchNewIntent.invoke(it, widgetIntent) }
             awaitText(R.string.screen_leave_learning_title)
-            compose.onNode(isDialog()).captureRoboImage(
-                "src/test/screenshots/page_lifecycle_wizard_leave_dialog.webp",
-                roborazziOptions = options
-            )
+            capture("page_lifecycle_wizard_leave_dialog", dialog = true)
 
             // Cancelling preserves the draft and stays on the wizard.
             compose.onNodeWithText(app.getString(R.string.screen_continue_learning)).performClick()

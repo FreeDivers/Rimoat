@@ -447,18 +447,22 @@ class RemotePagesTest {
             composeRule.waitForIdle()
             composeRule.onNodeWithContentDescription(app.getString(R.string.control_up)).assertIsDisplayed()
             composeRule.onNodeWithContentDescription(app.getString(R.string.control_ok)).assertIsDisplayed()
-            composeRule.onRoot().captureRoboImage(
-                "src/test/screenshots/remote_tv_learned_${localeSuffix}_portrait.webp",
-                roborazziOptions = options
-            )
+            screenshotErrors.checkSucceeds {
+                composeRule.onRoot().captureRoboImage(
+                    "src/test/screenshots/remote_tv_learned_${localeSuffix}_portrait.webp",
+                    roborazziOptions = options
+                )
+            }
             composeRule.onNodeWithText(app.getString(R.string.control_more_page)).performClick()
             composeRule.waitForIdle()
             composeRule.onNodeWithContentDescription(app.getString(R.string.control_play)).assertIsDisplayed()
             composeRule.onNodeWithText(app.getString(R.string.control_picture_group)).assertIsDisplayed()
-            composeRule.onRoot().captureRoboImage(
-                "src/test/screenshots/remote_tv_learned_${localeSuffix}_portrait_more.webp",
-                roborazziOptions = options
-            )
+            screenshotErrors.checkSucceeds {
+                composeRule.onRoot().captureRoboImage(
+                    "src/test/screenshots/remote_tv_learned_${localeSuffix}_portrait_more.webp",
+                    roborazziOptions = options
+                )
+            }
         } finally {
             store.clear()
         }
