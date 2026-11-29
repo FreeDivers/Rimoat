@@ -264,5 +264,7 @@
     <string name="control_demo_heading">Demo</string>
     <string name="control_auto_demo_fallback">No available devices. Using demo mode.</string>
     <string name="control_channel_not_ready">%1$s is not ready</string>
+    <string name="control_toggle_on">On</string>
+    <string name="control_toggle_off">Off</string>
 </resources>
 

@@ -1,5 +1,11 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+
 package org.qinyan.rimoat.ui.components
 
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.material3.FilledTonalIconToggleButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.material3.ButtonDefaults
 import android.app.Activity
 import android.content.Context
@@ -143,6 +149,12 @@ fun ScreenRotationHost(
         }
     }
 
+    DisposableEffect(activity) {
+        onDispose {
+            if (activity?.isChangingConfigurations != true) restoreOrientation(activity)
+        }
+    }
+
     val currentPromptKey = if (isTargetRotationScreen && isExternalIrConnected) targetScreenKey else ""
     val shouldShowPrompt = isTargetRotationScreen &&
         isExternalIrConnected &&
@@ -257,22 +269,23 @@ fun ScreenRotationIconButton(
     val label = stringResource(
         if (isRotated) R.string.screen_restore_orientation else R.string.screen_rotate_screen
     )
-    ActionIconButton(
-        label = label,
-        onClick = {
-            HapticHelper.performSelection(haptic, context)
-            rotationState.onToggleRotation()
-        },
-        modifier = modifier,
-        enabled = enabled
-    ) {
-        Icon(
-            imageVector = Icons.Rounded.ScreenRotation,
-            contentDescription = null,
-            tint = if (isRotated) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-        )
+    val stateLabel = stringResource(if (isRotated) R.string.control_toggle_on else R.string.control_toggle_off)
+    ActionTooltip(label) {
+        FilledTonalIconToggleButton(
+            checked = isRotated,
+            onCheckedChange = {
+                HapticHelper.performSelection(haptic, context)
+                rotationState.onToggleRotation()
+            },
+            modifier = modifier.semantics { stateDescription = stateLabel },
+            enabled = enabled,
+            shapes = IconButtonDefaults.toggleableShapes()
+        ) {
+            Icon(Icons.Rounded.ScreenRotation, contentDescription = label)
+        }
     }
 }
+
 
 @Composable
 fun ScreenRotationPromptDialog(

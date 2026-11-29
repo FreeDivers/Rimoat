@@ -262,5 +262,7 @@
     <string name="control_demo_heading">示範</string>
     <string name="control_auto_demo_fallback">沒有可用裝置，正在使用示範模式</string>
     <string name="control_channel_not_ready">%1$s 尚未就緒</string>
+    <string name="control_toggle_on">已開啟</string>
+    <string name="control_toggle_off">已關閉</string>
 </resources>
 

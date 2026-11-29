@@ -262,5 +262,7 @@
     <string name="control_demo_heading">演示</string>
     <string name="control_auto_demo_fallback">没有可用设备，正在使用演示模式</string>
     <string name="control_channel_not_ready">%1$s 未就绪</string>
+    <string name="control_toggle_on">已开启</string>
+    <string name="control_toggle_off">已关闭</string>
 </resources>
 

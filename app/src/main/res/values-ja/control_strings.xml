@@ -262,5 +262,7 @@
     <string name="control_demo_heading">デモ</string>
     <string name="control_auto_demo_fallback">使用可能なデバイスがないため、デモモードを使用しています</string>
     <string name="control_channel_not_ready">%1$s は準備できていません</string>
+    <string name="control_toggle_on">オン</string>
+    <string name="control_toggle_off">オフ</string>
 </resources>
 

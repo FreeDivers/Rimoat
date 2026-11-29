@@ -1,5 +1,6 @@
 package org.qinyan.rimoat.ui.screens
 
+import androidx.compose.ui.test.*
 import android.app.Activity
 import android.content.pm.ActivityInfo
 import androidx.activity.ComponentActivity
@@ -83,6 +84,64 @@ class ScreenRotationRoborazziTest {
             imageIoFormat = LosslessWebPImageIoFormat()
         )
     )
+
+    @Test fun configurationTeardownKeepsAppliedOrientation() {
+        val app = RuntimeEnvironment.getApplication()
+        val preferences = ThemePreferences(app).apply {
+            setAutoRotateScreen(true); setSuppressRotationPrompt(true)
+            setRotationCondition(ScreenRotationCondition.ALWAYS)
+            setRotationDirection(ScreenRotationDirection.LANDSCAPE)
+        }
+        var visible by mutableStateOf(true)
+        composeRule.activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR
+        composeRule.setContent {
+            IrRemoteTheme(dynamicColor = false) {
+                if (visible) ScreenRotationHost(preferences, true, "remote", false) { ScreenRotationIconButton() }
+            }
+        }
+        composeRule.waitForIdle()
+        assertEquals(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE, composeRule.activity.requestedOrientation)
+        try {
+            composeRule.runOnIdle {
+                org.robolectric.util.ReflectionHelpers.setField(composeRule.activity, "mChangingConfigurations", true)
+                assertTrue(composeRule.activity.isChangingConfigurations)
+                visible = false
+            }
+            composeRule.waitForIdle()
+            assertEquals(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE, composeRule.activity.requestedOrientation)
+        } finally {
+            org.robolectric.util.ReflectionHelpers.setField(composeRule.activity, "mChangingConfigurations", false)
+        }
+    }
+
+    @Test fun removingRotationHostRestoresOrientationAndDisabledToggleDoesNothing() {
+        val app = RuntimeEnvironment.getApplication()
+        AppStrings.initialize(app)
+        val preferences = ThemePreferences(app).apply {
+            setAutoRotateScreen(false); setSuppressRotationPrompt(true)
+            setRotationDirection(ScreenRotationDirection.LANDSCAPE)
+        }
+        var visible by mutableStateOf(true)
+        var enabled by mutableStateOf(false)
+        composeRule.activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR
+        composeRule.setContent {
+            IrRemoteTheme(dynamicColor = false) {
+                if (visible) ScreenRotationHost(preferences, true, "remote", false) {
+                    ScreenRotationIconButton(enabled = enabled)
+                }
+            }
+        }
+        val toggle = composeRule.onNodeWithContentDescription(app.getString(R.string.screen_rotate_screen))
+        toggle.assertIsOff().assertIsNotEnabled().performTouchInput { click() }
+        assertEquals(ActivityInfo.SCREEN_ORIENTATION_SENSOR, composeRule.activity.requestedOrientation)
+        composeRule.runOnIdle { enabled = true }
+        toggle.assertIsEnabled().performClick()
+        composeRule.onNodeWithContentDescription(app.getString(R.string.screen_restore_orientation)).assertIsOn()
+        assertEquals(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE, composeRule.activity.requestedOrientation)
+        composeRule.runOnIdle { visible = false }
+        composeRule.waitForIdle()
+        assertEquals(ActivityInfo.SCREEN_ORIENTATION_SENSOR, composeRule.activity.requestedOrientation)
+    }
 
     @Test
     fun externalIrPromptAndTopBarRotationWorkAcrossRemoteLearningAndMatchingScreens() {
