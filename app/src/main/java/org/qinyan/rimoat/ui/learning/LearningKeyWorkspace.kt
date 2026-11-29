@@ -293,8 +293,15 @@ private fun LearningKeyTile(
 @Composable
 private fun LearningReceiverCountdown(learner: () -> LearningState) {
     val listening = learner() as? LearningState.Listening
-    IrListeningRipple(remainingSeconds = listening?.remainingSeconds ?: 30,
-        totalSeconds = listening?.totalSeconds ?: 30)
+    if (listening != null) {
+        IrListeningRipple(remainingSeconds = listening.remainingSeconds, totalSeconds = listening.totalSeconds)
+    } else {
+        val preparing = stringResource(R.string.learning_receiver_preparing)
+        Box(Modifier.widthIn(min = 96.dp).heightIn(min = 96.dp)
+            .semantics { contentDescription = preparing; liveRegion = LiveRegionMode.Polite }, contentAlignment = Alignment.Center) {
+            ContainedLoadingIndicator(modifier = Modifier.size(56.dp).testTag("learning_receiver_preparing"))
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)

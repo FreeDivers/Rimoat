@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="learning_skip_remaining">跳过其余</string>
+    <string name="learning_receiver_preparing">正在准备接收器</string>
 </resources>

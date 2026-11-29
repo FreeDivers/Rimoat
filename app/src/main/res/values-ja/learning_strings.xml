@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="learning_skip_remaining">残りをスキップ</string>
+    <string name="learning_receiver_preparing">受信機を準備中</string>
 </resources>
