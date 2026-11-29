@@ -10,6 +10,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import org.qinyan.rimoat.data.*
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.drop
+import androidx.compose.ui.platform.testTag
 
 /** The indicator and gestures use one PagerState; each page owns its vertical scroll state. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -25,7 +27,10 @@ fun RemoteControlPages(
     val motion = MaterialTheme.motionScheme
     val pager = rememberPagerState(initialPage = selectedPage, pageCount = { 2 })
     LaunchedEffect(selectedPage) { if (pager.currentPage != selectedPage) pager.scrollToPage(selectedPage) }
-    LaunchedEffect(pager.currentPage) { onPageSelected(pager.currentPage) }
+    val currentOnPageSelected by rememberUpdatedState(onPageSelected)
+    LaunchedEffect(pager) {
+        snapshotFlow { pager.settledPage }.drop(1).collect { currentOnPageSelected(it) }
+    }
     val scope = rememberCoroutineScope()
     Column(Modifier.fillMaxSize()) {
         ExpressivePageSwitcher(
@@ -35,7 +40,7 @@ fun RemoteControlPages(
                 scope.launch { pager.animateScrollToPage(index, animationSpec = motion.defaultSpatialSpec()) }
             }
         )
-        HorizontalPager(state = pager, modifier = Modifier.weight(1f).fillMaxWidth(), key = { it }) { page ->
+        HorizontalPager(state = pager, modifier = Modifier.weight(1f).fillMaxWidth().testTag("remote_pages"), key = { it }) { page ->
             content(page == 1)
         }
     }

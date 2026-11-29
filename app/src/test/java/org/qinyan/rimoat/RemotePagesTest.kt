@@ -1,5 +1,13 @@
 package org.qinyan.rimoat
 
+import androidx.compose.runtime.*
+import androidx.compose.ui.test.*
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.Modifier
+import androidx.compose.material3.Text
+import org.qinyan.rimoat.ui.components.RemoteControlPages
 import android.app.Application
 import android.content.ContextWrapper
 import android.os.Looper
@@ -79,6 +87,48 @@ class RemotePagesTest {
             RemoteButton("key_$index", label, rawPattern = listOf(9000, 4500, 560))
         }
     ))
+
+    @Test fun pagerReportsOnlySettledChangesAndUsesLatestCallback() {
+        val changes = mutableListOf<Int>()
+        val oldChanges = mutableListOf<Int>()
+        var latest by mutableStateOf(false)
+        var selected by mutableStateOf(0)
+        composeRule.setContent {
+            IrRemoteTheme(dynamicColor = false) {
+                RemoteControlPages(hasMore = true, selectedPage = selected,
+                    onPageSelected = if (latest) ({ changes += it; selected = it })
+                        else ({ oldChanges += it; selected = it })) { more ->
+                    Box(Modifier.fillMaxSize()) { Text(if (more) "Extensions" else "Controls") }
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        assertTrue(oldChanges.isEmpty())
+        composeRule.runOnIdle { latest = true }
+        composeRule.mainClock.autoAdvance = false
+        val pager = composeRule.onNodeWithTag("remote_pages")
+        pager.performTouchInput {
+            down(center)
+            moveBy(Offset(-width * .65f, 0f), delayMillis = 300)
+        }
+        composeRule.mainClock.advanceTimeByFrame()
+        assertTrue(changes.isEmpty())
+        pager.performTouchInput {
+            moveBy(Offset(width * .65f, 0f), delayMillis = 300)
+            up()
+        }
+        composeRule.mainClock.autoAdvance = true
+        composeRule.waitForIdle()
+        assertTrue(changes.isEmpty())
+        pager.performTouchInput { swipeLeft() }
+        composeRule.waitForIdle()
+        assertEquals(listOf(1), changes)
+        assertTrue(oldChanges.isEmpty())
+        assertEquals(1, selected)
+        pager.performTouchInput { swipeRight() }
+        composeRule.waitForIdle()
+        assertEquals(listOf(1, 0), changes)
+    }
 
     @Test fun televisionKeepsDigitsAndDirectionKeysOnRegularPage() {
         val p = remote(DeviceCategory.TV, listOf("电源", "上", "下", "左", "右", "OK", "返回", "0", "1", "播放", "字幕"))
