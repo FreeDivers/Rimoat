@@ -33,6 +33,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -188,7 +189,7 @@ fun RoomManagementScreen(viewModel: RoomViewModel, onBack: () -> Unit) {
             val detailItems: androidx.compose.foundation.lazy.LazyListScope.() -> Unit = {
                 if (room != null && destination.assigning) {
                     item {
-                        Text(room, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 10.dp))
+                        Text(room, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 10.dp).semantics { heading() })
                     }
                     if (remotes.isEmpty()) item(key = "assign_empty") {
                         Text(stringResource(R.string.screen_no_remotes), color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -249,7 +250,7 @@ fun RoomManagementScreen(viewModel: RoomViewModel, onBack: () -> Unit) {
                     }
                     item {
                         Text(stringResource(R.string.screen_remote), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp))
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp).semantics { heading() })
                     }
                     if (members.isEmpty()) item(key = "room_empty") {
                         Text(stringResource(R.string.screen_no_remotes),

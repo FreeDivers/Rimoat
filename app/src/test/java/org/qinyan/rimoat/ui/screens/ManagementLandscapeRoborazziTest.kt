@@ -187,6 +187,8 @@ class ManagementLandscapeRoborazziTest {
         scrollToLastMember()
         assertEquals(before, assign.fetchSemanticsNode().boundsInRoot)
         assign.performClick()
+        composeRule.onNode(hasText("Study") and SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading) and hasAnyAncestor(hasTestTag("two_pane_secondary")))
+            .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
         scrollToLastMember()
         capture("rooms_many_assigning")
         composeRule.onNodeWithText(app.getString(R.string.screen_done)).assertIsDisplayed().performClick()
@@ -229,6 +231,13 @@ class ManagementLandscapeRoborazziTest {
         }
         assertEquals(2f, app.resources.configuration.fontScale, 0f)
         composeRule.onNodeWithText("Study").performClick()
+        composeRule.onNode(hasText(app.getString(R.string.screen_remote)) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+            .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+        composeRule.onNodeWithText(app.getString(R.string.screen_assign_remotes)).performClick()
+        composeRule.onNode(hasText("Study") and SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)).assertExists()
+        composeRule.onNode(hasText("Remote") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Checkbox)).assertIsOn()
+        capture("rooms_assignment_$name")
+        composeRule.onNodeWithText(app.getString(R.string.screen_done)).performClick()
         fun openMove() {
             composeRule.onNodeWithContentDescription(app.getString(R.string.screen_manage_name, "Remote")).performScrollTo().performClick()
             composeRule.onNodeWithText(app.getString(R.string.room_action_move)).performClick()
