@@ -109,7 +109,7 @@ fun RemoteSearchBar(
                 onSearch = { keyboard?.hide(); focus.clearFocus() },
                 expanded = false,
                 onExpandedChange = {},
-                placeholder = { Text(placeholder, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
+                placeholder = { Text(placeholder, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
                 leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                 trailingIcon = {
                     if (query.isNotEmpty()) ActionIconButton(clearSearchLabel, onClick = { onQueryChange("") }) {

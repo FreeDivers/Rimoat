@@ -303,7 +303,7 @@ fun RemoteListScreen(
                 org.qinyan.rimoat.ui.components.RemoteSearchBar(
                     query = searchQuery,
                     onQueryChange = viewModel::setSearchQuery,
-                    placeholder = stringResource(R.string.screen_search_remote),
+                    placeholder = stringResource(if (wide && maxWidth < 600.dp) R.string.screen_search_short else R.string.screen_search_remote),
                     modifier = barModifier,
                     focusController = searchFocus
                 )
@@ -352,7 +352,7 @@ fun RemoteListScreen(
                 }
             }
             if (wide) {
-                TwoPaneLayout(primaryFraction = .4f, primaryMaxWidth = 320.dp, primary = {
+                TwoPaneLayout(primaryFraction = .4f, primaryMaxWidth = 320.dp, primaryMinWidth = 200.dp, primary = {
                     Column(Modifier.fillMaxSize().testTag("home_filters").verticalScroll(filtersScroll),
                         verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (!trulyEmpty) {

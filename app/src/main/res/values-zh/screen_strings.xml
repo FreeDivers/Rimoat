@@ -204,4 +204,5 @@
     <string name="screen_discard_and_switch">放弃并跳转</string>
     <string name="add_brand_empty_category">此电器类型暂无品牌。</string>
     <string name="add_brand_loading_codes">正在加载%1$s的遥控方案</string>
+    <string name="screen_search_short">搜索</string>
 </resources>

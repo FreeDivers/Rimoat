@@ -84,6 +84,7 @@ class TwoPaneFoundationRoborazziTest {
         val right = compose.onNodeWithTag("two_pane_secondary").fetchSemanticsNode().boundsInRoot
         assertTrue(left.right < right.left)
         assertTrue(right.width > 240)
+        assertTrue(left.width >= 200f)
         capture("home_480_before")
         compose.onNode(hasSetTextAction()).performTextInput("客厅")
         compose.waitUntil(5_000) { vm.home.filteredRemotes.value.size == 1 }

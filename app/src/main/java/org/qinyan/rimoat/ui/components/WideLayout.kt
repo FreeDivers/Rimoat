@@ -75,6 +75,7 @@ fun TwoPaneLayout(
     modifier: Modifier = Modifier,
     primaryFraction: Float = .5f,
     primaryMaxWidth: Dp = Dp.Infinity,
+    primaryMinWidth: Dp = 0.dp,
     contentPadding: PaddingValues? = null,
     primary: @Composable () -> Unit,
     secondary: @Composable () -> Unit,
@@ -85,7 +86,8 @@ fun TwoPaneLayout(
         val direction = LocalLayoutDirection.current
         val horizontalPadding = padding.calculateLeftPadding(direction) + padding.calculateRightPadding(direction)
         val available = (maxWidth - horizontalPadding - spacing).coerceAtLeast(0.dp)
-        val primaryWidth = (available * primaryFraction.coerceIn(.3f, .7f)).coerceAtMost(primaryMaxWidth)
+        val primaryWidth = (available * primaryFraction.coerceIn(.3f, .7f))
+            .coerceAtLeast(primaryMinWidth).coerceAtMost(primaryMaxWidth).coerceAtMost(available)
         Row(
             Modifier.fillMaxSize().padding(padding),
             horizontalArrangement = Arrangement.spacedBy(spacing)
