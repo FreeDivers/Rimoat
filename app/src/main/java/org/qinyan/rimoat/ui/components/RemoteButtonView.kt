@@ -65,7 +65,8 @@ fun RemoteButtonView(
     onUnavailable: (() -> Unit)? = null,
     buttonId: String = "",
     builtinLabel: String? = null,
-    buttonKey: ButtonKey? = null
+    buttonKey: ButtonKey? = null,
+    labelMinHeight: Dp = RemoteControlSizes.LabelMinHeight
 ) {
     SoundEffectOnInteraction(enabled = false) {
     MaterialTheme(motionScheme = MotionScheme.standard()) {
@@ -190,7 +191,7 @@ fun RemoteButtonView(
                     }
                 }
             } else Box(
-                Modifier.padding(top = labelTopPadding).heightIn(min = RemoteControlSizes.LabelMinHeight),
+                Modifier.padding(top = labelTopPadding).heightIn(min = labelMinHeight),
                 contentAlignment = Alignment.Center
             ) { Text(
                 label,

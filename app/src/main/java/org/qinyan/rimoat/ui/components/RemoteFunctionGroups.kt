@@ -7,6 +7,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import org.qinyan.rimoat.data.RemoteButton
 import org.qinyan.rimoat.data.AcAction
 import org.qinyan.rimoat.data.buttonKey
@@ -132,10 +133,16 @@ internal fun RemoteFunctionGrid(buttons: List<RemoteButton>, onSend: (RemoteButt
     enabled: (RemoteButton) -> Boolean = { it.hasSignal },
     buttonContent: (@Composable RowScope.(RemoteButton) -> Unit)? = null,
     onUnavailable: ((RemoteButton) -> Unit)? = null,
-    buttonLabel: (RemoteButton) -> String = { localizedButtonLabel(it) }) {
+    buttonLabel: (RemoteButton) -> String = { localizedButtonLabel(it) },
+    availableHeight: Dp = Dp.Infinity) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val columns = extensionColumns(buttons.map(buttonLabel), maxWidth).coerceAtMost(buttons.size.coerceAtLeast(1))
-        RemoteFunctionGridRows(buttons, columns, onSend, onLearn, learning, onRepeat, enabled, buttonContent, onUnavailable, buttonLabel)
+        val rows = ((buttons.size + columns - 1) / columns).coerceAtLeast(1)
+        val labelHeight = if (availableHeight == Dp.Infinity) RemoteControlSizes.LabelMinHeight else
+            ((availableHeight - RemoteControlSizes.RowGap * (rows - 1)) / rows -
+                RemoteControlSizes.PowerDiameter - RemoteControlSizes.labelTopPadding(true))
+                .coerceIn(0.dp, RemoteControlSizes.LabelMinHeight)
+        RemoteFunctionGridRows(buttons, columns, onSend, onLearn, learning, onRepeat, enabled, buttonContent, onUnavailable, buttonLabel, labelHeight)
     }
 }
 
@@ -150,7 +157,8 @@ private fun RemoteFunctionGridRows(
     enabled: (RemoteButton) -> Boolean,
     buttonContent: (@Composable RowScope.(RemoteButton) -> Unit)?,
     onUnavailable: ((RemoteButton) -> Unit)?,
-    buttonLabel: (RemoteButton) -> String
+    buttonLabel: (RemoteButton) -> String,
+    labelMinHeight: Dp = RemoteControlSizes.LabelMinHeight
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(RemoteControlSizes.RowGap)) {
         buttons.chunked(columns).forEach { row ->
@@ -164,7 +172,7 @@ private fun RemoteFunctionGridRows(
                         onUnavailable = onUnavailable?.let { explain -> { explain(button) } },
                         diameter = if (isPower) RemoteControlSizes.PowerDiameter else RemoteControlSizes.RegularDiameter,
                         variant = if (isPower) RemoteButtonVariant.POWER else RemoteButtonVariant.STANDARD,
-                        buttonId = button.id, builtinLabel = button.builtinLabel, buttonKey = button.key)
+                        buttonId = button.id, builtinLabel = button.builtinLabel, buttonKey = button.key, labelMinHeight = labelMinHeight)
                 }
                 repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
             }

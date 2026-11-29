@@ -17,10 +17,20 @@ import androidx.compose.ui.unit.dp
 
 /** Fade only edges that still have scrollable content beyond them. */
 @Composable
-fun Modifier.scrollEdgeFade(state: ScrollState): Modifier {
+fun Modifier.scrollEdgeFade(state: ScrollState, vertical: Boolean = false): Modifier {
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     return graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
         drawContent()
+        if (vertical) {
+            val edge = 24.dp.toPx().coerceAtMost(size.height / 2)
+            if (state.canScrollBackward) drawRect(
+                Brush.verticalGradient(listOf(Color.Transparent, Color.Black), 0f, edge),
+                size = Size(size.width, edge), blendMode = BlendMode.DstIn)
+            if (state.canScrollForward) drawRect(
+                Brush.verticalGradient(listOf(Color.Black, Color.Transparent), size.height - edge, size.height),
+                topLeft = Offset(0f, size.height - edge), size = Size(size.width, edge), blendMode = BlendMode.DstIn)
+            return@drawWithContent
+        }
         val edge = 16.dp.toPx().coerceAtMost(size.width / 2)
         val fadeLeft = if (rtl) state.canScrollForward else state.canScrollBackward
         val fadeRight = if (rtl) state.canScrollBackward else state.canScrollForward

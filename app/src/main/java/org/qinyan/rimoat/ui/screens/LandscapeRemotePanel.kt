@@ -215,7 +215,8 @@ internal fun LandscapeRemotePanel(
                         MeasuredPanelSections(availableHeight, hasCommon = split.common.isNotEmpty(), common = {
                             if (split.common.isNotEmpty()) {
                                 RemoteKeyCard {
-                                    RemoteFunctionGrid(split.common, onSendButton, onLearnButton, isLearningMode, onRepeatButton, onUnavailable = explain)
+                                    RemoteFunctionGrid(split.common, onSendButton, onLearnButton, isLearningMode, onRepeatButton,
+                                        onUnavailable = explain, availableHeight = (availableHeight - 40.dp).coerceAtLeast(48.dp))
                                 }
                             }
                         }) { remainingHeight ->
@@ -274,7 +275,8 @@ private fun MeasuredPanelSections(
 @Composable
 private fun PanelScroll(tag: String, state: ScrollState, content: @Composable ColumnScope.() -> Unit) {
     Column(
-        Modifier.fillMaxSize().testTag(tag).verticalScroll(state).padding(vertical = 8.dp),
+        Modifier.fillMaxSize().testTag(tag)
+            .then(if (tag == "remote_secondary") Modifier.scrollEdgeFade(state, vertical = true) else Modifier).verticalScroll(state).padding(vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(16.dp), content = content
     )
