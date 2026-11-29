@@ -50,13 +50,14 @@ import org.qinyan.rimoat.ui.components.TwoPaneLayout
 import org.qinyan.rimoat.ui.components.rememberWideLayout
 import org.qinyan.rimoat.ui.components.recordItems
 import org.qinyan.rimoat.ui.components.replay
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun WidgetConfigurationScreen(app: IrRemoteApplication, widgetId: Int, kind: WidgetKind,
                                       onCancel: () -> Unit, onSaved: () -> Unit) {
     val context = LocalContext.current
-    val snapshot by app.widgets.state.collectAsState()
+    val snapshot by app.widgets.state.collectAsStateWithLifecycle()
     // Serialize only for state saving, not on every selection or reordering click.
     var draft by rememberSaveable(stateSaver = Saver<WidgetConfiguration?, String>(
         save = { it?.let { value -> Json.encodeToString(value) }.orEmpty() },

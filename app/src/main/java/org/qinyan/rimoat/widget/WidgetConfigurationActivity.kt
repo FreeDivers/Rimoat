@@ -15,6 +15,7 @@ import org.qinyan.rimoat.IrRemoteApplication
 import org.qinyan.rimoat.ui.theme.IrRemoteTheme
 import kotlinx.coroutines.launch
 import androidx.compose.ui.platform.LocalView
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 class WidgetConfigurationActivity : AppCompatActivity() {
     private val refreshRateController by lazy { org.qinyan.rimoat.ui.DisplayRefreshRateController(this) }
@@ -47,9 +48,9 @@ class WidgetConfigurationActivity : AppCompatActivity() {
                 refreshRateController.bind(composeView)
                 onDispose { refreshRateController.bind(null) }
             }
-            val dynamic by app.themePreferences.useDynamicColor.collectAsState()
-            val colorMode by app.themePreferences.colorMode.collectAsState()
-            val pureBlack by app.themePreferences.pureBlackBackground.collectAsState()
+            val dynamic by app.themePreferences.useDynamicColor.collectAsStateWithLifecycle()
+            val colorMode by app.themePreferences.colorMode.collectAsStateWithLifecycle()
+            val pureBlack by app.themePreferences.pureBlackBackground.collectAsStateWithLifecycle()
             IrRemoteTheme(colorMode = colorMode, dynamicColor = dynamic, pureBlackBackground = pureBlack) {
                 WidgetConfigurationScreen(app, widgetId, kind, onCancel = ::finish,
                     onSaved = { setResult(Activity.RESULT_OK, result); finish() })
