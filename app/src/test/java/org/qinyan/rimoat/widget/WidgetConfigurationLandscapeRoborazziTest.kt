@@ -1,12 +1,5 @@
 package org.qinyan.rimoat.widget
 
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Input
-import org.qinyan.rimoat.ui.components.resolveButtonIcon
-import androidx.compose.ui.semantics.SemanticsProperties
 import android.app.Activity
 import android.os.Looper
 import android.view.View
@@ -17,6 +10,14 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Input
 import com.github.takahirom.roborazzi.*
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
@@ -35,6 +36,7 @@ import org.qinyan.rimoat.data.ButtonKey
 import org.qinyan.rimoat.data.RemoteButton
 import org.qinyan.rimoat.data.RemoteProfile
 import org.qinyan.rimoat.ui.theme.IrRemoteTheme
+import org.qinyan.rimoat.ui.components.resolveButtonIcon
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Robolectric
 import org.robolectric.RuntimeEnvironment
@@ -228,6 +230,12 @@ class WidgetConfigurationLandscapeRoborazziTest {
                 composeRule.onNode(isDialog()).captureRoboImage("src/test/screenshots/widget_configuration_landscape_chooser.webp", roborazziOptions = options)
             }
             composeRule.onNode(hasText("Input") and dialog).performClick()
+            composeRule.onNode(hasText("Input") and dialog).assertIsOff()
+            screenshotDifferences.collectScreenshotDifference {
+                composeRule.onNode(isDialog()).captureRoboImage("src/test/screenshots/widget_configuration_landscape_chooser_unchecked.webp", roborazziOptions = options)
+            }
+            composeRule.onNode(hasText("Input") and dialog).performClick().assertIsOn()
+            composeRule.onNode(hasText(app.getString(R.string.widget_cancel)) and dialog).performClick()
             composeRule.onNode(isDialog()).assertDoesNotExist()
             configurationPane.performScrollToNode(hasText(app.getString(R.string.widget_list)))
             val heading = composeRule.onNodeWithText(app.getString(R.string.widget_button_layout))
@@ -297,6 +305,12 @@ class WidgetConfigurationLandscapeRoborazziTest {
                 )
             }
             composeRule.onNode(hasText("Mute") and dialog).performClick()
+            composeRule.onNode(hasText("Mute") and dialog).assertIsOn()
+            screenshotDifferences.collectScreenshotDifference {
+                composeRule.onNode(isDialog()).captureRoboImage("src/test/screenshots/widget_configuration_landscape_status_selected.webp", roborazziOptions = options)
+            }
+            assertEquals(initial, app.widgets.store.configurations.value[widgetId])
+            composeRule.onNode(hasText(app.getString(R.string.widget_done)) and dialog).performClick()
             composeRule.onNode(isDialog()).assertDoesNotExist()
             composeRule.onNodeWithText(app.getString(R.string.widget_done)).assertIsDisplayed()
             composeRule.onNodeWithText(app.getString(R.string.widget_done)).performClick()
@@ -308,6 +322,67 @@ class WidgetConfigurationLandscapeRoborazziTest {
             app.transmitterManager.release()
             app.learnerManager.unregisterReceiver()
             runBlocking { app.applicationScope.coroutineContext[Job]!!.cancelAndJoin() }
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h640dp-port-mdpi")
+    fun lightLargeTextStatusSelectionCanBeCancelledAndCommitted() = exerciseLargeTextSelection("light", false, false, false)
+
+    @Test
+    @Config(qualifiers = "zh-rCN-w320dp-h640dp-port-night-mdpi")
+    fun darkLargeTextStatusSelectionCanBeCancelledAndCommitted() = exerciseLargeTextSelection("dark", true, false, false)
+
+    @Test
+    @Config(qualifiers = "b+zh+Hant-w320dp-h640dp-port-night-mdpi")
+    fun amoledLargeTextStatusSelectionCanBeCancelledAndCommitted() = exerciseLargeTextSelection("amoled", true, true, false)
+
+    @Test
+    @Config(qualifiers = "ja-rJP-w320dp-h640dp-port-mdpi")
+    fun dynamicLargeTextStatusSelectionCanBeCancelledAndCommitted() = exerciseLargeTextSelection("dynamic", false, false, true)
+
+    private fun exerciseLargeTextSelection(name: String, dark: Boolean, black: Boolean, dynamic: Boolean) {
+        RuntimeEnvironment.setFontScale(2f)
+        assertEquals(2f, RuntimeEnvironment.getApplication().resources.configuration.fontScale, 0f)
+        withConfiguration(WidgetKind.STATUS, dark, black, dynamic) { fixture ->
+            val app = RuntimeEnvironment.getApplication()
+            val initial = fixture.draft
+            val list = composeRule.onNode(hasScrollAction())
+            capture("widget_configuration_${name}_large_before")
+            list.performScrollToNode(hasText(app.getString(R.string.widget_category_remote)))
+            composeRule.onNodeWithText(app.getString(R.string.widget_category_remote))
+                .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+            list.performScrollToNode(hasText(fixture.profile.name))
+            val remoteRow = composeRule.onNode(hasText(fixture.profile.name) and hasClickAction())
+            remoteRow.assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+            assertEquals(app.getString(R.string.widget_select_remote),
+                remoteRow.fetchSemanticsNode().config[SemanticsActions.OnClick].label)
+            remoteRow.performClick()
+            val dialog = hasAnyAncestor(isDialog())
+            composeRule.onNode(hasText(fixture.profile.name) and dialog).assertIsSelected().performClick()
+            assertEquals(initial, fixture.draft)
+            composeRule.onNode(isDialog()).assertDoesNotExist()
+            list.performScrollToNode(hasText(app.getString(R.string.widget_add_shortcut)))
+            composeRule.onNodeWithText(app.getString(R.string.widget_add_shortcut)).performClick()
+            composeRule.onNode(hasText("Input") and dialog).assertIsOn()
+            composeRule.onNode(hasText("Input") and dialog).performClick().assertIsOff()
+            composeRule.onNode(hasText("Mute") and dialog).performScrollTo().performClick().assertIsOn()
+            assertEquals(initial, fixture.draft)
+            capture("widget_configuration_${name}_large_selection", dialog = true)
+            composeRule.onNode(hasText(app.getString(R.string.widget_cancel)) and dialog).assertIsDisplayed().performClick()
+            assertEquals(initial, fixture.draft)
+            composeRule.onNodeWithText(app.getString(R.string.widget_add_shortcut)).performClick()
+            composeRule.onNode(hasText("Input") and dialog).assertIsOn().performClick()
+            composeRule.onNode(hasText("Mute") and dialog).performScrollTo().performClick()
+            composeRule.onNode(hasText(app.getString(R.string.widget_done)) and dialog).assertIsDisplayed().performClick()
+            assertEquals(listOf(WidgetShortcut(fixture.profile.id, "power"), WidgetShortcut(fixture.profile.id, "mute")), fixture.draft.shortcuts)
+            list.performScrollToNode(hasText("Mute"))
+            capture("widget_configuration_${name}_large_after")
+            composeRule.onNodeWithText(app.getString(R.string.widget_done)).performClick()
+            composeRule.onNodeWithText(app.getString(R.string.widget_saving)).assertIsNotEnabled()
+            composeRule.onNodeWithText(app.getString(R.string.widget_cancel)).assertIsNotEnabled()
+            composeRule.onNodeWithContentDescription(app.getString(R.string.widget_cancel_config)).assertIsNotEnabled()
+            assertEquals(1, fixture.saves)
         }
     }
 
@@ -339,6 +414,43 @@ class WidgetConfigurationLandscapeRoborazziTest {
             assertTrue(fixture.draft.shortcuts.all { it.remoteId == fixture.other.id })
             fixture.draft.validate()
             capture("widget_configuration_remote_changed")
+        }
+    }
+
+    @Test
+    fun panelSelectionPreservesOtherRemotesAndEnforcesTwelveItemLimit() {
+        withConfiguration(WidgetKind.PANEL, extraButtons = true) { fixture ->
+            val app = RuntimeEnvironment.getApplication()
+            val pane = composeRule.onNode(hasScrollAction() and hasAnyAncestor(hasTestTag("two_pane_secondary")))
+            pane.performScrollToNode(hasText(app.getString(R.string.widget_add_shortcut)))
+            composeRule.onNodeWithText(app.getString(R.string.widget_add_shortcut)).performClick()
+            val dialog = hasAnyAncestor(isDialog())
+            composeRule.onNode(hasText(fixture.profile.name) and dialog and hasClickAction()).assertIsSelected()
+            composeRule.onNode(hasText(fixture.other.name) and dialog and hasClickAction()).assertIsNotSelected().performClick().assertIsSelected()
+            composeRule.onNode(hasText("Speed") and dialog).performClick().assertIsOn()
+            composeRule.onNode(hasText(fixture.profile.name) and dialog and hasClickAction()).performClick()
+            val buttonList = composeRule.onNode(hasScrollAction() and dialog and hasAnyAncestor(hasTestTag("two_pane_secondary")))
+            for (index in 4..12) {
+                buttonList.performScrollToNode(hasText("Key $index"))
+                composeRule.onNode(hasText("Key $index") and dialog).performClick().assertIsOn()
+            }
+            buttonList.performScrollToNode(hasText("Key 13"))
+            composeRule.onNode(hasText("Key 13") and dialog).assertIsNotEnabled()
+            capture("widget_configuration_landscape_selection_limit", dialog = true)
+            buttonList.performScrollToNode(hasText("Key 12"))
+            composeRule.onNode(hasText("Key 12") and dialog).performClick().assertIsOff()
+            buttonList.performScrollToNode(hasText("Key 13"))
+            composeRule.onNode(hasText("Key 13") and dialog).assertIsEnabled().performClick().assertIsOn()
+            composeRule.onNode(hasText(app.getString(R.string.widget_done)) and dialog).performClick()
+            assertEquals(12, fixture.draft.shortcuts.size)
+            assertTrue(WidgetShortcut(fixture.other.id, "speed") in fixture.draft.shortcuts)
+            assertEquals(listOf("input", "power"), fixture.draft.shortcuts.take(2).map { it.buttonId })
+            fixture.draft.validate()
+            pane.performScrollToNode(hasText(app.getString(R.string.widget_add_shortcut)))
+            composeRule.onNodeWithText(app.getString(R.string.widget_add_shortcut)).assertIsEnabled().performClick()
+            composeRule.onNode(hasText("Input") and dialog).performClick().assertIsOff()
+            composeRule.onNode(hasText(app.getString(R.string.widget_cancel)) and dialog).performClick()
+            assertEquals(12, fixture.draft.shortcuts.size)
         }
     }
 

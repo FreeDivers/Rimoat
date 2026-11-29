@@ -234,7 +234,7 @@ internal fun WidgetConfigurationContent(
                     }
                 }
                 if (kind != WidgetKind.SINGLE || draft.shortcuts.isEmpty()) item {
-                    OutlinedButton(shapes = ButtonDefaults.shapes(), enabled = !saving && draft.shortcuts.size < WidgetConfiguration.MAX_SHORTCUTS,
+                    OutlinedButton(shapes = ButtonDefaults.shapes(), enabled = !saving,
                         onClick = { chooseRemoteId = if (kind == WidgetKind.PANEL) "" else draft.remoteId; choosing = true }) {
                         Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.widget_add_shortcut))
                     }

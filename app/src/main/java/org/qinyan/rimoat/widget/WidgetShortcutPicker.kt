@@ -1,27 +1,31 @@
 package org.qinyan.rimoat.widget
 
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.selection.selectableGroup
-import org.qinyan.rimoat.data.RemoteProfile
-import org.qinyan.rimoat.ui.components.ExpressiveSingleChoiceRow
-import org.qinyan.rimoat.ui.components.getCategoryIcon
-import org.qinyan.rimoat.R
-import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.platform.LocalContext
-import org.qinyan.rimoat.ui.motion.MotionAlertDialog
+import androidx.compose.ui.window.DialogProperties
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import org.qinyan.rimoat.R
+import org.qinyan.rimoat.data.RemoteProfile
+import org.qinyan.rimoat.ui.components.ExpressiveSingleChoiceRow
 import org.qinyan.rimoat.ui.components.TwoPaneLayout
+import org.qinyan.rimoat.ui.components.getCategoryIcon
+import org.qinyan.rimoat.ui.motion.MotionAlertDialog
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -96,15 +100,22 @@ internal fun WidgetShortcutPicker(
         )
     }
     if (choosing && currentDraft != null) {
-        val draft = currentDraft
-        val boundProfile = snapshot.profiles.firstOrNull { it.id == draft.remoteId }
+        // Dialog edits survive recreation but only replace the screen draft on Done.
+        var selection by rememberSaveable(stateSaver = Saver<WidgetConfiguration, String>(
+            save = { Json.encodeToString(it) }, restore = { Json.decodeFromString(it) }
+        )) { mutableStateOf(currentDraft) }
+        val multiple = kind != WidgetKind.SINGLE
+        val boundProfile = snapshot.profiles.firstOrNull { it.id == currentDraft.remoteId }
         val lockedToRemote = kind == WidgetKind.STATUS && boundProfile != null
         val showTwoPane = wide && !lockedToRemote
-        val selectedProfile = if (lockedToRemote) boundProfile
-            else snapshot.profiles.firstOrNull { it.id == chooseRemoteId } ?: if (showTwoPane) snapshot.profiles.firstOrNull() else null
-        MotionAlertDialog(onDismissRequest = { onDismissShortcut() }, title = { Text(if (selectedProfile == null) stringResource(R.string.widget_select_remote) else selectedProfile.name) },
-            modifier = if (showTwoPane) Modifier.safeDrawingPadding().fillMaxWidth().widthIn(max = 840.dp) else Modifier,
-            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = !showTwoPane),
+        val selectedProfile = if (lockedToRemote) boundProfile else
+            snapshot.profiles.firstOrNull { it.id == chooseRemoteId }
+                ?: if (showTwoPane) snapshot.profiles.firstOrNull() else null
+        MotionAlertDialog(
+            onDismissRequest = onDismissShortcut,
+            title = { Text(selectedProfile?.name ?: stringResource(R.string.widget_select_remote)) },
+            modifier = if (showTwoPane) Modifier.safeDrawingPadding().widthIn(max = 840.dp).fillMaxWidth() else Modifier,
+            properties = DialogProperties(usePlatformDefaultWidth = !showTwoPane),
             text = {
                 val remotes: @Composable () -> Unit = {
                     LazyColumn(Modifier.fillMaxWidth().heightIn(max = 400.dp).selectableGroup(),
@@ -120,32 +131,59 @@ internal fun WidgetShortcutPicker(
                     }
                 }
                 val buttons: @Composable () -> Unit = {
-                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 400.dp)) {
-                    if (selectedProfile != null) {
-                        val commands = snapshot.commands[selectedProfile.id].orEmpty()
-                        if (commands.isEmpty()) item { Text(stringResource(R.string.widget_no_buttons)) }
-                        items(commands, key = { it.id }) { command ->
-                            val shortcut = WidgetShortcut(selectedProfile.id, command.id)
-                            val clickLabel = stringResource(R.string.widget_select_shortcut)
-                            ListItem(headlineContent = { Text(command.displayLabel(selectedProfile, context)) }, trailingContent = if (shortcut in draft.shortcuts) ({ Icon(Icons.Rounded.Check, stringResource(R.string.widget_selected)) }) else null,
-                                colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
-                                modifier = Modifier.clickable(role = Role.Button, onClickLabel = clickLabel) {
-                                    val next = when (kind) {
-                                        WidgetKind.SINGLE -> listOf(shortcut)
-                                        WidgetKind.PANEL -> (draft.shortcuts + shortcut).distinct()
-                                        WidgetKind.STATUS -> (draft.shortcuts.filter { it.remoteId == selectedProfile.id } + shortcut).distinct()
+                    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 400.dp)) {
+                        if (!showTwoPane && !lockedToRemote && selectedProfile != null) item {
+                            TextButton(onClick = { onChooseRemote("") }, shapes = ButtonDefaults.shapes()) {
+                                Text(stringResource(R.string.widget_change_remote))
+                            }
+                        }
+                        if (selectedProfile != null) {
+                            val commands = snapshot.commands[selectedProfile.id].orEmpty()
+                            if (commands.isEmpty()) item { Text(stringResource(R.string.widget_no_buttons)) }
+                            if (multiple && selection.shortcuts.size >= WidgetConfiguration.MAX_SHORTCUTS) item {
+                                Text(stringResource(R.string.widget_max_shortcuts, WidgetConfiguration.MAX_SHORTCUTS))
+                            }
+                            items(commands, key = { it.id }) { command ->
+                                val shortcut = WidgetShortcut(selectedProfile.id, command.id)
+                                val checked = shortcut in selection.shortcuts
+                                val enabled = checked || selection.shortcuts.size < WidgetConfiguration.MAX_SHORTCUTS
+                                val clickLabel = stringResource(R.string.widget_select_shortcut)
+                                ListItem(
+                                    headlineContent = { Text(command.displayLabel(selectedProfile, context)) },
+                                    trailingContent = if (multiple) ({ Checkbox(checked, onCheckedChange = null, enabled = enabled) }) else null,
+                                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                                    modifier = if (multiple) Modifier.toggleable(checked, enabled = enabled, role = Role.Checkbox) {
+                                        val keys = if (checked) selection.shortcuts - shortcut else
+                                            (if (kind == WidgetKind.STATUS) selection.shortcuts.filter { it.remoteId == selectedProfile.id }
+                                                else selection.shortcuts) + shortcut
+                                        selection = selection.copy(shortcuts = keys,
+                                            remoteId = if (kind == WidgetKind.PANEL) selection.remoteId else selectedProfile.id)
+                                    } else Modifier.clickable(role = Role.Button, onClickLabel = clickLabel) {
+                                        change(currentDraft.copy(remoteId = selectedProfile.id, shortcuts = listOf(shortcut)))
+                                        onDismissShortcut()
                                     }
-                                    change(draft.copy(remoteId = if (kind == WidgetKind.PANEL) draft.remoteId else selectedProfile.id, shortcuts = next))
-                                    onDismissShortcut()
-                                })
+                                )
+                            }
                         }
                     }
-                }
                 }
                 if (showTwoPane) BoxWithConstraints(Modifier.fillMaxWidth().heightIn(max = 320.dp)) {
                     TwoPaneLayout(Modifier.fillMaxSize(), primaryFraction = .4f, primary = remotes, secondary = buttons)
                 } else if (selectedProfile == null) remotes() else buttons()
-            }, confirmButton = { TextButton(shapes = ButtonDefaults.shapes(), onClick = { onDismissShortcut() }) { Text(stringResource(R.string.widget_cancel)) } },
-            dismissButton = if (!showTwoPane && kind == WidgetKind.PANEL && selectedProfile != null) ({ TextButton(shapes = ButtonDefaults.shapes(), onClick = { onChooseRemote("") }) { Text(stringResource(R.string.widget_change_remote)) } }) else null)
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (multiple) change(selection)
+                    onDismissShortcut()
+                }, shapes = ButtonDefaults.shapes()) {
+                    Text(stringResource(if (multiple) R.string.widget_done else R.string.widget_cancel))
+                }
+            },
+            dismissButton = if (multiple) ({
+                TextButton(onClick = onDismissShortcut, shapes = ButtonDefaults.shapes()) {
+                    Text(stringResource(R.string.widget_cancel))
+                }
+            }) else null
+        )
     }
 }
