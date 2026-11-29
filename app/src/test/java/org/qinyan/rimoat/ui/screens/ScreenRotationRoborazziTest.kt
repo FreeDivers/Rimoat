@@ -1,6 +1,9 @@
 package org.qinyan.rimoat.ui.screens
 
 import androidx.compose.ui.test.*
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.lifecycle.ViewModelStore
 import android.app.Activity
 import android.content.pm.ActivityInfo
 import androidx.activity.ComponentActivity
@@ -75,6 +78,7 @@ import org.robolectric.annotation.LooperMode
 @LooperMode(LooperMode.Mode.PAUSED)
 @OptIn(ExperimentalRoborazziApi::class)
 class ScreenRotationRoborazziTest {
+    @get:Rule val screenshotErrors = org.junit.rules.ErrorCollector()
 
     @get:Rule
     val composeRule = createAndroidComposeRule<ComponentActivity>()
@@ -84,6 +88,65 @@ class ScreenRotationRoborazziTest {
             imageIoFormat = LosslessWebPImageIoFormat()
         )
     )
+
+    private fun captureToolbar(name: String, popup: Boolean = false) {
+        screenshotErrors.checkSucceeds {
+            (if (popup) composeRule.onNode(isPopup()) else composeRule.onRoot()).captureRoboImage(
+                "src/test/screenshots/$name.webp", roborazziOptions = screenshotOptions)
+        }
+    }
+
+    @Test fun remoteToolbarPortraitLight() = exerciseToolbar("portrait_light")
+    @Test fun remoteToolbarPortraitDark() = exerciseToolbar("portrait_dark", dark = true)
+    @Test fun remoteToolbarPortraitAmoled() = exerciseToolbar("portrait_amoled", dark = true, black = true)
+    @Test fun remoteToolbarPortraitDynamic() = exerciseToolbar("portrait_dynamic", dynamic = true)
+
+    @Test
+    @Config(qualifiers = "zh-rCN-w891dp-h411dp-land-mdpi")
+    fun remoteToolbarLandscape() = exerciseToolbar("landscape")
+
+    @Test
+    @Config(qualifiers = "zh-rCN-w320dp-h640dp-mdpi")
+    fun remoteToolbarNarrowLargeText() = exerciseToolbar("narrow_large", fontScale = 2f)
+
+    private fun exerciseToolbar(name: String, dark: Boolean = false, black: Boolean = false,
+        dynamic: Boolean = false, fontScale: Float = 1f) {
+        val app = RuntimeEnvironment.getApplication()
+        AppStrings.initialize(app)
+        RuntimeEnvironment.setFontScale(fontScale)
+        val store = ViewModelStore()
+        val profile = RemoteProfile("toolbar", "客厅遥控器", room = "客厅", category = DeviceCategory.CUSTOM,
+            buttons = listOf(RemoteButton("power", "电源", iconName = "power", rawPattern = listOf(9000, 4500, 560))))
+        val vm = RemoteControlViewModel(profile.id, initialProfile = profile).also { store.put("toolbar", it) }
+        try {
+            composeRule.setContent {
+                IrRemoteTheme(darkTheme = dark, dynamicColor = dynamic, pureBlackBackground = black) {
+                    RemoteControlScreen(vm, onBack = {})
+                }
+            }
+            composeRule.waitForIdle()
+            composeRule.onNodeWithContentDescription(app.getString(R.string.control_enter_learning)).assertIsOff()
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, app.getString(R.string.control_toggle_off)))
+            captureToolbar("remote_toolbar_${name}_normal")
+            composeRule.onNodeWithContentDescription(app.getString(R.string.control_more_options)).performClick()
+            composeRule.onNodeWithText(app.getString(R.string.control_edit_panel)).assertIsEnabled()
+            val rotation = app.getString(R.string.control_rotation_state, app.getString(R.string.control_auto))
+            composeRule.onNodeWithText(rotation).assertIsDisplayed()
+            captureToolbar("remote_toolbar_${name}_menu", popup = true)
+            composeRule.onNodeWithText(rotation).performClick()
+            composeRule.waitForIdle()
+            assertEquals(ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT, composeRule.activity.requestedOrientation)
+            composeRule.onNodeWithContentDescription(app.getString(R.string.control_enter_learning)).performClick()
+            composeRule.onNodeWithContentDescription(app.getString(R.string.screen_leave_learning)).assertIsOn()
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, app.getString(R.string.control_toggle_on)))
+            composeRule.onNode(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)).assertExists()
+            composeRule.onNodeWithText(app.getString(R.string.screen_exit)).assertIsDisplayed()
+            captureToolbar("remote_toolbar_${name}_learning")
+            composeRule.onNodeWithText(app.getString(R.string.screen_exit)).performClick()
+            composeRule.onNodeWithContentDescription(app.getString(R.string.control_enter_learning)).assertIsOff()
+            assertFalse(vm.isLearningMode.value)
+        } finally { store.clear(); RuntimeEnvironment.setFontScale(1f) }
+    }
 
     @Test fun configurationTeardownKeepsAppliedOrientation() {
         val app = RuntimeEnvironment.getApplication()
@@ -245,12 +308,14 @@ class ScreenRotationRoborazziTest {
             // 1. Entering RemoteControlScreen with external IR connected shows the prompt dialog
             composeRule.onNodeWithText(app.getString(R.string.rotation_prompt_title)).assertIsDisplayed()
             composeRule.onNodeWithText(app.getString(R.string.rotation_prompt_dont_ask_again)).assertIsDisplayed()
-            composeRule.onNode(isDialog()).captureRoboImage(
-                filePath = "src/test/screenshots/rotation_prompt_dialog.webp",
-                roborazziOptions = screenshotOptions
-            )
+            screenshotErrors.checkSucceeds {
+                composeRule.onNode(isDialog()).captureRoboImage(
+                    filePath = "src/test/screenshots/rotation_prompt_dialog.webp",
+                    roborazziOptions = screenshotOptions
+                )
+            }
 
-            // Confirm rotation -> Activity rotates to REVERSE_PORTRAIT and top bar icon turns active
+            // Confirm rotation, then restore the original orientation through the overflow menu.
             composeRule.onNodeWithText(app.getString(R.string.rotation_prompt_confirm)).performClick()
             composeRule.waitForIdle()
 
@@ -258,23 +323,12 @@ class ScreenRotationRoborazziTest {
                 ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT,
                 composeRule.activity.requestedOrientation
             )
-            composeRule.onNodeWithContentDescription(app.getString(R.string.screen_restore_orientation))
-                .assertIsDisplayed()
-            composeRule.onRoot().captureRoboImage(
-                filePath = "src/test/screenshots/remote_rotation_active.webp",
-                roborazziOptions = screenshotOptions
-            )
-
-            // Click top-bar rotation icon to restore original orientation (UNSPECIFIED)
-            composeRule.onNodeWithContentDescription(app.getString(R.string.screen_restore_orientation))
-                .performClick()
+            captureToolbar("remote_rotation_active")
+            composeRule.onNodeWithContentDescription(app.getString(R.string.control_more_options)).performClick()
+            val reverseLabel = app.getString(R.string.control_rotation_state, app.getString(R.string.rotation_direction_reverse_portrait))
+            composeRule.onNodeWithText(reverseLabel).assertIsDisplayed().performClick()
             composeRule.waitForIdle()
-            assertEquals(
-                ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED,
-                composeRule.activity.requestedOrientation
-            )
-            composeRule.onNodeWithContentDescription(app.getString(R.string.screen_rotate_screen))
-                .assertIsDisplayed()
+            assertEquals(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED, composeRule.activity.requestedOrientation)
 
             // 2. Navigate to Learning Wizard screen -> prompt appears again because "Don't ask again" was not checked
             currentPage = "home"

@@ -2,6 +2,21 @@
 
 package org.qinyan.rimoat.ui.screens
 
+import androidx.compose.runtime.setValue
+
+import androidx.compose.runtime.getValue
+
+import androidx.compose.material3.IconToggleButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.LiveRegionMode
+import org.qinyan.rimoat.ui.components.ActionTooltip
+import org.qinyan.rimoat.ui.components.ExpressiveDropdownMenu
+import org.qinyan.rimoat.ui.components.ExpressiveMenuItem
+import org.qinyan.rimoat.ui.components.ScreenRotationMenuItem
 import androidx.compose.material3.ButtonDefaults
 import android.app.Activity
 import android.content.Context
@@ -27,7 +42,6 @@ import org.qinyan.rimoat.ui.theme.Spacing
 import org.qinyan.rimoat.ui.motion.ExpandSection
 import org.qinyan.rimoat.ui.motion.LocalMotionActive
 import org.qinyan.rimoat.ui.motion.MotionContent
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.res.stringResource
@@ -54,9 +68,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.AcUnit
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Done
 import androidx.compose.material.icons.rounded.Edit
@@ -71,12 +82,10 @@ import androidx.compose.material3.TextButton
 import org.qinyan.rimoat.ui.learning.SingleButtonLearningDialog
 import androidx.compose.runtime.Composable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -86,13 +95,10 @@ import org.qinyan.rimoat.data.RemoteButton
 import org.qinyan.rimoat.ui.components.HardwareStatusButton
 import org.qinyan.rimoat.ui.components.TransmitterSelectionBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
-import org.qinyan.rimoat.ui.components.RemoteButtonView
 import org.qinyan.rimoat.ui.components.TransmitFeedbackBanner
-import androidx.compose.foundation.shape.RoundedCornerShape
 import org.qinyan.rimoat.ui.components.ExpressiveCompactTopBar
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 import org.qinyan.rimoat.ui.theme.ProvideExpressiveCanvas
-import org.qinyan.rimoat.ui.viewmodel.AcMode
 import org.qinyan.rimoat.ui.viewmodel.RemoteControlViewModel
 
 @Composable
@@ -296,25 +302,20 @@ private fun RemoteControlContent(
                     }
                 },
                 actions = {
-                    org.qinyan.rimoat.ui.components.ScreenRotationIconButton()
-                    Spacer(Modifier.width(4.dp))
-                    ActionIconButton(stringResource(R.string.panel_edit_title), onClick = onEdit) {
-                        Icon(
-                            imageVector = Icons.Rounded.Edit,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Spacer(Modifier.width(4.dp))
                     val learningLabel = stringResource(
                         if (isLearningMode) R.string.screen_leave_learning else R.string.control_enter_learning
                     )
-                    ActionIconButton(learningLabel, onClick = viewModel::toggleLearningMode) {
-                        Icon(
-                            imageVector = if (isLearningMode) Icons.Rounded.Done else Icons.Rounded.School,
-                            contentDescription = null,
-                            tint = if (isLearningMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                    val learningState = stringResource(if (isLearningMode) R.string.control_toggle_on else R.string.control_toggle_off)
+                    ActionTooltip(learningLabel) {
+                        IconToggleButton(
+                            checked = isLearningMode,
+                            onCheckedChange = { viewModel.setLearningMode(it) },
+                            modifier = Modifier.semantics { stateDescription = learningState },
+                            shapes = IconButtonDefaults.toggleableShapes()
+                        ) {
+                            Icon(if (isLearningMode) Icons.Rounded.Done else Icons.Rounded.School,
+                                contentDescription = learningLabel)
+                        }
                     }
                     Spacer(Modifier.width(4.dp))
                     val transmitFeedback by viewModel.lastTransmitLog.collectAsStateWithLifecycle()
@@ -326,6 +327,21 @@ private fun RemoteControlContent(
                         transmitFeedback = transmitFeedback?.takeIf { it.isSuccess && screenActive },
                         onFeedbackFinished = viewModel::dismissFeedback
                     )
+                    Spacer(Modifier.width(4.dp))
+                    var menuExpanded by remember { mutableStateOf(false) }
+                    Box {
+                        ActionIconButton(stringResource(R.string.control_more_options), onClick = { menuExpanded = true }) {
+                            Icon(Icons.Rounded.MoreVert, contentDescription = null)
+                        }
+                        ExpressiveDropdownMenu(expanded = menuExpanded && screenActive,
+                            onDismissRequest = { menuExpanded = false }) {
+                            ExpressiveMenuItem(onClick = { menuExpanded = false; onEdit() },
+                                text = { Text(stringResource(R.string.control_edit_panel)) },
+                                leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
+                                index = 0, count = 2)
+                            ScreenRotationMenuItem(onDismiss = { menuExpanded = false })
+                        }
+                    }
                 }
             )
         }
@@ -339,11 +355,12 @@ private fun RemoteControlContent(
             ExpandSection(visible = isLearningMode) {
                 Surface(
                     color = MaterialTheme.colorScheme.primaryContainer,
-                    shape = RoundedCornerShape(16.dp),
+                    shape = MaterialTheme.shapes.large,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                            .semantics { liveRegion = LiveRegionMode.Polite },
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
@@ -359,8 +376,12 @@ private fun RemoteControlContent(
                             color = MaterialTheme.colorScheme.onPrimaryContainer,
                             modifier = Modifier.weight(1f)
                         )
-                        TextButton(onClick = { viewModel.toggleLearningMode() }, shapes = ButtonDefaults.shapes()) {
-                            Text(stringResource(R.string.screen_exit), style = MaterialTheme.typography.labelSmall)
+                        TextButton(
+                            onClick = { viewModel.toggleLearningMode() },
+                            shapes = ButtonDefaults.shapes(),
+                            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onPrimaryContainer)
+                        ) {
+                            Text(stringResource(R.string.screen_exit))
                         }
                     }
                 }

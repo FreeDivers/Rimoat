@@ -288,6 +288,29 @@ fun ScreenRotationIconButton(
 
 
 @Composable
+internal fun ScreenRotationMenuItem(onDismiss: () -> Unit) {
+    val rotation = LocalScreenRotationState.current ?: return
+    val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    val value = stringResource(if (!rotation.isRotated) R.string.control_auto else when (rotation.rotationDirection) {
+        ScreenRotationDirection.REVERSE_PORTRAIT -> R.string.rotation_direction_reverse_portrait
+        ScreenRotationDirection.SENSOR_PORTRAIT -> R.string.rotation_direction_sensor_portrait
+        ScreenRotationDirection.LANDSCAPE -> R.string.rotation_direction_landscape
+        ScreenRotationDirection.REVERSE_LANDSCAPE -> R.string.rotation_direction_reverse_landscape
+    })
+    ExpressiveMenuItem(
+        onClick = {
+            onDismiss()
+            HapticHelper.performSelection(haptic, context)
+            rotation.onToggleRotation()
+        },
+        text = { Text(stringResource(R.string.control_rotation_state, value)) },
+        leadingIcon = { Icon(Icons.Rounded.ScreenRotation, contentDescription = null) },
+        index = 1, count = 2
+    )
+}
+
+@Composable
 fun ScreenRotationPromptDialog(
     onConfirmRotate: (dontAskAgain: Boolean) -> Unit,
     onDismissPrompt: (dontAskAgain: Boolean) -> Unit
