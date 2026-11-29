@@ -22,6 +22,8 @@ import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertFalse
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.serialization.encodeToString
@@ -61,7 +63,6 @@ class ExpressiveLearningRoborazziTest {
     )
 
     private fun capture(name: String, dialog: Boolean = false) {
-        compose.mainClock.advanceTimeBy(600)
         compose.waitForIdle()
         val root = if (dialog) compose.onNode(isDialog()) else compose.onRoot()
         screenshotDifferences.collectScreenshotDifference {
@@ -131,6 +132,12 @@ class ExpressiveLearningRoborazziTest {
         }
         compose.onNodeWithContentDescription(app.getString(R.string.screen_receive_remaining, 7)).assertIsDisplayed()
         capture("listening")
+        compose.runOnIdle { seconds = 6 }
+        compose.onNodeWithContentDescription(app.getString(R.string.screen_receive_remaining, 7))
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+        compose.runOnIdle { seconds = 5 }
+        compose.onNodeWithContentDescription(app.getString(R.string.screen_receive_remaining, 5)).assertIsDisplayed()
+        capture("listening_five")
         compose.runOnIdle { seconds = 0 }
         compose.onNodeWithContentDescription(app.getString(R.string.screen_receive_remaining, 0)).assertIsDisplayed()
         compose.runOnIdle { captured = true }
