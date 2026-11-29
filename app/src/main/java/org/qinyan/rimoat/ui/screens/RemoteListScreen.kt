@@ -167,6 +167,7 @@ fun RemoteListScreen(
     var editingId by rememberSaveable { mutableStateOf<String?>(null) }
     var editingError by remember(editingId) { mutableStateOf<UiText?>(null) }
     var editingBusy by remember(editingId) { mutableStateOf(false) }
+    var exportFileName by rememberSaveable { mutableStateOf(remoteExportFileName("")) }
     var exportId by rememberSaveable { mutableStateOf<String?>(null) }
     var exportedUri by rememberSaveable { mutableStateOf<String?>(null) }
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
@@ -181,7 +182,7 @@ fun RemoteListScreen(
             if (result == androidx.compose.material3.SnackbarResult.ActionPerformed) {
                 when (appError.action) {
                     is ErrorAction.Retry -> if (!backupViewModel.retryLastExport()) {
-                        exportLauncher.launch("Rimoat-remote.json")
+                        exportLauncher.launch(exportFileName)
                     }
                     is ErrorAction.OpenStorageSettings -> openStorageSettings(context)
                     else -> Unit
@@ -338,7 +339,7 @@ fun RemoteListScreen(
                         onToggleFavorite = { viewModel.toggleFavorite(remote.id) },
                         onDelete = { viewModel.deleteRemote(remote.id) },
                         onEdit = { editingId = remote.id },
-                        onExport = { exportId = remote.id; exportLauncher.launch("Rimoat-remote.json") },
+                        onExport = { exportId = remote.id; exportFileName = remoteExportFileName(remote.name); exportLauncher.launch(exportFileName) },
                         index = index,
                         count = count
                     )

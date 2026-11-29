@@ -437,6 +437,16 @@ class RemoteListSwipeRoborazziTest {
         assertEquals("Remote", vm.home.allRemotes.value.single().name)
     }
 
+    @Test fun exportNamesKeepRemoteIdentityAndRemovePathCharacters() {
+        assertEquals("Rimoat-Living room TV.json", remoteExportFileName("Living room TV"))
+        assertEquals("Rimoat-remote.json", remoteExportFileName(" . "))
+        assertEquals("Rimoat-TV__room__.json", remoteExportFileName("TV:/room?*"))
+        val fileName = remoteExportFileName("long".repeat(100) + "\n")
+        assertTrue(fileName.length <= 92)
+        assertFalse(fileName.contains('\n'))
+        assertNotEquals(remoteExportFileName("TV"), remoteExportFileName("AC"))
+    }
+
     @Test fun roomEditsKeepHomeFilterAndIndependentErrors() {
         val vm = showHome(listOf(tv))
         compose.runOnIdle { vm.home.selectRoom(tv.room) }
