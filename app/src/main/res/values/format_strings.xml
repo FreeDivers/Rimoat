@@ -1,6 +1,6 @@
 <resources>
     <string name="licenses_version_license">"%1$s  /  %2$s"</string>
-    <string name="screen_remote_room_brand">"%1$s  %2$s"</string>
+    <string name="screen_remote_room_brand">%1$s, %2$s</string>
     <string name="control_temperature_value">"%1$d°"</string>
     <string name="widget_temperature_mode">"%1$d°  %2$s"</string>
     <string name="widget_status_action_description">"%1$s %2$s"</string>
