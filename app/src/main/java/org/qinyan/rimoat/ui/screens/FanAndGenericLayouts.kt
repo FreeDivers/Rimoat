@@ -2,6 +2,7 @@
 
 package org.qinyan.rimoat.ui.screens
 
+import org.qinyan.rimoat.ui.components.RemoteKeyCard
 import org.qinyan.rimoat.ui.components.isPowerKey
 
 import org.qinyan.rimoat.i18n.labelRes
@@ -74,14 +75,8 @@ internal fun LazyListScope.fanRemoteItems(
 
     remoteItem("fan_functions") {
         val visibleButtons = if (inlineExtensions) otherButtons else otherButtons.take(org.qinyan.rimoat.ui.components.MAIN_PANEL_KEY_COUNT)
-        if (visibleButtons.isNotEmpty()) Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = ExpressiveSurface.card,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Box(Modifier.padding(horizontal = 12.dp, vertical = 14.dp)) {
-                RemoteFunctionGrid(visibleButtons, onSendButton, onLearnButton, isLearningMode, onRepeatButton, onUnavailable = onUnavailable)
-            }
+        if (visibleButtons.isNotEmpty()) RemoteKeyCard {
+            RemoteFunctionGrid(visibleButtons, onSendButton, onLearnButton, isLearningMode, onRepeatButton, onUnavailable = onUnavailable)
         }
     }
 
@@ -135,7 +130,7 @@ internal fun LazyListScope.genericRemoteItems(
                 modifier = Modifier.fillMaxWidth(0.5f),
                 diameter = 72.dp
             )
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(Spacing.large))
         }
 
         // D-Pad if direction buttons exist
@@ -165,7 +160,7 @@ internal fun LazyListScope.genericRemoteItems(
                     learn(dpadPlaceholders.getValue(direction))
                 } }
             )
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(Spacing.large))
         }
     }
 
@@ -173,27 +168,15 @@ internal fun LazyListScope.genericRemoteItems(
         val numbers = otherButtons.filter { remoteButtonNumber(it) != null }.sortedBy { remoteButtonNumber(it)?.let { n -> if (n == 0) 10 else n } }
         val functions = otherButtons - numbers.toSet()
         if (numbers.isNotEmpty()) {
-            Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = ExpressiveSurface.card,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Box(Modifier.padding(horizontal = 12.dp, vertical = 12.dp)) {
-                    RemoteFunctionGrid(numbers, onSendButton, onLearnButton, isLearningMode, onRepeatButton, onUnavailable = onUnavailable)
-                }
+            RemoteKeyCard {
+                RemoteFunctionGrid(numbers, onSendButton, onLearnButton, isLearningMode, onRepeatButton, onUnavailable = onUnavailable)
             }
-            if (functions.isNotEmpty()) Spacer(Modifier.height(14.dp))
+            if (functions.isNotEmpty()) Spacer(Modifier.height(Spacing.large))
         }
         val visibleFunctions = if (inlineExtensions) functions else functions.take(org.qinyan.rimoat.ui.components.MAIN_PANEL_KEY_COUNT)
         if (visibleFunctions.isNotEmpty()) {
-            Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = ExpressiveSurface.card,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Box(Modifier.padding(horizontal = 12.dp, vertical = 12.dp)) {
-                    RemoteFunctionGrid(visibleFunctions, onSendButton, onLearnButton, isLearningMode, onRepeatButton, onUnavailable = onUnavailable)
-                }
+            RemoteKeyCard {
+                RemoteFunctionGrid(visibleFunctions, onSendButton, onLearnButton, isLearningMode, onRepeatButton, onUnavailable = onUnavailable)
             }
         }
     }

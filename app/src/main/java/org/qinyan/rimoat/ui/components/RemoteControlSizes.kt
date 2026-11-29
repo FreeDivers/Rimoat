@@ -11,6 +11,6 @@ internal object RemoteControlSizes {
     val RowGap = 12.dp
     val GroupGap = 16.dp
     val CardHorizontalPadding = 12.dp
-    val CardVerticalPadding = 14.dp
+    val CardVerticalPadding = 12.dp
     fun labelTopPadding(compact: Boolean) = if (compact) 4.dp else 8.dp
 }

@@ -3,6 +3,8 @@
 package org.qinyan.rimoat.ui.screens
 
 import androidx.compose.material3.IconButtonDefaults
+import org.qinyan.rimoat.ui.components.RemoteKeyCard
+import org.qinyan.rimoat.ui.components.ExpressiveShapeTokens
 import org.qinyan.rimoat.i18n.labelRes
 import org.qinyan.rimoat.R
 import org.qinyan.rimoat.ui.components.panelKey
@@ -88,16 +90,10 @@ internal fun LazyListScope.tvRemoteItems(
     remoteItem("tv_section_0") {
         val keys = listOfNotNull(powerBtn) + listOfNotNull(sourceBtn,muteBtn).sortedBy { profile.panelLayout.rank(panelKey(it)) }
         if (keys.isNotEmpty()) {
-            Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = ExpressiveSurface.card,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Box(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                    RemoteFunctionGrid(keys,onSendButton,onLearnButton,isLearningMode,onRepeatButton, onUnavailable = onUnavailable)
-                }
+            RemoteKeyCard {
+                RemoteFunctionGrid(keys,onSendButton,onLearnButton,isLearningMode,onRepeatButton, onUnavailable = onUnavailable)
             }
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(Spacing.medium))
         }
     }
 
@@ -132,23 +128,17 @@ internal fun LazyListScope.tvRemoteItems(
             } }
         )
 
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(Spacing.medium))
 
     }
 
     remoteItem("tv_section_2") {
         val keys = listOfNotNull(backBtn,homeBtn,menuBtn).sortedBy { profile.panelLayout.rank(panelKey(it)) }
         if (keys.isNotEmpty()) {
-            Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = ExpressiveSurface.card,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Box(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                    RemoteFunctionGrid(keys,onSendButton,onLearnButton,isLearningMode,onRepeatButton, onUnavailable = onUnavailable)
-                }
+            RemoteKeyCard {
+                RemoteFunctionGrid(keys,onSendButton,onLearnButton,isLearningMode,onRepeatButton, onUnavailable = onUnavailable)
             }
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(Spacing.medium))
         }
     }
 
@@ -161,7 +151,7 @@ internal fun LazyListScope.tvRemoteItems(
         ) {
             if (volUpBtn != null || volDownBtn != null) {
                 Surface(
-                    shape = RoundedCornerShape(36.dp),
+                    shape = ExpressiveShapeTokens.Rocker,
                     color = ExpressiveSurface.card,
                     modifier = Modifier.weight(1f).widthIn(max = 148.dp)
                 ) {
@@ -207,7 +197,7 @@ internal fun LazyListScope.tvRemoteItems(
 
             if (chUpBtn != null || chDownBtn != null) {
                 Surface(
-                    shape = RoundedCornerShape(36.dp),
+                    shape = ExpressiveShapeTokens.Rocker,
                     color = ExpressiveSurface.card,
                     modifier = Modifier.weight(1f).widthIn(max = 148.dp)
                 ) {
@@ -252,7 +242,7 @@ internal fun LazyListScope.tvRemoteItems(
             }
         }
 
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(Spacing.medium))
     }
 
     // Keep every configured key accessible, including brand-specific functions.
@@ -285,7 +275,7 @@ internal fun LazyListScope.tvRemoteItems(
         }
         ExpandSection(visible = showNumpad) {
             Surface(
-                shape = RoundedCornerShape(28.dp),
+                shape = ExpressiveShapeTokens.NumberPad,
                 color = ExpressiveSurface.card,
                 modifier = Modifier.fillMaxWidth().padding(top = 12.dp)
             ) {
@@ -332,15 +322,9 @@ internal fun LazyListScope.tvRemoteItems(
         }
         }
         if (extraButtons.isNotEmpty()) {
-            if (hasNumpad) Spacer(modifier = Modifier.height(10.dp))
-            Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = ExpressiveSurface.card,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Box(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-                    RemoteFunctionGrid(extraButtons, onSendButton, onLearnButton, isLearningMode, onRepeatButton, onUnavailable = onUnavailable)
-                }
+            if (hasNumpad) Spacer(modifier = Modifier.height(Spacing.medium))
+            RemoteKeyCard {
+                RemoteFunctionGrid(extraButtons, onSendButton, onLearnButton, isLearningMode, onRepeatButton, onUnavailable = onUnavailable)
             }
         }
     }

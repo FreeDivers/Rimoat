@@ -2,6 +2,11 @@
 
 package org.qinyan.rimoat.ui.screens
 
+import androidx.compose.runtime.setValue
+
+import org.qinyan.rimoat.ui.components.RemoteKeyCard
+import org.qinyan.rimoat.ui.components.ExpressiveShapeTokens
+
 import org.qinyan.rimoat.i18n.labelRes
 import org.qinyan.rimoat.R
 import org.qinyan.rimoat.ui.components.acButtonForAction
@@ -35,7 +40,6 @@ import org.qinyan.rimoat.ui.components.ExpressiveDropdownMenu
 import org.qinyan.rimoat.ui.components.ExpressiveSelectableMenuItem
 import androidx.compose.ui.semantics.selected
 import kotlinx.coroutines.launch
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -45,7 +49,6 @@ import org.qinyan.rimoat.data.RemoteProfile
 import org.qinyan.rimoat.ui.components.RemoteButtonVariant
 import org.qinyan.rimoat.ui.components.controlAppearance
 import org.qinyan.rimoat.ui.components.RemoteButtonView
-import androidx.compose.foundation.shape.RoundedCornerShape
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 import org.qinyan.rimoat.ui.viewmodel.AcControlState
 
@@ -145,7 +148,7 @@ internal fun AcRemoteLayout(
     }
     val temperatureCard: @Composable () -> Unit = {
     if (staticAc) {
-        Surface(shape = RoundedCornerShape(28.dp), color = ExpressiveSurface.card,
+        Surface(shape = ExpressiveShapeTokens.NumberPad, color = ExpressiveSurface.card,
             modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(24.dp)) {
@@ -288,12 +291,8 @@ internal fun AcRemoteLayout(
             if (inlineExtensions) extensionGroups.flatten() else emptyList()
         val buttonRows: @Composable () -> Unit = {
             if (displayButtons.isNotEmpty()) {
-                Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    color = ExpressiveSurface.card,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = org.qinyan.rimoat.ui.components.RemoteControlSizes.CardHorizontalPadding, vertical = org.qinyan.rimoat.ui.components.RemoteControlSizes.CardVerticalPadding)) {
+                RemoteKeyCard {
+                    BoxWithConstraints(Modifier.fillMaxWidth()) {
                         val columns = org.qinyan.rimoat.ui.components.extensionColumns(displayButtons.map {
                             it.acAction?.let { action -> stringResource(action.labelRes) } ?: localizedAcRawButtonLabel(it)
                         }, maxWidth)

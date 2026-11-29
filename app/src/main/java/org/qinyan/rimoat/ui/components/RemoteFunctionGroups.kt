@@ -4,14 +4,12 @@ import org.qinyan.rimoat.i18n.localizedButtonLabel
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import org.qinyan.rimoat.data.RemoteButton
 import org.qinyan.rimoat.data.AcAction
 import org.qinyan.rimoat.data.buttonKey
-import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 
 internal fun remoteFunctionGroup(button: RemoteButton): FunctionGroup = when (button.acAction) {
     AcAction.LIGHT, AcAction.TEMPERATURE_DISPLAY -> FunctionGroup.DISPLAY
@@ -98,22 +96,12 @@ fun RemoteFunctionGroups(buttons: List<RemoteButton>, onSend: (RemoteButton) -> 
                         stringResource(card.group.labelRes),
                         modifier = Modifier.padding(horizontal = 4.dp)
                     )
-                    Surface(
-                        shape = RoundedCornerShape(24.dp),
-                        color = ExpressiveSurface.card,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Box(Modifier.padding(horizontal = RemoteControlSizes.CardHorizontalPadding, vertical = RemoteControlSizes.CardVerticalPadding)) {
-                            RemoteFunctionGrid(card.buttons, onSend, onLearn, learning, onRepeat, enabled, buttonContent, onUnavailable, buttonLabel)
-                        }
+                    RemoteKeyCard {
+                        RemoteFunctionGrid(card.buttons, onSend, onLearn, learning, onRepeat, enabled, buttonContent, onUnavailable, buttonLabel)
                     }
                 }
-                is FunctionCard.Merged -> Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    color = ExpressiveSurface.card,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = RemoteControlSizes.CardHorizontalPadding, vertical = RemoteControlSizes.CardVerticalPadding)) {
+                is FunctionCard.Merged -> RemoteKeyCard {
+                    BoxWithConstraints(Modifier.fillMaxWidth()) {
                         val allCardButtons = card.groups.flatMap { it.second }
                         val columns = extensionColumns(allCardButtons.map(buttonLabel), maxWidth)
                             .coerceAtMost(allCardButtons.size.coerceAtLeast(1))

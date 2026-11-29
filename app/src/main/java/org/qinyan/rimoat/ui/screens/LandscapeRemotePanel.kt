@@ -39,8 +39,8 @@ import org.qinyan.rimoat.i18n.labelRes
 import org.qinyan.rimoat.i18n.localizedLabel
 import org.qinyan.rimoat.ui.components.*
 import org.qinyan.rimoat.ui.viewmodel.AcControlState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
+import org.qinyan.rimoat.ui.theme.Spacing
 import org.qinyan.rimoat.ui.theme.IrRemoteTheme
 
 internal data class RemotePaneButtons(
@@ -217,14 +217,8 @@ internal fun LandscapeRemotePanel(
                         if ((split.common + split.numbers + split.extensions).isEmpty()) RemoteIdentity(profile, transmitterType)
                         MeasuredPanelSections(availableHeight, hasCommon = split.common.isNotEmpty(), common = {
                             if (split.common.isNotEmpty()) {
-                                Surface(
-                                    shape = RoundedCornerShape(24.dp),
-                                    color = ExpressiveSurface.card,
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Box(Modifier.padding(horizontal = 12.dp, vertical = 14.dp)) {
-                                        RemoteFunctionGrid(split.common, onSendButton, onLearnButton, isLearningMode, onRepeatButton, onUnavailable = explain)
-                                    }
+                                RemoteKeyCard {
+                                    RemoteFunctionGrid(split.common, onSendButton, onLearnButton, isLearningMode, onRepeatButton, onUnavailable = explain)
                                 }
                             }
                         }) { remainingHeight ->
@@ -306,7 +300,7 @@ private fun PanelTabs(selected: Int, onSelect: (Int) -> Unit) {
 @Composable
 private fun RemoteIdentity(profile: RemoteProfile, transmitterType: TransmitterType) {
     Surface(
-        shape = RoundedCornerShape(24.dp),
+        shape = ExpressiveShapeTokens.FunctionCard,
         color = ExpressiveSurface.card,
         modifier = Modifier.fillMaxWidth()
     ) {
@@ -354,14 +348,8 @@ private fun PrimaryRemoteControls(profile: RemoteProfile, buttons: List<RemoteBu
     }
     val remaining = buttons.filter { it.id !in dpadKeys }
     if (remaining.isNotEmpty()) {
-        Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = ExpressiveSurface.card,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Box(Modifier.padding(horizontal = 12.dp, vertical = 14.dp)) {
-                RemoteFunctionGrid(remaining, onSend, onLearn, learning, onRepeat, onUnavailable = onUnavailable)
-            }
+        RemoteKeyCard {
+            RemoteFunctionGrid(remaining, onSend, onLearn, learning, onRepeat, onUnavailable = onUnavailable)
         }
     }
 }
@@ -370,11 +358,11 @@ private fun PrimaryRemoteControls(profile: RemoteProfile, buttons: List<RemoteBu
 private fun NumberGrid(buttons: List<RemoteButton>, onSend: (RemoteButton) -> Unit, onLearn: (RemoteButton) -> Unit,
     learning: Boolean, onRepeat: (RemoteButton) -> Unit, onUnavailable: (RemoteButton) -> Unit) {
     Surface(
-        shape = RoundedCornerShape(24.dp),
+        shape = ExpressiveShapeTokens.NumberPad,
         color = ExpressiveSurface.card,
         modifier = Modifier.fillMaxWidth()
     ) {
-        BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 14.dp)) {
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(Spacing.medium)) {
             val columns = ((maxWidth.value + 16) / 72).toInt().coerceIn(1, 3)
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 buttons.sortedBy { if (remoteButtonNumber(it) == 0) 10 else remoteButtonNumber(it) ?: 0 }.chunked(columns).forEach { row ->

@@ -16,6 +16,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 
 object ExpressiveShapeTokens {
+    val FunctionCard = RoundedCornerShape(24.dp)
+    val Rocker = RoundedCornerShape(36.dp)
+    val NumberPad = RoundedCornerShape(28.dp)
     val Card24 = RoundedCornerShape(24.dp)
     val Tile20 = RoundedCornerShape(20.dp)
     val TilePressed26 = RoundedCornerShape(26.dp)
