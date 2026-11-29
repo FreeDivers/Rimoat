@@ -7,10 +7,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AcUnit
-import androidx.compose.material.icons.rounded.Dialpad
-import androidx.compose.material.icons.rounded.KeyboardHide
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.*
@@ -228,12 +225,7 @@ internal fun LandscapeRemotePanel(
                                 Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                                     if (tabs) PanelTabs(selectedPage, onPageSelected)
                                     if (split.numbers.isNotEmpty() && (!tabs || selectedPage == 0)) {
-                                        val label = stringResource(if (showNumberPad) R.string.screen_collapse_numbers else R.string.screen_expand_numbers)
-                                        ActionTooltip(label) {
-                                            FilledTonalIconToggleButton(checked = showNumberPad, onCheckedChange = onNumberPadChange, modifier = Modifier.size(48.dp), shapes = IconButtonDefaults.toggleableShapes()) {
-                                                Icon(if (showNumberPad) Icons.Rounded.KeyboardHide else Icons.Rounded.Dialpad, contentDescription = label)
-                                            }
-                                        }
+                                        NumpadToggle(showNumberPad, onNumberPadChange)
                                         if (showNumberPad) NumberGrid(split.numbers, onSendButton, onLearnButton, isLearningMode, onRepeatButton, explain)
                                     }
                                     if (!tabs || selectedPage == 1) {

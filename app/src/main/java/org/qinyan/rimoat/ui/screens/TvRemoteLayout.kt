@@ -2,9 +2,12 @@
 
 package org.qinyan.rimoat.ui.screens
 
-import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.runtime.setValue
+
 import org.qinyan.rimoat.ui.components.RemoteKeyCard
 import org.qinyan.rimoat.ui.components.ExpressiveShapeTokens
+import org.qinyan.rimoat.ui.components.NumpadToggle
+
 import org.qinyan.rimoat.i18n.labelRes
 import org.qinyan.rimoat.R
 import org.qinyan.rimoat.ui.components.panelKey
@@ -13,33 +16,24 @@ import org.qinyan.rimoat.ui.components.remoteExtraButtons
 import org.qinyan.rimoat.ui.components.tvStandardButtons
 import org.qinyan.rimoat.ui.components.RemoteFunctionGroups
 import org.qinyan.rimoat.ui.components.RemoteFunctionGrid
-import org.qinyan.rimoat.ui.components.ActionTooltip
 import androidx.compose.foundation.layout.widthIn
 import org.qinyan.rimoat.ui.theme.Spacing
 import org.qinyan.rimoat.ui.motion.ExpandSection
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.ui.res.stringResource
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Dialpad
-import androidx.compose.material.icons.rounded.KeyboardHide
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.FilledTonalIconToggleButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -47,7 +41,6 @@ import org.qinyan.rimoat.data.RemoteButton
 import org.qinyan.rimoat.data.RemoteProfile
 import org.qinyan.rimoat.ui.components.DpadController
 import org.qinyan.rimoat.ui.components.RemoteButtonView
-import androidx.compose.foundation.shape.RoundedCornerShape
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 
 /**
@@ -255,24 +248,7 @@ internal fun LazyListScope.tvRemoteItems(
         var localNumberPad by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
         val showNumpad = showNumberPad ?: localNumberPad
         // 5. Collapsible Numpad Toggle
-        ActionTooltip(if (showNumpad) stringResource(R.string.screen_collapse_numbers) else stringResource(R.string.screen_expand_numbers)) {
-        FilledTonalIconToggleButton(
-            checked = showNumpad,
-            onCheckedChange = { onNumberPadChange?.invoke(it) ?: run { localNumberPad = it } },
-            modifier = Modifier.size(48.dp),
-            colors = IconButtonDefaults.filledTonalIconToggleButtonColors(
-                containerColor = ExpressiveSurface.card,
-                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                checkedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                checkedContentColor = MaterialTheme.colorScheme.onPrimaryContainer
-            ),
-            shapes = IconButtonDefaults.toggleableShapes()
-        ) {
-            Icon(if (showNumpad) Icons.Rounded.KeyboardHide else Icons.Rounded.Dialpad,
-                contentDescription = if (showNumpad) stringResource(R.string.screen_collapse_numbers) else stringResource(R.string.screen_expand_numbers), modifier = Modifier.size(24.dp))
-        }
-
-        }
+        NumpadToggle(showNumpad) { onNumberPadChange?.invoke(it) ?: run { localNumberPad = it } }
         ExpandSection(visible = showNumpad) {
             Surface(
                 shape = ExpressiveShapeTokens.NumberPad,
