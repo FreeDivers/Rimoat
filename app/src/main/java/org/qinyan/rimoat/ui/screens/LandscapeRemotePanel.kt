@@ -17,16 +17,14 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.SubcomposeLayout
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -150,8 +148,6 @@ internal fun LandscapeRemotePanel(
     val dynamicAc = acPanel && !profile.useStaticAcButtons && profile.acProtocolId != null
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
-    val density = LocalDensity.current
-    var commonHeight by remember(profile.id) { mutableStateOf(0.dp) }
     val explain: (RemoteButton) -> Unit = { onUnavailable(it, AcUnavailableReason.MISSING_SIGNAL) }
     val acContent: @Composable (AcLayoutPart) -> Unit = { part ->
         AcRemoteLayout(
@@ -174,26 +170,25 @@ internal fun LandscapeRemotePanel(
                 }
             }, secondary = {
                 BoxWithConstraints(Modifier.fillMaxSize()) {
-                val availableHeight = maxHeight
-                PanelScroll("remote_secondary", secondaryScroll) {
-                    Box(Modifier.fillMaxWidth().onSizeChanged { commonHeight = with(density) { it.height.toDp() } }) {
-                        acContent(AcLayoutPart.FUNCTIONS)
-                    }
-                    val labels = remember(profile, controls, configuration) {
-                        val main = setOf(AcAction.MODE, AcAction.FAN, AcAction.SWING, AcAction.HORIZONTAL_SWING, AcAction.WIND_DIRECTION)
-                        controls.actions.filter { it !in main }.map { context.getString(it.labelRes) } +
-                            acRawExtensionButtons(profile).map { localizedAcRawButtonLabel(it, context) }
-                    }
-                    BoxWithConstraints(Modifier.fillMaxWidth()) {
-                        val inline = compactExtensionsFit(listOf(labels.map { ExtensionLayoutItem(it) }), maxWidth, (availableHeight - commonHeight - 16.dp).coerceAtLeast(0.dp))
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            if (labels.isNotEmpty()) {
-                                if (!inline) PanelTabs(selectedPage, onPageSelected)
-                                if (inline || selectedPage == 1) acContent(AcLayoutPart.EXTENSIONS)
+                    val availableHeight = maxHeight
+                    PanelScroll("remote_secondary", secondaryScroll) {
+                        val labels = remember(profile, controls, configuration) {
+                            val main = setOf(AcAction.MODE, AcAction.FAN, AcAction.SWING, AcAction.HORIZONTAL_SWING, AcAction.WIND_DIRECTION)
+                            controls.actions.filter { it !in main }.map { context.getString(it.labelRes) } +
+                                acRawExtensionButtons(profile).map { localizedAcRawButtonLabel(it, context) }
+                        }
+                        MeasuredPanelSections(availableHeight, common = { acContent(AcLayoutPart.FUNCTIONS) }) { remainingHeight ->
+                            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                                val inline = compactExtensionsFit(listOf(labels.map { ExtensionLayoutItem(it) }), maxWidth, remainingHeight)
+                                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    if (labels.isNotEmpty()) {
+                                        if (!inline) PanelTabs(selectedPage, onPageSelected)
+                                        if (inline || selectedPage == 1) acContent(AcLayoutPart.EXTENSIONS)
+                                    }
+                                }
                             }
                         }
                     }
-                }
                 }
             })
         } else if (singleConfiguredKey && !(isLearningMode && profile.category == DeviceCategory.TV)) {
@@ -217,50 +212,78 @@ internal fun LandscapeRemotePanel(
                 }
             }, secondary = {
                 BoxWithConstraints(Modifier.fillMaxSize()) {
-                val availableHeight = maxHeight
-                PanelScroll("remote_secondary", secondaryScroll) {
-                    if ((split.common + split.numbers + split.extensions).isEmpty()) RemoteIdentity(profile, transmitterType)
-                    if (split.common.isNotEmpty()) {
-                        Box(Modifier.fillMaxWidth().onSizeChanged { commonHeight = with(density) { it.height.toDp() } }) {
-                            Surface(
-                                shape = RoundedCornerShape(24.dp),
-                                color = ExpressiveSurface.card,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Box(Modifier.padding(horizontal = 12.dp, vertical = 14.dp)) {
-                                    RemoteFunctionGrid(split.common, onSendButton, onLearnButton, isLearningMode, onRepeatButton, onUnavailable = explain)
-                                }
-                            }
-                        }
-                    }
-                    BoxWithConstraints(Modifier.fillMaxWidth()) {
-                        val inline = compactExtensionsFit(listOf(extensionItems), maxWidth,
-                            (availableHeight - commonHeight - 16.dp).coerceAtLeast(0.dp))
-                        val tabs = split.extensions.isNotEmpty() && !inline && (split.common.isNotEmpty() || split.numbers.isNotEmpty())
-                        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                            if (tabs) PanelTabs(selectedPage, onPageSelected)
-                            if (split.numbers.isNotEmpty() && (!tabs || selectedPage == 0)) {
-                                val label = stringResource(if (showNumberPad) R.string.screen_collapse_numbers else R.string.screen_expand_numbers)
-                                ActionTooltip(label) {
-                                    FilledTonalIconToggleButton(checked = showNumberPad, onCheckedChange = onNumberPadChange, modifier = Modifier.size(48.dp), shapes = IconButtonDefaults.toggleableShapes()) {
-                                        Icon(if (showNumberPad) Icons.Rounded.KeyboardHide else Icons.Rounded.Dialpad, contentDescription = label)
+                    val availableHeight = maxHeight
+                    PanelScroll("remote_secondary", secondaryScroll) {
+                        if ((split.common + split.numbers + split.extensions).isEmpty()) RemoteIdentity(profile, transmitterType)
+                        MeasuredPanelSections(availableHeight, hasCommon = split.common.isNotEmpty(), common = {
+                            if (split.common.isNotEmpty()) {
+                                Surface(
+                                    shape = RoundedCornerShape(24.dp),
+                                    color = ExpressiveSurface.card,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Box(Modifier.padding(horizontal = 12.dp, vertical = 14.dp)) {
+                                        RemoteFunctionGrid(split.common, onSendButton, onLearnButton, isLearningMode, onRepeatButton, onUnavailable = explain)
                                     }
                                 }
-                                if (showNumberPad) NumberGrid(split.numbers, onSendButton, onLearnButton, isLearningMode, onRepeatButton, explain)
                             }
-                            if (!tabs || selectedPage == 1) {
-                                RemoteFunctionGroups(split.extensions, onSendButton, onLearnButton, isLearningMode, onRepeatButton,
-                                    preserveOrder = profile.panelLayout.order.isNotEmpty(), onUnavailable = explain)
+                        }) { remainingHeight ->
+                            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                                val inline = compactExtensionsFit(listOf(extensionItems), maxWidth, remainingHeight)
+                                val tabs = split.extensions.isNotEmpty() && !inline && (split.common.isNotEmpty() || split.numbers.isNotEmpty())
+                                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                                    if (tabs) PanelTabs(selectedPage, onPageSelected)
+                                    if (split.numbers.isNotEmpty() && (!tabs || selectedPage == 0)) {
+                                        val label = stringResource(if (showNumberPad) R.string.screen_collapse_numbers else R.string.screen_expand_numbers)
+                                        ActionTooltip(label) {
+                                            FilledTonalIconToggleButton(checked = showNumberPad, onCheckedChange = onNumberPadChange, modifier = Modifier.size(48.dp), shapes = IconButtonDefaults.toggleableShapes()) {
+                                                Icon(if (showNumberPad) Icons.Rounded.KeyboardHide else Icons.Rounded.Dialpad, contentDescription = label)
+                                            }
+                                        }
+                                        if (showNumberPad) NumberGrid(split.numbers, onSendButton, onLearnButton, isLearningMode, onRepeatButton, explain)
+                                    }
+                                    if (!tabs || selectedPage == 1) {
+                                        RemoteFunctionGroups(split.extensions, onSendButton, onLearnButton, isLearningMode, onRepeatButton,
+                                            preserveOrder = profile.panelLayout.order.isNotEmpty(), onUnavailable = explain)
+                                    }
+                                    if (profile.buttons.isEmpty()) Text(stringResource(R.string.screen_no_buttons))
+                                }
                             }
-                            if (profile.buttons.isEmpty()) Text(stringResource(R.string.screen_no_buttons))
                         }
                     }
-                }
                 }
             })
         }
     }
 }
+
+
+/** Measure the common controls before budgeting extensions, without a state write between frames. */
+@Composable
+private fun MeasuredPanelSections(
+    availableHeight: Dp,
+    hasCommon: Boolean = true,
+    common: @Composable () -> Unit,
+    extensions: @Composable (Dp) -> Unit
+) {
+    SubcomposeLayout(Modifier.fillMaxWidth()) { constraints ->
+        val loose = constraints.copy(minHeight = 0)
+        val commonPlaceable = if (hasCommon) subcompose("common") {
+            Box(Modifier.fillMaxWidth()) { common() }
+        }.single().measure(loose) else null
+        val commonHeight = commonPlaceable?.height ?: 0
+        val remaining = (availableHeight - commonHeight.toDp() - 16.dp).coerceAtLeast(0.dp)
+        val extra = subcompose("extensions") {
+            Box(Modifier.fillMaxWidth()) { extensions(remaining) }
+        }.single().measure(loose)
+        val gap = if (hasCommon) 16.dp.roundToPx() else 0
+        layout(constraints.maxWidth, commonHeight + gap + extra.height) {
+            commonPlaceable?.placeRelative(0, 0)
+            extra.placeRelative(0, commonHeight + gap)
+        }
+    }
+}
+
 
 @Composable
 private fun PanelScroll(tag: String, state: ScrollState, content: @Composable ColumnScope.() -> Unit) {
