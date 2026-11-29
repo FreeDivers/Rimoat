@@ -143,6 +143,9 @@ class ManagementLandscapeRoborazziTest {
         waitFor { vm.trashModel.trash.value?.size == 2 }
         assertPanes()
         composeRule.onAllNodesWithText("第二份遥控器").filter(hasAnyAncestor(hasTestTag("two_pane_primary"))).onFirst().performClick()
+        composeRule.onNode(hasText("第二份遥控器") and hasAnyAncestor(hasTestTag("two_pane_primary")))
+            .assertIsSelected().assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab))
+        composeRule.onNode(hasText("第一份遥控器") and hasAnyAncestor(hasTestTag("two_pane_primary"))).assertIsNotSelected()
         capture("trash_before")
         composeRule.onNodeWithContentDescription(app.getString(R.string.screen_restore_name, "第二份遥控器")).performClick()
         waitFor { vm.trashModel.trash.value?.size == 1 }

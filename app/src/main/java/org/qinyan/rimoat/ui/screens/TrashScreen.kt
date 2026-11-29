@@ -7,7 +7,7 @@ import org.qinyan.rimoat.R
 import org.qinyan.rimoat.i18n.asString
 import org.qinyan.rimoat.i18n.rememberLocalizedDateTimeFormatter
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.qinyan.rimoat.ui.components.*
@@ -112,7 +113,7 @@ fun TrashScreen(viewModel: TrashViewModel, onBack: () -> Unit) {
                         Column {
                             ListItem(
                                 modifier = if (wide) {
-                                    Modifier.clickable(interactionSource = interactionSource, indication = ripple()) {
+                                    Modifier.selectable(selected = isSelected, role = Role.Tab, interactionSource = interactionSource, indication = ripple()) {
                                         selectedEntryId = entry.entryId
                                         selectedIndex = entries.indexOf(entry)
                                     }
