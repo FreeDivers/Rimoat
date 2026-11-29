@@ -414,7 +414,7 @@ internal fun LearningSetupContent(
                         ActionIconButton(stringResource(R.string.screen_choose_catalog_brand), {
                             keyboard?.hide()
                             onPickBrand()
-                        }) { Icon(Icons.Rounded.ListAlt, contentDescription = null) }
+                        }) { Icon(Icons.Rounded.Sell, contentDescription = null) }
                     }
                 )
                 page.errorMessage?.let {

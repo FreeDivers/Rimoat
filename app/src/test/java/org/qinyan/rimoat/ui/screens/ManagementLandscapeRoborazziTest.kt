@@ -5,6 +5,10 @@ import android.content.ClipboardManager
 import android.content.res.Configuration
 import android.os.Looper
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.Surface
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalInspectionMode
@@ -31,8 +35,14 @@ import org.qinyan.rimoat.data.*
 import org.qinyan.rimoat.hardware.IrTransmitterManager
 import org.qinyan.rimoat.i18n.AppStrings
 import org.qinyan.rimoat.ui.theme.IrRemoteTheme
+import org.qinyan.rimoat.ui.theme.ProvideExpressiveCanvas
+import org.qinyan.rimoat.ui.theme.ExpressiveSurface
+import org.qinyan.rimoat.data.db.IrBrand
+import org.qinyan.rimoat.data.db.IrCategory
 import org.qinyan.rimoat.PageViewModelFixture
 import org.qinyan.rimoat.testing.collectScreenshotDifference
+import org.qinyan.rimoat.ui.learning.CustomRemoteWizardUiState
+import org.qinyan.rimoat.ui.learning.LearningSetupContent
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
@@ -270,4 +280,53 @@ class ManagementLandscapeRoborazziTest {
         capture("about_narrow_${name}_after")
     }
 
+    @Test @Config(qualifiers = "en-w320dp-h640dp-port-mdpi")
+    fun learningBrandNarrowLargeLight() = exerciseLearningBrand("light")
+
+    @Test @Config(qualifiers = "ja-w320dp-h640dp-port-mdpi")
+    fun learningBrandNarrowLargeDark() = exerciseLearningBrand("dark", dark = true)
+
+    @Test @Config(qualifiers = "zh-rCN-w320dp-h640dp-port-mdpi")
+    fun learningBrandNarrowLargeAmoled() = exerciseLearningBrand("amoled", dark = true, black = true)
+
+    @Test @Config(qualifiers = "b+zh+Hant-w320dp-h640dp-port-mdpi")
+    fun learningBrandNarrowLargeDynamic() = exerciseLearningBrand("dynamic", dynamic = true)
+
+    private fun exerciseLearningBrand(name: String, dark: Boolean = false, black: Boolean = false, dynamic: Boolean = false) {
+        RuntimeEnvironment.setFontScale(2f)
+        AppStrings.initialize(app)
+        var page by mutableStateOf(CustomRemoteWizardUiState(remoteName = "Living room", category = DeviceCategory.TV))
+        var picking by mutableStateOf(false)
+        var clicks = 0
+        val brand = IrBrand(1, "Example", "Example", "example", 1)
+        composeRule.setContent {
+            IrRemoteTheme(darkTheme = dark, dynamicColor = dynamic, pureBlackBackground = black) {
+                ProvideExpressiveCanvas {
+                    Surface(Modifier.fillMaxSize(), color = ExpressiveSurface.canvas) {
+                        if (picking) {
+                            BrandSelectionView(listOf(brand), rememberLazyListState(), "", IrCategory(1, "TV", "TV", "tv"), false,
+                                {}, { page = page.copy(brand = "Example"); picking = false })
+                        } else {
+                            LearningSetupContent(page, {}, { page = page.copy(remoteName = it) }, { page = page.copy(brand = it) },
+                                { clicks++; picking = true }, {})
+                        }
+                    }
+                }
+            }
+        }
+        assertEquals(2f, app.resources.configuration.fontScale, 0f)
+        val picker = composeRule.onNodeWithContentDescription(app.getString(R.string.screen_choose_catalog_brand))
+        val brandField = composeRule.onNode(hasSetTextAction() and hasText(app.getString(R.string.screen_brand_optional)))
+        brandField.performScrollTo()
+        picker.assertIsDisplayed()
+        capture("learning_brand_${name}_before")
+        picker.performClick()
+        assertEquals(1, clicks)
+        composeRule.onNodeWithText("Example").performScrollTo().performClick()
+        brandField.performScrollTo()
+        picker.assertIsDisplayed()
+        composeRule.onNodeWithText("Example").assertIsDisplayed()
+        assertEquals("Example", page.brand)
+        capture("learning_brand_${name}_after")
+    }
 }
