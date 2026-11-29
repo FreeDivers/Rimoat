@@ -6,6 +6,8 @@ import org.qinyan.rimoat.i18n.homeLabelRes
 import org.qinyan.rimoat.testing.collectScreenshotDifference
 import org.junit.rules.ErrorCollector
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.foundation.layout.fillMaxSize
@@ -542,5 +544,31 @@ class RemoteListSwipeRoborazziTest {
             compose.onNodeWithText(app.getString(R.string.screen_save)).performClick()
             compose.waitUntil(5_000) { "Bedroom" in vm.rooms.rooms.value }
         } finally { RuntimeEnvironment.setFontScale(1f) }
+    }
+
+    @Test fun rtlPhysicalSwipeRevealsTheCorrectActionOnEachSide() {
+        var favorites = 0
+        var removals = 0
+        compose.setContent {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                    SwipeRemoteCard(false, { favorites++ }, { removals++; false }, Modifier.height(100.dp)) {
+                        Box(Modifier.fillMaxWidth().height(100.dp).background(Color.White).testTag("rtl_card")) { Text("Remote") }
+                    }
+                }
+            }
+        }
+        val card = compose.onNodeWithTag("rtl_card")
+        capture("rtl_before")
+        card.performTouchInput { down(center); moveBy(Offset(-130f, 0f), 300) }
+        capture("rtl_delete_revealed")
+        card.performTouchInput { up() }
+        compose.waitForIdle()
+        assertEquals(1, removals)
+        card.performTouchInput { down(center); moveBy(Offset(130f, 0f), 300) }
+        capture("rtl_favorite_revealed")
+        card.performTouchInput { up() }
+        compose.waitForIdle()
+        assertEquals(1, favorites)
     }
 }

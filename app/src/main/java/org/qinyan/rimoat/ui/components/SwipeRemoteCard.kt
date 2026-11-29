@@ -12,6 +12,7 @@ import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
@@ -112,7 +113,7 @@ fun SwipeRemoteCard(
             val background = if (removing) colors.errorContainer else colors.primaryContainer
             val ink = if (removing) colors.onErrorContainer else colors.onPrimaryContainer
             Box(
-                Modifier.align(if (removing) Alignment.CenterEnd else Alignment.CenterStart)
+                Modifier.align(if (removing) AbsoluteAlignment.CenterRight else AbsoluteAlignment.CenterLeft)
                     .padding(horizontal = 28.dp)
                     .size(48.dp)
                     .clearAndSetSemantics { }
