@@ -24,6 +24,7 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class SingleButtonLearningFlowTest {
+    @get:org.junit.Rule val strings = org.qinyan.rimoat.testing.AppStringsResourceRule()
 
     private val stores = androidx.lifecycle.ViewModelStore()
     private val testDispatcher = StandardTestDispatcher()

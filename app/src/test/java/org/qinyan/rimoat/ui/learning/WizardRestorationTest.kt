@@ -24,6 +24,7 @@ import org.junit.Assert.*
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class WizardRestorationTest {
+    @get:org.junit.Rule val strings = org.qinyan.rimoat.testing.AppStringsResourceRule()
     @Test fun editingNameAndTappingSelectedCategoryKeepDraftUntilExplicitRestart() {
         val dispatcher = StandardTestDispatcher()
         Dispatchers.setMain(dispatcher)
