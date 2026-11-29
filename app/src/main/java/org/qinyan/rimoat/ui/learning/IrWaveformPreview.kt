@@ -47,7 +47,7 @@ fun IrWaveformPreview(
 ) {
     if (pulses.isEmpty()) return
 
-    val totalDurationUs = pulses.fold(0L) { acc, v -> acc + v.coerceAtLeast(0) }.coerceAtLeast(1L)
+    val totalDurationUs = remember(pulses) { pulses.sumOf { kotlin.math.abs(it.toLong()) }.coerceAtLeast(1L) }
     val durationMs = totalDurationUs / 1000.0
 
     val waveformDescription = stringResource(R.string.screen_received_waveform)
@@ -102,7 +102,7 @@ fun IrWaveformPreview(
 
                     var currentX = 0f
                     pulses.forEachIndexed { index, pulseUs ->
-                        val sliceWidth = (pulseUs.coerceAtLeast(0).toFloat() / totalDurationUs.toFloat()) * widthPx
+                        val sliceWidth = (kotlin.math.abs(pulseUs.toLong()).toFloat() / totalDurationUs.toFloat()) * widthPx
                         val isMark = (index % 2 == 0)
 
                         if (isMark) {
@@ -149,7 +149,7 @@ fun IrWaveformPreview(
     modifier: Modifier = Modifier
 ) {
     IrWaveformPreview(
-        pulses = signal.patternMicros.toList(),
+        pulses = remember(signal) { signal.patternMicros.toList() },
         frequencyHz = signal.frequencyHz,
         modifier = modifier
     )
