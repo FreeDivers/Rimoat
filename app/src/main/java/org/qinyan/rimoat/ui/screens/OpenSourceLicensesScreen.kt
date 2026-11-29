@@ -25,6 +25,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.text
@@ -158,7 +161,8 @@ private fun OpenSourceLicensesContent(
                             )
                         }
                         if (filtered.isEmpty()) item {
-                            Text(stringResource(R.string.licenses_empty), Modifier.padding(24.dp))
+                            Text(stringResource(R.string.licenses_empty), Modifier.padding(24.dp)
+                                .semantics { liveRegion = LiveRegionMode.Polite })
                         }
                         itemsIndexed(filtered, key = { _, entry -> entry.id }) { index, entry ->
                             val interactionSource = remember { MutableInteractionSource() }
@@ -173,6 +177,7 @@ private fun OpenSourceLicensesContent(
                             ) {
                                 ListItem(
                                     modifier = Modifier
+                                        .semantics { if (wide) selected = isSelected }
                                         .clickable(interactionSource = interactionSource, indication = ripple(), enabled = active, role = Role.Button, onClick = { if (active) { selectedId = entry.id; onLibraryClick(entry.id) } })
                                         .heightIn(min = 64.dp),
                                     headlineContent = { Text(entry.name) },

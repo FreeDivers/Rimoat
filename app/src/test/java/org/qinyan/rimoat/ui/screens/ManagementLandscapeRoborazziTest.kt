@@ -2,11 +2,13 @@ package org.qinyan.rimoat.ui.screens
 
 import android.app.Application
 import android.content.res.Configuration
+import android.os.Looper
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.test.junit4.StateRestorationTester
-import android.os.Looper
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -19,6 +21,7 @@ import kotlinx.coroutines.*
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Rule
+import org.junit.rules.ErrorCollector
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.qinyan.rimoat.R
@@ -27,6 +30,7 @@ import org.qinyan.rimoat.hardware.IrTransmitterManager
 import org.qinyan.rimoat.i18n.AppStrings
 import org.qinyan.rimoat.ui.theme.IrRemoteTheme
 import org.qinyan.rimoat.PageViewModelFixture
+import org.qinyan.rimoat.testing.collectScreenshotDifference
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
@@ -38,6 +42,7 @@ import org.robolectric.annotation.*
 @LooperMode(LooperMode.Mode.PAUSED)
 @OptIn(ExperimentalRoborazziApi::class)
 class ManagementLandscapeRoborazziTest {
+    @get:Rule val screenshotDifferences = ErrorCollector()
     @get:Rule val composeRule = createComposeRule()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val app get() = RuntimeEnvironment.getApplication()
@@ -58,9 +63,10 @@ class ManagementLandscapeRoborazziTest {
         return PageViewModelFixture(repository, transmitter, ThemePreferences(app), BackupFileStore(app))
     }
     private fun capture(name: String) {
-        composeRule.mainClock.advanceTimeBy(400)
         composeRule.waitForIdle()
-        composeRule.onRoot().captureRoboImage("src/test/screenshots/management_landscape_$name.webp", roborazziOptions = options)
+        screenshotDifferences.collectScreenshotDifference {
+            composeRule.onRoot().captureRoboImage("src/test/screenshots/management_landscape_$name.webp", roborazziOptions = options)
+        }
     }
     private fun waitFor(condition: () -> Boolean) = composeRule.waitUntil(10_000) { shadowOf(Looper.getMainLooper()).idle(); condition() }
     private fun assertPanes() {
@@ -157,6 +163,8 @@ class ManagementLandscapeRoborazziTest {
         composeRule.onNode(hasSetTextAction()).performTextInput("mik3y")
         composeRule.waitForIdle()
         assertNull(selected)
+        composeRule.onNode(hasText("usb-serial-for-android") and hasAnyAncestor(hasTestTag("two_pane_primary")))
+            .assertIsSelected()
         composeRule.onAllNodesWithText("usb-serial-for-android").assertCountEquals(2)
         composeRule.onNode(hasText("com.github.mik3y:usb-serial-for-android:3.9.0") and hasAnyAncestor(hasTestTag("two_pane_secondary"))).assertIsDisplayed()
         capture("licenses_filtered")
@@ -164,6 +172,9 @@ class ManagementLandscapeRoborazziTest {
         assertEquals("com.github.mik3y:usb-serial-for-android:3.9.0", selected)
         composeRule.onNode(hasSetTextAction()).performTextReplacement("no_matching_library")
         composeRule.onAllNodesWithText(app.getString(R.string.licenses_empty)).assertCountEquals(2)
+        composeRule.onNode(hasText(app.getString(R.string.licenses_empty)) and hasAnyAncestor(hasTestTag("two_pane_primary")))
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+        capture("licenses_empty")
     }
 
     @Test fun automaticLicenseSelectionNeverNavigatesAcrossRecreation() {
