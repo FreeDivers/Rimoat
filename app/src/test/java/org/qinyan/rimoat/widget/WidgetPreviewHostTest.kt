@@ -1,9 +1,7 @@
 package org.qinyan.rimoat.widget
 
-import android.app.Activity
-import org.junit.rules.ErrorCollector
-import org.qinyan.rimoat.testing.collectScreenshotDifference
 import android.app.Application
+import android.app.Activity
 import android.appwidget.AppWidgetHostView
 import android.appwidget.AppWidgetProviderInfo
 import android.content.ComponentName
@@ -44,9 +42,11 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.*
 import org.junit.Rule
+import org.junit.rules.ErrorCollector
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.qinyan.rimoat.R
+import org.qinyan.rimoat.testing.collectScreenshotDifference
 import org.qinyan.rimoat.data.ButtonKey
 import org.qinyan.rimoat.data.RemoteButton
 import org.qinyan.rimoat.data.RemoteProfile
@@ -263,19 +263,25 @@ class WidgetPreviewHostTest {
     @Test
     @Config(sdk = [35], qualifiers = "en-rUS-w320dp-h560dp-port-mdpi")
     @OptIn(ExperimentalRoborazziApi::class)
-    fun failedConfigurationPreviewDisplaysRetryAndRecoversInLightAndDarkLargeText() {
+    fun failedConfigurationPreviewDisplaysRetryInLight() = checkFailedPreview(false)
+
+    @Test
+    @Config(sdk = [35], qualifiers = "en-rUS-w320dp-h560dp-port-night-mdpi")
+    fun failedConfigurationPreviewDisplaysRetryInDarkLargeText() = checkFailedPreview(true)
+
+    private fun checkFailedPreview(dark: Boolean) {
+        RuntimeEnvironment.setFontScale(if (dark) 2f else 1f)
+        assertEquals(if (dark) 2f else 1f, RuntimeEnvironment.getApplication().resources.configuration.fontScale, 0f)
         val imageOptions = RoborazziOptions(recordOptions =
             RoborazziOptions.RecordOptions(imageIoFormat = LosslessWebPImageIoFormat()))
         val context = RuntimeEnvironment.getApplication()
         val unavailable = context.getString(R.string.widget_preview_unavailable)
         val retryLabel = context.getString(R.string.screen_retry)
         var retried = 0
-        var previewState by mutableStateOf(
-            WidgetPreview(DpSize(128.dp, 64.dp), views = null, failed = true, onRetry = { retried++ })
-        )
+        val previewState = WidgetPreview(DpSize(128.dp, 64.dp), views = null, failed = true, onRetry = { retried++ })
 
         composeRule.setContent {
-            IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+            IrRemoteTheme(darkTheme = dark, dynamicColor = false, pureBlackBackground = dark) {
                 Surface(color = MaterialTheme.colorScheme.background) {
                     Box(Modifier.width(288.dp)) {
                         ConfigurationPreview(-1, previewState)
@@ -285,24 +291,13 @@ class WidgetPreviewHostTest {
         }
         composeRule.onNodeWithText(unavailable).assertIsDisplayed()
         composeRule.onNodeWithText(retryLabel).assertIsDisplayed()
-        composeRule.onRoot().captureRoboImage("src/test/screenshots/widget_preview_failed_light.webp", roborazziOptions = imageOptions)
+        screenshotDifferences.collectScreenshotDifference {
+            val filename = if (dark) "widget_preview_failed_dark_large_text" else "widget_preview_failed_light"
+            composeRule.onRoot().captureRoboImage("src/test/screenshots/$filename.webp", roborazziOptions = imageOptions)
+        }
         composeRule.onNodeWithText(retryLabel).performClick()
         assertEquals(1, retried)
 
-        RuntimeEnvironment.setFontScale(2f)
-        assertEquals(2f, RuntimeEnvironment.getApplication().resources.configuration.fontScale, 0f)
-        composeRule.setContent {
-            IrRemoteTheme(darkTheme = true, dynamicColor = false, pureBlackBackground = true) {
-                Surface(color = MaterialTheme.colorScheme.background) {
-                    Box(Modifier.width(288.dp)) {
-                        ConfigurationPreview(-1, previewState)
-                    }
-                }
-            }
-        }
-        composeRule.onNodeWithText(unavailable).assertIsDisplayed()
-        composeRule.onNodeWithText(retryLabel).assertIsDisplayed()
-        composeRule.onRoot().captureRoboImage("src/test/screenshots/widget_preview_failed_dark_large_text.webp", roborazziOptions = imageOptions)
     }
 
     @Test
@@ -326,6 +321,71 @@ class WidgetPreviewHostTest {
         val before = key()
         device.fontScale = 2f
         assertNotEquals(before, key())
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = "en-rUS-w320dp-h560dp-port-mdpi")
+    fun eachFallbackPreviewCanRetryAfterProviderMetadataAppears() = runBlocking {
+        val app = RuntimeEnvironment.getApplication()
+        val manager = android.appwidget.AppWidgetManager.getInstance(app)
+        val managerShadow = shadowOf(manager)
+        val profile = RemoteProfile("remote", "Preview television", updatedAt = 1L, buttons = listOf(
+            RemoteButton("power", "Power", key = ButtonKey.POWER, rawPattern = listOf(9000, 4500, 560))))
+        val snapshot = WidgetSnapshot(loaded = true, localeTags = "en", profiles = listOf(profile),
+            commands = mapOf(profile.id to WidgetCommands.choices(profile)))
+        val imageOptions = RoborazziOptions(recordOptions = RoborazziOptions.RecordOptions(imageIoFormat = LosslessWebPImageIoFormat()))
+        var currentId by androidx.compose.runtime.mutableIntStateOf(101)
+        var currentKind by mutableStateOf(WidgetKind.SINGLE)
+        var preview by mutableStateOf(WidgetPreview(DpSize(152.dp, 168.dp), null))
+        var rootView: View? = null
+        composeRule.setContent {
+            val view = androidx.compose.ui.platform.LocalView.current
+            androidx.compose.runtime.SideEffect { rootView = view.rootView }
+            IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                Surface { Box(Modifier.width(288.dp)) { ConfigurationPreview(currentId, preview, currentKind) } }
+            }
+        }
+        for ((index, kind) in WidgetKind.entries.withIndex()) {
+            val id = 101 + index
+            val entry = WidgetPickerPreviews.entries.first { it.language == "en" && it.kind == kind }
+            val provider = ComponentName(app, entry.receiver)
+            val info = AppWidgetProviderInfo().apply { this.provider = provider }
+            ReflectionHelpers.setField(info, "providerInfo", ActivityInfo().apply {
+                packageName = app.packageName; name = provider.className; applicationInfo = app.applicationInfo
+            })
+            managerShadow.addInstalledProvider(info)
+            val config = WidgetConfiguration(kind, profile.id, listOf(WidgetShortcut(profile.id, "power")))
+            val views = composeConfigurationPreview(WidgetPreviewComposer.previewContext(app), config, snapshot, DpSize(152.dp, 168.dp))
+            var retries = 0
+            composeRule.runOnIdle {
+            currentId = id
+            currentKind = kind
+            preview = WidgetPreview(DpSize(152.dp, 168.dp), views, onRetry = {
+                retries++
+                managerShadow.bindAppWidgetId(id, provider)
+                preview = preview.copy(views = views)
+            })
+            }
+            composeRule.onNodeWithText(app.getString(R.string.screen_retry)).assertIsDisplayed()
+            screenshotDifferences.collectScreenshotDifference {
+                composeRule.onRoot().captureRoboImage("src/test/screenshots/widget_preview_${kind.name.lowercase()}_fallback.webp", roborazziOptions = imageOptions)
+            }
+            composeRule.onNodeWithText(app.getString(R.string.screen_retry)).performClick()
+            composeRule.waitUntil(10_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                composeRule.onAllNodes(androidx.compose.ui.test.hasText(app.getString(R.string.screen_retry))).fetchSemanticsNodes().isEmpty()
+            }
+            assertEquals(1, retries)
+            composeRule.onNodeWithText(app.getString(R.string.widget_preview_unavailable)).assertDoesNotExist()
+            // Host inflation runs asynchronously; wait for the actual Glance title to appear.
+            composeRule.waitUntil(10_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                rootView?.let { root -> descendants(root).filterIsInstance<TextView>().any { it.text.toString() == profile.name } } == true
+            }
+            screenshotDifferences.collectScreenshotDifference {
+                composeRule.onRoot().captureRoboImage("src/test/screenshots/widget_preview_${kind.name.lowercase()}_recovered.webp", roborazziOptions = imageOptions)
+            }
+        }
     }
 
     @Test

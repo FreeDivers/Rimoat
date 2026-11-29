@@ -10,6 +10,7 @@ import androidx.compose.ui.res.stringResource
 import android.appwidget.AppWidgetManager
 import android.content.Intent
 import android.os.Bundle
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -25,6 +26,7 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
@@ -159,7 +161,7 @@ internal fun WidgetConfigurationContent(
             }
             if (currentDraft != null) {
                 val draft = currentDraft
-                item(key = "preview") { ConfigurationPreview(widgetId, preview) }
+                item(key = "preview") { ConfigurationPreview(widgetId, preview, kind) }
                 if (error != null) item { Text(error.asString(), color = MaterialTheme.colorScheme.error) }
                 if (snapshot.profiles.isEmpty()) item {
                     Text(stringResource(R.string.widget_no_remotes), style = MaterialTheme.typography.titleMedium)
@@ -385,9 +387,10 @@ internal fun widgetPreviewSize(context: android.content.Context, id: Int, orient
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun ConfigurationPreview(widgetId: Int, preview: WidgetPreview) {
+internal fun ConfigurationPreview(widgetId: Int, preview: WidgetPreview, kind: WidgetKind = WidgetKind.PANEL) {
     val context = LocalContext.current
-    val providerInfo = remember(context, widgetId) {
+    var retryAttempt by remember(widgetId) { mutableIntStateOf(0) }
+    val providerInfo = remember(context, widgetId, retryAttempt) {
         AppWidgetManager.getInstance(context).getAppWidgetInfo(widgetId)
     }
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -396,11 +399,9 @@ internal fun ConfigurationPreview(widgetId: Int, preview: WidgetPreview) {
         Spacer(Modifier.height(12.dp))
         BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             val scale = (maxWidth / preview.displaySize.width).coerceAtMost(1f)
-            val containerModifier = if (preview.failed) {
-                Modifier.fillMaxWidth().heightIn(min = preview.displaySize.height * scale)
-            } else {
-                Modifier.size(preview.displaySize.width * scale, preview.displaySize.height * scale)
-            }
+            val unavailable = preview.failed || providerInfo == null
+            val containerModifier = if (unavailable) Modifier.fillMaxWidth()
+                else Modifier.size(preview.displaySize.width * scale, preview.displaySize.height * scale)
             Box(containerModifier, contentAlignment = Alignment.Center) {
                 if (preview.views != null && !preview.failed && providerInfo != null) {
                     AndroidView(factory = { createConfigurationPreviewHost(it, widgetId, providerInfo) },
@@ -412,24 +413,28 @@ internal fun ConfigurationPreview(widgetId: Int, preview: WidgetPreview) {
                                 host.updateAppWidget(preview.views)
                             }
                         })
-                } else if (preview.failed || providerInfo == null) {
+                } else if (unavailable) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        Image(painterResource(when (kind) {
+                            WidgetKind.SINGLE -> R.drawable.widget_preview_single
+                            WidgetKind.PANEL -> R.drawable.widget_preview_panel
+                            WidgetKind.STATUS -> R.drawable.widget_preview_status
+                        }), contentDescription = null,
+                            modifier = Modifier.widthIn(max = 280.dp).fillMaxWidth().height(144.dp))
                         Text(
                             stringResource(R.string.widget_preview_unavailable),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center
                         )
-                        if (preview.failed) {
-                            TextButton(
-                                onClick = preview.onRetry,
-                                shapes = ButtonDefaults.shapes(),
-                                modifier = Modifier.heightIn(min = 48.dp)
-                            ) {
-                                Text(stringResource(R.string.screen_retry))
-                            }
+                        TextButton(
+                            onClick = { retryAttempt++; preview.onRetry() },
+                            shapes = ButtonDefaults.shapes(),
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        ) {
+                            Text(stringResource(R.string.screen_retry))
                         }
                     }
                 } else LoadingIndicator(Modifier.size(40.dp))
