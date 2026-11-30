@@ -29,14 +29,14 @@
 <div align="center">
   <table>
     <tr>
-      <td align="center"><img src="docs/images/home-en.webp" alt="Home" width="190" /><br /><sub>Home</sub></td>
-      <td align="center"><img src="docs/images/ac-remote-en.webp" alt="Air Conditioner Remote" width="190" /><br /><sub>Air Conditioner</sub></td>
-      <td align="center"><img src="docs/images/appliance-types-en.webp" alt="Appliance Types" width="190" /><br /><sub>Appliance Types</sub></td>
-      <td align="center"><img src="docs/images/brands-en.webp" alt="Brands" width="190" /><br /><sub>Brands</sub></td>
+      <td align="center"><img src="docs/images/home-v2-en.webp" alt="Home" width="190" /><br /><sub>Home</sub></td>
+      <td align="center"><img src="docs/images/ac-remote-v2-en.webp" alt="Air Conditioner Remote" width="190" /><br /><sub>Air Conditioner</sub></td>
+      <td align="center"><img src="docs/images/appliance-types-v2-en.webp" alt="Appliance Types" width="190" /><br /><sub>Appliance Types</sub></td>
+      <td align="center"><img src="docs/images/brands-v2-en.webp" alt="Brands" width="190" /><br /><sub>Brands</sub></td>
     </tr>
   </table>
   <p>
-    <img src="docs/images/widgets-en.webp" alt="Home Screen Widgets" width="210" /><br />
+    <img src="docs/images/widgets-v2-en.webp" alt="Home Screen Widgets" width="210" /><br />
     <sub>Home Screen Widgets</sub>
   </p>
 </div>
