@@ -149,7 +149,7 @@ internal fun LazyListScope.tvRemoteItems(
                     modifier = Modifier.weight(1f).widthIn(max = 148.dp)
                 ) {
                     Column(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 12.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         if (volUpBtn != null) {
@@ -167,7 +167,7 @@ internal fun LazyListScope.tvRemoteItems(
                         }
                         if (volUpBtn != null && volDownBtn != null) {
                             HorizontalDivider(
-                                modifier = Modifier.padding(horizontal = 24.dp, vertical = 2.dp),
+                                modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
                                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
                             )
                         }
@@ -195,7 +195,7 @@ internal fun LazyListScope.tvRemoteItems(
                     modifier = Modifier.weight(1f).widthIn(max = 148.dp)
                 ) {
                     Column(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 12.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         if (chUpBtn != null) {
@@ -213,7 +213,7 @@ internal fun LazyListScope.tvRemoteItems(
                         }
                         if (chUpBtn != null && chDownBtn != null) {
                             HorizontalDivider(
-                                modifier = Modifier.padding(horizontal = 24.dp, vertical = 2.dp),
+                                modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
                                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
                             )
                         }
