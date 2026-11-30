@@ -263,6 +263,32 @@ class AddLearningLandscapeRoborazziTest {
         capture("pairing_after")
     }
 
+    @Test fun pairingButtonsMaintainUniformSizeAndAlignmentWithPowerKeys() {
+        val mute = RemoteButton("mute", "Mute", key = ButtonKey.MUTE, iconName = "mute", rawPattern = listOf(9000, 4500, 560))
+        val powerOn = RemoteButton("power_on", "Power On", key = ButtonKey.POWER_ON, iconName = "power", rawPattern = listOf(9000, 4500, 560))
+        val state = AddRemoteUiState(
+            remotes = listOf(model),
+            primaryTestKey = power,
+            secondaryTestKey = mute,
+            allPreviewButtons = listOf(power, mute, powerOn)
+        )
+        show {
+            CodeMatchingWizardView(state, onTestKey = {}, onNextModel = {}, onPrevModel = {}, onMatched = {})
+        }
+        capture("pairing_uniform_buttons")
+        val powerBounds = compose.onNodeWithContentDescription("Power").fetchSemanticsNode().boundsInRoot
+        val muteBounds = compose.onNodeWithContentDescription("Mute").fetchSemanticsNode().boundsInRoot
+        val powerOnBounds = compose.onNodeWithContentDescription("Power On").fetchSemanticsNode().boundsInRoot
+        // Width and height of circular buttons must be equal (64dp standard diameter)
+        assertEquals(powerBounds.width, muteBounds.width, 1f)
+        assertEquals(powerBounds.height, muteBounds.height, 1f)
+        assertEquals(powerBounds.width, powerOnBounds.width, 1f)
+        assertEquals(powerBounds.height, powerOnBounds.height, 1f)
+        // Buttons in the same row must be vertically aligned
+        assertEquals(powerBounds.top, muteBounds.top, 1f)
+        assertEquals(powerBounds.top, powerOnBounds.top, 1f)
+    }
+
     @Test
     @Config(qualifiers = "en-w480dp-h320dp-land-mdpi")
     fun savingNameRemainsReachableAtDoubleFontSize() {

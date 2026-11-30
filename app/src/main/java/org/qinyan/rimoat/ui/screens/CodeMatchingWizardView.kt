@@ -178,8 +178,8 @@ fun CodeMatchingWizardView(
                                                         currentState = statusLabel,
                                                         active = page.testedButton?.id == button.id,
                                                         isToggle = false,
-                                                        variant = if (button.isPowerKey()) RemoteButtonVariant.POWER else RemoteButtonVariant.STANDARD,
-                                                        diameter = if (button.isPowerKey()) 72.dp else 64.dp,
+                                                        variant = RemoteButtonVariant.STANDARD,
+                                                        diameter = RemoteControlSizes.RegularDiameter,
                                                         buttonId = button.id,
                                                         builtinLabel = button.builtinLabel,
                                                         buttonKey = button.key
