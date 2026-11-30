@@ -736,4 +736,47 @@ class RemoteListSwipeRoborazziTest {
         compose.onNodeWithText(fan.name).assertIsDisplayed()
         capture("card_swipe_left_after")
     }
+
+    @Test fun shortListDoesNotScrollOrCollapseTopBar() {
+        showHome()
+        val results = compose.onNodeWithTag("home_results")
+        val title = compose.onNodeWithText(app.getString(R.string.app_name))
+        val fab = compose.onNodeWithContentDescription(app.getString(R.string.screen_add_remote))
+        val initialResultsTop = results.fetchSemanticsNode().boundsInRoot.top
+        val initialTitleTop = title.fetchSemanticsNode().boundsInRoot.top
+        val initialFabWidth = fab.fetchSemanticsNode().boundsInRoot.width
+
+        results.performTouchInput { swipeUp(startY = height * 0.8f, endY = height * 0.2f, durationMillis = 300) }
+        compose.waitForIdle()
+
+        assertEquals(initialResultsTop, results.fetchSemanticsNode().boundsInRoot.top, 0.5f)
+        assertEquals(initialTitleTop, title.fetchSemanticsNode().boundsInRoot.top, 0.5f)
+        assertEquals(initialFabWidth, fab.fetchSemanticsNode().boundsInRoot.width, 1f)
+        capture("short_list_after_swipe")
+    }
+
+    @Test fun longListCollapsesFabOnScrollUpAndExpandsOnScrollDownWithoutJitter() {
+        val profiles = (1..12).map { index ->
+            RemoteProfile("remote_$index", "客厅设备 $index", category = DeviceCategory.TV, room = "客厅")
+        }
+        showHome(profiles = profiles)
+        val results = compose.onNodeWithTag("home_results")
+        val fab = compose.onNodeWithContentDescription(app.getString(R.string.screen_add_remote))
+        val expandedWidth = fab.fetchSemanticsNode().boundsInRoot.width
+
+        // Swipe up (scroll down the list) -> FAB collapses and stays collapsed after scrolling stops
+        results.performTouchInput { swipeUp(startY = height * 0.8f, endY = height * 0.2f, durationMillis = 300) }
+        compose.waitForIdle()
+        val collapsedWidth = fab.fetchSemanticsNode().boundsInRoot.width
+        assertTrue("Expected FAB to collapse on upward swipe (expanded=$expandedWidth, collapsed=$collapsedWidth)",
+            collapsedWidth < expandedWidth - 20f)
+        capture("long_list_fab_collapsed")
+
+        // Swipe down (scroll back toward top) -> FAB expands and stays expanded
+        results.performTouchInput { swipeDown(startY = height * 0.2f, endY = height * 0.8f, durationMillis = 300) }
+        compose.waitForIdle()
+        val reExpandedWidth = fab.fetchSemanticsNode().boundsInRoot.width
+        assertEquals(expandedWidth, reExpandedWidth, 1f)
+        capture("long_list_fab_expanded")
+    }
 }

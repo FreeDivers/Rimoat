@@ -62,6 +62,8 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.rememberTopAppBarState
+import kotlin.math.abs
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.material3.SnackbarDuration
 import org.qinyan.rimoat.ui.components.AppSnackbarHost
@@ -237,12 +239,55 @@ fun RemoteListScreen(
     val density = LocalDensity.current
     val windowWidth = LocalConfiguration.current.screenWidthDp.dp
     var fabHeightPx by remember { mutableIntStateOf(0) }
-    val scrolling by remember { derivedStateOf { listState.isScrollInProgress } }
+    val canListScroll by remember {
+        derivedStateOf { listState.canScrollForward || listState.canScrollBackward }
+    }
+    var fabExpandedByScroll by rememberSaveable { mutableStateOf(true) }
+    val fabScrollThresholdPx = with(density) { 8.dp.roundToPx() }
+    LaunchedEffect(listState, canListScroll, fabScrollThresholdPx) {
+        if (!canListScroll) {
+            fabExpandedByScroll = true
+            return@LaunchedEffect
+        }
+        var previousIndex = listState.firstVisibleItemIndex
+        var previousOffset = listState.firstVisibleItemScrollOffset
+        snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
+            .collect { (index, offset) ->
+                when {
+                    index == 0 && offset == 0 -> {
+                        fabExpandedByScroll = true
+                        previousIndex = index
+                        previousOffset = offset
+                    }
+                    index != previousIndex -> {
+                        fabExpandedByScroll = index < previousIndex
+                        previousIndex = index
+                        previousOffset = offset
+                    }
+                    else -> {
+                        val delta = offset - previousOffset
+                        if (abs(delta) >= fabScrollThresholdPx) {
+                            fabExpandedByScroll = delta < 0
+                            previousOffset = offset
+                        }
+                    }
+                }
+            }
+    }
     val addLabelWidth = androidx.compose.ui.text.rememberTextMeasurer().measure(
         androidx.compose.ui.text.AnnotatedString(addRemoteLabel), MaterialTheme.typography.labelLarge).size.width
-    val expandedFab = !scrolling && with(density) { addLabelWidth.toDp() } + 96.dp <= windowWidth - 32.dp
+    val expandedFab = fabExpandedByScroll && with(density) { addLabelWidth.toDp() } + 96.dp <= windowWidth - 32.dp
     val searchFocus = rememberSearchFocusController()
-    val scrollBehavior = if (wide) null else TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    val topAppBarState = rememberTopAppBarState()
+    val scrollBehavior = if (wide) null else TopAppBarDefaults.exitUntilCollapsedScrollBehavior(
+        state = topAppBarState,
+        canScroll = { canListScroll || topAppBarState.heightOffset < 0f }
+    )
+    LaunchedEffect(remotes.size, selectedCategory, selectedRoom, searchQuery, trulyEmpty) {
+        if (!canListScroll && topAppBarState.heightOffset != 0f) {
+            topAppBarState.heightOffset = 0f
+        }
+    }
 
     ProvideExpressiveCanvas {
     Scaffold(
