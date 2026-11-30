@@ -1,37 +1,53 @@
 <div align="center">
-  <img src="docs/images/icon.webp" width="96" alt="Rimoat">
-  <h1>Rimoat</h1>
-  <p><a href="#简体中文">简体中文</a> · <a href="#english">English</a></p>
+  <img src="docs/images/rimoat_banner.svg" alt="Rimoat" width="100%" />
+
+  <p>一个红外遥控器软件，支持多种设备。</p>
+
+  <p align="center">
+    <a href="https://github.com/FreeDivers/Rimoat/stargazers"><picture><source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/github/stars/FreeDivers/Rimoat?style=flat&label=Stars&labelColor=2A3320&color=4E7F08" /><source media="(prefers-color-scheme: light)" srcset="https://img.shields.io/github/stars/FreeDivers/Rimoat?style=flat&label=Stars&labelColor=E8EDE0&color=3E6700" /><img alt="GitHub Stars" src="https://img.shields.io/github/stars/FreeDivers/Rimoat?style=flat&label=Stars&labelColor=E8EDE0&color=3E6700" /></picture></a>
+    <a href="https://github.com/FreeDivers/Rimoat/releases"><picture><source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/github/v/release/FreeDivers/Rimoat?style=flat&label=Release&labelColor=2A3320&color=4E7F08" /><source media="(prefers-color-scheme: light)" srcset="https://img.shields.io/github/v/release/FreeDivers/Rimoat?style=flat&label=Release&labelColor=E8EDE0&color=3E6700" /><img alt="GitHub Release" src="https://img.shields.io/github/v/release/FreeDivers/Rimoat?style=flat&label=Release&labelColor=E8EDE0&color=3E6700" /></picture></a>
+    <a href="https://github.com/FreeDivers/Rimoat/commits"><picture><source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/github/last-commit/FreeDivers/Rimoat?style=flat&label=Last%20Commit&labelColor=2A3320&color=4E7F08" /><source media="(prefers-color-scheme: light)" srcset="https://img.shields.io/github/last-commit/FreeDivers/Rimoat?style=flat&label=Last%20Commit&labelColor=E8EDE0&color=3E6700" /><img alt="Last Commit" src="https://img.shields.io/github/last-commit/FreeDivers/Rimoat?style=flat&label=Last%20Commit&labelColor=E8EDE0&color=3E6700" /></picture></a>
+    <picture><source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/badge/Language-Kotlin-4E7F08?style=flat&labelColor=2A3320" /><source media="(prefers-color-scheme: light)" srcset="https://img.shields.io/badge/Language-Kotlin-3E6700?style=flat&labelColor=E8EDE0" /><img alt="Language: Kotlin" src="https://img.shields.io/badge/Language-Kotlin-3E6700?style=flat&labelColor=E8EDE0" /></picture>
+    <a href="LICENSE"><picture><source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/badge/License-Apache--2.0-4E7F08?style=flat&labelColor=2A3320" /><source media="(prefers-color-scheme: light)" srcset="https://img.shields.io/badge/License-Apache--2.0-3E6700?style=flat&labelColor=E8EDE0" /><img alt="License: Apache-2.0" src="https://img.shields.io/badge/License-Apache--2.0-3E6700?style=flat&labelColor=E8EDE0" /></picture></a>
+  </p>
+
+  <p>
+    简体中文 | <a href="README.en.md">English</a>
+  </p>
 </div>
 
----
+## 软件特色
 
-<a id="简体中文"></a>
+- 多种常见家电遥控
+- 红外信号学习
+- 外接 USB 红外头
+- Material 3 Expressive 界面
+- 桌面小组件
 
-## 简体中文
+## 软件截图
 
-Rimoat 是一款 Android 红外遥控器应用，支持电视、空调、风扇、投影仪、机顶盒、功放等多种设备，允许学习红外信号，也支持外接红外头。
+<div align="center">
+  <table>
+    <tr>
+      <td align="center"><img src="docs/images/home-zh.webp" alt="首页" width="190" /><br /><sub>首页</sub></td>
+      <td align="center"><img src="docs/images/ac-remote-zh.webp" alt="空调遥控" width="190" /><br /><sub>空调遥控</sub></td>
+      <td align="center"><img src="docs/images/appliance-types-zh.webp" alt="设备类型" width="190" /><br /><sub>设备类型</sub></td>
+      <td align="center"><img src="docs/images/brands-zh.webp" alt="品牌列表" width="190" /><br /><sub>品牌列表</sub></td>
+    </tr>
+  </table>
+  <p>
+    <img src="docs/images/widgets-zh.webp" alt="桌面小组件" width="210" /><br />
+    <sub>桌面小组件</sub>
+  </p>
+</div>
 
-<p align="center">
-  <img src="docs/images/home-zh.webp" width="19%" alt="主界面">
-  <img src="docs/images/appliance-types-zh.webp" width="19%" alt="电器类型选择界面">
-  <img src="docs/images/brands-zh.webp" width="19%" alt="品牌选择界面">
-  <img src="docs/images/ac-remote-zh.webp" width="19%" alt="空调遥控器界面">
-  <img src="docs/images/widgets-zh.webp" width="19%" alt="桌面小组件">
-</p>
+## 支持的语言
 
----
+- 简体中文
+- 繁體中文
+- English
+- 日本語
 
-<a id="english"></a>
+## 参与共建
 
-## English
-
-Rimoat is an Android infrared remote controller app. It supports a wide range of appliances—including TVs, air conditioners, fans, projectors, set-top boxes, and amplifiers—allows learning IR signals, and supports external IR blasters.
-
-<p align="center">
-  <img src="docs/images/home-en.webp" width="19%" alt="Home screen">
-  <img src="docs/images/appliance-types-en.webp" width="19%" alt="Appliance type selection">
-  <img src="docs/images/brands-en.webp" width="19%" alt="Brand selection">
-  <img src="docs/images/ac-remote-en.webp" width="19%" alt="AC remote control">
-  <img src="docs/images/widgets-en.webp" width="19%" alt="Home screen widgets">
-</p>
+欢迎通过 [GitHub Issues](https://github.com/FreeDivers/Rimoat/issues) 或 [Pull Requests](https://github.com/FreeDivers/Rimoat/pulls) 为项目提供意见与建议，共同完善 Rimoat。
