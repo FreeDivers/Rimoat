@@ -701,4 +701,39 @@ class RemoteListSwipeRoborazziTest {
         compose.waitForIdle()
         assertEquals(0f, card.fetchSemanticsNode().boundsInRoot.left, 1f)
     }
+
+    @Test fun swipeLeftCardOnHomeSlidesOutWithoutBounceOrSliverAndRemovesCleanly() {
+        val vm = showHome()
+        capture("card_swipe_left_before")
+
+        compose.mainClock.autoAdvance = false
+        val tvNode = compose.onNodeWithText(tv.name)
+        tvNode.performTouchInput {
+            down(center)
+            moveBy(Offset(-300f, 0f), 200)
+        }
+        compose.mainClock.advanceTimeByFrame()
+        tvNode.performTouchInput { up() }
+
+        var previousLeft = tvNode.fetchSemanticsNode().boundsInRoot.left
+        repeat(15) {
+            compose.mainClock.advanceTimeByFrame()
+            val matches = compose.onAllNodesWithText(tv.name).fetchSemanticsNodes()
+            if (matches.isNotEmpty()) {
+                val currentLeft = matches.first().boundsInRoot.left
+                assertTrue("Expected monotonic leftward exit, prev=$previousLeft, cur=$currentLeft", currentLeft <= previousLeft + 0.5f)
+                previousLeft = currentLeft
+            }
+        }
+
+        compose.mainClock.autoAdvance = true
+        compose.waitUntil(5_000) {
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            vm.home.filteredRemotes.value.map { it.id } == listOf(fan.id)
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText(tv.name).assertDoesNotExist()
+        compose.onNodeWithText(fan.name).assertIsDisplayed()
+        capture("card_swipe_left_after")
+    }
 }

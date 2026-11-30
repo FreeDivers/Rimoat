@@ -15,6 +15,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -78,7 +79,7 @@ fun SwipeRemoteCard(
                     }
                     animate(
                         offset, if (removing) -width.toFloat() else 0f,
-                        animationSpec = motion.defaultSpatialSpec()
+                        animationSpec = if (removing) motion.defaultEffectsSpec() else motion.defaultSpatialSpec()
                     ) { value, _ -> offset = value }
                 }
                 if (removing) {
@@ -100,7 +101,7 @@ fun SwipeRemoteCard(
     }
     val colors = MaterialTheme.colorScheme
     Box(
-        modifier.fillMaxWidth().onSizeChanged { width = it.width }
+        modifier.fillMaxWidth().clipToBounds().onSizeChanged { width = it.width }
             .pointerInput(threshold, limit) {
                 var accepted = false
                 detectHorizontalDragGestures(
