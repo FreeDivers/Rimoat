@@ -1,7 +1,9 @@
 package org.qinyan.rimoat
 
-import android.os.Bundle
 import android.content.Intent
+import android.content.res.Configuration
+import android.os.Build
+import android.os.Bundle
 import android.os.SystemClock
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.appcompat.app.AppCompatActivity
@@ -48,6 +50,16 @@ class MainActivity : AppCompatActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         readWidgetDestination(intent)
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (Build.VERSION.SDK_INT < 33) {
+            // AppCompatDelegate dispatches locale changes directly to Activity without ViewRootImpl.
+            window?.decorView?.dispatchConfigurationChanged(newConfig)
+        }
+        org.qinyan.rimoat.i18n.AppLanguage.invalidate()
+        (application as IrRemoteApplication).learnerManager.noHardwareLearner.refreshLanguage()
     }
 
     override fun onResume() {

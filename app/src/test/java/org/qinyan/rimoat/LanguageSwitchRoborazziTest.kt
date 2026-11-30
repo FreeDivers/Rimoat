@@ -21,7 +21,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Before
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertSame
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -132,7 +132,7 @@ class LanguageSwitchRoborazziTest {
                 }
                 composeRule.waitForIdle()
                 assertEquals(tag, AppLanguage.selectedTag(app))
-                if (tag != "en") assertNotSame("Language '$tag' must recreate the retained pages", previous, controller.get())
+                if (tag != "en") assertSame("Language '$tag' must update in place without recreating MainActivity", previous, controller.get())
                 composeRule.onNodeWithText(currentString(R.string.settings_title)).assertIsDisplayed()
                 if (tag == "ja") capture("settings_after")
                 composeRule.onNodeWithContentDescription(currentString(R.string.common_back)).performClick()
@@ -241,7 +241,7 @@ class LanguageSwitchRoborazziTest {
                 }
             }
             composeRule.waitForIdle()
-            assertNotSame("Language switch must recreate MainActivity", zhActivity, controller.get())
+            assertSame("Language switch must update in place without recreating MainActivity", zhActivity, controller.get())
             val enMessage = controller.get().getString(R.string.msg_button_learn_first)
             composeRule.waitUntil(5_000) {
                 composeRule.onAllNodes(androidx.compose.ui.test.hasText(enMessage)).fetchSemanticsNodes().isNotEmpty()

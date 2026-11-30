@@ -40,6 +40,7 @@ import kotlinx.coroutines.delay
 import org.qinyan.rimoat.R
 import org.qinyan.rimoat.i18n.AppError
 import org.qinyan.rimoat.i18n.ErrorAction
+import org.qinyan.rimoat.i18n.asString
 import org.qinyan.rimoat.i18n.labelRes
 import org.qinyan.rimoat.ui.motion.AppMotion
 
@@ -101,7 +102,9 @@ fun AppSnackbarHost(
     }, label = "Snackbar") { data ->
         if (data == null) return@AnimatedContent
         val visuals = data.visuals
-        val label = visuals.actionLabel
+        val appError = (visuals as? AppErrorSnackbarVisuals)?.error
+        val messageText = appError?.message?.asString() ?: visuals.message
+        val label = appError?.action?.let { stringResource(it.labelRes) } ?: visuals.actionLabel
         val action: (@Composable () -> Unit)? = label?.let {
             {
                 TextButton(
@@ -131,10 +134,10 @@ fun AppSnackbarHost(
             val messageStyle = MaterialTheme.typography.bodyMedium
             val actionStyle = MaterialTheme.typography.labelLarge
             val stackAction = remember(
-                visuals.message, label, maxWidth, visuals.withDismissAction,
+                messageText, label, maxWidth, visuals.withDismissAction,
                 density, measurer, messageStyle, actionStyle
             ) {
-                val longestWord = visuals.message.split(SnackbarWhitespace)
+                val longestWord = messageText.split(SnackbarWhitespace)
                     .maxOfOrNull { measurer.measure(AnnotatedString(it), messageStyle).size.width } ?: 0
                 val actionWidth = label?.let { measurer.measure(AnnotatedString(it), actionStyle).size.width } ?: 0
                 label != null && with(density) {
@@ -149,7 +152,7 @@ fun AppSnackbarHost(
                 action = action,
                 actionOnNewLine = stackAction,
                 dismissAction = dismiss
-            ) { Text(visuals.message) }
+            ) { Text(messageText) }
         }
     }
 }
