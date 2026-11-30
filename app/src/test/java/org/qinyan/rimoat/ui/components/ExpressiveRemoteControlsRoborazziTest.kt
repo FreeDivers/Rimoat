@@ -239,6 +239,55 @@ class ExpressiveRemoteControlsRoborazziTest {
 
     @Test fun timerTogglePresetUpdatesSelectionBeforeToolbarSends() = exerciseTimer(fontScale = 1f)
 
+    @Test fun timerPresetPressExpandsPressedButtonAndCompressesNeighbors() {
+        compose.setContent {
+            IrRemoteTheme(dynamicColor = false) {
+                AcTimerBottomSheet(
+                    options = listOf(0, 30, 60, 120, 240, 480),
+                    currentMinutes = 60,
+                    powerOn = true,
+                    onDismiss = {},
+                    onSend = {},
+                    nowMillis = { 1_704_110_400_000L }
+                )
+            }
+        }
+        compose.waitForIdle()
+        val left = compose.onNode(hasText(localizedTimerDurationLabel(60)) and isToggleable())
+        val target = compose.onNode(hasText(localizedTimerDurationLabel(120)) and isToggleable())
+        val right = compose.onNode(hasText(localizedTimerDurationLabel(240)) and isToggleable())
+        val leftRestWidth = left.fetchSemanticsNode().boundsInRoot.width
+        val targetRestWidth = target.fetchSemanticsNode().boundsInRoot.width
+        val rightRestWidth = right.fetchSemanticsNode().boundsInRoot.width
+
+        compose.mainClock.autoAdvance = false
+        target.performTouchInput { down(center) }
+        compose.mainClock.advanceTimeBy(220)
+        compose.waitForIdle()
+        val targetPressedWidth = target.fetchSemanticsNode().boundsInRoot.width
+        val leftCompressedWidth = left.fetchSemanticsNode().boundsInRoot.width
+        val rightCompressedWidth = right.fetchSemanticsNode().boundsInRoot.width
+        assertTrue(
+            "Pressed preset must expand ($targetPressedWidth <= $targetRestWidth)",
+            targetPressedWidth > targetRestWidth + 1f
+        )
+        assertTrue(
+            "Left neighbor must compress ($leftCompressedWidth >= $leftRestWidth)",
+            leftCompressedWidth < leftRestWidth - 1f
+        )
+        assertTrue(
+            "Right neighbor must compress ($rightCompressedWidth >= $rightRestWidth)",
+            rightCompressedWidth < rightRestWidth - 1f
+        )
+        capture("expressive_timer_preset_pressed", dialog = true)
+
+        target.performTouchInput { up() }
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        target.assertIsOn().assertIsSelected()
+        assertEquals(targetRestWidth, target.fetchSemanticsNode().boundsInRoot.width, 1f)
+    }
+
     @Test fun timerEmptyOptionsDismissOnceAndCanReopen() = exerciseUnavailableTimer(emptyList())
 
     @Test fun timerSingleOptionDismissesOnceAndCanReopen() = exerciseUnavailableTimer(listOf(0))

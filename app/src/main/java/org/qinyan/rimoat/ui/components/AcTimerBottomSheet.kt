@@ -6,8 +6,11 @@ import org.qinyan.rimoat.i18n.localizedTimerDurationLabel
 import org.qinyan.rimoat.i18n.localizedTimerTargetLabel
 import org.qinyan.rimoat.i18n.rememberLocalizedDateTimeFormatter
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
@@ -53,6 +56,10 @@ import kotlin.math.roundToInt
 internal fun timerPresets(options: List<Int>): List<Int> =
     listOf(30, 60, 120, 240, 480).filter { it in options }.take(4)
 
+private val TimerPresetRigidHorizontalPadding = 6.dp
+private val TimerPresetCompressibleHorizontalPadding = 10.dp
+private val TimerPresetCompressionLimit = 6.dp
+
 internal fun timerSliderOptions(options: List<Int>): List<Int> =
     if (options.size <= 49) options else options.filter { it % 30 == 0 }
 
@@ -89,7 +96,7 @@ internal fun TimerDurationSlider(options: List<Int>, selected: Int, enabled: Boo
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun AcTimerBottomSheet(options: List<Int>, currentMinutes: Int, powerOn: Boolean,
     onDismiss: () -> Unit, onSend: (Int) -> Unit,
@@ -167,18 +174,56 @@ fun AcTimerBottomSheet(options: List<Int>, currentMinutes: Int, powerOn: Boolean
                 checkedContainerColor = MaterialTheme.colorScheme.primary,
                 checkedContentColor = MaterialTheme.colorScheme.onPrimary
             )
-            FlowRow(modifier = Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val presetScroll = rememberScrollState()
+            val presetPadding = PaddingValues(
+                horizontal = TimerPresetRigidHorizontalPadding,
+                vertical = 8.dp
+            )
+            ButtonGroup(
+                overflowIndicator = {},
+                modifier = Modifier.fillMaxWidth().scrollEdgeFade(presetScroll)
+                    .horizontalScroll(presetScroll).selectableGroup(),
+                expandedRatio = 0.08f,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 timerPresets(options).forEach { preset ->
-                    ToggleButton(checked = minutes == preset,
-                        onCheckedChange = { select(options.indexOf(preset)) }, enabled = !sending,
-                        shapes = presetShapes,
-                        colors = presetColors,
-                        modifier = Modifier.heightIn(min = 48.dp).semantics {
-                            this.selected = minutes == preset
-                            role = Role.RadioButton
-                        }) {
-                        Text(localizedTimerDurationLabel(preset, context))
-                    }
+                    customItem(
+                        buttonGroupContent = {
+                            val checked = minutes == preset
+                            val interactionSource = remember { MutableInteractionSource() }
+                            val bringIntoView = remember { BringIntoViewRequester() }
+                            LaunchedEffect(checked) {
+                                if (checked) {
+                                    withFrameNanos { }
+                                    bringIntoView.bringIntoView()
+                                }
+                            }
+                            ToggleButton(
+                                checked = checked,
+                                onCheckedChange = { select(options.indexOf(preset)) },
+                                enabled = !sending,
+                                interactionSource = interactionSource,
+                                shapes = presetShapes,
+                                colors = presetColors,
+                                contentPadding = presetPadding,
+                                modifier = Modifier.heightIn(min = 48.dp)
+                                    .animateWidth(interactionSource, compressionLimit = TimerPresetCompressionLimit)
+                                    .bringIntoViewRequester(bringIntoView).semantics {
+                                        this.selected = checked
+                                        role = Role.RadioButton
+                                    }
+                            ) {
+                                CompressibleHorizontalSlot(TimerPresetCompressibleHorizontalPadding) {
+                                    Text(
+                                        localizedTimerDurationLabel(preset, context),
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
+                        },
+                        menuContent = {}
+                    )
                 }
             }
         }
