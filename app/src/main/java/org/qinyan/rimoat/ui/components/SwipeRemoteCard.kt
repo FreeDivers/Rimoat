@@ -49,6 +49,8 @@ fun SwipeRemoteCard(
     var actionOpacity by remember { mutableFloatStateOf(1f) }
     var width by remember { mutableIntStateOf(1) }
     var settling by remember { mutableStateOf(false) }
+    var displayFavorite by remember { mutableStateOf(favorite) }
+    if (!settling) displayFavorite = favorite
     val favoriteAction by rememberUpdatedState(onFavorite)
     val removeAction by rememberUpdatedState(onRemove)
     val scope = rememberCoroutineScope()
@@ -65,6 +67,9 @@ fun SwipeRemoteCard(
             try {
                 val completed = released && abs(offset) >= threshold
                 val removing = completed && offset < 0
+                if (completed && !removing) {
+                    favoriteAction()
+                }
                 coroutineScope {
                     if (removing) launch {
                         animate(1f, 0f, animationSpec = motion.fastEffectsSpec()) { value, _ ->
@@ -84,8 +89,6 @@ fun SwipeRemoteCard(
                             offset = value
                         }
                     }
-                } else if (completed) {
-                    favoriteAction()
                 }
             } finally {
                 if (!keepHidden) {
@@ -132,7 +135,7 @@ fun SwipeRemoteCard(
             ) {
                 Icon(
                     if (removing) Icons.Rounded.DeleteOutline
-                    else if (favorite) Icons.Rounded.StarBorder else Icons.Rounded.Star,
+                    else if (displayFavorite) Icons.Rounded.StarBorder else Icons.Rounded.Star,
                     contentDescription = null,
                     tint = ink,
                     modifier = Modifier.size(24.dp)

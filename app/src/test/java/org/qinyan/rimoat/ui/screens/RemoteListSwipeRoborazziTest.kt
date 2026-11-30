@@ -658,4 +658,47 @@ class RemoteListSwipeRoborazziTest {
         compose.waitForIdle()
         assertEquals(1, favorites)
     }
+
+    @Test fun swipeRightTriggersFavoriteImmediatelyOnRelease() {
+        var favorite by mutableStateOf(false)
+        var favorites = 0
+        compose.setContent {
+            IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                SwipeRemoteCard(
+                    favorite = favorite,
+                    onFavorite = {
+                        favorites++
+                        favorite = !favorite
+                    },
+                    onRemove = { false },
+                    modifier = Modifier.fillMaxWidth().height(72.dp)
+                ) {
+                    Box(Modifier.fillMaxWidth().height(72.dp).testTag("swipe_fav_card")) {
+                        Text(if (favorite) "已收藏" else "未收藏")
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+
+        compose.mainClock.autoAdvance = false
+        val card = compose.onNodeWithTag("swipe_fav_card")
+        card.performTouchInput {
+            down(center)
+            moveBy(Offset(300f, 0f), 200)
+        }
+        compose.mainClock.advanceTimeByFrame()
+        assertEquals(0, favorites)
+
+        card.performTouchInput { up() }
+        compose.mainClock.advanceTimeByFrame()
+        assertEquals(1, favorites)
+        assertTrue(favorite)
+        compose.onNodeWithText("已收藏").assertIsDisplayed()
+        assertTrue(card.fetchSemanticsNode().boundsInRoot.left > 1f)
+
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        assertEquals(0f, card.fetchSemanticsNode().boundsInRoot.left, 1f)
+    }
 }
