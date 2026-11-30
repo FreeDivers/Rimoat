@@ -2,6 +2,8 @@
 
 package org.qinyan.rimoat.ui.screens
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.relocation.BringIntoViewRequester
@@ -11,6 +13,7 @@ import androidx.compose.material3.ButtonGroup
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.ui.semantics.Role
+import org.qinyan.rimoat.ui.motion.AppMotion
 import org.qinyan.rimoat.ui.motion.LocalMotionActive
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -52,13 +55,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.IntrinsicMeasurable
-import androidx.compose.ui.layout.IntrinsicMeasureScope
-import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.layout.Measurable
-import androidx.compose.ui.layout.MeasurePolicy
-import androidx.compose.ui.layout.MeasureResult
-import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
@@ -67,14 +63,12 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.constrainHeight
-import androidx.compose.ui.unit.constrainWidth
 import org.qinyan.rimoat.data.DeviceCategory
 import org.qinyan.rimoat.R
 import org.qinyan.rimoat.i18n.homeLabelRes
+import org.qinyan.rimoat.ui.components.CompressibleHorizontalSlot
 import org.qinyan.rimoat.ui.components.scrollEdgeFade
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.ui.platform.LocalDensity
@@ -129,71 +123,6 @@ internal fun CategoryFilterChips(
 private val CategoryButtonRigidHorizontalPadding = 6.dp
 private val CategoryButtonCompressibleHorizontalPadding = 10.dp
 private val CategoryButtonCompressionLimit = 6.dp
-
-/**
- * Reserves resting horizontal padding for [ButtonGroup] intrinsic measurement while allowing
- * inner slack to absorb neighbor compression and spring overshoot without squeezing [content].
- */
-@Composable
-private fun CompressibleHorizontalSlot(
-    horizontalSlack: Dp,
-    content: @Composable () -> Unit
-) {
-    val measurePolicy = remember(horizontalSlack) {
-        object : MeasurePolicy {
-            override fun MeasureScope.measure(
-                measurables: List<Measurable>,
-                constraints: Constraints
-            ): MeasureResult {
-                val slackPx = horizontalSlack.roundToPx()
-                val placeable = measurables.single().measure(constraints.copy(minWidth = 0))
-                val width = constraints.constrainWidth(placeable.width + slackPx * 2)
-                val height = constraints.constrainHeight(placeable.height)
-                return layout(width, height) {
-                    placeable.placeRelative(
-                        x = (width - placeable.width) / 2,
-                        y = (height - placeable.height) / 2
-                    )
-                }
-            }
-
-            override fun IntrinsicMeasureScope.minIntrinsicWidth(
-                measurables: List<IntrinsicMeasurable>,
-                height: Int
-            ): Int = measurables.single().minIntrinsicWidth(height)
-
-            override fun IntrinsicMeasureScope.maxIntrinsicWidth(
-                measurables: List<IntrinsicMeasurable>,
-                height: Int
-            ): Int = measurables.single().maxIntrinsicWidth(height) + horizontalSlack.roundToPx() * 2
-
-            override fun IntrinsicMeasureScope.minIntrinsicHeight(
-                measurables: List<IntrinsicMeasurable>,
-                width: Int
-            ): Int {
-                val innerWidth = if (width == Constraints.Infinity) {
-                    width
-                } else {
-                    (width - horizontalSlack.roundToPx() * 2).coerceAtLeast(0)
-                }
-                return measurables.single().minIntrinsicHeight(innerWidth)
-            }
-
-            override fun IntrinsicMeasureScope.maxIntrinsicHeight(
-                measurables: List<IntrinsicMeasurable>,
-                width: Int
-            ): Int {
-                val innerWidth = if (width == Constraints.Infinity) {
-                    width
-                } else {
-                    (width - horizontalSlack.roundToPx() * 2).coerceAtLeast(0)
-                }
-                return measurables.single().maxIntrinsicHeight(innerWidth)
-            }
-        }
-    }
-    Layout(content = content, measurePolicy = measurePolicy)
-}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -285,24 +214,31 @@ internal fun RoomAndSortBar(
 
     val textMeasurer = rememberTextMeasurer()
     val density = LocalDensity.current
+    val motion = AppMotion.current
     val labelStyle = MaterialTheme.typography.labelLarge
-    val roomTextWidth = maxOf(textMeasurer.measure(AnnotatedString(selectedRoomLabel), labelStyle, maxLines = 1).size.width,
-            textMeasurer.measure(AnnotatedString(allRoomsLabel), labelStyle, maxLines = 1).size.width)
+    val roomTextWidth = textMeasurer.measure(AnnotatedString(selectedRoomLabel), labelStyle, maxLines = 1).size.width
     val sortTextWidth = textMeasurer.measure(AnnotatedString(sortStateLabel), labelStyle, maxLines = 1).size.width
     BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = horizontalPadding, vertical = 6.dp)) {
-        val roomWidth = (with(density) { roomTextWidth.toDp() } + 78.dp).coerceAtMost(maxWidth)
+        val rawRoomWidth = with(density) { roomTextWidth.toDp() } + 78.dp
+        val wrapsRoomLabel = rawRoomWidth > maxWidth
+        val targetRoomWidth = rawRoomWidth.coerceAtMost(maxWidth)
+        val animatedRoomWidth by animateDpAsState(
+            targetValue = targetRoomWidth,
+            animationSpec = motion.defaultSpatialSpec(),
+            label = "RoomFilterWidth"
+        )
         val sortWidth = with(density) { sortTextWidth.toDp() } + 64.dp
-        val expandedSort = maxWidth >= 300.dp && roomWidth + 8.dp + sortWidth <= maxWidth
+        val expandedSort = maxWidth >= 300.dp && targetRoomWidth + 8.dp + sortWidth <= maxWidth
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-        Box(Modifier.width(roomWidth)) {
+        Box(Modifier.width(animatedRoomWidth)) {
             val roomActive = selectedRoom != null
             FilledTonalButton(
                 onClick = { showRooms = true },
-                modifier = Modifier.heightIn(min = 48.dp).semantics {
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics {
                     contentDescription = roomLabel
                     stateDescription = roomExpansionLabel
                 },
@@ -324,8 +260,9 @@ internal fun RoomAndSortBar(
                     text = selectedRoomLabel,
                     modifier = Modifier.weight(1f, fill = false),
                     style = MaterialTheme.typography.labelLarge,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
+                    maxLines = if (wrapsRoomLabel) 2 else 1,
+                    softWrap = wrapsRoomLabel,
+                    overflow = if (wrapsRoomLabel) TextOverflow.Ellipsis else TextOverflow.Clip
                 )
                 Spacer(Modifier.width(4.dp))
                 Icon(Icons.Rounded.ArrowDropDown, contentDescription = null)
@@ -353,7 +290,7 @@ internal fun RoomAndSortBar(
                 }
             }
         }
-        Box {
+        Box(Modifier.animateContentSize(motion.defaultSpatialSpec())) {
             FilledTonalButton(
                 onClick = { showSort = true },
                 modifier = Modifier.heightIn(min = 48.dp).semantics {
