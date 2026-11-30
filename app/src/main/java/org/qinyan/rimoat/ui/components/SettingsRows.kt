@@ -363,8 +363,8 @@ internal fun SettingsAction(
 ) {
     val actionEnabled = enabled && LocalMotionActive.current
     val interactionSource = remember { MutableInteractionSource() }
-    val contentColor = MaterialTheme.colorScheme.onSurface.let { if (actionEnabled) it else it.copy(alpha = 0.38f) }
-    val iconColor = MaterialTheme.colorScheme.onSurfaceVariant.let { if (actionEnabled) it else it.copy(alpha = 0.38f) }
+    val contentColor = MaterialTheme.colorScheme.onSurface.let { if (enabled) it else it.copy(alpha = 0.38f) }
+    val iconColor = MaterialTheme.colorScheme.onSurfaceVariant.let { if (enabled) it else it.copy(alpha = 0.38f) }
     ExpressiveSegmentedSurface(
         index = index,
         count = count,
