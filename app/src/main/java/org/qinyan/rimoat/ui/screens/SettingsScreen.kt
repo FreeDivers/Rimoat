@@ -165,7 +165,9 @@ internal fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, on
         snackbarHost = { AppSnackbarHost(snackbar) }
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
-            if (transferBusy) LinearWavyProgressIndicator(Modifier.fillMaxWidth())
+            ExpandSection(visible = transferBusy) {
+                LinearWavyProgressIndicator(Modifier.fillMaxWidth())
+            }
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                 val settingsItems: androidx.compose.foundation.lazy.LazyListScope.() -> Unit = {
                 item("appearance") { SettingsSection(stringResource(R.string.settings_group_appearance)) {

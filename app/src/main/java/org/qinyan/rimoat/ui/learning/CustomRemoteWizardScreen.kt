@@ -210,33 +210,36 @@ fun CustomRemoteWizardScreen(viewModel: CustomRemoteWizardViewModel, onBack: () 
                     onSelectReceiver = { pickReceiver = true }, onEnableMock = { viewModel.setForceMockMode(true) })
             }
         ) { padding ->
-            if (page.isRestoring) Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) { ContainedLoadingIndicator() }
-            else when (page.step) {
-                WizardStep.SETUP -> LearningSetupContent(
-                    page, viewModel::setApplianceType, viewModel::setRemoteName, viewModel::setBrand,
-                    onPickBrand = { pickBrand = true }, onStart = { viewModel.proceedToLearning() },
-                    modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)
-                )
-                WizardStep.LEARNING -> LearningKeyWorkspace(
-                    page = page, learner = { learner.value }, learnerType = learnerType,
-                    available = available, receiveConfirmed = confirmed, mock = mock,
-                    onMock = { viewModel.setForceMockMode(it) },
-                    onSelect = viewModel::selectKey,
-                    onAdd = { keyName = ""; addKey = true },
-                    onRecord = startRecording,
-                    modifier = Modifier.fillMaxSize().padding(padding),
-                    actions = {
-                        LearningKeyActions(page, available,
-                            onRecord = startRecording,
-                            onCancel = viewModel::cancelCurrentKeyLearning, onSkip = viewModel::skipCurrentKey,
-                            onConfirm = viewModel::confirmCurrentKey,
-                            onTest = { HapticHelper.performTestEmit(haptic, context); viewModel.testTransmitCurrentKey() },
-                            inPane = true, receiverNeedsPermission = receiverDevices.any { !it.granted },
-                            onSelectReceiver = { pickReceiver = true }, onEnableMock = { viewModel.setForceMockMode(true) })
-                    }
-                )
-                WizardStep.REVIEW -> LearningReviewContent(page, viewModel::returnToLearning,
-                    { viewModel.saveRemote() }, Modifier.fillMaxSize().padding(padding), rooms, viewModel::setRoom)
+            StateFade(page.isRestoring, Modifier.fillMaxSize()) { restoring ->
+                if (restoring) {
+                    Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) { ContainedLoadingIndicator() }
+                } else when (page.step) {
+                    WizardStep.SETUP -> LearningSetupContent(
+                        page, viewModel::setApplianceType, viewModel::setRemoteName, viewModel::setBrand,
+                        onPickBrand = { pickBrand = true }, onStart = { viewModel.proceedToLearning() },
+                        modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)
+                    )
+                    WizardStep.LEARNING -> LearningKeyWorkspace(
+                        page = page, learner = { learner.value }, learnerType = learnerType,
+                        available = available, receiveConfirmed = confirmed, mock = mock,
+                        onMock = { viewModel.setForceMockMode(it) },
+                        onSelect = viewModel::selectKey,
+                        onAdd = { keyName = ""; addKey = true },
+                        onRecord = startRecording,
+                        modifier = Modifier.fillMaxSize().padding(padding),
+                        actions = {
+                            LearningKeyActions(page, available,
+                                onRecord = startRecording,
+                                onCancel = viewModel::cancelCurrentKeyLearning, onSkip = viewModel::skipCurrentKey,
+                                onConfirm = viewModel::confirmCurrentKey,
+                                onTest = { HapticHelper.performTestEmit(haptic, context); viewModel.testTransmitCurrentKey() },
+                                inPane = true, receiverNeedsPermission = receiverDevices.any { !it.granted },
+                                onSelectReceiver = { pickReceiver = true }, onEnableMock = { viewModel.setForceMockMode(true) })
+                        }
+                    )
+                    WizardStep.REVIEW -> LearningReviewContent(page, viewModel::returnToLearning,
+                        { viewModel.saveRemote() }, Modifier.fillMaxSize().padding(padding), rooms, viewModel::setRoom)
+                }
             }
         }
         }

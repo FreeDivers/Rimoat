@@ -6,6 +6,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -90,8 +91,12 @@ import org.qinyan.rimoat.ui.components.ExpressiveShapeTokens
 import org.qinyan.rimoat.ui.components.ExpressiveTextField
 import org.qinyan.rimoat.ui.components.RoomPickerField
 import org.qinyan.rimoat.ui.components.getCategoryIcon
+import org.qinyan.rimoat.ui.motion.InlineNotice
 import org.qinyan.rimoat.ui.motion.LocalMotionActive
 import org.qinyan.rimoat.ui.motion.MotionAlertDialog
+import org.qinyan.rimoat.ui.motion.StateFade
+import org.qinyan.rimoat.ui.motion.StateSwap
+import org.qinyan.rimoat.ui.motion.animateLayoutChange
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 import org.qinyan.rimoat.ui.theme.Spacing
 import org.qinyan.rimoat.ui.viewmodel.AddRemoteUiState
@@ -222,6 +227,7 @@ fun ConfirmRemoteView(
                         color = ExpressiveSurface.card,
                         modifier = Modifier
                             .fillMaxWidth()
+                            .animateLayoutChange()
                             .graphicsLayer { alpha = if (hidePreviewCard) 0f else 1f }
                             .onGloballyPositioned { coords ->
                                 if (coords.isAttached) {
@@ -243,83 +249,92 @@ fun ConfirmRemoteView(
                                     textColumnBottomPx = (coords.positionInParent().y + coords.size.height).roundToInt()
                                 }
                             },
-                            titleContent = if (isEditingName) {
-                                {
-                                    ExpressiveTextField(
-                                        value = nameDraft,
-                                        onValueChange = { updated ->
-                                            val clamped = updated.text.take(100)
-                                            nameDraft = if (clamped.length == updated.text.length) {
-                                                updated
-                                            } else {
-                                                updated.copy(
-                                                    text = clamped,
-                                                    selection = TextRange(
-                                                        updated.selection.start.coerceAtMost(clamped.length),
-                                                        updated.selection.end.coerceAtMost(clamped.length)
-                                                    )
-                                                )
-                                            }
-                                            onDismissError()
-                                        },
-                                        enabled = !effectiveSaving,
-                                        label = { Text(stringResource(R.string.screen_remote_name)) },
-                                        singleLine = false,
-                                        maxLines = 3,
-                                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                                        keyboardActions = KeyboardActions(onDone = {
-                                            if (isNameValid && !effectiveSaving) commitNameEdit()
-                                        }),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(bottom = Spacing.compact)
-                                            .focusRequester(nameFocusRequester)
-                                            .onPreviewKeyEvent { event ->
-                                                if (event.key == Key.Enter || event.key == Key.NumPadEnter) {
-                                                    if (event.type == KeyEventType.KeyUp && isNameValid && !effectiveSaving) {
-                                                        commitNameEdit()
-                                                    }
-                                                    true
+                            titleContent = {
+                                StateSwap(isEditingName) { editing ->
+                                    if (editing) {
+                                        ExpressiveTextField(
+                                            value = nameDraft,
+                                            onValueChange = { updated ->
+                                                val clamped = updated.text.take(100)
+                                                nameDraft = if (clamped.length == updated.text.length) {
+                                                    updated
                                                 } else {
-                                                    false
+                                                    updated.copy(
+                                                        text = clamped,
+                                                        selection = TextRange(
+                                                            updated.selection.start.coerceAtMost(clamped.length),
+                                                            updated.selection.end.coerceAtMost(clamped.length)
+                                                        )
+                                                    )
                                                 }
-                                            }
-                                    )
+                                                onDismissError()
+                                            },
+                                            enabled = !effectiveSaving,
+                                            label = { Text(stringResource(R.string.screen_remote_name)) },
+                                            singleLine = false,
+                                            maxLines = 3,
+                                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                                            keyboardActions = KeyboardActions(onDone = {
+                                                if (isNameValid && !effectiveSaving) commitNameEdit()
+                                            }),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(bottom = Spacing.compact)
+                                                .focusRequester(nameFocusRequester)
+                                                .onPreviewKeyEvent { event ->
+                                                    if (event.key == Key.Enter || event.key == Key.NumPadEnter) {
+                                                        if (event.type == KeyEventType.KeyUp && isNameValid && !effectiveSaving) {
+                                                            commitNameEdit()
+                                                        }
+                                                        true
+                                                    } else {
+                                                        false
+                                                    }
+                                                }
+                                        )
+                                    } else {
+                                        Text(
+                                            text = committedName,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Medium,
+                                            softWrap = true
+                                        )
+                                    }
                                 }
-                            } else {
-                                null
                             }
                         ) {
-                            if (isEditingName) {
-                                FilledIconButton(
-                                    onClick = ::commitNameEdit,
-                                    shapes = IconButtonDefaults.shapes(),
-                                    modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
-                                    enabled = isNameValid && !state.isLoading && !effectiveSaving,
-                                    colors = IconButtonDefaults.filledIconButtonColors(
-                                        containerColor = MaterialTheme.colorScheme.primary,
-                                        contentColor = MaterialTheme.colorScheme.onPrimary
-                                    )
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Check,
-                                        contentDescription = stringResource(R.string.screen_confirm_name)
-                                    )
-                                }
-                            } else {
-                                IconButton(
-                                    onClick = {},
-                                    enabled = false,
-                                    shapes = IconButtonDefaults.shapes(),
-                                    colors = IconButtonDefaults.iconButtonColors(
-                                        disabledContentColor = LocalContentColor.current
-                                    ),
-                                    modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.MoreVert,
-                                        contentDescription = stringResource(R.string.screen_manage_name, committedName)
-                                    )
+                            StateFade(isEditingName) { editing ->
+                                if (editing) {
+                                    FilledIconButton(
+                                        onClick = ::commitNameEdit,
+                                        shapes = IconButtonDefaults.shapes(),
+                                        modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                                        enabled = isNameValid && !state.isLoading && !effectiveSaving,
+                                        colors = IconButtonDefaults.filledIconButtonColors(
+                                            containerColor = MaterialTheme.colorScheme.primary,
+                                            contentColor = MaterialTheme.colorScheme.onPrimary
+                                        )
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Check,
+                                            contentDescription = stringResource(R.string.screen_confirm_name)
+                                        )
+                                    }
+                                } else {
+                                    IconButton(
+                                        onClick = {},
+                                        enabled = false,
+                                        shapes = IconButtonDefaults.shapes(),
+                                        colors = IconButtonDefaults.iconButtonColors(
+                                            disabledContentColor = LocalContentColor.current
+                                        ),
+                                        modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.MoreVert,
+                                            contentDescription = stringResource(R.string.screen_manage_name, committedName)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -402,9 +417,9 @@ fun ConfirmRemoteView(
                     .padding(top = Spacing.medium),
                 verticalArrangement = Arrangement.spacedBy(Spacing.medium)
             ) {
-                state.error?.let {
+                InlineNotice(state.error) { error ->
                     Text(
-                        text = it.asString(),
+                        text = error.asString(),
                         color = MaterialTheme.colorScheme.error,
                         style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier
@@ -421,25 +436,29 @@ fun ConfirmRemoteView(
                         .heightIn(min = 56.dp),
                     shapes = ButtonDefaults.shapes()
                 ) {
-                    if (effectiveSaving) {
-                        LoadingIndicator(
-                            modifier = Modifier.size(18.dp),
-                            color = LocalContentColor.current
-                        )
-                        Spacer(modifier = Modifier.width(Spacing.small))
-                        Text(
-                            text = stringResource(R.string.screen_saving),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    } else {
-                        Icon(Icons.Rounded.Check, contentDescription = null)
-                        Spacer(modifier = Modifier.width(Spacing.small))
-                        Text(
-                            text = stringResource(R.string.screen_save),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
+                    StateFade(effectiveSaving) { saving ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (saving) {
+                                LoadingIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    color = LocalContentColor.current
+                                )
+                                Spacer(modifier = Modifier.width(Spacing.small))
+                                Text(
+                                    text = stringResource(R.string.screen_saving),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            } else {
+                                Icon(Icons.Rounded.Check, contentDescription = null)
+                                Spacer(modifier = Modifier.width(Spacing.small))
+                                Text(
+                                    text = stringResource(R.string.screen_save),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
                     }
                 }
             }

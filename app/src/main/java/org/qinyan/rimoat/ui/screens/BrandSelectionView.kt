@@ -47,7 +47,6 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.platform.SoundEffectOnInteraction
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
@@ -57,9 +56,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import org.qinyan.rimoat.ui.motion.AppMotion
+import org.qinyan.rimoat.ui.motion.ExpandSection
+import org.qinyan.rimoat.ui.motion.MotionPopup
 import org.qinyan.rimoat.ui.motion.StateFade
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import org.qinyan.rimoat.data.popularCatalogBrands
 import org.qinyan.rimoat.data.db.IrBrand
@@ -67,6 +67,8 @@ import org.qinyan.rimoat.data.db.IrCategory
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.roundToInt
+
+private enum class BrandListStateKind { CONTENT, LOADING, EMPTY }
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
@@ -166,8 +168,12 @@ fun BrandSelectionView(
     var viewportHeight by remember { mutableIntStateOf(0) }
     val results: @Composable ColumnScope.() -> Unit = {
         key(category?.id) {
-            if (isLoading && loadingBrandId != null) {
-                val brandName = brands.firstOrNull { it.brandIdx == loadingBrandId }?.displayName(brandContext)
+            val showBrandCodeLoading = isLoading && loadingBrandId != null
+            var lastLoadingBrandId by remember { mutableStateOf(loadingBrandId) }
+            if (showBrandCodeLoading) lastLoadingBrandId = loadingBrandId
+            ExpandSection(visible = showBrandCodeLoading) {
+                val activeBrandId = if (showBrandCodeLoading) loadingBrandId else lastLoadingBrandId
+                val brandName = brands.firstOrNull { it.brandIdx == activeBrandId }?.displayName(brandContext)
                 val loadingLabel = if (brandName != null) stringResource(R.string.add_brand_loading_codes, brandName)
                     else stringResource(R.string.screen_loading)
                 Column(
@@ -193,66 +199,75 @@ fun BrandSelectionView(
                     .coerceAtLeast(16.dp)
             }
             Box(Modifier.fillMaxWidth().weight(1f).onSizeChanged { viewportHeight = it.height }) {
-                if (brands.isNotEmpty()) {
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier.fillMaxSize().padding(end = 56.dp),
-                        verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap),
-                        contentPadding = PaddingValues(start = 16.dp, end = 12.dp, bottom = bottomSpace)
-                    ) {
-                        if (showPopular && !wide) item(key = "popular", contentType = "popular") { popularContent() }
-                        groups.forEach { group ->
-                            stickyHeader(key = "header_${group.letter}", contentType = "header") {
-                                Surface(color = containerColor) {
-                                    Text(group.letter.toString(),
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.fillMaxWidth().heightIn(min = 38.dp).semantics { heading() }
-                                            .padding(horizontal = 8.dp, vertical = 8.dp))
-                                }
-                            }
-                            itemsIndexed(group.brands, key = { _, it -> "brand_${it.brandIdx}" },
-                                contentType = { _, _ -> "brand" }) { index, brand ->
-                                BrandListItem(
-                                    brand = brand,
-                                    displayName = brand.displayName(preferEnglish, otherBrandLabel),
-                                    enabled = !isLoading,
-                                    index = index,
-                                    count = group.brands.size,
-                                    modifier = Modifier.animateItem(
-                                        fadeInSpec = motion.defaultEffectsSpec(), placementSpec = motion.defaultSpatialSpec(),
-                                        fadeOutSpec = motion.fastEffectsSpec()
-                                    ),
-                                    onClick = {
-                                        keyboard?.hide()
-                                        onBrandClick(brand)
+                val listStateKind = when {
+                    brands.isNotEmpty() -> BrandListStateKind.CONTENT
+                    isLoading && loadingBrandId == null -> BrandListStateKind.LOADING
+                    else -> BrandListStateKind.EMPTY
+                }
+                StateFade(listStateKind, Modifier.fillMaxSize()) { kind ->
+                    Box(Modifier.fillMaxSize()) {
+                        when (kind) {
+                            BrandListStateKind.CONTENT -> {
+                                LazyColumn(
+                                    state = listState,
+                                    modifier = Modifier.fillMaxSize().padding(end = 56.dp),
+                                    verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap),
+                                    contentPadding = PaddingValues(start = 16.dp, end = 12.dp, bottom = bottomSpace)
+                                ) {
+                                    if (showPopular && !wide) item(key = "popular", contentType = "popular") { popularContent() }
+                                    groups.forEach { group ->
+                                        stickyHeader(key = "header_${group.letter}", contentType = "header") {
+                                            Surface(color = containerColor) {
+                                                Text(group.letter.toString(),
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.fillMaxWidth().heightIn(min = 38.dp).semantics { heading() }
+                                                        .padding(horizontal = 8.dp, vertical = 8.dp))
+                                            }
+                                        }
+                                        itemsIndexed(group.brands, key = { _, it -> "brand_${it.brandIdx}" },
+                                            contentType = { _, _ -> "brand" }) { index, brand ->
+                                            BrandListItem(
+                                                brand = brand,
+                                                displayName = brand.displayName(preferEnglish, otherBrandLabel),
+                                                enabled = !isLoading,
+                                                index = index,
+                                                count = group.brands.size,
+                                                modifier = Modifier.animateItem(
+                                                    fadeInSpec = motion.defaultEffectsSpec(), placementSpec = motion.defaultSpatialSpec(),
+                                                    fadeOutSpec = motion.fastEffectsSpec()
+                                                ),
+                                                onClick = {
+                                                    keyboard?.hide()
+                                                    onBrandClick(brand)
+                                                }
+                                            )
+                                        }
                                     }
+                                }
+                                BrandAlphabetIndexRail(
+                                    letters, positions.keys, activeLetter,
+                                    onSelect = { letter -> positions[letter]?.let { listState.requestScrollToItem(it) } },
+                                    enabled = !isLoading,
+                                    modifier = Modifier.align(Alignment.CenterEnd).padding(end = 4.dp, top = 8.dp, bottom = 8.dp)
+                                )
+                            }
+                            BrandListStateKind.LOADING -> {
+                                LoadingIndicator(Modifier.align(Alignment.Center))
+                            }
+                            BrandListStateKind.EMPTY -> {
+                                Text(
+                                    if (searchQuery.isBlank()) stringResource(R.string.add_brand_empty_category)
+                                    else stringResource(R.string.screen_no_brand_match, searchQuery),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.align(Alignment.Center).fillMaxWidth().padding(24.dp)
+                                        .semantics { liveRegion = LiveRegionMode.Polite }
                                 )
                             }
                         }
                     }
-                    BrandAlphabetIndexRail(
-                        letters, positions.keys, activeLetter,
-                        onSelect = { letter -> positions[letter]?.let { listState.requestScrollToItem(it) } },
-                        enabled = !isLoading,
-                        modifier = Modifier.align(Alignment.CenterEnd).padding(end = 4.dp, top = 8.dp, bottom = 8.dp)
-                    )
-                } else {
-                    StateFade(!isLoading, Modifier.align(Alignment.Center)) { showNoMatch ->
-                        if (showNoMatch) Text(
-                            if (searchQuery.isBlank()) stringResource(R.string.add_brand_empty_category)
-                            else stringResource(R.string.screen_no_brand_match, searchQuery),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.fillMaxWidth().padding(24.dp)
-                                .semantics { liveRegion = LiveRegionMode.Polite }
-                        )
-                    }
-                }
-                // Keep populated results in place while a selected brand's codes load.
-                if (isLoading && loadingBrandId == null && brands.isEmpty()) {
-                    LoadingIndicator(Modifier.align(Alignment.Center))
                 }
             }
         }
@@ -269,7 +284,7 @@ fun BrandSelectionView(
                             modifier = Modifier.padding(8.dp).semantics { heading() })
                     }
                     searchContent()
-                    if (showPopular) Box(Modifier.padding(horizontal = 8.dp)) { popularContent() }
+                    ExpandSection(visible = showPopular) { Box(Modifier.padding(horizontal = 8.dp)) { popularContent() } }
                 }
             },
             secondary = { Column(Modifier.fillMaxSize()) { results() } }
@@ -465,21 +480,20 @@ private fun BrandAlphabetIndexRail(
                 }
             }
         }
-        if (pressedLetter != null) Popup(
+        MotionPopup(
+            value = pressedLetter,
             alignment = Alignment.CenterStart,
             offset = IntOffset(with(density) { (-64).dp.roundToPx() }, 0),
             properties = PopupProperties(focusable = false)
-        ) {
-            SoundEffectOnInteraction(enabled = false) {
-                Surface(
-                    modifier = Modifier.requiredSize(56.dp).testTag("brand_index_bubble").clearAndSetSemantics { },
-                    color = colors.primaryContainer,
-                    shape = MaterialTheme.shapes.large
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text(pressedLetter.toString(), style = MaterialTheme.typography.titleLarge,
-                            color = colors.onPrimaryContainer)
-                    }
+        ) { letter ->
+            Surface(
+                modifier = Modifier.requiredSize(56.dp).testTag("brand_index_bubble").clearAndSetSemantics { },
+                color = colors.primaryContainer,
+                shape = MaterialTheme.shapes.large
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(letter.toString(), style = MaterialTheme.typography.titleLarge,
+                        color = colors.onPrimaryContainer)
                 }
             }
         }

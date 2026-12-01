@@ -184,26 +184,35 @@ fun CodeMatchingWizardView(
                                                         builtinLabel = button.builtinLabel,
                                                         buttonKey = button.key
                                                     )
-                                                    if (result == PairingResult.VALID || result == PairingResult.INVALID) {
-                                                        val isValid = result == PairingResult.VALID
-                                                        val badgeColor = if (isValid) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                                                        Row(
-                                                            modifier = Modifier.clearAndSetSemantics { },
-                                                            horizontalArrangement = Arrangement.spacedBy(Spacing.compact, Alignment.CenterHorizontally),
-                                                            verticalAlignment = Alignment.CenterVertically
-                                                        ) {
-                                                            Icon(
-                                                                imageVector = if (isValid) Icons.Rounded.Check else Icons.Rounded.Close,
-                                                                contentDescription = null,
-                                                                tint = badgeColor,
-                                                                modifier = Modifier.size(14.dp)
-                                                            )
-                                                            Text(
-                                                                text = statusLabel,
-                                                                style = MaterialTheme.typography.labelSmall,
-                                                                color = badgeColor,
-                                                                textAlign = TextAlign.Center
-                                                            )
+                                                    val hasObservation = result == PairingResult.VALID || result == PairingResult.INVALID
+                                                    var lastObservation by remember {
+                                                        mutableStateOf(result.takeIf { it == PairingResult.VALID || it == PairingResult.INVALID })
+                                                    }
+                                                    if (hasObservation) lastObservation = result
+                                                    ExpandSection(visible = hasObservation) {
+                                                        val shownResult = if (hasObservation) result else lastObservation
+                                                        if (shownResult == PairingResult.VALID || shownResult == PairingResult.INVALID) {
+                                                            val isValid = shownResult == PairingResult.VALID
+                                                            val badgeColor = if (isValid) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                                            val badgeLabel = stringResource(if (isValid) R.string.pairing_result_valid else R.string.pairing_result_invalid)
+                                                            Row(
+                                                                modifier = Modifier.clearAndSetSemantics { },
+                                                                horizontalArrangement = Arrangement.spacedBy(Spacing.compact, Alignment.CenterHorizontally),
+                                                                verticalAlignment = Alignment.CenterVertically
+                                                            ) {
+                                                                Icon(
+                                                                    imageVector = if (isValid) Icons.Rounded.Check else Icons.Rounded.Close,
+                                                                    contentDescription = null,
+                                                                    tint = badgeColor,
+                                                                    modifier = Modifier.size(14.dp)
+                                                                )
+                                                                Text(
+                                                                    text = badgeLabel,
+                                                                    style = MaterialTheme.typography.labelSmall,
+                                                                    color = badgeColor,
+                                                                    textAlign = TextAlign.Center
+                                                                )
+                                                            }
                                                         }
                                                     }
                                                 }
@@ -279,91 +288,109 @@ fun CodeMatchingActions(state: AddRemoteUiState, onMatched: () -> Unit, onConfir
                 enter = expandVertically(motion.defaultSpatialSpec(), expandFrom = Alignment.Bottom) + fadeIn(motion.defaultEffectsSpec()),
                 exit = shrinkVertically(motion.fastSpatialSpec(), shrinkTowards = Alignment.Bottom) + fadeOut(motion.fastEffectsSpec())) {
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.medium)) {
-                    if (feedback?.question != null) {
-                        Text(
-                            stringResource(R.string.screen_response_question, feedback.question),
-                            style = MaterialTheme.typography.titleMedium,
-                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
-                        )
-                        val canAnswer = state.canConfirmTest && !busy && feedback.remoteId == remoteId
-                        val measurer = rememberTextMeasurer()
-                        val labelStyle = MaterialTheme.typography.labelLarge
-                        val density = LocalDensity.current
-                        val layoutDirection = androidx.compose.ui.platform.LocalLayoutDirection.current
-                        val contentPadding = ButtonDefaults.ContentPadding
-                        val sideBySideWidth = remember(noResponse, responded, labelStyle, density, layoutDirection, measurer, contentPadding) {
-                            val labelWidth = with(density) {
-                                maxOf(
-                                    measurer.measure(noResponse, labelStyle, softWrap = false).size.width,
-                                    measurer.measure(responded, labelStyle, softWrap = false).size.width
-                                ).toDp()
-                            }
-                            (labelWidth + contentPadding.calculateLeftPadding(layoutDirection) +
-                                contentPadding.calculateRightPadding(layoutDirection)) * 2 + Spacing.medium
-                        }
-                        BoxWithConstraints(
-                            Modifier.fillMaxWidth().testTag("pairing_answers_group")
-                        ) {
-                            val answerNo = {
-                                HapticHelper.performSelection(haptic, context)
-                                onConfirmTest(false)
-                            }
-                            val answerYes = {
-                                HapticHelper.performSelection(haptic, context)
-                                onConfirmTest(true)
-                            }
-                            if (maxWidth >= sideBySideWidth) {
-                                Row(
-                                    Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(Spacing.medium)
-                                ) {
-                                    FilledTonalButton(
-                                        onClick = answerNo,
-                                        shapes = ButtonDefaults.shapes(),
-                                        enabled = canAnswer,
-                                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-                                    ) { Text(noResponse, textAlign = TextAlign.Center) }
-                                    FilledTonalButton(
-                                        onClick = answerYes,
-                                        shapes = ButtonDefaults.shapes(),
-                                        enabled = canAnswer,
-                                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-                                    ) { Text(responded, textAlign = TextAlign.Center) }
-                                }
-                            } else {
-                                Column(
-                                    Modifier.fillMaxWidth(),
-                                    verticalArrangement = Arrangement.spacedBy(Spacing.small)
-                                ) {
-                                    FilledTonalButton(
-                                        onClick = answerNo,
-                                        shapes = ButtonDefaults.shapes(),
-                                        enabled = canAnswer,
-                                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                                    ) { Text(noResponse, textAlign = TextAlign.Center) }
-                                    FilledTonalButton(
-                                        onClick = answerYes,
-                                        shapes = ButtonDefaults.shapes(),
-                                        enabled = canAnswer,
-                                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                                    ) { Text(responded, textAlign = TextAlign.Center) }
-                                }
+                    StateSwap(
+                        target = feedback?.question to feedback?.message,
+                        contentKey = { (question, message) ->
+                            when {
+                                question != null -> true
+                                message != null -> false
+                                else -> null
                             }
                         }
-                    } else feedback?.message?.let { message ->
-                        Text(
-                            message.asString(),
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
-                        )
+                    ) { (question, message) ->
+                        if (question != null) {
+                            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.medium)) {
+                                Text(
+                                    stringResource(R.string.screen_response_question, question),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                                )
+                                val canAnswer = state.canConfirmTest && !busy && feedback?.remoteId == remoteId
+                                val measurer = rememberTextMeasurer()
+                                val labelStyle = MaterialTheme.typography.labelLarge
+                                val density = LocalDensity.current
+                                val layoutDirection = androidx.compose.ui.platform.LocalLayoutDirection.current
+                                val contentPadding = ButtonDefaults.ContentPadding
+                                val sideBySideWidth = remember(noResponse, responded, labelStyle, density, layoutDirection, measurer, contentPadding) {
+                                    val labelWidth = with(density) {
+                                        maxOf(
+                                            measurer.measure(noResponse, labelStyle, softWrap = false).size.width,
+                                            measurer.measure(responded, labelStyle, softWrap = false).size.width
+                                        ).toDp()
+                                    }
+                                    (labelWidth + contentPadding.calculateLeftPadding(layoutDirection) +
+                                        contentPadding.calculateRightPadding(layoutDirection)) * 2 + Spacing.medium
+                                }
+                                BoxWithConstraints(
+                                    Modifier.fillMaxWidth().testTag("pairing_answers_group")
+                                ) {
+                                    val answerNo = {
+                                        HapticHelper.performSelection(haptic, context)
+                                        onConfirmTest(false)
+                                    }
+                                    val answerYes = {
+                                        HapticHelper.performSelection(haptic, context)
+                                        onConfirmTest(true)
+                                    }
+                                    if (maxWidth >= sideBySideWidth) {
+                                        Row(
+                                            Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(Spacing.medium)
+                                        ) {
+                                            FilledTonalButton(
+                                                onClick = answerNo,
+                                                shapes = ButtonDefaults.shapes(),
+                                                enabled = canAnswer,
+                                                modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                                            ) { Text(noResponse, textAlign = TextAlign.Center) }
+                                            FilledTonalButton(
+                                                onClick = answerYes,
+                                                shapes = ButtonDefaults.shapes(),
+                                                enabled = canAnswer,
+                                                modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                                            ) { Text(responded, textAlign = TextAlign.Center) }
+                                        }
+                                    } else {
+                                        Column(
+                                            Modifier.fillMaxWidth(),
+                                            verticalArrangement = Arrangement.spacedBy(Spacing.small)
+                                        ) {
+                                            FilledTonalButton(
+                                                onClick = answerNo,
+                                                shapes = ButtonDefaults.shapes(),
+                                                enabled = canAnswer,
+                                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                            ) { Text(noResponse, textAlign = TextAlign.Center) }
+                                            FilledTonalButton(
+                                                onClick = answerYes,
+                                                shapes = ButtonDefaults.shapes(),
+                                                enabled = canAnswer,
+                                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                            ) { Text(responded, textAlign = TextAlign.Center) }
+                                        }
+                                    }
+                                }
+                            }
+                        } else if (message != null) {
+                            Text(
+                                message.asString(),
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                            )
+                        }
                     }
-                    if (feedback != null && feedback.verifiedCount > 0) {
-                        Text(
-                            stringResource(R.string.screen_verified_count, feedback.verifiedCount),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
-                        )
+                    val verifiedCount = feedback?.verifiedCount ?: 0
+                    var lastVerifiedCount by remember { mutableIntStateOf(verifiedCount) }
+                    if (verifiedCount > 0) lastVerifiedCount = verifiedCount
+                    ExpandSection(visible = verifiedCount > 0) {
+                        if (lastVerifiedCount > 0) {
+                            Text(
+                                stringResource(R.string.screen_verified_count, lastVerifiedCount),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                            )
+                        }
                     }
                 }
             }

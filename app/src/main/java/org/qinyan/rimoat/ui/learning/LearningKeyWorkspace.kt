@@ -11,7 +11,10 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import org.qinyan.rimoat.ui.HapticHelper
 import org.qinyan.rimoat.ui.motion.AppMotion
+import org.qinyan.rimoat.ui.motion.InlineNotice
 import org.qinyan.rimoat.ui.motion.StateFade
+import org.qinyan.rimoat.ui.motion.StateSwap
+import org.qinyan.rimoat.ui.motion.animateLayoutChange
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -97,7 +100,7 @@ internal fun LearningKeyWorkspace(
                     }
                     Spacer(Modifier.height(Spacing.small))
                     Box(Modifier.fillMaxWidth().heightIn(min = 120.dp), contentAlignment = Alignment.CenterStart) {
-                        StateFade(key.status) { status ->
+                        StateSwap(key.status) { status ->
                         when (status) {
                             KeyLearnStatus.LEARNING -> Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(Spacing.large)) {
@@ -127,22 +130,22 @@ internal fun LearningKeyWorkspace(
                         }
                         }
                     }
-                    page.learningNotice?.let {
-                        Text(it.asString(), style = MaterialTheme.typography.bodyMedium,
+                    InlineNotice(page.learningNotice) { notice ->
+                        Text(notice.asString(), style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                     }
-                    page.testFeedbackMessage?.let {
+                    InlineNotice(page.testFeedbackMessage) { feedback ->
                         Text(
-                            it.asString(),
+                            feedback.asString(),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
                         )
                     }
-                    page.errorMessage?.let {
+                    InlineNotice(page.errorMessage) { error ->
                         Text(
-                            it.asString(),
+                            error.asString(),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.error,
                             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
@@ -320,9 +323,10 @@ internal fun LearningKeyActions(
     val key = page.currentKey ?: return
     val haptic = LocalHapticFeedback.current
     val context = LocalContext.current
-    Box(Modifier.fillMaxWidth().then(if (inPane) Modifier else Modifier.navigationBarsPadding())
+    Box(Modifier.fillMaxWidth().animateLayoutChange().then(if (inPane) Modifier else Modifier.navigationBarsPadding())
         .padding(horizontal = if (inPane) 0.dp else 20.dp, vertical = Spacing.medium)) {
-        when (key.status) {
+        StateFade(key.status) { status ->
+        when (status) {
             KeyLearnStatus.LEARNING -> LearningActionBar(
                 primaryLabel = stringResource(R.string.screen_cancel_receive),
                 primary = { actionModifier ->
@@ -375,6 +379,7 @@ internal fun LearningKeyActions(
                     }
                 }
             )
+        }
         }
     }
 }

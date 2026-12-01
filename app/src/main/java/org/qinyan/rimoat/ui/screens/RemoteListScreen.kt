@@ -521,13 +521,15 @@ fun RemoteListScreen(
                     Column(Modifier.fillMaxSize().testTag("home_filters"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(filtersScroll),
                             verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (!trulyEmpty) {
+                        ExpandSection(visible = !trulyEmpty) {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 searchBar(Modifier)
                                 CategoryFilterChips(
                                     selectedCategory = selectedCategory,
                                     onSelectCategory = { viewModel.selectCategory(it) }
                                 )
                                 roomAndSortBar()
+                            }
                         }
                         }
                         androidx.compose.material3.Button(onClick = onAddRemoteClick, modifier = Modifier.fillMaxWidth(), shapes = ButtonDefaults.shapes()) {

@@ -36,6 +36,8 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import org.qinyan.rimoat.ui.motion.LocalMotionActive
+import org.qinyan.rimoat.ui.motion.StateFade
+import org.qinyan.rimoat.ui.motion.animateLayoutChange
 import org.qinyan.rimoat.ui.theme.Spacing
 
 @Composable
@@ -274,7 +276,7 @@ internal fun UpdateSettingsRow(
         index = index,
         count = count,
         interactionSource = interactionSource,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().animateLayoutChange(),
     ) {
         BoxWithConstraints(
             modifier = Modifier
@@ -298,23 +300,29 @@ internal fun UpdateSettingsRow(
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.small)) {
                         Text(title, style = titleStyle, color = MaterialTheme.colorScheme.onSurface)
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(Spacing.small),
-                        ) {
-                            if (updateState.phase == UpdatePhase.DOWNLOADING) {
-                                LinearWavyProgressIndicator(
-                                    progress = { fraction },
-                                    modifier = Modifier.weight(1f).testTag("settings_update_progress"),
-                                )
-                            } else {
-                                Spacer(Modifier.weight(1f))
+                        StateFade(
+                            target = (updateState.phase == UpdatePhase.DOWNLOADING) to statusText.isNotEmpty(),
+                            contentKey = { it },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { (downloading, hasStatus) ->
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(Spacing.small),
+                            ) {
+                                if (downloading) {
+                                    LinearWavyProgressIndicator(
+                                        progress = { fraction },
+                                        modifier = Modifier.weight(1f).testTag("settings_update_progress"),
+                                    )
+                                } else {
+                                    Spacer(Modifier.weight(1f))
+                                }
+                                if (hasStatus) {
+                                    Text(statusText, style = statusStyle, color = statusColor)
+                                }
+                                Icon(Icons.Rounded.ChevronRight, null, Modifier.size(24.dp), tint = secondaryColor)
                             }
-                            if (statusText.isNotEmpty()) {
-                                Text(statusText, style = statusStyle, color = statusColor)
-                            }
-                            Icon(Icons.Rounded.ChevronRight, null, Modifier.size(24.dp), tint = secondaryColor)
                         }
                     }
                 }
@@ -324,20 +332,25 @@ internal fun UpdateSettingsRow(
                     headlineContent = { Text(title) },
                     leadingContent = { Icon(Icons.Rounded.SystemUpdate, null, Modifier.size(24.dp)) },
                     trailingContent = {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(Spacing.small),
-                        ) {
-                            if (statusText.isNotEmpty()) {
-                                Text(statusText, style = statusStyle, color = statusColor)
+                        StateFade(
+                            target = (updateState.phase == UpdatePhase.DOWNLOADING) to statusText.isNotEmpty(),
+                            contentKey = { it },
+                        ) { (downloading, hasStatus) ->
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(Spacing.small),
+                            ) {
+                                if (hasStatus) {
+                                    Text(statusText, style = statusStyle, color = statusColor)
+                                }
+                                if (downloading) {
+                                    LinearWavyProgressIndicator(
+                                        progress = { fraction },
+                                        modifier = Modifier.width(56.dp).testTag("settings_update_progress"),
+                                    )
+                                }
+                                Icon(Icons.Rounded.ChevronRight, null, Modifier.size(24.dp))
                             }
-                            if (updateState.phase == UpdatePhase.DOWNLOADING) {
-                                LinearWavyProgressIndicator(
-                                    progress = { fraction },
-                                    modifier = Modifier.width(56.dp).testTag("settings_update_progress"),
-                                )
-                            }
-                            Icon(Icons.Rounded.ChevronRight, null, Modifier.size(24.dp))
                         }
                     },
                     colors = ListItemDefaults.colors(

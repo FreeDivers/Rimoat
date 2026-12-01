@@ -56,6 +56,8 @@ import org.qinyan.rimoat.ui.components.recordItems
 import org.qinyan.rimoat.ui.components.RecordedItem
 import org.qinyan.rimoat.ui.components.ExpressiveCompactTopBar
 import org.qinyan.rimoat.ui.components.ExpressiveSegmentedSurface
+import org.qinyan.rimoat.ui.motion.AppMotion
+import org.qinyan.rimoat.ui.motion.StateSwap
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 import org.qinyan.rimoat.ui.theme.ProvideExpressiveCanvas
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -284,7 +286,17 @@ private fun LazyListScope.configurationItems(entries: List<RecordedItem>) {
         val nextIsShortcut = entries.getOrNull(index + 1)?.key?.toString()?.startsWith("shortcut:") == true
         item(entry.key, entry.contentType) {
             val scope = this
-            Column(Modifier.padding(bottom = if (isShortcut && nextIsShortcut) 2.dp else 12.dp)) {
+            val motion = AppMotion.current
+            val itemModifier = if (isShortcut) {
+                Modifier.animateItem(
+                    fadeInSpec = motion.defaultEffectsSpec(),
+                    placementSpec = motion.defaultSpatialSpec(),
+                    fadeOutSpec = motion.fastEffectsSpec()
+                )
+            } else {
+                Modifier
+            }
+            Column(itemModifier.padding(bottom = if (isShortcut && nextIsShortcut) 2.dp else 12.dp)) {
                 entry.content(scope)
             }
         }
@@ -413,6 +425,8 @@ internal fun widgetPreviewSize(context: android.content.Context, id: Int, orient
     return previewCanvasSize(optionsSize)
 }
 
+private enum class PreviewDisplayState { LOADING, READY, UNAVAILABLE }
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun ConfigurationPreview(widgetId: Int, preview: WidgetPreview, kind: WidgetKind = WidgetKind.PANEL) {
@@ -428,44 +442,68 @@ internal fun ConfigurationPreview(widgetId: Int, preview: WidgetPreview, kind: W
         BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             val scale = (maxWidth / preview.displaySize.width).coerceAtMost(1f)
             val unavailable = preview.failed || providerInfo == null
-            val containerModifier = if (unavailable) Modifier.fillMaxWidth()
-                else Modifier.size(preview.displaySize.width * scale, preview.displaySize.height * scale)
-            Box(containerModifier, contentAlignment = Alignment.Center) {
-                if (preview.views != null && !preview.failed && providerInfo != null) {
-                    AndroidView(factory = { createConfigurationPreviewHost(it, widgetId, providerInfo) },
-                        modifier = Modifier.requiredSize(preview.displaySize.width, preview.displaySize.height).graphicsLayer {
-                            scaleX = scale; scaleY = scale
-                        }, update = { host ->
-                            if (host.tag !== preview.views) {
-                                host.tag = preview.views
-                                host.updateAppWidget(preview.views)
+            val displayState = when {
+                preview.views != null && !preview.failed && providerInfo != null -> PreviewDisplayState.READY
+                unavailable -> PreviewDisplayState.UNAVAILABLE
+                else -> PreviewDisplayState.LOADING
+            }
+            StateSwap(displayState, modifier = Modifier.fillMaxWidth()) { state ->
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    when (state) {
+                        PreviewDisplayState.READY -> {
+                            val views = preview.views
+                            if (views != null && providerInfo != null) {
+                                Box(
+                                    Modifier.size(preview.displaySize.width * scale, preview.displaySize.height * scale),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    AndroidView(factory = { createConfigurationPreviewHost(it, widgetId, providerInfo) },
+                                        modifier = Modifier.requiredSize(preview.displaySize.width, preview.displaySize.height).graphicsLayer {
+                                            scaleX = scale; scaleY = scale
+                                        }, update = { host ->
+                                            if (host.tag !== views) {
+                                                host.tag = views
+                                                host.updateAppWidget(views)
+                                            }
+                                        })
+                                }
                             }
-                        })
-                } else if (unavailable) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Image(painterResource(when (kind) {
-                            WidgetKind.SINGLE -> R.drawable.widget_preview_single
-                            WidgetKind.PANEL -> R.drawable.widget_preview_panel
-                            WidgetKind.STATUS -> R.drawable.widget_preview_status
-                        }), contentDescription = null,
-                            modifier = Modifier.widthIn(max = 280.dp).fillMaxWidth().height(144.dp))
-                        Text(
-                            stringResource(R.string.widget_preview_unavailable),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                        )
-                        TextButton(
-                            onClick = { retryAttempt++; preview.onRetry() },
-                            shapes = ButtonDefaults.shapes(),
-                            modifier = Modifier.heightIn(min = 48.dp)
-                        ) {
-                            Text(stringResource(R.string.screen_retry))
+                        }
+                        PreviewDisplayState.UNAVAILABLE -> {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Image(painterResource(when (kind) {
+                                    WidgetKind.SINGLE -> R.drawable.widget_preview_single
+                                    WidgetKind.PANEL -> R.drawable.widget_preview_panel
+                                    WidgetKind.STATUS -> R.drawable.widget_preview_status
+                                }), contentDescription = null,
+                                    modifier = Modifier.widthIn(max = 280.dp).fillMaxWidth().height(144.dp))
+                                Text(
+                                    stringResource(R.string.widget_preview_unavailable),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                )
+                                TextButton(
+                                    onClick = { retryAttempt++; preview.onRetry() },
+                                    shapes = ButtonDefaults.shapes(),
+                                    modifier = Modifier.heightIn(min = 48.dp)
+                                ) {
+                                    Text(stringResource(R.string.screen_retry))
+                                }
+                            }
+                        }
+                        PreviewDisplayState.LOADING -> {
+                            Box(
+                                Modifier.size(preview.displaySize.width * scale, preview.displaySize.height * scale),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                LoadingIndicator(Modifier.size(40.dp))
+                            }
                         }
                     }
-                } else LoadingIndicator(Modifier.size(40.dp))
+                }
             }
         }
     }

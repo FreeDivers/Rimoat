@@ -186,10 +186,11 @@ fun RoomManagementScreen(viewModel: RoomViewModel, onBack: () -> Unit) {
                         }
                     }
             }
-            val detailItems: androidx.compose.foundation.lazy.LazyListScope.() -> Unit = {
-                if (room != null && destination.assigning) {
+            val detailItems: androidx.compose.foundation.lazy.LazyListScope.(String?, Boolean) -> Unit = { shownRoom, isAssigning ->
+                val shownMembers = remotesByRoom[shownRoom].orEmpty()
+                if (shownRoom != null && isAssigning) {
                     item {
-                        Text(room, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 10.dp).semantics { heading() })
+                        Text(shownRoom, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 10.dp).semantics { heading() })
                     }
                     if (remotes.isEmpty()) item(key = "assign_empty") {
                         Text(stringResource(R.string.screen_no_remotes), color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -197,7 +198,7 @@ fun RoomManagementScreen(viewModel: RoomViewModel, onBack: () -> Unit) {
                     }
                     itemsIndexed(remotes, key = { _, remote -> remote.id }) { index, remote ->
                         val interactionSource = remember { MutableInteractionSource() }
-                        val checked = remote.room == room
+                        val checked = remote.room == shownRoom
                         ExpressiveSegmentedSurface(
                             index = index,
                             count = remotes.size,
@@ -223,12 +224,12 @@ fun RoomManagementScreen(viewModel: RoomViewModel, onBack: () -> Unit) {
                                 trailingContent = { Checkbox(checked, null) },
                                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                                 modifier = Modifier.toggleable(checked, interactionSource = interactionSource,
-                                    indication = ripple(), role = Role.Checkbox) { viewModel.moveToRoom(remote.id, if (it) room else "") }
+                                    indication = ripple(), role = Role.Checkbox) { viewModel.moveToRoom(remote.id, if (it) shownRoom else "") }
                             )
                         }
                     }
-                } else if (room != null) {
-                    if (room.isNotBlank()) item {
+                } else if (shownRoom != null) {
+                    if (shownRoom.isNotBlank()) item {
                         Surface(
                             shape = ExpressiveShapeTokens.Tile20,
                             color = ExpressiveSurface.card,
@@ -239,10 +240,10 @@ fun RoomManagementScreen(viewModel: RoomViewModel, onBack: () -> Unit) {
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                FilledTonalButton(onClick = { oldName = room; name = room; edit = true }, shapes = ButtonDefaults.shapes()) {
+                                FilledTonalButton(onClick = { oldName = shownRoom; name = shownRoom; edit = true }, shapes = ButtonDefaults.shapes()) {
                                     Icon(Icons.Rounded.Edit, null, Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.screen_rename))
                                 }
-                                TextButton(onClick = { removing = room }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), shapes = ButtonDefaults.shapes()) {
+                                TextButton(onClick = { removing = shownRoom }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), shapes = ButtonDefaults.shapes()) {
                                     Icon(Icons.Rounded.DeleteOutline, null, Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.screen_remove_room))
                                 }
                             }
@@ -252,15 +253,15 @@ fun RoomManagementScreen(viewModel: RoomViewModel, onBack: () -> Unit) {
                         Text(stringResource(R.string.screen_remote), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp).semantics { heading() })
                     }
-                    if (members.isEmpty()) item(key = "room_empty") {
+                    if (shownMembers.isEmpty()) item(key = "room_empty") {
                         Text(stringResource(R.string.screen_no_remotes),
                             modifier = Modifier.animateItem(fadeInSpec = motion.defaultEffectsSpec(), placementSpec = null, fadeOutSpec = motion.fastEffectsSpec()).padding(vertical = 20.dp),
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    itemsIndexed(members, key = { _, remote -> remote.id }) { index, remote ->
+                    itemsIndexed(shownMembers, key = { _, remote -> remote.id }) { index, remote ->
                         ExpressiveSegmentedSurface(
                             index = index,
-                            count = members.size,
+                            count = shownMembers.size,
                             modifier = Modifier.fillMaxWidth().animateItem(
                                 fadeInSpec = motion.defaultEffectsSpec(), placementSpec = motion.defaultSpatialSpec(), fadeOutSpec = motion.fastEffectsSpec()
                             )
@@ -307,22 +308,33 @@ fun RoomManagementScreen(viewModel: RoomViewModel, onBack: () -> Unit) {
                 primary = {
                     LazyColumn(Modifier.fillMaxSize(), state = roomListState, verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap), content = roomItems)
                 }, secondary = {
-                    Column(Modifier.fillMaxSize()) {
-                        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = memberListState, verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap), content = detailItems)
-                        if (!room.isNullOrBlank()) Surface(color = ExpressiveSurface.canvas, tonalElevation = 2.dp) {
-                            RoomAssignmentButton(destination.assigning, { assigning = !destination.assigning }, Modifier.padding(top = 12.dp))
+                    StateFade(room to destination.assigning, Modifier.fillMaxSize()) { (shownRoom, shownAssigning) ->
+                        Column(Modifier.fillMaxSize()) {
+                            LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = memberListState, verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap)) {
+                                detailItems(shownRoom, shownAssigning)
+                            }
+                            if (!shownRoom.isNullOrBlank()) Surface(color = ExpressiveSurface.canvas, tonalElevation = 2.dp) {
+                                RoomAssignmentButton(shownAssigning, { assigning = !destination.assigning }, Modifier.padding(top = 12.dp))
+                            }
                         }
                     }
                 })
             else LazyColumn(Modifier.padding(padding).contentWidth().fillMaxHeight(), state = if (room == null) roomListState else memberListState,
                 contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap)) {
-                if (room == null) roomItems() else detailItems()
+                if (room == null) roomItems() else detailItems(room, destination.assigning)
             }
         }
     }
     }
     if (active && edit) MotionAlertDialog(onDismissRequest = { edit = false }, title = { Text(if (oldName == null) stringResource(R.string.screen_add_room) else stringResource(R.string.screen_rename_room)) },
-        text = { Column(Modifier.verticalScroll(rememberScrollState())) { ExpressiveTextField(name, { name = it.take(60); editingError = null }, label = { Text(stringResource(R.string.screen_room_name)) }, modifier = Modifier.fillMaxWidth(), singleLine = true); editingError?.asString()?.let { Text(it, color = MaterialTheme.colorScheme.error) } } },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                ExpressiveTextField(name, { name = it.take(60); editingError = null }, label = { Text(stringResource(R.string.screen_room_name)) }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                InlineNotice(editingError) {
+                    Text(it.asString(), Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.error)
+                }
+            }
+        },
         confirmButton = { TextButton(onClick = { editingBusy = true; editingError = null; viewModel.editRoom(oldName, name, onError = { editingError = it; editingBusy = false }) { if (selected == oldName && oldName != null) selected = name.trim(); edit = false } }, enabled = !editingBusy && name.isNotBlank(), shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.screen_save)) } },
         dismissButton = { TextButton(onClick = { edit = false }, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.screen_cancel)) } })
     if (active) removing?.let { room -> MotionAlertDialog(onDismissRequest = { removing = null }, title = { Text(stringResource(R.string.screen_remove_room_question, room)) },

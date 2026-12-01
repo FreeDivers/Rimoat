@@ -153,35 +153,37 @@ fun TrashScreen(viewModel: TrashViewModel, onBack: () -> Unit) {
             }
         }
         }
-        if (wide && entries.isNotEmpty()) TwoPaneLayout(Modifier.fillMaxSize(), primaryFraction = .4f, primaryMaxWidth = 320.dp,
+        if (wide) TwoPaneLayout(Modifier.fillMaxSize(), primaryFraction = .4f, primaryMaxWidth = 320.dp,
             primary = list, secondary = {
-                selectedEntry?.let { entry ->
-                    Column(Modifier.fillMaxSize().verticalScroll(detailScroll).padding(8.dp)) {
-                        Surface(
-                            shape = ExpressiveShapeTokens.Card24,
-                            color = ExpressiveSurface.card,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    Surface(
-                                        shape = ExpressiveShapeTokens.Badge14,
-                                        color = MaterialTheme.colorScheme.primaryContainer,
-                                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        modifier = Modifier.size(48.dp)
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(getCategoryIcon(entry.profile), null)
+                StateFade(selectedEntry, Modifier.fillMaxSize(), contentKey = { it?.entryId }) { entry ->
+                    if (entry != null) {
+                        Column(Modifier.fillMaxSize().verticalScroll(detailScroll).padding(8.dp)) {
+                            Surface(
+                                shape = ExpressiveShapeTokens.Card24,
+                                color = ExpressiveSurface.card,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                        Surface(
+                                            shape = ExpressiveShapeTokens.Badge14,
+                                            color = MaterialTheme.colorScheme.primaryContainer,
+                                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            modifier = Modifier.size(48.dp)
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(getCategoryIcon(entry.profile), null)
+                                            }
                                         }
+                                        Text(entry.profile.name, style = MaterialTheme.typography.headlineSmall)
                                     }
-                                    Text(entry.profile.name, style = MaterialTheme.typography.headlineSmall)
+                                    if (entry.profile.brand.isNotBlank()) Text(entry.profile.brand, style = MaterialTheme.typography.bodyLarge)
+                                    if (entry.profile.room.isNotBlank()) Text(entry.profile.room)
+                                    Text(date.format(Date(entry.deletedAt)), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    TrashEntryActions(entry.profile.name, !busy,
+                                        onRestore = { viewModel.restoreDeleted(entry.profile.id, entry.entryId) },
+                                        onDelete = { deleteEntryId = entry.entryId })
                                 }
-                                if (entry.profile.brand.isNotBlank()) Text(entry.profile.brand, style = MaterialTheme.typography.bodyLarge)
-                                if (entry.profile.room.isNotBlank()) Text(entry.profile.room)
-                                Text(date.format(Date(entry.deletedAt)), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                TrashEntryActions(entry.profile.name, !busy,
-                                    onRestore = { viewModel.restoreDeleted(entry.profile.id, entry.entryId) },
-                                    onDelete = { deleteEntryId = entry.entryId })
                             }
                         }
                     }

@@ -31,6 +31,8 @@ import org.qinyan.rimoat.i18n.localizedButtonLabel
 import org.qinyan.rimoat.i18n.localizedAcRawButtonLabel
 import org.qinyan.rimoat.i18n.labelRes
 import org.qinyan.rimoat.ui.components.*
+import org.qinyan.rimoat.ui.motion.ExpandSection
+import org.qinyan.rimoat.ui.motion.StateSwap
 import org.qinyan.rimoat.ui.viewmodel.AcControlState
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 import org.qinyan.rimoat.ui.theme.IrRemoteTheme
@@ -179,7 +181,13 @@ internal fun LandscapeRemotePanel(
                                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                     if (labels.isNotEmpty()) {
                                         if (!inline) PanelTabs(selectedPage, onPageSelected)
-                                        if (inline || selectedPage == 1) acContent(AcLayoutPart.EXTENSIONS)
+                                        if (inline) {
+                                            acContent(AcLayoutPart.EXTENSIONS)
+                                        } else {
+                                            StateSwap(selectedPage) { page ->
+                                                if (page == 1) acContent(AcLayoutPart.EXTENSIONS)
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -239,12 +247,29 @@ internal fun LandscapeRemotePanel(
                                 val inline = compactExtensionsFit(listOf(extensionItems), maxWidth, remainingHeight)
                                 val tabs = split.extensions.isNotEmpty() && !inline && (split.common.isNotEmpty() || split.numbers.isNotEmpty())
                                 Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                                    if (tabs) PanelTabs(selectedPage, onPageSelected)
-                                    if (split.numbers.isNotEmpty() && (!tabs || selectedPage == 0)) {
-                                        NumpadToggle(showNumberPad, onNumberPadChange)
-                                        if (showNumberPad) NumberGrid(split.numbers, onSendButton, onLearnButton, isLearningMode, onRepeatButton, explain)
-                                    }
-                                    if (!tabs || selectedPage == 1) {
+                                    if (tabs) {
+                                        PanelTabs(selectedPage, onPageSelected)
+                                        StateSwap(selectedPage) { page ->
+                                            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                                                if (split.numbers.isNotEmpty() && page == 0) {
+                                                    NumpadToggle(showNumberPad, onNumberPadChange)
+                                                    ExpandSection(visible = showNumberPad) {
+                                                        NumberGrid(split.numbers, onSendButton, onLearnButton, isLearningMode, onRepeatButton, explain)
+                                                    }
+                                                }
+                                                if (page == 1) {
+                                                    RemoteFunctionGroups(split.extensions, onSendButton, onLearnButton, isLearningMode, onRepeatButton,
+                                                        preserveOrder = profile.panelLayout.order.isNotEmpty(), onUnavailable = explain)
+                                                }
+                                            }
+                                        }
+                                    } else {
+                                        if (split.numbers.isNotEmpty()) {
+                                            NumpadToggle(showNumberPad, onNumberPadChange)
+                                            ExpandSection(visible = showNumberPad) {
+                                                NumberGrid(split.numbers, onSendButton, onLearnButton, isLearningMode, onRepeatButton, explain)
+                                            }
+                                        }
                                         RemoteFunctionGroups(split.extensions, onSendButton, onLearnButton, isLearningMode, onRepeatButton,
                                             preserveOrder = profile.panelLayout.order.isNotEmpty(), onUnavailable = explain)
                                     }

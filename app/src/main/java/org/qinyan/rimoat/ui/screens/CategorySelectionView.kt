@@ -56,6 +56,7 @@ import androidx.compose.ui.platform.LocalDensity
 import org.qinyan.rimoat.data.db.IrCategory
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CardDefaults
+import org.qinyan.rimoat.ui.motion.StateFade
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 
 // ---------------------------------------------------------------------------
@@ -69,13 +70,6 @@ fun CategorySelectionView(
     onCategoryClick: (IrCategory) -> Unit,
     onCustomWizardClick: () -> Unit = {}
 ) {
-    if (isLoading && categories.isEmpty()) {
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            LoadingIndicator()
-        }
-        return
-    }
-
     val context = LocalContext.current
     val textMeasurer = rememberTextMeasurer()
     val categoryGridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
@@ -164,7 +158,15 @@ fun CategorySelectionView(
             }
         }
     }
-    Box(Modifier.contentWidth(720.dp).fillMaxHeight()) { categoriesContent() }
+    StateFade(isLoading && categories.isEmpty(), Modifier.fillMaxSize()) { loading ->
+        if (loading) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                LoadingIndicator()
+            }
+        } else {
+            Box(Modifier.contentWidth(720.dp).fillMaxHeight()) { categoriesContent() }
+        }
+    }
 }
 
 @Composable
