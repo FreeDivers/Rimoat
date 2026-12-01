@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
@@ -30,8 +31,43 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.SoundEffectOnInteraction
 import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.dp
 
 private val LocalMenuInteractive = compositionLocalOf { true }
+
+internal data class MenuGroupPosition(
+    val isFirstGroup: Boolean = true,
+    val isLastGroup: Boolean = true
+)
+
+private val LocalMenuGroupPosition = compositionLocalOf { MenuGroupPosition() }
+
+// Concentric with MenuDefaults.groupShape outer (16dp) and inner (8dp) corners minus 4dp group padding.
+private val MenuItemOuterCornerRadius = 12.dp
+private val MenuItemInnerCornerRadius = 4.dp
+
+internal fun segmentedMenuItemShape(
+    index: Int,
+    count: Int,
+    groupPosition: MenuGroupPosition
+): RoundedCornerShape {
+    val topRadius = if (index == 0 && groupPosition.isFirstGroup) {
+        MenuItemOuterCornerRadius
+    } else {
+        MenuItemInnerCornerRadius
+    }
+    val bottomRadius = if (index == count - 1 && groupPosition.isLastGroup) {
+        MenuItemOuterCornerRadius
+    } else {
+        MenuItemInnerCornerRadius
+    }
+    return RoundedCornerShape(
+        topStart = topRadius,
+        topEnd = topRadius,
+        bottomStart = bottomRadius,
+        bottomEnd = bottomRadius
+    )
+}
 
 /**
  * MD3 Expressive segmented menu popup host that silences platform click sounds inside
@@ -113,16 +149,22 @@ fun ExpressiveDropdownMenuGroup(
     containerColor: Color = MenuDefaults.groupStandardContainerColor,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val groupPosition = MenuGroupPosition(
+        isFirstGroup = index == 0,
+        isLastGroup = index == count - 1
+    )
     DropdownMenuGroup(
         shapes = MenuDefaults.groupShape(index, count),
         modifier = modifier,
         containerColor = containerColor
     ) {
-        Column(
-            modifier = contentModifier,
-            verticalArrangement = Arrangement.spacedBy(MenuDefaults.GroupSpacing),
-            content = content
-        )
+        CompositionLocalProvider(LocalMenuGroupPosition provides groupPosition) {
+            Column(
+                modifier = contentModifier,
+                verticalArrangement = Arrangement.spacedBy(MenuDefaults.GroupSpacing),
+                content = content
+            )
+        }
     }
 }
 
@@ -169,7 +211,9 @@ fun ExpressiveSelectableMenuItem(
         selected = selected,
         onClick = onClick,
         text = text,
-        shapes = MenuDefaults.itemShape(index, count),
+        shapes = MenuDefaults.itemShapes(
+            shape = segmentedMenuItemShape(index, count, LocalMenuGroupPosition.current)
+        ),
         modifier = modifier,
         leadingIcon = leadingIcon,
         selectedLeadingIcon = selectedLeadingIcon,
@@ -216,7 +260,7 @@ fun ExpressiveMenuItem(
     DropdownMenuItem(
         onClick = onClick,
         text = text,
-        shape = MenuDefaults.itemShape(index, count).shape,
+        shape = segmentedMenuItemShape(index, count, LocalMenuGroupPosition.current),
         modifier = modifier,
         leadingIcon = leadingIcon,
         trailingContent = trailingContent,

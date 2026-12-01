@@ -23,9 +23,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalSoundEffect
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.SoundEffect
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
@@ -243,6 +246,46 @@ class ExpressiveDropdownMenuRoborazziTest {
     }
 
     @Test
+    fun segmentedMenuItemShapeMatchesGroupConcentricCorners() {
+        val density = Density(1f)
+        val size = Size(200f, 48f)
+
+        val trailingSingle = segmentedMenuItemShape(
+            index = 0,
+            count = 1,
+            groupPosition = MenuGroupPosition(isFirstGroup = false, isLastGroup = true)
+        )
+        assertEquals(4f, trailingSingle.topStart.toPx(size, density))
+        assertEquals(4f, trailingSingle.topEnd.toPx(size, density))
+        assertEquals(12f, trailingSingle.bottomStart.toPx(size, density))
+        assertEquals(12f, trailingSingle.bottomEnd.toPx(size, density))
+
+        val leadingLast = segmentedMenuItemShape(
+            index = 2,
+            count = 3,
+            groupPosition = MenuGroupPosition(isFirstGroup = true, isLastGroup = false)
+        )
+        assertEquals(4f, leadingLast.topStart.toPx(size, density))
+        assertEquals(4f, leadingLast.bottomStart.toPx(size, density))
+
+        val leadingFirst = segmentedMenuItemShape(
+            index = 0,
+            count = 3,
+            groupPosition = MenuGroupPosition(isFirstGroup = true, isLastGroup = false)
+        )
+        assertEquals(12f, leadingFirst.topStart.toPx(size, density))
+        assertEquals(4f, leadingFirst.bottomStart.toPx(size, density))
+
+        val standaloneSingle = segmentedMenuItemShape(
+            index = 0,
+            count = 1,
+            groupPosition = MenuGroupPosition(isFirstGroup = true, isLastGroup = true)
+        )
+        assertEquals(12f, standaloneSingle.topStart.toPx(size, density))
+        assertEquals(12f, standaloneSingle.bottomStart.toPx(size, density))
+    }
+
+    @Test
     fun segmentedActionMenuRendersTwoExpressiveGroups() {
         var open by mutableStateOf(false)
         composeRule.setContent {
@@ -299,6 +342,23 @@ class ExpressiveDropdownMenuRoborazziTest {
             filePath = "src/test/screenshots/expressive_dropdown_segmented.webp",
             roborazziOptions = screenshotOptions
         )
+
+        val trashLabel = app.getString(R.string.screen_trash_remote)
+        composeRule.mainClock.autoAdvance = false
+        composeRule.onNode(hasText(trashLabel) and hasAnyAncestor(isPopup())).performTouchInput {
+            down(center)
+        }
+        composeRule.mainClock.advanceTimeBy(120)
+        composeRule.waitForIdle()
+        composeRule.onNode(isPopup()).assertIsDisplayed().captureRoboImage(
+            filePath = "src/test/screenshots/expressive_dropdown_segmented_pressed.webp",
+            roborazziOptions = screenshotOptions
+        )
+        composeRule.onNode(hasText(trashLabel) and hasAnyAncestor(isPopup())).performTouchInput {
+            cancel()
+        }
+        composeRule.mainClock.autoAdvance = true
+        composeRule.waitForIdle()
     }
 
     @Test
