@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="migration_ir_import">匯入紅外線檔案</string>
-    <string name="migration_ir_formats">支援 Flipper .ir 檔案（raw、NEC、NECext），不支援的訊號會在匯入前列出。</string>
+    <string name="migration_ir_formats">支援 Flipper .ir 檔案（raw、NEC、NECext）。</string>
     <string name="migration_ir_invalid">紅外線檔案無效或超出支援範圍。</string>
     <string name="migration_no_snapshot">尚無可用的復原快照。</string>
     <string name="migration_preferences_failed">無法儲存所選偏好。</string>

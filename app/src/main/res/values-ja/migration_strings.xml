@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="migration_ir_import">赤外線ファイルを読み込む</string>
-    <string name="migration_ir_formats">Flipper .ir ファイル（raw、NEC、NECext）に対応しています。非対応の信号は読み込み前に表示されます。</string>
+    <string name="migration_ir_formats">Flipper .ir ファイル（raw、NEC、NECext）に対応しています。</string>
     <string name="migration_ir_invalid">赤外線ファイルが無効か、対応範囲を超えています。</string>
     <string name="migration_no_snapshot">復元用スナップショットはまだありません。</string>
     <string name="migration_preferences_failed">選択した設定を保存できません。</string>

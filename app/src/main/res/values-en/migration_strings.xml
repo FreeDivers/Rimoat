@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="migration_ir_import">Import infrared file</string>
-    <string name="migration_ir_formats">Supports Flipper .ir files (raw, NEC, NECext). Unsupported signals are listed before import.</string>
+    <string name="migration_ir_formats">Supports Flipper .ir files (raw, NEC, NECext).</string>
     <string name="migration_ir_invalid">This infrared file is invalid or exceeds supported limits.</string>
     <string name="migration_no_snapshot">No recovery snapshot is available yet.</string>
     <string name="migration_preferences_failed">Unable to save the selected preferences.</string>

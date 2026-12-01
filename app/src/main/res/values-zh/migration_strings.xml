@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="migration_ir_import">导入红外文件</string>
-    <string name="migration_ir_formats">支持 Flipper .ir 文件（raw、NEC、NECext），不支持的信号会在导入前列出。</string>
+    <string name="migration_ir_formats">支持 Flipper .ir 文件（raw、NEC、NECext）。</string>
     <string name="migration_ir_invalid">红外文件无效或超出支持的范围。</string>
     <string name="migration_no_snapshot">尚无可用的恢复快照。</string>
     <string name="migration_preferences_failed">无法保存所选偏好。</string>
