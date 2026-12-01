@@ -44,6 +44,8 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import org.qinyan.rimoat.ui.HapticHelper
+import org.qinyan.rimoat.ui.motion.ExpandSection
+import org.qinyan.rimoat.ui.motion.animateLayoutChange
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 import org.qinyan.rimoat.ui.theme.ProvideExpressiveCanvas
 import org.qinyan.rimoat.ui.theme.SilenceWindowClickSounds
@@ -147,9 +149,18 @@ fun AcTimerBottomSheet(options: List<Int>, currentMinutes: Int, powerOn: Boolean
                                 stateDescription = durationText
                                 liveRegion = LiveRegionMode.Polite
                             })
-                        if (minutes > 0) {
-                            Text(if (powerOn) stringResource(R.string.control_expected_off, localizedTimerTargetLabel(context, now, minutes, timeFormatter)) else stringResource(R.string.control_expected_on, localizedTimerTargetLabel(context, now, minutes, timeFormatter)),
-                                style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        var lastPositiveMinutes by remember { mutableStateOf(minutes.takeIf { it > 0 }) }
+                        if (minutes > 0) lastPositiveMinutes = minutes
+                        ExpandSection(visible = minutes > 0) {
+                            lastPositiveMinutes?.let { positiveMinutes ->
+                                val targetLabel = localizedTimerTargetLabel(context, now, positiveMinutes, timeFormatter)
+                                Text(
+                                    if (powerOn) stringResource(R.string.control_expected_off, targetLabel)
+                                    else stringResource(R.string.control_expected_on, targetLabel),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                     }
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -227,7 +238,7 @@ fun AcTimerBottomSheet(options: List<Int>, currentMinutes: Int, powerOn: Boolean
                 }
             }
         }
-        BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp)) {
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp).animateLayoutChange()) {
             val disableLabel = stringResource(R.string.control_disable_timer)
             val confirmLabel = if (minutes == 0) disableLabel else stringResource(R.string.control_set_timer)
             val showDisable = 0 in options && minutes > 0

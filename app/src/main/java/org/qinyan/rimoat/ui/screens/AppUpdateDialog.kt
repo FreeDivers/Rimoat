@@ -39,8 +39,11 @@ import org.qinyan.rimoat.data.update.ReleaseAsset
 import org.qinyan.rimoat.data.update.UpdateFailure
 import org.qinyan.rimoat.data.update.UpdateInstaller
 import org.qinyan.rimoat.ui.motion.AppMotion
+import org.qinyan.rimoat.ui.motion.ExpandSection
+import org.qinyan.rimoat.ui.motion.InlineNotice
 import org.qinyan.rimoat.ui.motion.MotionAlertDialog
 import org.qinyan.rimoat.ui.motion.StateFade
+import org.qinyan.rimoat.ui.motion.StateSwap
 import org.qinyan.rimoat.ui.theme.IrRemoteTheme
 import org.qinyan.rimoat.ui.theme.Spacing
 import org.qinyan.rimoat.ui.viewmodel.AppUpdateState
@@ -153,14 +156,16 @@ internal fun AppUpdateDialog(
         properties = DialogProperties(dismissOnClickOutside = !guardedPhase),
         title = { Text(stringResource(title)) },
         text = {
-            StateFade(state, contentKey = { it.phase }) { displayed ->
+            StateSwap(state, contentKey = { it.phase }) { displayed ->
                 UpdateDialogBody(displayed, installedVersion)
             }
         },
         confirmButton = {
-            action?.let { (label, callback) ->
-                Button(onClick = callback, shapes = ButtonDefaults.shapes()) {
-                    Text(stringResource(label))
+            StateFade(action, contentKey = { it?.first }) { currentAction ->
+                currentAction?.let { (label, callback) ->
+                    Button(onClick = callback, shapes = ButtonDefaults.shapes()) {
+                        Text(stringResource(label))
+                    }
                 }
             }
         },
@@ -283,7 +288,9 @@ private fun UpdateDialogBody(state: AppUpdateState, installedVersion: String, mo
                         ),
                         textAlign = TextAlign.Center,
                     )
-                    if (fraction >= 1f) StatusText(stringResource(R.string.update_verifying))
+                    ExpandSection(visible = fraction >= 1f) {
+                        StatusText(stringResource(R.string.update_verifying))
+                    }
                 }
             }
             UpdatePhase.PERMISSION, UpdatePhase.WAITING_PERMISSION -> StatusText(stringResource(R.string.update_permission_message))
@@ -291,7 +298,9 @@ private fun UpdateDialogBody(state: AppUpdateState, installedVersion: String, mo
             UpdatePhase.DOWNLOADED -> StatusText(stringResource(R.string.update_downloaded))
             else -> Unit
         }
-        state.failure?.let { StatusText(stringResource(it.messageResource()), error = true) }
+        InlineNotice(state.failure) { failure ->
+            StatusText(stringResource(failure.messageResource()), error = true)
+        }
     }
 }
 

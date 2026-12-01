@@ -34,7 +34,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.PlayArrow
+import org.qinyan.rimoat.ui.motion.InlineNotice
 import org.qinyan.rimoat.ui.motion.MotionBasicAlertDialog
+import org.qinyan.rimoat.ui.motion.StateSwap
+import org.qinyan.rimoat.ui.motion.animateLayoutChange
 import androidx.compose.material3.AlertDialogDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -352,8 +355,8 @@ fun SingleButtonLearningDialogContent(
                         enabled = actionsEnabled)
                 }
                 val captureDetails: @Composable () -> Unit = {
-                    saveError?.let { LearningDialogMessage(it, error = true) }
-                    org.qinyan.rimoat.ui.motion.StateFade(state, contentKey = { it::class }) { visibleState ->
+                    InlineNotice(saveError) { LearningDialogMessage(it, error = true) }
+                    StateSwap(state, contentKey = { it::class }) { visibleState ->
                         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             when (visibleState) {
                                 is LearningState.Idle -> Unit
@@ -375,9 +378,11 @@ fun SingleButtonLearningDialogContent(
                                         style = MaterialTheme.typography.bodyLarge,
                                         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                                     IrWaveformPreview(signal = visibleState.signal)
-                                    learningNotice?.let { LearningDialogMessage(it) }
-                                    testFeedbackMessage?.let { LearningDialogMessage(it, error = testFeedbackError) }
-                                    learningErrorMessage?.let { LearningDialogMessage(it, error = true) }
+                                    InlineNotice(learningNotice) { LearningDialogMessage(it) }
+                                    InlineNotice(testFeedbackMessage?.let { it to testFeedbackError }) { (msg, isError) ->
+                                        LearningDialogMessage(msg, error = isError)
+                                    }
+                                    InlineNotice(learningErrorMessage) { LearningDialogMessage(it, error = true) }
                                 }
                                 is LearningState.Timeout -> LearningDialogMessage(
                                     UiText.Resource(R.string.screen_no_valid_ir), error = true)
@@ -407,7 +412,7 @@ fun SingleButtonLearningDialogContent(
                     }
                 }
                 FlowRow(
-                    Modifier.fillMaxWidth().testTag("single_learning_actions"),
+                    Modifier.fillMaxWidth().animateLayoutChange().testTag("single_learning_actions"),
                     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {

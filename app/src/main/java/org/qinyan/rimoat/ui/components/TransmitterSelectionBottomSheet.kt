@@ -2,6 +2,7 @@ package org.qinyan.rimoat.ui.components
 
 import org.qinyan.rimoat.R
 import androidx.compose.ui.res.stringResource
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -10,7 +11,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoMode
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Info
@@ -26,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -43,7 +44,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import org.qinyan.rimoat.hardware.ChannelChoice
 import org.qinyan.rimoat.hardware.IrTransmitterManager
 import org.qinyan.rimoat.hardware.TransmitterType
+import org.qinyan.rimoat.ui.motion.AppMotion
 import org.qinyan.rimoat.ui.motion.ExpandSection
+import org.qinyan.rimoat.ui.motion.animateLayoutChange
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 import org.qinyan.rimoat.ui.theme.ProvideExpressiveCanvas
 import org.qinyan.rimoat.ui.theme.SilenceWindowClickSounds
@@ -148,8 +151,17 @@ fun TransmitterSelectionBottomSheet(
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
                             shapes = ButtonDefaults.shapes()
                         ) {
+                            val arrowRotation by animateFloatAsState(
+                                targetValue = if (showUnavailable) 180f else 0f,
+                                animationSpec = AppMotion.current.fastSpatialSpec(),
+                                label = "UnavailableArrowRotation"
+                            )
                             Text(stringResource(R.string.control_unavailable_count, unavailable.size), Modifier.weight(1f))
-                            Icon(if (showUnavailable) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null)
+                            Icon(
+                                Icons.Rounded.ExpandMore,
+                                null,
+                                modifier = Modifier.graphicsLayer { rotationZ = arrowRotation }
+                            )
                         }
                         ExpandSection(visible = showUnavailable) {
                             Column(verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap)) {
@@ -174,11 +186,11 @@ fun TransmitterSelectionBottomSheet(
                                 ActiveChannelSummary(currentActive, ready, automatic)
                             }
                         }, secondary = {
-                            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+                            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).animateLayoutChange(),
                                 verticalArrangement = Arrangement.spacedBy(16.dp)) { choices() }
                         })
                 } else {
-                    Column(Modifier.verticalScroll(rememberScrollState())
+                    Column(Modifier.verticalScroll(rememberScrollState()).animateLayoutChange()
                         .padding(horizontal = 20.dp).padding(bottom = 24.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         ActiveChannelSummary(currentActive, ready, automatic)
@@ -206,7 +218,7 @@ private fun ActiveChannelSummary(active: TransmitterType, ready: Boolean, automa
             containerColor = if (unavailable) colors.errorContainer else ExpressiveSurface.card,
             contentColor = if (unavailable) colors.onErrorContainer else colors.onSurface
         ),
-        modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }
+        modifier = Modifier.fillMaxWidth().animateLayoutChange().semantics { liveRegion = LiveRegionMode.Polite }
     ) {
         Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically) {
@@ -233,7 +245,7 @@ private fun ActiveChannelSummary(active: TransmitterType, ready: Boolean, automa
                     simulated -> stringResource(R.string.control_demo_mode)
                     else -> stringResource(active.titleRes())
                 }, style = MaterialTheme.typography.titleMedium)
-                if (automatic && simulated) {
+                ExpandSection(visible = automatic && simulated) {
                     Text(stringResource(R.string.control_auto_demo_fallback), style = MaterialTheme.typography.bodyMedium)
                 }
             }
@@ -266,10 +278,14 @@ private fun HardwareChannelItem(
             UnavailableChannel(channel, index, count)
         }
         val needsPermission = channel.devices.filter { !it.granted }
-        if (needsPermission.isNotEmpty() || onConfigure != null) {
+        val showActions = needsPermission.isNotEmpty() || onConfigure != null
+        var lastDevices by remember { mutableStateOf(needsPermission) }
+        if (needsPermission.isNotEmpty()) lastDevices = needsPermission
+        val displayDevices = if (showActions) needsPermission else lastDevices
+        ExpandSection(visible = showActions) {
             Column(Modifier.padding(start = 56.dp, end = 16.dp, top = 6.dp, bottom = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                needsPermission.forEach { device ->
+                displayDevices.forEach { device ->
                     // Distinguish devices when more than one accessory needs authorization.
                     if (channel.devices.size > 1) Text(device.label,
                         style = MaterialTheme.typography.bodyMedium,

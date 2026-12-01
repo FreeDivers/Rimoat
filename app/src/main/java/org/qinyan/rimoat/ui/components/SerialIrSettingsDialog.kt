@@ -10,6 +10,7 @@ import androidx.annotation.StringRes
 import org.qinyan.rimoat.ui.motion.AppMotion
 import org.qinyan.rimoat.ui.motion.ExpandSection
 import org.qinyan.rimoat.ui.motion.StateFade
+import org.qinyan.rimoat.ui.motion.StateSwap
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 import org.qinyan.rimoat.ui.theme.ProvideExpressiveCanvas
 import androidx.compose.animation.AnimatedContent
@@ -100,7 +101,7 @@ internal fun SerialIrSettingsForm(
         properties = DialogProperties(usePlatformDefaultWidth = !wide),
         title = { Text(stringResource(R.string.control_serial_config)) },
         text = {
-            StateFade(loaded) { ready ->
+            StateSwap(loaded) { ready ->
                 if (!ready) {
                     LinearWavyProgressIndicator(Modifier.fillMaxWidth())
                 } else {

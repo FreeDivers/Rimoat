@@ -32,6 +32,7 @@ import org.qinyan.rimoat.R
 import org.qinyan.rimoat.data.*
 import org.qinyan.rimoat.ui.components.ExpressiveDropdownMenu
 import org.qinyan.rimoat.ui.components.ExpressiveSelectableMenuItem
+import org.qinyan.rimoat.ui.motion.ExpandSection
 import org.qinyan.rimoat.ui.motion.MotionBasicAlertDialog
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -122,7 +123,7 @@ fun MigrationImportDialog(document: ImportDocument, existingIds: Set<String>, bu
                 }
                 item { Text(stringResource(R.string.migration_snapshot_note), style = MaterialTheme.typography.bodyMedium) }
                 item {
-                    if (busy) {
+                    ExpandSection(visible = busy) {
                         Box(Modifier.fillMaxWidth().padding(bottom = 16.dp), contentAlignment = Alignment.Center) {
                             LoadingIndicator(Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                         }

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import org.qinyan.rimoat.ui.motion.InlineNotice
 import org.qinyan.rimoat.ui.motion.MotionAlertDialog
 import androidx.compose.material3.ButtonDefaults
 import org.qinyan.rimoat.ui.components.ExpressiveTextField
@@ -44,7 +45,7 @@ internal fun RemoteEditDialog(
         text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             ExpressiveTextField(value = name, onValueChange = { if (it.length <= 100) { name = it; onInputChanged() } }, label = { Text(stringResource(R.string.screen_remote_name)) }, modifier = Modifier.fillMaxWidth(), singleLine = true)
             org.qinyan.rimoat.ui.components.RoomPickerField(room, rooms, { room = it; onInputChanged() }, enabled = !busy)
-            displayedError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            InlineNotice(displayedError) { Text(it, color = MaterialTheme.colorScheme.error) }
         } },
         confirmButton = { TextButton(enabled = !busy && name.isNotBlank(), onClick = { onSave(name, room) }, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.screen_save)) } },
         dismissButton = { TextButton(onClick = onDismiss, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.screen_cancel)) } })
