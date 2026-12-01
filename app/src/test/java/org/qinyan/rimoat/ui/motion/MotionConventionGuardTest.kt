@@ -1,0 +1,128 @@
+package org.qinyan.rimoat.ui.motion
+
+import java.io.File
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class MotionConventionGuardTest {
+
+    @Test
+    fun uiSourcesUseMotionPrimitivesInsteadOfBareDialogsPopupsOrProgress() {
+        val uiRoot = locateUiRoot()
+        val violations = mutableListOf<String>()
+        val bareAlertDialog = Regex("""\bAlertDialog\s*\(""")
+        val bareBasicAlertDialog = Regex("""\bBasicAlertDialog\s*\(""")
+        val barePopup = Regex("""\bPopup\s*\(""")
+        val bareIfProgress = Regex("""\bif\s*\([^)]*\)\s*(?:\{\s*)?LinearWavyProgressIndicator\s*\(""")
+
+        uiRoot.walkTopDown()
+            .filter { it.isFile && it.extension == "kt" }
+            .sortedBy { it.path }
+            .forEach { file ->
+                val relative = file.relativeTo(uiRoot).invariantSeparatorsPath
+                val rawLines = file.readLines()
+                val strippedLines = stripBlockComments(rawLines)
+
+                strippedLines.forEachIndexed { index, codeLine ->
+                    val rawLine = rawLines[index]
+                    if (rawLine.contains(ALLOW_MARKER)) return@forEachIndexed
+                    val lineNumber = index + 1
+
+                    if (relative != "motion/MotionDialog.kt") {
+                        if (bareAlertDialog.containsMatchIn(codeLine)) {
+                            violations += "$relative:$lineNumber uses bare AlertDialog( instead of MotionAlertDialog"
+                        }
+                        if (bareBasicAlertDialog.containsMatchIn(codeLine)) {
+                            violations += "$relative:$lineNumber uses bare BasicAlertDialog( instead of MotionBasicAlertDialog"
+                        }
+                    }
+
+                    if (relative != "motion/AppMotion.kt" && barePopup.containsMatchIn(codeLine)) {
+                        violations += "$relative:$lineNumber uses bare Popup( instead of MotionPopup or ExpressiveDropdownMenu"
+                    }
+                }
+
+                // Check single-line and multi-line bare `if (...) LinearWavyProgressIndicator(` outside motion wrappers.
+                val joined = strippedLines.joinToString("\n")
+                bareIfProgress.findAll(joined).forEach { match ->
+                    val lineIndex = joined.substring(0, match.range.first).count { it == '\n' }
+                    val rawLine = rawLines[lineIndex]
+                    val matchLines = match.value.count { it == '\n' }
+                    val targetRaw = rawLines.subList(lineIndex, (lineIndex + matchLines + 1).coerceAtMost(rawLines.size))
+                    if (targetRaw.any { it.contains(ALLOW_MARKER) }) return@forEach
+                    if (!isInsideMotionWrapper(strippedLines, lineIndex)) {
+                        violations += "$relative:${lineIndex + 1} uses bare if (...) LinearWavyProgressIndicator( instead of ExpandSection or StateSwap/StateFade"
+                    }
+                }
+            }
+
+        assertTrue(
+            "Found motion convention violations:\n${violations.joinToString("\n")}",
+            violations.isEmpty()
+        )
+    }
+
+    private fun locateUiRoot(): File {
+        val candidates = listOf(
+            File("src/main/java/org/qinyan/rimoat/ui"),
+            File("app/src/main/java/org/qinyan/rimoat/ui")
+        )
+        return candidates.firstOrNull { it.isDirectory }
+            ?: error("Could not locate ui source root from ${File(".").absolutePath}")
+    }
+
+    private fun stripBlockComments(lines: List<String>): List<String> {
+        var inBlockComment = false
+        return lines.map { line ->
+            val out = StringBuilder()
+            var i = 0
+            while (i < line.length) {
+                if (inBlockComment) {
+                    if (i + 1 < line.length && line[i] == '*' && line[i + 1] == '/') {
+                        inBlockComment = false
+                        i += 2
+                    } else {
+                        i++
+                    }
+                } else {
+                    if (i + 1 < line.length && line[i] == '/' && line[i + 1] == '*') {
+                        inBlockComment = true
+                        i += 2
+                    } else if (i + 1 < line.length && line[i] == '/' && line[i + 1] == '/') {
+                        break
+                    } else {
+                        out.append(line[i])
+                        i++
+                    }
+                }
+            }
+            out.toString()
+        }
+    }
+
+    private fun isInsideMotionWrapper(lines: List<String>, targetLine: Int): Boolean {
+        val wrapperCall = Regex("""\b(ExpandSection|StateSwap|StateFade|AnimatedVisibility)\s*\(""")
+        var braceBalance = 0
+        for (i in targetLine downTo 0) {
+            val line = lines[i]
+            for (ch in line.reversed()) {
+                when (ch) {
+                    '}' -> braceBalance++
+                    '{' -> {
+                        braceBalance--
+                        if (braceBalance < 0) {
+                            val header = (maxOf(0, i - 4)..i).joinToString(" ") { lines[it] }
+                            if (wrapperCall.containsMatchIn(header)) return true
+                            braceBalance = 0
+                        }
+                    }
+                }
+            }
+        }
+        return false
+    }
+
+    private companion object {
+        const val ALLOW_MARKER = "motion-guard:allow"
+    }
+}
