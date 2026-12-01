@@ -110,6 +110,27 @@ class RemoteListViewModel(
         _selectedCategory.value = category
     }
 
+    /** Clears any active home search or filter that would hide [profile] upon returning to the list. */
+    fun ensureVisibleForCreatedRemote(profile: RemoteProfile) {
+        val query = _searchQuery.value
+        if (query.isNotBlank()) {
+            val labels = categoryLabels.value
+            val matchesQuery = profile.name.contains(query, ignoreCase = true) ||
+                profile.brand.contains(query, ignoreCase = true) ||
+                profile.room.contains(query, ignoreCase = true) ||
+                labels[profile.category]?.contains(query, ignoreCase = true) == true
+            if (!matchesQuery) _searchQuery.value = ""
+        }
+        val category = _selectedCategory.value
+        if (category != null && category != profile.category) {
+            _selectedCategory.value = null
+        }
+        val room = _selectedRoom.value
+        if (room != null && room != profile.room) {
+            _selectedRoom.value = null
+        }
+    }
+
     fun toggleFavorite(remoteId: String) {
         performStorageOperation {
             repository.toggleFavorite(remoteId)

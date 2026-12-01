@@ -1,0 +1,561 @@
+package org.qinyan.rimoat.ui.screens
+
+import android.app.Application
+import android.provider.Settings
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalSoundEffect
+import androidx.compose.ui.platform.SoundEffect
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isPopup
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.test.core.app.ActivityScenario
+import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
+import com.github.takahirom.roborazzi.LosslessWebPImageIoFormat
+import com.github.takahirom.roborazzi.RoborazziOptions
+import com.github.takahirom.roborazzi.captureRoboImage
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.ErrorCollector
+import org.junit.runner.RunWith
+import org.qinyan.rimoat.IrRemoteApplication
+import org.qinyan.rimoat.MainActivity
+import org.qinyan.rimoat.R
+import org.qinyan.rimoat.data.AppColorMode
+import org.qinyan.rimoat.data.DeviceCategory
+import org.qinyan.rimoat.data.RemoteButton
+import org.qinyan.rimoat.data.RemoteProfile
+import org.qinyan.rimoat.data.RemoteRepository
+import org.qinyan.rimoat.data.db.IrBrand
+import org.qinyan.rimoat.data.db.IrCatalog
+import org.qinyan.rimoat.data.db.IrCategory
+import org.qinyan.rimoat.data.db.IrRemoteModel
+import org.qinyan.rimoat.hardware.IrTransmitterManager
+import org.qinyan.rimoat.i18n.AppStrings
+import org.qinyan.rimoat.i18n.UiText
+import org.qinyan.rimoat.i18n.displayText
+import org.qinyan.rimoat.testing.collectScreenshotDifference
+import org.qinyan.rimoat.ui.theme.ExpressiveSurface
+import org.qinyan.rimoat.ui.theme.IrRemoteTheme
+import org.qinyan.rimoat.ui.theme.ProvideExpressiveCanvas
+import org.qinyan.rimoat.ui.viewmodel.AddRemoteStep
+import org.qinyan.rimoat.ui.viewmodel.AddRemoteUiState
+import org.qinyan.rimoat.ui.viewmodel.AddRemoteViewModel
+import org.qinyan.rimoat.ui.viewmodel.RemoteListViewModel
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.LooperMode
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "zh-rCN-w411dp-h891dp-port-mdpi", application = Application::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@LooperMode(LooperMode.Mode.PAUSED)
+@OptIn(ExperimentalRoborazziApi::class)
+class ConfirmRemoteInteractionRoborazziTest {
+    @get:Rule val compose = createComposeRule()
+    @get:Rule val screenshotDifferences = ErrorCollector()
+    private val app get() = RuntimeEnvironment.getApplication()
+    private val options = RoborazziOptions(
+        recordOptions = RoborazziOptions.RecordOptions(imageIoFormat = LosslessWebPImageIoFormat())
+    )
+
+    @After fun resetFontScale() {
+        RuntimeEnvironment.setFontScale(1f)
+    }
+
+    private fun capture(name: String) {
+        compose.waitForIdle()
+        screenshotDifferences.collectScreenshotDifference {
+            compose.onRoot().captureRoboImage(
+                "src/test/screenshots/confirm_flow_$name.webp",
+                roborazziOptions = options
+            )
+        }
+    }
+
+    @Test
+    fun confirmCardMenuStaysOpenOnBlankTapAndMoreVertIsDisabledSilently() {
+        AppStrings.initialize(app)
+        val tvCategory = IrCategory(1, "电视", "TV", "tv")
+        val model = IrRemoteModel("r_1", 1, "电视", 1, "索尼", "Sony", 1, "", 1)
+        var clickSounds = 0
+        val sound = object : SoundEffect {
+            override fun playClickSound() {
+                clickSounds++
+            }
+        }
+        val state = AddRemoteUiState(
+            step = AddRemoteStep.CONFIRM,
+            selectedCategory = tvCategory,
+            remotes = listOf(model),
+            defaultRemoteName = UiText.resource(
+                R.string.screen_default_remote_name,
+                UiText.CatalogBrand("索尼", "Sony"),
+                tvCategory.displayText
+            ),
+            room = "客厅"
+        )
+        compose.setContent {
+            CompositionLocalProvider(LocalSoundEffect provides sound) {
+                IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                    ProvideExpressiveCanvas {
+                        Surface(Modifier.fillMaxSize(), color = ExpressiveSurface.canvas) {
+                            ConfirmRemoteView(state = state, onNameChange = {}, onSave = {})
+                        }
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.onAllNodes(isPopup()).assertCountEquals(0)
+        compose.onNodeWithText("索尼 电视").assertIsDisplayed()
+        compose.onNodeWithContentDescription(app.getString(R.string.screen_remote_room_brand, "客厅", "索尼"))
+            .assertIsDisplayed()
+        compose.onNodeWithContentDescription(app.getString(R.string.screen_manage_name, "索尼 电视"))
+            .assertIsDisplayed()
+            .assertIsNotEnabled()
+        compose.onNodeWithText(app.getString(R.string.screen_edit_name)).assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.screen_edit_room)).assertIsDisplayed()
+        capture("preview_light")
+
+        // Tapping blank canvas outside the card/menu does not close the anchored menu.
+        compose.onRoot().performTouchInput { click(Offset(20f, 40f)) }
+        compose.waitForIdle()
+        compose.onNodeWithText(app.getString(R.string.screen_edit_name)).assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.screen_edit_room)).assertIsDisplayed()
+        assertEquals(0, clickSounds)
+    }
+
+    @Test
+    @Config(qualifiers = "zh-rCN-w320dp-h568dp-port-mdpi")
+    fun confirmNarrowDarkLargeTextSupportsInlineEditAndRoomDialog() {
+        RuntimeEnvironment.setFontScale(2f)
+        AppStrings.initialize(app)
+        val tvCategory = IrCategory(1, "电视", "TV", "tv")
+        val model = IrRemoteModel("r_1", 1, "电视", 1, "索尼", "Sony", 1, "", 1)
+        var state by mutableStateOf(
+            AddRemoteUiState(
+                step = AddRemoteStep.CONFIRM,
+                selectedCategory = tvCategory,
+                remotes = listOf(model),
+                customRemoteName = "客厅电视"
+            )
+        )
+        var saves = 0
+        compose.setContent {
+            IrRemoteTheme(darkTheme = true, dynamicColor = false) {
+                ProvideExpressiveCanvas {
+                    Surface(Modifier.fillMaxSize(), color = ExpressiveSurface.canvas) {
+                        ConfirmRemoteView(
+                            state = state,
+                            rooms = listOf("客厅", "卧室"),
+                            onRoomChange = { state = state.copy(room = it) },
+                            onNameChange = { state = state.copy(customRemoteName = it) },
+                            onSave = { saves++ }
+                        )
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        capture("narrow_dark_large_preview")
+
+        compose.onNodeWithText(app.getString(R.string.screen_edit_name)).performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNode(hasSetTextAction()).assertIsFocused()
+        compose.onNodeWithContentDescription("索尼").assertIsDisplayed()
+        compose.onNodeWithContentDescription(app.getString(R.string.screen_confirm_name)).assertIsDisplayed()
+        capture("narrow_dark_large_editing")
+
+        // Blank input disables both Check and Save without snapping back to old name.
+        compose.onNode(hasSetTextAction()).performTextReplacement("   ")
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription(app.getString(R.string.screen_confirm_name)).assertIsNotEnabled()
+        compose.onNodeWithText(app.getString(R.string.screen_save)).performScrollTo().assertIsNotEnabled()
+
+        // Commit valid name via Check button, menu re-expands.
+        compose.onNode(hasSetTextAction()).performTextReplacement("书房电视")
+        compose.onNodeWithContentDescription(app.getString(R.string.screen_confirm_name)).performClick()
+        compose.waitForIdle()
+        assertEquals("书房电视", state.customRemoteName)
+        compose.onNodeWithText(app.getString(R.string.screen_edit_room)).assertIsDisplayed()
+
+        // Edit room dialog: Cancel discards draft and re-expands menu.
+        compose.onNodeWithText(app.getString(R.string.screen_edit_room)).performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNode(isDialog()).assertIsDisplayed()
+        compose.onNodeWithText("卧室").performScrollTo().performClick()
+        compose.onNode(hasText(app.getString(R.string.screen_cancel)) and hasAnyAncestor(isDialog())).performClick()
+        compose.waitForIdle()
+        assertEquals("", state.room)
+        compose.onNodeWithText(app.getString(R.string.screen_edit_room)).assertIsDisplayed()
+
+        // Edit room dialog: Confirm applies room and re-expands menu.
+        compose.onNodeWithText(app.getString(R.string.screen_edit_room)).performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("客厅").performScrollTo().performClick()
+        compose.onNodeWithText("客厅").assertIsSelected()
+        compose.onNode(hasText(app.getString(R.string.screen_confirm)) and hasAnyAncestor(isDialog())).performClick()
+        compose.waitForIdle()
+        assertEquals("客厅", state.room)
+        compose.onNodeWithContentDescription(app.getString(R.string.screen_remote_room_brand, "客厅", "索尼"))
+            .assertIsDisplayed()
+        capture("narrow_dark_large_room_applied")
+
+        compose.onNodeWithText(app.getString(R.string.screen_save)).performScrollTo().performClick()
+        assertEquals(1, saves)
+    }
+
+    @Test
+    fun systemBackExitsInlineNameEditBeforeLeavingConfirmStep() {
+        AppStrings.initialize(app)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val repository = RemoteRepository(app, scope)
+        val transmitter = IrTransmitterManager(app, scope)
+        val category = IrCategory(1, "电视", "TV", "tv")
+        val brand = IrBrand(1, "索尼", "Sony", "suoni", 1)
+        val model = IrRemoteModel("R_tv_1", 1, "电视", 1, "索尼", "Sony", 1, "方案1", 1)
+        val power = RemoteButton("power", "电源", rawPattern = listOf(9000, 4500, 560))
+        val catalog = object : IrCatalog {
+            override suspend fun getCategories() = listOf(category)
+            override suspend fun getBrandsForCategory(categoryId: Int, searchQuery: String) = listOf(brand)
+            override suspend fun getRemotesForBrand(categoryId: Int, brandIdx: Int) = listOf(model)
+            override suspend fun getTestKeysForRemote(remoteId: String) = power to null
+            override suspend fun buildRemoteProfile(model: IrRemoteModel, customName: String?) =
+                RemoteProfile(model.remoteId, customName ?: "索尼 电视", category = DeviceCategory.TV, buttons = listOf(power))
+        }
+        val store = ViewModelStore()
+        val vm = AddRemoteViewModel(catalog, repository, transmitter).also { store.put("add", it) }
+        val backOwner = androidx.activity.compose.LocalOnBackPressedDispatcherOwner
+        var dispatcher: androidx.activity.OnBackPressedDispatcher? = null
+        try {
+            compose.setContent {
+                dispatcher = backOwner.current?.onBackPressedDispatcher
+                IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                    AddRemoteScreen(viewModel = vm, onBack = {}, onRemoteCreated = {})
+                }
+            }
+            compose.waitUntil(5_000) {
+                Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                vm.uiState.value.categories.isNotEmpty()
+            }
+            compose.runOnIdle { vm.selectCategory(category) }
+            compose.waitUntil(5_000) {
+                Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                vm.uiState.value.brands.isNotEmpty()
+            }
+            compose.runOnIdle { vm.selectBrand(brand) }
+            compose.waitUntil(5_000) {
+                Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                vm.uiState.value.step == AddRemoteStep.WIZARD
+            }
+            compose.runOnIdle { vm.proceedToConfirm() }
+            compose.waitUntil(5_000) {
+                Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                vm.uiState.value.step == AddRemoteStep.CONFIRM
+            }
+            compose.waitForIdle()
+
+            compose.onNodeWithText(app.getString(R.string.screen_edit_name)).performClick()
+            compose.waitForIdle()
+            compose.onNode(hasSetTextAction()).performTextReplacement("未提交名称")
+            compose.waitForIdle()
+
+            // First back exits inline editing without reverting to WIZARD.
+            compose.runOnUiThread { dispatcher?.onBackPressed() }
+            compose.waitForIdle()
+            assertEquals(AddRemoteStep.CONFIRM, vm.uiState.value.step)
+            compose.onAllNodes(hasSetTextAction()).assertCountEquals(0)
+            compose.onNodeWithText("索尼 电视").assertIsDisplayed()
+            compose.onNodeWithText(app.getString(R.string.screen_edit_name)).assertIsDisplayed()
+
+            // Second back returns from CONFIRM to WIZARD.
+            compose.runOnUiThread { dispatcher?.onBackPressed() }
+            compose.waitUntil(5_000) { vm.uiState.value.step == AddRemoteStep.WIZARD }
+            assertEquals(AddRemoteStep.WIZARD, vm.uiState.value.step)
+        } finally {
+            compose.runOnIdle { store.clear() }
+            transmitter.release()
+            scope.cancel()
+        }
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "zh-rCN-w411dp-h891dp-port-mdpi", application = IrRemoteApplication::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@LooperMode(LooperMode.Mode.PAUSED)
+@OptIn(ExperimentalRoborazziApi::class)
+class ConfirmAndFlyInNavRoborazziTest {
+    @get:Rule val compose = createEmptyComposeRule()
+    @get:Rule val screenshotDifferences = ErrorCollector()
+    private val app get() = RuntimeEnvironment.getApplication() as IrRemoteApplication
+    private val options = RoborazziOptions(
+        recordOptions = RoborazziOptions.RecordOptions(imageIoFormat = LosslessWebPImageIoFormat())
+    )
+
+    private fun capture(name: String) {
+        compose.waitForIdle()
+        screenshotDifferences.collectScreenshotDifference {
+            compose.onRoot().captureRoboImage(
+                "src/test/screenshots/confirm_flyin_$name.webp",
+                roborazziOptions = options
+            )
+        }
+    }
+
+    private fun navigateToCatalogConfirm(
+        categoryText: String = app.getString(R.string.screen_category_tv),
+        brandText: String = "索尼"
+    ) {
+        compose.onNodeWithContentDescription(app.getString(R.string.screen_add_remote)).performClick()
+        compose.waitUntil(10_000) {
+            Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            compose.onAllNodesWithText(categoryText).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText(categoryText).performClick()
+        compose.waitUntil(10_000) {
+            Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            compose.onAllNodesWithText(brandText).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onAllNodesWithText(brandText).onFirst().performClick()
+        compose.waitUntil(10_000) {
+            Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            compose.onAllNodesWithText(app.getString(R.string.screen_use_code)).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText(app.getString(R.string.screen_use_code)).performClick()
+        compose.waitUntil(10_000) {
+            Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            compose.onAllNodesWithText(app.getString(R.string.screen_edit_name)).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    @Test
+    fun saveClearsConflictingHomeFiltersFliesCardToHomeAndHighlights() {
+        app.themePreferences.setColorMode(AppColorMode.LIGHT)
+        val fan = RemoteProfile(
+            id = "existing_fan",
+            name = "卧室风扇",
+            category = DeviceCategory.FAN,
+            room = "卧室"
+        )
+        runBlocking {
+            app.repository.awaitLoaded()
+            app.repository.saveRemote(fan)
+        }
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            compose.waitUntil(10_000) {
+                Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                compose.onAllNodesWithText(fan.name).fetchSemanticsNodes().isNotEmpty()
+            }
+            lateinit var homeVm: RemoteListViewModel
+            scenario.onActivity { activity ->
+                homeVm = ViewModelProvider(activity)[RemoteListViewModel::class.java]
+            }
+            compose.runOnIdle {
+                homeVm.setSearchQuery("不匹配关键词")
+                homeVm.selectCategory(DeviceCategory.FAN)
+                homeVm.selectRoom("卧室")
+            }
+            compose.waitForIdle()
+
+            navigateToCatalogConfirm()
+            compose.onNodeWithText(app.getString(R.string.screen_edit_name)).performClick()
+            compose.onNode(hasSetTextAction()).performTextReplacement("全新客厅电视")
+            compose.onNodeWithContentDescription(app.getString(R.string.screen_confirm_name)).performClick()
+            compose.waitForIdle()
+
+            compose.mainClock.autoAdvance = false
+            try {
+                compose.onNodeWithText(app.getString(R.string.screen_save)).performScrollTo().performClick()
+                val ioDeadline = System.currentTimeMillis() + 10_000L
+                while (
+                    app.repository.remotes.value.none { it.name == "全新客厅电视" } ||
+                    homeVm.filteredRemotes.value.none { it.name == "全新客厅电视" }
+                ) {
+                    if (System.currentTimeMillis() > ioDeadline) {
+                        throw AssertionError("Timed out waiting for saved remote to enter filteredRemotes")
+                    }
+                    Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                    compose.waitForIdle()
+                    Thread.sleep(10)
+                }
+                val overlayDeadline = System.currentTimeMillis() + 5_000L
+                while (compose.onAllNodesWithTag("shared_flight_card_overlay").fetchSemanticsNodes().isEmpty()) {
+                    if (System.currentTimeMillis() > overlayDeadline) {
+                        throw AssertionError("Expected shared_flight_card_overlay to appear after saving")
+                    }
+                    compose.mainClock.advanceTimeByFrame()
+                    compose.waitForIdle()
+                }
+                compose.mainClock.advanceTimeBy(80)
+                compose.waitForIdle()
+                assertEquals("", homeVm.searchQuery.value)
+                assertEquals(null, homeVm.selectedCategory.value)
+                assertEquals(null, homeVm.selectedRoom.value)
+                compose.onNodeWithTag("shared_flight_card_overlay").assertIsDisplayed()
+                capture("midflight")
+
+                val landingDeadline = System.currentTimeMillis() + 5_000L
+                while (compose.onAllNodesWithTag("shared_flight_card_overlay").fetchSemanticsNodes().isNotEmpty()) {
+                    if (System.currentTimeMillis() > landingDeadline) {
+                        throw AssertionError("Expected shared_flight_card_overlay to complete flight")
+                    }
+                    compose.mainClock.advanceTimeByFrame()
+                    compose.waitForIdle()
+                }
+                compose.onAllNodesWithTag("shared_flight_card_overlay").assertCountEquals(0)
+                compose.onNodeWithText("全新客厅电视").assertIsDisplayed()
+                capture("landed_highlight")
+
+                compose.mainClock.advanceTimeBy(1_400)
+                compose.waitForIdle()
+                capture("landed_settled")
+            } finally {
+                compose.mainClock.autoAdvance = true
+            }
+            compose.waitForIdle()
+            compose.onNodeWithText("全新客厅电视").assertIsDisplayed().performClick()
+            compose.waitUntil(5_000) {
+                Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                compose.onAllNodesWithContentDescription(app.getString(R.string.screen_back))
+                    .fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onAllNodesWithContentDescription(app.getString(R.string.screen_back))
+                .onFirst().assertIsDisplayed()
+            compose.onNodeWithText("全新客厅电视").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun longListWithRecentSortScrollsNewlySavedCardIntoSafeViewport() {
+        app.themePreferences.setColorMode(AppColorMode.LIGHT)
+        val existing = (1..18).map { index ->
+            RemoteProfile(
+                id = "recent_$index",
+                name = "常用电器 ${index.toString().padStart(2, '0')}",
+                category = DeviceCategory.TV,
+                lastUsedAt = 10_000L - index
+            )
+        }
+        runBlocking {
+            app.repository.awaitLoaded()
+            existing.forEach { app.repository.saveRemote(it) }
+        }
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            compose.waitUntil(10_000) {
+                Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                compose.onAllNodesWithText("常用电器 01").fetchSemanticsNodes().isNotEmpty()
+            }
+            lateinit var homeVm: RemoteListViewModel
+            scenario.onActivity { activity ->
+                homeVm = ViewModelProvider(activity)[RemoteListViewModel::class.java]
+            }
+            compose.runOnIdle { homeVm.setRecentFirst(true) }
+            compose.waitForIdle()
+
+            navigateToCatalogConfirm()
+            compose.onNodeWithText(app.getString(R.string.screen_edit_name)).performClick()
+            compose.onNode(hasSetTextAction()).performTextReplacement("底部新电视")
+            compose.onNodeWithContentDescription(app.getString(R.string.screen_confirm_name)).performClick()
+            compose.onNodeWithText(app.getString(R.string.screen_save)).performScrollTo().performClick()
+
+            compose.waitUntil(10_000) {
+                Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                compose.onAllNodesWithTag("home_results").fetchSemanticsNodes().isNotEmpty() &&
+                    compose.onAllNodesWithTag("shared_flight_card_overlay").fetchSemanticsNodes().isEmpty() &&
+                    compose.onAllNodesWithText("底部新电视").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.waitForIdle()
+            val cardBounds = compose.onNodeWithText("底部新电视").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            val fabBounds = compose.onNodeWithContentDescription(app.getString(R.string.screen_add_remote))
+                .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            assertTrue("New card must scroll above FAB: cardBottom=${cardBounds.bottom}, fabTop=${fabBounds.top}",
+                cardBounds.bottom <= fabBounds.top)
+            capture("long_list_recent_bottom_landed")
+        }
+    }
+
+    @Test
+    fun zeroAnimatorDurationScaleLandsDirectlyWithoutOverlayOrHighlight() {
+        val originalScale = runCatching {
+            Settings.Global.getFloat(app.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+        }.getOrDefault(1f)
+        Settings.Global.putFloat(app.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 0f)
+        try {
+            app.themePreferences.setColorMode(AppColorMode.DARK)
+            val seed = RemoteProfile("seed_tv", "已有电视", category = DeviceCategory.TV)
+            runBlocking {
+                app.repository.awaitLoaded()
+                app.repository.saveRemote(seed)
+            }
+            ActivityScenario.launch(MainActivity::class.java).use {
+                compose.waitUntil(10_000) {
+                    Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                    compose.onAllNodesWithText(seed.name).fetchSemanticsNodes().isNotEmpty()
+                }
+                navigateToCatalogConfirm()
+                compose.onNodeWithText(app.getString(R.string.screen_edit_name)).performClick()
+                compose.onNode(hasSetTextAction()).performTextReplacement("零动画电视")
+                compose.onNodeWithContentDescription(app.getString(R.string.screen_confirm_name)).performClick()
+                compose.onNodeWithText(app.getString(R.string.screen_save)).performScrollTo().performClick()
+
+                compose.waitUntil(10_000) {
+                    Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                    compose.onAllNodesWithTag("home_results").fetchSemanticsNodes().isNotEmpty() &&
+                        compose.onAllNodesWithText("零动画电视").fetchSemanticsNodes().isNotEmpty()
+                }
+                compose.waitForIdle()
+                compose.onAllNodesWithTag("shared_flight_card_overlay").assertCountEquals(0)
+                compose.onNodeWithText("零动画电视").assertIsDisplayed()
+                capture("zero_scale_dark_landed")
+            }
+        } finally {
+            Settings.Global.putFloat(app.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, originalScale)
+        }
+    }
+}

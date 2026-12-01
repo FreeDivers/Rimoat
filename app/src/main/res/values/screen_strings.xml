@@ -207,4 +207,8 @@
     <string name="add_brand_empty_category">No brands are available for this appliance type.</string>
     <string name="add_brand_loading_codes">Loading remote codes for %1$s</string>
     <string name="screen_search_short">Search</string>
+    <string name="screen_edit_name">Edit name</string>
+    <string name="screen_edit_room">Edit room</string>
+    <string name="screen_confirm_name">Confirm name</string>
+    <string name="screen_confirm">Confirm</string>
 </resources>

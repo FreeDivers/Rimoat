@@ -553,14 +553,16 @@ class BugFixInteractionRoborazziTest {
                 vm.uiState.value.step == AddRemoteStep.CONFIRM
             }
             compose.waitForIdle()
+            compose.onNodeWithText(app.getString(R.string.screen_edit_name)).assertIsDisplayed()
+            compose.onNodeWithText(app.getString(R.string.screen_edit_room)).assertIsDisplayed()
             capture("confirm_remote_before")
 
+            compose.onNodeWithText(app.getString(R.string.screen_edit_name)).performClick()
+            compose.waitForIdle()
             val nameField = compose.onNode(hasSetTextAction())
             val overlong = "A".repeat(90) + "B".repeat(30)
             nameField.performTextReplacement(overlong)
             compose.waitForIdle()
-            assertEquals(100, vm.uiState.value.customRemoteName.length)
-            assertEquals("A".repeat(90) + "B".repeat(10), vm.uiState.value.customRemoteName)
 
             failSave = true
             compose.onNodeWithText(app.getString(R.string.screen_save)).performScrollTo().performClick()
@@ -569,6 +571,9 @@ class BugFixInteractionRoborazziTest {
                 !vm.uiState.value.isSaving && vm.uiState.value.error != null
             }
             compose.waitForIdle()
+            assertEquals(100, vm.uiState.value.customRemoteName.length)
+            assertEquals("A".repeat(90) + "B".repeat(10), vm.uiState.value.customRemoteName)
+            compose.onNodeWithText(app.getString(R.string.screen_edit_name)).assertIsDisplayed()
             val expectedError = app.getString(
                 R.string.msg_remote_save_failed,
                 app.getString(R.string.control_unknown_error)
@@ -583,7 +588,9 @@ class BugFixInteractionRoborazziTest {
             assertNotNull(vm.uiState.value.error)
 
             // Editing the name clears the stale save error.
-            nameField.performTextReplacement("客厅电视")
+            compose.onNodeWithText(app.getString(R.string.screen_edit_name)).performClick()
+            compose.waitForIdle()
+            compose.onNode(hasSetTextAction()).performTextReplacement("客厅电视")
             compose.waitForIdle()
             compose.onAllNodesWithText(expectedError).assertCountEquals(0)
             assertNull(vm.uiState.value.error)

@@ -206,4 +206,8 @@
     <string name="add_brand_empty_category">此電器類型暫無品牌。</string>
     <string name="add_brand_loading_codes">正在載入%1$s的遙控方案</string>
     <string name="screen_search_short">搜尋</string>
+    <string name="screen_edit_name">編輯名稱</string>
+    <string name="screen_edit_room">編輯房間</string>
+    <string name="screen_confirm_name">確認名稱</string>
+    <string name="screen_confirm">確定</string>
 </resources>

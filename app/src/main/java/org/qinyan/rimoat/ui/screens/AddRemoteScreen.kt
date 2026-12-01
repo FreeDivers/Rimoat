@@ -40,6 +40,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
@@ -64,7 +65,9 @@ fun AddRemoteScreen(
     viewModel: AddRemoteViewModel,
     onBack: () -> Unit,
     onRemoteCreated: (RemoteProfile) -> Unit,
-    onCustomWizardClick: () -> Unit = {}
+    onCustomWizardClick: () -> Unit = {},
+    onRemoteCreatedWithBounds: ((RemoteProfile, Rect?, String?) -> Unit)? = null,
+    hideConfirmPreviewCard: Boolean = false
 ) {
     val liveUiState by viewModel.uiState.collectAsStateWithLifecycle()
     val transmitterType by viewModel.transmitterManager.transmitterType.collectAsStateWithLifecycle()
@@ -136,7 +139,9 @@ fun AddRemoteScreen(
         }
     )
     val wide = rememberWideLayout()
-    val blocked = uiState.isSaving || uiState.isSendingTest
+    var saveCompleted by remember(uiState.sessionRevision) { mutableStateOf(false) }
+    var previewCardBounds by remember { mutableStateOf<Rect?>(null) }
+    val blocked = uiState.isSaving || uiState.isSendingTest || saveCompleted
     // Keep the brand position outside the animated step so returning from matching restores it.
     val brandListState = rememberSaveable(
         uiState.sessionRevision,
@@ -165,7 +170,7 @@ fun AddRemoteScreen(
             AddRemoteStep.CONFIRM -> stringResource(R.string.screen_save_remote)
         }
 
-        val scrollBehavior = if (!wide && stepState.step != AddRemoteStep.WIZARD) {
+        val scrollBehavior = if (!wide && (stepState.step == AddRemoteStep.CATEGORY || stepState.step == AddRemoteStep.BRAND)) {
             TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
         } else null
         ProvideExpressiveCanvas {
@@ -300,15 +305,30 @@ fun AddRemoteScreen(
                     }
                     AddRemoteStep.CONFIRM -> {
                         val rooms by viewModel.rooms.collectAsStateWithLifecycle()
+                        val brandLabel = (stepState.currentRemote?.brandDisplayName(context)
+                            ?: stepState.selectedBrand?.displayName(context))
+                            ?.takeIf(String::isNotBlank)
                         ConfirmRemoteView(
                             rooms = rooms,
                             onRoomChange = viewModel::updateRoom,
                             modifier = Modifier.consumeWindowInsets(padding),
                             state = stepState,
                             onNameChange = { viewModel.updateCustomName(it) },
+                            onDismissError = { stepState.error?.let(viewModel::dismissError) },
+                            onPreviewBoundsCaptured = { previewCardBounds = it },
+                            hidePreviewCard = hideConfirmPreviewCard,
+                            isSavingOverride = saveCompleted,
                             onSave = {
                                 HapticHelper.performRemoteClick(haptic, context)
-                                viewModel.saveRemote(stepState.displayRemoteName(context), onRemoteCreated)
+                                val capturedBounds = previewCardBounds
+                                viewModel.saveRemote(stepState.displayRemoteName(context)) { profile ->
+                                    saveCompleted = true
+                                    if (onRemoteCreatedWithBounds != null) {
+                                        onRemoteCreatedWithBounds(profile, capturedBounds, brandLabel)
+                                    } else {
+                                        onRemoteCreated(profile)
+                                    }
+                                }
                             }
                         )
                     }

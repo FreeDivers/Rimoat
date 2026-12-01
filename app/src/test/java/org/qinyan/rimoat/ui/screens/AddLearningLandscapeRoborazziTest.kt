@@ -147,23 +147,28 @@ class AddLearningLandscapeRoborazziTest {
         assertEquals(1, learns)
         compose.onNodeWithText(category.displayName(app)).performScrollTo().performClick()
         assertEquals(1, selections)
-        val field = compose.onNode(hasSetTextAction()).performScrollTo()
         val save = compose.onNodeWithText(app.getString(R.string.screen_save))
-        save.assertIsNotEnabled()
+        save.performScrollTo().assertIsNotEnabled()
+        compose.onNodeWithText(app.getString(R.string.screen_edit_name)).performClick()
+        val field = compose.onNode(hasSetTextAction()).performScrollTo()
         field.performTextInput("Living room television")
         val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
         field.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         assertTrue(layouts.single().lineCount > 1)
         capture("add_${name}_save")
         field.performImeAction()
-        assertEquals(1, saves)
-        field.performKeyInput { pressKey(Key.Enter) }
-        assertEquals(2, saves)
+        compose.waitForIdle()
+        assertEquals(0, saves)
         assertEquals("Living room television", state.customRemoteName)
+        compose.onNodeWithText(app.getString(R.string.screen_edit_name)).performClick()
+        compose.onNode(hasSetTextAction()).performKeyInput { pressKey(Key.Enter) }
+        compose.waitForIdle()
+        assertEquals(0, saves)
+        compose.onNodeWithText(app.getString(R.string.screen_save)).performScrollTo().performClick()
+        assertEquals(1, saves)
         compose.runOnIdle { state = state.copy(isSaving = true) }
-        compose.onNodeWithText("Living room television").assertIsNotEnabled()
         compose.onNodeWithText(app.getString(R.string.screen_saving)).performScrollTo().assertIsNotEnabled().performClick()
-        assertEquals(2, saves)
+        assertEquals(1, saves)
     }
 
     @Test fun pairingPreviewUsesExpressiveCanvas() {
@@ -174,7 +179,9 @@ class AddLearningLandscapeRoborazziTest {
 
     @Test fun savePreviewUsesExpressiveCanvas() {
         compose.setContent { SaveRemoteLandscapePreview() }
-        compose.onNode(hasSetTextAction()).assertIsDisplayed()
+        compose.onNodeWithText("Living room").assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.screen_edit_name)).assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.screen_edit_room)).assertIsDisplayed()
         capture("preview_save")
     }
 
@@ -295,8 +302,10 @@ class AddLearningLandscapeRoborazziTest {
         var state by mutableStateOf(AddRemoteUiState(selectedCategory = category, remotes = listOf(model)))
         var saves = 0
         show(2f) { ConfirmRemoteView(state, { state = state.copy(customRemoteName = it) }, { saves++ }) }
-        panes()
+        compose.onNodeWithTag("two_pane_primary").assertDoesNotExist()
+        compose.onNodeWithTag("two_pane_secondary").assertDoesNotExist()
         capture("save_large_before")
+        compose.onNodeWithText(app.getString(R.string.screen_edit_name)).performScrollTo().performClick()
         compose.onNode(hasSetTextAction()).performTextInput("Living room television")
         val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
         compose.onNode(hasSetTextAction()).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }

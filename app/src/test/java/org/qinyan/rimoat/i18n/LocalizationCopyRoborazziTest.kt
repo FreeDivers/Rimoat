@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.dp
@@ -160,8 +161,11 @@ class LocalizationCopyRoborazziTest {
         compose.runOnIdle { showConfirm = true }
         val brandText = if (localeSuffix in setOf("zh", "hant")) "示例" else "Example"
         compose.onNodeWithText(
-            app.getString(R.string.screen_save_summary, brandText, app.getString(R.string.screen_category_tv), 2)
+            app.getString(R.string.screen_default_remote_name, brandText, app.getString(R.string.screen_category_tv))
         ).assertIsDisplayed()
+        compose.onNodeWithContentDescription(brandText).assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.screen_edit_name)).assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.screen_edit_room)).assertIsDisplayed()
         capture("confirm_$localeSuffix")
     }
 
@@ -238,8 +242,11 @@ class LocalizationCopyRoborazziTest {
             }
         }
         compose.onNodeWithText(
-            app.getString(R.string.screen_save_summary, "Example", app.getString(R.string.screen_category_tv), 2)
+            app.getString(R.string.screen_default_remote_name, "Example", app.getString(R.string.screen_category_tv))
         ).assertIsDisplayed()
+        compose.onNodeWithContentDescription("Example").assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.screen_edit_name)).assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.screen_edit_room)).assertIsDisplayed()
         capture("confirm_narrow_amoled_large")
     }
 
@@ -271,6 +278,8 @@ class LocalizationCopyRoborazziTest {
             }
         }
         compose.onNodeWithText("Example テレビ").assertIsDisplayed()
-        compose.onNodeWithText("Example テレビ、コードセット 1").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Example").assertIsDisplayed()
+        compose.onNodeWithText(japaneseContext.getString(R.string.screen_edit_name)).assertIsDisplayed()
+        compose.onNodeWithText(japaneseContext.getString(R.string.screen_edit_room)).assertIsDisplayed()
     }
 }

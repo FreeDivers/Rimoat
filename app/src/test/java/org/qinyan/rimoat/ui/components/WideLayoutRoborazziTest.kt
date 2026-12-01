@@ -33,9 +33,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.qinyan.rimoat.R
 import org.qinyan.rimoat.i18n.AppStrings
-import org.qinyan.rimoat.ui.screens.ConfirmRemoteView
+import org.qinyan.rimoat.ui.learning.CustomRemoteWizardUiState
+import org.qinyan.rimoat.ui.learning.LearningSetupContent
 import org.qinyan.rimoat.ui.theme.IrRemoteTheme
-import org.qinyan.rimoat.ui.viewmodel.AddRemoteUiState
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
@@ -52,7 +52,7 @@ class WideLayoutRoborazziTest {
     private lateinit var composeView: View
     private var observedWide = false
     private var observedImeBottom = 0
-    private var draft by mutableStateOf(AddRemoteUiState())
+    private var draft by mutableStateOf(CustomRemoteWizardUiState())
     private var saves = 0
     private val app get() = RuntimeEnvironment.getApplication()
     private val options = RoborazziOptions(
@@ -72,7 +72,14 @@ class WideLayoutRoborazziTest {
             }
             IrRemoteTheme(darkTheme = false, dynamicColor = false) {
                 Surface(Modifier.fillMaxSize()) {
-                    ConfirmRemoteView(draft, { draft = draft.copy(customRemoteName = it) }, { saves++ })
+                    LearningSetupContent(
+                        page = draft,
+                        onCategory = { draft = draft.copy(category = it.category, applianceType = it) },
+                        onNameChange = { draft = draft.copy(remoteName = it) },
+                        onBrandChange = { draft = draft.copy(brand = it) },
+                        onPickBrand = {},
+                        onStart = { saves++ }
+                    )
                 }
             }
         }
@@ -113,20 +120,22 @@ class WideLayoutRoborazziTest {
         dispatchInsets()
         assertTrue(observedWide)
         compose.onNodeWithTag("two_pane_secondary").assertExists()
-        compose.onNode(hasSetTextAction()).performTextInput("Study television")
+        compose.onNode(hasSetTextAction() and hasText(app.getString(R.string.screen_remote_name)))
+            .performTextInput("Study television")
         capture("${screenshot}_before")
 
         dispatchInsets(imeBottom = 180)
         assertTrue("IME visibility must not change the window layout", observedWide)
         compose.onNodeWithTag("two_pane_secondary").assertExists()
-        compose.onNodeWithText(app.getString(R.string.screen_save)).performScrollTo().assertIsDisplayed().performClick()
-        assertEquals("Study television", draft.customRemoteName)
+        compose.onNodeWithText(app.getString(R.string.screen_start_learning))
+            .performScrollTo().assertIsDisplayed().performClick()
+        assertEquals("Study television", draft.remoteName)
         assertEquals(1, saves)
         capture("${screenshot}_after")
 
         dispatchInsets()
         assertTrue(observedWide)
-        assertEquals("Study television", draft.customRemoteName)
+        assertEquals("Study television", draft.remoteName)
     }
 
     @Test
@@ -156,7 +165,8 @@ class WideLayoutRoborazziTest {
         dispatchInsets(rightBar = 1)
         assertFalse("Safe horizontal space below 480dp must use one pane", observedWide)
         compose.onNodeWithTag("two_pane_primary").assertDoesNotExist()
-        compose.onNode(hasSetTextAction()).assertIsDisplayed()
+        compose.onNode(hasSetTextAction() and hasText(app.getString(R.string.screen_remote_name)))
+            .performScrollTo().assertIsDisplayed()
         capture("api35_479_after")
 
         dispatchInsets()

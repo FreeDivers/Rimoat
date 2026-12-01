@@ -1,26 +1,63 @@
 package org.qinyan.rimoat
 
+import android.provider.Settings
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.lerp as lerpDp
+import androidx.compose.ui.util.lerp
+import org.qinyan.rimoat.ui.motion.AppMotion
 import org.qinyan.rimoat.ui.motion.MotionContent
+import org.qinyan.rimoat.ui.motion.MotionTransitionStyle
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import org.qinyan.rimoat.data.DeviceCategory
+import org.qinyan.rimoat.data.RemoteProfile
 import org.qinyan.rimoat.data.isExternalIrActive
 import org.qinyan.rimoat.i18n.UiText
+import org.qinyan.rimoat.i18n.cardBrandLabel
+import org.qinyan.rimoat.ui.components.ExpressiveShapeTokens
 import org.qinyan.rimoat.ui.components.ScreenRotationHost
+import org.qinyan.rimoat.ui.components.getCategoryIcon
 import org.qinyan.rimoat.ui.components.rememberWideLayout
 import org.qinyan.rimoat.ui.learning.CustomRemoteWizardScreen
 import org.qinyan.rimoat.ui.learning.LeaveLearningDraftDialog
 import org.qinyan.rimoat.ui.screens.AddRemoteScreen
+import org.qinyan.rimoat.ui.screens.RemoteCardContent
 import org.qinyan.rimoat.ui.screens.RemoteControlScreen
 import org.qinyan.rimoat.ui.screens.SettingsScreen
 import org.qinyan.rimoat.ui.screens.AboutScreen
@@ -28,6 +65,8 @@ import org.qinyan.rimoat.ui.screens.OpenSourceLicensesScreen
 import org.qinyan.rimoat.ui.screens.RemoteListScreen
 import org.qinyan.rimoat.ui.screens.RoomManagementScreen
 import org.qinyan.rimoat.ui.screens.TrashScreen
+import org.qinyan.rimoat.ui.theme.ExpressiveSurface
+import org.qinyan.rimoat.ui.theme.ProvideExpressiveCanvas
 import org.qinyan.rimoat.ui.viewmodel.AddRemoteStep
 import org.qinyan.rimoat.ui.viewmodel.AddRemoteUiState
 import org.qinyan.rimoat.ui.viewmodel.AddRemoteViewModel
@@ -38,7 +77,13 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withTimeoutOrNull
+import androidx.compose.ui.unit.dp
 import java.util.UUID
+import kotlin.coroutines.coroutineContext
+import kotlin.math.PI
+import kotlin.math.roundToInt
+import kotlin.math.sin
 
 sealed interface AppScreen {
     object Rooms : AppScreen
@@ -104,6 +149,18 @@ internal fun rememberAddRemoteRotationState(uiState: StateFlow<AddRemoteUiState>
     val states = remember(uiState) { uiState.rotationStates() }
     return states.collectAsStateWithLifecycle(initialValue = uiState.value.rotationState()).value
 }
+
+private data class CardFlightSession(
+    val id: Long,
+    val profile: RemoteProfile,
+    val brandLabel: String?,
+    val startBoundsInRoot: Rect?,
+    val animationsEnabled: Boolean,
+    val targetBoundsInRoot: Rect? = null,
+    val targetIndex: Int = 0,
+    val targetCount: Int = 1,
+    val scrollCompleted: Boolean = false
+)
 
 @Composable
 internal fun AppNavHost(
@@ -221,7 +278,55 @@ internal fun AppNavHost(
         isLearnerForceMock = isLearnerMock
     )
     val wide = rememberWideLayout()
+    var flightSeq by remember { mutableLongStateOf(0L) }
+    var pendingCardFlight by remember { mutableStateOf<CardFlightSession?>(null) }
+    var highlightedRemoteId by remember { mutableStateOf<String?>(null) }
+    var overlayCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    LaunchedEffect(currentScreen) {
+        if (currentScreen != AppScreen.RemoteList) {
+            pendingCardFlight = null
+            highlightedRemoteId = null
+        }
+    }
 
+    val motion = AppMotion.current
+    val flight = pendingCardFlight
+    val flightProgress = remember(flight?.id) { Animatable(0f) }
+    val flightOverlayAlpha = remember(flight?.id) { Animatable(1f) }
+    LaunchedEffect(flight?.id) {
+        val activeFlight = flight ?: return@LaunchedEffect
+        val composeScale = coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
+        val canAnimate = activeFlight.animationsEnabled && composeScale != 0f && activeFlight.startBoundsInRoot != null
+        if (!canAnimate) {
+            withTimeoutOrNull(600L) {
+                snapshotFlow { pendingCardFlight?.takeIf { it.id == activeFlight.id }?.scrollCompleted == true }
+                    .first { it }
+            }
+            if (pendingCardFlight?.id == activeFlight.id) {
+                pendingCardFlight = null
+            }
+            return@LaunchedEffect
+        }
+        val measured = withTimeoutOrNull(600L) {
+            snapshotFlow { pendingCardFlight?.takeIf { it.id == activeFlight.id && it.targetBoundsInRoot != null } }
+                .first { it != null }
+        }
+        if (pendingCardFlight?.id != activeFlight.id) return@LaunchedEffect
+        if (measured?.targetBoundsInRoot == null) {
+            flightOverlayAlpha.animateTo(0f, motion.fastEffectsSpec())
+            if (pendingCardFlight?.id == activeFlight.id) {
+                pendingCardFlight = null
+            }
+            return@LaunchedEffect
+        }
+        flightProgress.animateTo(1f, motion.defaultSpatialSpec())
+        if (pendingCardFlight?.id == activeFlight.id) {
+            highlightedRemoteId = activeFlight.profile.id
+            pendingCardFlight = null
+        }
+    }
+
+    Box(Modifier.fillMaxSize().onGloballyPositioned { overlayCoords = it }) {
     ScreenRotationHost(
         themePreferences = themePreferences,
         isTargetRotationScreen = isTargetRotationScreen,
@@ -243,7 +348,16 @@ internal fun AppNavHost(
             }
         },
         retain = { it == AppScreen.RemoteList },
-        discardSavedStateOnExit = { it is AppScreen.RemoteControl || it is AppScreen.CustomRemoteWizard }
+        discardSavedStateOnExit = { it is AppScreen.RemoteControl || it is AppScreen.CustomRemoteWizard },
+        transitionStyle = { from, to ->
+            if (from == AppScreen.AddRemote && to == AppScreen.RemoteList &&
+                pendingCardFlight?.let { it.animationsEnabled && it.startBoundsInRoot != null } == true
+            ) {
+                MotionTransitionStyle.CROSSFADE
+            } else {
+                MotionTransitionStyle.SLIDE
+            }
+        }
     ) { screen ->
         when (screen) {
             is AppScreen.RemoteList -> {
@@ -256,6 +370,20 @@ internal fun AppNavHost(
                         addViewModel?.reset()
                         addFlowInitialized = true
                         navigate(AppScreen.AddRemote, true)
+                    },
+                    flightRemoteId = pendingCardFlight?.profile?.id,
+                    hideFlightTarget = pendingCardFlight?.let { it.animationsEnabled && it.startBoundsInRoot != null } == true,
+                    highlightedRemoteId = highlightedRemoteId,
+                    onFlightTargetReady = { id, bounds, index, count ->
+                        pendingCardFlight = pendingCardFlight?.takeIf { it.profile.id == id }
+                            ?.copy(targetBoundsInRoot = bounds, targetIndex = index, targetCount = count)
+                    },
+                    onFlightScrollCompleted = { id ->
+                        pendingCardFlight = pendingCardFlight?.takeIf { it.profile.id == id }
+                            ?.copy(scrollCompleted = true)
+                    },
+                    onHighlightFinished = { id ->
+                        if (highlightedRemoteId == id) highlightedRemoteId = null
                     }
                 )
             }
@@ -287,11 +415,36 @@ internal fun AppNavHost(
                         navigate(AppScreen.RemoteList, true)
                     },
                     onRemoteCreated = { profile ->
-                        navigate(AppScreen.RemoteControl(profile.id), true)
+                        listViewModel.ensureVisibleForCreatedRemote(profile)
+                        resolvedAddVm.reset()
+                        navigate(AppScreen.RemoteList, true)
                     },
                     onCustomWizardClick = {
                         navigate(AppScreen.CustomRemoteWizard(), true)
-                    }
+                    },
+                    onRemoteCreatedWithBounds = { profile, startBounds, brandLabel ->
+                        listViewModel.ensureVisibleForCreatedRemote(profile)
+                        val systemScale = runCatching {
+                            Settings.Global.getFloat(
+                                app.contentResolver,
+                                Settings.Global.ANIMATOR_DURATION_SCALE,
+                                1f
+                            )
+                        }.getOrDefault(1f)
+                        highlightedRemoteId = null
+                        pendingCardFlight = CardFlightSession(
+                            id = ++flightSeq,
+                            profile = profile,
+                            brandLabel = brandLabel,
+                            startBoundsInRoot = startBounds,
+                            animationsEnabled = systemScale != 0f
+                        )
+                        resolvedAddVm.reset()
+                        navigate(AppScreen.RemoteList, true)
+                    },
+                    hideConfirmPreviewCard = pendingCardFlight?.let {
+                        it.animationsEnabled && it.startBoundsInRoot != null
+                    } == true
                 )
             }
             is AppScreen.CustomRemoteWizard -> {
@@ -316,6 +469,71 @@ internal fun AppNavHost(
                     viewModel = controlViewModel,
                     onBack = { navigate(AppScreen.RemoteList, true) }
                 )
+            }
+        }
+    }
+    }
+    if (flight != null && flight.animationsEnabled && flight.startBoundsInRoot != null) {
+        val density = LocalDensity.current
+        val context = LocalContext.current
+        val catalogBrands by listViewModel.catalogBrands.collectAsStateWithLifecycle()
+        val overlayOrigin = overlayCoords?.positionInRoot() ?: Offset.Zero
+        val startRect = flight.startBoundsInRoot.translate(-overlayOrigin)
+        val targetRect = (flight.targetBoundsInRoot ?: flight.startBoundsInRoot).translate(-overlayOrigin)
+        val p = flightProgress.value.coerceIn(0f, 1f)
+        val currentLeft = lerp(startRect.left, targetRect.left, p)
+        val currentTop = lerp(startRect.top, targetRect.top, p)
+        val currentWidth = lerp(startRect.width, targetRect.width, p).coerceAtLeast(1f)
+        val currentHeight = lerp(startRect.height, targetRect.height, p).coerceAtLeast(1f)
+        val targetTopRadius = if (flight.targetCount <= 1 || flight.targetIndex == 0) {
+            ExpressiveShapeTokens.SegmentedOuterRadius
+        } else {
+            ExpressiveShapeTokens.SegmentedInnerRadius
+        }
+        val targetBottomRadius = if (flight.targetCount <= 1 || flight.targetIndex >= flight.targetCount - 1) {
+            ExpressiveShapeTokens.SegmentedOuterRadius
+        } else {
+            ExpressiveShapeTokens.SegmentedInnerRadius
+        }
+        val topRadius = lerpDp(ExpressiveShapeTokens.SegmentedOuterRadius, targetTopRadius, p)
+        val bottomRadius = lerpDp(ExpressiveShapeTokens.SegmentedOuterRadius, targetBottomRadius, p)
+        val overlayShape = RoundedCornerShape(
+            topStart = topRadius,
+            topEnd = topRadius,
+            bottomStart = bottomRadius,
+            bottomEnd = bottomRadius
+        )
+        val airborneElevation = (2f * sin(p * PI.toFloat())).coerceAtLeast(0f).dp
+        ProvideExpressiveCanvas {
+            Surface(
+                shape = overlayShape,
+                color = ExpressiveSurface.card,
+                shadowElevation = airborneElevation,
+                modifier = Modifier
+                    .offset { IntOffset(currentLeft.roundToInt(), currentTop.roundToInt()) }
+                    .size(
+                        width = with(density) { currentWidth.toDp() },
+                        height = with(density) { currentHeight.toDp() }
+                    )
+                    .graphicsLayer { alpha = flightOverlayAlpha.value.coerceIn(0f, 1f) }
+                    .testTag("shared_flight_card_overlay")
+            ) {
+                RemoteCardContent(
+                    name = flight.profile.name,
+                    icon = getCategoryIcon(flight.profile),
+                    room = flight.profile.room,
+                    visibleBrand = flight.brandLabel
+                        ?: flight.profile.cardBrandLabel(catalogBrands[flight.profile.brandIdx], context),
+                    isFavorite = false
+                ) {
+                    Box(Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp), contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.MoreVert,
+                            contentDescription = null,
+                            tint = LocalContentColor.current
+                        )
+                    }
+                }
             }
         }
     }

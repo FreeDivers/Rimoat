@@ -45,11 +45,17 @@ import org.qinyan.rimoat.ui.theme.LocalExpressiveCanvas
 /** Previewed and outgoing pages must not register back handlers or perform visible-page effects. */
 val LocalMotionActive = compositionLocalOf { true }
 
+enum class MotionTransitionStyle {
+    SLIDE,
+    CROSSFADE
+}
+
 private class Scene<T>(
     val from: T,
     val to: T,
     val back: Boolean,
     val direction: Float,
+    val style: MotionTransitionStyle = MotionTransitionStyle.SLIDE,
     private val initialProgress: Float = 0f
 ) {
     val progress = Animatable(initialProgress)
@@ -75,6 +81,7 @@ fun <T : Any> MotionContent(
     onBack: () -> Unit = {},
     retain: (T) -> Boolean = { false },
     discardSavedStateOnExit: (T) -> Boolean = { false },
+    transitionStyle: (T, T) -> MotionTransitionStyle = { _, _ -> MotionTransitionStyle.SLIDE },
     content: @Composable (T) -> Unit
 ) {
     val motion = AppMotion.current
@@ -117,10 +124,16 @@ fun <T : Any> MotionContent(
             // External navigation supersedes a preview. Old gesture cleanup checks scene identity.
             val origin = if (pending != null && scene === pending && !pending.reverting) pending.to else settled
             settled = origin
-            val next = Scene(origin, latestTarget, isBack(origin, latestTarget), direction)
+            val style = transitionStyle(origin, latestTarget)
+            val next = Scene(origin, latestTarget, isBack(origin, latestTarget), direction, style = style)
             scene = next
             try {
-                next.progress.animateTo(1f, motion.defaultSpatialSpec())
+                val spec = if (style == MotionTransitionStyle.CROSSFADE) {
+                    motion.defaultEffectsSpec<Float>()
+                } else {
+                    motion.defaultSpatialSpec<Float>()
+                }
+                next.progress.animateTo(1f, spec)
                 if (scene === next) settled = latestTarget
             } finally {
                 if (scene === next) scene = null
@@ -294,9 +307,30 @@ private fun motionPageModifier(
             if (visible) placeable.place(0, 0)
         }
     }
-    .zIndex(if (!visible) -1f else if (scene != null && outgoing == scene.back) 1f else 0f)
+    .zIndex(
+        when {
+            !visible -> -1f
+            scene != null && scene.style == MotionTransitionStyle.CROSSFADE -> if (outgoing) 1f else 0f
+            scene != null && outgoing == scene.back -> 1f
+            else -> 0f
+        }
+    )
     .graphicsLayer {
-        translationX = if (scene == null) 0f else scene.offset(outgoing) * size.width
+        when {
+            scene == null -> {
+                translationX = 0f
+                alpha = 1f
+            }
+            scene.style == MotionTransitionStyle.CROSSFADE -> {
+                translationX = 0f
+                val progress = scene.progress.value.coerceIn(0f, 1f)
+                alpha = if (outgoing) 1f - progress else 1f
+            }
+            else -> {
+                translationX = scene.offset(outgoing) * size.width
+                alpha = 1f
+            }
+        }
     }
     .background(if (LocalExpressiveCanvas.current) ExpressiveSurface.canvas else MaterialTheme.colorScheme.background)
     .focusProperties { canFocus = visible && !outgoing }

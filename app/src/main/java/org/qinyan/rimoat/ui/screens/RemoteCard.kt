@@ -2,9 +2,14 @@
 
 package org.qinyan.rimoat.ui.screens
 
+import android.provider.Settings
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.SpringSpec
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import org.qinyan.rimoat.ui.components.getCategoryIcon
 import org.qinyan.rimoat.ui.theme.Spacing
+import org.qinyan.rimoat.ui.motion.AppMotion
 import org.qinyan.rimoat.ui.motion.LocalMotionActive
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -17,9 +22,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import org.qinyan.rimoat.ui.components.rememberSegmentedExpressiveShape
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 import androidx.compose.material.icons.Icons
@@ -37,20 +40,24 @@ import org.qinyan.rimoat.ui.components.ExpressiveMenuItem
 import androidx.compose.material3.Icon
 import org.qinyan.rimoat.ui.components.ActionIconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.qinyan.rimoat.R
 import org.qinyan.rimoat.data.RemoteProfile
@@ -62,6 +69,99 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material.icons.rounded.MeetingRoom
 import androidx.compose.material.icons.rounded.Label
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import kotlinx.coroutines.delay
+import kotlin.coroutines.coroutineContext
+import kotlin.math.roundToLong
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun RemoteCardContent(
+    name: String,
+    icon: ImageVector,
+    room: String,
+    visibleBrand: String?,
+    isFavorite: Boolean,
+    modifier: Modifier = Modifier,
+    reserveFavoriteSpace: Boolean = true,
+    textColumnModifier: Modifier = Modifier,
+    titleContent: (@Composable () -> Unit)? = null,
+    trailingAction: @Composable () -> Unit
+) {
+    val subtitle = when {
+        room.isNotBlank() && visibleBrand != null -> stringResource(R.string.screen_remote_room_brand, room, visibleBrand)
+        room.isNotBlank() -> room
+        else -> visibleBrand.orEmpty()
+    }
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 72.dp)
+            .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        CategoryIconBadge(icon, highlighted = isFavorite)
+
+        Spacer(modifier = Modifier.width(Spacing.large))
+
+        Column(
+            modifier = textColumnModifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            if (titleContent != null) {
+                titleContent()
+            } else {
+                Text(
+                    text = name,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Medium,
+                    softWrap = true
+                )
+            }
+            if (subtitle.isNotEmpty()) {
+                FlowRow(
+                    modifier = Modifier.clearAndSetSemantics { contentDescription = subtitle },
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    if (room.isNotBlank()) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Icon(Icons.Rounded.MeetingRoom, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(room, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    visibleBrand?.let { brand ->
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Icon(Icons.Rounded.Label, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                brand,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (reserveFavoriteSpace) {
+            // Keep the title column stable when the favorite state changes.
+            Box(Modifier.width(24.dp), contentAlignment = Alignment.Center) {
+                if (isFavorite) Icon(
+                    imageVector = Icons.Rounded.Star,
+                    contentDescription = stringResource(R.string.screen_favorited),
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        } else {
+            Spacer(modifier = Modifier.width(Spacing.small))
+        }
+
+        trailingAction()
+    }
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -74,10 +174,60 @@ fun RemoteCard(
     onExport: () -> Unit = {},
     index: Int = 0,
     count: Int = 1,
-    catalogBrand: IrBrand? = null
+    catalogBrand: IrBrand? = null,
+    modifier: Modifier = Modifier,
+    highlightLanding: Boolean = false,
+    onLandingHighlightFinished: () -> Unit = {}
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val cardShape = rememberSegmentedExpressiveShape(interactionSource, index, count)
+    val motion = AppMotion.current
+    val context = LocalContext.current
+    val latestHighlightFinished by rememberUpdatedState(onLandingHighlightFinished)
+    val highlightProgress = remember(remote.id) { Animatable(0f) }
+    var highlightArmed by remember(remote.id) { mutableStateOf(false) }
+    LaunchedEffect(highlightLanding) {
+        if (highlightLanding) {
+            val systemScale = runCatching {
+                Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+            }.getOrDefault(1f)
+            val composeScale = coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
+            if (systemScale == 0f || composeScale == 0f) {
+                highlightProgress.snapTo(0f)
+                highlightArmed = true
+                latestHighlightFinished()
+            } else {
+                highlightProgress.snapTo(1f)
+                highlightArmed = true
+                try {
+                    val holdMs = (320f * composeScale).roundToLong()
+                    if (holdMs > 0L) delay(holdMs)
+                    val baseSpec = motion.slowEffectsSpec<Float>() as? SpringSpec<Float>
+                    val gentleFadeSpec = if (baseSpec != null) {
+                        spring(
+                            dampingRatio = baseSpec.dampingRatio,
+                            stiffness = baseSpec.stiffness * 0.25f,
+                            visibilityThreshold = baseSpec.visibilityThreshold
+                        )
+                    } else {
+                        motion.slowEffectsSpec()
+                    }
+                    highlightProgress.animateTo(0f, gentleFadeSpec)
+                } finally {
+                    latestHighlightFinished()
+                }
+            }
+        } else {
+            highlightArmed = false
+            if (highlightProgress.value != 0f) highlightProgress.snapTo(0f)
+        }
+    }
+    val highlightFraction = when {
+        !highlightLanding -> 0f
+        !highlightArmed -> 1f
+        else -> highlightProgress.value.coerceIn(0f, 1f)
+    }
+    val containerColor = lerp(ExpressiveSurface.card, MaterialTheme.colorScheme.primaryContainer, highlightFraction)
     var showActions by remember { mutableStateOf(false) }
     var actionAfterDismiss by remember { mutableStateOf<(() -> Unit)?>(null) }
     val closeWithAction: (() -> Unit) -> Unit = { action ->
@@ -89,70 +239,21 @@ fun RemoteCard(
     // Observe in-place locale changes even when the card has no room stringResource call.
     LocalConfiguration.current
     val visibleBrand = remote.cardBrandLabel(catalogBrand, LocalContext.current)
-    val subtitle = when {
-        remote.room.isNotBlank() && visibleBrand != null -> stringResource(R.string.screen_remote_room_brand, remote.room, visibleBrand)
-        remote.room.isNotBlank() -> remote.room
-        else -> visibleBrand.orEmpty()
-    }
     Card(
         onClick = onClick,
         shape = cardShape,
         interactionSource = interactionSource,
-        colors = CardDefaults.cardColors(containerColor = ExpressiveSurface.card),
+        colors = CardDefaults.cardColors(containerColor = containerColor),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp, pressedElevation = 0.dp,
             focusedElevation = 0.dp, hoveredElevation = 0.dp, draggedElevation = 0.dp),
-        modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 72.dp)
-                .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
+        modifier = modifier.fillMaxWidth()) {
+        RemoteCardContent(
+            name = remote.name,
+            icon = getCategoryIcon(remote),
+            room = remote.room,
+            visibleBrand = visibleBrand,
+            isFavorite = remote.isFavorite
         ) {
-            CategoryIconBadge(getCategoryIcon(remote), highlighted = remote.isFavorite)
-
-            Spacer(modifier = Modifier.width(Spacing.large))
-
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = remote.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Medium,
-                    softWrap = true
-                )
-                if (subtitle.isNotEmpty()) {
-                    FlowRow(
-                        modifier = Modifier.clearAndSetSemantics { contentDescription = subtitle },
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        if (remote.room.isNotBlank()) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Icon(Icons.Rounded.MeetingRoom, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text(remote.room, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                        visibleBrand?.let { brand ->
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Icon(Icons.Rounded.Label, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text(brand, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Keep the title column stable when the favorite state changes.
-            Box(Modifier.width(24.dp), contentAlignment = Alignment.Center) {
-                if (remote.isFavorite) Icon(
-                    imageVector = Icons.Rounded.Star,
-                    contentDescription = stringResource(R.string.screen_favorited),
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(16.dp)
-                )
-            }
-
             Box {
                 ActionIconButton(stringResource(R.string.screen_manage_name, remote.name), onClick = { showActions = true }) {
                     Icon(Icons.Rounded.MoreVert, contentDescription = stringResource(R.string.screen_manage_name, remote.name))

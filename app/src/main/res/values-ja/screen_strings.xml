@@ -206,4 +206,8 @@
     <string name="add_brand_empty_category">この機器の種類にはブランドがありません。</string>
     <string name="add_brand_loading_codes">%1$sのリモコンコードを読み込み中</string>
     <string name="screen_search_short">検索</string>
+    <string name="screen_edit_name">名前を編集</string>
+    <string name="screen_edit_room">部屋を編集</string>
+    <string name="screen_confirm_name">名前を確定</string>
+    <string name="screen_confirm">確定</string>
 </resources>

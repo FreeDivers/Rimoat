@@ -2,13 +2,18 @@
 
 package org.qinyan.rimoat.ui.components
 
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -27,11 +32,17 @@ import androidx.compose.material3.SelectableMenuItemColors
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.SoundEffectOnInteraction
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
+import org.qinyan.rimoat.ui.motion.AppMotion
 
 private val LocalMenuInteractive = compositionLocalOf { true }
 
@@ -133,6 +144,57 @@ fun ExpressiveDropdownMenu(
                 .let { if (selectable) it.selectableGroup() else it },
             content = content
         )
+    }
+}
+
+/**
+ * In-page MD3 Expressive segmented dropdown menu anchored directly inside screen layout
+ * without creating a modal popup window that blocks outside taps or back navigation.
+ */
+@Composable
+fun ExpressiveAnchoredDropdownMenu(
+    expanded: Boolean,
+    modifier: Modifier = Modifier,
+    transformOrigin: TransformOrigin = TransformOrigin(1f, 0f),
+    containerColor: Color = MenuDefaults.groupStandardContainerColor,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val expandedState = remember { MutableTransitionState(expanded) }
+    expandedState.targetState = expanded
+    if (expandedState.currentState || expandedState.targetState) {
+        val motion = AppMotion.current
+        val transition = updateTransition(expandedState, label = "AnchoredDropdownMenu")
+        val scale by transition.animateFloat(
+            transitionSpec = { motion.fastSpatialSpec() },
+            label = "AnchoredMenuScale"
+        ) { targetExpanded -> if (targetExpanded) 1f else 0.8f }
+        val alpha by transition.animateFloat(
+            transitionSpec = { motion.fastEffectsSpec() },
+            label = "AnchoredMenuAlpha"
+        ) { targetExpanded -> if (targetExpanded) 1f else 0f }
+        val isInspecting = LocalInspectionMode.current
+        CompositionLocalProvider(LocalMenuInteractive provides expanded) {
+            SoundEffectOnInteraction(enabled = false) {
+                Column(
+                    modifier = modifier
+                        .width(IntrinsicSize.Max)
+                        .graphicsLayer {
+                            scaleX = if (isInspecting) (if (expanded) 1f else 0.8f) else scale
+                            scaleY = if (isInspecting) (if (expanded) 1f else 0.8f) else scale
+                            this.alpha = if (isInspecting) (if (expanded) 1f else 0f) else alpha
+                            this.transformOrigin = transformOrigin
+                        },
+                    verticalArrangement = Arrangement.spacedBy(MenuDefaults.GroupSpacing)
+                ) {
+                    ExpressiveDropdownMenuGroup(
+                        index = 0,
+                        count = 1,
+                        containerColor = containerColor,
+                        content = content
+                    )
+                }
+            }
+        }
     }
 }
 

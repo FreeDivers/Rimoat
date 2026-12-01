@@ -187,12 +187,14 @@ class DeviceCategoryIconsRoborazziTest {
                 }
             }
             assertEquals(2f, app.resources.configuration.fontScale, 0f)
+            compose.onNodeWithText(app.getString(R.string.screen_edit_room)).performClick()
+            compose.waitForIdle()
             compose.onNodeWithTag("room_picker").performScrollTo().assertIsDisplayed()
             compose.onNodeWithText(app.getString(R.string.room_picker_none)).assertIsSelected()
             capture("room_${name}_save_before")
             compose.onNodeWithText("Study").performScrollTo().performClick()
             compose.onNodeWithText("Study").assertIsSelected()
-            assertEquals("Study", state.room)
+            assertEquals("", state.room)
             compose.onNodeWithText(app.getString(R.string.room_picker_create)).performScrollTo().performClick()
             val field = compose.onNode(hasSetTextAction() and hasAnyAncestor(isDialog()))
             field.performTextInput("  sTUDy  ")
@@ -202,7 +204,11 @@ class DeviceCategoryIconsRoborazziTest {
             }
             compose.onNode(hasText(app.getString(R.string.screen_save)) and hasAnyAncestor(isDialog())).assertIsDisplayed().performClick()
             compose.onNodeWithText("Study").assertIsSelected()
+            assertEquals("", state.room)
+            compose.onNode(hasText(app.getString(R.string.screen_confirm)) and hasAnyAncestor(isDialog())).assertIsDisplayed().performClick()
+            compose.waitForIdle()
             assertEquals("Study", state.room)
+            compose.onNodeWithContentDescription("Study").assertIsDisplayed()
             compose.onNodeWithText(app.getString(R.string.screen_save)).performScrollTo().performClick()
             compose.onNodeWithTag("room_picker").performScrollTo()
             capture("room_${name}_review_before")
