@@ -1,5 +1,9 @@
 package org.qinyan.rimoat.ui.motion
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.rememberTransition
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AlertDialogDefaults
 import androidx.compose.material3.BasicAlertDialog
@@ -7,8 +11,12 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.SoundEffectOnInteraction
 import androidx.compose.ui.window.DialogProperties
@@ -16,7 +24,7 @@ import androidx.compose.ui.window.DialogWindowProvider
 import org.qinyan.rimoat.R
 import org.qinyan.rimoat.ui.components.LocalExpressiveDialogSurface
 
-/** Let Android animate the modal window so closing it can release Compose content immediately. */
+/** Let Android animate only window exit; entry runs in Compose from frame zero to avoid host flicker. */
 @Composable
 private fun DialogWindowMotion() {
     val window = (LocalView.current.parent as? DialogWindowProvider)?.window
@@ -25,6 +33,31 @@ private fun DialogWindowMotion() {
             window.setWindowAnimations(R.style.RimoatDialogAnimation)
         }
     }
+}
+
+@Composable
+private fun Modifier.dialogMotion(): Modifier {
+    val motion = AppMotion.current
+    val inspectionMode = LocalInspectionMode.current
+    val transitionState = remember {
+        MutableTransitionState(inspectionMode).apply { targetState = true }
+    }
+    val transition = rememberTransition(transitionState, label = "DialogEnter")
+    val scale by transition.animateFloat(
+        transitionSpec = { motion.fastSpatialSpec() },
+        label = "DialogEnterScale"
+    ) { entered -> if (entered) 1f else 0.94f }
+    val alpha by transition.animateFloat(
+        transitionSpec = { motion.fastEffectsSpec() },
+        label = "DialogEnterAlpha"
+    ) { entered -> if (entered) 1f else 0f }
+    return this
+        .graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+            this.alpha = alpha
+        }
+        .animateContentSize(motion.defaultSpatialSpec())
 }
 
 @Composable
@@ -44,7 +77,7 @@ internal fun MotionAlertDialog(
             DialogWindowMotion()
             SoundEffectOnInteraction(enabled = false, content = confirmButton)
         },
-        modifier = modifier,
+        modifier = modifier.dialogMotion(),
         dismissButton = dismissButton?.let { content ->
             { SoundEffectOnInteraction(enabled = false, content = content) }
         },
@@ -71,7 +104,7 @@ internal fun MotionBasicAlertDialog(
     properties: DialogProperties = DialogProperties(),
     content: @Composable () -> Unit
 ) {
-    BasicAlertDialog(onDismissRequest, modifier, properties) {
+    BasicAlertDialog(onDismissRequest, modifier.dialogMotion(), properties) {
         DialogWindowMotion()
         CompositionLocalProvider(LocalExpressiveDialogSurface provides true) {
             SoundEffectOnInteraction(enabled = false, content = content)
