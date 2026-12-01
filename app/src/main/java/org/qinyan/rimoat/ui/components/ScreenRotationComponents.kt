@@ -20,8 +20,15 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ScreenRotation
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.PathBuilder
+import androidx.compose.ui.graphics.vector.group
+import androidx.compose.ui.graphics.vector.path
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -281,7 +288,7 @@ fun ScreenRotationIconButton(
             enabled = enabled,
             shapes = IconButtonDefaults.toggleableShapes()
         ) {
-            Icon(Icons.Rounded.ScreenRotation, contentDescription = label)
+            Icon(ScreenRotationIcon, contentDescription = label)
         }
     }
 }
@@ -305,7 +312,7 @@ internal fun ScreenRotationMenuItem(onDismiss: () -> Unit) {
             rotation.onToggleRotation()
         },
         text = { Text(stringResource(R.string.control_rotation_state, value)) },
-        leadingIcon = { Icon(Icons.Rounded.ScreenRotation, contentDescription = null) },
+        leadingIcon = { Icon(ScreenRotationIcon, contentDescription = null) },
         index = 1, count = 2
     )
 }
@@ -390,4 +397,82 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()
     else -> null
+}
+
+internal val ScreenRotationIcon: ImageVector by lazy {
+    buildPhoneRotationIcon(name = "ScreenRotation", phoneAngle = -45f)
+}
+
+internal val AutoRotateScreenIcon: ImageVector by lazy {
+    buildPhoneRotationIcon(name = "AutoRotateScreen", phoneAngle = 0f)
+}
+
+private fun buildPhoneRotationIcon(name: String, phoneAngle: Float): ImageVector {
+    val fillBrush = SolidColor(Color.Black)
+    return ImageVector.Builder(
+        name = name,
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f
+    ).apply {
+        group(rotate = phoneAngle, pivotX = 12f, pivotY = 12f) {
+            path(
+                fill = fillBrush,
+                pathFillType = PathFillType.EvenOdd
+            ) {
+                addRoundedRect(left = 8.2f, top = 5.7f, right = 15.8f, bottom = 18.3f, radius = 1.6f)
+                addRoundedRect(left = 9.9f, top = 7.5f, right = 14.1f, bottom = 16.5f, radius = 0.5f)
+            }
+        }
+        path(
+            stroke = fillBrush,
+            strokeLineWidth = 2.2f,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round
+        ) {
+            moveTo(14.46f, 2.82f)
+            arcTo(9.5f, 9.5f, 0f, isMoreThanHalf = false, isPositiveArc = true, 20.85f, 8.55f)
+        }
+        path(fill = fillBrush) {
+            moveTo(21.35f, 10.65f)
+            lineTo(18.45f, 8.35f)
+            lineTo(22.25f, 7.25f)
+            close()
+        }
+        path(
+            stroke = fillBrush,
+            strokeLineWidth = 2.2f,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round
+        ) {
+            moveTo(9.54f, 21.18f)
+            arcTo(9.5f, 9.5f, 0f, isMoreThanHalf = false, isPositiveArc = true, 3.15f, 15.45f)
+        }
+        path(fill = fillBrush) {
+            moveTo(2.65f, 13.35f)
+            lineTo(5.55f, 15.65f)
+            lineTo(1.75f, 16.75f)
+            close()
+        }
+    }.build()
+}
+
+private fun PathBuilder.addRoundedRect(
+    left: Float,
+    top: Float,
+    right: Float,
+    bottom: Float,
+    radius: Float
+) {
+    moveTo(left + radius, top)
+    lineTo(right - radius, top)
+    quadTo(right, top, right, top + radius)
+    lineTo(right, bottom - radius)
+    quadTo(right, bottom, right - radius, bottom)
+    lineTo(left + radius, bottom)
+    quadTo(left, bottom, left, bottom - radius)
+    lineTo(left, top + radius)
+    quadTo(left, top, left + radius, top)
+    close()
 }

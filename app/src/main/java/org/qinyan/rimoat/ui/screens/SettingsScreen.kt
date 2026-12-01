@@ -42,6 +42,8 @@ import androidx.compose.foundation.selection.toggleable
 import org.qinyan.rimoat.ui.components.contentWidth
 import org.qinyan.rimoat.ui.components.recordItems
 import org.qinyan.rimoat.ui.components.replay
+import org.qinyan.rimoat.ui.components.AutoRotateScreenIcon
+import org.qinyan.rimoat.ui.components.ScreenRotationIcon
 import org.qinyan.rimoat.ui.components.TwoPaneLayout
 import org.qinyan.rimoat.ui.components.rememberWideLayout
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -279,7 +281,7 @@ internal fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, on
                         SettingsAction(stringResource(R.string.settings_rooms), Icons.Rounded.MeetingRoom, index = index, count = count, onClick = onRoomsClick)
                     }
                     item { index, count ->
-                        SettingsAction(stringResource(R.string.settings_trash), Icons.Rounded.DeleteOutline, index = index, count = count, onClick = onTrashClick)
+                        SettingsAction(stringResource(R.string.settings_trash), Icons.Rounded.Delete, index = index, count = count, onClick = onTrashClick)
                     }
                 } }
                 item("data") { SettingsSection(stringResource(R.string.settings_group_data)) {
@@ -310,7 +312,7 @@ internal fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, on
                         val selectedDirection = directionChoices.indexOfFirst { it.first == rotationDirection }.coerceAtLeast(0)
                         SettingsChoiceAction(
                             title = stringResource(R.string.settings_rotation_direction),
-                            icon = Icons.Rounded.ScreenRotation,
+                            icon = ScreenRotationIcon,
                             value = stringResource(directionChoices[selectedDirection].second),
                             options = directionChoices.map { (_, label) -> stringResource(label) },
                             selectedIndex = selectedDirection,
@@ -340,7 +342,7 @@ internal fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, on
                                     colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
                                     headlineContent = { Text(stringResource(R.string.settings_auto_rotate_screen)) },
                                     leadingContent = {
-                                        Icon(Icons.Rounded.ScreenLockRotation, null, Modifier.size(24.dp),
+                                        Icon(AutoRotateScreenIcon, null, Modifier.size(24.dp),
                                             tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                     },
                                     trailingContent = { Switch(checked = autoRotateScreen, onCheckedChange = null) }
