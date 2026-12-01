@@ -95,12 +95,28 @@
 
 - **统一来源：** `AppMotion.current` 读取 `MaterialTheme.motionScheme`。位置、尺寸、轮廓、缩放及列表重排使用 `fastSpatialSpec()`、`defaultSpatialSpec()` 或 `slowSpatialSpec()`；透明度、颜色与进度值使用对应的 `EffectsSpec`。在组合中读取方案，再供手势或协程回调使用，不在回调内调用 Composable。
 - **弹簧连续性：** 按下、释放、取消和反向切换应从当前视觉状态衔接。页面导航、预测性返回、展开收起和自管菜单退出使用主题弹簧，不另立 Compose 固定毫秒时长或贝塞尔缓动表。退出期间保留必要的显示内容，但立即禁用已关闭页面或弹层的操作。
-- **窗口动画边界：** `MotionAlertDialog` 与 `MotionBasicAlertDialog` 保留 Android 窗口动画 `RimoatDialogAnimation`，由 `res/anim/dialog_enter.xml` 与 `dialog_exit.xml` 定义。它们仍是系统窗口的透明度/缩放动画，不属于 `MotionScheme` 弹簧；关闭时由系统完成窗口退场，Compose 内容可立即释放。对话框内部控件继续使用主题形变与弹簧。
+- **窗口动画边界：** `MotionAlertDialog` 与 `MotionBasicAlertDialog` 的入场动画由 Compose 内部状态驱动（首帧即按主题 `fastSpatialSpec()` 缩放与 `fastEffectsSpec()` 淡入，配合容器 `animateContentSize(defaultSpatialSpec())`），不再依赖 `dialog_enter.xml`；`RimoatDialogAnimation` 中 `windowEnterAnimation` 置为 `@null`，仅保留 `windowExitAnimation`（`res/anim/dialog_exit.xml`）负责条件卸载时的系统窗口退场，退场期间 Compose 内容可立即释放，对话框内部控件继续使用主题形变与弹簧。
 - **高频遥控：** 密集遥控键、方向盘和温度步进局部采用 `MaterialTheme(motionScheme = MotionScheme.standard())`；按压仅作小幅缩放和圆角形变。正圆按键保持既定静止尺寸，形变不能推动邻键、缩小热区或产生大幅回弹。方向键的物理方位及中心确认区域始终稳定。
 - **状态反馈：** 卡片按压改变轮廓，编辑拖动只作轻微抬升与缩放；发射波纹只由实际发送结果事件触发，演示通道明确标为模拟发送。学习、加载等连续动画必须对应实际进行中的任务，不能常驻作装饰。
 - **系统动效设置：** Compose 动画响应系统动画时长缩放，`animator duration scale 0x` 时直接到达目标视觉状态；上述 Android 窗口动画遵循系统窗口动画缩放设置。不能通过自建计时循环绕过缩放设置；关闭动画也不能阻止按钮操作、菜单关闭或状态更新。
 - **硬件时序独立：** 长按识别、连发间隔、接收超时、反馈保持窗口和触觉限频继续由现有逻辑控制，不能换成弹簧结束回调或随系统动效缩放改变。末次发送后的 `600ms` 反馈保持窗口与其后的弹簧淡出属于不同职责。
 - **关闭点击音：** 主题内容统一使用 `SoundEffectOnInteraction(enabled = false)`。`Dialog`、`Popup`、`DropdownMenu`、`ModalBottomSheet` 等新宿主必须在其内容内部再次关闭；只包在调用外部不能保证新窗口继承。`ButtonGroup` 的溢出项使用可控制内容的 `customItem`，在 `menuContent` 内关闭点击音并保留选项启用状态及提交后关闭。关闭系统点击音不移除 `HapticHelper` 或其他现有触觉，不新增应用自定义点击音。
+
+### 浮层与同界面内容切换原语规范
+
+`ui/motion/` 是应用内浮层与同界面内容切换动效的唯一入口，所有新增及重构界面均按以下选型表选用对应原语：
+
+| 场景 | 必须使用 | 禁止写法 / 说明 |
+|---|---|---|
+| 整页 / 多步骤跳转 | `MotionContent` | 禁止裸 `when (step)` 硬切 |
+| 对话框 | `MotionAlertDialog` / `MotionBasicAlertDialog` | 禁止直接调用原生 `AlertDialog` / `BasicAlertDialog` |
+| 悬浮气泡 / 自定义浮层 | `MotionPopup` 或 `ExpressiveDropdownMenu` | 禁止裸 `if (...) Popup(...)` |
+| 同屏条件显隐块（进度条、横幅、折叠区、数字键盘、状态标签区） | `ExpandSection` | 禁止裸 `if (show) ...` |
+| 表单错误与行内状态提示 | `InlineNotice` | 基于 `ExpandSection` 且退场期间保留旧文案，禁止裸 `error?.let { Text(...) }` |
+| 同屏变高多状态切换（加载态→内容、弹窗多阶段、横屏切页） | `StateSwap` | 内置 `fadeIn`/`fadeOut` + `SizeTransform(defaultSpatialSpec())`，禁止使用关闭尺寸动画的 `StateFade` 或裸 `if/else` |
+| 同屏等高切换（按钮文案、图标、宽屏双栏固定右侧详情） | `StateFade` | 显式仅用于等高场景 |
+| 列表筛选 / 增删 / 重排与动态容器 | `Modifier.animateItem(...)` / `Modifier.animateLayoutChange()` | 列表项必用 `Modifier.animateItem(...)`；BottomSheet、卡片、底部操作栏内部有动态子项时配合 `Modifier.animateLayoutChange()` |
+| 旋转类展开箭头 | 单图标 `animateFloatAsState` 旋转 | 不硬切不同方向图标 |
 
 ## 7. 无障碍设计（Accessibility）
 

@@ -126,7 +126,7 @@ UI 层与小组件层不得感知红外信号由内置红外、USB 外设、串�
 ## 7. 设计规范
 
 - 界面视觉、配色、字体、间距、组件样式、动效与交互细节以 [DESIGN.md](DESIGN.md) 与 `ui/theme/`（`Color.kt`、`Shape.kt`、`Spacing.kt`、`Theme.kt`、`Type.kt`）为准；修改 UI 前须先对照 [DESIGN.md](DESIGN.md)。
-- 应用采用 MD3E：主题使用 `MaterialExpressiveTheme` 与 `MotionScheme.expressive()`，动效从 `MaterialTheme.motionScheme`（或 `AppMotion.current`）读取弹簧参数，不另建固定时长体系；密集遥控区局部使用 `MotionScheme.standard()` 降低弹跳，保持触控稳定。
+- 应用采用 MD3E：主题使用 `MaterialExpressiveTheme` 与 `MotionScheme.expressive()`，动效从 `MaterialTheme.motionScheme`（或 `AppMotion.current`）读取弹簧参数，不另建固定时长体系；密集遥控区局部使用 `MotionScheme.standard()` 降低弹跳，保持触控稳定。弹窗、浮层与同界面内容切换必须统一复用 `ui/motion/` 原语（`MotionAlertDialog` / `MotionBasicAlertDialog` / `MotionPopup` / `ExpandSection` / `InlineNotice` / `StateSwap` / `StateFade` / `animateLayoutChange`），禁止裸写原生弹窗/浮层或无过渡条件硬切，并由 `ui/motion/` 下的 JVM 守卫测试自动拦截；详细选型表见 [DESIGN.md](DESIGN.md) 第 6 节。
 - 全屏页面通过 `ProvideExpressiveCanvas` 与 `ExpressiveSurface` 维持浅绿画布/纯白卡片（深色为深灰画布/低容器卡片）层级，不套硬边 `1dp` 描边。顶栏按页面角色选用 `ExpressivePageTopBar`（竖屏 `MediumFlexibleTopAppBar` / 横屏紧凑 `TopAppBar`）或 `ExpressiveCompactTopBar`；双页切换使用 `ExpressivePageSwitcher`。
 - 短筛选与定时预设使用 `ToggleButton`，全宽单选列表使用 `ExpressiveSingleChoiceRow` 并保留 `Role.RadioButton` / `selected` 语义；单功能或窄屏底部直接放置胶囊按钮，不额外套用外层 `HorizontalFloatingToolbar`；多动作入口按场景评估 `FloatingActionButtonMenu` / `SplitButtonLayout`。加载使用 `LoadingIndicator` / `ContainedLoadingIndicator` / `LinearWavyProgressIndicator`，真倒计时与确定进度不使用装饰动画。窄屏、大字号与长译文通过换行、滚动或纵向布局适配。
 - 涉及 MD3E 组件、Compose / Glance 或系统 API 时，优先查阅 Android Developers 官方文档（`https://developer.android.com`）与 Material Design 3 规范（`https://m3.material.io/components`），并结合当前工程依赖版本核实默认令牌与行为。
