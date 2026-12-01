@@ -166,60 +166,63 @@ class DeviceCategoryIconsRoborazziTest {
 
     private fun exerciseRoomPicker(name: String, dark: Boolean = false, black: Boolean = false, dynamic: Boolean = false) {
         RuntimeEnvironment.setFontScale(2f)
-        AppStrings.initialize(app)
-        var state by mutableStateOf(AddRemoteUiState(customRemoteName = "TV"))
-        var review by mutableStateOf(false)
-        var learned by mutableStateOf(CustomRemoteWizardUiState(remoteName = "TV", keyQueue = listOf(
-            WizardKeyItem("power", "Power", status = KeyLearnStatus.LEARNED,
-                capturedSignal = org.qinyan.rimoat.hardware.IrSignal.Raw(patternMicros = intArrayOf(9000, 4500, 560)))
-        )))
-        var saves = 0
-        compose.setContent {
-            IrRemoteTheme(darkTheme = dark, dynamicColor = dynamic, pureBlackBackground = black) {
-                Surface(Modifier.fillMaxSize()) {
-                    if (review) LearningReviewContent(learned, {}, { saves++; learned = learned.copy(isSaving = true) },
-                        rooms = listOf("Study"), onRoomChange = { learned = learned.copy(room = it) })
-                    else ConfirmRemoteView(state, { state = state.copy(customRemoteName = it) },
-                        { learned = learned.copy(room = state.room); review = true },
-                        rooms = listOf("Study"), onRoomChange = { state = state.copy(room = it) })
+        try {
+            AppStrings.initialize(app)
+            var state by mutableStateOf(AddRemoteUiState(customRemoteName = "TV"))
+            var review by mutableStateOf(false)
+            var learned by mutableStateOf(CustomRemoteWizardUiState(remoteName = "TV", keyQueue = listOf(
+                WizardKeyItem("power", "Power", status = KeyLearnStatus.LEARNED,
+                    capturedSignal = org.qinyan.rimoat.hardware.IrSignal.Raw(patternMicros = intArrayOf(9000, 4500, 560)))
+            )))
+            var saves = 0
+            compose.setContent {
+                IrRemoteTheme(darkTheme = dark, dynamicColor = dynamic, pureBlackBackground = black) {
+                    Surface(Modifier.fillMaxSize()) {
+                        if (review) LearningReviewContent(learned, {}, { saves++; learned = learned.copy(isSaving = true) },
+                            rooms = listOf("Study"), onRoomChange = { learned = learned.copy(room = it) })
+                        else ConfirmRemoteView(state, { state = state.copy(customRemoteName = it) },
+                            { learned = learned.copy(room = state.room); review = true },
+                            rooms = listOf("Study"), onRoomChange = { state = state.copy(room = it) })
+                    }
                 }
             }
+            assertEquals(2f, app.resources.configuration.fontScale, 0f)
+            compose.onNodeWithTag("room_picker").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText(app.getString(R.string.room_picker_none)).assertIsSelected()
+            capture("room_${name}_save_before")
+            compose.onNodeWithText("Study").performScrollTo().performClick()
+            compose.onNodeWithText("Study").assertIsSelected()
+            assertEquals("Study", state.room)
+            compose.onNodeWithText(app.getString(R.string.room_picker_create)).performScrollTo().performClick()
+            val field = compose.onNode(hasSetTextAction() and hasAnyAncestor(isDialog()))
+            field.performTextInput("  sTUDy  ")
+            compose.waitForIdle()
+            screenshotDifferences.collectScreenshotDifference {
+                compose.onNode(isDialog()).captureRoboImage("src/test/screenshots/device_icons_room_${name}_create.webp", roborazziOptions = options)
+            }
+            compose.onNode(hasText(app.getString(R.string.screen_save)) and hasAnyAncestor(isDialog())).assertIsDisplayed().performClick()
+            compose.onNodeWithText("Study").assertIsSelected()
+            assertEquals("Study", state.room)
+            compose.onNodeWithText(app.getString(R.string.screen_save)).performScrollTo().performClick()
+            compose.onNodeWithTag("room_picker").performScrollTo()
+            capture("room_${name}_review_before")
+            compose.onNodeWithText(app.getString(R.string.room_picker_none)).performScrollTo().performClick()
+            compose.onNodeWithText(app.getString(R.string.room_picker_none)).assertIsSelected()
+            assertEquals("", learned.room)
+            compose.onNodeWithText(app.getString(R.string.room_picker_create)).performScrollTo().performClick()
+            compose.onNode(hasSetTextAction() and hasAnyAncestor(isDialog())).performTextInput("  Bedroom  ")
+            compose.onNode(hasText(app.getString(R.string.screen_save)) and hasAnyAncestor(isDialog())).performClick()
+            compose.onNodeWithText("Bedroom").performScrollTo().assertIsSelected()
+            assertEquals("Bedroom", learned.room)
+            capture("room_${name}_review_after")
+            compose.onNodeWithText(app.getString(R.string.screen_save)).performScrollTo().performClick()
+            compose.onNodeWithText(app.getString(R.string.room_picker_none)).assertIsNotEnabled()
+            compose.onNodeWithText("Bedroom").assertIsNotEnabled()
+            compose.onNodeWithText(app.getString(R.string.room_picker_create)).assertIsNotEnabled()
+            assertEquals(1, saves)
+        } finally {
+            RuntimeEnvironment.setFontScale(1f)
         }
-        assertEquals(2f, app.resources.configuration.fontScale, 0f)
-        compose.onNodeWithTag("room_picker").performScrollTo().assertIsDisplayed()
-        capture("room_${name}_save_before")
-        compose.onNodeWithTag("room_picker").performClick()
-        compose.waitForIdle()
-        screenshotDifferences.collectScreenshotDifference {
-            compose.onNode(isPopup()).captureRoboImage("src/test/screenshots/device_icons_room_${name}_menu.webp", roborazziOptions = options)
-        }
-        compose.onNodeWithText("Study").performClick()
-        assertEquals("Study", state.room)
-        compose.onNodeWithTag("room_picker").performClick()
-        compose.onNodeWithText(app.getString(R.string.room_picker_create)).performScrollTo().performClick()
-        val field = compose.onNode(hasSetTextAction() and hasAnyAncestor(isDialog()))
-        field.performTextInput("  sTUDy  ")
-        compose.waitForIdle()
-        screenshotDifferences.collectScreenshotDifference {
-            compose.onNode(isDialog()).captureRoboImage("src/test/screenshots/device_icons_room_${name}_create.webp", roborazziOptions = options)
-        }
-        compose.onNode(hasText(app.getString(R.string.screen_save)) and hasAnyAncestor(isDialog())).assertIsDisplayed().performClick()
-        assertEquals("Study", state.room)
-        compose.onNodeWithText(app.getString(R.string.screen_save)).performScrollTo().performClick()
-        compose.onNodeWithTag("room_picker").performScrollTo()
-        capture("room_${name}_review_before")
-        compose.onNodeWithTag("room_picker").performScrollTo().performClick()
-        compose.onNodeWithText(app.getString(R.string.room_picker_none)).performClick()
-        assertEquals("", learned.room)
-        compose.onNodeWithTag("room_picker").performClick()
-        compose.onNodeWithText(app.getString(R.string.room_picker_create)).performScrollTo().performClick()
-        compose.onNode(hasSetTextAction() and hasAnyAncestor(isDialog())).performTextInput("  Bedroom  ")
-        compose.onNode(hasText(app.getString(R.string.screen_save)) and hasAnyAncestor(isDialog())).performClick()
-        assertEquals("Bedroom", learned.room)
-        capture("room_${name}_review_after")
-        compose.onNodeWithText(app.getString(R.string.screen_save)).performScrollTo().performClick()
-        compose.onNodeWithTag("room_picker").performScrollTo().assertIsNotEnabled()
-        assertEquals(1, saves)
     }
 
     @Test fun selectingAndSavingAirConditionerKeepsTheCategoryIcon() {

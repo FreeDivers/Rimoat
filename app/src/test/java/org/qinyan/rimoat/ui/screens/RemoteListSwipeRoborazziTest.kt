@@ -38,6 +38,8 @@ import org.junit.rules.ErrorCollector
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoundEffect
+import androidx.compose.ui.platform.SoundEffect
 import androidx.compose.foundation.background
 import androidx.compose.ui.graphics.Color
 import org.qinyan.rimoat.ui.components.SwipeRemoteCard
@@ -511,18 +513,73 @@ class RemoteListSwipeRoborazziTest {
 
     private fun exerciseEditRoomPicker(name: String, dark: Boolean = false, black: Boolean = false, dynamic: Boolean = false) {
         RuntimeEnvironment.setFontScale(2f)
-        val vm = showHome(listOf(tv), dark = dark, dynamic = dynamic, pureBlackBackground = black)
-        assertEquals(2f, app.resources.configuration.fontScale, 0f)
-        compose.onNodeWithContentDescription(app.getString(R.string.screen_manage_name, tv.name)).performClick()
-        compose.onNodeWithText(app.getString(R.string.screen_edit_details)).performClick()
-        compose.onNodeWithTag("room_picker").performScrollTo().assertIsDisplayed()
-        captureDialog("room_${name}_before")
-        compose.onNodeWithTag("room_picker").performClick()
-        compose.onNodeWithText(app.getString(R.string.room_picker_none)).performClick()
-        captureDialog("room_${name}_after")
-        compose.onNode(hasText(app.getString(R.string.screen_save)) and hasAnyAncestor(isDialog())).assertIsDisplayed().performClick()
-        compose.waitUntil(5_000) { vm.home.allRemotes.value.single().room == "" }
-        compose.onNode(isDialog()).assertDoesNotExist()
+        try {
+            val vm = showHome(listOf(tv), dark = dark, dynamic = dynamic, pureBlackBackground = black)
+            assertEquals(2f, app.resources.configuration.fontScale, 0f)
+            compose.onNodeWithContentDescription(app.getString(R.string.screen_manage_name, tv.name)).performClick()
+            compose.onNodeWithText(app.getString(R.string.screen_edit_details)).performClick()
+            compose.onNodeWithTag("room_picker").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText(tv.room).assertIsSelected()
+            compose.onNodeWithText(app.getString(R.string.room_picker_none)).assertIsNotSelected()
+            captureDialog("room_${name}_before")
+            compose.onNodeWithText(app.getString(R.string.room_picker_none)).performScrollTo().performClick()
+            compose.onNodeWithText(app.getString(R.string.room_picker_none)).assertIsSelected()
+            compose.onNodeWithText(tv.room).assertIsNotSelected()
+            captureDialog("room_${name}_after")
+            compose.onNode(hasText(app.getString(R.string.screen_save)) and hasAnyAncestor(isDialog())).assertIsDisplayed().performClick()
+            compose.waitUntil(5_000) { vm.home.allRemotes.value.single().room == "" }
+            compose.onNode(isDialog()).assertDoesNotExist()
+        } finally {
+            RuntimeEnvironment.setFontScale(1f)
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "zh-rCN-w320dp-h740dp-port-mdpi")
+    fun editRoomPickerCreateAutoSelectsBoundsScrollAndSilencesClicks() {
+        AppStrings.initialize(app)
+        val manyRooms = (1..12).map { "房间 $it" }
+        var clickSounds = 0
+        val sound = object : SoundEffect {
+            override fun playClickSound() {
+                clickSounds++
+            }
+        }
+        var savedRoom: String? = null
+        compose.setContent {
+            CompositionLocalProvider(LocalSoundEffect provides sound) {
+                IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                    RemoteEditDialog(
+                        profile = tv.copy(room = "房间 1"),
+                        displayedError = null,
+                        onDismiss = {},
+                        onSave = { _, room -> savedRoom = room },
+                        rooms = manyRooms
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+        val pickerBounds = compose.onNodeWithTag("room_picker").getUnclippedBoundsInRoot()
+        val pickerHeight = pickerBounds.bottom - pickerBounds.top
+        assertTrue("Expected FlowRow max height <= 144.dp, got $pickerHeight", pickerHeight <= 145.dp)
+        compose.onNodeWithText(app.getString(R.string.screen_cancel)).assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.screen_save)).assertIsDisplayed()
+        captureDialog("room_overflow_before")
+
+        compose.onNodeWithText(app.getString(R.string.room_picker_create)).performScrollTo().performClick()
+        val addRoomDialog = isDialog() and hasAnyDescendant(hasText(app.getString(R.string.screen_add_room)))
+        compose.onNode(hasSetTextAction() and hasAnyAncestor(addRoomDialog)).performTextInput("书房")
+        compose.onNode(hasText(app.getString(R.string.screen_save)) and hasAnyAncestor(addRoomDialog)).performClick()
+        compose.waitForIdle()
+
+        compose.onNodeWithText("书房").performScrollTo().assertIsDisplayed().assertIsSelected()
+        compose.onNodeWithText("房间 1").assertIsNotSelected()
+        captureDialog("room_created_selected")
+
+        compose.onNodeWithText(app.getString(R.string.screen_save)).performClick()
+        assertEquals("书房", savedRoom)
+        assertEquals(0, clickSounds)
     }
 
     @Test
