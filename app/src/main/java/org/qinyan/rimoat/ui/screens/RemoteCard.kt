@@ -57,6 +57,7 @@ import org.qinyan.rimoat.data.RemoteProfile
 import org.qinyan.rimoat.data.db.IrBrand
 import org.qinyan.rimoat.i18n.cardBrandLabel
 import org.qinyan.rimoat.ui.components.CategoryIconBadge
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material.icons.rounded.MeetingRoom
 import androidx.compose.material.icons.rounded.Label
@@ -85,6 +86,8 @@ fun RemoteCard(
             showActions = false
         }
     }
+    // Observe in-place locale changes even when the card has no room stringResource call.
+    LocalConfiguration.current
     val visibleBrand = remote.cardBrandLabel(catalogBrand, LocalContext.current)
     val subtitle = when {
         remote.room.isNotBlank() && visibleBrand != null -> stringResource(R.string.screen_remote_room_brand, remote.room, visibleBrand)

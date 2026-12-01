@@ -11,16 +11,9 @@ fun RemoteProfile.localizedBrand(catalogBrand: IrBrand?, context: Context): Stri
     return catalogBrand.displayText.resolve(context)
 }
 
-/** Avoid repeating a catalog brand already present in the user-owned title in either catalog language. */
-fun RemoteProfile.cardBrandLabel(catalogBrand: IrBrand?, context: Context): String? {
-    val aliases = if (brandIdx == catalogBrand?.brandIdx && catalogBrand != null &&
-        brand in setOf(catalogBrand.nameCn, catalogBrand.nameEn)) {
-        listOf(catalogBrand.nameCn, catalogBrand.nameEn)
-    } else listOf(brand)
-    return localizedBrand(catalogBrand, context).takeIf { label ->
-        label.isNotBlank() && aliases.filter(String::isNotBlank).none { name.contains(it, ignoreCase = true) }
-    }
-}
+/** Resolve the non-blank brand subtitle for a remote card, localizing catalog brands in all cases. */
+fun RemoteProfile.cardBrandLabel(catalogBrand: IrBrand?, context: Context): String? =
+    localizedBrand(catalogBrand, context).takeIf(String::isNotBlank)
 
 val IrBrand.displayText: UiText.CatalogBrand get() = UiText.CatalogBrand(nameCn, nameEn, isOther)
 

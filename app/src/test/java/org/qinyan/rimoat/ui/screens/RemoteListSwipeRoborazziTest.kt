@@ -462,14 +462,42 @@ class RemoteListSwipeRoborazziTest {
                 setLocale(java.util.Locale.forLanguageTag(tag))
             }
             val context = app.createConfigurationContext(configuration)
-            assertEquals(if (tag.startsWith("zh")) "松下" else "Panasonic", profile.cardBrandLabel(brand, context))
-            assertNull(profile.copy(name = "松下电视").cardBrandLabel(brand, context))
-            assertNull(profile.copy(name = "Panasonic TV").cardBrandLabel(brand, context))
+            val expectedBrand = if (tag.startsWith("zh")) "松下" else "Panasonic"
+            assertEquals(expectedBrand, profile.cardBrandLabel(brand, context))
+            assertEquals(expectedBrand, profile.copy(name = "松下电视").cardBrandLabel(brand, context))
+            assertEquals(expectedBrand, profile.copy(name = "Panasonic TV").cardBrandLabel(brand, context))
             assertEquals("My brand", profile.copy(brand = "My brand").cardBrandLabel(brand, context))
+            assertEquals("My brand", profile.copy(name = "My brand TV", brand = "My brand", brandIdx = null).cardBrandLabel(brand, context))
             assertEquals("松下", profile.copy(brandIdx = null).cardBrandLabel(brand, context))
+            assertNull(profile.copy(brand = "", brandIdx = null).cardBrandLabel(brand, context))
         }
         assertEquals("Study TV", profile.name)
         assertEquals("松下", profile.brand)
+    }
+
+    @Test
+    @Config(qualifiers = "zh-rCN-w411dp-h891dp-mdpi")
+    fun brandSubtitlesAlwaysShownInHomeCardsZh() = verifyBrandSubtitlesOnHomeCards("zh", "松下")
+
+    @Test
+    @Config(qualifiers = "en-w411dp-h891dp-mdpi")
+    fun brandSubtitlesAlwaysShownInHomeCardsEn() = verifyBrandSubtitlesOnHomeCards("en", "Panasonic")
+
+    private fun verifyBrandSubtitlesOnHomeCards(name: String, expectedBrand: String) {
+        val withRoom = RemoteProfile("brand_with_room", "松下电视", brand = "松下", brandIdx = 48,
+            room = "Study", category = DeviceCategory.TV)
+        val withoutRoom = RemoteProfile("brand_without_room", "Panasonic TV", brand = "松下", brandIdx = 48,
+            category = DeviceCategory.TV)
+        val vm = showHome(listOf(withRoom, withoutRoom))
+        compose.waitUntil(5_000) {
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            vm.home.catalogBrands.value[48] != null
+        }
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription(app.getString(R.string.screen_remote_room_brand, "Study", expectedBrand))
+            .assertIsDisplayed()
+        compose.onNodeWithContentDescription(expectedBrand).assertIsDisplayed()
+        capture("brand_always_${name}")
     }
 
     @Test fun roomEditsKeepHomeFilterAndIndependentErrors() {
