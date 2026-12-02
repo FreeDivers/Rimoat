@@ -348,7 +348,9 @@ internal fun AppNavHost(
             }
         },
         retain = { it == AppScreen.RemoteList },
-        discardSavedStateOnExit = { it is AppScreen.RemoteControl || it is AppScreen.CustomRemoteWizard },
+        discardSavedStateOnExit = {
+            it is AppScreen.RemoteControl || it is AppScreen.CustomRemoteWizard || it is AppScreen.AddRemote
+        },
         transitionStyle = { from, to ->
             if (from == AppScreen.AddRemote && to == AppScreen.RemoteList &&
                 pendingCardFlight?.let { it.animationsEnabled && it.startBoundsInRoot != null } == true

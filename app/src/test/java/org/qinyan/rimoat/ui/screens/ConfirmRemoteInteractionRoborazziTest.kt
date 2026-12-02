@@ -323,6 +323,81 @@ class ConfirmRemoteInteractionRoborazziTest {
             scope.cancel()
         }
     }
+
+    @Test
+    fun leavingConfirmWhileEditingNameDiscardsTransientStateOnReentry() {
+        AppStrings.initialize(app)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val repository = RemoteRepository(app, scope)
+        val transmitter = IrTransmitterManager(app, scope)
+        val category = IrCategory(1, "电视", "TV", "tv")
+        val brand = IrBrand(1, "索尼", "Sony", "suoni", 1)
+        val model = IrRemoteModel("R_tv_1", 1, "电视", 1, "索尼", "Sony", 1, "方案1", 1)
+        val power = RemoteButton("power", "电源", rawPattern = listOf(9000, 4500, 560))
+        val catalog = object : IrCatalog {
+            override suspend fun getCategories() = listOf(category)
+            override suspend fun getBrandsForCategory(categoryId: Int, searchQuery: String) = listOf(brand)
+            override suspend fun getRemotesForBrand(categoryId: Int, brandIdx: Int) = listOf(model)
+            override suspend fun getTestKeysForRemote(remoteId: String) = power to null
+            override suspend fun buildRemoteProfile(model: IrRemoteModel, customName: String?) =
+                RemoteProfile(model.remoteId, customName ?: "索尼 电视", category = DeviceCategory.TV, buttons = listOf(power))
+        }
+        val store = ViewModelStore()
+        val vm = AddRemoteViewModel(catalog, repository, transmitter).also { store.put("add", it) }
+        try {
+            compose.setContent {
+                IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                    AddRemoteScreen(viewModel = vm, onBack = {}, onRemoteCreated = {})
+                }
+            }
+            compose.waitUntil(5_000) {
+                Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                vm.uiState.value.categories.isNotEmpty()
+            }
+            compose.runOnIdle { vm.selectCategory(category) }
+            compose.waitUntil(5_000) {
+                Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                vm.uiState.value.brands.isNotEmpty()
+            }
+            compose.runOnIdle { vm.selectBrand(brand) }
+            compose.waitUntil(5_000) {
+                Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                vm.uiState.value.step == AddRemoteStep.WIZARD
+            }
+            compose.runOnIdle { vm.proceedToConfirm() }
+            compose.waitUntil(5_000) {
+                Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                vm.uiState.value.step == AddRemoteStep.CONFIRM
+            }
+            compose.waitForIdle()
+
+            // Enter inline name edit mode, then leave CONFIRM via top-bar back button.
+            compose.onNodeWithText(app.getString(R.string.screen_edit_name)).performClick()
+            compose.waitForIdle()
+            compose.onNode(hasSetTextAction()).assertIsDisplayed()
+            compose.onNodeWithContentDescription(app.getString(R.string.screen_back)).performClick()
+            compose.waitUntil(5_000) {
+                Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                vm.uiState.value.step == AddRemoteStep.WIZARD
+            }
+            compose.waitForIdle()
+
+            // Re-enter CONFIRM and verify inline edit state was discarded and dropdown menu is open.
+            compose.onNodeWithText(app.getString(R.string.screen_use_code)).performClick()
+            compose.waitUntil(5_000) {
+                Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                vm.uiState.value.step == AddRemoteStep.CONFIRM
+            }
+            compose.waitForIdle()
+            compose.onAllNodes(hasSetTextAction()).assertCountEquals(0)
+            compose.onNodeWithText(app.getString(R.string.screen_edit_name)).assertIsDisplayed()
+            compose.onNodeWithText(app.getString(R.string.screen_edit_room)).assertIsDisplayed()
+        } finally {
+            compose.runOnIdle { store.clear() }
+            transmitter.release()
+            scope.cancel()
+        }
+    }
 }
 
 @RunWith(RobolectricTestRunner::class)
@@ -556,6 +631,39 @@ class ConfirmAndFlyInNavRoborazziTest {
             }
         } finally {
             Settings.Global.putFloat(app.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, originalScale)
+        }
+    }
+
+    @Test
+    fun secondAddFlowInSameSessionShowsConfirmDropdownMenu() {
+        app.themePreferences.setColorMode(AppColorMode.LIGHT)
+        val seed = RemoteProfile("seed_tv", "已有电视", category = DeviceCategory.TV)
+        runBlocking {
+            app.repository.awaitLoaded()
+            app.repository.saveRemote(seed)
+        }
+        ActivityScenario.launch(MainActivity::class.java).use {
+            compose.waitUntil(10_000) {
+                Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                compose.onAllNodesWithText(seed.name).fetchSemanticsNodes().isNotEmpty()
+            }
+
+            // First add flow: navigate to CONFIRM and save.
+            navigateToCatalogConfirm()
+            compose.onNodeWithText(app.getString(R.string.screen_save)).performScrollTo().performClick()
+            compose.waitUntil(10_000) {
+                Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                compose.onAllNodesWithTag("home_results").fetchSemanticsNodes().isNotEmpty() &&
+                    compose.onAllNodesWithTag("shared_flight_card_overlay").fetchSemanticsNodes().isEmpty()
+            }
+            compose.waitForIdle()
+
+            // Second add flow in the same session: navigate to CONFIRM again and verify dropdown menu is visible.
+            navigateToCatalogConfirm()
+            compose.waitForIdle()
+            compose.onNodeWithText(app.getString(R.string.screen_edit_name)).assertIsDisplayed()
+            compose.onNodeWithText(app.getString(R.string.screen_edit_room)).assertIsDisplayed()
+            capture("second_add_confirm_menu_visible")
         }
     }
 }

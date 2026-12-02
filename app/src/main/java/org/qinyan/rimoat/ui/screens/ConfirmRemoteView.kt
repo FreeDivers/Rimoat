@@ -129,13 +129,25 @@ fun ConfirmRemoteView(
     val brandLabel = (model?.brandDisplayName(context) ?: state.selectedBrand?.displayName(context))
         ?.takeIf(String::isNotBlank)
 
-    var isEditingName by rememberSaveable { mutableStateOf(false) }
-    var nameDraft by rememberSaveable(stateSaver = TextFieldValue.Saver) {
+    var isEditingName by rememberSaveable(state.sessionRevision, state.currentRemote?.remoteId) {
+        mutableStateOf(false)
+    }
+    var nameDraft by rememberSaveable(
+        state.sessionRevision,
+        state.currentRemote?.remoteId,
+        stateSaver = TextFieldValue.Saver
+    ) {
         mutableStateOf(TextFieldValue(committedName, TextRange(committedName.length)))
     }
-    var showRoomDialog by rememberSaveable { mutableStateOf(false) }
-    var roomDraft by rememberSaveable { mutableStateOf(state.room) }
-    var menuSuppressedForSave by rememberSaveable { mutableStateOf(false) }
+    var showRoomDialog by rememberSaveable(state.sessionRevision, state.currentRemote?.remoteId) {
+        mutableStateOf(false)
+    }
+    var roomDraft by rememberSaveable(state.sessionRevision, state.currentRemote?.remoteId) {
+        mutableStateOf(state.room)
+    }
+    var menuSuppressedForSave by rememberSaveable(state.sessionRevision, state.currentRemote?.remoteId) {
+        mutableStateOf(false)
+    }
     var latestCardBounds by remember { mutableStateOf<Rect?>(null) }
     val nameFocusRequester = remember { FocusRequester() }
 
@@ -188,7 +200,9 @@ fun ConfirmRemoteView(
             isEditingName = false
         }
         latestCardBounds?.let(onPreviewBoundsCaptured)
-        menuSuppressedForSave = true
+        if (state.currentRemote != null) {
+            menuSuppressedForSave = true
+        }
         onSave()
     }
 

@@ -155,7 +155,8 @@ fun AddRemoteScreen(
         contentKey = { it.step.name },
         isBack = { from, to -> to.step.ordinal < from.step.ordinal },
         backTarget = if (blocked) null else uiState.backPreview(),
-        onBack = { viewModel.handleBack() }
+        onBack = { viewModel.handleBack() },
+        discardSavedStateOnExit = { it.step == AddRemoteStep.CONFIRM }
     ) { stepState ->
         val title = when (stepState.step) {
             AddRemoteStep.CATEGORY -> stringResource(R.string.screen_choose_category)
