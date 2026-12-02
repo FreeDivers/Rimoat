@@ -25,6 +25,7 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.contentColorFor
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -54,7 +55,7 @@ fun ExpressiveSegmentedSurface(
     modifier: Modifier = Modifier,
     interactionSource: MutableInteractionSource? = null,
     containerColor: Color = ExpressiveSurface.card,
-    contentColor: Color = MaterialTheme.colorScheme.onSurface,
+    contentColor: Color = contentColorFor(containerColor),
     border: BorderStroke? = null,
     outerRadius: Dp = ExpressiveShapeTokens.SegmentedOuterRadius,
     innerRadius: Dp = ExpressiveShapeTokens.SegmentedInnerRadius,
@@ -120,13 +121,15 @@ fun ExpressiveSingleChoiceRow(
     val interactionSource = remember { MutableInteractionSource() }
     val shape = rememberSegmentedExpressiveShape(interactionSource, index, count)
     val colors = MaterialTheme.colorScheme
+    val inDialog = LocalExpressiveDialogSurface.current
+    val unselectedContainer = if (inDialog) ExpressiveSurface.dialogCard else ExpressiveSurface.card
     val containerColor by animateColorAsState(
-        targetValue = if (selected) colors.primaryContainer else ExpressiveSurface.card,
+        targetValue = if (selected) ExpressiveSurface.selectedCard else unselectedContainer,
         animationSpec = motion.fastEffectsSpec(),
         label = "ChoiceContainer"
     )
-    val contentColor = if (selected) colors.onPrimaryContainer else colors.onSurface
-    val supportingColor = if (selected) colors.onPrimaryContainer.copy(alpha = 0.85f) else colors.onSurfaceVariant
+    val contentColor = if (selected) ExpressiveSurface.onSelectedCard else colors.onSurface
+    val supportingColor = if (selected) ExpressiveSurface.onSelectedCard.copy(alpha = 0.85f) else colors.onSurfaceVariant
     val iconContainer by animateColorAsState(
         targetValue = if (selected) colors.primary else colors.surfaceContainerHigh,
         animationSpec = motion.fastEffectsSpec(),
@@ -182,7 +185,7 @@ fun ExpressiveSingleChoiceRow(
                     Icon(
                         imageVector = Icons.Rounded.CheckCircle,
                         contentDescription = null,
-                        tint = colors.primary,
+                        tint = contentColor,
                         modifier = Modifier.size(22.dp)
                     )
                 }
@@ -190,7 +193,9 @@ fun ExpressiveSingleChoiceRow(
             colors = ListItemDefaults.colors(
                 containerColor = Color.Transparent,
                 headlineColor = contentColor,
-                supportingColor = supportingColor
+                supportingColor = supportingColor,
+                leadingIconColor = contentColor,
+                trailingIconColor = contentColor
             )
         )
     }

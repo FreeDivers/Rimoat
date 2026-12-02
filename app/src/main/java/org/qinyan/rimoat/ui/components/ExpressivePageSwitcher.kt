@@ -36,9 +36,11 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.animation.core.animateDpAsState
 import org.qinyan.rimoat.ui.motion.AppMotion
+import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 
 /**
  * Centered pill track switcher for dual-page views (Controls / More, Test / All buttons).
@@ -54,18 +56,18 @@ fun ExpressivePageSwitcher(
     if (labels.size != 2) return
     val motion = AppMotion.current
     val colors = MaterialTheme.colorScheme
-    val trackColor = colors.surfaceContainerHighest
+    val trackColor = colors.surfaceContainerHigh
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 6.dp),
+            .padding(horizontal = 20.dp, vertical = 4.dp),
         contentAlignment = Alignment.Center
     ) {
         Surface(
             shape = CircleShape,
             color = trackColor,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+            modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp)
         ) {
             BoxWithConstraints(
                 modifier = Modifier.fillMaxWidth().padding(4.dp)
@@ -79,7 +81,7 @@ fun ExpressivePageSwitcher(
                 Box(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
                     Surface(
                         shape = CircleShape,
-                        color = colors.primary,
+                        color = ExpressiveSurface.selectedCard,
                         modifier = Modifier
                             .offset(x = indicatorOffset)
                             .width(segmentWidth)
@@ -92,7 +94,7 @@ fun ExpressivePageSwitcher(
                         labels.forEachIndexed { index, label ->
                             val isSelected = selectedIndex == index
                             val textColor by animateColorAsState(
-                                targetValue = if (isSelected) colors.onPrimary else colors.onSurfaceVariant,
+                                targetValue = if (isSelected) ExpressiveSurface.onSelectedCard else colors.onSurfaceVariant,
                                 animationSpec = motion.fastEffectsSpec(),
                                 label = "PageSwitcherText"
                             )
@@ -100,14 +102,14 @@ fun ExpressivePageSwitcher(
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxHeight()
-                                    .heightIn(min = 48.dp)
+                                    .heightIn(min = 40.dp)
                                     .clip(CircleShape)
                                     .semantics {
                                         selected = isSelected
                                         role = Role.Tab
                                     }
                                     .clickable(role = Role.Tab) { onSelect(index) }
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                    .padding(horizontal = 12.dp, vertical = 4.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
@@ -115,7 +117,8 @@ fun ExpressivePageSwitcher(
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                                     color = textColor,
-                                    softWrap = true,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                     textAlign = TextAlign.Center
                                 )
                             }

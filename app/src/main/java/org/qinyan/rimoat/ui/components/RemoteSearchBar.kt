@@ -20,6 +20,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -77,7 +78,12 @@ fun RemoteSearchBar(
     onQueryChange: (String) -> Unit,
     placeholder: String,
     modifier: Modifier = Modifier,
-    focusController: SearchFocusController? = null
+    focusController: SearchFocusController? = null,
+    containerColor: Color = if (ExpressiveSurface.isDark) {
+        MaterialTheme.colorScheme.surfaceContainerHigh
+    } else {
+        ExpressiveSurface.card
+    }
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = LocalFocusManager.current
@@ -120,7 +126,7 @@ fun RemoteSearchBar(
         },
         expanded = false,
         onExpandedChange = {},
-        colors = SearchBarDefaults.colors(containerColor = ExpressiveSurface.card),
+        colors = SearchBarDefaults.colors(containerColor = containerColor),
         windowInsets = WindowInsets(0)
     ) {}
 }

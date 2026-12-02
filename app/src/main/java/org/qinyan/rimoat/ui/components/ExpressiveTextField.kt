@@ -32,11 +32,10 @@ fun expressiveTextFieldColors(): TextFieldColors {
     val colorScheme = MaterialTheme.colorScheme
     val isDark = ExpressiveSurface.isDark
     val inDialog = LocalExpressiveDialogSurface.current
-    val unfocusedContainer = when {
-        inDialog && isDark -> colorScheme.surfaceContainerLow
-        inDialog -> colorScheme.surfaceContainerLowest
-        isDark -> colorScheme.surfaceContainerHigh
-        else -> colorScheme.surfaceContainer
+    val unfocusedContainer = if (inDialog) {
+        ExpressiveSurface.dialogCard
+    } else {
+        colorScheme.surfaceContainerHigh
     }
     val focusedContainer = lerp(
         unfocusedContainer,
@@ -49,7 +48,9 @@ fun expressiveTextFieldColors(): TextFieldColors {
         disabledContainerColor = unfocusedContainer.copy(alpha = 0.38f),
         focusedLabelColor = colorScheme.primary,
         focusedLeadingIconColor = colorScheme.primary,
+        errorContainerColor = colorScheme.errorContainer,
         errorTextColor = colorScheme.onErrorContainer,
+        errorLabelColor = colorScheme.onErrorContainer,
         errorSupportingTextColor = colorScheme.error
     )
 }

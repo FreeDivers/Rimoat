@@ -11,7 +11,7 @@ import androidx.compose.ui.semantics.semantics
 internal fun SectionHeader(text: String, modifier: Modifier = Modifier) {
     Text(
         text = text,
-        style = MaterialTheme.typography.titleMedium,
+        style = MaterialTheme.typography.labelLarge,
         color = MaterialTheme.colorScheme.primary,
         modifier = modifier.semantics { heading() }
     )

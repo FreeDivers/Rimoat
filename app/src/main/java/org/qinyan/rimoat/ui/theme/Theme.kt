@@ -177,6 +177,26 @@ object ExpressiveSurface {
             else -> MaterialTheme.colorScheme.surfaceContainerLow
         }
 
+    val sheetContainer: Color
+        @Composable @ReadOnlyComposable get() = if (isDark) {
+            MaterialTheme.colorScheme.surfaceContainerLow
+        } else {
+            MaterialTheme.colorScheme.surfaceContainer
+        }
+
+    val dialogCard: Color
+        @Composable @ReadOnlyComposable get() = if (isDark) {
+            MaterialTheme.colorScheme.surfaceContainerHighest
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLowest
+        }
+
+    val selectedCard: Color
+        @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.primaryContainer
+
+    val onSelectedCard: Color
+        @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.onPrimaryContainer
+
     val scrolledTopBar: Color
         @Composable @ReadOnlyComposable get() = if (isDark) {
             MaterialTheme.colorScheme.surfaceContainer

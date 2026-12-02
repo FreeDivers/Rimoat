@@ -5,7 +5,6 @@
 
 package org.qinyan.rimoat.ui.components
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -21,9 +20,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ToggleButton
@@ -43,6 +42,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.qinyan.rimoat.R
 import org.qinyan.rimoat.data.resolveRoomName
@@ -66,13 +66,11 @@ fun RoomPickerField(
         listOf("") + (rooms + createdRooms + room).filter { it.isNotBlank() }.distinct()
     }
     val colorScheme = MaterialTheme.colorScheme
-    val isDark = ExpressiveSurface.isDark
     val inDialog = LocalExpressiveDialogSurface.current
-    val uncheckedContainerColor = when {
-        inDialog && isDark -> colorScheme.surfaceContainerLow
-        inDialog -> colorScheme.surfaceContainerLowest
-        isDark -> colorScheme.surfaceContainerHigh
-        else -> colorScheme.surfaceContainer
+    val uncheckedContainerColor = if (inDialog) {
+        ExpressiveSurface.dialogCard
+    } else {
+        colorScheme.surfaceContainerHigh
     }
     val chipColors = ToggleButtonDefaults.colors(
         containerColor = uncheckedContainerColor,
@@ -117,23 +115,20 @@ fun RoomPickerField(
                             role = Role.RadioButton
                         }
                 ) {
-                    Text(label)
+                    Text(
+                        text = label,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
-            OutlinedButton(
+            FilledTonalButton(
                 onClick = {
                     name = ""
                     creating = true
                 },
                 enabled = enabled,
                 shapes = ButtonDefaults.shapes(),
-                colors = ButtonDefaults.outlinedButtonColors(
-                    contentColor = colorScheme.onSurfaceVariant
-                ),
-                border = BorderStroke(
-                    width = 1.dp,
-                    color = if (enabled) colorScheme.outlineVariant else colorScheme.outlineVariant.copy(alpha = 0.38f)
-                ),
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                 modifier = Modifier.heightIn(min = 48.dp)
             ) {
@@ -143,7 +138,11 @@ fun RoomPickerField(
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(Modifier.width(6.dp))
-                Text(stringResource(R.string.room_picker_create))
+                Text(
+                    text = stringResource(R.string.room_picker_create),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }
@@ -159,7 +158,7 @@ fun RoomPickerField(
                         onValueChange = { name = it.take(60) },
                         label = { Text(stringResource(R.string.screen_room_name)) },
                         modifier = Modifier.fillMaxWidth(),
-                        singleLine = false
+                        singleLine = true
                     )
                 }
             },

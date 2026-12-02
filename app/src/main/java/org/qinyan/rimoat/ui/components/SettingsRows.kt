@@ -81,7 +81,7 @@ internal fun SettingsChoiceAction(
         count = count,
         segmented = segmented,
     ) {
-        Box(Modifier.size(width = 24.dp, height = 48.dp)) {
+        Box(Modifier.size(24.dp)) {
             ExpressiveDropdownMenu(
                 expanded = expanded && active,
                 onDismissRequest = { expanded = false },
@@ -139,26 +139,30 @@ internal fun SettingsValueRow(
     val valueMinimum = remember(value, valueStyle, density, measurer) {
         with(density) { measurer.measure(value, valueStyle).multiParagraph.minIntrinsicWidth.toDp() + 1.dp }
     }
-    val trailingWidth = 4.dp + trailingIconSize
+    val trailingContainerSize = maxOf(24.dp, trailingIconSize)
+    val trailingWidth = 4.dp + trailingContainerSize
 
     val rowContent: @Composable () -> Unit = {
     BoxWithConstraints(
         modifier = modifier.fillMaxWidth()
             .clickable(interactionSource = interactionSource, indication = ripple(), enabled = enabled, role = Role.Button, onClick = onClick)
             .heightIn(min = 64.dp),
+        contentAlignment = Alignment.CenterStart,
     ) {
         if (maxWidth < 300.dp || titleMinimum + valueMinimum > maxWidth - 84.dp - trailingWidth) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Icon(icon, null, Modifier.size(24.dp), tint = secondaryColor)
-                Spacer(Modifier.width(12.dp))
+                Spacer(Modifier.width(16.dp))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(title, style = titleStyle)
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-                        Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(value, Modifier.weight(1f), color = secondaryColor, style = valueStyle)
                             Spacer(Modifier.width(4.dp))
-                            Icon(trailingIcon, null, Modifier.size(trailingIconSize), tint = secondaryColor)
+                            Box(Modifier.size(trailingContainerSize), contentAlignment = Alignment.Center) {
+                                Icon(trailingIcon, null, Modifier.size(trailingIconSize), tint = secondaryColor)
+                            }
                         }
                         trailingOverlay()
                     }
@@ -175,7 +179,7 @@ internal fun SettingsValueRow(
             minimumTextWidth <= maxWidth - (56.dp + trailingWidth) -> 8.dp
             else -> 4.dp
         }
-        val iconGap = if (compact) 8.dp else 16.dp
+        val iconGap = 16.dp
         val textGap = if (compact) 8.dp else 12.dp
         val textWidth = (maxWidth - horizontalPadding * 2 - 24.dp - iconGap - textGap - trailingWidth)
             .coerceAtLeast(2.dp)
@@ -201,7 +205,9 @@ internal fun SettingsValueRow(
                     Text(value, Modifier.weight(1f, fill = false), color = secondaryColor,
                         textAlign = TextAlign.End, style = valueStyle)
                     Spacer(Modifier.width(4.dp))
-                    Icon(trailingIcon, null, Modifier.size(trailingIconSize), tint = secondaryColor)
+                    Box(Modifier.size(trailingContainerSize), contentAlignment = Alignment.Center) {
+                        Icon(trailingIcon, null, Modifier.size(trailingIconSize), tint = secondaryColor)
+                    }
                 }
                 trailingOverlay()
             }
