@@ -181,7 +181,7 @@ class AddLearningLandscapeRoborazziTest {
         compose.setContent { SaveRemoteLandscapePreview() }
         compose.onNodeWithText("Living room").assertIsDisplayed()
         compose.onNodeWithText(app.getString(R.string.screen_edit_name)).assertIsDisplayed()
-        compose.onNodeWithText(app.getString(R.string.screen_edit_room)).assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.screen_edit_room_optional)).assertIsDisplayed()
         capture("preview_save")
     }
 

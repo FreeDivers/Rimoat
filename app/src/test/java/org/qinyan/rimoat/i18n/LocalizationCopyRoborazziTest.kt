@@ -165,7 +165,7 @@ class LocalizationCopyRoborazziTest {
         ).assertIsDisplayed()
         compose.onNodeWithContentDescription(brandText).assertIsDisplayed()
         compose.onNodeWithText(app.getString(R.string.screen_edit_name)).assertIsDisplayed()
-        compose.onNodeWithText(app.getString(R.string.screen_edit_room)).assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.screen_edit_room_optional)).assertIsDisplayed()
         capture("confirm_$localeSuffix")
     }
 
@@ -246,7 +246,7 @@ class LocalizationCopyRoborazziTest {
         ).assertIsDisplayed()
         compose.onNodeWithContentDescription("Example").assertIsDisplayed()
         compose.onNodeWithText(app.getString(R.string.screen_edit_name)).assertIsDisplayed()
-        compose.onNodeWithText(app.getString(R.string.screen_edit_room)).assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.screen_edit_room_optional)).assertIsDisplayed()
         capture("confirm_narrow_amoled_large")
     }
 
@@ -280,6 +280,6 @@ class LocalizationCopyRoborazziTest {
         compose.onNodeWithText("Example テレビ").assertIsDisplayed()
         compose.onNodeWithContentDescription("Example").assertIsDisplayed()
         compose.onNodeWithText(japaneseContext.getString(R.string.screen_edit_name)).assertIsDisplayed()
-        compose.onNodeWithText(japaneseContext.getString(R.string.screen_edit_room)).assertIsDisplayed()
+        compose.onNodeWithText(japaneseContext.getString(R.string.screen_edit_room_optional)).assertIsDisplayed()
     }
 }

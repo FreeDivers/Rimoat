@@ -208,6 +208,7 @@
     <string name="screen_search_short">搜索</string>
     <string name="screen_edit_name">编辑名称</string>
     <string name="screen_edit_room">编辑房间</string>
+    <string name="screen_edit_room_optional">编辑房间（可选）</string>
     <string name="screen_confirm_name">确认名称</string>
     <string name="screen_confirm">确定</string>
 </resources>

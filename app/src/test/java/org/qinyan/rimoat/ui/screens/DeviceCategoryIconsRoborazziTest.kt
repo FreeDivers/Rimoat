@@ -187,7 +187,7 @@ class DeviceCategoryIconsRoborazziTest {
                 }
             }
             assertEquals(2f, app.resources.configuration.fontScale, 0f)
-            compose.onNodeWithText(app.getString(R.string.screen_edit_room)).performClick()
+            compose.onNodeWithText(app.getString(R.string.screen_edit_room_optional)).performClick()
             compose.waitForIdle()
             compose.onNodeWithTag("room_picker").performScrollTo().assertIsDisplayed()
             compose.onNodeWithText(app.getString(R.string.room_picker_none)).assertIsSelected()

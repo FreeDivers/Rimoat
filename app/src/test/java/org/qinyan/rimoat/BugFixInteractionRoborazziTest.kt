@@ -554,7 +554,7 @@ class BugFixInteractionRoborazziTest {
             }
             compose.waitForIdle()
             compose.onNodeWithText(app.getString(R.string.screen_edit_name)).assertIsDisplayed()
-            compose.onNodeWithText(app.getString(R.string.screen_edit_room)).assertIsDisplayed()
+            compose.onNodeWithText(app.getString(R.string.screen_edit_room_optional)).assertIsDisplayed()
             capture("confirm_remote_before")
 
             compose.onNodeWithText(app.getString(R.string.screen_edit_name)).performClick()

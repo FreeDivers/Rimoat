@@ -209,6 +209,7 @@
     <string name="screen_search_short">Search</string>
     <string name="screen_edit_name">Edit name</string>
     <string name="screen_edit_room">Edit room</string>
+    <string name="screen_edit_room_optional">Edit room (optional)</string>
     <string name="screen_confirm_name">Confirm name</string>
     <string name="screen_confirm">Confirm</string>
 </resources>

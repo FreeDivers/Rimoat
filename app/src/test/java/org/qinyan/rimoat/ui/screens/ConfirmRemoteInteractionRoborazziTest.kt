@@ -158,14 +158,14 @@ class ConfirmRemoteInteractionRoborazziTest {
         compose.onNodeWithContentDescription(app.getString(R.string.screen_manage_name, "索尼 电视"))
             .assertDoesNotExist()
         compose.onNodeWithText(app.getString(R.string.screen_edit_name)).assertIsDisplayed()
-        compose.onNodeWithText(app.getString(R.string.screen_edit_room)).assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.screen_edit_room_optional)).assertIsDisplayed()
         capture("preview_light")
 
         // Tapping blank canvas outside the card/action rows keeps both action rows visible silently.
         compose.onRoot().performTouchInput { click(Offset(20f, 40f)) }
         compose.waitForIdle()
         compose.onNodeWithText(app.getString(R.string.screen_edit_name)).assertIsDisplayed()
-        compose.onNodeWithText(app.getString(R.string.screen_edit_room)).assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.screen_edit_room_optional)).assertIsDisplayed()
         assertEquals(0, clickSounds)
     }
 
@@ -221,20 +221,22 @@ class ConfirmRemoteInteractionRoborazziTest {
         compose.onNodeWithContentDescription(app.getString(R.string.screen_confirm_name)).performClick()
         compose.waitForIdle()
         assertEquals("书房电视", state.customRemoteName)
-        compose.onNodeWithText(app.getString(R.string.screen_edit_room)).assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.screen_edit_room_optional)).assertIsDisplayed()
 
         // Edit room dialog: Cancel discards draft and re-expands menu.
-        compose.onNodeWithText(app.getString(R.string.screen_edit_room)).performScrollTo().performClick()
+        compose.onNodeWithText(app.getString(R.string.screen_edit_room_optional)).performScrollTo().performClick()
         compose.waitForIdle()
         compose.onNode(isDialog()).assertIsDisplayed()
+        compose.onNode(hasText(app.getString(R.string.screen_edit_room)) and hasAnyAncestor(isDialog())).assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.screen_room_optional)).assertDoesNotExist()
         compose.onNodeWithText("卧室").performScrollTo().performClick()
         compose.onNode(hasText(app.getString(R.string.screen_cancel)) and hasAnyAncestor(isDialog())).performClick()
         compose.waitForIdle()
         assertEquals("", state.room)
-        compose.onNodeWithText(app.getString(R.string.screen_edit_room)).assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.screen_edit_room_optional)).assertIsDisplayed()
 
         // Edit room dialog: Confirm applies room and re-expands menu.
-        compose.onNodeWithText(app.getString(R.string.screen_edit_room)).performScrollTo().performClick()
+        compose.onNodeWithText(app.getString(R.string.screen_edit_room_optional)).performScrollTo().performClick()
         compose.waitForIdle()
         compose.onNodeWithText("客厅").performScrollTo().performClick()
         compose.onNodeWithText("客厅").assertIsSelected()
@@ -390,7 +392,7 @@ class ConfirmRemoteInteractionRoborazziTest {
             compose.waitForIdle()
             compose.onAllNodes(hasSetTextAction()).assertCountEquals(0)
             compose.onNodeWithText(app.getString(R.string.screen_edit_name)).assertIsDisplayed()
-            compose.onNodeWithText(app.getString(R.string.screen_edit_room)).assertIsDisplayed()
+            compose.onNodeWithText(app.getString(R.string.screen_edit_room_optional)).assertIsDisplayed()
         } finally {
             compose.runOnIdle { store.clear() }
             transmitter.release()
@@ -661,7 +663,7 @@ class ConfirmAndFlyInNavRoborazziTest {
             navigateToCatalogConfirm()
             compose.waitForIdle()
             compose.onNodeWithText(app.getString(R.string.screen_edit_name)).assertIsDisplayed()
-            compose.onNodeWithText(app.getString(R.string.screen_edit_room)).assertIsDisplayed()
+            compose.onNodeWithText(app.getString(R.string.screen_edit_room_optional)).assertIsDisplayed()
             capture("second_add_confirm_menu_visible")
         }
     }

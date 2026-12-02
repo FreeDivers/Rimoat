@@ -376,7 +376,7 @@ fun ConfirmRemoteView(
                                     }
                                 )
                                 .heightIn(min = 56.dp),
-                            headlineContent = { Text(stringResource(R.string.screen_edit_room)) },
+                            headlineContent = { Text(stringResource(R.string.screen_edit_room_optional)) },
                             leadingContent = { Icon(Icons.Rounded.MeetingRoom, contentDescription = null) },
                             trailingContent = { Icon(Icons.Rounded.ChevronRight, contentDescription = null) },
                             colors = ListItemDefaults.colors(
@@ -461,7 +461,8 @@ fun ConfirmRemoteView(
                         room = roomDraft,
                         rooms = rooms,
                         onRoomChange = { roomDraft = it },
-                        enabled = !effectiveSaving && !state.isLoading
+                        enabled = !effectiveSaving && !state.isLoading,
+                        showLabel = false
                     )
                 }
             },

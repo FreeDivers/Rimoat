@@ -55,7 +55,8 @@ fun RoomPickerField(
     rooms: List<String>,
     onRoomChange: (String) -> Unit,
     modifier: Modifier = Modifier,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    showLabel: Boolean = true
 ) {
     var creating by rememberSaveable { mutableStateOf(false) }
     var name by rememberSaveable { mutableStateOf("") }
@@ -81,12 +82,14 @@ fun RoomPickerField(
     val scrollState = rememberScrollState()
 
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            text = stringResource(R.string.screen_room_optional),
-            style = MaterialTheme.typography.labelLarge,
-            color = colorScheme.onSurfaceVariant,
-            modifier = Modifier.semantics { heading() }
-        )
+        if (showLabel) {
+            Text(
+                text = stringResource(R.string.screen_room_optional),
+                style = MaterialTheme.typography.labelLarge,
+                color = colorScheme.onSurfaceVariant,
+                modifier = Modifier.semantics { heading() }
+            )
+        }
         FlowRow(
             modifier = Modifier
                 .fillMaxWidth()
