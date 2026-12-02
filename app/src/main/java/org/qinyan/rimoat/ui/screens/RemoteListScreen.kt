@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.WindowInsets
@@ -532,7 +533,7 @@ fun RemoteListScreen(
                             }
                         }
                         }
-                        androidx.compose.material3.Button(onClick = onAddRemoteClick, modifier = Modifier.fillMaxWidth(), shapes = ButtonDefaults.shapes()) {
+                        androidx.compose.material3.Button(onClick = onAddRemoteClick, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shapes = ButtonDefaults.shapes()) {
                             Icon(Icons.Rounded.Add, contentDescription = null)
                             Spacer(Modifier.width(8.dp))
                             Text(stringResource(R.string.screen_add_remote))
@@ -566,8 +567,11 @@ fun RemoteListScreen(
             } else {
                 Column(Modifier.fillMaxSize()) {
                     ExpandSection(visible = !trulyEmpty) {
-                        Column {
-                            searchBar(Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                        Column(
+                            modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            searchBar(Modifier.padding(horizontal = 16.dp))
                             CategoryFilterBar(
                                 selectedCategory = selectedCategory,
                                 onSelectCategory = { viewModel.selectCategory(it) }

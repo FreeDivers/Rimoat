@@ -140,7 +140,7 @@ fun CategoryFilterBar(
     ButtonGroup(
         overflowIndicator = {},
         modifier = Modifier.fillMaxWidth().scrollEdgeFade(scroll).horizontalScroll(scroll)
-            .padding(horizontal = 16.dp, vertical = 4.dp).selectableGroup(),
+            .padding(horizontal = 16.dp).selectableGroup(),
         expandedRatio = .08f,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -218,7 +218,7 @@ internal fun RoomAndSortBar(
     val labelStyle = MaterialTheme.typography.labelLarge
     val roomTextWidth = textMeasurer.measure(AnnotatedString(selectedRoomLabel), labelStyle, maxLines = 1).size.width
     val sortTextWidth = textMeasurer.measure(AnnotatedString(sortStateLabel), labelStyle, maxLines = 1).size.width
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = horizontalPadding, vertical = 6.dp)) {
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = horizontalPadding)) {
         val rawRoomWidth = with(density) { roomTextWidth.toDp() } + 78.dp
         val wrapsRoomLabel = rawRoomWidth > maxWidth
         val targetRoomWidth = rawRoomWidth.coerceAtMost(maxWidth)
@@ -229,6 +229,7 @@ internal fun RoomAndSortBar(
         )
         val sortWidth = with(density) { sortTextWidth.toDp() } + 64.dp
         val expandedSort = maxWidth >= 300.dp && targetRoomWidth + 8.dp + sortWidth <= maxWidth
+        val buttonPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -242,18 +243,17 @@ internal fun RoomAndSortBar(
                     contentDescription = roomLabel
                     stateDescription = roomExpansionLabel
                 },
-                contentPadding = PaddingValues(start = 14.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
+                contentPadding = buttonPadding,
                 colors = ButtonDefaults.filledTonalButtonColors(
-                    containerColor = if (roomActive) MaterialTheme.colorScheme.secondaryContainer else ExpressiveSurface.card,
-                    contentColor = if (roomActive) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface
+                    containerColor = if (roomActive) MaterialTheme.colorScheme.primaryContainer else ExpressiveSurface.card,
+                    contentColor = if (roomActive) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
                 ),
                 shapes = ButtonDefaults.shapes()
             ) {
                 Icon(
                     Icons.Rounded.MeetingRoom,
                     contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                    tint = if (roomActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                    modifier = Modifier.size(18.dp)
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
@@ -262,10 +262,10 @@ internal fun RoomAndSortBar(
                     style = MaterialTheme.typography.labelLarge,
                     maxLines = if (wrapsRoomLabel) 2 else 1,
                     softWrap = wrapsRoomLabel,
-                    overflow = if (wrapsRoomLabel) TextOverflow.Ellipsis else TextOverflow.Clip
+                    overflow = TextOverflow.Ellipsis
                 )
                 Spacer(Modifier.width(4.dp))
-                Icon(Icons.Rounded.ArrowDropDown, contentDescription = null)
+                Icon(Icons.Rounded.ArrowDropDown, contentDescription = null, modifier = Modifier.size(18.dp))
             }
             val roomOptions = buildList {
                 add(null to allRoomsLabel)
@@ -291,20 +291,29 @@ internal fun RoomAndSortBar(
             }
         }
         Box(Modifier.animateContentSize(motion.defaultSpatialSpec())) {
+            val sortActive = recentFirst
             FilledTonalButton(
                 onClick = { showSort = true },
                 modifier = Modifier.heightIn(min = 48.dp).semantics {
                     contentDescription = sortLabel
                     stateDescription = sortStateLabel
                 },
-                contentPadding = if (expandedSort) PaddingValues(horizontal = 16.dp, vertical = 8.dp)
-                    else PaddingValues(12.dp),
+                colors = ButtonDefaults.filledTonalButtonColors(
+                    containerColor = if (sortActive) MaterialTheme.colorScheme.primaryContainer else ExpressiveSurface.card,
+                    contentColor = if (sortActive) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+                ),
+                contentPadding = buttonPadding,
                 shapes = ButtonDefaults.shapes()
             ) {
-                Icon(Icons.AutoMirrored.Rounded.Sort, contentDescription = null, modifier = Modifier.size(24.dp))
+                Icon(Icons.AutoMirrored.Rounded.Sort, contentDescription = null, modifier = Modifier.size(18.dp))
                 if (expandedSort) {
                     Spacer(Modifier.width(8.dp))
-                    Text(sortStateLabel, maxLines = 1)
+                    Text(
+                        sortStateLabel,
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
             val sortOptions = listOf(

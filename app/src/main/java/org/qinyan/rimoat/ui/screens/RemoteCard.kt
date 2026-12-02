@@ -34,6 +34,7 @@ import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.MenuDefaults
 import org.qinyan.rimoat.ui.components.ExpressiveDropdownMenuGroup
 import org.qinyan.rimoat.ui.components.ExpressiveDropdownMenuPopup
 import org.qinyan.rimoat.ui.components.ExpressiveMenuItem
@@ -52,6 +53,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
@@ -85,6 +87,8 @@ internal fun RemoteCardContent(
     reserveFavoriteSpace: Boolean = true,
     textColumnModifier: Modifier = Modifier,
     titleContent: (@Composable () -> Unit)? = null,
+    titleColor: Color = MaterialTheme.colorScheme.onSurface,
+    subtitleColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     trailingAction: @Composable () -> Unit
 ) {
     val subtitle = when {
@@ -114,6 +118,9 @@ internal fun RemoteCardContent(
                     text = name,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Medium,
+                    color = titleColor,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                     softWrap = true
                 )
             }
@@ -125,17 +132,23 @@ internal fun RemoteCardContent(
                 ) {
                     if (room.isNotBlank()) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Icon(Icons.Rounded.MeetingRoom, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(room, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Icon(Icons.Rounded.MeetingRoom, null, Modifier.size(14.dp), tint = subtitleColor)
+                            Text(
+                                room,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = subtitleColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                     visibleBrand?.let { brand ->
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Icon(Icons.Rounded.Label, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Icon(Icons.Rounded.Label, null, Modifier.size(14.dp), tint = subtitleColor)
                             Text(
                                 brand,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = subtitleColor,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -228,6 +241,8 @@ fun RemoteCard(
         else -> highlightProgress.value.coerceIn(0f, 1f)
     }
     val containerColor = lerp(ExpressiveSurface.card, MaterialTheme.colorScheme.primaryContainer, highlightFraction)
+    val titleColor = lerp(MaterialTheme.colorScheme.onSurface, MaterialTheme.colorScheme.onPrimaryContainer, highlightFraction)
+    val subtitleColor = lerp(MaterialTheme.colorScheme.onSurfaceVariant, MaterialTheme.colorScheme.onPrimaryContainer, highlightFraction)
     var showActions by remember { mutableStateOf(false) }
     var actionAfterDismiss by remember { mutableStateOf<(() -> Unit)?>(null) }
     val closeWithAction: (() -> Unit) -> Unit = { action ->
@@ -243,7 +258,7 @@ fun RemoteCard(
         onClick = onClick,
         shape = cardShape,
         interactionSource = interactionSource,
-        colors = CardDefaults.cardColors(containerColor = containerColor),
+        colors = CardDefaults.cardColors(containerColor = containerColor, contentColor = titleColor),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp, pressedElevation = 0.dp,
             focusedElevation = 0.dp, hoveredElevation = 0.dp, draggedElevation = 0.dp),
         modifier = modifier.fillMaxWidth()) {
@@ -252,7 +267,9 @@ fun RemoteCard(
             icon = getCategoryIcon(remote),
             room = remote.room,
             visibleBrand = visibleBrand,
-            isFavorite = remote.isFavorite
+            isFavorite = remote.isFavorite,
+            titleColor = titleColor,
+            subtitleColor = subtitleColor
         ) {
             Box {
                 ActionIconButton(stringResource(R.string.screen_manage_name, remote.name), onClick = { showActions = true }) {
@@ -306,6 +323,10 @@ fun RemoteCard(
                             text = { Text(stringResource(R.string.screen_trash_remote)) },
                             index = 0,
                             count = 1,
+                            colors = MenuDefaults.itemColors(
+                                textColor = MaterialTheme.colorScheme.error,
+                                leadingIconColor = MaterialTheme.colorScheme.error
+                            ),
                             leadingIcon = { Icon(Icons.Rounded.DeleteOutline, contentDescription = null) }
                         )
                     }
