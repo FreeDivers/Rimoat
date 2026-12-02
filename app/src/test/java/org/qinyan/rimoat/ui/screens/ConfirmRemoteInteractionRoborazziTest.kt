@@ -156,13 +156,12 @@ class ConfirmRemoteInteractionRoborazziTest {
         compose.onNodeWithContentDescription(app.getString(R.string.screen_remote_room_brand, "客厅", "索尼"))
             .assertIsDisplayed()
         compose.onNodeWithContentDescription(app.getString(R.string.screen_manage_name, "索尼 电视"))
-            .assertIsDisplayed()
-            .assertIsNotEnabled()
+            .assertDoesNotExist()
         compose.onNodeWithText(app.getString(R.string.screen_edit_name)).assertIsDisplayed()
         compose.onNodeWithText(app.getString(R.string.screen_edit_room)).assertIsDisplayed()
         capture("preview_light")
 
-        // Tapping blank canvas outside the card/menu does not close the anchored menu.
+        // Tapping blank canvas outside the card/action rows keeps both action rows visible silently.
         compose.onRoot().performTouchInput { click(Offset(20f, 40f)) }
         compose.waitForIdle()
         compose.onNodeWithText(app.getString(R.string.screen_edit_name)).assertIsDisplayed()
