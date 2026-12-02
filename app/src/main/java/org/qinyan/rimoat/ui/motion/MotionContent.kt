@@ -56,14 +56,12 @@ private class Scene<T>(
     val back: Boolean,
     val direction: Float,
     val style: MotionTransitionStyle = MotionTransitionStyle.SLIDE,
-    private val initialProgress: Float = 0f
+    initialProgress: Float = 0f
 ) {
     val progress = Animatable(initialProgress)
     var reverting = false
 
-    fun offset(outgoing: Boolean): Float = pageOffset(
-        progress.value, outgoing, back, direction, minimumProgress = minOf(0f, initialProgress)
-    )
+    fun offset(outgoing: Boolean): Float = pageOffset(progress.value, outgoing, back, direction)
 }
 
 /**
@@ -129,9 +127,9 @@ fun <T : Any> MotionContent(
             scene = next
             try {
                 val spec = if (style == MotionTransitionStyle.CROSSFADE) {
-                    motion.defaultEffectsSpec<Float>()
+                    motion.slowEffectsSpec<Float>()
                 } else {
-                    motion.defaultSpatialSpec<Float>()
+                    AppMotion.pageSpatialSpec<Float>()
                 }
                 next.progress.animateTo(1f, spec)
                 if (scene === next) settled = latestTarget
@@ -160,7 +158,7 @@ fun <T : Any> MotionContent(
         }
         pending.reverting = true
         try {
-            pending.progress.animateTo(0f, motion.fastSpatialSpec())
+            pending.progress.animateTo(0f, AppMotion.pageRevertSpatialSpec())
         } finally {
             if (scene === pending) scene = null
             if (pendingBack === pending) pendingBack = null
@@ -211,18 +209,18 @@ fun <T : Any> MotionContent(
                 } else if (scene === preview) {
                     val progress = checkNotNull(preview).progress
                     if (stillValid) {
-                        progress.animateTo(1f, motion.defaultSpatialSpec())
+                        progress.animateTo(1f, AppMotion.pageSpatialSpec())
                         if (scene === preview && contentKey(latestTarget) == contentKey(origin) &&
                             latestBack?.let(contentKey) == contentKey(destination)
                         ) {
                             pendingBack = preview
                             latestOnBack()
                         } else if (scene === preview) {
-                            progress.animateTo(0f, motion.fastSpatialSpec())
+                            progress.animateTo(0f, AppMotion.pageRevertSpatialSpec())
                             if (scene === preview) scene = null
                         }
                     } else {
-                        progress.animateTo(0f, motion.fastSpatialSpec())
+                        progress.animateTo(0f, AppMotion.pageRevertSpatialSpec())
                         if (scene === preview) scene = null
                     }
                 }
@@ -230,7 +228,7 @@ fun <T : Any> MotionContent(
                 val cancelledScene = preview
                 if (cancelledScene != null && scene === cancelledScene && pendingBack !== cancelledScene) {
                     withContext(NonCancellable) {
-                        cancelledScene.progress.animateTo(0f, motion.fastSpatialSpec())
+                        cancelledScene.progress.animateTo(0f, AppMotion.pageRevertSpatialSpec())
                     }
                 }
                 throw cancelled
@@ -341,14 +339,10 @@ internal fun pageOffset(
     progress: Float,
     outgoing: Boolean,
     back: Boolean,
-    direction: Float,
-    minimumProgress: Float = 0f
-): Float {
-    val p = progress.coerceIn(minimumProgress, 1f)
-    return direction * when {
-        back && outgoing -> p
-        back -> (p - 1f) * 0.25f
-        outgoing -> -p * 0.25f
-        else -> 1f - p
-    }
+    direction: Float
+): Float = direction * when {
+    back && outgoing -> progress
+    back -> (progress - 1f) * 0.25f
+    outgoing -> -progress * 0.25f
+    else -> 1f - progress
 }

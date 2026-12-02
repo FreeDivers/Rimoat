@@ -1,9 +1,11 @@
 package org.qinyan.rimoat.ui.motion
 
 import androidx.compose.animation.*
+import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.rememberTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MotionScheme
@@ -26,6 +28,15 @@ import androidx.compose.ui.window.PopupProperties
 object AppMotion {
     val current: MotionScheme
         @Composable @ReadOnlyComposable get() = MaterialTheme.motionScheme
+
+    fun <T> pageSpatialSpec() = spring<T>(dampingRatio = 0.95f, stiffness = 300f)
+    fun <T> pageRevertSpatialSpec() = spring<T>(dampingRatio = 0.95f, stiffness = 700f)
+    fun <T> dismissSpatialSpec() = spring<T>(dampingRatio = 1.0f, stiffness = 700f)
+    fun <T> compactDismissSpatialSpec() = spring<T>(dampingRatio = 1.0f, stiffness = 1400f)
+    fun <T> highlightEffectsSpec() = spring<T>(dampingRatio = 1.0f, stiffness = 350f)
+
+    internal fun <T> compactExpandSpatialSpec() = spring<T>(dampingRatio = 0.8f, stiffness = 800f)
+    internal fun <T> dialogEnterSpatialSpec() = spring<T>(dampingRatio = 0.85f, stiffness = 480f)
 }
 
 @Composable
@@ -38,22 +49,29 @@ fun FadeVisibility(visible: Boolean, content: @Composable () -> Unit) {
     ) { content() }
 }
 
-/** Fixed-height content crossfade; variable-height transitions should use [StateSwap]. */
+/** Fixed-height crossfade. Use fast effects for small elements and slow effects for full pages. */
 @Composable
-fun <T> StateFade(target: T, modifier: Modifier = Modifier, contentKey: (T) -> Any? = { it }, content: @Composable (T) -> Unit) {
-    val motion = AppMotion.current
+fun <T> StateFade(
+    target: T,
+    modifier: Modifier = Modifier,
+    contentKey: (T) -> Any? = { it },
+    enterSpec: FiniteAnimationSpec<Float> = AppMotion.current.defaultEffectsSpec(),
+    exitSpec: FiniteAnimationSpec<Float> = AppMotion.current.fastEffectsSpec(),
+    content: @Composable (T) -> Unit
+) {
     AnimatedContent(target, modifier, transitionSpec = {
-        (fadeIn(motion.defaultEffectsSpec()) togetherWith
-            fadeOut(motion.fastEffectsSpec())).using(null)
+        (fadeIn(enterSpec) togetherWith fadeOut(exitSpec)).using(null)
     }, contentKey = contentKey, label = "StateChange") { content(it) }
 }
 
-/** Variable-height content transition with theme spatial sizing so container bounds never snap. */
+/** Crossfade with the same effects options as [StateFade] and theme spatial sizing. */
 @Composable
 fun <T> StateSwap(
     target: T,
     modifier: Modifier = Modifier,
     contentKey: (T) -> Any? = { it },
+    enterSpec: FiniteAnimationSpec<Float> = AppMotion.current.defaultEffectsSpec(),
+    exitSpec: FiniteAnimationSpec<Float> = AppMotion.current.fastEffectsSpec(),
     content: @Composable (T) -> Unit
 ) {
     val motion = AppMotion.current
@@ -61,8 +79,7 @@ fun <T> StateSwap(
         targetState = target,
         modifier = modifier,
         transitionSpec = {
-            (fadeIn(motion.defaultEffectsSpec()) togetherWith
-                fadeOut(motion.fastEffectsSpec()))
+            (fadeIn(enterSpec) togetherWith fadeOut(exitSpec))
                 .using(SizeTransform { _, _ -> motion.defaultSpatialSpec() })
         },
         contentKey = contentKey,
@@ -81,7 +98,7 @@ fun <T : Any> InlineNotice(
     if (value != null) {
         lastValue = value
     }
-    ExpandSection(visible = value != null, modifier = modifier) {
+    ExpandSection(visible = value != null, modifier = modifier, compact = true) {
         lastValue?.let { content(it) }
     }
 }
@@ -114,7 +131,9 @@ fun <T : Any> MotionPopup(
         ) {
             val transition = rememberTransition(visibleState, label = "MotionPopup")
             val scale by transition.animateFloat(
-                transitionSpec = { motion.fastSpatialSpec() },
+                transitionSpec = {
+                    if (targetState) motion.fastSpatialSpec() else AppMotion.compactDismissSpatialSpec()
+                },
                 label = "MotionPopupScale"
             ) { shown -> if (shown) 1f else 0.9f }
             val alpha by transition.animateFloat(

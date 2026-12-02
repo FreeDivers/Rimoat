@@ -134,4 +134,11 @@ class MotionNavigationTest {
         assertEquals(0f, pageOffset(0f, true, true, -1f), 0f)
         assertEquals(0f, pageOffset(0f, true, true, 1f), 0f)
     }
+
+    @Test fun slideOffsetPreservesSpringMotionPastTheEndpoints() {
+        for (direction in listOf(1f, -1f)) {
+            assertTrue(direction * pageOffset(1.0001f, false, false, direction) < 0f)
+            assertTrue(direction * pageOffset(-0.0001f, true, true, direction) < 0f)
+        }
+    }
 }

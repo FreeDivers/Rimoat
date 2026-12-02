@@ -44,11 +44,11 @@ private fun Modifier.dialogMotion(): Modifier {
     }
     val transition = rememberTransition(transitionState, label = "DialogEnter")
     val scale by transition.animateFloat(
-        transitionSpec = { motion.fastSpatialSpec() },
+        transitionSpec = { AppMotion.dialogEnterSpatialSpec() },
         label = "DialogEnterScale"
     ) { entered -> if (entered) 1f else 0.94f }
     val alpha by transition.animateFloat(
-        transitionSpec = { motion.fastEffectsSpec() },
+        transitionSpec = { motion.defaultEffectsSpec() },
         label = "DialogEnterAlpha"
     ) { entered -> if (entered) 1f else 0f }
     return this

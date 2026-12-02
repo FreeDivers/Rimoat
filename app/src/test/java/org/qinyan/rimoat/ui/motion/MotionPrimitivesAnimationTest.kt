@@ -1,6 +1,10 @@
 package org.qinyan.rimoat.ui.motion
 
 import android.app.Application
+import android.view.animation.AnimationSet
+import android.view.animation.AnimationUtils
+import android.view.animation.PathInterpolator
+import android.view.animation.Transformation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.height
@@ -13,27 +17,39 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupProperties
+import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
+import com.github.takahirom.roborazzi.LosslessWebPImageIoFormat
+import com.github.takahirom.roborazzi.RoborazziOptions
+import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.qinyan.rimoat.R
 import org.qinyan.rimoat.ui.theme.IrRemoteTheme
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
@@ -42,22 +58,34 @@ import org.robolectric.annotation.LooperMode
 @Config(sdk = [35], qualifiers = "en-w411dp-h891dp-port-mdpi", application = Application::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @LooperMode(LooperMode.Mode.PAUSED)
+@OptIn(ExperimentalRoborazziApi::class)
 class MotionPrimitivesAnimationTest {
 
     @get:Rule
     val compose = createComposeRule()
 
+    private val screenshotOptions = RoborazziOptions(
+        recordOptions = RoborazziOptions.RecordOptions(imageIoFormat = LosslessWebPImageIoFormat())
+    )
+
     @Test
     fun motionAlertDialogEntersWithComposeAlphaTransition() {
         compose.mainClock.autoAdvance = false
+        var confirmed by mutableStateOf(false)
         compose.setContent {
             IrRemoteTheme(darkTheme = false, dynamicColor = false) {
-                MotionAlertDialog(
-                    onDismissRequest = {},
-                    title = { Text("Confirm") },
-                    text = { Text("Dialog content") },
-                    confirmButton = { TextButton(onClick = {}) { Text("OK") } }
-                )
+                if (confirmed) {
+                    Surface(Modifier.size(200.dp, 64.dp).testTag("dialog_result")) {
+                        Box(contentAlignment = Alignment.Center) { Text("Confirmed") }
+                    }
+                } else {
+                    MotionAlertDialog(
+                        onDismissRequest = {},
+                        title = { Text("Confirm") },
+                        text = { Text("Dialog content") },
+                        confirmButton = { TextButton(onClick = { confirmed = true }) { Text("OK") } }
+                    )
+                }
             }
         }
 
@@ -73,10 +101,42 @@ class MotionPrimitivesAnimationTest {
             midMaxAlpha in 1..254
         )
 
-        compose.mainClock.advanceTimeBy(1_000L)
+        settleAnimations()
         val settledBitmap = compose.onNode(isDialog()).captureToImage().asAndroidBitmap()
         val settledMaxAlpha = maxPixelAlpha(settledBitmap)
         assertEquals("Settled dialog should reach full opacity", 255, settledMaxAlpha)
+        compose.onNode(isDialog()).captureRoboImage(
+            "src/test/screenshots/motion_dialog_confirm.webp", roborazziOptions = screenshotOptions
+        )
+
+        compose.onNodeWithText("OK").performTouchInput { click() }
+        settleAnimations()
+        compose.onNode(isDialog()).assertDoesNotExist()
+        compose.onNodeWithText("Confirmed").assertExists()
+        compose.onNodeWithTag("dialog_result").captureRoboImage(
+            "src/test/screenshots/motion_dialog_confirmed.webp", roborazziOptions = screenshotOptions
+        )
+    }
+
+    @Test
+    fun dialogWindowExitUsesSharedEasingForFadeAndScale() {
+        val animation = AnimationUtils.loadAnimation(RuntimeEnvironment.getApplication(), R.anim.dialog_exit) as AnimationSet
+        assertEquals(150L, animation.duration)
+        assertTrue(animation.interpolator is PathInterpolator)
+
+        animation.initialize(200, 100, 200, 100)
+        animation.startTime = 0L
+        val frame = Transformation()
+        animation.getTransformation(75L, frame)
+        assertEquals(1f - animation.interpolator.getInterpolation(0.5f), frame.alpha, 0.001f)
+
+        frame.clear()
+        animation.getTransformation(150L, frame)
+        val edges = floatArrayOf(0f, 0f, 200f, 100f)
+        frame.matrix.mapPoints(edges)
+        assertEquals(0f, frame.alpha, 0.001f)
+        assertEquals(0.96f, (edges[2] - edges[0]) / 200f, 0.001f)
+        assertEquals(0.96f, (edges[3] - edges[1]) / 100f, 0.001f)
     }
 
     @Test
@@ -93,9 +153,10 @@ class MotionPrimitivesAnimationTest {
                     ) { value ->
                         Surface(
                             modifier = Modifier.size(56.dp).testTag("motion_popup_content"),
-                            color = Color.Red
+                            color = Color.Red,
+                            contentColor = Color.Black
                         ) {
-                            Text(value.toString())
+                            Box(contentAlignment = Alignment.Center) { Text(value.toString()) }
                         }
                     }
                 }
@@ -116,10 +177,12 @@ class MotionPrimitivesAnimationTest {
             initialRedness < 255
         )
 
-        compose.mainClock.advanceTimeBy(1_000L)
-        compose.waitForIdle()
+        settleAnimations()
         val settledBitmap = compose.onNode(isPopup()).captureToImage().asAndroidBitmap()
         assertEquals(255, maxRedOverGreen(settledBitmap))
+        compose.onNodeWithTag("motion_popup_content").captureRoboImage(
+            "src/test/screenshots/motion_popup_shown.webp", roborazziOptions = screenshotOptions
+        )
 
         Snapshot.withMutableSnapshot { letter = null }
         compose.mainClock.advanceTimeByFrame()
@@ -132,9 +195,11 @@ class MotionPrimitivesAnimationTest {
             "Exiting popup should fade smoothly instead of snapping (redness=$exitingRedness)",
             exitingRedness in 1..254
         )
+        compose.onNodeWithTag("motion_popup_content").captureRoboImage(
+            "src/test/screenshots/motion_popup_exiting.webp", roborazziOptions = screenshotOptions
+        )
 
-        compose.mainClock.advanceTimeBy(1_000L)
-        compose.waitForIdle()
+        settleAnimations()
         assertTrue(compose.onAllNodesWithTag("motion_popup_content").fetchSemanticsNodes().isEmpty())
     }
 
@@ -144,15 +209,16 @@ class MotionPrimitivesAnimationTest {
         var expanded by mutableStateOf(false)
         compose.setContent {
             IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                val slowEffects = AppMotion.current.slowEffectsSpec<Float>()
                 Box(Modifier.testTag("swap_container")) {
-                    StateSwap(expanded) { isExpanded ->
+                    StateSwap(expanded, enterSpec = slowEffects, exitSpec = slowEffects) { isExpanded ->
                         Box(Modifier.width(120.dp).height(if (isExpanded) 180.dp else 40.dp))
                     }
                 }
             }
         }
 
-        compose.mainClock.advanceTimeBy(1_000L)
+        settleAnimations()
         val collapsedHeight = compose.onNodeWithTag("swap_container").fetchSemanticsNode().boundsInRoot.height
 
         expanded = true
@@ -163,7 +229,7 @@ class MotionPrimitivesAnimationTest {
         compose.mainClock.advanceTimeBy(96L)
         val midHeight = compose.onNodeWithTag("swap_container").fetchSemanticsNode().boundsInRoot.height
 
-        compose.mainClock.advanceTimeBy(1_000L)
+        settleAnimations()
         val expandedHeight = compose.onNodeWithTag("swap_container").fetchSemanticsNode().boundsInRoot.height
 
         assertTrue(
@@ -191,8 +257,7 @@ class MotionPrimitivesAnimationTest {
 
         Snapshot.withMutableSnapshot { errorMessage = "Invalid remote name" }
         compose.mainClock.advanceTimeByFrame()
-        compose.mainClock.advanceTimeBy(1_000L)
-        compose.waitForIdle()
+        settleAnimations()
         val shownHeight = compose.onNodeWithTag("notice_host").fetchSemanticsNode().boundsInRoot.height
         val noticeNodes = compose.onAllNodesWithText("Invalid remote name").fetchSemanticsNodes().size
         assertTrue("Expanded notice should have positive height (shownHeight=$shownHeight, noticeNodes=$noticeNodes)", shownHeight > 10f)
@@ -215,11 +280,66 @@ class MotionPrimitivesAnimationTest {
             collapsingHeight > 0f && collapsingHeight < shownHeight
         )
 
-        compose.mainClock.advanceTimeBy(1_000L)
-        compose.waitForIdle()
+        settleAnimations()
         val collapsedHeight = compose.onNodeWithTag("notice_host").fetchSemanticsNode().boundsInRoot.height
         assertEquals(0f, collapsedHeight, 0.5f)
         assertTrue(compose.onAllNodesWithText("Invalid remote name").fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
+    fun compactSectionCollapsesFasterThanDefaultAfterTap() {
+        compose.mainClock.autoAdvance = false
+        var visible by mutableStateOf(true)
+        compose.setContent {
+            IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                Surface(Modifier.width(240.dp).testTag("section_host")) {
+                    Column {
+                        TextButton(onClick = { visible = false }, enabled = visible) { Text("Hide details") }
+                        Box(Modifier.testTag("default_section")) {
+                            ExpandSection(visible) { Text("Details", Modifier.height(72.dp)) }
+                        }
+                        Box(Modifier.testTag("compact_section")) {
+                            InlineNotice("Invalid remote name".takeIf { visible }) { message ->
+                                Text(message, Modifier.height(72.dp))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        val defaultSection = compose.onNodeWithTag("default_section")
+        val compactSection = compose.onNodeWithTag("compact_section")
+        val fullHeight = defaultSection.fetchSemanticsNode().boundsInRoot.height
+        assertEquals(fullHeight, compactSection.fetchSemanticsNode().boundsInRoot.height, 0.5f)
+        compose.onNodeWithTag("section_host").captureRoboImage(
+            "src/test/screenshots/motion_sections_shown.webp", roborazziOptions = screenshotOptions
+        )
+
+        val hideButton = compose.onNodeWithText("Hide details")
+        hideButton.performClick()
+        compose.mainClock.advanceTimeUntil(250L) {
+            defaultSection.fetchSemanticsNode().boundsInRoot.height < fullHeight
+        }
+        hideButton.assertIsNotEnabled()
+        val defaultHeight = defaultSection.fetchSemanticsNode().boundsInRoot.height
+        val compactHeight = compactSection.fetchSemanticsNode().boundsInRoot.height
+        assertTrue(
+            "Compact section should shrink faster ($compactHeight < $defaultHeight < $fullHeight)",
+            compactHeight > 0f && compactHeight < defaultHeight
+        )
+
+        settleAnimations()
+        compose.onNodeWithText("Details").assertDoesNotExist()
+        compose.onNodeWithText("Invalid remote name").assertDoesNotExist()
+        compose.onNodeWithTag("section_host").captureRoboImage(
+            "src/test/screenshots/motion_sections_hidden.webp", roborazziOptions = screenshotOptions
+        )
+    }
+
+    private fun settleAnimations() {
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
     }
 
     private fun maxRedOverGreen(bitmap: android.graphics.Bitmap): Int {

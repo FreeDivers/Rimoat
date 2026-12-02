@@ -11,6 +11,7 @@ import androidx.navigationevent.findViewTreeNavigationEventDispatcherOwner
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -23,6 +24,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ActivityScenario
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.LosslessWebPImageIoFormat
@@ -124,7 +126,7 @@ class PredictiveBackRoborazziTest {
                 compose.onNodeWithText(app.getString(R.string.settings_title)).assertIsDisplayed()
                 capture("settings_entering_right_back_cancelled")
                 assertEquals("Cancellation must fully restore the Settings page", 0, changedSamples(stableSettings, frame()))
-                compose.onNodeWithContentDescription(app.getString(R.string.common_back)).performClick()
+                compose.onNodeWithContentDescription(app.getString(R.string.common_back)).performTouchInput { click() }
                 compose.onNodeWithContentDescription(app.getString(R.string.screen_settings)).assertIsDisplayed()
                 compose.onNodeWithText(app.getString(R.string.screen_add_remote)).assertIsDisplayed()
             } finally {
