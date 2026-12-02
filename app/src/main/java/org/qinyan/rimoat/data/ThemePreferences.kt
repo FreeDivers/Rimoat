@@ -43,6 +43,12 @@ class ThemePreferences(context: Context) {
     private val _suppressRotationPrompt = MutableStateFlow(prefs.getBoolean(KEY_SUPPRESS_ROTATION_PROMPT, false))
     val suppressRotationPrompt: StateFlow<Boolean> = _suppressRotationPrompt.asStateFlow()
 
+    private val _autoRequestUsbPermission = MutableStateFlow(prefs.getBoolean(KEY_AUTO_REQUEST_USB_PERMISSION, false))
+    val autoRequestUsbPermission: StateFlow<Boolean> = _autoRequestUsbPermission.asStateFlow()
+
+    private val _suppressUsbPermissionPrompt = MutableStateFlow(prefs.getBoolean(KEY_SUPPRESS_USB_PERMISSION_PROMPT, false))
+    val suppressUsbPermissionPrompt: StateFlow<Boolean> = _suppressUsbPermissionPrompt.asStateFlow()
+
     private val preferenceListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         when (key) {
             KEY_USE_DYNAMIC_COLOR -> _useDynamicColor.value = prefs.getBoolean(KEY_USE_DYNAMIC_COLOR, false)
@@ -57,6 +63,10 @@ class ThemePreferences(context: Context) {
                 ScreenRotationScope.fromPreference(prefs.getString(KEY_ROTATION_SCOPE, null))
             KEY_SUPPRESS_ROTATION_PROMPT -> _suppressRotationPrompt.value =
                 prefs.getBoolean(KEY_SUPPRESS_ROTATION_PROMPT, false)
+            KEY_AUTO_REQUEST_USB_PERMISSION -> _autoRequestUsbPermission.value =
+                prefs.getBoolean(KEY_AUTO_REQUEST_USB_PERMISSION, false)
+            KEY_SUPPRESS_USB_PERMISSION_PROMPT -> _suppressUsbPermissionPrompt.value =
+                prefs.getBoolean(KEY_SUPPRESS_USB_PERMISSION_PROMPT, false)
         }
     }
     init { prefs.registerOnSharedPreferenceChangeListener(preferenceListener) }
@@ -82,6 +92,8 @@ class ThemePreferences(context: Context) {
         private const val KEY_ROTATION_CONDITION = "screen_rotation_condition"
         private const val KEY_ROTATION_SCOPE = "screen_rotation_scope"
         private const val KEY_SUPPRESS_ROTATION_PROMPT = "suppress_rotation_prompt"
+        private const val KEY_AUTO_REQUEST_USB_PERMISSION = "auto_request_usb_permission"
+        private const val KEY_SUPPRESS_USB_PERMISSION_PROMPT = "suppress_usb_permission_prompt"
     }
 
     fun setPureBlackBackground(enabled: Boolean) {
@@ -112,6 +124,20 @@ class ThemePreferences(context: Context) {
     fun setSuppressRotationPrompt(suppressed: Boolean) {
         prefs.edit().putBoolean(KEY_SUPPRESS_ROTATION_PROMPT, suppressed).apply()
         _suppressRotationPrompt.value = suppressed
+    }
+
+    fun setAutoRequestUsbPermission(enabled: Boolean) {
+        prefs.edit()
+            .putBoolean(KEY_AUTO_REQUEST_USB_PERMISSION, enabled)
+            .putBoolean(KEY_SUPPRESS_USB_PERMISSION_PROMPT, false)
+            .apply()
+        _autoRequestUsbPermission.value = enabled
+        _suppressUsbPermissionPrompt.value = false
+    }
+
+    fun setSuppressUsbPermissionPrompt(suppressed: Boolean) {
+        prefs.edit().putBoolean(KEY_SUPPRESS_USB_PERMISSION_PROMPT, suppressed).apply()
+        _suppressUsbPermissionPrompt.value = suppressed
     }
 }
 

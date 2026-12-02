@@ -51,6 +51,7 @@ import org.qinyan.rimoat.data.isExternalIrActive
 import org.qinyan.rimoat.i18n.UiText
 import org.qinyan.rimoat.i18n.cardBrandLabel
 import org.qinyan.rimoat.ui.components.ExpressiveShapeTokens
+import org.qinyan.rimoat.ui.components.ExternalUsbPermissionHost
 import org.qinyan.rimoat.ui.components.ScreenRotationHost
 import org.qinyan.rimoat.ui.components.getCategoryIcon
 import org.qinyan.rimoat.ui.components.rememberWideLayout
@@ -326,12 +327,22 @@ internal fun AppNavHost(
         }
     }
 
+    var rotationPromptVisible by remember { mutableStateOf(false) }
+    val leaveDraftPromptVisible = pendingExternalDestination != null && currentScreen is AppScreen.CustomRemoteWizard
+
     Box(Modifier.fillMaxSize().onGloballyPositioned { overlayCoords = it }) {
+    ExternalUsbPermissionHost(
+        themePreferences = themePreferences,
+        transmitterManager = transmitterManager,
+        externalPromptBlocking = rotationPromptVisible || leaveDraftPromptVisible
+    ) { usbPromptActive ->
     ScreenRotationHost(
         themePreferences = themePreferences,
         isTargetRotationScreen = isTargetRotationScreen,
         targetScreenKey = targetScreenKey,
-        isExternalIrConnected = isExternalConnected
+        isExternalIrConnected = isExternalConnected,
+        deferPrompt = usbPromptActive,
+        onPromptVisibilityChanged = { rotationPromptVisible = it }
     ) {
     MotionContent(
         targetState = currentScreen,
@@ -473,6 +484,7 @@ internal fun AppNavHost(
                 )
             }
         }
+    }
     }
     }
     if (flight != null && flight.animationsEnabled && flight.startBoundsInRoot != null) {

@@ -97,6 +97,7 @@ internal fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, on
     val autoRotateScreen by viewModel.autoRotateScreen.collectAsStateWithLifecycle()
     val rotationCondition by viewModel.rotationCondition.collectAsStateWithLifecycle()
     val rotationScope by viewModel.rotationScope.collectAsStateWithLifecycle()
+    val autoRequestUsbPermission by viewModel.autoRequestUsbPermission.collectAsStateWithLifecycle()
     val errorMessage by backupViewModel.errorMessage.collectAsStateWithLifecycle()
     val errorAppMessage by backupViewModel.errorAppMessage.collectAsStateWithLifecycle()
     val transferMessage by backupViewModel.transferMessage.collectAsStateWithLifecycle()
@@ -278,6 +279,33 @@ internal fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, on
                             index = index,
                             count = count
                         )
+                    }
+                    item { index, count ->
+                        val autoRequestInteraction = remember { MutableInteractionSource() }
+                        ExpressiveSegmentedSurface(
+                            index = index,
+                            count = count,
+                            interactionSource = autoRequestInteraction,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            ListItem(
+                                modifier = Modifier.toggleable(
+                                    value = autoRequestUsbPermission,
+                                    interactionSource = autoRequestInteraction,
+                                    indication = ripple(),
+                                    enabled = screenActive,
+                                    role = Role.Switch,
+                                    onValueChange = viewModel::setAutoRequestUsbPermission
+                                ).heightIn(min = 64.dp),
+                                colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
+                                headlineContent = { Text(stringResource(R.string.settings_auto_request_usb_permission)) },
+                                leadingContent = {
+                                    Icon(Icons.Rounded.Usb, null, Modifier.size(24.dp),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                },
+                                trailingContent = { Switch(checked = autoRequestUsbPermission, onCheckedChange = null) }
+                            )
+                        }
                     }
                     item { index, count ->
                         SettingsAction(stringResource(R.string.settings_rooms), Icons.Rounded.MeetingRoom, index = index, count = count, onClick = onRoomsClick)

@@ -17,6 +17,8 @@ class SettingsViewModel(
     val rotationCondition: StateFlow<ScreenRotationCondition> = themePreferences.rotationCondition
     val rotationScope: StateFlow<ScreenRotationScope> = themePreferences.rotationScope
     val suppressRotationPrompt: StateFlow<Boolean> = themePreferences.suppressRotationPrompt
+    val autoRequestUsbPermission: StateFlow<Boolean> = themePreferences.autoRequestUsbPermission
+    val suppressUsbPermissionPrompt: StateFlow<Boolean> = themePreferences.suppressUsbPermissionPrompt
 
     fun setUseDynamicColor(useDynamic: Boolean) {
         themePreferences.setUseDynamicColor(useDynamic)
@@ -48,5 +50,13 @@ class SettingsViewModel(
 
     fun setSuppressRotationPrompt(suppressed: Boolean) {
         themePreferences.setSuppressRotationPrompt(suppressed)
+    }
+
+    fun setAutoRequestUsbPermission(enabled: Boolean) {
+        themePreferences.setAutoRequestUsbPermission(enabled)
+    }
+
+    fun setSuppressUsbPermissionPrompt(suppressed: Boolean) {
+        themePreferences.setSuppressUsbPermissionPrompt(suppressed)
     }
 }

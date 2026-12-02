@@ -87,6 +87,8 @@ fun ScreenRotationHost(
     isTargetRotationScreen: Boolean,
     targetScreenKey: String,
     isExternalIrConnected: Boolean,
+    deferPrompt: Boolean = false,
+    onPromptVisibilityChanged: (Boolean) -> Unit = {},
     content: @Composable () -> Unit
 ) {
     val rotationDirection by themePreferences.rotationDirection.collectAsStateWithLifecycle()
@@ -163,6 +165,7 @@ fun ScreenRotationHost(
         }
     }
 
+    var rotationPromptActive by remember { mutableStateOf(false) }
     val currentPromptKey = if (isTargetRotationScreen && isExternalIrConnected) targetScreenKey else ""
     val shouldShowPrompt = isTargetRotationScreen &&
         isExternalIrConnected &&
@@ -170,7 +173,14 @@ fun ScreenRotationHost(
         !suppressRotationPrompt &&
         !isScreenRotated &&
         currentPromptKey.isNotEmpty() &&
-        promptedSessionKey != currentPromptKey
+        promptedSessionKey != currentPromptKey &&
+        (!deferPrompt || rotationPromptActive)
+    val showPrompt = shouldShowPrompt && LocalMotionActive.current
+
+    LaunchedEffect(showPrompt) {
+        rotationPromptActive = showPrompt
+        onPromptVisibilityChanged(showPrompt)
+    }
 
     val rotationState = remember(activity, isScreenRotated, rotationDirection, currentPromptKey) {
         ScreenRotationState(
@@ -193,7 +203,7 @@ fun ScreenRotationHost(
 
     CompositionLocalProvider(LocalScreenRotationState provides rotationState) {
         content()
-        if (shouldShowPrompt && LocalMotionActive.current) {
+        if (showPrompt) {
             ScreenRotationPromptDialog(
                 onConfirmRotate = { dontAskAgain ->
                     if (dontAskAgain) {

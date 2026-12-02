@@ -21,7 +21,8 @@ data class UsbAccessState(
     val granted: Boolean,
     val pending: Boolean = false,
     val denied: Boolean = false,
-    val transmitterType: TransmitterType = TransmitterType.USB
+    val transmitterType: TransmitterType = TransmitterType.USB,
+    val productName: String? = null
 )
 
 /** Permission discovery never opens or claims a USB interface. */
@@ -57,22 +58,32 @@ class UsbPermissionController(private val context: Context, private val onChange
 
     @Synchronized
     fun refresh() {
-        val connected = manager?.deviceList?.values.orEmpty().filter {
-            UsbDeviceFilter.isSupported(it) || UsbUartProtocol.isSerialDevice(it)
-        }
+        val connected = manager?.deviceList?.values.orEmpty()
+            .filter { UsbDeviceFilter.isSupported(it) || UsbUartProtocol.isSerialDevice(it) }
+            .sortedBy { it.deviceName }
         val names = connected.map { it.deviceName }.toSet()
         deniedNames.retainAll(names)
         if (pendingName !in names) pendingName = null
         _devices.value = connected.map { device ->
             val granted = manager?.hasPermission(device) == true
-            UsbAccessState(device.deviceName, device.productName ?: AppStrings.get(R.string.msg_usb_ir_device), granted,
+            val rawProductName = try {
+                device.productName?.trim()?.takeIf { it.isNotEmpty() }
+            } catch (_: Throwable) {
+                null
+            }
+            UsbAccessState(
+                deviceName = device.deviceName,
+                label = rawProductName ?: AppStrings.get(R.string.msg_usb_ir_device),
+                granted = granted,
                 pending = device.deviceName == pendingName,
                 denied = !granted && device.deviceName in deniedNames,
                 transmitterType = when {
                     UsbDeviceFilter.isTiqiaa(device) -> TransmitterType.USB_TIQIAA
                     UsbDeviceFilter.isElkSmart(device) -> TransmitterType.USB_ELKSMART
                     else -> TransmitterType.USB_SERIAL
-                })
+                },
+                productName = rawProductName ?: ""
+            )
         }
     }
 

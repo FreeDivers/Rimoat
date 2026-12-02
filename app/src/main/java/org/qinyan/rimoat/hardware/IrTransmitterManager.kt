@@ -187,6 +187,9 @@ class IrTransmitterManager(
         try { tiqiaaTransmitter.refreshState(sharedUsbDevices) } catch (_: Throwable) {}
         try { elkSmartTransmitter.refreshState(sharedUsbDevices) } catch (_: Throwable) {}
         try { usbSerialTransmitter.refreshState() } catch (_: Throwable) {}
+        try {
+            if (usbPermissionsLazy.isInitialized()) usbPermissionsLazy.value.refresh()
+        } catch (_: Throwable) {}
         try { audioTransmitter.refreshState() } catch (_: Throwable) {}
         try { builtInTransmitter.checkHardwareAvailability() } catch (_: Throwable) {}
         initialHardwareChecked = true
