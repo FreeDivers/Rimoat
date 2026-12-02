@@ -129,17 +129,21 @@ fun AcTimerBottomSheet(options: List<Int>, currentMinutes: Int, powerOn: Boolean
         onSend(value)
         scope.hideTimerSheet(hide = { sheet.hide() }, onDismiss = onDismiss)
     }
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, containerColor = ExpressiveSurface.canvas) {
-    ProvideExpressiveCanvas {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, containerColor = ExpressiveSurface.sheetContainer) {
     SilenceWindowClickSounds()
     SoundEffectOnInteraction(enabled = false) {
+        val cardColor = if (ExpressiveSurface.isDark) {
+            MaterialTheme.colorScheme.surfaceContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLowest
+        }
         Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Text(if (powerOn) stringResource(R.string.control_timer_off) else stringResource(R.string.control_timer_on),
                 style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
             Surface(
                 shape = RoundedCornerShape(24.dp),
-                color = ExpressiveSurface.card,
+                color = cardColor,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -157,7 +161,7 @@ fun AcTimerBottomSheet(options: List<Int>, currentMinutes: Int, powerOn: Boolean
                                 Text(
                                     if (powerOn) stringResource(R.string.control_expected_off, targetLabel)
                                     else stringResource(R.string.control_expected_on, targetLabel),
-                                    style = MaterialTheme.typography.bodyLarge,
+                                    style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
@@ -180,7 +184,7 @@ fun AcTimerBottomSheet(options: List<Int>, currentMinutes: Int, powerOn: Boolean
                 checkedShape = CircleShape
             )
             val presetColors = ToggleButtonDefaults.colors(
-                containerColor = ExpressiveSurface.card,
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                 contentColor = MaterialTheme.colorScheme.onSurface,
                 checkedContainerColor = MaterialTheme.colorScheme.primary,
                 checkedContentColor = MaterialTheme.colorScheme.onPrimary
@@ -251,7 +255,7 @@ fun AcTimerBottomSheet(options: List<Int>, currentMinutes: Int, powerOn: Boolean
             }
             val stacked = showDisable && (widestLabel + 48.dp) * 2 + 12.dp > maxWidth
             val disableAction: @Composable (Modifier) -> Unit = { buttonModifier ->
-                OutlinedButton(
+                FilledTonalButton(
                     onClick = { send(0) },
                     enabled = !sending,
                     modifier = buttonModifier.heightIn(min = 52.dp),
@@ -283,7 +287,6 @@ fun AcTimerBottomSheet(options: List<Int>, currentMinutes: Int, powerOn: Boolean
         }
     }
     }
-    }
 }
 
 @Composable
@@ -295,7 +298,7 @@ private fun TimerStepButton(label: String, onStep: () -> Unit, enabled: Boolean,
     val pressed by interactionSource.collectIsPressedAsState()
     val repeatLabel = stringResource(R.string.control_repeat_action, label)
     HoldTooltip(label, pressed) {
-        IconButton(onClick = controller.click, enabled = enabled, interactionSource = interactionSource,
+        FilledTonalIconButton(onClick = controller.click, enabled = enabled, interactionSource = interactionSource,
             shapes = IconButtonDefaults.shapes(),
             modifier = controller.hapticModifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).clearAndSetSemantics {
                 contentDescription = label

@@ -303,7 +303,7 @@ class LandscapeRemotePanelRoborazziTest {
         val pane = composeRule.onNodeWithTag("two_pane_primary").fetchSemanticsNode().boundsInRoot
         assertTrue(readout.left >= pane.left && readout.right <= pane.right)
         val digits = composeRule.onNodeWithText("26", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-        assertTrue("Temperature and unit share one row", kotlin.math.abs(digits.center.y - readout.center.y) < 2f)
+        assertTrue("Temperature and unit share one row", readout.top >= digits.top - 2f && readout.bottom <= digits.bottom + 2f)
         assertTrue(digits.right <= readout.left)
         capture("${prefix}_before")
         composeRule.onNodeWithContentDescription(app.getString(R.string.control_temp_up)).performScrollTo().performClick()

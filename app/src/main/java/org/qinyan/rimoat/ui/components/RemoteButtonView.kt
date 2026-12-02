@@ -41,7 +41,7 @@ import org.qinyan.rimoat.data.ButtonKey
 import org.qinyan.rimoat.ui.theme.RemotePowerColors
 import androidx.compose.ui.draw.clip
 
-enum class RemoteButtonVariant { STANDARD, POWER, ACCENT, PILL, OUTLINED }
+enum class RemoteButtonVariant { STANDARD, POWER, OUTLINED }
 
 @Composable
 fun RemoteButtonView(
@@ -131,7 +131,7 @@ fun RemoteButtonView(
                 onClick = click, modifier = buttonModifier, enabled = acceptsClick, shape = pressShape,
                 colors = ButtonDefaults.filledTonalButtonColors(
                     containerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = .12f),
-                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant),
+                    contentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = .38f)),
                 contentPadding = PaddingValues(0.dp), interactionSource = interactionSource, content = content
             )
             isLearningMode || variant == RemoteButtonVariant.OUTLINED -> OutlinedButton(
@@ -161,33 +161,35 @@ fun RemoteButtonView(
                     modifier = Modifier
                         .padding(top = labelTopPadding)
                         .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                        .clip(CircleShape)
+                        .clip(MaterialTheme.shapes.medium)
                         .clickable { controller.selectState() }
                         .clearAndSetSemantics {
                             role = Role.Button
                             contentDescription = selectionLabel
                             onClick(action = controller.selectState)
                         },
-                    contentAlignment = Alignment.Center
+                    contentAlignment = Alignment.TopCenter
                 ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.secondaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                    Row(
+                        modifier = Modifier.padding(horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Text(
-                                label,
-                                style = MaterialTheme.typography.labelLarge,
-                                modifier = Modifier.weight(1f, fill = false),
-                                textAlign = TextAlign.Center
-                            )
-                            Icon(Icons.Rounded.ArrowDropDown, contentDescription = null, modifier = Modifier.size(18.dp))
-                        }
+                        Text(
+                            label,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f, fill = false),
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Icon(
+                            Icons.Rounded.ArrowDropDown,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp)
+                        )
                     }
                 }
             } else Box(
@@ -199,9 +201,8 @@ fun RemoteButtonView(
                     .clearAndSetSemantics {},
                 style = MaterialTheme.typography.labelLarge,
                 textAlign = TextAlign.Center,
-                color = when { enabled -> MaterialTheme.colorScheme.onSurface
-                    onUnavailable != null -> MaterialTheme.colorScheme.onSurfaceVariant
-                    else -> MaterialTheme.colorScheme.onSurface.copy(alpha = .38f) },
+                color = if (enabled) MaterialTheme.colorScheme.onSurface
+                    else MaterialTheme.colorScheme.onSurface.copy(alpha = .38f),
                 softWrap = true
             ) }
         }
@@ -267,7 +268,7 @@ fun RemoteIconButton(
                 Icon(icon, contentDescription = null)
             } else FilledTonalIconButton(onClick = controller.click, enabled = acceptsPress,
                 colors = IconButtonDefaults.filledTonalIconButtonColors(
-                    containerColor = if (subdued) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.secondaryContainer,
+                    containerColor = if (subdued) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.secondaryContainer,
                     contentColor = if (subdued) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSecondaryContainer
                 ).let { colors ->
                     if (isBusy) colors.copy(containerColor = colors.disabledContainerColor,

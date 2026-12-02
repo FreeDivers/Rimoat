@@ -44,13 +44,8 @@ fun AcSettings.controlAppearance(action: AcAction, context: Context? = null): Ac
     val icon = controlIcon(action)
     val label = when (action) {
         AcAction.MODE -> localizedLabel(mode, context)
-        AcAction.FAN -> text(R.string.control_fan_label, localizedLabel(fanSpeed, context))
-        AcAction.WIND_DIRECTION -> when (windDirection) {
-            AcWindDirection.AUTO -> text(R.string.control_auto_direction)
-            AcWindDirection.UP -> text(R.string.control_air_up)
-            AcWindDirection.MIDDLE -> text(R.string.control_air_horizontal)
-            AcWindDirection.DOWN -> text(R.string.control_air_down)
-        }
+        AcAction.FAN -> localizedLabel(fanSpeed, context)
+        AcAction.WIND_DIRECTION -> localizedLabel(windDirection, context)
         AcAction.TIMER -> if (timerMinutes > 0) localizedTimerDurationLabel(timerMinutes, context) else localizedLabel(action, context)
         AcAction.TEMPERATURE_DISPLAY -> localizedLabel(temperatureDisplay, context)
         else -> localizedLabel(action, context)

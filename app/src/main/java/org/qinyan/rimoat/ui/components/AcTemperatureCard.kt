@@ -49,6 +49,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
+import org.qinyan.rimoat.ui.theme.RemotePowerColors
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -141,9 +142,9 @@ fun AcTemperatureCard(
                     enabled = canTogglePower,
                     colors = IconButtonDefaults.filledIconToggleButtonColors(
                         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        contentColor = MaterialTheme.colorScheme.primary,
-                        checkedContainerColor = MaterialTheme.colorScheme.primary,
-                        checkedContentColor = MaterialTheme.colorScheme.onPrimary),
+                        contentColor = MaterialTheme.colorScheme.error,
+                        checkedContainerColor = RemotePowerColors.container,
+                        checkedContentColor = RemotePowerColors.content),
                     onCheckedChange = { powerHaptic(); onTogglePower() }
                 ) {
                     Icon(Icons.Rounded.PowerSettingsNew,
@@ -185,15 +186,16 @@ fun AcTemperatureCard(
                             liveRegion = LiveRegionMode.Polite
                         }
                     ) { value ->
-                        val digits: @Composable () -> Unit = {
+                        val digits: @Composable RowScope.() -> Unit = {
                             Text(value.toString(), style = digitsStyle, maxLines = 1, softWrap = false,
+                                modifier = Modifier.alignByBaseline(),
                                 color = if (powerOn) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        val unit: @Composable () -> Unit = {
+                        val unit: @Composable RowScope.() -> Unit = {
                             Text(unitLabel, style = unitStyle, maxLines = 1, softWrap = false,
-                                modifier = Modifier.padding(start = 4.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                modifier = Modifier.alignByBaseline().padding(start = 4.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Row(verticalAlignment = Alignment.CenterVertically) { digits(); unit() }
+                        Row { digits(); unit() }
                     }
                 }
                 if (stacked) Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -219,8 +221,8 @@ fun AcTemperatureCard(
                         shownStatusLabels.forEach { chipLabel ->
                             Surface(
                                 shape = CircleShape,
-                                color = MaterialTheme.colorScheme.tertiaryContainer,
-                                contentColor = MaterialTheme.colorScheme.onTertiaryContainer
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),

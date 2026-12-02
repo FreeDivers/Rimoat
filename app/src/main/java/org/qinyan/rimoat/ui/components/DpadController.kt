@@ -5,6 +5,7 @@ import org.qinyan.rimoat.ui.motion.AppMotion
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.background
@@ -46,13 +47,15 @@ import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 @Composable
 fun DpadController(
     onUp: () -> Unit, onDown: () -> Unit, onLeft: () -> Unit, onRight: () -> Unit, onOk: () -> Unit,
     modifier: Modifier = Modifier,
-    size: Dp = 208.dp,
+    size: Dp = 216.dp,
     isLearningMode: Boolean = false,
     onLearn: ((DpadDirection) -> Unit)? = null,
     availableKeys: Set<DpadDirection> = DpadDirection.entries.toSet(),
@@ -62,17 +65,22 @@ fun DpadController(
 ) {
     SoundEffectOnInteraction(enabled = false) {
     MaterialTheme(motionScheme = MotionScheme.standard()) {
+    val innerRingColor = if (ExpressiveSurface.isDark) {
+        MaterialTheme.colorScheme.surfaceContainerHigh
+    } else {
+        MaterialTheme.colorScheme.surfaceContainer
+    }
     Surface(
-        modifier = modifier.size(size.coerceAtLeast(196.dp)).semantics { isTraversalGroup = true },
+        modifier = modifier.size(size.coerceAtLeast(208.dp)).semantics { isTraversalGroup = true },
         shape = CircleShape,
         color = ExpressiveSurface.card
     ) {
         Box(
             Modifier
-                .padding(10.dp)
+                .padding(6.dp)
                 .fillMaxSize()
-                .background(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.65f), CircleShape)
-                .padding(4.dp),
+                .background(innerRingColor, CircleShape)
+                .padding(2.dp),
             contentAlignment = Alignment.Center
         ) {
             listOf(
@@ -160,7 +168,14 @@ private fun DpadKey(
     if (direction == DpadDirection.OK) {
         val okLabel = stringResource(R.string.control_ok)
         val content: @Composable () -> Unit = {
-            Text(okLabel, style = MaterialTheme.typography.titleMedium, modifier = Modifier.clearAndSetSemantics {})
+            Text(
+                text = okLabel,
+                style = MaterialTheme.typography.titleMedium.copy(lineHeight = TextUnit.Unspecified),
+                maxLines = 1,
+                softWrap = false,
+                autoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = 16.sp, stepSize = 1.sp),
+                modifier = Modifier.padding(horizontal = 4.dp).clearAndSetSemantics {}
+            )
         }
         if (isLearningMode) OutlinedButton(
             onClick = click, enabled = acceptsClick, modifier = keyModifier,
