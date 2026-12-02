@@ -3,6 +3,8 @@
 package org.qinyan.rimoat.ui.screens
 
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.MaterialTheme
 import org.qinyan.rimoat.i18n.localizedButtonLabel
 import org.qinyan.rimoat.R
 import androidx.compose.foundation.layout.Arrangement
@@ -11,13 +13,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.res.stringResource
 import org.qinyan.rimoat.data.AcUnavailableReason
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -35,37 +33,55 @@ internal fun RemoteUnavailableDialog(
         detail.reason == AcUnavailableReason.TEMPERATURE_MAXIMUM
     MotionAlertDialog(onDismissRequest = onDismiss,
         title = { Text(localizedButtonLabel(detail.button)) },
-        text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (missingSignal) {
-                Text(stringResource(R.string.control_reason_missing_signal_details))
+                Text(
+                    stringResource(R.string.control_reason_missing_signal_details),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             } else if (temperatureLimit) {
-                Text(stringResource(detail.reason.messageResource()))
+                Text(
+                    stringResource(detail.reason.messageResource()),
+                    style = MaterialTheme.typography.bodyMedium
+                )
             } else {
-                Text(stringResource(detail.reason.messageResource()))
-                Text(stringResource(R.string.control_learning_help))
+                Text(
+                    stringResource(detail.reason.messageResource()),
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Text(
+                    stringResource(R.string.control_learning_help),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         } },
         confirmButton = {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                verticalAlignment = Alignment.CenterVertically) {
-                if (!temperatureLimit) {
-                    TextButton(onClick = {
+            if (temperatureLimit) {
+                FilledTonalButton(onClick = onDismiss, shapes = ButtonDefaults.shapes()) {
+                    Text(stringResource(R.string.screen_close))
+                }
+            } else {
+                FilledTonalButton(
+                    onClick = {
                         onDismiss()
                         onLearn(detail.button)
-                    }, modifier = Modifier.weight(1f, fill = false), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
-                        shapes = ButtonDefaults.shapes()
-                    ) {
-                        Text(stringResource(R.string.control_enter_learning), textAlign = TextAlign.Center)
-                    }
-                }
-                TextButton(onClick = onDismiss,
-                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
+                    },
                     shapes = ButtonDefaults.shapes()
                 ) {
+                    Text(stringResource(R.string.control_enter_learning), textAlign = TextAlign.Center)
+                }
+            }
+        },
+        dismissButton = if (temperatureLimit) null else {
+            {
+                TextButton(onClick = onDismiss, shapes = ButtonDefaults.shapes()) {
                     Text(stringResource(R.string.screen_close))
                 }
             }
-        })
+        }
+    )
 }
 
 internal fun AcUnavailableReason.messageResource(): Int = when (this) {

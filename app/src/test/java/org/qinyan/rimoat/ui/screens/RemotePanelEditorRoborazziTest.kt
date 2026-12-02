@@ -224,7 +224,8 @@ class RemotePanelEditorRoborazziTest {
                 writeText("locked")
             }
 
-            composeRule.onNodeWithContentDescription(app.getString(R.string.panel_edit_title)).performClick()
+            composeRule.onNodeWithContentDescription(app.getString(R.string.control_more_options)).performClick()
+            composeRule.onNodeWithText(app.getString(R.string.control_edit_panel)).performClick()
             composeRule.waitUntil(5_000) {
                 composeRule.onAllNodes(hasContentDescription(app.getString(R.string.panel_show_control, "定时")))
                     .fetchSemanticsNodes().isNotEmpty()
@@ -244,7 +245,7 @@ class RemotePanelEditorRoborazziTest {
             composeRule.onNodeWithContentDescription(app.getString(R.string.panel_show_control, "睡眠")).performClick()
             composeRule.onNodeWithContentDescription(app.getString(R.string.screen_back)).performClick()
             composeRule.waitUntil(5_000) {
-                composeRule.onAllNodes(hasContentDescription(app.getString(R.string.panel_edit_title)))
+                composeRule.onAllNodes(hasContentDescription(app.getString(R.string.control_more_options)))
                     .fetchSemanticsNodes().isNotEmpty()
             }
             composeRule.waitUntil(5_000) {
@@ -400,7 +401,7 @@ class RemotePanelEditorRoborazziTest {
 
     @Test
     @Config(qualifiers = "ja-w320dp-h891dp-mdpi")
-    fun longJapaneseLabelsUseOneColumnAtDoubleFontScale() = exerciseLongLabels("ja", true, 1)
+    fun longJapaneseLabelsUseTwoColumnsAtDoubleFontScale() = exerciseLongLabels("ja", true, 2)
 
     private fun exerciseLongLabels(name: String, dark: Boolean, columns: Int) {
         val original = RuntimeEnvironment.getApplication().resources.configuration.fontScale

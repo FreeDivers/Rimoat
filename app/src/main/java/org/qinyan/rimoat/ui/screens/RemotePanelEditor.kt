@@ -43,6 +43,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -54,6 +55,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toOffset
 import androidx.compose.ui.zIndex
@@ -287,16 +289,16 @@ fun RemotePanelEditor(
     ) { padding ->
         val editor: @Composable () -> Unit = {
         BoxWithConstraints(Modifier.fillMaxSize()) {
-        val columns = if (wide) extensionColumns(entryLabels, maxWidth)
+        val columns = if (wide) extensionColumns(entryLabels, maxWidth, labelHorizontalPadding = 12.dp)
             .coerceAtMost((maxWidth.value / 88).toInt().coerceAtLeast(1))
-        else extensionColumns(entryLabels, maxWidth - 40.dp).coerceIn(1, 3)
+        else extensionColumns(entryLabels, maxWidth - 40.dp, labelHorizontalPadding = 12.dp).coerceIn(1, 3)
         LazyVerticalGrid(
             columns = GridCells.Fixed(columns),
             state = gridState,
             modifier = Modifier.fillMaxSize().testTag("panel_editor_controls"),
             contentPadding = PaddingValues(horizontal = if (wide) 0.dp else 20.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(org.qinyan.rimoat.ui.components.RemoteControlSizes.ColumnGap),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             groups.forEach { group ->
                 item(key = "title_${group.title}", span = { GridItemSpan(maxLineSpan) }, contentType = "title") {
@@ -367,7 +369,7 @@ fun RemotePanelEditor(
                 }
             }
             item(key = "restore", span = { GridItemSpan(maxLineSpan) }, contentType = "restore") {
-                OutlinedButton(onClick = { confirmReset = true }, modifier = Modifier.padding(top = 24.dp).fillMaxWidth().heightIn(min = 48.dp), shapes = ButtonDefaults.shapes()) {
+                FilledTonalButton(onClick = { confirmReset = true }, modifier = Modifier.padding(top = 24.dp).fillMaxWidth().heightIn(min = 48.dp), shapes = ButtonDefaults.shapes()) {
                     Text(stringResource(R.string.panel_restore_default))
                 }
             }
@@ -410,7 +412,16 @@ fun RemotePanelEditor(
     }
     if (LocalMotionActive.current && confirmReset) MotionAlertDialog(onDismissRequest = { confirmReset = false }, title = { Text(stringResource(R.string.panel_restore_default)) },
         text = { Text(stringResource(R.string.panel_restore_confirm)) },
-        confirmButton = { TextButton(onClick = { update(RemotePanelLayout()); confirmReset = false }, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.panel_restore_default)) } },
+        confirmButton = {
+            FilledTonalButton(
+                onClick = { update(RemotePanelLayout()); confirmReset = false },
+                colors = ButtonDefaults.filledTonalButtonColors(
+                    containerColor = MaterialTheme.colorScheme.errorContainer,
+                    contentColor = MaterialTheme.colorScheme.onErrorContainer
+                ),
+                shapes = ButtonDefaults.shapes()
+            ) { Text(stringResource(R.string.panel_restore_default)) }
+        },
         dismissButton = { TextButton(onClick = { confirmReset = false }, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.common_cancel)) } })
 }
 
@@ -425,7 +436,8 @@ private fun PanelTile(entry: PanelEntry, visible: Boolean, dragged: Boolean, onT
     val colors = MaterialTheme.colorScheme
     val scale by animateFloatAsState(if (dragged) 1.04f else 1f, motion.fastSpatialSpec(), label = "PanelTileScale")
     val elevation by animateDpAsState(if (dragged) 6.dp else 0.dp, motion.fastSpatialSpec(), label = "PanelTileElevation")
-    val tileContainer by animateColorAsState(if (visible) ExpressiveSurface.card else ExpressiveSurface.card.copy(alpha = 0.45f), motion.defaultEffectsSpec(), label = "PanelTileBg")
+    val hiddenTile = lerp(ExpressiveSurface.canvas, ExpressiveSurface.card, 0.45f)
+    val tileContainer by animateColorAsState(if (visible) ExpressiveSurface.card else hiddenTile, motion.defaultEffectsSpec(), label = "PanelTileBg")
     val container by animateColorAsState(if (visible) colors.secondaryContainer else Color.Transparent, motion.defaultEffectsSpec(), label = "PanelTileColor")
     val content = if (visible) colors.onSecondaryContainer else colors.onSurface.copy(alpha = .38f)
     val description = stringResource(R.string.panel_show_control, entry.label)
@@ -438,36 +450,43 @@ private fun PanelTile(entry: PanelEntry, visible: Boolean, dragged: Boolean, onT
             .semantics { contentDescription = description }
             .then(gestures)
     ) {
-        Column(
-            Modifier.fillMaxWidth().padding(vertical = 8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Box(Modifier.graphicsLayer { scaleX = scale; scaleY = scale }) {
-                Surface(
-                    shape = keyShape, color = container, contentColor = content,
-                    border = if (visible) null else BorderStroke(1.dp, colors.outline.copy(alpha = .6f)),
-                    shadowElevation = elevation, modifier = Modifier.padding(6.dp).size(64.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        RemoteKeyGlyph(entry.label, entry.icon,
-                            modifier = if (entry.icon == null) Modifier.padding(end = 12.dp) else Modifier)
+        Box(Modifier.fillMaxWidth()) {
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Box(Modifier.graphicsLayer { scaleX = scale; scaleY = scale }) {
+                    Surface(
+                        shape = keyShape, color = container, contentColor = content,
+                        border = if (visible) null else BorderStroke(1.dp, colors.outline.copy(alpha = .6f)),
+                        shadowElevation = elevation, modifier = Modifier.padding(4.dp).size(64.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            RemoteKeyGlyph(entry.label, entry.icon)
+                        }
                     }
                 }
-                Surface(
-                    shape = CircleShape,
-                    color = if (visible) colors.primary else colors.surfaceContainerHighest,
-                    contentColor = if (visible) colors.onPrimary else colors.onSurfaceVariant,
-                    border = BorderStroke(2.dp, ExpressiveSurface.card),
-                    modifier = Modifier.align(Alignment.TopEnd).size(24.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(if (visible) Icons.Rounded.Check else Icons.Rounded.VisibilityOff, contentDescription = null, modifier = Modifier.size(14.dp))
-                    }
+                Text(
+                    entry.label,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = if (visible) colors.onSurface else colors.onSurface.copy(alpha = .38f),
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 4.dp, start = 4.dp, end = 4.dp).clearAndSetSemantics {}
+                )
+            }
+            Surface(
+                shape = CircleShape,
+                color = if (visible) colors.primary else colors.surfaceContainerHighest,
+                contentColor = if (visible) colors.onPrimary else colors.onSurfaceVariant,
+                border = BorderStroke(2.dp, tileContainer),
+                modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).size(24.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(if (visible) Icons.Rounded.Check else Icons.Rounded.VisibilityOff, contentDescription = null, modifier = Modifier.size(14.dp))
                 }
             }
-            Text(entry.label, style = MaterialTheme.typography.labelLarge, color = if (visible) colors.onSurface else colors.onSurface.copy(alpha = .38f),
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(top = 4.dp, start = 4.dp, end = 4.dp).clearAndSetSemantics {})
         }
     }
 }
