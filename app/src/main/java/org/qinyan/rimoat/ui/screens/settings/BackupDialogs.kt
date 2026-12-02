@@ -8,12 +8,16 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import org.qinyan.rimoat.R
 import org.qinyan.rimoat.i18n.AppError
@@ -34,7 +38,7 @@ internal fun BackupSavedDialog(
         title = { Text(stringResource(R.string.screen_backup_saved)) },
         text = { Text(stringResource(R.string.screen_backup_saved_file, fileName)) },
         confirmButton = {
-            TextButton(
+            Button(
                 onClick = {
                     try {
                         val uri = savedUri.toUri()
@@ -52,11 +56,16 @@ internal fun BackupSavedDialog(
                     }
                     onDismiss()
                 },
+                modifier = Modifier.heightIn(min = 48.dp),
                 shapes = ButtonDefaults.shapes()
             ) { Text(stringResource(R.string.screen_share)) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss, shapes = ButtonDefaults.shapes()) {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.heightIn(min = 48.dp),
+                shapes = ButtonDefaults.shapes()
+            ) {
                 Text(stringResource(R.string.screen_done))
             }
         }

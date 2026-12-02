@@ -351,41 +351,61 @@ internal fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, on
                                 )
                                 ExpandSection(visible = autoRotateScreen) {
                                     Column(
-                                        modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
-                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
                                         HorizontalDivider(
                                             modifier = Modifier.padding(horizontal = 16.dp),
                                             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
                                         )
-                                        val conditionChoices = listOf(
-                                            ScreenRotationCondition.EXTERNAL_ONLY to R.string.rotation_condition_external_only,
-                                            ScreenRotationCondition.ALWAYS to R.string.rotation_condition_always
-                                        )
-                                        val selectedCondition = conditionChoices.indexOfFirst { it.first == rotationCondition }.coerceAtLeast(0)
-                                        SettingsChoiceAction(
-                                            title = stringResource(R.string.settings_rotation_condition),
-                                            icon = Icons.Rounded.Usb,
-                                            value = stringResource(conditionChoices[selectedCondition].second),
-                                            options = conditionChoices.map { (_, label) -> stringResource(label) },
-                                            selectedIndex = selectedCondition,
-                                            onSelected = { selected -> viewModel.setRotationCondition(conditionChoices[selected].first) },
-                                            segmented = false
-                                        )
-                                        val scopeChoices = listOf(
-                                            ScreenRotationScope.REMOTE_AND_MATCHING to R.string.rotation_scope_remote_and_matching,
-                                            ScreenRotationScope.ALL_SCREENS to R.string.rotation_scope_all_screens
-                                        )
-                                        val selectedScope = scopeChoices.indexOfFirst { it.first == rotationScope }.coerceAtLeast(0)
-                                        SettingsChoiceAction(
-                                            title = stringResource(R.string.settings_rotation_scope),
-                                            icon = Icons.Rounded.Devices,
-                                            value = stringResource(scopeChoices[selectedScope].second),
-                                            options = scopeChoices.map { (_, label) -> stringResource(label) },
-                                            selectedIndex = selectedScope,
-                                            onSelected = { selected -> viewModel.setRotationScope(scopeChoices[selected].first) },
-                                            segmented = false
-                                        )
+                                        Surface(
+                                            shape = MaterialTheme.shapes.large,
+                                            color = if (ExpressiveSurface.isDark) {
+                                                MaterialTheme.colorScheme.surfaceContainer
+                                            } else {
+                                                MaterialTheme.colorScheme.surfaceContainerLow
+                                            },
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(start = 16.dp, end = 12.dp)
+                                        ) {
+                                            Column(Modifier.fillMaxWidth()) {
+                                                val conditionChoices = listOf(
+                                                    ScreenRotationCondition.EXTERNAL_ONLY to R.string.rotation_condition_external_only,
+                                                    ScreenRotationCondition.ALWAYS to R.string.rotation_condition_always
+                                                )
+                                                val selectedCondition = conditionChoices.indexOfFirst { it.first == rotationCondition }.coerceAtLeast(0)
+                                                SettingsChoiceAction(
+                                                    title = stringResource(R.string.settings_rotation_condition),
+                                                    icon = Icons.Rounded.Usb,
+                                                    value = stringResource(conditionChoices[selectedCondition].second),
+                                                    options = conditionChoices.map { (_, label) -> stringResource(label) },
+                                                    selectedIndex = selectedCondition,
+                                                    onSelected = { selected -> viewModel.setRotationCondition(conditionChoices[selected].first) },
+                                                    segmented = false,
+                                                    titleStyle = MaterialTheme.typography.bodyMedium
+                                                )
+                                                HorizontalDivider(
+                                                    modifier = Modifier.padding(horizontal = 16.dp),
+                                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f)
+                                                )
+                                                val scopeChoices = listOf(
+                                                    ScreenRotationScope.REMOTE_AND_MATCHING to R.string.rotation_scope_remote_and_matching,
+                                                    ScreenRotationScope.ALL_SCREENS to R.string.rotation_scope_all_screens
+                                                )
+                                                val selectedScope = scopeChoices.indexOfFirst { it.first == rotationScope }.coerceAtLeast(0)
+                                                SettingsChoiceAction(
+                                                    title = stringResource(R.string.settings_rotation_scope),
+                                                    icon = Icons.Rounded.Devices,
+                                                    value = stringResource(scopeChoices[selectedScope].second),
+                                                    options = scopeChoices.map { (_, label) -> stringResource(label) },
+                                                    selectedIndex = selectedScope,
+                                                    onSelected = { selected -> viewModel.setRotationScope(scopeChoices[selected].first) },
+                                                    segmented = false,
+                                                    titleStyle = MaterialTheme.typography.bodyMedium
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -414,8 +434,8 @@ internal fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, on
                 }
                 if (twoColumn) {
                     val sections = recordItems(settingsItems)
-                    val left = listOf("remotes", "appearance", "data").flatMap { key -> sections.filter { it.key == key } }
-                    val right = sections.filter { it.key != "remotes" && it.key != "appearance" && it.key != "data" }
+                    val left = listOf("appearance", "remotes").flatMap { key -> sections.filter { it.key == key } }
+                    val right = listOf("data", "rotation", "application").flatMap { key -> sections.filter { it.key == key } }
                     TwoPaneLayout(primary = {
                         LazyColumn(Modifier.fillMaxSize(), state = appearanceScroll,
                             contentPadding = PaddingValues(bottom = 16.dp),
@@ -448,10 +468,22 @@ internal fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, on
         if (showIrFormats) MotionAlertDialog(onDismissRequest = { showIrFormats = false },
             title = { Text(stringResource(R.string.migration_ir_import)) },
             text = { Text(stringResource(R.string.migration_ir_formats)) },
-            dismissButton = { TextButton(onClick = { showIrFormats = false }, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.cancel)) } },
-            confirmButton = { TextButton(onClick = { showIrFormats = false; irImportLauncher.launch(arrayOf("*/*")) }, shapes = ButtonDefaults.shapes()) {
-                Text(stringResource(R.string.migration_choose_file))
-            } })
+            dismissButton = {
+                TextButton(
+                    onClick = { showIrFormats = false },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    shapes = ButtonDefaults.shapes()
+                ) { Text(stringResource(R.string.cancel)) }
+            },
+            confirmButton = {
+                Button(
+                    onClick = { showIrFormats = false; irImportLauncher.launch(arrayOf("*/*")) },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    shapes = ButtonDefaults.shapes()
+                ) {
+                    Text(stringResource(R.string.migration_choose_file))
+                }
+            })
         exportedUri?.let { saved ->
             BackupSavedDialog(saved, onDismiss = { exportedUri = null }, onError = backupViewModel::reportTransferError)
         }

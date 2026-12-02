@@ -3,13 +3,12 @@
 package org.qinyan.rimoat.ui.screens
 
 import org.qinyan.rimoat.ui.components.ExpressiveShapeTokens
+import org.qinyan.rimoat.ui.components.SectionHeader
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.unit.dp
 
 internal class SettingsSectionScope {
@@ -24,11 +23,9 @@ internal fun SettingsSection(title: String, block: SettingsSectionScope.() -> Un
     val scope = SettingsSectionScope().apply(block)
     val count = scope.items.size
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            title,
-            Modifier.padding(horizontal = 4.dp).semantics { heading() },
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.primary
+        SectionHeader(
+            text = title,
+            modifier = Modifier.padding(horizontal = 4.dp)
         )
         Column(
             modifier = Modifier.fillMaxWidth(),

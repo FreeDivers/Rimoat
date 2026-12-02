@@ -524,10 +524,10 @@ class SettingsBackupRoborazziTest {
         composeRule.onNodeWithText(dynamicLabel).performScrollTo().assertIsDisplayed().performClick()
         composeRule.onNodeWithText(blackLabel).performScrollTo().assertIsDisplayed().performClick()
         composeRule.onNodeWithText(blackLabel).assertIsOn()
-        composeRule.onNodeWithText(app.getString(R.string.migration_import_confirm)).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(app.getString(R.string.migration_import_confirm)).assertIsDisplayed()
         captureImport("${name}_before")
-        composeRule.onNodeWithText(app.getString(R.string.migration_import_confirm)).performScrollTo().assertIsDisplayed().performClick()
-        composeRule.onNodeWithText(app.getString(R.string.migration_import_busy)).performScrollTo().assertIsDisplayed().assertIsNotEnabled()
+        composeRule.onNodeWithText(app.getString(R.string.migration_import_confirm)).assertIsDisplayed().performClick()
+        composeRule.onNodeWithText(app.getString(R.string.migration_import_busy)).assertIsDisplayed().assertIsNotEnabled()
         composeRule.onNodeWithText(app.getString(R.string.cancel)).assertIsNotEnabled()
         composeRule.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)).assertIsDisplayed()
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
@@ -542,7 +542,7 @@ class SettingsBackupRoborazziTest {
             assertEquals(preferences, imported)
             busy.value = false
         }
-        composeRule.onNodeWithText(app.getString(R.string.migration_import_confirm)).performScrollTo().assertIsEnabled()
+        composeRule.onNodeWithText(app.getString(R.string.migration_import_confirm)).assertIsEnabled()
         composeRule.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)).assertDoesNotExist()
         composeRule.runOnIdle { showing.value = false }
         composeRule.onNode(isDialog()).assertDoesNotExist()
@@ -577,7 +577,6 @@ class SettingsBackupRoborazziTest {
         composeRule.onNodeWithText(count(R.plurals.migration_skipped_count, 1)).assertIsDisplayed()
         composeRule.onNodeWithText(count(R.plurals.migration_overwritten_count, 1)).assertIsDisplayed()
         captureImport("statistics_overwrite")
-        composeRule.onNode(hasScrollAction()).performScrollToNode(hasText(app.getString(R.string.migration_import_confirm)))
         composeRule.onNodeWithText(app.getString(R.string.migration_import_confirm)).assertIsDisplayed().performClick()
         assertEquals(mapOf("existing" to ConflictChoice.OVERWRITE), choices)
     }

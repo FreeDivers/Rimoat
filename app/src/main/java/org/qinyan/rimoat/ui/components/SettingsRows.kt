@@ -28,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.semantics.semantics
@@ -53,6 +54,7 @@ internal fun SettingsChoiceAction(
     index: Int = 0,
     count: Int = 1,
     segmented: Boolean = true,
+    titleStyle: TextStyle = MaterialTheme.typography.bodyLarge,
 ) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     var menuPresent by remember { mutableStateOf(false) }
@@ -80,6 +82,7 @@ internal fun SettingsChoiceAction(
         index = index,
         count = count,
         segmented = segmented,
+        titleStyle = titleStyle,
     ) {
         Box(Modifier.size(24.dp)) {
             ExpressiveDropdownMenu(
@@ -123,13 +126,13 @@ internal fun SettingsValueRow(
     index: Int = 0,
     count: Int = 1,
     segmented: Boolean = true,
+    titleStyle: TextStyle = MaterialTheme.typography.bodyLarge,
     trailingOverlay: @Composable BoxScope.() -> Unit = {},
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant
     val density = LocalDensity.current
     val measurer = rememberTextMeasurer()
-    val titleStyle = MaterialTheme.typography.bodyLarge
     val valueStyle = MaterialTheme.typography.bodyMedium
     // The narrowest legal wrap preserves complete words (and uses the language's
     // own break opportunities for scripts such as Japanese).
