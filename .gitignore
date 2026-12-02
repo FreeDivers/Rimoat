@@ -52,3 +52,4 @@ desktop.ini
 
 # Local screenshot baselines
 /app/src/test/screenshots/*
+/app/src/test/snapshots/*
