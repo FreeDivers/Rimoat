@@ -100,16 +100,70 @@
 
 ## 6. 弹簧动效与交互（`AppMotion`）
 
-- **统一来源：** `AppMotion.current` 读取 `MaterialTheme.motionScheme`。位置、尺寸、轮廓、缩放及列表重排使用 `fastSpatialSpec()`、`defaultSpatialSpec()` 或 `slowSpatialSpec()`；透明度、颜色与进度值使用对应的 `EffectsSpec`。在组合中读取方案，再供手势或协程回调使用，不在回调内调用 Composable。
-- **弹簧连续性：** 按下、释放、取消和反向切换应从当前视觉状态衔接。页面导航、预测性返回、展开收起和自管菜单退出使用主题弹簧，不另立 Compose 固定毫秒时长或贝塞尔缓动表。退出期间保留必要的显示内容，但立即禁用已关闭页面或弹层的操作。
-- **窗口动画边界：** `MotionAlertDialog` 与 `MotionBasicAlertDialog` 的入场动画由 Compose 内部状态驱动（首帧即按主题 `fastSpatialSpec()` 缩放与 `fastEffectsSpec()` 淡入，配合容器 `animateContentSize(defaultSpatialSpec())`），不再依赖 `dialog_enter.xml`；`RimoatDialogAnimation` 中 `windowEnterAnimation` 置为 `@null`，仅保留 `windowExitAnimation`（`res/anim/dialog_exit.xml`）负责条件卸载时的系统窗口退场，退场期间 Compose 内容可立即释放，对话框内部控件继续使用主题形变与弹簧。
-- **高频遥控：** 密集遥控键、方向盘和温度步进局部采用 `MaterialTheme(motionScheme = MotionScheme.standard())`；按压仅作小幅缩放和圆角形变。正圆按键保持既定静止尺寸，形变不能推动邻键、缩小热区或产生大幅回弹。方向键的物理方位及中心确认区域始终稳定。
-- **状态反馈：** 卡片按压改变轮廓，编辑拖动只作轻微抬升与缩放；发射波纹只由实际发送结果事件触发，演示通道明确标为模拟发送。学习、加载等连续动画必须对应实际进行中的任务，不能常驻作装饰。
-- **系统动效设置：** Compose 动画响应系统动画时长缩放，`animator duration scale 0x` 时直接到达目标视觉状态；上述 Android 窗口动画遵循系统窗口动画缩放设置。不能通过自建计时循环绕过缩放设置；关闭动画也不能阻止按钮操作、菜单关闭或状态更新。
-- **硬件时序独立：** 长按识别、连发间隔、接收超时、反馈保持窗口和触觉限频继续由现有逻辑控制，不能换成弹簧结束回调或随系统动效缩放改变。末次发送后的 `600ms` 反馈保持窗口与其后的弹簧淡出属于不同职责。
-- **关闭点击音：** 主题内容统一使用 `SoundEffectOnInteraction(enabled = false)`。`Dialog`、`Popup`、`DropdownMenu`、`ModalBottomSheet` 等新宿主必须在其内容内部再次关闭；只包在调用外部不能保证新窗口继承。`ButtonGroup` 的溢出项使用可控制内容的 `customItem`，在 `menuContent` 内关闭点击音并保留选项启用状态及提交后关闭。关闭系统点击音不移除 `HapticHelper` 或其他现有触觉，不新增应用自定义点击音。
+### 6.1 核心设计原则
 
-### 浮层与同界面内容切换原语规范
+- **舒适顺滑、不喧宾夺主：** 以物理连续性和自然减速为核心，严格按元素的**属性类型（Spatial vs Effects）**、**视觉尺寸（小 / 中 / 大与全屏）**及**操作语义（进场 / 交互 / 退场）**分配速度档位与阻尼刚度。
+- **严禁类型混用：** 位移、尺寸、缩放、旋转、圆角形变使用 **Spatial**；颜色、透明度、阴影抬升（`elevation`）、确定进度值使用 **Effects**（`dampingRatio = 1.0f`，绝不过冲）。
+- **退场零回弹：** 所有消失、收起、移出类空间动效统一采用临界阻尼（`dampingRatio = 1.0f`），避免收缩归零后反弹露头或干扰注意力。
+- **严禁截断欠阻尼弹簧：** 不得对欠阻尼 Spatial 弹簧进度直接做 `coerceIn(0f, 1f)` 硬截断，避免画面撞墙停死或尾段空转锁死点击；仅允许在渲染安全边界做必要保护（如圆角 `coerceAtLeast(0f)`、透明度 `0f..1f`）。
+- **禁止业务层私改物理参数：** 所有自定义弹簧集中收口在 `AppMotion`，禁止在业务组件中强转 `SpringSpec` 乘系数或另建固定时长补间表。
+- **统一来源与连续性：** `AppMotion.current` 读取 `MaterialTheme.motionScheme`。在组合中读取方案后供手势或协程回调使用，不在回调内调用 Composable。按下、释放、取消和反向切换从当前视觉状态衔接；退出期间保留必要的显示内容，并立即禁用已关闭页面或弹层的交互。
+
+### 6.2 官方 MD3E 六槽位物理基线（`MaterialTheme.motionScheme`）
+
+全局使用 `MotionScheme.expressive()`，高频密集遥控区局部使用 `MotionScheme.standard()`（`ζ` = `dampingRatio`，`k` = `stiffness`，质量为 `1`）：
+
+| 令牌 | Expressive (`ζ` / `k`) | Standard (`ζ` / `k`) | 适用属性与元素尺寸 |
+|---|---|---|---|
+| `fastSpatial` | `0.6f` / `800f` (~420ms) | `0.9f` / `1400f` (~229ms) | 小尺寸元素的位移、缩放、旋转、形变（开关、小图标、按键） |
+| `defaultSpatial` | `0.8f` / `380f` (~475ms) | `0.9f` / `700f` (~324ms) | 中等尺寸元素的位移、尺寸、形变（卡片、对话框、局部展开、滑块） |
+| `slowSpatial` | `0.8f` / `200f` (~655ms) | `0.9f` / `300f` (~496ms) | 大尺寸 / 全屏元素的位移与容器变换（整页切换、跨屏飞行、大面板） |
+| `fastEffects` | `1.0f` / `3800f` (~149ms) | `1.0f` / `3800f` (~149ms) | 小尺寸元素或快速退场的颜色、透明度、阴影变化 |
+| `defaultEffects` | `1.0f` / `1600f` (~230ms) | `1.0f` / `1600f` (~230ms) | 中等尺寸元素的颜色、透明度、阴影、确定进度值变化 |
+| `slowEffects` | `1.0f` / `800f` (~326ms) | `1.0f` / `800f` (~326ms) | 大尺寸 / 全屏透明度过渡、水波纹渐隐或强调色回归 |
+
+### 6.3 `AppMotion` 语义化扩展弹簧令牌
+
+除官方 6 槽位外，`AppMotion` 集中提供以下 5 个语义令牌覆盖导航稳态、临界阻尼退场与柔和强调消散：
+
+| 语义令牌 | `dampingRatio` (`ζ`) | `stiffness` (`k`) | 适用职责 |
+|---|---|---|---|
+| `pageSpatialSpec` | `0.95f` | `300f` | 全屏页面侧滑（前进 / 返回），自然减速且无边缘露底回弹 |
+| `pageRevertSpatialSpec` | `0.95f` | `700f` | 预测性返回手势取消后的快速回正 |
+| `dismissSpatialSpec` | `1.0f` | `700f` | 中大区域收起（数字键盘、折叠列表）与卡片左滑移出 |
+| `compactDismissSpatialSpec` | `1.0f` | `1400f` | 单行提示、悬浮气泡、页内锚定菜单的快速无回弹收起 |
+| `highlightEffectsSpec` | `1.0f` | `350f` | 新建遥控器卡片落地后的强调底色柔和消散 |
+
+### 6.4 全应用元素级动效选型与参数规范
+
+**A. 全屏导航与大尺寸容器变换**
+- **整页侧滑（`MotionContent` `SLIDE`）：** 前进与返回使用 `pageSpatialSpec`（`0.95f / 300f`）；预测性返回取消使用 `pageRevertSpatialSpec`（`0.95f / 700f`）；不截断弹簧进度，避免拦截层尾段锁点击。
+- **整页交叉淡化（`MotionContent` `CROSSFADE`）：** 使用 `slowEffectsSpec`（`1.0f / 800f`），与跨屏飞行节奏衔接。
+- **新增遥控器跨屏飞行（`AppNavHost`）：** 作为核心愉悦时刻，使用 Spatial `0.85f / 280f`；不对 `left`/`top` 做 `coerceIn(0f, 1f)` 截断，仅对圆角、阴影、透明度做范围保护，落地后衔接近景高亮。
+- **遥控双页水平滑动（`RemoteControlPages` `HorizontalPager`）：** 使用 Standard `defaultSpatialSpec`（`0.9f / 700f`，或等量高阻尼 `0.9f / 420f`），避免整屏翻页边缘大幅回弹。
+
+**B. 弹窗、浮层与条件显隐**
+- **对话框（`MotionAlertDialog` / `MotionBasicAlertDialog`）：** 入场在 Compose 内由状态驱动，使用 Spatial `0.85f / 480f`（缩放 `0.94 → 1.0`）+ `defaultEffectsSpec`（`1.0f / 1600f`），内部高度变化使用 `defaultSpatialSpec`；`RimoatDialogAnimation` 将 `windowEnterAnimation` 置为 `@null`，退场保留条件卸载与 `windowExitAnimation`（`res/anim/dialog_exit.xml`）负责系统窗口退场（退场期间 Compose 内容可立即释放），对齐 MD3E `fast effects`（时长 `150ms`、缩放 `1.0 → 0.96`、曲线 `pathInterpolator(0.31, 0.94, 0.34, 1.00)`），内部控件继续使用主题形变与弹簧。
+- **页内锚定菜单（`ExpressiveAnchoredDropdownMenu`）：** 展开使用 `defaultSpatialSpec`（`0.8f / 380f`）+ `fastEffectsSpec`（`1.0f / 3800f`）；收起使用 `compactDismissSpatialSpec`（`1.0f / 1400f`）+ `fastEffectsSpec`。
+- **悬浮气泡（`MotionPopup`）：** 出现使用 `fastSpatialSpec`（`0.6f / 800f`）+ `fastEffectsSpec`；消失使用 `compactDismissSpatialSpec`（`1.0f / 1400f`）+ `fastEffectsSpec`。
+- **条件显隐块（`ExpandSection` / `InlineNotice` / 对码确认区）：** 按尺寸分级——小块（单行 `InlineNotice`、状态条）入场使用 Spatial `0.8f / 800f` + `fastEffectsSpec`，退场使用 `compactDismissSpatialSpec`（`1.0f / 1400f`）+ `fastEffectsSpec`；中大块（数字键盘、折叠列表、对码操作区）入场使用 `defaultSpatialSpec`（`0.8f / 380f`）+ `fastEffectsSpec`，退场使用 `dismissSpatialSpec`（`1.0f / 700f`）+ `fastEffectsSpec`。
+- **同屏内容切换（`StateFade` / `StateSwap`）：** 按尺寸选用 `Effects` 速度——小元素（`28dp` 图标、按钮文案）用 `fastEffectsSpec`，中大局部区域用 `defaultEffectsSpec`，整页空态/列表切换用 `slowEffectsSpec`；变高切换（`StateSwap`）的尺寸变换使用 `defaultSpatialSpec`。
+- **底部提示条（`AppSnackbarHost`）：** 使用 `defaultEffectsSpec` 淡入 + `fastEffectsSpec` 淡出（如叠加位移，进场用 `0.85f / 800f`，退场用 `compactDismissSpatialSpec`）。
+
+**C. 列表、卡片、切换器与编辑器**
+- **全宽分段卡片按压形变（`ExpressiveSegmentedSurface` / `RemoteCard` / `ExpressiveSingleChoiceRow`）：** 使用 Standard `defaultSpatialSpec`（`0.9f / 700f`），圆角插值仅做 `coerceAtLeast(0f)` 防负值，不截断上限，保持温润稳重；形变只改变轮廓和视觉反馈，不改变布局占位、焦点顺序或点击区域。
+- **卡片滑动操作（`SwipeRemoteCard`）：** 左滑删除移出使用 `dismissSpatialSpec`（`1.0f / 600f~700f`，属于 Spatial 而非 Effects）；未达阈值回弹使用 `defaultSpatialSpec`（`0.8f / 380f`）并尽量承接松手速度。
+- **落地卡片高亮渐隐（`RemoteCard`）：** 使用 `highlightEffectsSpec`（`1.0f / 350f`）。
+- **双页切换器（`ExpressivePageSwitcher`）：** 胶囊滑块位移使用 `defaultSpatialSpec`（`0.8f / 380f`），文字颜色使用 `defaultEffectsSpec`（`1.0f / 1600f`），保证文字变色与滑块移动节奏同步。
+- **面板编辑器磁贴（`RemotePanelEditor`）：** 拖拽缩放使用 Spatial `0.8f / 800f`；拖拽阴影抬升（`shadowElevation`）严格归属 Effects，使用 `fastEffectsSpec`（`1.0f / 3800f`）或 `defaultEffectsSpec`（`1.0f / 1600f`）；显隐底色使用 `defaultEffectsSpec`；列表项重排使用 `defaultSpatialSpec`。
+
+**D. 高频遥控按键与状态微动效**
+- **高频遥控区（`RemoteButtonView`、`RemoteIconButton`、`DpadKey`、`TvRockerHalf`）：** 局部使用 `MaterialTheme(motionScheme = MotionScheme.standard())` 的 `fastSpatialSpec`（`0.9f / 1400f`），全系统一按压缩放为 `0.96f` + 圆角形变（含空调温度加减 `RemoteIconButton`）。正圆按键保持既定静止尺寸，形变不能推动邻键、缩小热区或产生大幅回弹；方向键的物理方位及中心确认区域始终稳定。
+- **发射天线水波纹（`StatusIndicator` `TransmitWaves`）：** `48dp` 图标水波纹因同步包含透明度消散，使用 `slowEffectsSpec`（`1.0f / 800f`）或 `defaultEffectsSpec`（`1.0f / 1600f`），无过冲自然收尾。
+- **旋转展开箭头（`NumpadToggle`、`TransmitterSelectionBottomSheet`）：** 使用 Spatial `0.8f / 800f`，与展开区收起节奏协调。
+- **确定进度与倒计时（`IrListeningRipple`、`LearningKeyWorkspace`、`AppUpdateDialog`）：** 使用 `defaultEffectsSpec`（`1.0f / 1600f`）。
+
+### 6.5 原语禁令与全局行为边界
 
 `ui/motion/` 是应用内浮层与同界面内容切换动效的唯一入口，所有新增及重构界面均按以下选型表选用对应原语：
 
@@ -117,13 +171,18 @@
 |---|---|---|
 | 整页 / 多步骤跳转 | `MotionContent` | 禁止裸 `when (step)` 硬切 |
 | 对话框 | `MotionAlertDialog` / `MotionBasicAlertDialog` | 禁止直接调用原生 `AlertDialog` / `BasicAlertDialog` |
-| 悬浮气泡 / 自定义浮层 | `MotionPopup` 或 `ExpressiveDropdownMenu` | 禁止裸 `if (...) Popup(...)` |
+| 悬浮气泡 / 页内锚定菜单 | `MotionPopup` / `ExpressiveAnchoredDropdownMenu`（或 `ExpressiveDropdownMenu`） | 禁止裸 `if (...) Popup(...)` |
 | 同屏条件显隐块（进度条、横幅、折叠区、数字键盘、状态标签区） | `ExpandSection` | 禁止裸 `if (show) ...` |
 | 表单错误与行内状态提示 | `InlineNotice` | 基于 `ExpandSection` 且退场期间保留旧文案，禁止裸 `error?.let { Text(...) }` |
 | 同屏变高多状态切换（加载态→内容、弹窗多阶段、横屏切页） | `StateSwap` | 内置 `fadeIn`/`fadeOut` + `SizeTransform(defaultSpatialSpec())`，禁止使用关闭尺寸动画的 `StateFade` 或裸 `if/else` |
 | 同屏等高切换（按钮文案、图标、宽屏双栏固定右侧详情） | `StateFade` | 显式仅用于等高场景 |
 | 列表筛选 / 增删 / 重排与动态容器 | `Modifier.animateItem(...)` / `Modifier.animateLayoutChange()` | 列表项必用 `Modifier.animateItem(...)`；BottomSheet、卡片、底部操作栏内部有动态子项时配合 `Modifier.animateLayoutChange()` |
 | 旋转类展开箭头 | 单图标 `animateFloatAsState` 旋转 | 不硬切不同方向图标 |
+
+- **状态反馈真实性：** 发射波纹只由实际发送结果事件触发，演示通道明确标为模拟发送；学习、加载等连续动画必须对应实际进行中的任务，不能常驻作装饰。
+- **系统动效设置：** Compose 动画响应系统动画时长缩放，`animator duration scale 0x` 时直接到达目标视觉状态；上述 Android 窗口动画遵循系统窗口动画缩放设置。不能通过自建计时循环绕过缩放设置；关闭动画也不能阻止按钮操作、菜单关闭或状态更新。
+- **硬件时序独立：** 长按识别、连发间隔、接收超时、反馈保持窗口和触觉限频继续由现有逻辑控制，不能换成弹簧结束回调或随系统动效缩放改变。末次发送后的 `600ms` 反馈保持窗口与其后的弹簧淡出属于不同职责。
+- **关闭点击音：** 主题内容统一使用 `SoundEffectOnInteraction(enabled = false)`。`Dialog`、`Popup`、`DropdownMenu`、`ModalBottomSheet` 等新宿主必须在其内容内部再次关闭；只包在调用外部不能保证新窗口继承。`ButtonGroup` 的溢出项使用可控制内容的 `customItem`，在 `menuContent` 内关闭点击音并保留选项启用状态及提交后关闭。关闭系统点击音不移除 `HapticHelper` 或其他现有触觉，不新增应用自定义点击音。
 
 ## 7. 无障碍设计（Accessibility）
 
