@@ -1,5 +1,6 @@
 package org.qinyan.rimoat.ui.components
 
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -14,7 +15,8 @@ fun SingleChoiceListItem(
     enabled: Boolean = true,
     icon: ImageVector? = null,
     index: Int = 0,
-    count: Int = 1
+    count: Int = 1,
+    footer: (@Composable ColumnScope.() -> Unit)? = null
 ) {
     ExpressiveSingleChoiceRow(
         title = title,
@@ -25,6 +27,7 @@ fun SingleChoiceListItem(
         count = count,
         description = description,
         enabled = enabled,
-        icon = icon
+        icon = icon,
+        footer = footer
     )
 }

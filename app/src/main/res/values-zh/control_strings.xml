@@ -267,5 +267,6 @@
     <string name="control_toggle_on">已开启</string>
     <string name="control_toggle_off">已关闭</string>
     <string name="control_edit_panel">编辑面板</string>
+    <string name="control_serial_parameters">参数配置</string>
 </resources>
 

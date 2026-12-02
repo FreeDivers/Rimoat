@@ -269,5 +269,6 @@
     <string name="control_toggle_on">On</string>
     <string name="control_toggle_off">Off</string>
     <string name="control_edit_panel">Edit panel</string>
+    <string name="control_serial_parameters">Parameters</string>
 </resources>
 

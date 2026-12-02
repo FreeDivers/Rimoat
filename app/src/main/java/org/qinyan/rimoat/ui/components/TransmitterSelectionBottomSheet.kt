@@ -95,7 +95,7 @@ fun TransmitterSelectionBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
         sheetState = sheetState,
-        containerColor = ExpressiveSurface.canvas
+        containerColor = ExpressiveSurface.sheetContainer
     ) {
         ProvideExpressiveCanvas {
         SilenceWindowClickSounds()
@@ -148,7 +148,7 @@ fun TransmitterSelectionBottomSheet(
                                 stateDescription = expansionLabel
                             },
                             colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+                            contentPadding = PaddingValues(start = 4.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
                             shapes = ButtonDefaults.shapes()
                         ) {
                             val arrowRotation by animateFloatAsState(
@@ -171,7 +171,11 @@ fun TransmitterSelectionBottomSheet(
                     }
                 }
                 if (!inlineSerialSettings) {
-                    OutlinedButton(onClick = { showSerialSettings = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shapes = ButtonDefaults.shapes()) {
+                    FilledTonalButton(
+                        onClick = { showSerialSettings = true },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                        shapes = ButtonDefaults.shapes()
+                    ) {
                         Icon(Icons.Rounded.Settings, null, Modifier.size(ButtonDefaults.IconSize))
                         Spacer(Modifier.width(ButtonDefaults.IconSpacing))
                         Text(stringResource(R.string.control_serial_config))
@@ -246,7 +250,11 @@ private fun ActiveChannelSummary(active: TransmitterType, ready: Boolean, automa
                     else -> stringResource(active.titleRes())
                 }, style = MaterialTheme.typography.titleMedium)
                 ExpandSection(visible = automatic && simulated) {
-                    Text(stringResource(R.string.control_auto_demo_fallback), style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        stringResource(R.string.control_auto_demo_fallback),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         }
@@ -270,68 +278,110 @@ private fun HardwareChannelItem(
     onPermission: (String) -> Unit,
     onConfigure: (() -> Unit)? = null
 ) {
-    Column {
-        if (channel.available) {
-            ChannelChoice(stringResource(channel.type.titleRes()), channelIcon(channel.type), channel.selected,
-                description = stringResource(channel.status.labelRes), index = index, count = count, onClick = onSelect)
-        } else {
-            UnavailableChannel(channel, index, count)
-        }
-        val needsPermission = channel.devices.filter { !it.granted }
-        val showActions = needsPermission.isNotEmpty() || onConfigure != null
-        var lastDevices by remember { mutableStateOf(needsPermission) }
-        if (needsPermission.isNotEmpty()) lastDevices = needsPermission
-        val displayDevices = if (showActions) needsPermission else lastDevices
-        ExpandSection(visible = showActions) {
-            Column(Modifier.padding(start = 56.dp, end = 16.dp, top = 6.dp, bottom = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                displayDevices.forEach { device ->
-                    // Distinguish devices when more than one accessory needs authorization.
-                    if (channel.devices.size > 1) Text(device.label,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    OutlinedButton(onClick = { onPermission(device.deviceName) },
-                        enabled = !permissionPending, modifier = Modifier.fillMaxWidth(), shapes = ButtonDefaults.shapes()) {
-                        Text(when {
-                            device.pending -> stringResource(R.string.control_waiting_permission)
-                            device.denied -> stringResource(R.string.control_reauthorize)
-                            else -> stringResource(R.string.control_authorize_device)
-                        })
+    val needsPermission = channel.devices.filter { !it.granted }
+    val showActions = needsPermission.isNotEmpty() || onConfigure != null
+    var lastDevices by remember { mutableStateOf(needsPermission) }
+    if (needsPermission.isNotEmpty()) lastDevices = needsPermission
+    val displayDevices = if (showActions) needsPermission else lastDevices
+    val footerContent: (@Composable ColumnScope.() -> Unit)? = if (showActions || lastDevices.isNotEmpty() || onConfigure != null) {
+        {
+            ExpandSection(visible = showActions) {
+                Column(Modifier.fillMaxWidth()) {
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
+                    )
+                    Column(
+                        Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        displayDevices.forEach { device ->
+                            // Distinguish devices when more than one accessory needs authorization.
+                            if (channel.devices.size > 1) Text(
+                                device.label,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            FilledTonalButton(
+                                onClick = { onPermission(device.deviceName) },
+                                enabled = !permissionPending,
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                                shapes = ButtonDefaults.shapes()
+                            ) {
+                                Text(when {
+                                    device.pending -> stringResource(R.string.control_waiting_permission)
+                                    device.denied -> stringResource(R.string.control_reauthorize)
+                                    else -> stringResource(R.string.control_authorize_device)
+                                })
+                            }
+                        }
+                        if (onConfigure != null) FilledTonalButton(
+                            onClick = onConfigure,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                            shapes = ButtonDefaults.shapes()
+                        ) {
+                            Text(stringResource(R.string.control_configure_module))
+                        }
                     }
-                }
-                if (onConfigure != null) OutlinedButton(onClick = onConfigure, modifier = Modifier.fillMaxWidth(), shapes = ButtonDefaults.shapes()) {
-                    Text(stringResource(R.string.control_configure_module))
                 }
             }
         }
+    } else null
+
+    if (channel.available) {
+        ChannelChoice(
+            stringResource(channel.type.titleRes()),
+            channelIcon(channel.type),
+            channel.selected,
+            description = stringResource(channel.status.labelRes),
+            index = index,
+            count = count,
+            onClick = onSelect,
+            footer = footerContent
+        )
+    } else {
+        UnavailableChannel(channel, index, count, footer = footerContent)
     }
 }
 
 @Composable
-private fun UnavailableChannel(channel: TransmitterChannelState, index: Int = 0, count: Int = 1) {
+private fun UnavailableChannel(
+    channel: TransmitterChannelState,
+    index: Int = 0,
+    count: Int = 1,
+    footer: (@Composable ColumnScope.() -> Unit)? = null
+) {
     val colors = MaterialTheme.colorScheme
     val statusText = stringResource(channel.status.labelRes)
     val unavailableStateText = stringResource(if (channel.selected) R.string.control_selected_unavailable else R.string.control_unavailable)
+    val containerColor = if (ExpressiveSurface.isDark) {
+        colors.surfaceContainerLowest
+    } else {
+        colors.surfaceContainerLow
+    }
     ExpressiveSegmentedSurface(
         index = index,
         count = count,
-        containerColor = ExpressiveSurface.card.copy(alpha = 0.65f)
+        containerColor = containerColor
     ) {
-        ListItem(
-            modifier = Modifier.semantics(mergeDescendants = true) {
-                disabled()
-                stateDescription = unavailableStateText
-            },
-            headlineContent = { Text(stringResource(channel.type.titleRes())) },
-            supportingContent = { Text(if (channel.selected) stringResource(R.string.control_selected_status, statusText) else statusText) },
-            leadingContent = { Icon(channelIcon(channel.type), null, Modifier.size(24.dp)) },
-            colors = ListItemDefaults.colors(
-                containerColor = Color.Transparent,
-                headlineColor = colors.onSurfaceVariant,
-                supportingColor = colors.onSurfaceVariant,
-                leadingIconColor = colors.onSurface.copy(alpha = 0.38f)
+        Column(Modifier.fillMaxWidth()) {
+            ListItem(
+                modifier = Modifier.semantics(mergeDescendants = true) {
+                    disabled()
+                    stateDescription = unavailableStateText
+                },
+                headlineContent = { Text(stringResource(channel.type.titleRes())) },
+                supportingContent = { Text(if (channel.selected) stringResource(R.string.control_selected_status, statusText) else statusText) },
+                leadingContent = { Icon(channelIcon(channel.type), null, Modifier.size(24.dp)) },
+                colors = ListItemDefaults.colors(
+                    containerColor = Color.Transparent,
+                    headlineColor = colors.onSurfaceVariant,
+                    supportingColor = colors.onSurfaceVariant,
+                    leadingIconColor = colors.onSurface.copy(alpha = 0.38f)
+                )
             )
-        )
+            footer?.invoke(this)
+        }
     }
 }
 
@@ -343,7 +393,8 @@ private fun ChannelChoice(
     description: String? = null,
     index: Int = 0,
     count: Int = 1,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    footer: (@Composable ColumnScope.() -> Unit)? = null
 ) {
     SingleChoiceListItem(
         title = title,
@@ -352,7 +403,8 @@ private fun ChannelChoice(
         description = description,
         icon = icon,
         index = index,
-        count = count
+        count = count,
+        footer = footer
     )
 }
 

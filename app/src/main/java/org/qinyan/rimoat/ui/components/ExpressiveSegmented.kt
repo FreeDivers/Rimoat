@@ -11,6 +11,8 @@ import androidx.compose.ui.platform.SoundEffectOnInteraction
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
@@ -115,7 +117,8 @@ fun ExpressiveSingleChoiceRow(
     count: Int = 1,
     description: String? = null,
     enabled: Boolean = true,
-    icon: ImageVector? = null
+    icon: ImageVector? = null,
+    footer: (@Composable ColumnScope.() -> Unit)? = null
 ) {
     val motion = AppMotion.current
     val interactionSource = remember { MutableInteractionSource() }
@@ -145,58 +148,68 @@ fun ExpressiveSingleChoiceRow(
         color = containerColor,
         contentColor = contentColor
     ) {
-        ListItem(
-            modifier = Modifier
-                .heightIn(min = 64.dp)
-                .selectable(
-                    selected = selected,
-                    interactionSource = interactionSource,
-                    indication = ripple(),
-                    enabled = enabled,
-                    role = Role.RadioButton,
-                    onClick = onClick
-                ),
-            headlineContent = {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
-                )
-            },
-            supportingContent = description?.let {
-                { Text(it, style = MaterialTheme.typography.bodyMedium, color = supportingColor) }
-            },
-            leadingContent = icon?.let {
-                {
-                    Surface(
-                        shape = CircleShape,
-                        color = iconContainer,
-                        contentColor = iconTint,
-                        modifier = Modifier.size(36.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(it, contentDescription = null, modifier = Modifier.size(20.dp))
+        val itemContent: @Composable () -> Unit = {
+            ListItem(
+                modifier = Modifier
+                    .heightIn(min = 64.dp)
+                    .selectable(
+                        selected = selected,
+                        interactionSource = interactionSource,
+                        indication = ripple(),
+                        enabled = enabled,
+                        role = Role.RadioButton,
+                        onClick = onClick
+                    ),
+                headlineContent = {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                    )
+                },
+                supportingContent = description?.let {
+                    { Text(it, style = MaterialTheme.typography.bodyMedium, color = supportingColor) }
+                },
+                leadingContent = icon?.let {
+                    {
+                        Surface(
+                            shape = CircleShape,
+                            color = iconContainer,
+                            contentColor = iconTint,
+                            modifier = Modifier.size(36.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(it, contentDescription = null, modifier = Modifier.size(20.dp))
+                            }
                         }
                     }
-                }
-            },
-            trailingContent = if (selected) {
-                {
-                    Icon(
-                        imageVector = Icons.Rounded.CheckCircle,
-                        contentDescription = null,
-                        tint = contentColor,
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
-            } else null,
-            colors = ListItemDefaults.colors(
-                containerColor = Color.Transparent,
-                headlineColor = contentColor,
-                supportingColor = supportingColor,
-                leadingIconColor = contentColor,
-                trailingIconColor = contentColor
+                },
+                trailingContent = if (selected) {
+                    {
+                        Icon(
+                            imageVector = Icons.Rounded.CheckCircle,
+                            contentDescription = null,
+                            tint = contentColor,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                } else null,
+                colors = ListItemDefaults.colors(
+                    containerColor = Color.Transparent,
+                    headlineColor = contentColor,
+                    supportingColor = supportingColor,
+                    leadingIconColor = contentColor,
+                    trailingIconColor = contentColor
+                )
             )
-        )
+        }
+        if (footer == null) {
+            itemContent()
+        } else {
+            Column(Modifier.fillMaxWidth()) {
+                itemContent()
+                footer()
+            }
+        }
     }
 }

@@ -267,5 +267,6 @@
     <string name="control_toggle_on">オン</string>
     <string name="control_toggle_off">オフ</string>
     <string name="control_edit_panel">パネルを編集</string>
+    <string name="control_serial_parameters">パラメータ設定</string>
 </resources>
 
