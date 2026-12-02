@@ -99,7 +99,6 @@ internal fun AppUpdateHost(viewModel: AppUpdateViewModel, modifier: Modifier = M
         modifier = modifier)
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun AppUpdateDialog(
     state: AppUpdateState,
@@ -193,52 +192,25 @@ internal fun AppUpdateDialog(
                 ))
             },
             confirmButton = {
-                if (downloading) {
-                    Button(
-                        onClick = {
-                            confirmCancel = false
-                            onMinimize()
-                        },
-                        shapes = ButtonDefaults.shapes(),
-                    ) { Text(stringResource(R.string.update_background_download)) }
-                } else {
-                    Button(
-                        onClick = {
-                            confirmCancel = false
-                            onCancel()
-                        },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.error,
-                            contentColor = MaterialTheme.colorScheme.onError,
-                        ),
-                        shapes = ButtonDefaults.shapes(),
-                    ) { Text(stringResource(R.string.update_cancel_confirm_action)) }
-                }
+                Button(
+                    onClick = {
+                        confirmCancel = false
+                        onCancel()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    ),
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    shapes = ButtonDefaults.shapes(),
+                ) { Text(stringResource(R.string.update_cancel_confirm_action)) }
             },
             dismissButton = {
-                if (downloading) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(Spacing.small),
-                        verticalArrangement = Arrangement.spacedBy(Spacing.small),
-                    ) {
-                        TextButton(
-                            onClick = {
-                                confirmCancel = false
-                                onCancel()
-                            },
-                            shapes = ButtonDefaults.shapes(),
-                        ) { Text(stringResource(R.string.update_cancel_confirm_action)) }
-                        TextButton(
-                            onClick = { confirmCancel = false },
-                            shapes = ButtonDefaults.shapes(),
-                        ) { Text(stringResource(R.string.update_continue)) }
-                    }
-                } else {
-                    TextButton(
-                        onClick = { confirmCancel = false },
-                        shapes = ButtonDefaults.shapes(),
-                    ) { Text(stringResource(R.string.update_continue)) }
-                }
+                TextButton(
+                    onClick = { confirmCancel = false },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    shapes = ButtonDefaults.shapes(),
+                ) { Text(stringResource(R.string.update_continue)) }
             },
         )
     }
@@ -266,10 +238,25 @@ private fun UpdateDialogBody(state: AppUpdateState, installedVersion: String, mo
             }
             UpdatePhase.CURRENT -> StatusText(stringResource(R.string.update_current, installedVersion))
             UpdatePhase.AVAILABLE -> {
-                Text(state.release?.tag.orEmpty(), style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface)
-                Text(stringResource(R.string.update_installed, installedVersion), style = MaterialTheme.typography.bodySmall)
-                SelectionContainer { Text(notes.ifBlank { stringResource(R.string.update_no_notes) }) }
+                Column(verticalArrangement = Arrangement.spacedBy(Spacing.compact)) {
+                    Text(
+                        state.release?.tag.orEmpty(),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        stringResource(R.string.update_installed, installedVersion),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                SelectionContainer {
+                    Text(
+                        notes.ifBlank { stringResource(R.string.update_no_notes) },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
                 if (state.release?.asset == null) StatusText(stringResource(R.string.update_error_no_apk), error = true)
             }
             UpdatePhase.DOWNLOADING -> {
@@ -278,14 +265,19 @@ private fun UpdateDialogBody(state: AppUpdateState, installedVersion: String, mo
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(Spacing.large)) {
                     LinearWavyProgressIndicator(progress = { animated }, modifier = Modifier.fillMaxWidth().testTag("update_progress"))
-                    Text(NumberFormat.getPercentInstance(locale).format(fraction.toDouble()),
-                        style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        NumberFormat.getPercentInstance(locale).format(fraction.toDouble()),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
                     Text(
                         stringResource(
                             R.string.update_download_size,
                             Formatter.formatShortFileSize(context, state.downloadedBytes),
                             Formatter.formatShortFileSize(context, state.totalBytes),
                         ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
                     )
                     ExpandSection(visible = fraction >= 1f) {

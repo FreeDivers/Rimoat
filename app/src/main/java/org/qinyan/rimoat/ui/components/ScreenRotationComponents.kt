@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathBuilder
 import androidx.compose.ui.graphics.vector.group
 import androidx.compose.ui.graphics.vector.path
+import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -295,7 +296,11 @@ fun ScreenRotationIconButton(
 
 
 @Composable
-internal fun ScreenRotationMenuItem(onDismiss: () -> Unit) {
+internal fun ScreenRotationMenuItem(
+    onDismiss: () -> Unit,
+    index: Int = 1,
+    count: Int = 2
+) {
     val rotation = LocalScreenRotationState.current ?: return
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
@@ -313,7 +318,8 @@ internal fun ScreenRotationMenuItem(onDismiss: () -> Unit) {
         },
         text = { Text(stringResource(R.string.control_rotation_state, value)) },
         leadingIcon = { Icon(ScreenRotationIcon, contentDescription = null) },
-        index = 1, count = 2
+        index = index,
+        count = count
     )
 }
 
@@ -353,7 +359,7 @@ fun ScreenRotationPromptDialog(
                             }
                         )
                         .heightIn(min = 48.dp)
-                        .padding(horizontal = 4.dp, vertical = 4.dp),
+                        .padding(end = 8.dp, top = 4.dp, bottom = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Checkbox(
@@ -369,13 +375,14 @@ fun ScreenRotationPromptDialog(
             }
         },
         confirmButton = {
-            TextButton(
+            Button(
                 onClick = {
                     HapticHelper.performRemoteClick(haptic, context)
                     onConfirmRotate(dontAskAgain)
                 },
-                modifier = Modifier.heightIn(min = 48.dp)
-            , shapes = ButtonDefaults.shapes()) {
+                modifier = Modifier.heightIn(min = 48.dp),
+                shapes = ButtonDefaults.shapes()
+            ) {
                 Text(stringResource(R.string.rotation_prompt_confirm))
             }
         },

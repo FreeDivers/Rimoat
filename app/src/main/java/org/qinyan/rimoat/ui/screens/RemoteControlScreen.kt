@@ -345,7 +345,11 @@ private fun RemoteControlContent(
                                 text = { Text(stringResource(R.string.control_edit_panel)) },
                                 leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
                                 index = 0, count = 2)
-                            ScreenRotationMenuItem(onDismiss = { menuExpanded = false })
+                            ScreenRotationMenuItem(
+                                onDismiss = { menuExpanded = false },
+                                index = 1,
+                                count = 2
+                            )
                         }
                     }
                 }
