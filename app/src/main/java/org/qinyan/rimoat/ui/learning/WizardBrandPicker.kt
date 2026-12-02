@@ -13,15 +13,15 @@ import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import org.qinyan.rimoat.data.db.IrBrand
 import org.qinyan.rimoat.ui.HapticHelper
@@ -84,23 +84,58 @@ internal fun WizardBrandPicker(
             )
         }
     ) { brandPadding ->
-        Column(Modifier.fillMaxSize().padding(brandPadding)) {
-            error?.let {
-                Text(
-                    it.asString(),
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.padding(16.dp).semantics { liveRegion = LiveRegionMode.Polite }
-                )
-                TextButton(onClick = { HapticHelper.performSelection(haptic, context); retry++ },
-                    shapes = ButtonDefaults.shapes(), modifier = Modifier.padding(horizontal = 16.dp).heightIn(min = 48.dp)) {
-                    Text(stringResource(R.string.screen_retry))
+        val showStandaloneError = error != null && filteredBrands.isEmpty() && !loading
+        StateSwap(
+            target = showStandaloneError to error,
+            contentKey = { (standalone, _) -> standalone },
+            modifier = Modifier.fillMaxSize().padding(brandPadding)
+        ) { (standalone, activeError) ->
+            if (standalone && activeError != null) {
+                Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text(
+                            text = activeError.asString(),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.error,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                        )
+                        FilledTonalButton(
+                            onClick = { HapticHelper.performSelection(haptic, context); retry++ },
+                            shapes = ButtonDefaults.shapes(),
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        ) {
+                            Text(stringResource(R.string.screen_retry))
+                        }
+                    }
+                }
+            } else {
+                Column(Modifier.fillMaxSize()) {
+                    activeError?.let {
+                        Text(
+                            it.asString(),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.padding(16.dp).semantics { liveRegion = LiveRegionMode.Polite }
+                        )
+                        TextButton(
+                            onClick = { HapticHelper.performSelection(haptic, context); retry++ },
+                            shapes = ButtonDefaults.shapes(),
+                            modifier = Modifier.padding(horizontal = 16.dp).heightIn(min = 48.dp)
+                        ) {
+                            Text(stringResource(R.string.screen_retry))
+                        }
+                    }
+                    BrandSelectionView(filteredBrands, rememberLazyListState(), query, category, loading, { query = it }, {
+                        HapticHelper.performRemoteClick(haptic, context)
+                        viewModel.selectCatalogBrand(it)
+                        onBack()
+                    })
                 }
             }
-            BrandSelectionView(filteredBrands, rememberLazyListState(), query, category, loading, { query = it }, {
-                    HapticHelper.performRemoteClick(haptic, context)
-                    viewModel.selectCatalogBrand(it)
-                    onBack()
-                })
         }
     }
     }

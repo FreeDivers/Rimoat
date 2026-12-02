@@ -221,7 +221,7 @@ class DeviceCategoryIconsRoborazziTest {
             compose.onNodeWithText("Bedroom").performScrollTo().assertIsSelected()
             assertEquals("Bedroom", learned.room)
             capture("room_${name}_review_after")
-            compose.onNodeWithText(app.getString(R.string.screen_save)).performScrollTo().performClick()
+            compose.onNodeWithText(app.getString(R.string.screen_save)).performClick()
             compose.onNodeWithText(app.getString(R.string.room_picker_none)).assertIsNotEnabled()
             compose.onNodeWithText("Bedroom").assertIsNotEnabled()
             compose.onNodeWithText(app.getString(R.string.room_picker_create)).assertIsNotEnabled()

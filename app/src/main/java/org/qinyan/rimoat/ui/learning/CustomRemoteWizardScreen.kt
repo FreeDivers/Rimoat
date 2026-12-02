@@ -56,14 +56,15 @@ import org.qinyan.rimoat.ui.HapticHelper
 import org.qinyan.rimoat.ui.components.*
 import org.qinyan.rimoat.ui.motion.*
 import org.qinyan.rimoat.ui.components.getCategoryIcon
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalLayoutDirection
 import org.qinyan.rimoat.ui.theme.Spacing
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 import org.qinyan.rimoat.ui.theme.ProvideExpressiveCanvas
@@ -237,8 +238,23 @@ fun CustomRemoteWizardScreen(viewModel: CustomRemoteWizardViewModel, onBack: () 
                                 onSelectReceiver = { pickReceiver = true }, onEnableMock = { viewModel.setForceMockMode(true) })
                         }
                     )
-                    WizardStep.REVIEW -> LearningReviewContent(page, viewModel::returnToLearning,
-                        { viewModel.saveRemote() }, Modifier.fillMaxSize().padding(padding), rooms, viewModel::setRoom)
+                    WizardStep.REVIEW -> {
+                        val layoutDirection = LocalLayoutDirection.current
+                        val reviewModifier = if (wide) {
+                            Modifier.fillMaxSize().padding(padding)
+                        } else {
+                            Modifier
+                                .fillMaxSize()
+                                .padding(
+                                    start = padding.calculateStartPadding(layoutDirection),
+                                    top = padding.calculateTopPadding(),
+                                    end = padding.calculateEndPadding(layoutDirection)
+                                )
+                                .consumeWindowInsets(padding)
+                        }
+                        LearningReviewContent(page, viewModel::returnToLearning,
+                            { viewModel.saveRemote() }, reviewModifier, rooms, viewModel::setRoom)
+                    }
                 }
             }
         }
@@ -333,7 +349,6 @@ internal fun LearningSetupContent(
                                 shape = shape,
                                 color = if (selected) MaterialTheme.colorScheme.primaryContainer else ExpressiveSurface.card,
                                 contentColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-                                border = if (selected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
                                 modifier = Modifier
                                     .weight(1f)
                                     .heightIn(min = 96.dp)
@@ -424,6 +439,7 @@ internal fun LearningSetupContent(
                 page.errorMessage?.let {
                     Text(
                         it.asString(),
+                        style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.error,
                         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
                     )
@@ -475,7 +491,6 @@ internal fun LearningReviewContent(page: CustomRemoteWizardUiState, onContinue: 
             Column(Modifier.fillMaxWidth().padding(Spacing.page), verticalArrangement = Arrangement.spacedBy(Spacing.small)) {
                 Text(page.remoteName, style = MaterialTheme.typography.headlineSmall,
                     modifier = Modifier.semantics { heading() })
-                org.qinyan.rimoat.ui.components.RoomPickerField(page.room, rooms, onRoomChange, enabled = !page.isSaving)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.medium), verticalArrangement = Arrangement.spacedBy(Spacing.small)) {
                     Text(page.selectedApplianceType.label(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (page.brand.isNotBlank()) Text(page.catalogBrand?.displayText?.asString() ?: page.brand,
@@ -484,15 +499,20 @@ internal fun LearningReviewContent(page: CustomRemoteWizardUiState, onContinue: 
                 Text(stringResource(R.string.screen_learned_count, page.learnedCount),
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.primary, modifier = Modifier.semantics { heading() })
+                HorizontalDivider(
+                    modifier = Modifier.padding(vertical = Spacing.compact),
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                )
+                org.qinyan.rimoat.ui.components.RoomPickerField(page.room, rooms, onRoomChange, enabled = !page.isSaving)
             }
         }
     }
     val actions: @Composable () -> Unit = {
         page.errorMessage?.let { error ->
-            Text(error.asString(), color = MaterialTheme.colorScheme.error,
+            Text(error.asString(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error,
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         }
-        OutlinedButton(
+        FilledTonalButton(
             onClick = { HapticHelper.performSelection(haptic, context); onContinue() },
             shapes = ButtonDefaults.shapes(),
             enabled = !page.isSaving, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
@@ -539,11 +559,33 @@ internal fun LearningReviewContent(page: CustomRemoteWizardUiState, onContinue: 
                     verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap), content = learned)
             })
     } else {
-        LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap)) {
-            item { Box(Modifier.padding(bottom = Spacing.medium)) { summary() } }
-            learned()
-            item { Column(Modifier.padding(top = Spacing.large), verticalArrangement = Arrangement.spacedBy(10.dp)) { actions() } }
+        Column(modifier.fillMaxSize()) {
+            LazyColumn(
+                modifier = Modifier.weight(1f).contentWidth(),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap)
+            ) {
+                item { Box(Modifier.padding(bottom = Spacing.medium)) { summary() } }
+                learned()
+            }
+            Surface(
+                color = ExpressiveSurface.card,
+                shape = RoundedCornerShape(
+                    topStart = ExpressiveShapeTokens.LargeContainerRadius,
+                    topEnd = ExpressiveShapeTokens.LargeContainerRadius
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    Modifier
+                        .contentWidth()
+                        .navigationBarsPadding()
+                        .padding(horizontal = Spacing.page, vertical = Spacing.medium),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.small)
+                ) {
+                    actions()
+                }
+            }
         }
     }
 }
@@ -592,7 +634,7 @@ private fun ChangeLearningTypeDialog(
                     style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
                 Text(stringResource(R.string.wizard_change_type_message), style = MaterialTheme.typography.bodyMedium)
                 errorMessage?.let {
-                    Text(it.asString(), color = MaterialTheme.colorScheme.error,
+                    Text(it.asString(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error,
                         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                 }
                 Button(onClick = { HapticHelper.performSelection(haptic, context); onKeep() },

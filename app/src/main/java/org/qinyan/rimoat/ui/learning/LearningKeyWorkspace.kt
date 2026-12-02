@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.foundation.BorderStroke
 import org.qinyan.rimoat.ui.HapticHelper
 import org.qinyan.rimoat.ui.motion.AppMotion
 import org.qinyan.rimoat.ui.motion.InlineNotice
@@ -39,6 +38,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.qinyan.rimoat.hardware.learning.LearnerType
 import org.qinyan.rimoat.hardware.learning.LearningState
@@ -87,10 +87,14 @@ internal fun LearningKeyWorkspace(
                 Spacer(Modifier.height(Spacing.medium))
                 HardwareStatusBanner(learnerType, available, { onMock(true) }, receiveConfirmed = receiveConfirmed,
                     onDisableMockMode = if (mock) ({ onMock(false) }) else null, enabled = !page.isTestingTransmit)
-                Column(Modifier.fillMaxWidth().padding(top = Spacing.large)) {
+                HorizontalDivider(
+                    modifier = Modifier.padding(top = Spacing.large),
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                )
+                Column(Modifier.fillMaxWidth().padding(top = Spacing.medium)) {
                     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                         StateFade(key.displayLabel(), Modifier.weight(1f)) {
-                            Text(it, style = MaterialTheme.typography.headlineLarge, modifier = Modifier.semantics { heading() })
+                            Text(it, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
                         }
                         if (key.status == KeyLearnStatus.CAPTURED || key.status == KeyLearnStatus.LEARNED) {
                             ActionIconButton(stringResource(R.string.screen_rerecord), onRecord, enabled = available && !page.isTestingTransmit) {
@@ -163,14 +167,17 @@ internal fun LearningKeyWorkspace(
         labels.maxOfOrNull { textMeasurer.measure(it, labelStyle, softWrap = false).size.width } ?: 0
     }
     val minimumKeyWidth = with(density) { labelWidth.toDp() } + 80.dp
-    val gridHeader: @Composable () -> Unit = {
-        Row(Modifier.fillMaxWidth().padding(bottom = Spacing.small), verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.screen_buttons), Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleSmall)
+    val gridHeader: @Composable (Boolean) -> Unit = { withBottomPadding ->
+        Row(
+            Modifier.fillMaxWidth().padding(bottom = if (withBottomPadding) Spacing.small else 0.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            SectionHeader(stringResource(R.string.screen_buttons), Modifier.weight(1f).padding(horizontal = 4.dp))
             ActionIconButton(stringResource(R.string.screen_add_button), onAdd) { Icon(Icons.Rounded.Add, contentDescription = null) }
         }
     }
     val keyGrid: @Composable ColumnScope.() -> Unit = {
-        gridHeader()
+        gridHeader(true)
         BoxWithConstraints(Modifier.fillMaxWidth()) {
         val columns = (3 downTo 1).first { maxWidth >= minimumKeyWidth * it + 8.dp * (it - 1) || it == 1 }
         Column(verticalArrangement = Arrangement.spacedBy(Spacing.small), modifier = Modifier.selectableGroup().padding(bottom = Spacing.medium)) {
@@ -203,7 +210,7 @@ internal fun LearningKeyWorkspace(
                     if (withStatus) item(span = { GridItemSpan(maxLineSpan) }) {
                         Column { status(); Spacer(Modifier.height(Spacing.small)) }
                     }
-                    item(span = { GridItemSpan(maxLineSpan) }) { gridHeader() }
+                    item(span = { GridItemSpan(maxLineSpan) }) { gridHeader(false) }
                     itemsIndexed(page.keyQueue, key = { _, item -> item.id }) { index, item ->
                         LearningKeyTile(item, labels[index], page.currentIndex == index, { onSelect(index) })
                     }
@@ -213,7 +220,10 @@ internal fun LearningKeyWorkspace(
         if (wide) {
             TwoPaneLayout(Modifier.fillMaxSize(),
                 primary = {
-                    Column(Modifier.fillMaxSize().verticalScroll(primaryScroll).padding(Spacing.small)) {
+                    Column(
+                        Modifier.fillMaxSize().verticalScroll(primaryScroll).padding(Spacing.small),
+                        verticalArrangement = Arrangement.spacedBy(Spacing.medium)
+                    ) {
                         status()
                         actions()
                     }
@@ -245,14 +255,14 @@ private fun LearningKeyTile(
     val learned = item.status == KeyLearnStatus.LEARNED
     val container by animateColorAsState(
         when {
+            current -> MaterialTheme.colorScheme.primary
             learned -> MaterialTheme.colorScheme.primaryContainer
-            current -> MaterialTheme.colorScheme.secondaryContainer
             else -> ExpressiveSurface.card
         },
         motion.fastEffectsSpec(), label = "LearnedKeyColor")
     val content = when {
+        current -> MaterialTheme.colorScheme.onPrimary
         learned -> MaterialTheme.colorScheme.onPrimaryContainer
-        current -> MaterialTheme.colorScheme.onSecondaryContainer
         else -> MaterialTheme.colorScheme.onSurface
     }
     val keyStateDescription = stringResource(when (item.status) {
@@ -268,7 +278,6 @@ private fun LearningKeyTile(
         shape = keyShape,
         color = container,
         contentColor = content,
-        border = if (current) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
         modifier = modifier
             .heightIn(min = 48.dp)
             .clip(keyShape)
@@ -285,13 +294,22 @@ private fun LearningKeyTile(
                 stateDescription = keyStateDescription
             }
     ) {
-        Box(
+        Row(
             Modifier.fillMaxWidth().padding(horizontal = Spacing.medium, vertical = Spacing.medium),
-            contentAlignment = Alignment.Center
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
         ) {
-            Text(label, Modifier.fillMaxWidth().padding(horizontal = Spacing.page), style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center)
-            if (learned)
-                Icon(Icons.Rounded.Check, null, Modifier.align(Alignment.CenterStart).size(16.dp))
+            if (learned) {
+                Icon(Icons.Rounded.Check, null, Modifier.size(16.dp))
+                Spacer(Modifier.width(Spacing.compact))
+            }
+            Text(
+                label,
+                style = MaterialTheme.typography.labelLarge,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -323,14 +341,15 @@ internal fun LearningKeyActions(
     val key = page.currentKey ?: return
     val haptic = LocalHapticFeedback.current
     val context = LocalContext.current
-    Box(Modifier.fillMaxWidth().animateLayoutChange().then(if (inPane) Modifier else Modifier.navigationBarsPadding())
-        .padding(horizontal = if (inPane) 0.dp else 20.dp, vertical = Spacing.medium)) {
+    val docked = !inPane
+    Box(Modifier.fillMaxWidth().animateLayoutChange()) {
         StateFade(key.status) { status ->
         when (status) {
             KeyLearnStatus.LEARNING -> LearningActionBar(
                 primaryLabel = stringResource(R.string.screen_cancel_receive),
+                docked = docked,
                 primary = { actionModifier ->
-                    OutlinedButton(
+                    FilledTonalButton(
                         onClick = { HapticHelper.performSelection(haptic, context); onCancel() },
                         shapes = ButtonDefaults.shapes(), modifier = actionModifier.heightIn(min = 52.dp)
                     ) { Text(stringResource(R.string.screen_cancel_receive)) }
@@ -339,13 +358,14 @@ internal fun LearningKeyActions(
             KeyLearnStatus.CAPTURED, KeyLearnStatus.LEARNED -> LearningActionBar(
                 primaryLabel = stringResource(R.string.screen_confirm_continue),
                 secondaryLabel = stringResource(if (page.isTestingTransmit) R.string.screen_sending else R.string.screen_test_transmit),
-                secondary = {
+                docked = docked,
+                secondary = { actionModifier ->
                     FilledTonalButton(
                         onClick = onTest, shapes = ButtonDefaults.shapes(),
-                        modifier = Modifier.heightIn(min = 56.dp), enabled = !page.isTestingTransmit
+                        modifier = actionModifier.heightIn(min = 52.dp), enabled = !page.isTestingTransmit
                     ) {
-                        if (page.isTestingTransmit) LoadingIndicator(Modifier.size(24.dp))
-                        else Icon(Icons.Rounded.PlayArrow, null, Modifier.size(24.dp))
+                        if (page.isTestingTransmit) LoadingIndicator(Modifier.size(20.dp))
+                        else Icon(Icons.Rounded.PlayArrow, null, Modifier.size(20.dp))
                         Spacer(Modifier.width(Spacing.small))
                         Text(stringResource(if (page.isTestingTransmit) R.string.screen_sending else R.string.screen_test_transmit))
                     }
@@ -354,27 +374,28 @@ internal fun LearningKeyActions(
                     Button(
                         onClick = { HapticHelper.performRemoteClick(haptic, context); onConfirm() },
                         shapes = ButtonDefaults.shapes(),
-                        modifier = actionModifier.heightIn(min = 56.dp),
+                        modifier = actionModifier.heightIn(min = 52.dp),
                         enabled = !page.isTestingTransmit,
                         contentPadding = PaddingValues(horizontal = Spacing.medium, vertical = Spacing.medium)
                     ) { Text(stringResource(R.string.screen_confirm_continue), textAlign = TextAlign.Center) }
                 }
             )
             else -> if (!available) {
-                LearningReceiverUnavailable(receiverNeedsPermission, onSelectReceiver, onEnableMock, onSkip)
+                LearningReceiverUnavailable(receiverNeedsPermission, onSelectReceiver, onEnableMock, onSkip, docked = docked)
             } else LearningActionBar(
                 primaryLabel = stringResource(R.string.screen_record_signal),
                 secondaryLabel = stringResource(R.string.screen_skip),
-                secondary = {
+                docked = docked,
+                secondary = { actionModifier ->
                     TextButton(
                         onClick = { HapticHelper.performSelection(haptic, context); onSkip() },
                         shapes = ButtonDefaults.shapes(),
-                        modifier = Modifier.heightIn(min = 48.dp)
+                        modifier = actionModifier.heightIn(min = 52.dp)
                     ) { Text(stringResource(R.string.screen_skip)) }
                 },
                 primary = { actionModifier ->
                     Button(onRecord, shapes = ButtonDefaults.shapes(),
-                        modifier = actionModifier.heightIn(min = 56.dp), enabled = available) {
+                        modifier = actionModifier.heightIn(min = 52.dp), enabled = available) {
                         Text(stringResource(R.string.screen_record_signal), textAlign = TextAlign.Center)
                     }
                 }

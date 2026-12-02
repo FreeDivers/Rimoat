@@ -27,8 +27,10 @@ import org.qinyan.rimoat.ui.HapticHelper
 import org.qinyan.rimoat.ui.components.ActionIconButton
 import org.qinyan.rimoat.ui.components.ExpressiveDropdownMenu
 import org.qinyan.rimoat.ui.components.ExpressiveMenuItem
+import org.qinyan.rimoat.ui.components.LocalExpressiveDialogSurface
 import org.qinyan.rimoat.ui.motion.LocalMotionActive
 import org.qinyan.rimoat.ui.motion.AppMotion
+import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 
 /**
  * Keeps receiver status separate from capture status and recording actions.
@@ -46,20 +48,37 @@ fun HardwareStatusBanner(
 ) {
     val unavailable = learnerType == LearnerType.NONE || !isAvailable
     val active = LocalMotionActive.current
+    val inDialog = LocalExpressiveDialogSurface.current
     val haptic = LocalHapticFeedback.current
     val context = LocalContext.current
     var expanded by remember { mutableStateOf(false) }
     LaunchedEffect(active, enabled) { if (!active || !enabled) expanded = false }
-    val containerColor = if (unavailable) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent
-    Surface(modifier.fillMaxWidth().animateContentSize(AppMotion.current.defaultSpatialSpec()), shape = MaterialTheme.shapes.large,
-        color = containerColor) {
-        Row(Modifier.padding(start = if (unavailable) 12.dp else 4.dp, end = 4.dp).heightIn(min = 48.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    val containerColor = when {
+        unavailable -> MaterialTheme.colorScheme.errorContainer
+        inDialog -> ExpressiveSurface.dialogCard
+        else -> MaterialTheme.colorScheme.surfaceContainer
+    }
+    val contentColor = if (unavailable) {
+        MaterialTheme.colorScheme.onErrorContainer
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Surface(
+        modifier.fillMaxWidth().animateContentSize(AppMotion.current.defaultSpatialSpec()),
+        shape = MaterialTheme.shapes.large,
+        color = containerColor,
+        contentColor = contentColor
+    ) {
+        Row(
+            Modifier.padding(start = 12.dp, end = 4.dp).heightIn(min = 48.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
         Icon(when {
             unavailable -> Icons.Rounded.SensorsOff
             learnerType == LearnerType.MOCK -> Icons.Rounded.Science
             else -> Icons.Rounded.Sensors
-        }, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }, null, Modifier.size(20.dp), tint = contentColor)
         val statusText = when {
             unavailable -> stringResource(R.string.screen_no_receiver)
             learnerType == LearnerType.MOCK -> stringResource(R.string.screen_demo_mode)
@@ -71,7 +90,7 @@ fun HardwareStatusBanner(
             statusText,
             modifier = Modifier.weight(1f).padding(vertical = 8.dp).semantics { liveRegion = LiveRegionMode.Polite },
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = contentColor
         )
         if (unavailable || (learnerType == LearnerType.MOCK && onDisableMockMode != null)) Box {
             ActionIconButton(stringResource(R.string.screen_receive_settings), { expanded = true }, enabled = enabled) {

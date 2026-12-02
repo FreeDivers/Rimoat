@@ -7,8 +7,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import org.qinyan.rimoat.ui.components.ExpressiveShapeTokens
 import org.qinyan.rimoat.ui.theme.Spacing
 import androidx.compose.material3.MaterialTheme
@@ -31,7 +33,8 @@ internal fun LearningActionBar(
     secondaryLabel: String? = null,
     modifier: Modifier = Modifier,
     containerColor: Color = ExpressiveSurface.card,
-    secondary: (@Composable () -> Unit)? = null,
+    docked: Boolean = false,
+    secondary: (@Composable (Modifier) -> Unit)? = null,
     primary: @Composable (Modifier) -> Unit
 ) {
     val measurer = rememberTextMeasurer()
@@ -45,13 +48,27 @@ internal fun LearningActionBar(
         primaryWidth.toDp() + (secondaryWidth?.toDp()?.plus(64.dp) ?: 56.dp) + 64.dp
     }
     val motion = AppMotion.current
-    val contentPadding = if (containerColor == Color.Transparent) 0.dp else Spacing.medium
+    val horizontalPadding = if (docked) Spacing.page else if (containerColor == Color.Transparent) 0.dp else Spacing.medium
+    val verticalPadding = if (docked) Spacing.large else if (containerColor == Color.Transparent) 0.dp else Spacing.medium
+    val shape = if (docked) {
+        RoundedCornerShape(
+            topStart = ExpressiveShapeTokens.LargeContainerRadius,
+            topEnd = ExpressiveShapeTokens.LargeContainerRadius
+        )
+    } else {
+        ExpressiveShapeTokens.Card24
+    }
     Surface(
         modifier = modifier.animateContentSize(motion.defaultSpatialSpec()),
-        shape = ExpressiveShapeTokens.Card24,
+        shape = shape,
         color = containerColor
     ) {
-        BoxWithConstraints(Modifier.fillMaxWidth().padding(contentPadding)) {
+        BoxWithConstraints(
+            Modifier
+                .fillMaxWidth()
+                .then(if (docked) Modifier.navigationBarsPadding() else Modifier)
+                .padding(horizontal = horizontalPadding, vertical = verticalPadding)
+        ) {
             if (secondary == null) {
                 primary(Modifier.fillMaxWidth())
             } else if (maxWidth >= minimumWidth) {
@@ -59,14 +76,13 @@ internal fun LearningActionBar(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    secondary()
+                    secondary(Modifier)
                     Spacer(Modifier.width(Spacing.small))
                     primary(Modifier.weight(1f))
                 }
             } else {
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.small)) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End,
-                        verticalAlignment = Alignment.CenterVertically) { secondary() }
+                    secondary(Modifier.fillMaxWidth())
                     primary(Modifier.fillMaxWidth())
                 }
             }

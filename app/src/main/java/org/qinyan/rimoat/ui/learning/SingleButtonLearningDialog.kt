@@ -34,6 +34,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Replay
 import org.qinyan.rimoat.ui.motion.InlineNotice
 import org.qinyan.rimoat.ui.motion.MotionBasicAlertDialog
 import org.qinyan.rimoat.ui.motion.StateSwap
@@ -46,7 +47,6 @@ import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -346,7 +346,7 @@ fun SingleButtonLearningDialogContent(
             Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Text(
                     stringResource(R.string.screen_learn_button_title, buttonLabel),
-                    style = MaterialTheme.typography.titleLarge,
+                    style = MaterialTheme.typography.headlineSmall,
                     modifier = Modifier.semantics { heading() }
                 )
                 val hardware: @Composable () -> Unit = {
@@ -359,7 +359,12 @@ fun SingleButtonLearningDialogContent(
                     StateSwap(state, contentKey = { it::class }) { visibleState ->
                         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             when (visibleState) {
-                                is LearningState.Idle -> Unit
+                                is LearningState.Idle -> Text(
+                                    text = stringResource(R.string.screen_awaiting_record),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                                )
                                 is LearningState.Listening -> Row(
                                     Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -374,9 +379,28 @@ fun SingleButtonLearningDialogContent(
                                         totalSeconds = visibleState.totalSeconds)
                                 }
                                 is LearningState.Captured -> {
-                                    Text(stringResource(R.string.screen_signal_received),
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                                    FlowRow(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                        itemVerticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            stringResource(R.string.screen_signal_received),
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                                        )
+                                        TextButton(
+                                            onClick = onStartLearning,
+                                            shapes = ButtonDefaults.shapes(),
+                                            enabled = isHardwareAvailable && actionsEnabled,
+                                            modifier = Modifier.heightIn(min = 48.dp)
+                                        ) {
+                                            Icon(Icons.Rounded.Replay, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text(stringResource(R.string.screen_rerecord))
+                                        }
+                                    }
                                     IrWaveformPreview(signal = visibleState.signal)
                                     InlineNotice(learningNotice) { LearningDialogMessage(it) }
                                     InlineNotice(testFeedbackMessage?.let { it to testFeedbackError }) { (msg, isError) ->
@@ -400,7 +424,6 @@ fun SingleButtonLearningDialogContent(
                         }, secondary = {
                             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
                                 .testTag("single_learning_details"), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                                Text(buttonLabel, style = MaterialTheme.typography.titleMedium)
                                 captureDetails()
                             }
                         })
@@ -420,10 +443,6 @@ fun SingleButtonLearningDialogContent(
                         modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.screen_close)) }
                     when (state) {
                         is LearningState.Captured -> {
-                            OutlinedButton(onStartLearning, shapes = ButtonDefaults.shapes(),
-                                enabled = isHardwareAvailable && actionsEnabled, modifier = Modifier.heightIn(min = 48.dp)) {
-                                Text(stringResource(R.string.screen_rerecord))
-                            }
                             FilledTonalButton(onClick = { onTestEmit(state.signal) }, shapes = ButtonDefaults.shapes(),
                                 enabled = actionsEnabled, modifier = Modifier.heightIn(min = 48.dp)) {
                                 if (isTesting) LoadingIndicator(Modifier.size(20.dp))

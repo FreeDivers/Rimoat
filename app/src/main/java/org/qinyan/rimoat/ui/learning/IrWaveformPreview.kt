@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -29,7 +30,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import org.qinyan.rimoat.hardware.IrSignal
+import org.qinyan.rimoat.ui.components.LocalExpressiveDialogSurface
 import org.qinyan.rimoat.ui.motion.AppMotion
+import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 import java.text.NumberFormat
 
 /**
@@ -69,6 +72,13 @@ fun IrWaveformPreview(
         }.format(khz)
     }
 
+    val inDialog = LocalExpressiveDialogSurface.current
+    val canvasBackground = if (inDialog) {
+        ExpressiveSurface.dialogCard
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerHigh
+    }
+
     Column(modifier.fillMaxWidth().animateContentSize(AppMotion.current.defaultSpatialSpec())) {
 
             // Canvas drawing Mark / Space pulses
@@ -77,14 +87,14 @@ fun IrWaveformPreview(
                     .fillMaxWidth()
                     .height(48.dp),
                 shape = MaterialTheme.shapes.large,
-                color = MaterialTheme.colorScheme.surfaceContainerHighest
+                color = canvasBackground
             ) {
                 Canvas(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp)
                         .semantics { contentDescription = waveformDescription }
-                        .padding(horizontal = 4.dp, vertical = 4.dp)
+                        .padding(horizontal = 12.dp, vertical = 4.dp)
                 ) {
                     val widthPx = size.width
                     val heightPx = size.height
@@ -133,8 +143,8 @@ fun IrWaveformPreview(
             // Let the measured waveform carry the accent; metadata stays quiet.
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(Spacing.large),
-                verticalArrangement = Arrangement.spacedBy(Spacing.compact)
+                horizontalArrangement = Arrangement.spacedBy(Spacing.small),
+                verticalArrangement = Arrangement.spacedBy(Spacing.small)
             ) {
                 WaveformMetric(stringResource(R.string.screen_pulse_count, pulses.size))
                 WaveformMetric(stringResource(R.string.screen_duration_ms, durationText))
@@ -157,10 +167,17 @@ fun IrWaveformPreview(
 
 @Composable
 private fun WaveformMetric(text: String) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-        color = MaterialTheme.colorScheme.onSurfaceVariant
-    )
+    val inDialog = LocalExpressiveDialogSurface.current
+    Surface(
+        shape = CircleShape,
+        color = if (inDialog) ExpressiveSurface.dialogCard else MaterialTheme.colorScheme.surfaceContainerHigh,
+        contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+        )
+    }
 }
 

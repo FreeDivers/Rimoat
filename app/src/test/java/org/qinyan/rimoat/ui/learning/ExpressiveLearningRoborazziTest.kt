@@ -613,13 +613,15 @@ class ExpressiveLearningRoborazziTest {
                 WizardBrandPicker(vm, CustomRemoteWizardUiState(applianceType = org.qinyan.rimoat.data.ApplianceType.TV), false, {})
             } }
             compose.onNodeWithText(app.getString(R.string.screen_brand_load_failed)).assertIsDisplayed()
-            compose.onNode(hasSetTextAction()).performTextInput("Example")
+            compose.onNodeWithText(app.getString(R.string.add_brand_empty_category)).assertDoesNotExist()
             compose.onNodeWithText(app.getString(R.string.screen_retry)).performClick()
             compose.waitForIdle()
             assertEquals(2, attempts)
+            compose.onNodeWithText(app.getString(R.string.screen_brand_load_failed)).assertDoesNotExist()
+            compose.onNode(hasSetTextAction()).performTextInput("Example")
+            compose.waitForIdle()
             compose.onNode(hasSetTextAction()).assertTextContains("Example")
             compose.onNode(hasText("Example") and hasClickAction() and !hasSetTextAction()).assertIsDisplayed()
-            compose.onNodeWithText(app.getString(R.string.screen_brand_load_failed)).assertDoesNotExist()
         } finally { compose.runOnIdle { store.clear() } }
     }
 
@@ -668,7 +670,7 @@ class ExpressiveLearningRoborazziTest {
                 CustomRemoteWizardScreen(vm, {}, { saved++ })
             } }
             capture("save_before")
-            compose.onNodeWithText(app.getString(R.string.screen_save)).performScrollTo().performClick()
+            compose.onNodeWithText(app.getString(R.string.screen_save)).performClick()
             compose.waitUntil(5000) { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle(); vm.uiState.value.errorMessage != null && !vm.uiState.value.isSaving }
             assertEquals(0, saved)
             assertFalse(haptics.effects.any { it == android.os.VibrationEffect.createOneShot(12L, 100) })
@@ -676,7 +678,7 @@ class ExpressiveLearningRoborazziTest {
             capture("save_failed")
             check(storage.delete())
             check(storage.mkdir())
-            compose.onNodeWithText(app.getString(R.string.screen_save)).performScrollTo().performClick()
+            compose.onNodeWithText(app.getString(R.string.screen_save)).performClick()
             compose.waitUntil(5000) { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle(); vm.savedRemote.value != null }
             compose.waitForIdle()
             assertEquals(1, saved)

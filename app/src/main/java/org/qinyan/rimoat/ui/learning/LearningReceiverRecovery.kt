@@ -2,6 +2,7 @@ package org.qinyan.rimoat.ui.learning
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -28,35 +29,53 @@ internal val receiverTypes = setOf(TransmitterType.USB_TIQIAA, TransmitterType.U
 
 @Composable
 internal fun LearningReceiverUnavailable(
-    needsPermission: Boolean, onSelect: () -> Unit, onDemo: () -> Unit, onSkip: () -> Unit
+    needsPermission: Boolean,
+    onSelect: () -> Unit,
+    onDemo: () -> Unit,
+    onSkip: () -> Unit,
+    docked: Boolean = false
 ) {
     val haptic = LocalHapticFeedback.current
     val context = LocalContext.current
-    Surface(shape = ExpressiveShapeTokens.Card24, color = ExpressiveSurface.card) {
-        Column(Modifier.fillMaxWidth().heightIn(max = LocalConfiguration.current.screenHeightDp.dp * .5f)
-            .verticalScroll(rememberScrollState()).padding(Spacing.medium),
-            verticalArrangement = Arrangement.spacedBy(Spacing.small)) {
+    val shape = if (docked) {
+        RoundedCornerShape(
+            topStart = ExpressiveShapeTokens.LargeContainerRadius,
+            topEnd = ExpressiveShapeTokens.LargeContainerRadius
+        )
+    } else {
+        ExpressiveShapeTokens.Card24
+    }
+    Surface(shape = shape, color = ExpressiveSurface.card) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .then(if (docked) Modifier.navigationBarsPadding() else Modifier)
+                .heightIn(max = LocalConfiguration.current.screenHeightDp.dp * .5f)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = if (docked) Spacing.page else Spacing.medium, vertical = if (docked) Spacing.large else Spacing.medium),
+            verticalArrangement = Arrangement.spacedBy(Spacing.small)
+        ) {
             Text(stringResource(if (needsPermission) R.string.learning_receiver_permission_required else R.string.screen_no_receiver),
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodyMedium)
             LearningActionBar(
                 primaryLabel = stringResource(R.string.learning_select_receiver),
                 secondaryLabel = stringResource(R.string.learning_use_demo),
                 containerColor = Color.Transparent,
-                secondary = {
+                secondary = { actionModifier ->
                     FilledTonalButton(onClick = { HapticHelper.performSelection(haptic, context); onDemo() },
-                        shapes = ButtonDefaults.shapes(), modifier = Modifier.heightIn(min = 48.dp)) {
+                        shapes = ButtonDefaults.shapes(), modifier = actionModifier.heightIn(min = 52.dp)) {
                         Text(stringResource(R.string.learning_use_demo))
                     }
                 },
                 primary = { actionModifier ->
                     Button(onClick = { HapticHelper.performSelection(haptic, context); onSelect() },
-                        shapes = ButtonDefaults.shapes(), modifier = actionModifier.heightIn(min = 48.dp)) {
+                        shapes = ButtonDefaults.shapes(), modifier = actionModifier.heightIn(min = 52.dp)) {
                         Text(stringResource(R.string.learning_select_receiver))
                     }
                 }
             )
             TextButton(onClick = { HapticHelper.performSelection(haptic, context); onSkip() },
-                shapes = ButtonDefaults.shapes(), modifier = Modifier.heightIn(min = 48.dp)) {
+                shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
                 Text(stringResource(R.string.screen_skip))
             }
         }
