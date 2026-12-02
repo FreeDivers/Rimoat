@@ -35,7 +35,12 @@
 - **Text (Muted)：** `#c0c5bb`（`onSurfaceVariant`）
 
 ### 全屏画布与分段容器层次（`ExpressiveSurface`）
-- **显式画布注入：** 全屏页面由 `ProvideExpressiveCanvas` 与 `Scaffold(containerColor = ExpressiveSurface.canvas)`、`MotionContent` 共同维护连贯画布——浅色使用鼠尾草绿调 `surfaceContainer`（`#eef2e8`）衬托纯白 `surfaceContainerLowest`（`#ffffff`）卡片；深色使用 `#121412`（或 AMOLED `#000000`）衬托 `surfaceContainerLow`（`#1b1f19`）卡片，依靠色调对比区分层级，不在分组外再套硬边 `1dp` 边框。
+- **四级表面阶梯：**
+  1. **全屏画布（`ExpressiveSurface.canvas`）：** 由 `ProvideExpressiveCanvas` 与 `Scaffold(containerColor = ExpressiveSurface.canvas)`、`MotionContent` 共同维护——浅色使用鼠尾草绿调 `surfaceContainer`（`#eef2e8`），深色使用 `#121412`（或 AMOLED `#000000`）。
+  2. **主卡片（`ExpressiveSurface.card`）：** 浅色使用纯白 `surfaceContainerLowest`（`#ffffff`），深色使用 `surfaceContainerLow`（`#1b1f19`），依靠色调对比区分层级，不在分组外再套硬边 `1dp` 边框。
+  3. **模态层：** `ModalBottomSheet` 浅色使用 `surfaceContainer`、深色使用 `surfaceContainerLow`；`AlertDialog` 统一使用 `surfaceContainerHigh`。禁止在 Sheet 或 Dialog 中直接套用深色 `ExpressiveSurface.canvas`，避免与底层背景同色或产生下凹感。
+  4. **弹窗内子卡片与输入框：** 浅色使用 `surfaceContainerLowest`，深色使用 `surfaceContainerHighest` 或 `surfaceContainer`，确保深浅色模式下的层次升起方向一致。
+- **选中态与内容色联动：** 浅色模式下**禁止使用 `secondaryContainer`** 作为画布上的选中态卡片或筛选按钮激活底色（因 `#e8ebe5` 与画布 `#eef2e8` 近乎同色），激活/选中态统一使用 `primaryContainer` + `onPrimaryContainer`；所有自定义容器默认通过 `contentColorFor(containerColor)` 自动联动文字与图标颜色。
 - **卡片内部徽章与独立宿主回退：** 白色卡片内部的功能图标底徽使用 `surfaceContainer` 保持可见对比；脱离 `ProvideExpressiveCanvas` 的独立组件或测试容器自动回退为 `surfaceContainerLow` 卡片底色，防止白底上出现白卡。
 
 ### 功能与语义强调色
@@ -51,19 +56,21 @@
 - **字体族：** 系统无衬线字体（Android `Roboto`），搭配中日韩系统原生字体回退（`Typography()` 默认角色）。
 - **角色映射与层级：**
   - `displayLarge`：空调目标温度主读数
-  - `headlineLarge`：红外学习页当前目标按键标题
-  - `titleLarge` / `titleMedium`：页面顶栏、分组标题与遥控器卡片标题
-  - `bodyLarge` / `bodyMedium`：主界面标签、设置行与状态说明；字号、字重与行高沿用 `Typography()` 对应角色
-  - `labelLarge` / `labelMedium`：按钮、分类与选项组标签及辅助说明
+  - `headlineSmall`（或 `titleLarge`）：红外学习工作区卡片内的当前按键标题（避免在普通内容卡片内使用 `headlineLarge` 导致字号过大失衡）
+  - `titleLarge` / `titleMedium`：页面顶栏与遥控器卡片标题
+  - `labelLarge` + `primary`（或统一定位为 `titleSmall`）：全应用分组标题（设置页、品牌页、遥控分组、小组件配置页等）统一采用同一角色并固定左侧对齐基准，避免同一应用内出现多套分组标题样式
+  - `bodyLarge` / `bodyMedium`：主界面标签与设置行；表单错误提示与辅助说明统一使用 `bodySmall` / `bodyMedium` + 对应语义色（`error`、`onSurfaceVariant`）；字号、字重与行高沿用 `Typography()` 对应角色
+  - `labelLarge` / `labelMedium`：按钮、分类与选项组标签；弹窗按钮明确主次（主确认操作用 `Button` 或 `FilledTonalButton`，取消/关闭用 `TextButton`，不在 `dismissButton` 槽位嵌套 `FlowRow`）
 - **字号缩放与单位：** 布局尺寸使用 `dp`，字号使用 `sp`。所有页面必须通过文本自然换行或滚动适配最高 `200%` 系统字体缩放与 `320dp` 窄屏视口，严禁缩小触控热区或截断核心数值与单位。
 
 ## 4. MD3E 组件与形状规范
 
 - **官方组件优先：** 使用当前工程 Material 3 版本的 Expressive API，不手绘标准按钮、单选控件或进度条。`Card`、`ListItem`、`SearchBar`、`Slider`、`Switch`、`Checkbox`、`DropdownMenu`、`ModalBottomSheet` 和页签等继续按其任务语义使用，不为统一外形改变交互含义。
+- **无边框色调分层原则：** 全应用在分段卡片、表单选择、弹窗操作区和底部操作栏中，避免混用带 `1dp`/`2dp` 硬边 `BorderStroke` 的 `OutlinedButton` 或选中描边，统一用无边框 `FilledTonalButton` 与容器色阶表达状态与层级。
 - **形状令牌：** 保留 `Shapes()` 的组件默认角色：`extraSmall`（4dp）、`small`（8dp）、`medium`（12dp）、`large`（16dp）、`extraLarge`（28dp）。这些是静止状态的通用令牌，不能据此覆盖所有官方组件为同一圆角。按钮组、切换按钮和浮动工具栏使用各自的官方形状与按压行为。
-- **标准按钮形变：** `Button`、`FilledTonalButton`、`OutlinedButton`、`TextButton` 等使用 `ButtonDefaults.shapes()`；图标按钮使用 `IconButtonDefaults.shapes()`，图标切换按钮使用 `toggleableShapes()`。新增代码优先选择 `shapes` 重载，并用命名参数传入 `modifier`，避免仍落入静态 `shape` 重载。
+- **标准按钮形变：** `Button`、`FilledTonalButton`、`TextButton` 等使用 `ButtonDefaults.shapes()`；图标按钮使用 `IconButtonDefaults.shapes()`，图标切换按钮使用 `toggleableShapes()`。新增代码优先选择 `shapes` 重载，并用命名参数传入 `modifier`，避免仍落入静态 `shape` 重载。
 - **自定义可点击容器与分段列表（`ExpressiveContainers`）：** 遥控器卡片、品牌行、设置行、房间、回收站、关于链接与开源库列表通过 `ExpressiveSegmentedSurface` 与 `rememberSegmentedExpressiveShape` 统一管理圆角（组首尾外侧 `20dp`、相邻内侧 `4dp`、条目间距 `2dp`）与按压形变；形变只改变轮廓和视觉反馈，不改变布局占位、焦点顺序或点击区域。不可点击容器保持静态。
-- **顶栏与双页切换角色：** 浏览与管理类页面（首页、分类、设置、房间管理、回收站、关于、开源许可列表）在竖屏使用可折叠 `MediumFlexibleTopAppBar`（`ExpressivePageTopBar`），横屏双栏窗口自动切换为紧凑 `TopAppBar` 以节省纵向空间；遥控面板、布局编辑、品牌筛选、对码与学习工作区使用单行紧凑 `ExpressiveCompactTopBar`。双页内容切换采用居中动画胶囊轨道 `ExpressivePageSwitcher`（高 `52dp`）。
+- **顶栏与双页切换角色：** 浏览与管理类页面（首页、分类、设置、房间管理、回收站、关于、开源许可列表）在竖屏使用可折叠 `MediumFlexibleTopAppBar`（`ExpressivePageTopBar`），横屏双栏窗口自动切换为紧凑 `TopAppBar` 以节省纵向空间；遥控面板、布局编辑、品牌筛选、对码与学习工作区使用单行紧凑 `ExpressiveCompactTopBar`。双页内容切换采用居中次级轻量切换器 `ExpressivePageSwitcher`（高度 `44–48dp`，轨道 `surfaceContainerHigh`，滑块 `primaryContainer` / `onPrimaryContainer`，单行省略），不以满饱和 `primary` 抢夺主内容焦点。
 
 | 场景 | 首选组件与使用规则 |
 |---|---|
@@ -71,7 +78,7 @@
 | 搜索框、表单与弹窗输入框 | 列表搜索统一使用胶囊 `RemoteSearchBar`（`SearchBar`）；表单与弹窗输入统一使用 `ExpressiveTextField`（`TextFieldDefaults.roundedShape` 与 `tonalColors()`，无底边线并按卡片/弹窗层级自适应填充色）。 |
 | 全宽单选列表（通道、串口模块等） | `ExpressiveSingleChoiceRow`（分段卡片、圆形图标底徽与右侧选中标志）；保留 `Role.RadioButton` 与 `selected` 合并语义，避免全宽条目按胶囊翻方导致比例失调。 |
 | 同一任务的并列确认动作 | 在容器内依据实测译文宽度切换横向并排 `Row` 或纵向堆叠 `Column`（如对码确认“无响应 / 有响应”通过 `BoxWithConstraints` 自适应），不使用溢出菜单折叠隐藏。 |
-| 页面底部单一或简单动作栏 | 在锚定底部表面、卡片或弹窗底部内直接放置 `Button`、`FilledTonalButton` 或 `OutlinedButton`，不为单个主按钮或窄屏操作额外嵌套外层 `HorizontalFloatingToolbar`。 |
+| 页面底部单一或简单动作栏 | 在锚定底部表面、卡片或弹窗底部内直接放置无边框 `Button` 或 `FilledTonalButton`（避免混用带硬边描边的 `OutlinedButton`），不为单个主按钮或窄屏操作额外嵌套外层 `HorizontalFloatingToolbar`。 |
 | 多个相关悬浮快捷操作 | 评估 `FloatingActionButtonMenu`；首页单一“添加”入口保留单一胶囊 `ExtendedFloatingActionButton`（窄屏按空间自适应），不额外增加菜单层级。 |
 | 一个主动作及其同一任务的替代操作 | 评估 `SplitButtonLayout`；前提是主次关系明确。测试发射与保存、恢复与永久删除等含义不同的操作继续独立呈现。 |
 | 不确定耗时的加载、恢复或发送等待 | `LoadingIndicator`；需要独立容器强调时使用 `ContainedLoadingIndicator`。仅在真实忙碌状态显示，结束即移除。 |
@@ -151,15 +158,15 @@
 ### 8.3 遥控面板、定时与布局编辑
 
 - **基础按键与方向盘：** 顶栏使用 `ExpressiveCompactTopBar` 提供学习开关与发射源入口，编辑面板与屏幕旋转位于溢出菜单；学习模式下顶栏下方显示带退出操作的状态条。静止发射按键为正圆：电源 `72dp`、常规 `64dp`、数字键 `56dp`（横向间距 `16dp`），按压保留第 6 节的标准形变。方向盘采用 `CircleShape` 一体化圆形转盘（`>= 196dp`，默认 `208dp`），内嵌同心圆盘与 `64dp` 中央确认键，焦点按“上 → 左 → 确认 → 右 → 下”遍历，物理左右不随 RTL 镜像。
-- **电视与图标映射：** 电视竖屏将“音量+/音量-”与“频道+/频道-”分别封装在 `36dp` 圆角竖向双联摇杆胶囊中；功能组置于 `24dp` 圆角卡片内。`RemoteButtonView` 依据 `buttonId`、`builtinLabel` 及常见中文键名补全语义图标（返回、主页、菜单、静音、信源、退出等），`0–9` 与 `OK` 保持纯文本键。
-- **空调卡片与直选：** 空调主卡（`28dp` 圆角）整合状态标签胶囊、`displayLarge` 温度、加减键、电源切换键及底部分隔的模式/风速/定时状态条（状态条屏蔽重复播报）。电源开机为 `primary` 主色底，关机为中性 `surfaceContainerHigh`。模式、风速、风向等在 `48dp` 热区内使用轻量胶囊下拉角标实现等高对齐；直选菜单采用 MD3E `ExpressiveDropdownMenu`（`SelectableDropdownMenuItem`）。
-- **定时、分页与编辑：** 定时底部弹窗采用 `ExpressiveSurface.canvas` 背景、`ExpressiveSurface.card` 读数卡片、圆形胶囊 `ToggleButton` 预设及底部直排动作按钮（窄屏/大字自动纵向全宽排列）。扩展功能 `<= 6` 个且不超可用高度 `30%`（或 `240dp`）时同页合并，否则通过 `ExpressivePageSwitcher` 切换“常规功能 / 更多功能”。布局编辑采用 `18dp`/`24dp` 预览卡片与统一语义图标，拖动仅作轻微抬升与弹簧重排。不可用按键灰显，`5 秒` 内连按 `3 次` 弹出 `Indefinite` 诊断 `Snackbar` 说明原因。
+- **电视、分组卡片与电源键语义：** 电视竖屏将“音量+/音量-”与“频道+/频道-”分别封装在 `36dp` 圆角竖向双联摇杆胶囊中；功能分组统一置于 `24dp` 圆角卡片内，**分组标题归属一致——统一置于卡片内顶部并在合并组间加细分割线**，不再出现部分在卡外、部分在卡内的混用。各遥控面板电源键统一语义色规范：常规及静态面板（电视、风扇等）电源键统一使用电源红（`AccentPower`），动态状态型空调面板按开关机状态区分或与通用电源红保持清晰边界，避免动态空调绿键与静态面板红键混用冲突。`RemoteButtonView` 依据 `buttonId`、`builtinLabel` 及常见中文键名补全语义图标（返回、主页、菜单、静音、信源、退出等），`0–9` 与 `OK` 保持纯文本键。
+- **空调卡片与直选：** 空调主卡（`28dp` 圆角）整合状态标签胶囊、`displayLarge` 温度、加减键、电源切换键及底部分隔的模式/风速/定时状态条（状态条屏蔽重复播报）。模式、风速、风向等下拉直选按键采用无实底的紧凑“文字 + 下箭头”行与同行普通按键底部对齐，不再在圆键下方挂载 `48dp` 同色实底胶囊；直选菜单采用 MD3E `ExpressiveDropdownMenu`（`SelectableDropdownMenuItem`）。
+- **定时、分页与编辑：** 定时底部弹窗采用模态层表面（浅色 `surfaceContainer` / 深色 `surfaceContainerLow`，不直接套用深色 `ExpressiveSurface.canvas`）、弹窗内读数卡片、圆形胶囊 `ToggleButton` 预设及底部直排动作按钮（窄屏/大字自动纵向全宽排列）。扩展功能 `<= 6` 个且不超可用高度 `30%`（或 `240dp`）时同页合并，否则通过 `ExpressivePageSwitcher` 切换“常规功能 / 更多功能”。布局编辑采用 `18dp`/`24dp` 预览卡片与统一语义图标，拖动仅作轻微抬升与弹簧重排。不可用按键内容色统一为 `onSurface.copy(alpha = 0.38f)`，`5 秒` 内连按 `3 次` 弹出 `Indefinite` 诊断 `Snackbar` 说明原因。
 
 ### 8.4 添加、品牌、对码与红外学习
 
 - **添加对码：** 保持“选择类型 → 选择品牌 → 按键对码 → 确认保存”。电器类型采用 `20dp` 圆角图标徽章卡片，确认表单置于 `24dp` 卡片内。品牌页展示 `38dp` `primaryContainer` 首字母方徽、字母分组下的分段白卡行、胶囊搜索框及右侧 A–Z/`#` 快速索引。
 - **对码确认：** 代码切换器使用 `24dp` 胶囊，按键分组置于 `24dp` 卡片内；下方 `28dp` 确认区依据实测译文宽度直接并排或堆叠显示“无响应 / 有响应”，不使用溢出菜单隐藏；底部直接放置胶囊主按钮“使用此方案”，忙碌时真实禁用。
-- **学习配置与工作区：** 学习向导的电器类型卡片与添加页一致（选中态呈现 `primaryContainer` 与勾选徽章），队列按钮使用 `16dp` 圆角切片；工作区顶部状态条与 `24dp` 主卡展示 `headlineLarge` 当前按键名，等待接收使用 `ContainedLoadingIndicator` 与真实剩余秒数，捕获后展示真实波形、脉冲数、时长与频率，已学进度使用确定的 `LinearWavyProgressIndicator`。
+- **学习配置与工作区：** 学习向导的电器类型卡片与添加页一致（选中态呈现 `primaryContainer` 与勾选徽章），队列按钮使用 `16dp` 圆角切片；工作区顶部状态条与 `24dp` 主卡展示 `headlineSmall`（或 `titleLarge`）当前按键名，等待接收使用 `ContainedLoadingIndicator` 与真实剩余秒数，捕获后展示真实波形、脉冲数、时长与频率，已学进度使用确定的 `LinearWavyProgressIndicator`。
 - **学习动作：** 测试发射与确认/保存直接在底部容器内按可用宽度并排或纵向排列，单键学习对话框与主体保持统一透明/高容器层级，禁用条件及取消、重录、跳过、继续学习回调不变。
 
 ### 8.5 设置、发射通道与管理页面
@@ -203,7 +210,7 @@
 
 3. **静态形状、配色与无障碍**：
    - 外层包裹 `GlanceTheme`，由 `WidgetVisualTheme` 视觉桥接读取既有 `dynamicColor` 与 `colorMode`。默认色取自主 App 的 `LightColorScheme` / `DarkColorScheme`；Android 12+ 动态色取自对应的动态方案，分别处理跟随系统、强制浅色和强制深色，不能另造一套相近但不同的绿色主题。
-   - `LocalWidgetSurfaces` 将主 App 的 `surfaceContainerLow` 映射为小组件背景，将 `surfaceContainerHigh` 映射为内部读数/内容容器。主键与电源使用 `primary` / `onPrimary`；活动副键使用 `primaryContainer` / `onPrimaryContainer`；普通副键使用容器色 / `onSurface`；错误保留 `errorContainer` / `onErrorContainer`，不把每个电源操作都画成失败警示。
+   - `LocalWidgetSurfaces` 将主 App 的 `surfaceContainerLow` 映射为小组件背景，将 `surfaceContainerHigh` 映射为内部读数/内容容器（`widgetContainer`），并补充第三级嵌套控件表面色（`nestedControl`，如浅色 `surfaceContainerLowest` / 深色 `surfaceContainerHighest`）用于放在 `widgetContainer` 内部的按钮，避免按钮与父容器同色消失。主键与电源使用 `primary` / `onPrimary`；活动副键使用 `primaryContainer` / `onPrimaryContainer`；普通副键使用容器色 / `onSurface`；错误保留 `errorContainer` / `onErrorContainer`，不把每个电源操作都画成失败警示。
    - 小组件背景和前景以颜色 provider 适配系统日夜及应用颜色模式，容器必须有可辨层次。当前小组件颜色输入不含 `pureBlackBackground`；应用 AMOLED 逻辑保持不变，不声称小组件外框已应用纯黑覆盖。
    - 电器识别标题使用 `FontWeight.Bold`，紧凑布局 `14sp`、宽裕布局 `18sp`；面板网格名称 `13sp`。温度使用 Bold 与主题 `primary`，常规宽裕布局 `36sp`、紧凑布局 `20sp`；字体缩放达到 `150%` 时分别使用 `24sp`、`16sp` 并继续遵循系统缩放。次级房间和辅助信息使用 `onSurfaceVariant`，不添加装饰性彩色标题或额外解释行。
    - 宽裕单键组件在大字号时为名称与房间保留 `80dp` 高的识别区；其中高度小于 `208dp` 的空调布局隐藏次级房间行并改用 `56dp` 名称区，完整无障碍名称仍包含房间。状态组件的宽矮布局使用 `56dp` 读数区，大字号名称区为 `56dp` 并收起房间；宽高布局大字号名称区为 `80dp`。窄高布局在至多两排副键时使用 `48dp` 名称区、`48dp` 紧凑读数区与 `8dp` 间隔，确保 `152dp × 240dp` 和 `200%` 字号下四个常用操作全部可见。面板列表识别区保留 `8dp` 起始内边距。其余高空调状态布局在正常字号下使用 `88dp` 读数区容纳辅助图标，大字号读数区为 `56dp`。
