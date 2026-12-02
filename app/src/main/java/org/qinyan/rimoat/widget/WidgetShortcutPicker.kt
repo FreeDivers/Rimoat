@@ -22,10 +22,13 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.qinyan.rimoat.R
 import org.qinyan.rimoat.data.RemoteProfile
+import org.qinyan.rimoat.ui.components.ExpressiveSegmentedSurface
+import org.qinyan.rimoat.ui.components.ExpressiveShapeTokens
 import org.qinyan.rimoat.ui.components.ExpressiveSingleChoiceRow
 import org.qinyan.rimoat.ui.components.TwoPaneLayout
 import org.qinyan.rimoat.ui.components.getCategoryIcon
 import org.qinyan.rimoat.ui.motion.MotionAlertDialog
+import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -60,12 +63,20 @@ internal fun WidgetShortcutPicker(
                 title = { Text(stringResource(R.string.widget_change_remote)) },
                 text = { Text(stringResource(R.string.widget_replace_shortcuts_confirmation, pendingRemote.name)) },
                 confirmButton = {
-                    TextButton(onClick = { selectRemote(pendingRemote) }, shapes = ButtonDefaults.shapes()) {
+                    Button(
+                        onClick = { selectRemote(pendingRemote) },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                        shapes = ButtonDefaults.shapes()
+                    ) {
                         Text(stringResource(R.string.widget_done))
                     }
                 },
                 dismissButton = {
-                    TextButton(onClick = { pendingRemoteId = "" }, shapes = ButtonDefaults.shapes()) {
+                    TextButton(
+                        onClick = { pendingRemoteId = "" },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                        shapes = ButtonDefaults.shapes()
+                    ) {
                         Text(stringResource(R.string.widget_cancel))
                     }
                 }
@@ -119,10 +130,11 @@ internal fun WidgetShortcutPicker(
             text = {
                 val remotes: @Composable () -> Unit = {
                     LazyColumn(Modifier.fillMaxWidth().heightIn(max = 400.dp).selectableGroup(),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap)) {
                         itemsIndexed(snapshot.profiles, key = { _, profile -> profile.id }) { index, profile ->
                             ExpressiveSingleChoiceRow(
                                 title = profile.name, description = profile.room.takeIf(String::isNotBlank),
+                                icon = getCategoryIcon(profile),
                                 index = index, count = snapshot.profiles.size,
                                 selected = profile.id == selectedProfile?.id,
                                 onClick = { onChooseRemote(profile.id) }
@@ -131,38 +143,70 @@ internal fun WidgetShortcutPicker(
                     }
                 }
                 val buttons: @Composable () -> Unit = {
-                    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 400.dp)) {
+                    LazyColumn(
+                        Modifier.fillMaxWidth().heightIn(max = 400.dp),
+                        verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap)
+                    ) {
                         if (!showTwoPane && !lockedToRemote && selectedProfile != null) item {
-                            TextButton(onClick = { onChooseRemote("") }, shapes = ButtonDefaults.shapes()) {
+                            TextButton(
+                                onClick = { onChooseRemote("") },
+                                modifier = Modifier.heightIn(min = 48.dp),
+                                shapes = ButtonDefaults.shapes()
+                            ) {
                                 Text(stringResource(R.string.widget_change_remote))
                             }
                         }
                         if (selectedProfile != null) {
                             val commands = snapshot.commands[selectedProfile.id].orEmpty()
-                            if (commands.isEmpty()) item { Text(stringResource(R.string.widget_no_buttons)) }
-                            if (multiple && selection.shortcuts.size >= WidgetConfiguration.MAX_SHORTCUTS) item {
-                                Text(stringResource(R.string.widget_max_shortcuts, WidgetConfiguration.MAX_SHORTCUTS))
+                            if (commands.isEmpty()) item {
+                                Text(
+                                    stringResource(R.string.widget_no_buttons),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(bottom = 8.dp)
+                                )
                             }
-                            items(commands, key = { it.id }) { command ->
+                            if (multiple && selection.shortcuts.size >= WidgetConfiguration.MAX_SHORTCUTS) item {
+                                Text(
+                                    stringResource(R.string.widget_max_shortcuts, WidgetConfiguration.MAX_SHORTCUTS),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(bottom = 8.dp)
+                                )
+                            }
+                            itemsIndexed(commands, key = { _, it -> it.id }) { index, command ->
                                 val shortcut = WidgetShortcut(selectedProfile.id, command.id)
                                 val checked = shortcut in selection.shortcuts
                                 val enabled = checked || selection.shortcuts.size < WidgetConfiguration.MAX_SHORTCUTS
                                 val clickLabel = stringResource(R.string.widget_select_shortcut)
-                                ListItem(
-                                    headlineContent = { Text(command.displayLabel(selectedProfile, context)) },
-                                    trailingContent = if (multiple) ({ Checkbox(checked, onCheckedChange = null, enabled = enabled) }) else null,
-                                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                                    modifier = if (multiple) Modifier.toggleable(checked, enabled = enabled, role = Role.Checkbox) {
-                                        val keys = if (checked) selection.shortcuts - shortcut else
-                                            (if (kind == WidgetKind.STATUS) selection.shortcuts.filter { it.remoteId == selectedProfile.id }
-                                                else selection.shortcuts) + shortcut
-                                        selection = selection.copy(shortcuts = keys,
-                                            remoteId = if (kind == WidgetKind.PANEL) selection.remoteId else selectedProfile.id)
-                                    } else Modifier.clickable(role = Role.Button, onClickLabel = clickLabel) {
-                                        change(currentDraft.copy(remoteId = selectedProfile.id, shortcuts = listOf(shortcut)))
-                                        onDismissShortcut()
-                                    }
-                                )
+                                ExpressiveSegmentedSurface(
+                                    index = index,
+                                    count = commands.size,
+                                    containerColor = ExpressiveSurface.dialogCard
+                                ) {
+                                    ListItem(
+                                        headlineContent = { Text(command.displayLabel(selectedProfile, context)) },
+                                        trailingContent = if (multiple) ({ Checkbox(checked, onCheckedChange = null, enabled = enabled) }) else null,
+                                        colors = ListItemDefaults.colors(
+                                            containerColor = Color.Transparent,
+                                            headlineColor = if (enabled) {
+                                                MaterialTheme.colorScheme.onSurface
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                                            }
+                                        ),
+                                        modifier = if (multiple) Modifier.toggleable(checked, enabled = enabled, role = Role.Checkbox) {
+                                            val keys = if (checked) selection.shortcuts - shortcut else
+                                                (if (kind == WidgetKind.STATUS) selection.shortcuts.filter { it.remoteId == selectedProfile.id }
+                                                    else selection.shortcuts) + shortcut
+                                            selection = selection.copy(shortcuts = keys,
+                                                remoteId = if (kind == WidgetKind.PANEL) selection.remoteId else selectedProfile.id)
+                                        } else Modifier.clickable(role = Role.Button, onClickLabel = clickLabel) {
+                                            change(currentDraft.copy(remoteId = selectedProfile.id, shortcuts = listOf(shortcut)))
+                                            onDismissShortcut()
+                                        }
+                                    )
+                                }
                             }
                         }
                     }
@@ -172,15 +216,33 @@ internal fun WidgetShortcutPicker(
                 } else if (selectedProfile == null) remotes() else buttons()
             },
             confirmButton = {
-                TextButton(onClick = {
-                    if (multiple) change(selection)
-                    onDismissShortcut()
-                }, shapes = ButtonDefaults.shapes()) {
-                    Text(stringResource(if (multiple) R.string.widget_done else R.string.widget_cancel))
+                if (multiple) {
+                    Button(
+                        onClick = {
+                            change(selection)
+                            onDismissShortcut()
+                        },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                        shapes = ButtonDefaults.shapes()
+                    ) {
+                        Text(stringResource(R.string.widget_done))
+                    }
+                } else {
+                    TextButton(
+                        onClick = onDismissShortcut,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                        shapes = ButtonDefaults.shapes()
+                    ) {
+                        Text(stringResource(R.string.widget_cancel))
+                    }
                 }
             },
             dismissButton = if (multiple) ({
-                TextButton(onClick = onDismissShortcut, shapes = ButtonDefaults.shapes()) {
+                TextButton(
+                    onClick = onDismissShortcut,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    shapes = ButtonDefaults.shapes()
+                ) {
                     Text(stringResource(R.string.widget_cancel))
                 }
             }) else null

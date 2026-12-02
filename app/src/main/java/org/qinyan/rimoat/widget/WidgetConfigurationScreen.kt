@@ -50,12 +50,15 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.unit.DpSize
 import androidx.glance.appwidget.compose
+import androidx.compose.foundation.shape.RoundedCornerShape
 import org.qinyan.rimoat.ui.components.TwoPaneLayout
 import org.qinyan.rimoat.ui.components.rememberWideLayout
 import org.qinyan.rimoat.ui.components.recordItems
 import org.qinyan.rimoat.ui.components.RecordedItem
 import org.qinyan.rimoat.ui.components.ExpressiveCompactTopBar
 import org.qinyan.rimoat.ui.components.ExpressiveSegmentedSurface
+import org.qinyan.rimoat.ui.components.ExpressiveShapeTokens
+import org.qinyan.rimoat.ui.components.SectionHeader
 import org.qinyan.rimoat.ui.motion.AppMotion
 import org.qinyan.rimoat.ui.motion.StateSwap
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
@@ -153,10 +156,21 @@ internal fun WidgetConfigurationContent(
         topBar = { ExpressiveCompactTopBar(title = title, navigationIcon = {
             IconButton(onClick = onCancel, shapes = IconButtonDefaults.shapes(), enabled = !saving) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.widget_cancel_config)) }
         }, actions = { if (wide) actions() }) },
-        bottomBar = { if (!wide) Surface(color = ExpressiveSurface.canvas) {
-            Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically, content = actions)
-        } }
+        bottomBar = {
+            if (!wide) Surface(
+                color = ExpressiveSurface.card,
+                shape = RoundedCornerShape(
+                    topStart = ExpressiveShapeTokens.LargeContainerRadius,
+                    topEnd = ExpressiveShapeTokens.LargeContainerRadius
+                )
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    content = actions
+                )
+            }
+        }
     ) { padding ->
         val content = recordItems {
             if (!snapshot.loaded || currentDraft == null) item(key = "preview_loading") { LinearWavyProgressIndicator(Modifier.fillMaxWidth()) }
@@ -167,13 +181,13 @@ internal fun WidgetConfigurationContent(
             if (currentDraft != null) {
                 val draft = currentDraft
                 item(key = "preview") { ConfigurationPreview(widgetId, preview, kind) }
-                if (error != null) item { Text(error.asString(), color = MaterialTheme.colorScheme.error) }
-                if (snapshot.profiles.isEmpty()) item {
+                if (error != null) item(key = "error") { Text(error.asString(), color = MaterialTheme.colorScheme.error) }
+                if (snapshot.profiles.isEmpty()) item(key = "empty_remotes") {
                     Text(stringResource(R.string.widget_no_remotes), style = MaterialTheme.typography.titleMedium)
                     TextButton(onClick = onAddRemote, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.widget_add_remote)) }
                 }
                 if (kind != WidgetKind.PANEL) {
-                    item { ConfigurationHeading(R.string.widget_category_remote) }
+                    item(key = "heading_remote") { ConfigurationHeading(R.string.widget_category_remote) }
                     item(key = "selected_remote") {
                         val profile = snapshot.profiles.firstOrNull { it.id == draft.remoteId }
                         val selectLabel = stringResource(R.string.widget_select_remote)
@@ -189,7 +203,7 @@ internal fun WidgetConfigurationContent(
                         }
                     }
                 }
-                item { ConfigurationHeading(R.string.widget_shortcuts) }
+                item(key = "heading_shortcuts") { ConfigurationHeading(R.string.widget_shortcuts) }
                 items(draft.shortcuts, key = { "shortcut:${it.remoteId}:${it.buttonId}" }) { shortcut ->
                     val index = draft.shortcuts.indexOf(shortcut)
                     val profile = snapshot.profiles.firstOrNull { it.id == shortcut.remoteId }
@@ -230,32 +244,43 @@ internal fun WidgetConfigurationContent(
                         trailingContent = if (stacked) null else controls,
                         colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent)
                     )
-                    if (stacked) Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp), contentAlignment = Alignment.CenterEnd) { controls() }
+                    if (stacked) Box(
+                        Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 8.dp),
+                        contentAlignment = Alignment.CenterEnd
+                    ) { controls() }
                     }
                     }
                     }
                 }
-                if (kind != WidgetKind.SINGLE || draft.shortcuts.isEmpty()) item {
-                    OutlinedButton(shapes = ButtonDefaults.shapes(), enabled = !saving,
-                        onClick = { chooseRemoteId = if (kind == WidgetKind.PANEL) "" else draft.remoteId; choosing = true }) {
-                        Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.widget_add_shortcut))
+                if (kind != WidgetKind.SINGLE || draft.shortcuts.isEmpty()) item(key = "add_shortcut") {
+                    FilledTonalButton(
+                        shapes = ButtonDefaults.shapes(),
+                        enabled = !saving,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                        onClick = { chooseRemoteId = if (kind == WidgetKind.PANEL) "" else draft.remoteId; choosing = true }
+                    ) {
+                        Icon(Icons.Rounded.Add, null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.widget_add_shortcut))
                     }
                 }
-                if (kind == WidgetKind.PANEL) item {
-                    ConfigurationHeading(R.string.widget_button_layout)
-                    FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ToggleButton(checked = draft.arrangement == WidgetArrangement.GRID,
-                            enabled = !saving,
-                            onCheckedChange = { change(draft.copy(arrangement = WidgetArrangement.GRID)) },
-                            modifier = Modifier.heightIn(min = 48.dp).semantics {
-                                selected = draft.arrangement == WidgetArrangement.GRID; role = Role.RadioButton
-                            }) { Text(stringResource(R.string.widget_grid)) }
-                        ToggleButton(checked = draft.arrangement == WidgetArrangement.LIST,
-                            enabled = !saving,
-                            onCheckedChange = { change(draft.copy(arrangement = WidgetArrangement.LIST)) },
-                            modifier = Modifier.heightIn(min = 48.dp).semantics {
-                                selected = draft.arrangement == WidgetArrangement.LIST; role = Role.RadioButton
-                            }) { Text(stringResource(R.string.widget_list)) }
+                if (kind == WidgetKind.PANEL) item(key = "arrangement") {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ConfigurationHeading(R.string.widget_button_layout)
+                        FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ToggleButton(checked = draft.arrangement == WidgetArrangement.GRID,
+                                enabled = !saving,
+                                onCheckedChange = { change(draft.copy(arrangement = WidgetArrangement.GRID)) },
+                                modifier = Modifier.heightIn(min = 48.dp).semantics {
+                                    selected = draft.arrangement == WidgetArrangement.GRID; role = Role.RadioButton
+                                }) { Text(stringResource(R.string.widget_grid)) }
+                            ToggleButton(checked = draft.arrangement == WidgetArrangement.LIST,
+                                enabled = !saving,
+                                onCheckedChange = { change(draft.copy(arrangement = WidgetArrangement.LIST)) },
+                                modifier = Modifier.heightIn(min = 48.dp).semantics {
+                                    selected = draft.arrangement == WidgetArrangement.LIST; role = Role.RadioButton
+                                }) { Text(stringResource(R.string.widget_list)) }
+                        }
                     }
                 }
             }
@@ -277,13 +302,26 @@ internal fun WidgetConfigurationContent(
 
 @Composable
 private fun ConfigurationHeading(@androidx.annotation.StringRes label: Int) {
-    Text(stringResource(label), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleSmall)
+    SectionHeader(
+        text = stringResource(label),
+        modifier = Modifier.padding(horizontal = 4.dp)
+    )
 }
 
 private fun LazyListScope.configurationItems(entries: List<RecordedItem>) {
     entries.forEachIndexed { index, entry ->
-        val isShortcut = entry.key?.toString()?.startsWith("shortcut:") == true
-        val nextIsShortcut = entries.getOrNull(index + 1)?.key?.toString()?.startsWith("shortcut:") == true
+        val keyStr = entry.key?.toString()
+        val nextKeyStr = entries.getOrNull(index + 1)?.key?.toString()
+        val isShortcut = keyStr?.startsWith("shortcut:") == true
+        val nextIsShortcut = nextKeyStr?.startsWith("shortcut:") == true
+        val isHeading = keyStr?.startsWith("heading_") == true
+        val bottomPadding = when {
+            index == entries.lastIndex -> 0.dp
+            isShortcut && nextIsShortcut -> 2.dp
+            isHeading -> 8.dp
+            isShortcut && nextKeyStr == "add_shortcut" -> 12.dp
+            else -> 20.dp
+        }
         item(entry.key, entry.contentType) {
             val scope = this
             val motion = AppMotion.current
@@ -296,7 +334,7 @@ private fun LazyListScope.configurationItems(entries: List<RecordedItem>) {
             } else {
                 Modifier
             }
-            Column(itemModifier.padding(bottom = if (isShortcut && nextIsShortcut) 2.dp else 12.dp)) {
+            Column(itemModifier.padding(bottom = bottomPadding)) {
                 entry.content(scope)
             }
         }
@@ -436,70 +474,85 @@ internal fun ConfigurationPreview(widgetId: Int, preview: WidgetPreview, kind: W
         AppWidgetManager.getInstance(context).getAppWidgetInfo(widgetId)
     }
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(stringResource(R.string.widget_preview), Modifier.align(Alignment.Start).semantics { heading() }, style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.height(12.dp))
-        BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            val scale = (maxWidth / preview.displaySize.width).coerceAtMost(1f)
-            val unavailable = preview.failed || providerInfo == null
-            val displayState = when {
-                preview.views != null && !preview.failed && providerInfo != null -> PreviewDisplayState.READY
-                unavailable -> PreviewDisplayState.UNAVAILABLE
-                else -> PreviewDisplayState.LOADING
-            }
-            StateSwap(displayState, modifier = Modifier.fillMaxWidth()) { state ->
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    when (state) {
-                        PreviewDisplayState.READY -> {
-                            val views = preview.views
-                            if (views != null && providerInfo != null) {
+        SectionHeader(
+            text = stringResource(R.string.widget_preview),
+            modifier = Modifier.align(Alignment.Start).padding(horizontal = 4.dp)
+        )
+        Spacer(Modifier.height(8.dp))
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = if (ExpressiveSurface.isDark) {
+                MaterialTheme.colorScheme.surfaceContainerLowest
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerHigh
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            BoxWithConstraints(
+                Modifier.fillMaxWidth().padding(16.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                val scale = (maxWidth / preview.displaySize.width).coerceAtMost(1f)
+                val unavailable = preview.failed || providerInfo == null
+                val displayState = when {
+                    preview.views != null && !preview.failed && providerInfo != null -> PreviewDisplayState.READY
+                    unavailable -> PreviewDisplayState.UNAVAILABLE
+                    else -> PreviewDisplayState.LOADING
+                }
+                StateSwap(displayState, modifier = Modifier.fillMaxWidth()) { state ->
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        when (state) {
+                            PreviewDisplayState.READY -> {
+                                val views = preview.views
+                                if (views != null && providerInfo != null) {
+                                    Box(
+                                        Modifier.size(preview.displaySize.width * scale, preview.displaySize.height * scale),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        AndroidView(factory = { createConfigurationPreviewHost(it, widgetId, providerInfo) },
+                                            modifier = Modifier.requiredSize(preview.displaySize.width, preview.displaySize.height).graphicsLayer {
+                                                scaleX = scale; scaleY = scale
+                                            }, update = { host ->
+                                                if (host.tag !== views) {
+                                                    host.tag = views
+                                                    host.updateAppWidget(views)
+                                                }
+                                            })
+                                    }
+                                }
+                            }
+                            PreviewDisplayState.UNAVAILABLE -> {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Image(painterResource(when (kind) {
+                                        WidgetKind.SINGLE -> R.drawable.widget_preview_single
+                                        WidgetKind.PANEL -> R.drawable.widget_preview_panel
+                                        WidgetKind.STATUS -> R.drawable.widget_preview_status
+                                    }), contentDescription = null,
+                                        modifier = Modifier.widthIn(max = 280.dp).fillMaxWidth().height(144.dp))
+                                    Text(
+                                        stringResource(R.string.widget_preview_unavailable),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                    )
+                                    TextButton(
+                                        onClick = { retryAttempt++; preview.onRetry() },
+                                        shapes = ButtonDefaults.shapes(),
+                                        modifier = Modifier.heightIn(min = 48.dp)
+                                    ) {
+                                        Text(stringResource(R.string.screen_retry))
+                                    }
+                                }
+                            }
+                            PreviewDisplayState.LOADING -> {
                                 Box(
                                     Modifier.size(preview.displaySize.width * scale, preview.displaySize.height * scale),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    AndroidView(factory = { createConfigurationPreviewHost(it, widgetId, providerInfo) },
-                                        modifier = Modifier.requiredSize(preview.displaySize.width, preview.displaySize.height).graphicsLayer {
-                                            scaleX = scale; scaleY = scale
-                                        }, update = { host ->
-                                            if (host.tag !== views) {
-                                                host.tag = views
-                                                host.updateAppWidget(views)
-                                            }
-                                        })
+                                    LoadingIndicator(Modifier.size(40.dp))
                                 }
-                            }
-                        }
-                        PreviewDisplayState.UNAVAILABLE -> {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Image(painterResource(when (kind) {
-                                    WidgetKind.SINGLE -> R.drawable.widget_preview_single
-                                    WidgetKind.PANEL -> R.drawable.widget_preview_panel
-                                    WidgetKind.STATUS -> R.drawable.widget_preview_status
-                                }), contentDescription = null,
-                                    modifier = Modifier.widthIn(max = 280.dp).fillMaxWidth().height(144.dp))
-                                Text(
-                                    stringResource(R.string.widget_preview_unavailable),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                                )
-                                TextButton(
-                                    onClick = { retryAttempt++; preview.onRetry() },
-                                    shapes = ButtonDefaults.shapes(),
-                                    modifier = Modifier.heightIn(min = 48.dp)
-                                ) {
-                                    Text(stringResource(R.string.screen_retry))
-                                }
-                            }
-                        }
-                        PreviewDisplayState.LOADING -> {
-                            Box(
-                                Modifier.size(preview.displaySize.width * scale, preview.displaySize.height * scale),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                LoadingIndicator(Modifier.size(40.dp))
                             }
                         }
                     }
