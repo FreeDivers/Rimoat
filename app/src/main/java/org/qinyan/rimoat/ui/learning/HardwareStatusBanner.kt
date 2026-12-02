@@ -44,7 +44,9 @@ fun HardwareStatusBanner(
     modifier: Modifier = Modifier,
     receiveConfirmed: Boolean = false,
     onDisableMockMode: (() -> Unit)? = null,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    receiverNeedsPermission: Boolean = false,
+    onSelectReceiver: (() -> Unit)? = null
 ) {
     val unavailable = learnerType == LearnerType.NONE || !isAvailable
     val active = LocalMotionActive.current
@@ -80,6 +82,7 @@ fun HardwareStatusBanner(
             else -> Icons.Rounded.Sensors
         }, null, Modifier.size(20.dp), tint = contentColor)
         val statusText = when {
+            unavailable && receiverNeedsPermission -> stringResource(R.string.learning_receiver_permission_required)
             unavailable -> stringResource(R.string.screen_no_receiver)
             learnerType == LearnerType.MOCK -> stringResource(R.string.screen_demo_mode)
             learnerType == LearnerType.USB_TIQIAA -> stringResource(R.string.control_tiqiaa)
@@ -100,16 +103,42 @@ fun HardwareStatusBanner(
                 expanded = active && expanded,
                 onDismissRequest = { expanded = false }
             ) {
-                ExpressiveMenuItem(
-                    onClick = {
-                        HapticHelper.performSelection(haptic, context)
-                        expanded = false
-                        if (unavailable) onEnableMockMode() else onDisableMockMode?.invoke()
-                    },
-                    text = { Text(stringResource(if (unavailable) R.string.screen_demo_mode else R.string.screen_exit_demo)) },
-                    index = 0,
-                    count = 1
-                )
+                if (unavailable) {
+                    val menuCount = if (onSelectReceiver != null) 2 else 1
+                    if (onSelectReceiver != null) {
+                        ExpressiveMenuItem(
+                            onClick = {
+                                HapticHelper.performSelection(haptic, context)
+                                expanded = false
+                                onSelectReceiver()
+                            },
+                            text = { Text(stringResource(R.string.learning_select_receiver)) },
+                            index = 0,
+                            count = menuCount
+                        )
+                    }
+                    ExpressiveMenuItem(
+                        onClick = {
+                            HapticHelper.performSelection(haptic, context)
+                            expanded = false
+                            onEnableMockMode()
+                        },
+                        text = { Text(stringResource(R.string.screen_demo_mode)) },
+                        index = if (onSelectReceiver != null) 1 else 0,
+                        count = menuCount
+                    )
+                } else {
+                    ExpressiveMenuItem(
+                        onClick = {
+                            HapticHelper.performSelection(haptic, context)
+                            expanded = false
+                            onDisableMockMode?.invoke()
+                        },
+                        text = { Text(stringResource(R.string.screen_exit_demo)) },
+                        index = 0,
+                        count = 1
+                    )
+                }
             }
         }
         }

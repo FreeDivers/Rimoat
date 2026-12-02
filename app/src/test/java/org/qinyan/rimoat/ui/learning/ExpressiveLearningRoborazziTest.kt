@@ -550,27 +550,35 @@ class ExpressiveLearningRoborazziTest {
                         LearningKeyActions(page, available,
                             onRecord = { page = page.copy(keyQueue = page.keyQueue.mapIndexed { i, k -> if (i == 0) k.copy(status = KeyLearnStatus.LEARNING) else k }) },
                             onCancel = { cancels++ }, onSkip = {}, onConfirm = {},
-                            onTest = { sends++; page = page.copy(isTestingTransmit = true) },
-                            receiverNeedsPermission = permission, onSelectReceiver = { selected++ },
-                            onEnableMock = { demos++; available = true })
+                            onTest = { sends++; page = page.copy(isTestingTransmit = true) })
                     }) { padding ->
                         LearningKeyWorkspace(page, { backend }, if (available) LearnerType.MOCK else LearnerType.NONE,
-                            available, false, available, {}, { page = page.copy(currentIndex = it) }, {}, {},
-                            Modifier.fillMaxSize().padding(padding))
+                            available, false, available, { enable -> if (enable) demos++; available = enable },
+                            { page = page.copy(currentIndex = it) }, {}, {},
+                            Modifier.fillMaxSize().padding(padding),
+                            receiverNeedsPermission = permission,
+                            onSelectReceiver = { selected++ })
                     }
                 }
             }
         }
         assertEquals(2f, app.resources.configuration.fontScale, 0f)
-        compose.onNodeWithText(app.getString(R.string.learning_select_receiver)).performScrollTo().performClick()
-        assertEquals(1, selected)
+        compose.onNodeWithText(app.getString(R.string.screen_no_receiver)).assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.screen_record_signal)).assertDoesNotExist()
+        compose.onNodeWithText(app.getString(R.string.screen_skip)).assertDoesNotExist()
         capture("workspace_${name}_unavailable")
+        compose.onNodeWithContentDescription(app.getString(R.string.screen_receive_settings)).performClick()
+        compose.onNodeWithText(app.getString(R.string.learning_select_receiver)).performClick()
+        assertEquals(1, selected)
         compose.runOnIdle { permission = true }
-        compose.onNodeWithText(app.getString(R.string.learning_receiver_permission_required)).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.learning_receiver_permission_required)).assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.screen_record_signal)).assertDoesNotExist()
+        compose.onNodeWithText(app.getString(R.string.screen_skip)).assertDoesNotExist()
         capture("workspace_${name}_permission")
-        compose.onNodeWithText(app.getString(R.string.learning_use_demo)).performScrollTo().performClick()
+        compose.onNodeWithContentDescription(app.getString(R.string.screen_receive_settings)).performClick()
+        compose.onNodeWithText(app.getString(R.string.screen_demo_mode)).performClick()
         assertEquals(1, demos)
-        compose.onNodeWithText(app.getString(R.string.screen_record_signal)).performClick()
+        compose.onNodeWithText(app.getString(R.string.screen_record_signal)).assertIsDisplayed().performClick()
         compose.onNodeWithTag("learning_receiver_preparing").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText(app.getString(R.string.screen_seconds, 30), useUnmergedTree = true).assertDoesNotExist()
         capture("workspace_${name}_preparing")
@@ -623,6 +631,67 @@ class ExpressiveLearningRoborazziTest {
             compose.onNode(hasSetTextAction()).assertTextContains("Example")
             compose.onNode(hasText("Example") and hasClickAction() and !hasSetTextAction()).assertIsDisplayed()
         } finally { compose.runOnIdle { store.clear() } }
+    }
+
+    @Test fun bottomBarHidesWithoutReceiverAndAppearsForConnectedReceiverOrDemo() {
+        AppStrings.initialize(app)
+        var learnerType by mutableStateOf(LearnerType.NONE)
+        var available by mutableStateOf(false)
+        var mock by mutableStateOf(false)
+        val page = CustomRemoteWizardUiState(
+            step = WizardStep.LEARNING,
+            remoteName = "Remote",
+            keyQueue = listOf(WizardKeyItem("power", "Power"))
+        )
+        compose.setContent {
+            IrRemoteTheme(dynamicColor = false, darkTheme = false) {
+                ProvideExpressiveCanvas {
+                    Scaffold(containerColor = ExpressiveSurface.canvas, bottomBar = {
+                        LearningKeyActions(page, available, {}, {}, {}, {}, {})
+                    }) { padding ->
+                        LearningKeyWorkspace(
+                            page, { LearningState.Idle }, learnerType, available, false, mock,
+                            onMock = { enable ->
+                                mock = enable
+                                available = enable
+                                learnerType = if (enable) LearnerType.MOCK else LearnerType.NONE
+                            },
+                            onSelect = {}, onAdd = {}, onRecord = {},
+                            modifier = Modifier.fillMaxSize().padding(padding)
+                        )
+                    }
+                }
+            }
+        }
+        compose.onNodeWithText(app.getString(R.string.screen_no_receiver)).assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.screen_record_signal)).assertDoesNotExist()
+        compose.onNodeWithText(app.getString(R.string.screen_skip)).assertDoesNotExist()
+
+        compose.runOnIdle {
+            learnerType = LearnerType.USB_ELKSMART
+            available = true
+        }
+        compose.onNodeWithText(app.getString(R.string.control_elksmart)).assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.screen_record_signal)).assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.screen_skip)).assertIsDisplayed()
+
+        compose.runOnIdle {
+            learnerType = LearnerType.NONE
+            available = false
+        }
+        compose.onNodeWithText(app.getString(R.string.screen_record_signal)).assertDoesNotExist()
+        compose.onNodeWithText(app.getString(R.string.screen_skip)).assertDoesNotExist()
+
+        compose.onNodeWithContentDescription(app.getString(R.string.screen_receive_settings)).performClick()
+        compose.onNodeWithText(app.getString(R.string.screen_demo_mode)).performClick()
+        compose.onNodeWithText(app.getString(R.string.screen_demo_mode)).assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.screen_record_signal)).assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.screen_skip)).assertIsDisplayed()
+
+        compose.onNodeWithContentDescription(app.getString(R.string.screen_receive_settings)).performClick()
+        compose.onNodeWithText(app.getString(R.string.screen_exit_demo)).performClick()
+        compose.onNodeWithText(app.getString(R.string.screen_record_signal)).assertDoesNotExist()
+        compose.onNodeWithText(app.getString(R.string.screen_skip)).assertDoesNotExist()
     }
 
     @Test fun receiverPickerRequestsPermissionAndUsesAuthorizedReceiver() {

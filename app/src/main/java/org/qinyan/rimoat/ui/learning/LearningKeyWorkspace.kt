@@ -10,6 +10,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.animateColorAsState
 import org.qinyan.rimoat.ui.HapticHelper
 import org.qinyan.rimoat.ui.motion.AppMotion
+import org.qinyan.rimoat.ui.motion.ExpandSection
 import org.qinyan.rimoat.ui.motion.InlineNotice
 import org.qinyan.rimoat.ui.motion.StateFade
 import org.qinyan.rimoat.ui.motion.StateSwap
@@ -58,6 +59,8 @@ internal fun LearningKeyWorkspace(
     onMock: (Boolean) -> Unit, onSelect: (Int) -> Unit, onAdd: () -> Unit,
     onRecord: () -> Unit,
     modifier: Modifier = Modifier,
+    receiverNeedsPermission: Boolean = false,
+    onSelectReceiver: (() -> Unit)? = null,
     actions: @Composable () -> Unit = {}
 ) {
     val primaryScroll = rememberScrollState()
@@ -85,8 +88,11 @@ internal fun LearningKeyWorkspace(
                     LinearWavyProgressIndicator(progress = { learnedProgress.value }, modifier = Modifier.fillMaxWidth(), waveSpeed = 0.dp)
                 }
                 Spacer(Modifier.height(Spacing.medium))
-                HardwareStatusBanner(learnerType, available, { onMock(true) }, receiveConfirmed = receiveConfirmed,
-                    onDisableMockMode = if (mock) ({ onMock(false) }) else null, enabled = !page.isTestingTransmit)
+                HardwareStatusBanner(
+                    learnerType, available, { onMock(true) }, receiveConfirmed = receiveConfirmed,
+                    onDisableMockMode = if (mock) ({ onMock(false) }) else null, enabled = !page.isTestingTransmit,
+                    receiverNeedsPermission = receiverNeedsPermission, onSelectReceiver = onSelectReceiver
+                )
                 HorizontalDivider(
                     modifier = Modifier.padding(top = Spacing.large),
                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
@@ -334,73 +340,71 @@ private fun LearningReceiverCountdown(learner: () -> LearningState) {
 internal fun LearningKeyActions(
     page: CustomRemoteWizardUiState, available: Boolean, onRecord: () -> Unit,
     onCancel: () -> Unit, onSkip: () -> Unit, onConfirm: () -> Unit, onTest: () -> Unit,
-    inPane: Boolean = false,
-    receiverNeedsPermission: Boolean = false,
-    onSelectReceiver: () -> Unit = {}, onEnableMock: () -> Unit = {}
+    inPane: Boolean = false
 ) {
     val key = page.currentKey ?: return
     val haptic = LocalHapticFeedback.current
     val context = LocalContext.current
     val docked = !inPane
-    Box(Modifier.fillMaxWidth().animateLayoutChange()) {
-        StateFade(key.status) { status ->
-        when (status) {
-            KeyLearnStatus.LEARNING -> LearningActionBar(
-                primaryLabel = stringResource(R.string.screen_cancel_receive),
-                docked = docked,
-                primary = { actionModifier ->
-                    FilledTonalButton(
-                        onClick = { HapticHelper.performSelection(haptic, context); onCancel() },
-                        shapes = ButtonDefaults.shapes(), modifier = actionModifier.heightIn(min = 52.dp)
-                    ) { Text(stringResource(R.string.screen_cancel_receive)) }
+    ExpandSection(visible = available, modifier = Modifier.fillMaxWidth()) {
+        Box(Modifier.fillMaxWidth().animateLayoutChange()) {
+            StateFade(key.status) { status ->
+                when (status) {
+                    KeyLearnStatus.LEARNING -> LearningActionBar(
+                        primaryLabel = stringResource(R.string.screen_cancel_receive),
+                        docked = docked,
+                        primary = { actionModifier ->
+                            FilledTonalButton(
+                                onClick = { HapticHelper.performSelection(haptic, context); onCancel() },
+                                shapes = ButtonDefaults.shapes(), modifier = actionModifier.heightIn(min = 52.dp)
+                            ) { Text(stringResource(R.string.screen_cancel_receive)) }
+                        }
+                    )
+                    KeyLearnStatus.CAPTURED, KeyLearnStatus.LEARNED -> LearningActionBar(
+                        primaryLabel = stringResource(R.string.screen_confirm_continue),
+                        secondaryLabel = stringResource(if (page.isTestingTransmit) R.string.screen_sending else R.string.screen_test_transmit),
+                        docked = docked,
+                        secondary = { actionModifier ->
+                            FilledTonalButton(
+                                onClick = onTest, shapes = ButtonDefaults.shapes(),
+                                modifier = actionModifier.heightIn(min = 52.dp), enabled = !page.isTestingTransmit
+                            ) {
+                                if (page.isTestingTransmit) LoadingIndicator(Modifier.size(20.dp))
+                                else Icon(Icons.Rounded.PlayArrow, null, Modifier.size(20.dp))
+                                Spacer(Modifier.width(Spacing.small))
+                                Text(stringResource(if (page.isTestingTransmit) R.string.screen_sending else R.string.screen_test_transmit))
+                            }
+                        },
+                        primary = { actionModifier ->
+                            Button(
+                                onClick = { HapticHelper.performRemoteClick(haptic, context); onConfirm() },
+                                shapes = ButtonDefaults.shapes(),
+                                modifier = actionModifier.heightIn(min = 52.dp),
+                                enabled = !page.isTestingTransmit,
+                                contentPadding = PaddingValues(horizontal = Spacing.medium, vertical = Spacing.medium)
+                            ) { Text(stringResource(R.string.screen_confirm_continue), textAlign = TextAlign.Center) }
+                        }
+                    )
+                    else -> LearningActionBar(
+                        primaryLabel = stringResource(R.string.screen_record_signal),
+                        secondaryLabel = stringResource(R.string.screen_skip),
+                        docked = docked,
+                        secondary = { actionModifier ->
+                            TextButton(
+                                onClick = { HapticHelper.performSelection(haptic, context); onSkip() },
+                                shapes = ButtonDefaults.shapes(),
+                                modifier = actionModifier.heightIn(min = 52.dp)
+                            ) { Text(stringResource(R.string.screen_skip)) }
+                        },
+                        primary = { actionModifier ->
+                            Button(onRecord, shapes = ButtonDefaults.shapes(),
+                                modifier = actionModifier.heightIn(min = 52.dp), enabled = available) {
+                                Text(stringResource(R.string.screen_record_signal), textAlign = TextAlign.Center)
+                            }
+                        }
+                    )
                 }
-            )
-            KeyLearnStatus.CAPTURED, KeyLearnStatus.LEARNED -> LearningActionBar(
-                primaryLabel = stringResource(R.string.screen_confirm_continue),
-                secondaryLabel = stringResource(if (page.isTestingTransmit) R.string.screen_sending else R.string.screen_test_transmit),
-                docked = docked,
-                secondary = { actionModifier ->
-                    FilledTonalButton(
-                        onClick = onTest, shapes = ButtonDefaults.shapes(),
-                        modifier = actionModifier.heightIn(min = 52.dp), enabled = !page.isTestingTransmit
-                    ) {
-                        if (page.isTestingTransmit) LoadingIndicator(Modifier.size(20.dp))
-                        else Icon(Icons.Rounded.PlayArrow, null, Modifier.size(20.dp))
-                        Spacer(Modifier.width(Spacing.small))
-                        Text(stringResource(if (page.isTestingTransmit) R.string.screen_sending else R.string.screen_test_transmit))
-                    }
-                },
-                primary = { actionModifier ->
-                    Button(
-                        onClick = { HapticHelper.performRemoteClick(haptic, context); onConfirm() },
-                        shapes = ButtonDefaults.shapes(),
-                        modifier = actionModifier.heightIn(min = 52.dp),
-                        enabled = !page.isTestingTransmit,
-                        contentPadding = PaddingValues(horizontal = Spacing.medium, vertical = Spacing.medium)
-                    ) { Text(stringResource(R.string.screen_confirm_continue), textAlign = TextAlign.Center) }
-                }
-            )
-            else -> if (!available) {
-                LearningReceiverUnavailable(receiverNeedsPermission, onSelectReceiver, onEnableMock, onSkip, docked = docked)
-            } else LearningActionBar(
-                primaryLabel = stringResource(R.string.screen_record_signal),
-                secondaryLabel = stringResource(R.string.screen_skip),
-                docked = docked,
-                secondary = { actionModifier ->
-                    TextButton(
-                        onClick = { HapticHelper.performSelection(haptic, context); onSkip() },
-                        shapes = ButtonDefaults.shapes(),
-                        modifier = actionModifier.heightIn(min = 52.dp)
-                    ) { Text(stringResource(R.string.screen_skip)) }
-                },
-                primary = { actionModifier ->
-                    Button(onRecord, shapes = ButtonDefaults.shapes(),
-                        modifier = actionModifier.heightIn(min = 52.dp), enabled = available) {
-                        Text(stringResource(R.string.screen_record_signal), textAlign = TextAlign.Center)
-                    }
-                }
-            )
-        }
+            }
         }
     }
 }

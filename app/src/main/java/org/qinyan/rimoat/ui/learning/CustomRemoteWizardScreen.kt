@@ -206,9 +206,7 @@ fun CustomRemoteWizardScreen(viewModel: CustomRemoteWizardViewModel, onBack: () 
                     onCancel = viewModel::cancelCurrentKeyLearning,
                     onSkip = viewModel::skipCurrentKey,
                     onConfirm = viewModel::confirmCurrentKey,
-                    onTest = { HapticHelper.performTestEmit(haptic, context); viewModel.testTransmitCurrentKey() },
-                    receiverNeedsPermission = receiverDevices.any { !it.granted },
-                    onSelectReceiver = { pickReceiver = true }, onEnableMock = { viewModel.setForceMockMode(true) })
+                    onTest = { HapticHelper.performTestEmit(haptic, context); viewModel.testTransmitCurrentKey() })
             }
         ) { padding ->
             StateFade(page.isRestoring, Modifier.fillMaxSize()) { restoring ->
@@ -228,14 +226,15 @@ fun CustomRemoteWizardScreen(viewModel: CustomRemoteWizardViewModel, onBack: () 
                         onAdd = { keyName = ""; addKey = true },
                         onRecord = startRecording,
                         modifier = Modifier.fillMaxSize().padding(padding),
+                        receiverNeedsPermission = receiverDevices.any { !it.granted },
+                        onSelectReceiver = { pickReceiver = true },
                         actions = {
                             LearningKeyActions(page, available,
                                 onRecord = startRecording,
                                 onCancel = viewModel::cancelCurrentKeyLearning, onSkip = viewModel::skipCurrentKey,
                                 onConfirm = viewModel::confirmCurrentKey,
                                 onTest = { HapticHelper.performTestEmit(haptic, context); viewModel.testTransmitCurrentKey() },
-                                inPane = true, receiverNeedsPermission = receiverDevices.any { !it.granted },
-                                onSelectReceiver = { pickReceiver = true }, onEnableMock = { viewModel.setForceMockMode(true) })
+                                inPane = true)
                         }
                     )
                     WizardStep.REVIEW -> {
