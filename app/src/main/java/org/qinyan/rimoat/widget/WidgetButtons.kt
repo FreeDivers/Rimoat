@@ -18,12 +18,13 @@ import org.qinyan.rimoat.data.*
 import org.qinyan.rimoat.ui.components.controlAppearance
 
 @Composable
-internal fun MoreControls(remoteId: String = "") {
+internal fun MoreControls(remoteId: String = "", nested: Boolean = false) {
+    val controlSurface = if (nested) LocalWidgetSurfaces.current.nestedControl else LocalWidgetSurfaces.current.container
     CircleIconButton(widgetImage(Icons.Rounded.MoreHoriz), LocalContext.current.getString(R.string.widget_more_controls),
         actionStartActivity(remoteWidgetIntent(LocalContext.current, remoteId,
             if (remoteId.isBlank()) "list" else "remote")),
         modifier = GlanceModifier.size(WidgetLayoutSpec.MinimumTouchSize),
-        backgroundColor = LocalWidgetSurfaces.current.container, contentColor = GlanceTheme.colors.onSurface)
+        backgroundColor = controlSurface, contentColor = GlanceTheme.colors.onSurface)
 }
 
 @Composable
@@ -42,11 +43,13 @@ private fun shortcutAction(shortcut: WidgetShortcut): Action = actionRunCallback
 
 @Composable
 internal fun ShortcutIcon(id: Int, shortcut: WidgetShortcut, state: WidgetSnapshot, busy: Boolean,
-                         primary: Boolean = false, size: androidx.compose.ui.unit.Dp = WidgetLayoutSpec.MinimumTouchSize) {
+                         primary: Boolean = false, size: androidx.compose.ui.unit.Dp = WidgetLayoutSpec.MinimumTouchSize,
+                         nested: Boolean = false) {
     val context = LocalContext.current
     val command = state.commands[shortcut.remoteId].orEmpty().firstOrNull { it.id == shortcut.buttonId }
     val profile = state.profiles.firstOrNull { it.id == shortcut.remoteId }
     val enabled = !busy && widgetCommandEnabled(shortcut, profile, state.records[shortcut.remoteId], state.simulated)
+    val controlSurface = if (nested) LocalWidgetSurfaces.current.nestedControl else LocalWidgetSurfaces.current.container
     if (command == null) {
         SquareIconButton(widgetImage(Icons.Rounded.Edit), LocalContext.current.getString(R.string.widget_reselect_button),
             actionStartActivity(configurationIntent(LocalContext.current, id)),
@@ -69,7 +72,7 @@ internal fun ShortcutIcon(id: Int, shortcut: WidgetShortcut, state: WidgetSnapsh
             description,
             shortcutAction(shortcut), enabled = enabled,
             primary = primary || power, size = size,
-            backgroundColor = when { !enabled -> LocalWidgetSurfaces.current.container; failure != null -> GlanceTheme.colors.errorContainer; primary || power -> GlanceTheme.colors.primary; active -> GlanceTheme.colors.primaryContainer; else -> LocalWidgetSurfaces.current.container },
+            backgroundColor = when { !enabled -> controlSurface; failure != null -> GlanceTheme.colors.errorContainer; primary || power -> GlanceTheme.colors.primary; active -> GlanceTheme.colors.primaryContainer; else -> controlSurface },
             contentColor = when { !enabled -> GlanceTheme.colors.outline; failure != null -> GlanceTheme.colors.onErrorContainer; primary || power -> GlanceTheme.colors.onPrimary; active -> GlanceTheme.colors.onPrimaryContainer; else -> GlanceTheme.colors.onSurface })
     }
 }

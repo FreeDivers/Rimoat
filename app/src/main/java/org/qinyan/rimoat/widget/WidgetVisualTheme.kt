@@ -22,13 +22,15 @@ import org.qinyan.rimoat.ui.theme.LightColorScheme
 
 internal data class WidgetSurfaceColors(
     val background: androidx.glance.unit.ColorProvider,
-    val container: androidx.glance.unit.ColorProvider
+    val container: androidx.glance.unit.ColorProvider,
+    val nestedControl: androidx.glance.unit.ColorProvider
 )
 
 internal val LocalWidgetSurfaces = staticCompositionLocalOf {
     WidgetSurfaceColors(
         background = ColorProvider(LightColorScheme.surfaceContainerLow, DarkColorScheme.surfaceContainerLow),
-        container = ColorProvider(LightColorScheme.surfaceContainerHigh, DarkColorScheme.surfaceContainerHigh)
+        container = ColorProvider(LightColorScheme.surfaceContainerHigh, DarkColorScheme.surfaceContainerHigh),
+        nestedControl = ColorProvider(LightColorScheme.surfaceContainerLowest, DarkColorScheme.surfaceContainerHighest)
     )
 }
 
@@ -43,7 +45,8 @@ internal fun WidgetVisualTheme(snapshot: WidgetSnapshot, content: @Composable ()
     val night = if (snapshot.colorMode == AppColorMode.LIGHT) light else dark
     CompositionLocalProvider(LocalWidgetSurfaces provides WidgetSurfaceColors(
         background = ColorProvider(day.surfaceContainerLow, night.surfaceContainerLow),
-        container = ColorProvider(day.surfaceContainerHigh, night.surfaceContainerHigh)
+        container = ColorProvider(day.surfaceContainerHigh, night.surfaceContainerHigh),
+        nestedControl = ColorProvider(day.surfaceContainerLowest, night.surfaceContainerHighest)
     )) {
         GlanceTheme(colors = ColorProviders(day, night), content = content)
     }

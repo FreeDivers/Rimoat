@@ -100,31 +100,88 @@ internal fun StatusMessage(title: String, actionLabel: String, action: Action,
     val compact = LocalSize.current.height < 140.dp
     val largeFont = LocalWidgetFontScale.current >= WidgetLayoutSpec.LargeFontScale
     val description = context.getString(R.string.widget_status_action_description, title, actionLabel)
-    Column(GlanceModifier.fillMaxSize().clickable(action),
-        verticalAlignment = Alignment.CenterVertically, horizontalAlignment = Alignment.CenterHorizontally) {
-        if (!compact) {
+    if (compact) {
+        Row(
+            GlanceModifier.fillMaxSize().clickable(action),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                title,
+                modifier = GlanceModifier.defaultWeight(),
+                style = TextStyle(
+                    color = GlanceTheme.colors.onSurface,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold
+                ),
+                maxLines = 2
+            )
+            if (actionLabel.isNotBlank()) {
+                Spacer(GlanceModifier.width(8.dp))
+                Row(
+                    GlanceModifier.wrapContentWidth().height(48.dp)
+                        .background(GlanceTheme.colors.primaryContainer).cornerRadius(24.dp).clickable(action)
+                        .padding(horizontal = 12.dp).semantics { contentDescription = description },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (!largeFont) {
+                        Image(widgetImage(icon), null, GlanceModifier.size(20.dp),
+                            colorFilter = ColorFilter.tint(GlanceTheme.colors.onPrimaryContainer))
+                        Spacer(GlanceModifier.width(6.dp))
+                    }
+                    Text(
+                        actionLabel,
+                        style = TextStyle(
+                            color = GlanceTheme.colors.onPrimaryContainer,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = androidx.glance.text.TextAlign.Center
+                        ),
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    } else {
+        Column(
+            GlanceModifier.fillMaxSize().clickable(action),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
             Image(widgetImage(icon), null, GlanceModifier.size(24.dp),
                 colorFilter = ColorFilter.tint(GlanceTheme.colors.onSurfaceVariant))
             Spacer(GlanceModifier.height(8.dp))
-            Text(title, style = TextStyle(color = GlanceTheme.colors.onSurface, fontSize = 16.sp,
-                fontWeight = FontWeight.Bold, textAlign = androidx.glance.text.TextAlign.Center), maxLines = 1)
+            Text(
+                title,
+                style = TextStyle(
+                    color = GlanceTheme.colors.onSurface,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = androidx.glance.text.TextAlign.Center
+                ),
+                maxLines = 1
+            )
             Spacer(GlanceModifier.height(8.dp))
-        }
-        if (actionLabel.isNotBlank()) {
-            Row(GlanceModifier.fillMaxWidth().height(if (largeFont && !compact) 64.dp else 48.dp)
-                .background(GlanceTheme.colors.primaryContainer).cornerRadius(32.dp).clickable(action)
-                .padding(horizontal = 12.dp).semantics { contentDescription = description },
-                horizontalAlignment = Alignment.CenterHorizontally, verticalAlignment = Alignment.CenterVertically) {
-                if (compact && !largeFont) {
-                    Image(widgetImage(icon), null, GlanceModifier.size(24.dp),
-                        colorFilter = ColorFilter.tint(GlanceTheme.colors.onPrimaryContainer))
-                    Spacer(GlanceModifier.width(8.dp))
+            if (actionLabel.isNotBlank()) {
+                Row(
+                    GlanceModifier.wrapContentWidth().height(if (largeFont) 64.dp else 48.dp)
+                        .background(GlanceTheme.colors.primaryContainer).cornerRadius(32.dp).clickable(action)
+                        .padding(horizontal = 20.dp).semantics { contentDescription = description },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        actionLabel,
+                        style = TextStyle(
+                            color = GlanceTheme.colors.onPrimaryContainer,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = androidx.glance.text.TextAlign.Center
+                        ),
+                        maxLines = 1
+                    )
                 }
-                Text(actionLabel, style = TextStyle(color = GlanceTheme.colors.onPrimaryContainer,
-                    fontSize = 14.sp, fontWeight = FontWeight.Bold,
-                    textAlign = androidx.glance.text.TextAlign.Center), maxLines = 1)
             }
-        } else if (compact) Text(title, style = TextStyle(color = GlanceTheme.colors.onSurface, fontSize = 14.sp),
-            maxLines = 1)
+        }
     }
 }

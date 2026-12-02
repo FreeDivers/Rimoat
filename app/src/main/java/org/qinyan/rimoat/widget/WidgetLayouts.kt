@@ -113,7 +113,7 @@ private fun PanelKey(id: Int, shortcut: WidgetShortcut, state: WidgetSnapshot, b
             else Text(context.getString(R.string.widget_removed), modifier = GlanceModifier.defaultWeight().padding(start = 8.dp),
                 style = TextStyle(color = GlanceTheme.colors.error, fontSize = 14.sp), maxLines = 1)
             Spacer(GlanceModifier.width(8.dp))
-            if (more) MoreControls() else ShortcutIcon(id, shortcut, state, busy)
+            if (more) MoreControls(nested = true) else ShortcutIcon(id, shortcut, state, busy, nested = true)
         }
     } else Column(GlanceModifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         val command = state.commands[shortcut.remoteId]?.firstOrNull { it.id == shortcut.buttonId }
@@ -121,11 +121,11 @@ private fun PanelKey(id: Int, shortcut: WidgetShortcut, state: WidgetSnapshot, b
         Spacer(GlanceModifier.height(4.dp))
         Text(command?.displayLabel(profile, context) ?: context.getString(R.string.widget_removed),
             modifier = GlanceModifier.fillMaxWidth(),
-            style = TextStyle(color = GlanceTheme.colors.onSurface, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+            style = TextStyle(color = GlanceTheme.colors.onSurface, fontSize = 12.sp, fontWeight = FontWeight.Medium,
                 textAlign = androidx.glance.text.TextAlign.Center), maxLines = 1)
         if (showRemote && profile != null) Text(profile.name,
             modifier = GlanceModifier.fillMaxWidth(), style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant,
-                fontSize = 12.sp, textAlign = androidx.glance.text.TextAlign.Center), maxLines = 1)
+                fontSize = 11.sp, textAlign = androidx.glance.text.TextAlign.Center), maxLines = 1)
     }
 }
 
@@ -185,8 +185,8 @@ internal fun DeviceContent(id: Int, profile: RemoteProfile, config: WidgetConfig
                     else IndependentReading(profile, state, compact = true)
                 }
                 Spacer(GlanceModifier.width(8.dp))
-                if (rowCount == 0 && rest.isNotEmpty()) MoreControls(profile.id)
-                else ShortcutIcon(id, first, state, busy, primary = true)
+                if (rowCount == 0 && rest.isNotEmpty()) MoreControls(profile.id, nested = true)
+                else ShortcutIcon(id, first, state, busy, primary = true, nested = true)
             }
             if (rowCount > 0) {
                 Spacer(GlanceModifier.height(8.dp))
@@ -212,7 +212,14 @@ internal fun DeviceContent(id: Int, profile: RemoteProfile, config: WidgetConfig
                 Spacer(GlanceModifier.height(12.dp))
                 LazyColumn(GlanceModifier.fillMaxWidth().defaultWeight()) {
                     item(itemId = 0) {
-                        if (ac) AcReading(profile, state, expanded = !largeFont) else IndependentReading(profile, state)
+                        Box(
+                            GlanceModifier.fillMaxWidth()
+                                .widgetContainer(LocalWidgetSurfaces.current.container)
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (ac) AcReading(profile, state, expanded = !largeFont) else IndependentReading(profile, state)
+                        }
                     }
                     rows.forEachIndexed { index, row -> item(itemId = index.toLong() + 1) {
                         KeyRow(id, row, state, busy, GlanceModifier.fillMaxWidth().padding(top = 8.dp))
@@ -226,7 +233,7 @@ internal fun DeviceContent(id: Int, profile: RemoteProfile, config: WidgetConfig
                 Row(GlanceModifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(GlanceModifier.defaultWeight().fillMaxHeight().widgetContainer(LocalWidgetSurfaces.current.container),
                         contentAlignment = Alignment.Center) {
-                        if (ac) AcReading(profile, state, compact = largeFont, showMode = !largeFont)
+                        if (ac) AcReading(profile, state, compact = true, showMode = !largeFont)
                         else IndependentReading(profile, state, compact = true)
                     }
                     Spacer(GlanceModifier.width(8.dp))
