@@ -35,6 +35,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.qinyan.rimoat.ui.components.*
@@ -123,8 +124,7 @@ fun RoomManagementScreen(viewModel: RoomViewModel, onBack: () -> Unit) {
             },
             bottomBar = {
                 if (!wide && room != null && room.isNotBlank()) Surface(
-                    color = ExpressiveSurface.canvas,
-                    tonalElevation = 2.dp
+                    color = ExpressiveSurface.canvas
                 ) {
                     Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 12.dp)) {
                         RoomAssignmentButton(destination.assigning, { assigning = !destination.assigning })
@@ -149,7 +149,9 @@ fun RoomManagementScreen(viewModel: RoomViewModel, onBack: () -> Unit) {
                         val interactionSource = remember { MutableInteractionSource() }
                         val count = remotesByRoom[item]?.size ?: 0
                         val isSelected = wide && item == room
-                        val color = if (isSelected) MaterialTheme.colorScheme.secondaryContainer else ExpressiveSurface.card
+                        val color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else ExpressiveSurface.card
+                        val contentColor = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+                        val supportingColor = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
                         ExpressiveSegmentedSurface(
                             index = index,
                             count = allRooms.size,
@@ -160,22 +162,28 @@ fun RoomManagementScreen(viewModel: RoomViewModel, onBack: () -> Unit) {
                             )
                         ) {
                             ListItem(
-                                headlineContent = { Text(item.ifBlank { stringResource(R.string.screen_unassigned) }, style = MaterialTheme.typography.titleMedium) },
+                                headlineContent = {
+                                    Text(
+                                        item.ifBlank { stringResource(R.string.screen_unassigned) },
+                                        style = MaterialTheme.typography.titleMedium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                },
                                 supportingContent = { Text(stringResource(R.string.screen_remote_count, count)) },
                                 leadingContent = {
-                                    Surface(
-                                        shape = MaterialTheme.shapes.medium,
-                                        color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
-                                        contentColor = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.size(40.dp)
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(if (item.isBlank()) Icons.Rounded.DevicesOther else Icons.Rounded.MeetingRoom, null)
-                                        }
-                                    }
+                                    CategoryIconBadge(
+                                        icon = if (item.isBlank()) Icons.Rounded.DevicesOther else Icons.Rounded.MeetingRoom,
+                                        size = 40.dp
+                                    )
                                 },
                                 trailingContent = { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null) },
-                                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                                colors = ListItemDefaults.colors(
+                                    containerColor = Color.Transparent,
+                                    headlineColor = contentColor,
+                                    supportingColor = supportingColor,
+                                    trailingIconColor = supportingColor
+                                ),
                                 modifier = Modifier
                                     .semantics { this.selected = isSelected }
                                     .clickable(interactionSource = interactionSource, indication = ripple(), role = Role.Button) {
@@ -190,7 +198,7 @@ fun RoomManagementScreen(viewModel: RoomViewModel, onBack: () -> Unit) {
                 val shownMembers = remotesByRoom[shownRoom].orEmpty()
                 if (shownRoom != null && isAssigning) {
                     item {
-                        Text(shownRoom, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 10.dp).semantics { heading() })
+                        SectionHeader(shownRoom, modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp))
                     }
                     if (remotes.isEmpty()) item(key = "assign_empty") {
                         Text(stringResource(R.string.screen_no_remotes), color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -199,30 +207,35 @@ fun RoomManagementScreen(viewModel: RoomViewModel, onBack: () -> Unit) {
                     itemsIndexed(remotes, key = { _, remote -> remote.id }) { index, remote ->
                         val interactionSource = remember { MutableInteractionSource() }
                         val checked = remote.room == shownRoom
+                        val rowColor = if (checked) MaterialTheme.colorScheme.primaryContainer else ExpressiveSurface.card
+                        val contentColor = if (checked) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+                        val supportingColor = if (checked) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
                         ExpressiveSegmentedSurface(
                             index = index,
                             count = remotes.size,
                             interactionSource = interactionSource,
-                            containerColor = if (checked) MaterialTheme.colorScheme.secondaryContainer else ExpressiveSurface.card,
+                            containerColor = rowColor,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             ListItem(
-                                headlineContent = { Text(remote.name) },
+                                headlineContent = {
+                                    Text(
+                                        remote.name,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                },
                                 supportingContent = { Text(remote.room.ifBlank { stringResource(R.string.screen_unassigned) }) },
                                 leadingContent = {
-                                    Surface(
-                                        shape = MaterialTheme.shapes.medium,
-                                        color = if (checked) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
-                                        contentColor = if (checked) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.size(40.dp)
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(getCategoryIcon(remote), null)
-                                        }
-                                    }
+                                    CategoryIconBadge(icon = getCategoryIcon(remote), size = 40.dp)
                                 },
                                 trailingContent = { Checkbox(checked, null) },
-                                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                                colors = ListItemDefaults.colors(
+                                    containerColor = Color.Transparent,
+                                    headlineColor = contentColor,
+                                    supportingColor = supportingColor
+                                ),
                                 modifier = Modifier.toggleable(checked, interactionSource = interactionSource,
                                     indication = ripple(), role = Role.Checkbox) { viewModel.moveToRoom(remote.id, if (it) shownRoom else "") }
                             )
@@ -230,28 +243,24 @@ fun RoomManagementScreen(viewModel: RoomViewModel, onBack: () -> Unit) {
                     }
                 } else if (shownRoom != null) {
                     if (shownRoom.isNotBlank()) item {
-                        Surface(
-                            shape = ExpressiveShapeTokens.Tile20,
-                            color = ExpressiveSurface.card,
-                            modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)
+                        FlowRow(
+                            Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            FlowRow(
-                                Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                FilledTonalButton(onClick = { oldName = shownRoom; name = shownRoom; edit = true }, shapes = ButtonDefaults.shapes()) {
-                                    Icon(Icons.Rounded.Edit, null, Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.screen_rename))
-                                }
-                                TextButton(onClick = { removing = shownRoom }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), shapes = ButtonDefaults.shapes()) {
-                                    Icon(Icons.Rounded.DeleteOutline, null, Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.screen_remove_room))
-                                }
+                            FilledTonalButton(onClick = { oldName = shownRoom; name = shownRoom; edit = true }, shapes = ButtonDefaults.shapes()) {
+                                Icon(Icons.Rounded.Edit, null, Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.screen_rename))
+                            }
+                            TextButton(onClick = { removing = shownRoom }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), shapes = ButtonDefaults.shapes()) {
+                                Icon(Icons.Rounded.DeleteOutline, null, Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.screen_remove_room))
                             }
                         }
                     }
                     item {
-                        Text(stringResource(R.string.screen_remote), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp).semantics { heading() })
+                        SectionHeader(
+                            stringResource(R.string.screen_remote),
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
+                        )
                     }
                     if (shownMembers.isEmpty()) item(key = "room_empty") {
                         Text(stringResource(R.string.screen_no_remotes),
@@ -267,17 +276,16 @@ fun RoomManagementScreen(viewModel: RoomViewModel, onBack: () -> Unit) {
                             )
                         ) {
                             ListItem(
-                                headlineContent = { Text(remote.name) },
+                                headlineContent = {
+                                    Text(
+                                        remote.name,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                },
                                 leadingContent = {
-                                    Surface(
-                                        shape = MaterialTheme.shapes.medium,
-                                        color = MaterialTheme.colorScheme.surfaceContainer,
-                                        modifier = Modifier.size(40.dp)
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(getCategoryIcon(remote), null)
-                                        }
-                                    }
+                                    CategoryIconBadge(icon = getCategoryIcon(remote), size = 40.dp)
                                 },
                                 trailingContent = {
                                     var expanded by remember { mutableStateOf(false) }
@@ -313,8 +321,12 @@ fun RoomManagementScreen(viewModel: RoomViewModel, onBack: () -> Unit) {
                             LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = memberListState, verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap)) {
                                 detailItems(shownRoom, shownAssigning)
                             }
-                            if (!shownRoom.isNullOrBlank()) Surface(color = ExpressiveSurface.canvas, tonalElevation = 2.dp) {
-                                RoomAssignmentButton(shownAssigning, { assigning = !destination.assigning }, Modifier.padding(top = 12.dp))
+                            if (!shownRoom.isNullOrBlank()) Surface(color = ExpressiveSurface.canvas) {
+                                RoomAssignmentButton(
+                                    shownAssigning,
+                                    { assigning = !destination.assigning },
+                                    Modifier.navigationBarsPadding().padding(top = 12.dp, bottom = 8.dp)
+                                )
                             }
                         }
                     }
@@ -331,7 +343,7 @@ fun RoomManagementScreen(viewModel: RoomViewModel, onBack: () -> Unit) {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 ExpressiveTextField(name, { name = it.take(60); editingError = null }, label = { Text(stringResource(R.string.screen_room_name)) }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                 InlineNotice(editingError) {
-                    Text(it.asString(), Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.error)
+                    Text(it.asString(), Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 }
             }
         },

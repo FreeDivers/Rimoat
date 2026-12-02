@@ -32,6 +32,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -45,6 +46,7 @@ import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 import org.qinyan.rimoat.ui.theme.IrRemoteTheme
 import org.qinyan.rimoat.ui.theme.ProvideExpressiveCanvas
 import org.qinyan.rimoat.ui.components.ActionIconButton
+import org.qinyan.rimoat.ui.components.ContentMaxWidth
 import org.qinyan.rimoat.ui.components.ExpressivePageTopBar
 import org.qinyan.rimoat.ui.components.ExpressiveSegmentedSurface
 import org.qinyan.rimoat.ui.components.ExpressiveShapeTokens
@@ -149,15 +151,26 @@ private fun OpenSourceLicensesContent(
         ) { state ->
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                 when (state) {
-                    0 -> LoadingIndicator(Modifier.padding(24.dp))
-                    1 -> Text(stringResource(R.string.licenses_unavailable), Modifier.padding(24.dp))
+                    0 -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        ContainedLoadingIndicator(Modifier.padding(24.dp))
+                    }
+                    1 -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text(
+                            stringResource(R.string.licenses_unavailable),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(24.dp)
+                        )
+                    }
                     else -> {
                         val activeCatalog = checkNotNull(catalog)
+                        val paneContentPadding = PaddingValues(horizontal = if (wide) 0.dp else 16.dp, vertical = 12.dp)
                         val list: @Composable () -> Unit = {
                         LazyColumn(
                             Modifier.fillMaxSize(),
                             state = listState,
-                            contentPadding = PaddingValues(horizontal = if (wide) 0.dp else 16.dp, vertical = 12.dp),
+                            contentPadding = paneContentPadding,
                             verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap)
                         ) {
                             item(key = "search") {
@@ -170,13 +183,21 @@ private fun OpenSourceLicensesContent(
                                 )
                             }
                             if (filtered.isEmpty()) item {
-                                Text(stringResource(R.string.licenses_empty), Modifier.padding(24.dp)
-                                    .semantics { liveRegion = LiveRegionMode.Polite })
+                                Text(
+                                    stringResource(R.string.licenses_empty),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.fillMaxWidth().padding(24.dp)
+                                        .semantics { liveRegion = LiveRegionMode.Polite }
+                                )
                             }
                             itemsIndexed(filtered, key = { _, entry -> entry.id }) { index, entry ->
                                 val interactionSource = remember { MutableInteractionSource() }
                                 val isSelected = wide && entry.id == library?.id
-                                val containerColor = if (isSelected) MaterialTheme.colorScheme.secondaryContainer else ExpressiveSurface.card
+                                val containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer else ExpressiveSurface.card
+                                val contentColor = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+                                val supportingColor = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
                                 ExpressiveSegmentedSurface(
                                     index = index,
                                     count = filtered.size,
@@ -200,7 +221,12 @@ private fun OpenSourceLicensesContent(
                                                 if (entry.debugOnly) Text(stringResource(R.string.licenses_debug_only))
                                             }
                                         },
-                                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                                        colors = ListItemDefaults.colors(
+                                            containerColor = Color.Transparent,
+                                            headlineColor = contentColor,
+                                            supportingColor = supportingColor,
+                                            trailingIconColor = supportingColor
+                                        ),
                                         trailingContent = { Icon(Icons.Rounded.ChevronRight, contentDescription = null) }
                                     )
                                 }
@@ -209,10 +235,17 @@ private fun OpenSourceLicensesContent(
                         }
                         val detail: @Composable (String?) -> Unit = { id ->
                             val shownLibrary = libraries.firstOrNull { it.id == id }
-                            if (shownLibrary == null) Text(stringResource(R.string.licenses_empty), Modifier.padding(16.dp))
-                            else detailStates.SaveableStateProvider(shownLibrary.id) {
+                            if (shownLibrary == null) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                Text(
+                                    stringResource(R.string.licenses_empty),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.padding(24.dp)
+                                )
+                            } else detailStates.SaveableStateProvider(shownLibrary.id) {
                                 val detailState = rememberLazyListState()
-                                LazyColumn(Modifier.fillMaxSize(), state = detailState, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                LazyColumn(Modifier.fillMaxSize(), state = detailState, contentPadding = paneContentPadding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                     item {
                                         Surface(
                                             shape = RoundedCornerShape(24.dp),
@@ -231,11 +264,17 @@ private fun OpenSourceLicensesContent(
                                                 }
                                                 Surface(
                                                     shape = RoundedCornerShape(100),
-                                                    color = MaterialTheme.colorScheme.surfaceContainer
+                                                    color = if (ExpressiveSurface.isDark) {
+                                                        MaterialTheme.colorScheme.surfaceContainerHigh
+                                                    } else {
+                                                        MaterialTheme.colorScheme.surfaceContainer
+                                                    },
+                                                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant
                                                 ) {
                                                     Text(
                                                         shownLibrary.license,
                                                         style = MaterialTheme.typography.labelLarge,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
                                                     )
                                                 }
@@ -266,7 +305,7 @@ private fun OpenSourceLicensesContent(
                             if (wide) TwoPaneLayout(Modifier.fillMaxSize(), primaryFraction = .4f, primaryMaxWidth = 320.dp, primary = list, secondary = {
                                 StateFade(library?.id, Modifier.fillMaxSize()) { selected -> detail(selected) }
                             })
-                            else Box(Modifier.widthIn(max = 800.dp).fillMaxSize()) { if (page.libraryId != null) detail(page.libraryId) else list() }
+                            else Box(Modifier.widthIn(max = ContentMaxWidth).fillMaxSize()) { if (page.libraryId != null) detail(page.libraryId) else list() }
                         }
                     }
                 }

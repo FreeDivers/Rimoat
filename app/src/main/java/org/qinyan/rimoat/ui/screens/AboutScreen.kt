@@ -121,10 +121,19 @@ private fun AboutContent(versionName: String, onBack: () -> Unit, onLicensesClic
                         modifier = Modifier.size(if (wide) 68.dp else 88.dp).clip(iconShape)
                     )
                     if (!wide) Spacer(Modifier.height(6.dp))
-                    Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineSmall)
+                    Text(
+                        stringResource(R.string.app_name),
+                        style = MaterialTheme.typography.headlineSmall,
+                        textAlign = TextAlign.Center
+                    )
                     Surface(
                         shape = versionShape,
-                        color = MaterialTheme.colorScheme.surfaceContainer
+                        color = if (ExpressiveSurface.isDark) {
+                            MaterialTheme.colorScheme.surfaceContainerHigh
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainer
+                        },
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant
                     ) {
                         Text(
                             stringResource(R.string.about_version, versionName),

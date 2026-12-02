@@ -17,8 +17,11 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.DeleteForever
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Label
+import androidx.compose.material.icons.rounded.MeetingRoom
+import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -29,6 +32,9 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.qinyan.rimoat.ui.components.*
@@ -99,7 +105,9 @@ fun TrashScreen(viewModel: TrashViewModel, onBack: () -> Unit) {
             itemsIndexed(entries, key = { _, entry -> entry.entryId }) { index, entry ->
                 val interactionSource = remember { MutableInteractionSource() }
                 val isSelected = wide && entry.entryId == selectedEntry?.entryId
-                val color = if (isSelected) MaterialTheme.colorScheme.secondaryContainer else ExpressiveSurface.card
+                val color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else ExpressiveSurface.card
+                val contentColor = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+                val supportingColor = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
                 ExpressiveSegmentedSurface(
                     index = index,
                     count = entries.size,
@@ -129,19 +137,14 @@ fun TrashScreen(viewModel: TrashViewModel, onBack: () -> Unit) {
                                 headlineContent = { Text(entry.profile.name) },
                                 supportingContent = { Text(date.format(Date(entry.deletedAt))) },
                                 leadingContent = {
-                                    Surface(
-                                        shape = MaterialTheme.shapes.medium,
-                                        color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
-                                        contentColor = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.size(40.dp)
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(getCategoryIcon(entry.profile), null)
-                                        }
-                                    }
+                                    CategoryIconBadge(icon = getCategoryIcon(entry.profile), size = 40.dp)
                                 },
                                 trailingContent = if (!wide && inlineActions) actions else null,
-                                colors = ListItemDefaults.colors(containerColor = Color.Transparent)
+                                colors = ListItemDefaults.colors(
+                                    containerColor = Color.Transparent,
+                                    headlineColor = contentColor,
+                                    supportingColor = supportingColor
+                                )
                             )
                             if (!wide && !inlineActions) {
                                 Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
@@ -157,13 +160,13 @@ fun TrashScreen(viewModel: TrashViewModel, onBack: () -> Unit) {
             primary = list, secondary = {
                 StateFade(selectedEntry, Modifier.fillMaxSize(), contentKey = { it?.entryId }) { entry ->
                     if (entry != null) {
-                        Column(Modifier.fillMaxSize().verticalScroll(detailScroll).padding(8.dp)) {
+                        Column(Modifier.fillMaxSize().verticalScroll(detailScroll)) {
                             Surface(
                                 shape = ExpressiveShapeTokens.Card24,
                                 color = ExpressiveSurface.card,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                                Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                         Surface(
                                             shape = ExpressiveShapeTokens.Badge14,
@@ -177,12 +180,51 @@ fun TrashScreen(viewModel: TrashViewModel, onBack: () -> Unit) {
                                         }
                                         Text(entry.profile.name, style = MaterialTheme.typography.headlineSmall)
                                     }
-                                    if (entry.profile.brand.isNotBlank()) Text(entry.profile.brand, style = MaterialTheme.typography.bodyLarge)
-                                    if (entry.profile.room.isNotBlank()) Text(entry.profile.room)
-                                    Text(date.format(Date(entry.deletedAt)), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    TrashEntryActions(entry.profile.name, !busy,
-                                        onRestore = { viewModel.restoreDeleted(entry.profile.id, entry.entryId) },
-                                        onDelete = { deleteEntryId = entry.entryId })
+                                    if (entry.profile.brand.isNotBlank()) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Icon(Icons.Rounded.Label, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Text(entry.profile.brand, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                    }
+                                    if (entry.profile.room.isNotBlank()) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Icon(Icons.Rounded.MeetingRoom, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Text(entry.profile.room, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                    }
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Icon(Icons.Rounded.DeleteOutline, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text(date.format(Date(entry.deletedAt)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    val restoreDescription = stringResource(R.string.screen_restore_name, entry.profile.name)
+                                    val deleteDescription = stringResource(R.string.screen_delete_name, entry.profile.name)
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        FilledTonalButton(
+                                            onClick = { viewModel.restoreDeleted(entry.profile.id, entry.entryId) },
+                                            enabled = !busy,
+                                            shapes = ButtonDefaults.shapes(),
+                                            modifier = Modifier.semantics { contentDescription = restoreDescription }
+                                        ) {
+                                            Icon(Icons.Rounded.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Spacer(Modifier.width(8.dp))
+                                            Text(stringResource(R.string.trash_action_restore))
+                                        }
+                                        TextButton(
+                                            onClick = { deleteEntryId = entry.entryId },
+                                            enabled = !busy,
+                                            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                                            shapes = ButtonDefaults.shapes(),
+                                            modifier = Modifier.semantics { contentDescription = deleteDescription }
+                                        ) {
+                                            Icon(Icons.Rounded.DeleteForever, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Spacer(Modifier.width(8.dp))
+                                            Text(stringResource(R.string.screen_delete_forever))
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -195,9 +237,18 @@ fun TrashScreen(viewModel: TrashViewModel, onBack: () -> Unit) {
             else -> null
         }
         StateFade(status, Modifier.align(Alignment.Center)) { message ->
-            if (message != null) Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (message != null) Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.padding(horizontal = 24.dp)
+            ) {
                 if (message == R.string.screen_loading) ContainedLoadingIndicator()
-                Text(stringResource(message), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    stringResource(message),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center
+                )
             }
         }
         }
