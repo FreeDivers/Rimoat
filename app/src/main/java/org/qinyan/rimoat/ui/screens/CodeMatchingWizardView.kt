@@ -89,7 +89,9 @@ fun CodeMatchingWizardView(
         Surface(
             shape = RoundedCornerShape(ExpressiveShapeTokens.ContentCardRadius),
             color = ExpressiveSurface.card,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.large, vertical = Spacing.small)
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = if (wide) 0.dp else Spacing.large, vertical = Spacing.small)
         ) {
             Row(Modifier.fillMaxWidth().padding(horizontal = Spacing.small, vertical = Spacing.small), verticalAlignment = Alignment.CenterVertically) {
                 ActionIconButton(prevCodeLabel, onPrevModel, enabled = !busy && state.currentRemoteIndex > 0) {
@@ -134,7 +136,14 @@ fun CodeMatchingWizardView(
             RemoteControlPages(keys.size > recommended.size, labels = listOf(stringResource(R.string.screen_test_keys), stringResource(R.string.screen_all_keys)),
                 selectedPage = selectedPage, onPageSelected = { selectedPage = it }) { all ->
                 val groups = if (all) keys.groupBy { pairingKeyGroup(it, context) } else linkedMapOf("" to recommended)
-                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(Spacing.medium), verticalArrangement = Arrangement.spacedBy(Spacing.large)) {
+                LazyColumn(
+                    Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(
+                        horizontal = if (wide) 0.dp else Spacing.large,
+                        vertical = Spacing.medium
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.large)
+                ) {
                     groups.entries.forEach { (name, buttons) ->
                         item(key = "group_$name") {
                             Surface(
@@ -193,7 +202,7 @@ fun CodeMatchingWizardView(
                                                         val shownResult = if (hasObservation) result else lastObservation
                                                         if (shownResult == PairingResult.VALID || shownResult == PairingResult.INVALID) {
                                                             val isValid = shownResult == PairingResult.VALID
-                                                            val badgeColor = if (isValid) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                                            val badgeColor = if (isValid) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
                                                             val badgeLabel = stringResource(if (isValid) R.string.pairing_result_valid else R.string.pairing_result_invalid)
                                                             Row(
                                                                 modifier = Modifier.clearAndSetSemantics { },
@@ -234,7 +243,10 @@ fun CodeMatchingWizardView(
             modifier = Modifier.fillMaxSize(),
             primary = keysContent,
             secondary = {
-                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                Column(
+                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.medium)
+                ) {
                     navigation()
                     if (showActions) CodeMatchingActions(state, onMatched, onConfirmTest)
                 }
@@ -283,7 +295,13 @@ fun CodeMatchingActions(state: AddRemoteUiState, onMatched: () -> Unit, onConfir
         shape = if (wide) RoundedCornerShape(ExpressiveShapeTokens.ContentCardRadius) else RoundedCornerShape(topStart = ExpressiveShapeTokens.LargeContainerRadius, topEnd = ExpressiveShapeTokens.LargeContainerRadius),
         color = ExpressiveSurface.card
     ) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = Spacing.page, vertical = Spacing.large), verticalArrangement = Arrangement.spacedBy(Spacing.medium)) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .then(if (wide) Modifier else Modifier.navigationBarsPadding())
+                .padding(horizontal = Spacing.page, vertical = Spacing.large),
+            verticalArrangement = Arrangement.spacedBy(Spacing.medium)
+        ) {
             AnimatedVisibility(visible, Modifier.fillMaxWidth(),
                 enter = expandVertically(motion.defaultSpatialSpec(), expandFrom = Alignment.Bottom) + fadeIn(motion.defaultEffectsSpec()),
                 exit = shrinkVertically(motion.fastSpatialSpec(), shrinkTowards = Alignment.Bottom) + fadeOut(motion.fastEffectsSpec())) {
@@ -337,10 +355,13 @@ fun CodeMatchingActions(state: AddRemoteUiState, onMatched: () -> Unit, onConfir
                                             Modifier.fillMaxWidth(),
                                             horizontalArrangement = Arrangement.spacedBy(Spacing.medium)
                                         ) {
-                                            FilledTonalButton(
+                                            TextButton(
                                                 onClick = answerNo,
                                                 shapes = ButtonDefaults.shapes(),
                                                 enabled = canAnswer,
+                                                colors = ButtonDefaults.textButtonColors(
+                                                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                                ),
                                                 modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                                             ) { Text(noResponse, textAlign = TextAlign.Center) }
                                             FilledTonalButton(
@@ -355,10 +376,13 @@ fun CodeMatchingActions(state: AddRemoteUiState, onMatched: () -> Unit, onConfir
                                             Modifier.fillMaxWidth(),
                                             verticalArrangement = Arrangement.spacedBy(Spacing.small)
                                         ) {
-                                            FilledTonalButton(
+                                            TextButton(
                                                 onClick = answerNo,
                                                 shapes = ButtonDefaults.shapes(),
                                                 enabled = canAnswer,
+                                                colors = ButtonDefaults.textButtonColors(
+                                                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                                ),
                                                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                                             ) { Text(noResponse, textAlign = TextAlign.Center) }
                                             FilledTonalButton(
@@ -375,6 +399,7 @@ fun CodeMatchingActions(state: AddRemoteUiState, onMatched: () -> Unit, onConfir
                             Text(
                                 message.asString(),
                                 style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
                             )
                         }

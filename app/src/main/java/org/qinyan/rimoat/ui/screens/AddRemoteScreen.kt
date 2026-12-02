@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -186,7 +185,7 @@ fun AddRemoteScreen(
                 }
             },
             bottomBar = {
-                if (stepState.step == AddRemoteStep.WIZARD && !wide) Column(Modifier.navigationBarsPadding()) {
+                if (stepState.step == AddRemoteStep.WIZARD && !wide) {
                     CodeMatchingActions(stepState, onMatched = {
                         HapticHelper.performRemoteClick(haptic, context)
                         viewModel.proceedToConfirm()

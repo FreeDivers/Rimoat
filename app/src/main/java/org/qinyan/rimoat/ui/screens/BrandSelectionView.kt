@@ -27,6 +27,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import org.qinyan.rimoat.ui.components.ExpressiveShapeTokens
 import org.qinyan.rimoat.ui.components.ExpressiveSegmentedSurface
+import org.qinyan.rimoat.ui.components.SectionHeader
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -105,13 +106,9 @@ fun BrandSelectionView(
 
     val popularContent: @Composable () -> Unit = {
                             Column(Modifier.padding(bottom = 12.dp)) {
-                                Text(
+                                SectionHeader(
                                     stringResource(R.string.screen_popular_brands),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier
-                                        .padding(vertical = 8.dp)
-                                        .semantics { heading() }
+                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp)
                                 )
                                 val measurer = rememberTextMeasurer()
                                 val labelStyle = MaterialTheme.typography.labelLarge
@@ -144,8 +141,13 @@ fun BrandSelectionView(
                                                             verticalArrangement = Arrangement.Center) {
                                                             BrandMark(brand)
                                                             Spacer(Modifier.height(8.dp))
-                                                            Text(brand.displayName(preferEnglish, otherBrandLabel), style = MaterialTheme.typography.labelLarge,
-                                                                textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                                                            Text(
+                                                                brand.displayName(preferEnglish, otherBrandLabel),
+                                                                style = MaterialTheme.typography.labelLarge,
+                                                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                                                maxLines = 2,
+                                                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                                            )
                                                         }
                                                     }
                                                 }
@@ -161,7 +163,7 @@ fun BrandSelectionView(
             query = searchQuery,
             onQueryChange = onSearchChange,
             placeholder = stringResource(R.string.screen_brand_search),
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+            modifier = Modifier.padding(horizontal = if (wide) 8.dp else 16.dp, vertical = 8.dp),
             focusController = searchFocus
         )
     }
@@ -212,18 +214,17 @@ fun BrandSelectionView(
                                     state = listState,
                                     modifier = Modifier.fillMaxSize().padding(end = 56.dp),
                                     verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap),
-                                    contentPadding = PaddingValues(start = 16.dp, end = 12.dp, bottom = bottomSpace)
+                                    contentPadding = PaddingValues(start = if (wide) 8.dp else 16.dp, end = 12.dp, bottom = bottomSpace)
                                 ) {
                                     if (showPopular && !wide) item(key = "popular", contentType = "popular") { popularContent() }
                                     groups.forEach { group ->
                                         stickyHeader(key = "header_${group.letter}", contentType = "header") {
                                             Surface(color = containerColor) {
-                                                Text(group.letter.toString(),
-                                                    style = MaterialTheme.typography.titleSmall,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    color = MaterialTheme.colorScheme.primary,
-                                                    modifier = Modifier.fillMaxWidth().heightIn(min = 38.dp).semantics { heading() }
-                                                        .padding(horizontal = 8.dp, vertical = 8.dp))
+                                                SectionHeader(
+                                                    group.letter.toString(),
+                                                    modifier = Modifier.fillMaxWidth().heightIn(min = 36.dp)
+                                                        .padding(horizontal = 4.dp, vertical = 8.dp)
+                                                )
                                             }
                                         }
                                         itemsIndexed(group.brands, key = { _, it -> "brand_${it.brandIdx}" },
@@ -279,10 +280,6 @@ fun BrandSelectionView(
             primaryFraction = .4f, primaryMaxWidth = 320.dp,
             primary = {
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                    category?.let {
-                        Text(it.displayName(brandContext), style = MaterialTheme.typography.titleMedium,
-                            modifier = Modifier.padding(8.dp).semantics { heading() })
-                    }
                     searchContent()
                     ExpandSection(visible = showPopular) { Box(Modifier.padding(horizontal = 8.dp)) { popularContent() } }
                 }
@@ -353,7 +350,7 @@ private fun BrandMark(brand: IrBrand) {
     Surface(
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.primaryContainer,
-        modifier = Modifier.size(38.dp)
+        modifier = Modifier.size(40.dp)
     ) {
         Box(contentAlignment = Alignment.Center) {
             Text(mark, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
