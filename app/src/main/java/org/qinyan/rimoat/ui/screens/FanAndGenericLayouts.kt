@@ -13,12 +13,23 @@ import org.qinyan.rimoat.ui.components.remoteButtonNumber
 import org.qinyan.rimoat.ui.components.remoteExtraButtons
 import org.qinyan.rimoat.ui.components.RemoteFunctionGroups
 import org.qinyan.rimoat.ui.components.RemoteFunctionGrid
+import org.qinyan.rimoat.ui.components.SectionHeader
 import org.qinyan.rimoat.ui.theme.Spacing
+import org.qinyan.rimoat.R
 import androidx.compose.ui.res.stringResource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import org.qinyan.rimoat.data.RemoteButton
@@ -50,20 +61,23 @@ internal fun LazyListScope.fanRemoteItems(
 
     remoteItem("fan_power") {
         if (powerBtn != null) {
-            RemoteButtonView(
-                label = localizedButtonLabel(powerBtn),
-                iconName = "power",
-                onClick = { onSendButton(powerBtn) },
-                enabled = isLearningMode || powerBtn.hasSignal,
-                onUnavailable = onUnavailable?.let { explain -> { explain(powerBtn) } },
-                    onRepeat = onRepeatButton?.let { action -> { action(powerBtn) } },
-                onLongClick = onLearnButton?.let { { it(powerBtn) } },
-                isLearningMode = isLearningMode,
-                variant = RemoteButtonVariant.POWER,
-                modifier = Modifier.fillMaxWidth(0.5f),
-                diameter = 72.dp
-            )
-            Spacer(modifier = Modifier.height(Spacing.extraLarge))
+            RemoteKeyCard {
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    RemoteButtonView(
+                        label = localizedButtonLabel(powerBtn),
+                        iconName = "power",
+                        onClick = { onSendButton(powerBtn) },
+                        enabled = isLearningMode || powerBtn.hasSignal,
+                        onUnavailable = onUnavailable?.let { explain -> { explain(powerBtn) } },
+                        onRepeat = onRepeatButton?.let { action -> { action(powerBtn) } },
+                        onLongClick = onLearnButton?.let { { it(powerBtn) } },
+                        isLearningMode = isLearningMode,
+                        variant = RemoteButtonVariant.POWER,
+                        diameter = 72.dp
+                    )
+                }
+            }
+            if (otherButtons.isNotEmpty()) Spacer(modifier = Modifier.height(Spacing.large))
         }
     }
 
@@ -111,20 +125,23 @@ internal fun LazyListScope.genericRemoteItems(
     remoteItem("generic_header") {
         // Top power if available
         if (powerBtn != null) {
-            RemoteButtonView(
-                label = localizedButtonLabel(powerBtn),
-                iconName = "power",
-                onClick = { onSendButton(powerBtn) },
-                enabled = isLearningMode || powerBtn.hasSignal,
-                onUnavailable = onUnavailable?.let { explain -> { explain(powerBtn) } },
-                    onRepeat = onRepeatButton?.let { action -> { action(powerBtn) } },
-                onLongClick = onLearnButton?.let { { it(powerBtn) } },
-                isLearningMode = isLearningMode,
-                variant = RemoteButtonVariant.POWER,
-                modifier = Modifier.fillMaxWidth(0.5f),
-                diameter = 72.dp
-            )
-            Spacer(modifier = Modifier.height(Spacing.large))
+            RemoteKeyCard {
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    RemoteButtonView(
+                        label = localizedButtonLabel(powerBtn),
+                        iconName = "power",
+                        onClick = { onSendButton(powerBtn) },
+                        enabled = isLearningMode || powerBtn.hasSignal,
+                        onUnavailable = onUnavailable?.let { explain -> { explain(powerBtn) } },
+                        onRepeat = onRepeatButton?.let { action -> { action(powerBtn) } },
+                        onLongClick = onLearnButton?.let { { it(powerBtn) } },
+                        isLearningMode = isLearningMode,
+                        variant = RemoteButtonVariant.POWER,
+                        diameter = 72.dp
+                    )
+                }
+            }
+            if (useDpad || otherButtons.isNotEmpty()) Spacer(modifier = Modifier.height(Spacing.large))
         }
 
         // D-Pad if direction buttons exist
@@ -163,14 +180,77 @@ internal fun LazyListScope.genericRemoteItems(
         val functions = otherButtons - numbers.toSet()
         if (numbers.isNotEmpty()) {
             RemoteKeyCard {
-                RemoteFunctionGrid(numbers, onSendButton, onLearnButton, isLearningMode, onRepeatButton, onUnavailable = onUnavailable)
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    SectionHeader(
+                        stringResource(R.string.screen_number_keys),
+                        modifier = Modifier.padding(horizontal = 4.dp)
+                    )
+                    GenericNumberPad(numbers, onSendButton, onLearnButton, isLearningMode, onRepeatButton, onUnavailable)
+                }
             }
             if (functions.isNotEmpty()) Spacer(Modifier.height(Spacing.large))
         }
         val visibleFunctions = if (inlineExtensions) functions else functions.take(org.qinyan.rimoat.ui.components.MAIN_PANEL_KEY_COUNT)
         if (visibleFunctions.isNotEmpty()) {
             RemoteKeyCard {
-                RemoteFunctionGrid(visibleFunctions, onSendButton, onLearnButton, isLearningMode, onRepeatButton, onUnavailable = onUnavailable)
+                if (numbers.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        SectionHeader(
+                            stringResource(R.string.panel_group_controls),
+                            modifier = Modifier.padding(horizontal = 4.dp)
+                        )
+                        RemoteFunctionGrid(visibleFunctions, onSendButton, onLearnButton, isLearningMode, onRepeatButton, onUnavailable = onUnavailable)
+                    }
+                } else {
+                    RemoteFunctionGrid(visibleFunctions, onSendButton, onLearnButton, isLearningMode, onRepeatButton, onUnavailable = onUnavailable)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GenericNumberPad(
+    numbers: List<RemoteButton>,
+    onSendButton: (RemoteButton) -> Unit,
+    onLearnButton: ((RemoteButton) -> Unit)?,
+    isLearningMode: Boolean,
+    onRepeatButton: ((RemoteButton) -> Unit)?,
+    onUnavailable: ((RemoteButton) -> Unit)?
+) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val columns = ((maxWidth.value + 16f) / 72f).toInt().coerceIn(1, 3)
+        val trailingZero = columns == 3 && numbers.size == 10 && remoteButtonNumber(numbers.last()) == 0
+        val rows: List<List<RemoteButton?>> = if (trailingZero) {
+            numbers.dropLast(1).chunked(3).map { it } + listOf(listOf(null, numbers.last(), null))
+        } else {
+            numbers.chunked(columns)
+        }
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(Spacing.small),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            rows.forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally)) {
+                    row.forEach { button ->
+                        if (button == null) {
+                            Spacer(Modifier.width(56.dp))
+                        } else {
+                            RemoteButtonView(
+                                label = localizedButtonLabel(button),
+                                onClick = { onSendButton(button) },
+                                onRepeat = onRepeatButton?.let { action -> { action(button) } },
+                                enabled = isLearningMode || button.hasSignal,
+                                onUnavailable = onUnavailable?.let { explain -> { explain(button) } },
+                                onLongClick = onLearnButton?.let { { it(button) } },
+                                isLearningMode = isLearningMode,
+                                modifier = Modifier.width(56.dp),
+                                diameter = 56.dp
+                            )
+                        }
+                    }
+                }
             }
         }
     }

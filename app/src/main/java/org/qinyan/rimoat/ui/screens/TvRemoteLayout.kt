@@ -16,31 +16,67 @@ import org.qinyan.rimoat.ui.components.remoteExtraButtons
 import org.qinyan.rimoat.ui.components.tvStandardButtons
 import org.qinyan.rimoat.ui.components.RemoteFunctionGroups
 import org.qinyan.rimoat.ui.components.RemoteFunctionGrid
-import androidx.compose.foundation.layout.widthIn
 import org.qinyan.rimoat.ui.theme.Spacing
 import org.qinyan.rimoat.ui.motion.ExpandSection
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.ui.res.stringResource
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.VolumeDown
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.SoundEffectOnInteraction
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.qinyan.rimoat.data.RemoteButton
 import org.qinyan.rimoat.data.RemoteProfile
 import org.qinyan.rimoat.ui.components.DpadController
+import org.qinyan.rimoat.ui.components.HoldTooltip
 import org.qinyan.rimoat.ui.components.RemoteButtonView
+import org.qinyan.rimoat.ui.components.rememberRemoteKeyController
+import org.qinyan.rimoat.ui.motion.AppMotion
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 
 /**
@@ -86,7 +122,7 @@ internal fun LazyListScope.tvRemoteItems(
             RemoteKeyCard {
                 RemoteFunctionGrid(keys,onSendButton,onLearnButton,isLearningMode,onRepeatButton, onUnavailable = onUnavailable)
             }
-            Spacer(Modifier.height(Spacing.medium))
+            Spacer(Modifier.height(Spacing.large))
         }
     }
 
@@ -121,7 +157,7 @@ internal fun LazyListScope.tvRemoteItems(
             } }
         )
 
-        Spacer(modifier = Modifier.height(Spacing.medium))
+        Spacer(modifier = Modifier.height(Spacing.large))
 
     }
 
@@ -131,7 +167,7 @@ internal fun LazyListScope.tvRemoteItems(
             RemoteKeyCard {
                 RemoteFunctionGrid(keys,onSendButton,onLearnButton,isLearningMode,onRepeatButton, onUnavailable = onUnavailable)
             }
-            Spacer(Modifier.height(Spacing.medium))
+            Spacer(Modifier.height(Spacing.large))
         }
     }
 
@@ -143,99 +179,41 @@ internal fun LazyListScope.tvRemoteItems(
             horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally)
         ) {
             if (volUpBtn != null || volDownBtn != null) {
-                Surface(
-                    shape = ExpressiveShapeTokens.Rocker,
-                    color = ExpressiveSurface.card,
-                    modifier = Modifier.weight(1f).widthIn(max = 148.dp)
-                ) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 12.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        if (volUpBtn != null) {
-                            RemoteButtonView(
-                                label = stringResource(R.string.screen_volume_up),
-                                iconName = "volume_up",
-                                onClick = { onSendButton(volUpBtn) },
-                                enabled = isLearningMode || volUpBtn.hasSignal,
-                                onUnavailable = onUnavailable?.let { explain -> { explain(volUpBtn) } },
-                                onRepeat = onRepeatButton?.let { action -> { action(volUpBtn) } },
-                                onLongClick = onLearnButton?.let { { it(volUpBtn) } },
-                                isLearningMode = isLearningMode,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-                        if (volUpBtn != null && volDownBtn != null) {
-                            HorizontalDivider(
-                                modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
-                            )
-                        }
-                        if (volDownBtn != null) {
-                            RemoteButtonView(
-                                label = stringResource(R.string.screen_volume_down),
-                                iconName = "volume_down",
-                                onClick = { onSendButton(volDownBtn) },
-                                enabled = isLearningMode || volDownBtn.hasSignal,
-                                onUnavailable = onUnavailable?.let { explain -> { explain(volDownBtn) } },
-                                onRepeat = onRepeatButton?.let { action -> { action(volDownBtn) } },
-                                onLongClick = onLearnButton?.let { { it(volDownBtn) } },
-                                isLearningMode = isLearningMode,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-                    }
-                }
+                TvRockerCard(
+                    modifier = Modifier.weight(1f).widthIn(max = 148.dp),
+                    topLabel = stringResource(R.string.screen_volume_up),
+                    topIcon = Icons.AutoMirrored.Rounded.VolumeUp,
+                    topButton = volUpBtn,
+                    bottomLabel = stringResource(R.string.screen_volume_down),
+                    bottomIcon = Icons.AutoMirrored.Rounded.VolumeDown,
+                    bottomButton = volDownBtn,
+                    onSendButton = onSendButton,
+                    onLearnButton = onLearnButton,
+                    isLearningMode = isLearningMode,
+                    onRepeatButton = onRepeatButton,
+                    onUnavailable = onUnavailable
+                )
             }
 
             if (chUpBtn != null || chDownBtn != null) {
-                Surface(
-                    shape = ExpressiveShapeTokens.Rocker,
-                    color = ExpressiveSurface.card,
-                    modifier = Modifier.weight(1f).widthIn(max = 148.dp)
-                ) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 12.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        if (chUpBtn != null) {
-                            RemoteButtonView(
-                                label = stringResource(R.string.screen_channel_up),
-                                iconName = "arrow_drop_up",
-                                onClick = { onSendButton(chUpBtn) },
-                                enabled = isLearningMode || chUpBtn.hasSignal,
-                                onUnavailable = onUnavailable?.let { explain -> { explain(chUpBtn) } },
-                                onRepeat = onRepeatButton?.let { action -> { action(chUpBtn) } },
-                                onLongClick = onLearnButton?.let { { it(chUpBtn) } },
-                                isLearningMode = isLearningMode,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-                        if (chUpBtn != null && chDownBtn != null) {
-                            HorizontalDivider(
-                                modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
-                            )
-                        }
-                        if (chDownBtn != null) {
-                            RemoteButtonView(
-                                label = stringResource(R.string.screen_channel_down),
-                                iconName = "arrow_drop_down",
-                                onClick = { onSendButton(chDownBtn) },
-                                enabled = isLearningMode || chDownBtn.hasSignal,
-                                onUnavailable = onUnavailable?.let { explain -> { explain(chDownBtn) } },
-                                onRepeat = onRepeatButton?.let { action -> { action(chDownBtn) } },
-                                onLongClick = onLearnButton?.let { { it(chDownBtn) } },
-                                isLearningMode = isLearningMode,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-                    }
-                }
+                TvRockerCard(
+                    modifier = Modifier.weight(1f).widthIn(max = 148.dp),
+                    topLabel = stringResource(R.string.screen_channel_up),
+                    topIcon = Icons.Rounded.KeyboardArrowUp,
+                    topButton = chUpBtn,
+                    bottomLabel = stringResource(R.string.screen_channel_down),
+                    bottomIcon = Icons.Rounded.KeyboardArrowDown,
+                    bottomButton = chDownBtn,
+                    onSendButton = onSendButton,
+                    onLearnButton = onLearnButton,
+                    isLearningMode = isLearningMode,
+                    onRepeatButton = onRepeatButton,
+                    onUnavailable = onUnavailable
+                )
             }
         }
 
-        Spacer(modifier = Modifier.height(Spacing.medium))
+        Spacer(modifier = Modifier.height(Spacing.large))
     }
 
     // Keep every configured key accessible, including brand-specific functions.
@@ -298,11 +276,166 @@ internal fun LazyListScope.tvRemoteItems(
         }
         }
         if (extraButtons.isNotEmpty()) {
-            if (hasNumpad) Spacer(modifier = Modifier.height(Spacing.medium))
+            if (hasNumpad) Spacer(modifier = Modifier.height(Spacing.large))
             RemoteKeyCard {
                 RemoteFunctionGrid(extraButtons, onSendButton, onLearnButton, isLearningMode, onRepeatButton, onUnavailable = onUnavailable)
             }
         }
     }
 
+}
+
+@Composable
+private fun TvRockerCard(
+    modifier: Modifier,
+    topLabel: String,
+    topIcon: ImageVector,
+    topButton: RemoteButton?,
+    bottomLabel: String,
+    bottomIcon: ImageVector,
+    bottomButton: RemoteButton?,
+    onSendButton: (RemoteButton) -> Unit,
+    onLearnButton: ((RemoteButton) -> Unit)?,
+    isLearningMode: Boolean,
+    onRepeatButton: ((RemoteButton) -> Unit)?,
+    onUnavailable: ((RemoteButton) -> Unit)?
+) {
+    SoundEffectOnInteraction(enabled = false) {
+        MaterialTheme(motionScheme = MotionScheme.standard()) {
+            Surface(
+                shape = ExpressiveShapeTokens.Rocker,
+                color = ExpressiveSurface.card,
+                modifier = modifier.clip(ExpressiveShapeTokens.Rocker)
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    if (topButton != null) {
+                        TvRockerHalf(
+                            label = topLabel,
+                            icon = topIcon,
+                            button = topButton,
+                            isTop = true,
+                            onSendButton = onSendButton,
+                            onLearnButton = onLearnButton,
+                            isLearningMode = isLearningMode,
+                            onRepeatButton = onRepeatButton,
+                            onUnavailable = onUnavailable
+                        )
+                    }
+                    if (topButton != null && bottomButton != null) {
+                        HorizontalDivider(
+                            modifier = Modifier.padding(horizontal = 24.dp),
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                        )
+                    }
+                    if (bottomButton != null) {
+                        TvRockerHalf(
+                            label = bottomLabel,
+                            icon = bottomIcon,
+                            button = bottomButton,
+                            isTop = false,
+                            onSendButton = onSendButton,
+                            onLearnButton = onLearnButton,
+                            isLearningMode = isLearningMode,
+                            onRepeatButton = onRepeatButton,
+                            onUnavailable = onUnavailable
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TvRockerHalf(
+    label: String,
+    icon: ImageVector,
+    button: RemoteButton,
+    isTop: Boolean,
+    onSendButton: (RemoteButton) -> Unit,
+    onLearnButton: ((RemoteButton) -> Unit)?,
+    isLearningMode: Boolean,
+    onRepeatButton: ((RemoteButton) -> Unit)?,
+    onUnavailable: ((RemoteButton) -> Unit)?
+) {
+    val motion = AppMotion.current
+    val enabled = isLearningMode || button.hasSignal
+    val acceptsClick = enabled || onUnavailable != null
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && enabled) 0.96f else 1f,
+        animationSpec = motion.fastSpatialSpec(),
+        label = "RockerHalfPress"
+    )
+    val controller = rememberRemoteKeyController(
+        interactionSource = interactionSource,
+        enabled = enabled,
+        learning = isLearningMode,
+        onClick = if (isLearningMode && onLearnButton != null) ({ onLearnButton(button) }) else ({ onSendButton(button) }),
+        onRepeat = onRepeatButton?.let { action -> { action(button) } },
+        onUnavailable = onUnavailable?.let { explain -> { explain(button) } }
+    )
+    val spokenLabel = if (isLearningMode) stringResource(R.string.control_learn, label) else label
+    val unavailableActionLabel = stringResource(R.string.control_unavailable_action, label)
+    val reasonActionLabel = stringResource(R.string.control_show_reason)
+    val repeatActionLabel = stringResource(R.string.control_repeat_action, label)
+    val contentColor = when {
+        isLearningMode -> MaterialTheme.colorScheme.primary
+        enabled -> MaterialTheme.colorScheme.onSurface
+        else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+    }
+    val shape = if (isTop) {
+        RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp, bottomStart = 12.dp, bottomEnd = 12.dp)
+    } else {
+        RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp, bottomStart = 32.dp, bottomEnd = 32.dp)
+    }
+    HoldTooltip(spokenLabel, pressed) {
+        Surface(
+            onClick = controller.click,
+            enabled = acceptsClick,
+            interactionSource = interactionSource,
+            shape = shape,
+            color = Color.Transparent,
+            border = if (isLearningMode) BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)) else null,
+            modifier = controller.hapticModifier
+                .fillMaxWidth()
+                .then(if (isLearningMode) Modifier.padding(6.dp) else Modifier)
+                .graphicsLayer { scaleX = scale; scaleY = scale }
+                .clearAndSetSemantics {
+                    role = Role.Button
+                    if (!enabled && onUnavailable == null) disabled()
+                    contentDescription = spokenLabel
+                    if (enabled) {
+                        onClick(action = controller.semanticsClick)
+                        if (!isLearningMode && onRepeatButton != null) {
+                            customActions = listOf(CustomAccessibilityAction(repeatActionLabel) { controller.accessibleRepeat() })
+                        }
+                    } else if (onUnavailable != null) {
+                        onClick(unavailableActionLabel, controller.diagnose)
+                        customActions = listOf(CustomAccessibilityAction(reasonActionLabel, controller.showReason))
+                    }
+                }
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 64.dp)
+                    .padding(horizontal = 12.dp, vertical = 14.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically)
+            ) {
+                Icon(icon, contentDescription = null, tint = contentColor, modifier = Modifier.size(26.dp))
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = contentColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.clearAndSetSemantics {}
+                )
+            }
+        }
+    }
 }

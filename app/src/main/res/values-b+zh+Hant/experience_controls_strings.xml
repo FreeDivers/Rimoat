@@ -6,6 +6,7 @@
     <string name="control_learning_help">可透過學習原遙控器的訊號補充此按鍵，需要相容的紅外接收器。學到的冷氣訊號只代表錄製時的設定，不能涵蓋所有溫度或模式。</string>
     <string name="control_reason_missing_signal_details">此方案沒有提供此功能的訊號。可透過學習原遙控器的訊號補充此按鍵，需要相容的紅外接收器。</string>
     <string name="control_enter_learning">學習模式</string>
+    <string name="screen_learning_mode_banner">學習模式：輕觸任意按鍵錄製訊號</string>
     <string name="control_reason_temperature_minimum">已達最低溫度 16 °C。</string>
     <string name="control_reason_temperature_maximum">已達最高溫度 30 °C。</string>
     <string name="panel_edit_title">編輯遙控器</string>

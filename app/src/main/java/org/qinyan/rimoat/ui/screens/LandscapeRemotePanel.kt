@@ -4,6 +4,8 @@ package org.qinyan.rimoat.ui.screens
 
 import android.content.res.Configuration
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -169,27 +171,45 @@ internal fun LandscapeRemotePanel(
             }, secondary = {
                 BoxWithConstraints(Modifier.fillMaxSize()) {
                     val availableHeight = maxHeight
-                    PanelScroll("remote_secondary", secondaryScroll) {
-                        val labels = remember(profile, controls, configuration) {
-                            val main = setOf(AcAction.MODE, AcAction.FAN, AcAction.SWING, AcAction.HORIZONTAL_SWING, AcAction.WIND_DIRECTION)
-                            controls.actions.filter { it !in main }.map { context.getString(it.labelRes) } +
-                                acRawExtensionButtons(profile).map { localizedAcRawButtonLabel(it, context) }
+                    val paneWidth = maxWidth
+                    val mainActions = remember(controls) {
+                        val main = setOf(AcAction.MODE, AcAction.FAN, AcAction.SWING, AcAction.HORIZONTAL_SWING, AcAction.WIND_DIRECTION)
+                        controls.actions.filter { it in main }
+                    }
+                    val mainItems = remember(mainActions, dynamicAc, configuration) {
+                        mainActions.map { action ->
+                            ExtensionLayoutItem(
+                                label = context.getString(action.labelRes),
+                                hasSelectionEntry = dynamicAc && AcStateChoice.forAction(action).isNotEmpty()
+                            )
                         }
-                        MeasuredPanelSections(availableHeight, common = { acContent(AcLayoutPart.FUNCTIONS) }) { remainingHeight ->
-                            BoxWithConstraints(Modifier.fillMaxWidth()) {
-                                val inline = compactExtensionsFit(listOf(labels.map { ExtensionLayoutItem(it) }), maxWidth, remainingHeight)
-                                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    if (labels.isNotEmpty()) {
-                                        if (!inline) PanelTabs(selectedPage, onPageSelected)
-                                        if (inline) {
-                                            acContent(AcLayoutPart.EXTENSIONS)
-                                        } else {
-                                            StateSwap(selectedPage) { page ->
-                                                if (page == 1) acContent(AcLayoutPart.EXTENSIONS)
-                                            }
-                                        }
-                                    }
-                                }
+                    }
+                    val extensionItems = remember(profile, controls, dynamicAc, configuration) {
+                        val main = setOf(AcAction.MODE, AcAction.FAN, AcAction.SWING, AcAction.HORIZONTAL_SWING, AcAction.WIND_DIRECTION)
+                        controls.actions.filter { it !in main }.map { action ->
+                            ExtensionLayoutItem(
+                                label = context.getString(action.labelRes),
+                                hasSelectionEntry = dynamicAc && AcStateChoice.forAction(action).isNotEmpty()
+                            )
+                        } + acRawExtensionButtons(profile).map {
+                            ExtensionLayoutItem(localizedAcRawButtonLabel(it, context))
+                        }
+                    }
+                    val commonHeight = compactCardHeight(mainItems, paneWidth)
+                    val remainingHeight = (availableHeight - commonHeight - 16.dp).coerceAtLeast(0.dp)
+                    val inline = extensionItems.isNotEmpty() &&
+                        compactExtensionsFit(listOf(extensionItems), paneWidth, remainingHeight)
+                    PanelScroll("remote_secondary", secondaryScroll) {
+                        if (extensionItems.isEmpty() || inline) {
+                            acContent(AcLayoutPart.FUNCTIONS)
+                            if (extensionItems.isNotEmpty()) {
+                                acContent(AcLayoutPart.EXTENSIONS)
+                            }
+                        } else {
+                            PanelTabs(selectedPage, onPageSelected)
+                            StateSwap(selectedPage) { page ->
+                                if (page == 0) acContent(AcLayoutPart.FUNCTIONS)
+                                else acContent(AcLayoutPart.EXTENSIONS)
                             }
                         }
                     }
@@ -199,25 +219,57 @@ internal fun LandscapeRemotePanel(
             CenteredRemotePanel(primaryScroll) { RemoteEmptyState(onStartLearning, onEdit, isLearningMode) }
         } else if (singleConfiguredKey && !(isLearningMode && profile.category == DeviceCategory.TV)) {
             CenteredRemotePanel(primaryScroll) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.small, Alignment.CenterHorizontally),
-                    verticalArrangement = Arrangement.spacedBy(Spacing.small)) {
-                    Text(profile.name, style = MaterialTheme.typography.titleLarge,
-                        modifier = Modifier.align(Alignment.CenterVertically).semantics { heading() })
-                    if (transmitterType == TransmitterType.MOCK) {
-                        Surface(shape = androidx.compose.foundation.shape.CircleShape,
-                            color = MaterialTheme.colorScheme.secondaryContainer) {
-                            Text(stringResource(R.string.control_simulation_mode), style = MaterialTheme.typography.labelMedium,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
+                Surface(
+                    shape = RoundedCornerShape(28.dp),
+                    color = ExpressiveSurface.card,
+                    modifier = Modifier.widthIn(max = 400.dp).fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(Spacing.medium)
+                    ) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(Spacing.small, Alignment.CenterHorizontally),
+                            verticalArrangement = Arrangement.spacedBy(Spacing.small)
+                        ) {
+                            Text(
+                                profile.name,
+                                style = MaterialTheme.typography.titleLarge,
+                                modifier = Modifier.align(Alignment.CenterVertically).semantics { heading() }
+                            )
+                            if (transmitterType == TransmitterType.MOCK) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.tertiaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onTertiaryContainer
+                                ) {
+                                    Text(
+                                        stringResource(R.string.control_simulation_mode),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                    )
+                                }
+                            }
                         }
+                        if (profile.room.isNotBlank()) {
+                            Text(
+                                profile.room,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        val button = profile.buttons.single()
+                        RemoteButtonView(
+                            localizedButtonLabel(button), button.iconName, { onSendButton(button) },
+                            diameter = 72.dp,
+                            variant = if (button.isPowerKey()) RemoteButtonVariant.POWER else RemoteButtonVariant.STANDARD,
+                            enabled = isLearningMode || button.hasSignal, isLearningMode = isLearningMode,
+                            onLongClick = { onLearnButton(button) }, onRepeat = { onRepeatButton(button) },
+                            onUnavailable = { explain(button) }, buttonId = button.id, builtinLabel = button.builtinLabel, buttonKey = button.key
+                        )
                     }
                 }
-                if (profile.room.isNotBlank()) Text(profile.room, style = MaterialTheme.typography.bodyMedium)
-                val button = profile.buttons.single()
-                RemoteButtonView(localizedButtonLabel(button), button.iconName, { onSendButton(button) },
-                    diameter = 72.dp, variant = if (button.isPowerKey()) RemoteButtonVariant.POWER else RemoteButtonVariant.STANDARD,
-                    enabled = isLearningMode || button.hasSignal, isLearningMode = isLearningMode,
-                    onLongClick = { onLearnButton(button) }, onRepeat = { onRepeatButton(button) },
-                    onUnavailable = { explain(button) }, buttonId = button.id, builtinLabel = button.builtinLabel, buttonKey = button.key)
             }
         } else {
             val paneProfile = if (isLearningMode && profile.category == DeviceCategory.TV) tvLearningProfile(profile) else profile
@@ -239,7 +291,7 @@ internal fun LandscapeRemotePanel(
                             if (split.common.isNotEmpty()) {
                                 RemoteKeyCard {
                                     RemoteFunctionGrid(split.common, onSendButton, onLearnButton, isLearningMode, onRepeatButton,
-                                        onUnavailable = explain, availableHeight = (availableHeight - 40.dp).coerceAtLeast(48.dp))
+                                        onUnavailable = explain)
                                 }
                             }
                         }) { remainingHeight ->
@@ -252,7 +304,7 @@ internal fun LandscapeRemotePanel(
                                         StateSwap(selectedPage) { page ->
                                             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                                                 if (split.numbers.isNotEmpty() && page == 0) {
-                                                    NumpadToggle(showNumberPad, onNumberPadChange)
+                                                    NumpadToggle(showNumberPad, onCheckedChange = onNumberPadChange)
                                                     ExpandSection(visible = showNumberPad) {
                                                         NumberGrid(split.numbers, onSendButton, onLearnButton, isLearningMode, onRepeatButton, explain)
                                                     }
@@ -265,7 +317,7 @@ internal fun LandscapeRemotePanel(
                                         }
                                     } else {
                                         if (split.numbers.isNotEmpty()) {
-                                            NumpadToggle(showNumberPad, onNumberPadChange)
+                                            NumpadToggle(showNumberPad, onCheckedChange = onNumberPadChange)
                                             ExpandSection(visible = showNumberPad) {
                                                 NumberGrid(split.numbers, onSendButton, onLearnButton, isLearningMode, onRepeatButton, explain)
                                             }
@@ -348,7 +400,7 @@ private fun RemoteIdentity(profile: RemoteProfile, transmitterType: TransmitterT
     ) {
         Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(profile.name, style = MaterialTheme.typography.titleLarge, modifier = Modifier.fillMaxWidth().semantics { heading() })
-            if (profile.room.isNotBlank()) Text(profile.room, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.fillMaxWidth())
+            if (profile.room.isNotBlank()) Text(profile.room, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.fillMaxWidth())
             val category = when (profile.category) {
                 DeviceCategory.TV -> R.string.screen_category_tv
                 DeviceCategory.AC -> R.string.screen_category_ac
@@ -357,8 +409,8 @@ private fun RemoteIdentity(profile: RemoteProfile, transmitterType: TransmitterT
                 DeviceCategory.PROJECTOR -> R.string.screen_category_projector
                 DeviceCategory.CUSTOM -> R.string.screen_category_custom
             }
-            Text(stringResource(category), modifier = Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(transmitterType.displayName, modifier = Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(stringResource(category), style = MaterialTheme.typography.bodySmall, modifier = Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(transmitterType.displayName, style = MaterialTheme.typography.bodySmall, modifier = Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

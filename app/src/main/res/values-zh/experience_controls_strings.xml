@@ -6,6 +6,7 @@
     <string name="control_learning_help">可通过学习原遥控器的信号补充此按键，需要兼容的红外接收器。学到的空调信号只代表录制时的设定，不能覆盖所有温度或模式。</string>
     <string name="control_reason_missing_signal_details">此方案没有提供此功能的信号。可通过学习原遥控器的信号补充此按键，需要兼容的红外接收器。</string>
     <string name="control_enter_learning">学习模式</string>
+    <string name="screen_learning_mode_banner">学习模式：点按任意按键录入信号</string>
     <string name="control_reason_temperature_minimum">已达最低温度 16 °C。</string>
     <string name="control_reason_temperature_maximum">已达最高温度 30 °C。</string>
     <string name="panel_edit_title">编辑遥控器</string>

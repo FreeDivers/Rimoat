@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.rounded.Air
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -148,10 +149,10 @@ internal fun AcRemoteLayout(
     }
     val temperatureCard: @Composable () -> Unit = {
     if (staticAc) {
-        Surface(shape = ExpressiveShapeTokens.NumberPad, color = ExpressiveSurface.card,
+        Surface(shape = RoundedCornerShape(28.dp), color = ExpressiveSurface.card,
             modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(24.dp)) {
+                verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 val powers = listOf(key(AcAction.POWER_ON)) + listOfNotNull(
                     acButtonForAction(profile, AcAction.POWER_OFF)?.let { key(AcAction.POWER_OFF) }
                 )
@@ -169,7 +170,7 @@ internal fun AcRemoteLayout(
                         )
                     }
                 }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     listOf(tempDownBtn, tempUpBtn).forEach { button ->
                         val action = checkNotNull(button.acAction)
                         RemoteButtonView(stringResource(action.labelRes), icon = acState.controlAppearance(action, context).icon,
@@ -311,7 +312,7 @@ internal fun AcRemoteLayout(
         }
         if (sideBySide) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.extraLarge),
-                verticalAlignment = Alignment.CenterVertically) {
+                verticalAlignment = Alignment.Top) {
                 Column(Modifier.weight(0.46f), verticalArrangement = Arrangement.spacedBy(Spacing.medium)) {
                     temperatureCard()
                     presetContent?.invoke()
@@ -321,7 +322,7 @@ internal fun AcRemoteLayout(
         } else {
             if (part == AcLayoutPart.ALL) {
                 temperatureCard()
-                Spacer(Modifier.height(Spacing.page))
+                Spacer(Modifier.height(Spacing.large))
             }
             buttonRows()
         }
@@ -334,9 +335,9 @@ internal fun AcRemoteLayout(
     }
 
     if (morePage || part == AcLayoutPart.EXTENSIONS) {
-        extensionGroups.filter { it.isNotEmpty() }.forEachIndexed { index, extendedButtons ->
-            if (index > 0) Spacer(Modifier.height(24.dp))
-            RemoteFunctionGroups(extendedButtons, onSendButton, onLearnButton, isLearningMode, onRepeatButton,
+        val allExtendedButtons = extensionGroups.flatten()
+        if (allExtendedButtons.isNotEmpty()) {
+            RemoteFunctionGroups(allExtendedButtons, onSendButton, onLearnButton, isLearningMode, onRepeatButton,
                 preserveOrder = true, buttonContent = renderExtensionButton,
                 buttonLabel = { it.acAction?.let { action -> context.getString(action.labelRes) } ?: localizedAcRawButtonLabel(it, context) })
         }

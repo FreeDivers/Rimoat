@@ -6,7 +6,7 @@ import androidx.compose.runtime.setValue
 
 import androidx.compose.runtime.getValue
 
-import androidx.compose.material3.IconToggleButton
+import androidx.compose.material3.FilledTonalIconToggleButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.ui.semantics.semantics
@@ -307,11 +307,17 @@ private fun RemoteControlContent(
                     )
                     val learningState = stringResource(if (isLearningMode) R.string.control_toggle_on else R.string.control_toggle_off)
                     ActionTooltip(learningLabel) {
-                        IconToggleButton(
+                        FilledTonalIconToggleButton(
                             checked = isLearningMode,
                             onCheckedChange = { viewModel.setLearningMode(it) },
                             modifier = Modifier.semantics { stateDescription = learningState },
-                            shapes = IconButtonDefaults.toggleableShapes()
+                            shapes = IconButtonDefaults.toggleableShapes(),
+                            colors = IconButtonDefaults.filledTonalIconToggleButtonColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                checkedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                checkedContentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
                         ) {
                             Icon(if (isLearningMode) Icons.Rounded.Done else Icons.Rounded.School,
                                 contentDescription = learningLabel)
@@ -371,7 +377,7 @@ private fun RemoteControlContent(
                         )
                         Spacer(modifier = Modifier.width(Spacing.small))
                         Text(
-                            text = stringResource(R.string.control_enter_learning),
+                            text = stringResource(R.string.screen_learning_mode_banner),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onPrimaryContainer,
                             modifier = Modifier.weight(1f)
@@ -436,21 +442,32 @@ private fun RemoteControlContent(
                 val extras = remember(profile, acPanel) { if (acPanel) profile.buttons.filter { it.acAction !in mainAc } else remoteExtraButtons(profile) }
                 val configuration = androidx.compose.ui.platform.LocalConfiguration.current
                 val acMainActions = remember(controls, acPanel) { if (acPanel) controls.actions.filter { it in mainAc } else emptyList() }
-                val acExtraLabels = remember(profile, controls, acPanel, configuration) {
-                    if (acPanel) controls.actions.filter { it !in mainAc }.map { context.getString(it.labelRes) } +
-                        acRawExtensionButtons(profile).map { localizedAcRawButtonLabel(it, context) } else emptyList()
+                val acExtraItems = remember(profile, controls, acPanel, dynamicAc, configuration) {
+                    if (acPanel) controls.actions.filter { it !in mainAc }.map { action ->
+                        ExtensionLayoutItem(
+                            label = context.getString(action.labelRes),
+                            hasSelectionEntry = dynamicAc && org.qinyan.rimoat.data.AcStateChoice.forAction(action).isNotEmpty()
+                        )
+                    } + acRawExtensionButtons(profile).map {
+                        ExtensionLayoutItem(localizedAcRawButtonLabel(it, context))
+                    } else emptyList()
                 }
                 val acPresetItems = remember(profile, dynamicAc, isLearningMode, configuration) {
                     if (dynamicAc && !isLearningMode) profile.visibleAcPresets().map {
                         ExtensionLayoutItem(context.getString(it.labelRes), preset = true)
                     } else emptyList()
                 }
-                val inlineGroups = remember(extras, acExtraLabels, acPresetItems, acPanel, configuration) {
-                    if (acPanel) listOf(acExtraLabels.map { ExtensionLayoutItem(it) }, acPresetItems)
+                val inlineGroups = remember(extras, acExtraItems, acPresetItems, acPanel, configuration) {
+                    if (acPanel) listOf(acExtraItems, acPresetItems)
                     else listOf(extras.map { it.extensionLayoutItem(localizedButtonLabel(it, context)) })
                 }
-                val leadingItems = remember(acMainActions, configuration) {
-                    acMainActions.map { ExtensionLayoutItem(context.getString(it.labelRes)) }
+                val leadingItems = remember(acMainActions, dynamicAc, configuration) {
+                    acMainActions.map { action ->
+                        ExtensionLayoutItem(
+                            label = context.getString(action.labelRes),
+                            hasSelectionEntry = dynamicAc && org.qinyan.rimoat.data.AcStateChoice.forAction(action).isNotEmpty()
+                        )
+                    }
                 }
                 val inline = !isLearningMode && compactExtensionsFit(
                     rowGroups = inlineGroups,
@@ -458,7 +475,7 @@ private fun RemoteControlContent(
                     height = maxHeight,
                     leadingItems = leadingItems
                 )
-                val hasMore = if (acPanel) (acExtraLabels.isNotEmpty() || acPresetItems.isNotEmpty()) || dynamicAc && isLearningMode else extras.isNotEmpty()
+                val hasMore = if (acPanel) (acExtraItems.isNotEmpty() || acPresetItems.isNotEmpty()) || dynamicAc && isLearningMode else extras.isNotEmpty()
                 if (wide) {
                     LandscapeRemotePanel(
                         profile = profile, acState = acState, isDemonstrating = isDemonstrating,

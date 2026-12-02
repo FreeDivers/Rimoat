@@ -7,7 +7,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.Dp
 import org.qinyan.rimoat.data.RemoteButton
 import org.qinyan.rimoat.data.AcAction
 import org.qinyan.rimoat.data.buttonKey
@@ -92,12 +91,12 @@ fun RemoteFunctionGroups(buttons: List<RemoteButton>, onSend: (RemoteButton) -> 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         cards.forEach { card ->
             when (card) {
-                is FunctionCard.Single -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SectionHeader(
-                        stringResource(card.group.labelRes),
-                        modifier = Modifier.padding(horizontal = 4.dp)
-                    )
-                    RemoteKeyCard {
+                is FunctionCard.Single -> RemoteKeyCard {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        SectionHeader(
+                            stringResource(card.group.labelRes),
+                            modifier = Modifier.padding(horizontal = 4.dp)
+                        )
                         RemoteFunctionGrid(card.buttons, onSend, onLearn, learning, onRepeat, enabled, buttonContent, onUnavailable, buttonLabel)
                     }
                 }
@@ -107,8 +106,11 @@ fun RemoteFunctionGroups(buttons: List<RemoteButton>, onSend: (RemoteButton) -> 
                         val columns = extensionColumns(allCardButtons.map(buttonLabel), maxWidth)
                             .coerceAtMost(allCardButtons.size.coerceAtLeast(1))
                         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                            card.groups.forEach { (group, keys) ->
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            card.groups.forEachIndexed { index, (group, keys) ->
+                                if (index > 0) {
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                                }
+                                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                     SectionHeader(
                                         stringResource(group.labelRes),
                                         modifier = Modifier.padding(horizontal = 4.dp)
@@ -133,16 +135,10 @@ internal fun RemoteFunctionGrid(buttons: List<RemoteButton>, onSend: (RemoteButt
     enabled: (RemoteButton) -> Boolean = { it.hasSignal },
     buttonContent: (@Composable RowScope.(RemoteButton) -> Unit)? = null,
     onUnavailable: ((RemoteButton) -> Unit)? = null,
-    buttonLabel: (RemoteButton) -> String = { localizedButtonLabel(it) },
-    availableHeight: Dp = Dp.Infinity) {
+    buttonLabel: (RemoteButton) -> String = { localizedButtonLabel(it) }) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val columns = extensionColumns(buttons.map(buttonLabel), maxWidth).coerceAtMost(buttons.size.coerceAtLeast(1))
-        val rows = ((buttons.size + columns - 1) / columns).coerceAtLeast(1)
-        val labelHeight = if (availableHeight == Dp.Infinity) RemoteControlSizes.LabelMinHeight else
-            ((availableHeight - RemoteControlSizes.RowGap * (rows - 1)) / rows -
-                RemoteControlSizes.PowerDiameter - RemoteControlSizes.labelTopPadding(true))
-                .coerceIn(0.dp, RemoteControlSizes.LabelMinHeight)
-        RemoteFunctionGridRows(buttons, columns, onSend, onLearn, learning, onRepeat, enabled, buttonContent, onUnavailable, buttonLabel, labelHeight)
+        RemoteFunctionGridRows(buttons, columns, onSend, onLearn, learning, onRepeat, enabled, buttonContent, onUnavailable, buttonLabel)
     }
 }
 
@@ -157,8 +153,7 @@ private fun RemoteFunctionGridRows(
     enabled: (RemoteButton) -> Boolean,
     buttonContent: (@Composable RowScope.(RemoteButton) -> Unit)?,
     onUnavailable: ((RemoteButton) -> Unit)?,
-    buttonLabel: (RemoteButton) -> String,
-    labelMinHeight: Dp = RemoteControlSizes.LabelMinHeight
+    buttonLabel: (RemoteButton) -> String
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(RemoteControlSizes.RowGap)) {
         buttons.chunked(columns).forEach { row ->
@@ -172,7 +167,7 @@ private fun RemoteFunctionGridRows(
                         onUnavailable = onUnavailable?.let { explain -> { explain(button) } },
                         diameter = if (isPower) RemoteControlSizes.PowerDiameter else RemoteControlSizes.RegularDiameter,
                         variant = if (isPower) RemoteButtonVariant.POWER else RemoteButtonVariant.STANDARD,
-                        buttonId = button.id, builtinLabel = button.builtinLabel, buttonKey = button.key, labelMinHeight = labelMinHeight)
+                        buttonId = button.id, builtinLabel = button.builtinLabel, buttonKey = button.key)
                 }
                 repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
             }
