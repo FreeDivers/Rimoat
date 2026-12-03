@@ -94,7 +94,6 @@ import org.qinyan.rimoat.ui.motion.LocalMotionActive
 import org.qinyan.rimoat.ui.motion.MotionAlertDialog
 import org.qinyan.rimoat.ui.motion.StateFade
 import org.qinyan.rimoat.ui.motion.StateSwap
-import org.qinyan.rimoat.ui.motion.animateLayoutChange
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 import org.qinyan.rimoat.ui.theme.Spacing
 import org.qinyan.rimoat.ui.viewmodel.AddRemoteUiState
@@ -217,7 +216,6 @@ fun ConfirmRemoteView(
                     color = ExpressiveSurface.card,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .animateLayoutChange()
                         .graphicsLayer { alpha = if (hidePreviewCard) 0f else 1f }
                         .onGloballyPositioned { coords ->
                             if (coords.isAttached) {

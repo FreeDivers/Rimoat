@@ -19,8 +19,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
@@ -47,6 +49,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.qinyan.rimoat.R
+import org.qinyan.rimoat.cardFlightLayer
 import org.qinyan.rimoat.ui.theme.IrRemoteTheme
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
@@ -284,6 +287,52 @@ class MotionPrimitivesAnimationTest {
         val collapsedHeight = compose.onNodeWithTag("notice_host").fetchSemanticsNode().boundsInRoot.height
         assertEquals(0f, collapsedHeight, 0.5f)
         assertTrue(compose.onAllNodesWithText("Invalid remote name").fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
+    fun cardFlightChangesVisualBoundsWithoutRemeasuringItsContents() {
+        var progress by mutableStateOf(0f)
+        var measurements = 0
+        compose.setContent {
+            IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                Box(Modifier.size(280.dp, 240.dp).testTag("flight_host")) {
+                    Surface(
+                        Modifier.cardFlightLayer(
+                            start = Rect(16f, 16f, 144f, 64f),
+                            target = Rect(48f, 120f, 208f, 184f),
+                            targetTopRadius = 20.dp,
+                            targetBottomRadius = 4.dp,
+                            progress = { progress },
+                            shadow = { progress },
+                            opacity = { 1f }
+                        ).size(160.dp, 64.dp).testTag("flight_card")
+                    ) {
+                        Box(
+                            Modifier.layout { measurable, constraints ->
+                                measurements++
+                                val child = measurable.measure(constraints)
+                                layout(child.width, child.height) { child.place(0, 0) }
+                            },
+                            contentAlignment = Alignment.Center
+                        ) { Text("Living room remote") }
+                    }
+                }
+            }
+        }
+        val card = compose.onNodeWithTag("flight_card")
+        val host = compose.onNodeWithTag("flight_host")
+        val start = card.fetchSemanticsNode().boundsInRoot
+        val before = compose.runOnIdle { measurements }
+        compose.runOnIdle { progress = 0.5f }
+        val intermediate = card.fetchSemanticsNode().boundsInRoot
+        assertEquals(start.left + 16f, intermediate.left, 1f)
+        assertEquals(start.top + 52f, intermediate.top, 1f)
+        assertEquals(start.width + 16f, intermediate.width, 1f)
+        host.captureRoboImage("src/test/screenshots/motion_card_in_flight.webp", roborazziOptions = screenshotOptions)
+        compose.runOnIdle { progress = 1f }
+        assertEquals(start.top + 104f, card.fetchSemanticsNode().boundsInRoot.top, 1f)
+        assertEquals(before, compose.runOnIdle { measurements })
+        host.captureRoboImage("src/test/screenshots/motion_card_landed.webp", roborazziOptions = screenshotOptions)
     }
 
     @Test

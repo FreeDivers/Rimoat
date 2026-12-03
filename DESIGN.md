@@ -134,6 +134,7 @@
 | `layoutSpatialSpec` | `1.0f` | `700f` | 普通区域展开、折叠、尺寸变化与卡片移出 |
 | `compactLayoutSpatialSpec` | `1.0f` | `1400f` | 单行提示、短距离浮层和展开箭头 |
 | `dialogEnterSpatialSpec` / `menuEnterSpatialSpec` | `1.0f` | `1000f` | 对话框和锚定菜单入场 |
+| `cardFlightSpatialSpec` | `0.9f` | `450f` | 新卡片跨屏飞行与落位 |
 | `highlightEffectsSpec` | `1.0f` | `350f` | 新建遥控器卡片落地后的强调底色柔和消散 |
 
 ### 6.4 全应用元素级动效选型与参数规范
@@ -141,7 +142,7 @@
 **A. 全屏导航与大尺寸容器变换**
 - **整页侧滑（`MotionContent` `SLIDE`）**使用 `pageSpatialSpec`。中断时从当前图层位置接续，预测性返回取消使用 `pageRevertSpatialSpec`。
 - **整页交叉淡化（`MotionContent` `CROSSFADE`）**使用 `defaultEffectsSpec`，与卡片飞行衔接。
-- **新增遥控器跨屏飞行（`AppNavHost`）：** 作为核心愉悦时刻，使用 Spatial `0.85f / 280f`；不对 `left`/`top` 做 `coerceIn(0f, 1f)` 截断，仅对圆角、阴影、透明度做范围保护，落地后衔接近景高亮。
+- **新增遥控器跨屏飞行（`AppNavHost`）**使用 `cardFlightSpatialSpec`。固定测量内容，在图层更新位置、缩放、圆角和阴影，落地后高亮列表卡片。
 - **遥控双页水平滑动（`RemoteControlPages` `HorizontalPager`）：** 使用 Standard `defaultSpatialSpec`（`0.9f / 700f`，或等量高阻尼 `0.9f / 420f`），避免整屏翻页边缘大幅回弹。
 
 **B. 弹窗、浮层与条件显隐**

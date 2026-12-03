@@ -4,7 +4,6 @@ import android.provider.Settings
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -30,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -37,7 +37,6 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.lerp as lerpDp
 import androidx.compose.ui.util.lerp
@@ -82,11 +81,11 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import java.util.UUID
 import kotlin.coroutines.coroutineContext
 import kotlin.math.PI
-import kotlin.math.roundToInt
 import kotlin.math.sin
 
 sealed interface AppScreen {
@@ -295,6 +294,7 @@ internal fun AppNavHost(
 
     val motion = AppMotion.current
     val flight = pendingCardFlight
+    var flightDestination by remember(flight?.id) { mutableStateOf<CardFlightSession?>(null) }
     val flightProgress = remember(flight?.id) { Animatable(0f) }
     val flightShadowProgress = remember(flight?.id) { Animatable(0f) }
     val flightOverlayAlpha = remember(flight?.id) { Animatable(1f) }
@@ -324,6 +324,7 @@ internal fun AppNavHost(
             }
             return@LaunchedEffect
         }
+        flightDestination = measured
         coroutineScope {
             launch { flightShadowProgress.animateTo(1f, motion.slowEffectsSpec()) }
             flightProgress.animateTo(1f, AppMotion.cardFlightSpatialSpec())
@@ -498,45 +499,39 @@ internal fun AppNavHost(
         val density = LocalDensity.current
         val context = LocalContext.current
         val catalogBrands by listViewModel.catalogBrands.collectAsStateWithLifecycle()
+        val destination = flightDestination
         val overlayOrigin = overlayCoords?.positionInRoot() ?: Offset.Zero
         val startRect = flight.startBoundsInRoot.translate(-overlayOrigin)
-        val targetRect = (flight.targetBoundsInRoot ?: flight.startBoundsInRoot).translate(-overlayOrigin)
-        val p = flightProgress.value
-        val currentLeft = lerp(startRect.left, targetRect.left, p)
-        val currentTop = lerp(startRect.top, targetRect.top, p)
-        val currentWidth = lerp(startRect.width, targetRect.width, p).coerceAtLeast(1f)
-        val currentHeight = lerp(startRect.height, targetRect.height, p).coerceAtLeast(1f)
-        val targetTopRadius = if (flight.targetCount <= 1 || flight.targetIndex == 0) {
+        val targetRect = (destination?.targetBoundsInRoot ?: flight.startBoundsInRoot).translate(-overlayOrigin)
+        val contentWidth = targetRect.width.coerceAtLeast(1f)
+        val contentHeight = targetRect.height.coerceAtLeast(1f)
+        val targetTopRadius = if (destination == null || destination.targetCount <= 1 || destination.targetIndex == 0) {
             ExpressiveShapeTokens.SegmentedOuterRadius
         } else {
             ExpressiveShapeTokens.SegmentedInnerRadius
         }
-        val targetBottomRadius = if (flight.targetCount <= 1 || flight.targetIndex >= flight.targetCount - 1) {
+        val targetBottomRadius = if (destination == null || destination.targetIndex >= destination.targetCount - 1) {
             ExpressiveShapeTokens.SegmentedOuterRadius
         } else {
             ExpressiveShapeTokens.SegmentedInnerRadius
         }
-        val topRadius = lerpDp(ExpressiveShapeTokens.SegmentedOuterRadius, targetTopRadius, p).coerceAtLeast(0.dp)
-        val bottomRadius = lerpDp(ExpressiveShapeTokens.SegmentedOuterRadius, targetBottomRadius, p).coerceAtLeast(0.dp)
-        val overlayShape = RoundedCornerShape(
-            topStart = topRadius,
-            topEnd = topRadius,
-            bottomStart = bottomRadius,
-            bottomEnd = bottomRadius
-        )
-        val airborneElevation = (2f * sin(flightShadowProgress.value * PI.toFloat())).coerceAtLeast(0f).dp
         ProvideExpressiveCanvas {
             Surface(
-                shape = overlayShape,
                 color = ExpressiveSurface.card,
-                shadowElevation = airborneElevation,
                 modifier = Modifier
-                    .offset { IntOffset(currentLeft.roundToInt(), currentTop.roundToInt()) }
-                    .size(
-                        width = with(density) { currentWidth.toDp() },
-                        height = with(density) { currentHeight.toDp() }
+                    .cardFlightLayer(
+                        start = startRect,
+                        target = targetRect,
+                        targetTopRadius = targetTopRadius,
+                        targetBottomRadius = targetBottomRadius,
+                        progress = { flightProgress.value },
+                        shadow = { flightShadowProgress.value },
+                        opacity = { flightOverlayAlpha.value }
                     )
-                    .graphicsLayer { alpha = flightOverlayAlpha.value.coerceIn(0f, 1f) }
+                    .size(
+                        width = with(density) { contentWidth.toDp() },
+                        height = with(density) { contentHeight.toDp() }
+                    )
                     .testTag("shared_flight_card_overlay")
             ) {
                 RemoteCardContent(
@@ -571,6 +566,30 @@ internal fun AppNavHost(
             }
         )
     }
+}
+
+internal fun Modifier.cardFlightLayer(
+    start: Rect,
+    target: Rect,
+    targetTopRadius: Dp,
+    targetBottomRadius: Dp,
+    progress: () -> Float,
+    shadow: () -> Float,
+    opacity: () -> Float
+): Modifier = graphicsLayer {
+    val fraction = progress()
+    translationX = lerp(start.left, target.left, fraction)
+    translationY = lerp(start.top, target.top, fraction)
+    scaleX = lerp(start.width, target.width, fraction).coerceAtLeast(1f) / target.width.coerceAtLeast(1f)
+    scaleY = lerp(start.height, target.height, fraction).coerceAtLeast(1f) / target.height.coerceAtLeast(1f)
+    transformOrigin = TransformOrigin(0f, 0f)
+    val outerRadius = ExpressiveShapeTokens.SegmentedOuterRadius
+    val topRadius = lerpDp(outerRadius, targetTopRadius, fraction).coerceAtLeast(0.dp)
+    val bottomRadius = lerpDp(outerRadius, targetBottomRadius, fraction).coerceAtLeast(0.dp)
+    shape = RoundedCornerShape(topRadius, topRadius, bottomRadius, bottomRadius)
+    shadowElevation = (2f * sin(shadow() * PI.toFloat())).coerceAtLeast(0f).dp.toPx()
+    alpha = opacity().coerceIn(0f, 1f)
+    clip = true
 }
 
 @Composable

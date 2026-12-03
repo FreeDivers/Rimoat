@@ -39,7 +39,7 @@ object AppMotion {
     internal fun <T> compactExpandSpatialSpec() = spring<T>(dampingRatio = 0.8f, stiffness = 800f)
     internal fun <T> menuEnterSpatialSpec() = spring<T>(dampingRatio = 1.0f, stiffness = 1000f)
     internal fun <T> dialogEnterSpatialSpec() = spring<T>(dampingRatio = 1.0f, stiffness = 1000f)
-    internal fun cardFlightSpatialSpec() = spring<Float>(dampingRatio = 0.85f, stiffness = 280f)
+    internal fun cardFlightSpatialSpec() = spring<Float>(dampingRatio = 0.9f, stiffness = 450f)
     internal fun panelTileDragSpatialSpec() = spring<Float>(dampingRatio = 0.8f, stiffness = 800f)
 }
 
