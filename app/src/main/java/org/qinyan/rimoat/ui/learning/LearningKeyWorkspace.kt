@@ -14,7 +14,6 @@ import org.qinyan.rimoat.ui.motion.ExpandSection
 import org.qinyan.rimoat.ui.motion.InlineNotice
 import org.qinyan.rimoat.ui.motion.StateFade
 import org.qinyan.rimoat.ui.motion.StateSwap
-import org.qinyan.rimoat.ui.motion.animateLayoutChange
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -109,35 +108,35 @@ internal fun LearningKeyWorkspace(
                         } else Spacer(Modifier.size(48.dp))
                     }
                     Spacer(Modifier.height(Spacing.small))
-                    Box(Modifier.fillMaxWidth().heightIn(min = 120.dp), contentAlignment = Alignment.CenterStart) {
-                        StateSwap(key.status) { status ->
-                        when (status) {
-                            KeyLearnStatus.LEARNING -> Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(Spacing.large)) {
-                                Text(
-                                    if (learnerType == LearnerType.MOCK) stringResource(R.string.screen_simulated_receive) else stringResource(R.string.screen_press_original),
-                                    Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
-                                    style = MaterialTheme.typography.bodyLarge
-                                )
-                                LearningReceiverCountdown(learner)
-                            }
-                            KeyLearnStatus.CAPTURED, KeyLearnStatus.LEARNED -> Column(verticalArrangement = Arrangement.spacedBy(Spacing.medium)) {
-                                Text(
-                                    if (status == KeyLearnStatus.LEARNED) stringResource(R.string.screen_learned) else stringResource(R.string.screen_signal_received),
+                    StateSwap(key.status, crossfade = false, compact = true, enterSpec = motion.fastEffectsSpec()) { status ->
+                        Box(Modifier.fillMaxWidth().heightIn(min = 120.dp), contentAlignment = Alignment.CenterStart) {
+                            when (status) {
+                                KeyLearnStatus.LEARNING -> Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(Spacing.large)) {
+                                    Text(
+                                        if (learnerType == LearnerType.MOCK) stringResource(R.string.screen_simulated_receive) else stringResource(R.string.screen_press_original),
+                                        Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+                                        style = MaterialTheme.typography.bodyLarge
+                                    )
+                                    LearningReceiverCountdown(learner)
+                                }
+                                KeyLearnStatus.CAPTURED, KeyLearnStatus.LEARNED -> Column(verticalArrangement = Arrangement.spacedBy(Spacing.medium)) {
+                                    Text(
+                                        if (status == KeyLearnStatus.LEARNED) stringResource(R.string.screen_learned) else stringResource(R.string.screen_signal_received),
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                                    )
+                                    key.capturedSignal?.let { signal ->
+                                        IrWaveformPreview(signal)
+                                    }
+                                }
+                                else -> Text(
+                                    if (status == KeyLearnStatus.SKIPPED) stringResource(R.string.screen_skipped) else stringResource(R.string.screen_awaiting_record),
                                     style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
                                 )
-                                key.capturedSignal?.let { signal ->
-                                    IrWaveformPreview(signal)
-                                }
                             }
-                            else -> Text(
-                                if (status == KeyLearnStatus.SKIPPED) stringResource(R.string.screen_skipped) else stringResource(R.string.screen_awaiting_record),
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
-                            )
-                        }
                         }
                     }
                     InlineNotice(page.learningNotice) { notice ->
@@ -324,13 +323,19 @@ private fun LearningKeyTile(
 @Composable
 private fun LearningReceiverCountdown(learner: () -> LearningState) {
     val listening = learner() as? LearningState.Listening
-    if (listening != null) {
-        IrListeningRipple(remainingSeconds = listening.remainingSeconds, totalSeconds = listening.totalSeconds)
-    } else {
-        val preparing = stringResource(R.string.learning_receiver_preparing)
-        Box(Modifier.widthIn(min = 96.dp).heightIn(min = 96.dp)
-            .semantics { contentDescription = preparing; liveRegion = LiveRegionMode.Polite }, contentAlignment = Alignment.Center) {
-            ContainedLoadingIndicator(modifier = Modifier.size(56.dp).testTag("learning_receiver_preparing"))
+    // Keep the last countdown during the handoff from listening to a received signal.
+    var lastListening by remember { mutableStateOf<LearningState.Listening?>(null) }
+    if (listening != null) lastListening = listening
+    val shown = lastListening
+    StateSwap(shown, contentKey = { it != null }, crossfade = false, compact = true) { value ->
+        if (value != null) {
+            IrListeningRipple(remainingSeconds = value.remainingSeconds, totalSeconds = value.totalSeconds)
+        } else {
+            val preparing = stringResource(R.string.learning_receiver_preparing)
+            Box(Modifier.widthIn(min = 96.dp).heightIn(min = 96.dp)
+                .semantics { contentDescription = preparing; liveRegion = LiveRegionMode.Polite }, contentAlignment = Alignment.Center) {
+                ContainedLoadingIndicator(modifier = Modifier.size(56.dp).testTag("learning_receiver_preparing"))
+            }
         }
     }
 }
@@ -347,63 +352,67 @@ internal fun LearningKeyActions(
     val context = LocalContext.current
     val docked = !inPane
     ExpandSection(visible = available, modifier = Modifier.fillMaxWidth()) {
-        Box(Modifier.fillMaxWidth().animateLayoutChange()) {
-            StateFade(key.status) { status ->
-                when (status) {
-                    KeyLearnStatus.LEARNING -> LearningActionBar(
-                        primaryLabel = stringResource(R.string.screen_cancel_receive),
-                        docked = docked,
-                        primary = { actionModifier ->
-                            FilledTonalButton(
-                                onClick = { HapticHelper.performSelection(haptic, context); onCancel() },
-                                shapes = ButtonDefaults.shapes(), modifier = actionModifier.heightIn(min = 52.dp)
-                            ) { Text(stringResource(R.string.screen_cancel_receive)) }
+        StateSwap(
+            key.status,
+            crossfade = false,
+            compact = true,
+            contentAlignment = Alignment.BottomStart,
+            enterSpec = AppMotion.current.fastEffectsSpec()
+        ) { status ->
+            when (status) {
+                KeyLearnStatus.LEARNING -> LearningActionBar(
+                    primaryLabel = stringResource(R.string.screen_cancel_receive),
+                    docked = docked,
+                    primary = { actionModifier ->
+                        FilledTonalButton(
+                            onClick = { HapticHelper.performSelection(haptic, context); onCancel() },
+                            shapes = ButtonDefaults.shapes(), modifier = actionModifier.heightIn(min = 52.dp)
+                        ) { Text(stringResource(R.string.screen_cancel_receive)) }
+                    }
+                )
+                KeyLearnStatus.CAPTURED, KeyLearnStatus.LEARNED -> LearningActionBar(
+                    primaryLabel = stringResource(R.string.screen_confirm_continue),
+                    secondaryLabel = stringResource(if (page.isTestingTransmit) R.string.screen_sending else R.string.screen_test_transmit),
+                    docked = docked,
+                    secondary = { actionModifier ->
+                        FilledTonalButton(
+                            onClick = onTest, shapes = ButtonDefaults.shapes(),
+                            modifier = actionModifier.heightIn(min = 52.dp), enabled = !page.isTestingTransmit
+                        ) {
+                            if (page.isTestingTransmit) LoadingIndicator(Modifier.size(20.dp))
+                            else Icon(Icons.Rounded.PlayArrow, null, Modifier.size(20.dp))
+                            Spacer(Modifier.width(Spacing.small))
+                            Text(stringResource(if (page.isTestingTransmit) R.string.screen_sending else R.string.screen_test_transmit))
                         }
-                    )
-                    KeyLearnStatus.CAPTURED, KeyLearnStatus.LEARNED -> LearningActionBar(
-                        primaryLabel = stringResource(R.string.screen_confirm_continue),
-                        secondaryLabel = stringResource(if (page.isTestingTransmit) R.string.screen_sending else R.string.screen_test_transmit),
-                        docked = docked,
-                        secondary = { actionModifier ->
-                            FilledTonalButton(
-                                onClick = onTest, shapes = ButtonDefaults.shapes(),
-                                modifier = actionModifier.heightIn(min = 52.dp), enabled = !page.isTestingTransmit
-                            ) {
-                                if (page.isTestingTransmit) LoadingIndicator(Modifier.size(20.dp))
-                                else Icon(Icons.Rounded.PlayArrow, null, Modifier.size(20.dp))
-                                Spacer(Modifier.width(Spacing.small))
-                                Text(stringResource(if (page.isTestingTransmit) R.string.screen_sending else R.string.screen_test_transmit))
-                            }
-                        },
-                        primary = { actionModifier ->
-                            Button(
-                                onClick = { HapticHelper.performRemoteClick(haptic, context); onConfirm() },
-                                shapes = ButtonDefaults.shapes(),
-                                modifier = actionModifier.heightIn(min = 52.dp),
-                                enabled = !page.isTestingTransmit,
-                                contentPadding = PaddingValues(horizontal = Spacing.medium, vertical = Spacing.medium)
-                            ) { Text(stringResource(R.string.screen_confirm_continue), textAlign = TextAlign.Center) }
+                    },
+                    primary = { actionModifier ->
+                        Button(
+                            onClick = { HapticHelper.performRemoteClick(haptic, context); onConfirm() },
+                            shapes = ButtonDefaults.shapes(),
+                            modifier = actionModifier.heightIn(min = 52.dp),
+                            enabled = !page.isTestingTransmit,
+                            contentPadding = PaddingValues(horizontal = Spacing.medium, vertical = Spacing.medium)
+                        ) { Text(stringResource(R.string.screen_confirm_continue), textAlign = TextAlign.Center) }
+                    }
+                )
+                else -> LearningActionBar(
+                    primaryLabel = stringResource(R.string.screen_record_signal),
+                    secondaryLabel = stringResource(R.string.screen_skip),
+                    docked = docked,
+                    secondary = { actionModifier ->
+                        TextButton(
+                            onClick = { HapticHelper.performSelection(haptic, context); onSkip() },
+                            shapes = ButtonDefaults.shapes(),
+                            modifier = actionModifier.heightIn(min = 52.dp)
+                        ) { Text(stringResource(R.string.screen_skip)) }
+                    },
+                    primary = { actionModifier ->
+                        Button(onRecord, shapes = ButtonDefaults.shapes(),
+                            modifier = actionModifier.heightIn(min = 52.dp), enabled = available) {
+                            Text(stringResource(R.string.screen_record_signal), textAlign = TextAlign.Center)
                         }
-                    )
-                    else -> LearningActionBar(
-                        primaryLabel = stringResource(R.string.screen_record_signal),
-                        secondaryLabel = stringResource(R.string.screen_skip),
-                        docked = docked,
-                        secondary = { actionModifier ->
-                            TextButton(
-                                onClick = { HapticHelper.performSelection(haptic, context); onSkip() },
-                                shapes = ButtonDefaults.shapes(),
-                                modifier = actionModifier.heightIn(min = 52.dp)
-                            ) { Text(stringResource(R.string.screen_skip)) }
-                        },
-                        primary = { actionModifier ->
-                            Button(onRecord, shapes = ButtonDefaults.shapes(),
-                                modifier = actionModifier.heightIn(min = 52.dp), enabled = available) {
-                                Text(stringResource(R.string.screen_record_signal), textAlign = TextAlign.Center)
-                            }
-                        }
-                    )
-                }
+                    }
+                )
             }
         }
     }

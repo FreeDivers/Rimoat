@@ -1,6 +1,5 @@
 package org.qinyan.rimoat.ui.learning
 
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -23,7 +22,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
-import org.qinyan.rimoat.ui.motion.AppMotion
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 
 /** Keep both actions readable when translations or accessibility text need more space. */
@@ -47,7 +45,6 @@ internal fun LearningActionBar(
     val minimumWidth = with(LocalDensity.current) {
         primaryWidth.toDp() + (secondaryWidth?.toDp()?.plus(64.dp) ?: 56.dp) + 64.dp
     }
-    val motion = AppMotion.current
     val horizontalPadding = if (docked) Spacing.page else if (containerColor == Color.Transparent) 0.dp else Spacing.medium
     val verticalPadding = if (docked) Spacing.large else if (containerColor == Color.Transparent) 0.dp else Spacing.medium
     val shape = if (docked) {
@@ -59,7 +56,7 @@ internal fun LearningActionBar(
         ExpressiveShapeTokens.Card24
     }
     Surface(
-        modifier = modifier.animateContentSize(motion.defaultSpatialSpec()),
+        modifier = modifier,
         shape = shape,
         color = containerColor
     ) {

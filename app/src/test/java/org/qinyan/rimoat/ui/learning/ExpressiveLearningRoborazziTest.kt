@@ -9,6 +9,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalSoundEffect
 import androidx.compose.ui.platform.SoundEffect
@@ -73,6 +74,64 @@ class ExpressiveLearningRoborazziTest {
         screenshotDifferences.collectScreenshotDifference {
             root.captureRoboImage("src/test/screenshots/expressive_learning_$name.webp", roborazziOptions = options)
         }
+    }
+
+    @Test fun recordingReplacesCountdownAndActionsWithoutOverlappingOldContent() {
+        var item by mutableStateOf(WizardKeyItem("power", "Power"))
+        var backend by mutableStateOf<LearningState>(LearningState.Idle)
+        compose.setContent {
+            IrRemoteTheme(dynamicColor = false) {
+                val page = CustomRemoteWizardUiState(step = WizardStep.LEARNING, remoteName = "TV", keyQueue = listOf(item))
+                val record = {
+                    backend = LearningState.Listening(20, 30)
+                    item = item.copy(status = KeyLearnStatus.LEARNING)
+                }
+                Scaffold(bottomBar = { LearningKeyActions(page, true, record, {}, {}, {}, {}) }) { padding ->
+                    LearningKeyWorkspace(page, { backend }, LearnerType.MOCK, true, false, true,
+                        {}, {}, {}, record, Modifier.fillMaxSize().padding(padding))
+                }
+            }
+        }
+        capture("record_transition_ready")
+        compose.onNodeWithText(app.getString(R.string.screen_record_signal)).performClick()
+        val countdown = compose.onNodeWithContentDescription(app.getString(R.string.screen_receive_remaining, 20))
+        countdown.assertIsDisplayed()
+        capture("record_transition_listening")
+        val waveform = compose.onNodeWithContentDescription(app.getString(R.string.screen_received_waveform))
+        compose.mainClock.autoAdvance = false
+        try {
+            Snapshot.withMutableSnapshot {
+                backend = LearningState.Captured(signal)
+                item = item.copy(status = KeyLearnStatus.CAPTURED, capturedSignal = signal)
+            }
+            repeat(3) { compose.mainClock.advanceTimeByFrame() }
+            compose.waitForIdle()
+            waveform.assertExists()
+            countdown.assertDoesNotExist()
+            compose.onNodeWithText(app.getString(R.string.screen_cancel_receive)).assertDoesNotExist()
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        waveform.assertIsDisplayed()
+        countdown.assertDoesNotExist()
+        compose.onNodeWithText(app.getString(R.string.screen_cancel_receive)).assertDoesNotExist()
+        compose.onNodeWithText(app.getString(R.string.screen_confirm_continue)).assertIsDisplayed()
+        capture("record_transition_captured")
+
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.onNodeWithContentDescription(app.getString(R.string.screen_rerecord)).performClick()
+            repeat(3) { compose.mainClock.advanceTimeByFrame() }
+            compose.waitForIdle()
+            waveform.assertDoesNotExist()
+            compose.onNodeWithText(app.getString(R.string.screen_test_transmit)).assertDoesNotExist()
+            compose.onNodeWithText(app.getString(R.string.screen_confirm_continue)).assertDoesNotExist()
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        countdown.assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.screen_cancel_receive)).assertIsDisplayed()
+        capture("record_transition_listening")
     }
 
     @Test fun queueSelectionKeepsCapturedSignalAndSendAndConfirmStaySilent() {

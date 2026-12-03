@@ -340,7 +340,8 @@ fun SingleButtonLearningDialogContent(
         onDismissRequest = onDismiss,
         modifier = (if (splitDialog) Modifier.widthIn(max = 960.dp).fillMaxWidth(.96f) else Modifier)
             .heightIn(max = availableHeight),
-        properties = DialogProperties(usePlatformDefaultWidth = !splitDialog)
+        properties = DialogProperties(usePlatformDefaultWidth = !splitDialog),
+        animateSize = false
     ) {
         Surface(shape = AlertDialogDefaults.shape, color = AlertDialogDefaults.containerColor) {
             Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {

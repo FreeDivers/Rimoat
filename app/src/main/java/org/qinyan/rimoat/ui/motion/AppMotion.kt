@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.SoundEffectOnInteraction
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 
@@ -67,7 +68,7 @@ fun <T> StateFade(
     }, contentKey = contentKey, label = "StateChange") { content(it) }
 }
 
-/** Crossfade with the same effects options as [StateFade] and theme spatial sizing. */
+/** Animate size while fading between states. A direct handoff keeps incoming content readable. */
 @Composable
 fun <T> StateSwap(
     target: T,
@@ -75,18 +76,30 @@ fun <T> StateSwap(
     contentKey: (T) -> Any? = { it },
     enterSpec: FiniteAnimationSpec<Float> = AppMotion.current.defaultEffectsSpec(),
     exitSpec: FiniteAnimationSpec<Float> = AppMotion.current.fastEffectsSpec(),
+    crossfade: Boolean = true,
+    compact: Boolean = false,
+    contentAlignment: Alignment = Alignment.TopStart,
     content: @Composable (T) -> Unit
 ) {
+    val sizeSpec = if (compact) AppMotion.compactLayoutSpatialSpec<IntSize>() else AppMotion.layoutSpatialSpec<IntSize>()
+    val targetKey = if (crossfade) null else contentKey(target)
     AnimatedContent(
         targetState = target,
-        modifier = modifier,
+        modifier = if (crossfade) modifier else modifier.animateContentSize(sizeSpec, alignment = contentAlignment),
+        contentAlignment = contentAlignment,
         transitionSpec = {
-            (fadeIn(enterSpec) togetherWith fadeOut(exitSpec))
-                .using(SizeTransform { _, _ -> AppMotion.layoutSpatialSpec() })
+            val exit = if (crossfade) fadeOut(exitSpec) else ExitTransition.None
+            val enter = fadeIn(enterSpec, initialAlpha = if (crossfade) 0f else 0.72f)
+            (enter togetherWith exit).using(if (crossfade) SizeTransform { _, _ -> sizeSpec } else null)
         },
         contentKey = contentKey,
         label = "StateSwap"
-    ) { content(it) }
+    ) { state ->
+        // The direct handoff animates the host size after removing the old subtree.
+        if (crossfade || contentKey(state) == targetKey) {
+            content(state)
+        }
+    }
 }
 
 /** Smoothly expand and collapse inline notices while retaining the last non-null value on exit. */
