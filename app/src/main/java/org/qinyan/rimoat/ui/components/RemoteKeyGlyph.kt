@@ -16,13 +16,15 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.qinyan.rimoat.ui.motion.AppMotion
 import org.qinyan.rimoat.ui.motion.StateFade
 
 /** A missing semantic icon is a text key, including multi-word custom names. */
 @Composable
 fun RemoteKeyGlyph(label: String, icon: ImageVector?, diameter: Dp = 64.dp, modifier: Modifier = Modifier) {
     if (icon != null) {
-        StateFade(icon, modifier.size(28.dp)) {
+        val fadeSpec = AppMotion.current.fastEffectsSpec<Float>()
+        StateFade(icon, modifier.size(28.dp), enterSpec = fadeSpec, exitSpec = fadeSpec) {
             Icon(it, contentDescription = null, modifier = Modifier.size(28.dp))
         }
     } else if (label.length == 1 || label == "OK") {

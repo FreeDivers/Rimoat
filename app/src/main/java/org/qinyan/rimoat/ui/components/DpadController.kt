@@ -140,7 +140,7 @@ private fun DpadKey(
         onRepeat = onRepeat, onUnavailable = onUnavailable
     )
     val acceptsClick = enabled || onUnavailable != null
-    val scale = animateFloatAsState(if (pressed) 0.97f else 1f, motion.fastSpatialSpec(), label = "DpadPress")
+    val scale = animateFloatAsState(if (pressed && enabled) 0.96f else 1f, motion.fastSpatialSpec(), label = "DpadPress")
     val click = controller.click
     val label = stringResource(direction.labelRes)
     val spokenLabel = if (isLearningMode) stringResource(R.string.control_learn, label) else label

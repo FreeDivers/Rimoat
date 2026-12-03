@@ -110,15 +110,15 @@ private fun TransmitWaves(color: Color) {
     // This composable is keyed by the active interval, never by a transmission.
     val phase = remember { Animatable(0f) }
     LaunchedEffect(motion) {
-        phase.animateTo(1f, motion.slowSpatialSpec())
+        phase.animateTo(1f, motion.slowEffectsSpec())
     }
     Box(Modifier.size(48.dp).drawWithContent {
             // Read animation state only while drawing; the remote layout does
             // not need to recompose or remeasure on every animation frame.
-            val progress = phase.value.coerceIn(0f, 1f)
+            val progress = phase.value
             repeat(2) { index ->
                 val start = index * .2f
-                val wave = ((progress - start) / (1f - start)).coerceIn(0f, 1f)
+                val wave = ((progress - start) / (1f - start)).coerceAtLeast(0f)
                 val radius = (4 + 24 * wave).dp.toPx()
                 drawCircle(color.copy(alpha = (1 - wave) * 0.5f), radius,
                     style = Stroke(width = 1.5.dp.toPx()))

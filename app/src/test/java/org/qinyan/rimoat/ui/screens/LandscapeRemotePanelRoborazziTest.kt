@@ -103,7 +103,8 @@ class LandscapeRemotePanelRoborazziTest {
     fun narrowTvKeepsDirectionPadWhileRightPaneExpandsAndScrolls() {
         val app = RuntimeEnvironment.getApplication()
         show(tv())
-        val leftBefore = composeRule.onNodeWithContentDescription("OK").fetchSemanticsNode().boundsInRoot
+        val centerKey = composeRule.onNodeWithContentDescription("OK")
+        val leftBefore = centerKey.fetchSemanticsNode().boundsInRoot
         val primary = composeRule.onNodeWithTag("two_pane_primary").fetchSemanticsNode().boundsInRoot
         val secondary = composeRule.onNodeWithTag("two_pane_secondary").fetchSemanticsNode().boundsInRoot
         assertTrue(primary.width >= 216f)
@@ -112,17 +113,38 @@ class LandscapeRemotePanelRoborazziTest {
         assertEquals(listOf("power"), sent)
         capture("landscape_tv_narrow_before")
 
-        composeRule.onNodeWithContentDescription(app.getString(R.string.screen_expand_numbers)).performScrollTo().performClick()
+        composeRule.mainClock.autoAdvance = false
+        centerKey.performTouchInput { down(center) }
+        composeRule.mainClock.advanceTimeUntil(350) {
+            val width = centerKey.fetchSemanticsNode().boundsInRoot.width
+            kotlin.math.abs(width - leftBefore.width * 0.96f) < 0.35f
+        }
+        composeRule.runOnIdle { assertEquals(listOf("power"), sent) }
+        capture("landscape_tv_direction_pressed")
+        centerKey.performTouchInput { up() }
+        composeRule.mainClock.autoAdvance = true
+        composeRule.runOnIdle { assertEquals(listOf("power", "tv_ok"), sent) }
+        assertEquals(leftBefore, centerKey.fetchSemanticsNode().boundsInRoot)
+
+        val expandNumbers = composeRule.onNodeWithContentDescription(app.getString(R.string.screen_expand_numbers))
+        val collapseNumbers = composeRule.onNodeWithContentDescription(app.getString(R.string.screen_collapse_numbers))
+        expandNumbers.performScrollTo().assertIsOff().performTouchInput { click() }
+        collapseNumbers.assertIsOn()
         composeRule.onNodeWithContentDescription("9").performScrollTo().assertIsDisplayed().performClick()
-        assertEquals(listOf("power", "tv_num_9"), sent)
-        assertEquals(leftBefore, composeRule.onNodeWithContentDescription("OK").fetchSemanticsNode().boundsInRoot)
+        assertEquals(listOf("power", "tv_ok", "tv_num_9"), sent)
+        assertEquals(leftBefore, centerKey.fetchSemanticsNode().boundsInRoot)
         capture("landscape_tv_narrow_numbers")
 
         composeRule.onNodeWithText("更多功能").performScrollTo().performClick()
         composeRule.onNodeWithContentDescription("扩展功能8").performScrollTo().assertIsDisplayed().performClick()
-        assertEquals(listOf("power", "tv_num_9", "extra_8"), sent)
-        assertEquals(leftBefore, composeRule.onNodeWithContentDescription("OK").fetchSemanticsNode().boundsInRoot)
+        assertEquals(listOf("power", "tv_ok", "tv_num_9", "extra_8"), sent)
+        assertEquals(leftBefore, centerKey.fetchSemanticsNode().boundsInRoot)
         capture("landscape_tv_narrow_more")
+        composeRule.onNodeWithText("常规功能").performScrollTo().performClick()
+        collapseNumbers.performScrollTo().performTouchInput { click() }
+        expandNumbers.assertIsOff()
+        composeRule.onNodeWithContentDescription("9").assertDoesNotExist()
+        capture("landscape_tv_narrow_numbers_closed")
     }
 
     @Test

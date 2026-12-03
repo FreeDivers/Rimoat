@@ -74,11 +74,13 @@ import org.qinyan.rimoat.ui.viewmodel.AddRemoteUiState
 import org.qinyan.rimoat.ui.viewmodel.AddRemoteViewModel
 import org.qinyan.rimoat.ui.viewmodel.RemoteControlViewModel
 import org.qinyan.rimoat.ui.viewmodel.RemoteListViewModel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.ui.unit.dp
 import java.util.UUID
@@ -294,6 +296,7 @@ internal fun AppNavHost(
     val motion = AppMotion.current
     val flight = pendingCardFlight
     val flightProgress = remember(flight?.id) { Animatable(0f) }
+    val flightShadowProgress = remember(flight?.id) { Animatable(0f) }
     val flightOverlayAlpha = remember(flight?.id) { Animatable(1f) }
     LaunchedEffect(flight?.id) {
         val activeFlight = flight ?: return@LaunchedEffect
@@ -321,7 +324,10 @@ internal fun AppNavHost(
             }
             return@LaunchedEffect
         }
-        flightProgress.animateTo(1f, AppMotion.cardFlightSpatialSpec())
+        coroutineScope {
+            launch { flightShadowProgress.animateTo(1f, motion.slowEffectsSpec()) }
+            flightProgress.animateTo(1f, AppMotion.cardFlightSpatialSpec())
+        }
         if (pendingCardFlight?.id == activeFlight.id) {
             highlightedRemoteId = activeFlight.profile.id
             pendingCardFlight = null
@@ -518,7 +524,7 @@ internal fun AppNavHost(
             bottomStart = bottomRadius,
             bottomEnd = bottomRadius
         )
-        val airborneElevation = (2f * sin(p * PI.toFloat())).coerceAtLeast(0f).dp
+        val airborneElevation = (2f * sin(flightShadowProgress.value * PI.toFloat())).coerceAtLeast(0f).dp
         ProvideExpressiveCanvas {
             Surface(
                 shape = overlayShape,

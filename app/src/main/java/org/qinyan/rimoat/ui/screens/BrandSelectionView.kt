@@ -206,7 +206,8 @@ fun BrandSelectionView(
                     isLoading && loadingBrandId == null -> BrandListStateKind.LOADING
                     else -> BrandListStateKind.EMPTY
                 }
-                StateFade(listStateKind, Modifier.fillMaxSize()) { kind ->
+                val fadeSpec = motion.slowEffectsSpec<Float>()
+                StateFade(listStateKind, Modifier.fillMaxSize(), enterSpec = fadeSpec, exitSpec = fadeSpec) { kind ->
                     Box(Modifier.fillMaxSize()) {
                         when (kind) {
                             BrandListStateKind.CONTENT -> {

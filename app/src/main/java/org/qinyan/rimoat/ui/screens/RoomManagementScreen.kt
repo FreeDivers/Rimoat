@@ -316,7 +316,13 @@ fun RoomManagementScreen(viewModel: RoomViewModel, onBack: () -> Unit) {
                 primary = {
                     LazyColumn(Modifier.fillMaxSize(), state = roomListState, verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap), content = roomItems)
                 }, secondary = {
-                    StateFade(room to destination.assigning, Modifier.fillMaxSize()) { (shownRoom, shownAssigning) ->
+                    val fadeSpec = motion.slowEffectsSpec<Float>()
+                    StateFade(
+                        target = room to destination.assigning,
+                        modifier = Modifier.fillMaxSize(),
+                        enterSpec = fadeSpec,
+                        exitSpec = fadeSpec
+                    ) { (shownRoom, shownAssigning) ->
                         Column(Modifier.fillMaxSize()) {
                             LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = memberListState, verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap)) {
                                 detailItems(shownRoom, shownAssigning)

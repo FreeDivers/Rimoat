@@ -75,7 +75,7 @@ fun RemoteButtonView(
     val pressShape = rememberExpressiveShape(interactionSource, CircleShape, RoundedCornerShape(40))
     val isPressed by interactionSource.collectIsPressedAsState()
     val pressScale = animateFloatAsState(
-        targetValue = if (isPressed && enabled) 0.97f else 1f,
+        targetValue = if (isPressed && enabled) 0.96f else 1f,
         animationSpec = motion.fastSpatialSpec(), label = "RemotePress"
     )
     val controller = rememberRemoteKeyController(
@@ -229,6 +229,7 @@ fun RemoteIconButton(
 ) {
     SoundEffectOnInteraction(enabled = false) {
     MaterialTheme(motionScheme = MotionScheme.standard()) {
+    val motion = AppMotion.current
     val interactionSource = remember { MutableInteractionSource() }
     val pressShape = rememberExpressiveShape(interactionSource, CircleShape, RoundedCornerShape(40))
     val keyEnabled = enabled && (!isLearningMode || onLearn != null)
@@ -239,6 +240,11 @@ fun RemoteIconButton(
         onRepeat = onRepeat, onUnavailable = diagnostic, busy = isBusy
     )
     val pressed by interactionSource.collectIsPressedAsState()
+    val pressScale = animateFloatAsState(
+        targetValue = if (pressed && keyEnabled) 0.96f else 1f,
+        animationSpec = motion.fastSpatialSpec(),
+        label = "RemoteIconPress"
+    )
     val spokenLabel = if (isLearningMode) stringResource(R.string.control_learn, label) else label
     val unavailableActionLabel = stringResource(R.string.control_unavailable_action, spokenLabel)
     val reasonActionLabel = stringResource(R.string.control_show_reason)
@@ -263,8 +269,12 @@ fun RemoteIconButton(
         Box(accessibleModifier, contentAlignment = Alignment.Center) {
             // Keep an existing hold alive while I/O is busy; the controller skips busy ticks.
             val acceptsPress = keyEnabled && (!isBusy || pressed)
+            val keyModifier = Modifier.size(56.dp).graphicsLayer {
+                scaleX = pressScale.value
+                scaleY = pressScale.value
+            }
             if (isLearningMode) OutlinedIconButton(onClick = controller.click, enabled = acceptsPress,
-                modifier = Modifier.size(56.dp), shape = pressShape, interactionSource = interactionSource) {
+                modifier = keyModifier, shape = pressShape, interactionSource = interactionSource) {
                 Icon(icon, contentDescription = null)
             } else FilledTonalIconButton(onClick = controller.click, enabled = acceptsPress,
                 colors = IconButtonDefaults.filledTonalIconButtonColors(
@@ -274,7 +284,7 @@ fun RemoteIconButton(
                     if (isBusy) colors.copy(containerColor = colors.disabledContainerColor,
                         contentColor = colors.disabledContentColor) else colors
                 },
-                modifier = Modifier.size(56.dp), shape = pressShape, interactionSource = interactionSource) {
+                modifier = keyModifier, shape = pressShape, interactionSource = interactionSource) {
                 Icon(icon, contentDescription = null)
             }
             if (!keyEnabled && !isBusy && diagnostic != null) {

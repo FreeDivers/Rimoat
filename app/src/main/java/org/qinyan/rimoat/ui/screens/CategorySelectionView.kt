@@ -56,6 +56,7 @@ import androidx.compose.ui.platform.LocalDensity
 import org.qinyan.rimoat.data.db.IrCategory
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CardDefaults
+import org.qinyan.rimoat.ui.motion.AppMotion
 import org.qinyan.rimoat.ui.motion.StateFade
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 
@@ -158,7 +159,8 @@ fun CategorySelectionView(
             }
         }
     }
-    StateFade(isLoading && categories.isEmpty(), Modifier.fillMaxSize()) { loading ->
+    val fadeSpec = AppMotion.current.slowEffectsSpec<Float>()
+    StateFade(isLoading && categories.isEmpty(), Modifier.fillMaxSize(), enterSpec = fadeSpec, exitSpec = fadeSpec) { loading ->
         if (loading) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 LoadingIndicator()

@@ -209,7 +209,8 @@ fun CustomRemoteWizardScreen(viewModel: CustomRemoteWizardViewModel, onBack: () 
                     onTest = { HapticHelper.performTestEmit(haptic, context); viewModel.testTransmitCurrentKey() })
             }
         ) { padding ->
-            StateFade(page.isRestoring, Modifier.fillMaxSize()) { restoring ->
+            val fadeSpec = AppMotion.current.slowEffectsSpec<Float>()
+            StateFade(page.isRestoring, Modifier.fillMaxSize(), enterSpec = fadeSpec, exitSpec = fadeSpec) { restoring ->
                 if (restoring) {
                     Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) { ContainedLoadingIndicator() }
                 } else when (page.step) {

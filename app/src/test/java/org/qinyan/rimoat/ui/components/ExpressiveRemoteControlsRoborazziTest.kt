@@ -20,6 +20,8 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.lifecycle.ViewModelStore
 import org.qinyan.rimoat.data.*
 import org.qinyan.rimoat.hardware.IrSignal
+import org.qinyan.rimoat.hardware.TransmitLog
+import org.qinyan.rimoat.hardware.TransmitterType
 import org.qinyan.rimoat.i18n.labelRes
 import org.qinyan.rimoat.ui.screens.AcLayoutPart
 import org.qinyan.rimoat.ui.screens.AcRemoteLayout
@@ -219,13 +221,10 @@ class ExpressiveRemoteControlsRoborazziTest {
         val key = compose.onNodeWithContentDescription(label)
         val restingBounds = key.fetchSemanticsNode().boundsInRoot
         capture("expressive_remote_resting")
-        compose.mainClock.autoAdvance = false
         key.performTouchInput { down(center) }
-        compose.mainClock.advanceTimeBy(160)
         compose.runOnIdle { assertEquals(0, sends) }
         capture("expressive_remote_pressed")
         key.performTouchInput { up() }
-        compose.mainClock.autoAdvance = true
         compose.waitForIdle()
         compose.runOnIdle {
             assertEquals(1, sends)
@@ -235,6 +234,46 @@ class ExpressiveRemoteControlsRoborazziTest {
         capture("expressive_remote_released")
         compose.onNodeWithTag("ordinary_action").performTouchInput { click() }
         compose.runOnIdle { assertEquals(0, clickSounds) }
+    }
+
+    @Test fun transmitFeedbackShowsWavesAndReturnsToChannelStatus() {
+        val result = TransmitLog(transmitterType = TransmitterType.MOCK, signal = IrSignal.Nec(0, 0), isSuccess = true)
+        val label = app.getString(R.string.control_channel_settings)
+        val channel = app.getString(TransmitterType.MOCK.shortLabelRes())
+        val sendingStatus = app.getString(R.string.control_status_feedback, channel, app.getString(R.string.control_simulated_send))
+        var feedback by mutableStateOf<TransmitLog?>(null)
+        var completed: TransmitLog? = null
+        compose.setContent {
+            IrRemoteTheme(dynamicColor = false) {
+                Surface(Modifier.fillMaxSize()) {
+                    Box(Modifier.padding(24.dp)) {
+                        HardwareStatusButton(TransmitterType.MOCK, isReady = true, forceMock = true,
+                            onClick = { feedback = result },
+                            transmitFeedback = feedback,
+                            onFeedbackFinished = { completed = it; feedback = null })
+                    }
+                }
+            }
+        }
+        val antenna = compose.onNodeWithContentDescription(label)
+        val idleStatus = SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, channel)
+        val activeStatus = SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, sendingStatus)
+        val bounds = antenna.assert(idleStatus).fetchSemanticsNode().boundsInRoot
+        capture("transmit_waves_idle")
+        compose.mainClock.autoAdvance = false
+        antenna.performTouchInput { click() }
+        compose.mainClock.advanceTimeUntil(1_000) {
+            activeStatus.matches(antenna.fetchSemanticsNode())
+        }
+        compose.mainClock.advanceTimeBy(112)
+        capture("transmit_waves_active")
+        compose.mainClock.advanceTimeUntil(1_000) {
+            idleStatus.matches(antenna.fetchSemanticsNode())
+        }
+        compose.mainClock.autoAdvance = true
+        compose.runOnIdle { assertEquals(result, completed) }
+        assertEquals(bounds, antenna.fetchSemanticsNode().boundsInRoot)
+        capture("transmit_waves_finished")
     }
 
     @Test fun timerTogglePresetUpdatesSelectionBeforeToolbarSends() = exerciseTimer(fontScale = 1f)
@@ -760,12 +799,19 @@ class ExpressiveRemoteControlsRoborazziTest {
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, app.getString(R.string.control_set_off)))
         increase.assertIsEnabled()
         capture("ac_power_${name}_off")
-        increase.performTouchInput { click() }
+        val increaseBounds = increase.fetchSemanticsNode().boundsInRoot
+        increase.performTouchInput { down(center) }
+        compose.runOnIdle { assertEquals(0, sends) }
+        assertEquals(increaseBounds, increase.fetchSemanticsNode().boundsInRoot)
+        capture("ac_power_${name}_temp_pressed")
+        increase.performTouchInput { up() }
         compose.runOnIdle { assertEquals(1, sends); assertEquals(AcSettings(temperature = 27), state) }
         compose.onNodeWithContentDescription(app.getString(R.string.control_power_off)).assertIsOn()
         capture("ac_power_${name}_on")
         compose.runOnIdle { busy = true }
         increase.assertIsNotEnabled()
+        increase.performTouchInput { click() }
+        compose.runOnIdle { assertEquals(1, sends) }
         compose.onNodeWithContentDescription(app.getString(R.string.control_power_off)).assertIsNotEnabled()
         compose.runOnIdle { busy = false; supported = false; state = state.copy(powerOn = false) }
         increase.assertIsNotEnabled()

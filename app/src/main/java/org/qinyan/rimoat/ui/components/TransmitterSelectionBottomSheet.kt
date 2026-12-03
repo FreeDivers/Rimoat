@@ -153,7 +153,7 @@ fun TransmitterSelectionBottomSheet(
                         ) {
                             val arrowRotation by animateFloatAsState(
                                 targetValue = if (showUnavailable) 180f else 0f,
-                                animationSpec = AppMotion.current.fastSpatialSpec(),
+                                animationSpec = AppMotion.compactExpandSpatialSpec(),
                                 label = "UnavailableArrowRotation"
                             )
                             Text(stringResource(R.string.control_unavailable_count, unavailable.size), Modifier.weight(1f))

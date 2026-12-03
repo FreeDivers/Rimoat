@@ -42,7 +42,7 @@ internal fun NumpadToggle(checked: Boolean, modifier: Modifier = Modifier, onChe
     val label = stringResource(if (checked) R.string.screen_collapse_numbers else R.string.screen_expand_numbers)
     val rotation by animateFloatAsState(
         targetValue = if (checked) 180f else 0f,
-        animationSpec = AppMotion.current.fastSpatialSpec(),
+        animationSpec = AppMotion.compactExpandSpatialSpec(),
         label = "NumpadToggleArrow"
     )
     ToggleButton(

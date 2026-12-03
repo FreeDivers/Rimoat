@@ -330,7 +330,8 @@ internal fun SerialIrSettingsForm(
                 },
                 shapes = ButtonDefaults.shapes()
             ) {
-                StateFade(saving) { active ->
+                val fadeSpec = motion.fastEffectsSpec<Float>()
+                StateFade(saving, enterSpec = fadeSpec, exitSpec = fadeSpec) { active ->
                     Text(if (active) stringResource(R.string.control_saving) else stringResource(R.string.control_save))
                 }
             }

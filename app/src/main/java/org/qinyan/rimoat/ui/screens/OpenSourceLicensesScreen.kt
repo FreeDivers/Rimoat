@@ -144,10 +144,13 @@ private fun OpenSourceLicensesContent(
             catalog == null || (!wide && libraryId != null && library == null) -> 1
             else -> 2
         }
+        val fadeSpec = motion.slowEffectsSpec<Float>()
         StateFade(
             target = screenState,
             modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()
-                .clearSearchFocusOnTapOutside(searchFocus)
+                .clearSearchFocusOnTapOutside(searchFocus),
+            enterSpec = fadeSpec,
+            exitSpec = fadeSpec
         ) { state ->
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                 when (state) {
@@ -303,7 +306,9 @@ private fun OpenSourceLicensesContent(
                             onBack = onBack
                         ) { page ->
                             if (wide) TwoPaneLayout(Modifier.fillMaxSize(), primaryFraction = .4f, primaryMaxWidth = 320.dp, primary = list, secondary = {
-                                StateFade(library?.id, Modifier.fillMaxSize()) { selected -> detail(selected) }
+                                StateFade(library?.id, Modifier.fillMaxSize(), enterSpec = fadeSpec, exitSpec = fadeSpec) { selected ->
+                                    detail(selected)
+                                }
                             })
                             else Box(Modifier.widthIn(max = ContentMaxWidth).fillMaxSize()) { if (page.libraryId != null) detail(page.libraryId) else list() }
                         }

@@ -88,6 +88,7 @@ import org.qinyan.rimoat.ui.components.ExpressiveShapeTokens
 import org.qinyan.rimoat.ui.components.ExpressiveTextField
 import org.qinyan.rimoat.ui.components.RoomPickerField
 import org.qinyan.rimoat.ui.components.getCategoryIcon
+import org.qinyan.rimoat.ui.motion.AppMotion
 import org.qinyan.rimoat.ui.motion.InlineNotice
 import org.qinyan.rimoat.ui.motion.LocalMotionActive
 import org.qinyan.rimoat.ui.motion.MotionAlertDialog
@@ -287,7 +288,8 @@ fun ConfirmRemoteView(
                             }
                         }
                     ) {
-                        StateFade(isEditingName) { editing ->
+                        val fadeSpec = AppMotion.current.fastEffectsSpec<Float>()
+                        StateFade(isEditingName, enterSpec = fadeSpec, exitSpec = fadeSpec) { editing ->
                             if (editing) {
                                 FilledIconButton(
                                     onClick = ::commitNameEdit,
@@ -422,7 +424,8 @@ fun ConfirmRemoteView(
                         .heightIn(min = 52.dp),
                     shapes = ButtonDefaults.shapes()
                 ) {
-                    StateFade(effectiveSaving) { saving ->
+                    val fadeSpec = AppMotion.current.fastEffectsSpec<Float>()
+                    StateFade(effectiveSaving, enterSpec = fadeSpec, exitSpec = fadeSpec) { saving ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             if (saving) {
                                 LoadingIndicator(

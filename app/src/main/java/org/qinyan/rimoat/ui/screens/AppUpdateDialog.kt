@@ -160,7 +160,8 @@ internal fun AppUpdateDialog(
             }
         },
         confirmButton = {
-            StateFade(action, contentKey = { it?.first }) { currentAction ->
+            val fadeSpec = AppMotion.current.fastEffectsSpec<Float>()
+            StateFade(action, contentKey = { it?.first }, enterSpec = fadeSpec, exitSpec = fadeSpec) { currentAction ->
                 currentAction?.let { (label, callback) ->
                     Button(onClick = callback, shapes = ButtonDefaults.shapes()) {
                         Text(stringResource(label))

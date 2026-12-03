@@ -50,6 +50,7 @@ import org.qinyan.rimoat.ui.motion.StateFade
 @Composable
 fun TrashScreen(viewModel: TrashViewModel, onBack: () -> Unit) {
     val motion = org.qinyan.rimoat.ui.motion.AppMotion.current
+    val fadeSpec = motion.slowEffectsSpec<Float>()
     val trash by viewModel.trash.collectAsStateWithLifecycle()
     val error by viewModel.errorMessage.collectAsStateWithLifecycle()
     val displayedError = error?.asString()
@@ -158,7 +159,13 @@ fun TrashScreen(viewModel: TrashViewModel, onBack: () -> Unit) {
         }
         if (wide) TwoPaneLayout(Modifier.fillMaxSize(), primaryFraction = .4f, primaryMaxWidth = 320.dp,
             primary = list, secondary = {
-                StateFade(selectedEntry, Modifier.fillMaxSize(), contentKey = { it?.entryId }) { entry ->
+                StateFade(
+                    target = selectedEntry,
+                    modifier = Modifier.fillMaxSize(),
+                    contentKey = { it?.entryId },
+                    enterSpec = fadeSpec,
+                    exitSpec = fadeSpec
+                ) { entry ->
                     if (entry != null) {
                         Column(Modifier.fillMaxSize().verticalScroll(detailScroll)) {
                             Surface(
@@ -236,7 +243,7 @@ fun TrashScreen(viewModel: TrashViewModel, onBack: () -> Unit) {
             trash.orEmpty().isEmpty() -> R.string.screen_trash_empty
             else -> null
         }
-        StateFade(status, Modifier.align(Alignment.Center)) { message ->
+        StateFade(status, Modifier.align(Alignment.Center), enterSpec = fadeSpec, exitSpec = fadeSpec) { message ->
             if (message != null) Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp),
