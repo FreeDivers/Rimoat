@@ -35,7 +35,6 @@ object AppMotion {
     fun <T> compactLayoutSpatialSpec() = spring<T>(dampingRatio = 1.0f, stiffness = 1400f)
     fun <T> highlightEffectsSpec() = spring<T>(dampingRatio = 1.0f, stiffness = 350f)
 
-    internal fun <T> compactExpandSpatialSpec() = spring<T>(dampingRatio = 0.8f, stiffness = 800f)
     internal fun <T> menuEnterSpatialSpec() = spring<T>(dampingRatio = 1.0f, stiffness = 1000f)
     internal fun <T> cardReturnSpatialSpec() = spring<T>(dampingRatio = 0.85f, stiffness = 700f)
     internal fun <T> dialogEnterSpatialSpec() = spring<T>(dampingRatio = 1.0f, stiffness = 1000f)

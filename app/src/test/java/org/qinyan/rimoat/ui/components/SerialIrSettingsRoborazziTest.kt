@@ -72,8 +72,26 @@ class SerialIrSettingsRoborazziTest {
                 }
             }
             val settings = composeRule.onNodeWithText(app.getString(R.string.control_serial_config))
-            settings.performScrollTo().assertIsDisplayed()
+            settings.assertIsDisplayed()
             capture("serial_channel_before")
+            val unavailable = composeRule.onNode(hasStateDescription(app.getString(R.string.control_collapsed)))
+            unavailable.performClick()
+            val expanded = composeRule.onNode(hasStateDescription(app.getString(R.string.control_expanded)))
+            expanded.assertIsDisplayed()
+            val footer = settings.fetchSemanticsNode().boundsInRoot.center.y
+            composeRule.mainClock.autoAdvance = false
+            try {
+                expanded.performClick()
+                repeat(18) {
+                    composeRule.mainClock.advanceTimeByFrame()
+                    assertEquals(footer, settings.fetchSemanticsNode().boundsInRoot.center.y, 2f)
+                }
+            } finally {
+                composeRule.mainClock.autoAdvance = true
+            }
+            unavailable.assertIsDisplayed()
+            settings.assertIsDisplayed()
+            capture("serial_channel_collapsed")
             settings.performClick()
             composeRule.onNodeWithText(SerialIrModule.UNCONFIGURED.label).assertIsSelected()
             composeRule.onNodeWithText(SerialIrModule.YS_IRTM.label).assertIsDisplayed()

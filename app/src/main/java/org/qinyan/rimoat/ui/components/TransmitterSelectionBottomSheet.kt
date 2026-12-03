@@ -153,7 +153,7 @@ fun TransmitterSelectionBottomSheet(
                         ) {
                             val arrowRotation by animateFloatAsState(
                                 targetValue = if (showUnavailable) 180f else 0f,
-                                animationSpec = AppMotion.compactExpandSpatialSpec(),
+                                animationSpec = AppMotion.compactLayoutSpatialSpec(),
                                 label = "UnavailableArrowRotation"
                             )
                             Text(stringResource(R.string.control_unavailable_count, unavailable.size), Modifier.weight(1f))
@@ -170,17 +170,6 @@ fun TransmitterSelectionBottomSheet(
                         }
                     }
                 }
-                if (!inlineSerialSettings) {
-                    FilledTonalButton(
-                        onClick = { showSerialSettings = true },
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                        shapes = ButtonDefaults.shapes()
-                    ) {
-                        Icon(Icons.Rounded.Settings, null, Modifier.size(ButtonDefaults.IconSize))
-                        Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-                        Text(stringResource(R.string.control_serial_config))
-                    }
-                }
             }
             BoxWithConstraints(Modifier.fillMaxWidth().weight(1f, fill = false)) {
                 if (maxWidth >= 480.dp) {
@@ -190,16 +179,28 @@ fun TransmitterSelectionBottomSheet(
                                 ActiveChannelSummary(currentActive, ready, automatic)
                             }
                         }, secondary = {
-                            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).animateLayoutChange(),
+                            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
                                 verticalArrangement = Arrangement.spacedBy(16.dp)) { choices() }
                         })
                 } else {
-                    Column(Modifier.verticalScroll(rememberScrollState()).animateLayoutChange()
-                        .padding(horizontal = 20.dp).padding(bottom = 24.dp),
+                    Column(Modifier.verticalScroll(rememberScrollState())
+                        .padding(horizontal = 20.dp).padding(bottom = if (inlineSerialSettings) 24.dp else 0.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         ActiveChannelSummary(currentActive, ready, automatic)
                         choices()
                     }
+                }
+            }
+            if (!inlineSerialSettings) {
+                FilledTonalButton(
+                    onClick = { showSerialSettings = true },
+                    modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 24.dp)
+                        .heightIn(min = 48.dp),
+                    shapes = ButtonDefaults.shapes()
+                ) {
+                    Icon(Icons.Rounded.Settings, null, Modifier.size(ButtonDefaults.IconSize))
+                    Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                    Text(stringResource(R.string.control_serial_config))
                 }
             }
         }
