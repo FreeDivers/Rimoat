@@ -19,7 +19,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.SolidColor
@@ -41,6 +43,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -71,6 +74,7 @@ import org.qinyan.rimoat.hardware.learning.LearnerType
 import org.qinyan.rimoat.ui.HapticHelper
 import org.qinyan.rimoat.ui.motion.LocalMotionActive
 import org.qinyan.rimoat.ui.motion.MotionAlertDialog
+import org.qinyan.rimoat.ui.theme.SilenceWindowClickSounds
 
 @Stable
 data class ScreenRotationState(
@@ -204,22 +208,25 @@ fun ScreenRotationHost(
     CompositionLocalProvider(LocalScreenRotationState provides rotationState) {
         content()
         if (showPrompt) {
-            ScreenRotationPromptDialog(
-                onConfirmRotate = { dontAskAgain ->
-                    if (dontAskAgain) {
-                        themePreferences.setSuppressRotationPrompt(true)
+            key(currentPromptKey) {
+                ScreenRotationPromptDialog(
+                    rotationDirection = rotationDirection,
+                    onConfirmRotate = { rememberChoice ->
+                        if (rememberChoice) {
+                            themePreferences.setAutoRotateScreen(true)
+                        }
+                        promptedSessionKey = currentPromptKey
+                        manualRotationOverride = true
+                        applyRotation(activity, rotationDirection.activityOrientation)
+                    },
+                    onDismissPrompt = { rememberChoice ->
+                        if (rememberChoice) {
+                            themePreferences.setSuppressRotationPrompt(true)
+                        }
+                        promptedSessionKey = currentPromptKey
                     }
-                    promptedSessionKey = currentPromptKey
-                    manualRotationOverride = true
-                    applyRotation(activity, rotationDirection.activityOrientation)
-                },
-                onDismissPrompt = { dontAskAgain ->
-                    if (dontAskAgain) {
-                        themePreferences.setSuppressRotationPrompt(true)
-                    }
-                    promptedSessionKey = currentPromptKey
-                }
-            )
+                )
+            }
         }
     }
 }
@@ -305,6 +312,13 @@ fun ScreenRotationIconButton(
 }
 
 
+internal fun ScreenRotationDirection.labelRes(): Int = when (this) {
+    ScreenRotationDirection.REVERSE_PORTRAIT -> R.string.rotation_direction_reverse_portrait
+    ScreenRotationDirection.SENSOR_PORTRAIT -> R.string.rotation_direction_sensor_portrait
+    ScreenRotationDirection.LANDSCAPE -> R.string.rotation_direction_landscape
+    ScreenRotationDirection.REVERSE_LANDSCAPE -> R.string.rotation_direction_reverse_landscape
+}
+
 @Composable
 internal fun ScreenRotationMenuItem(
     onDismiss: () -> Unit,
@@ -314,12 +328,7 @@ internal fun ScreenRotationMenuItem(
     val rotation = LocalScreenRotationState.current ?: return
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
-    val value = stringResource(if (!rotation.isRotated) R.string.control_auto else when (rotation.rotationDirection) {
-        ScreenRotationDirection.REVERSE_PORTRAIT -> R.string.rotation_direction_reverse_portrait
-        ScreenRotationDirection.SENSOR_PORTRAIT -> R.string.rotation_direction_sensor_portrait
-        ScreenRotationDirection.LANDSCAPE -> R.string.rotation_direction_landscape
-        ScreenRotationDirection.REVERSE_LANDSCAPE -> R.string.rotation_direction_reverse_landscape
-    })
+    val value = stringResource(if (!rotation.isRotated) R.string.control_auto else rotation.rotationDirection.labelRes())
     ExpressiveMenuItem(
         onClick = {
             onDismiss()
@@ -335,25 +344,32 @@ internal fun ScreenRotationMenuItem(
 
 @Composable
 fun ScreenRotationPromptDialog(
-    onConfirmRotate: (dontAskAgain: Boolean) -> Unit,
-    onDismissPrompt: (dontAskAgain: Boolean) -> Unit
+    rotationDirection: ScreenRotationDirection = ScreenRotationDirection.REVERSE_PORTRAIT,
+    onConfirmRotate: (rememberChoice: Boolean) -> Unit,
+    onDismissPrompt: (rememberChoice: Boolean) -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
     val context = LocalContext.current
-    var dontAskAgain by rememberSaveable { mutableStateOf(false) }
+    var rememberChoice by rememberSaveable { mutableStateOf(false) }
+    val directionLabel = stringResource(rotationDirection.labelRes())
 
     MotionAlertDialog(
-        onDismissRequest = { onDismissPrompt(dontAskAgain) },
+        onDismissRequest = { onDismissPrompt(false) },
+        icon = { Icon(ScreenRotationIcon, contentDescription = null) },
         title = {
+            SilenceWindowClickSounds()
             Text(
                 text = stringResource(R.string.rotation_prompt_title),
                 modifier = Modifier.semantics { heading() }
             )
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
                 Text(
-                    text = stringResource(R.string.rotation_prompt_message),
+                    text = stringResource(R.string.rotation_prompt_message, directionLabel),
                     style = MaterialTheme.typography.bodyMedium
                 )
                 Row(
@@ -361,11 +377,11 @@ fun ScreenRotationPromptDialog(
                         .fillMaxWidth()
                         .clip(MaterialTheme.shapes.small)
                         .toggleable(
-                            value = dontAskAgain,
+                            value = rememberChoice,
                             role = Role.Checkbox,
                             onValueChange = {
                                 HapticHelper.performSelection(haptic, context)
-                                dontAskAgain = it
+                                rememberChoice = it
                             }
                         )
                         .heightIn(min = 48.dp)
@@ -373,12 +389,12 @@ fun ScreenRotationPromptDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Checkbox(
-                        checked = dontAskAgain,
+                        checked = rememberChoice,
                         onCheckedChange = null
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        text = stringResource(R.string.rotation_prompt_dont_ask_again),
+                        text = stringResource(R.string.rotation_prompt_remember),
                         style = MaterialTheme.typography.bodyMedium
                     )
                 }
@@ -388,7 +404,7 @@ fun ScreenRotationPromptDialog(
             Button(
                 onClick = {
                     HapticHelper.performRemoteClick(haptic, context)
-                    onConfirmRotate(dontAskAgain)
+                    onConfirmRotate(rememberChoice)
                 },
                 modifier = Modifier.heightIn(min = 48.dp),
                 shapes = ButtonDefaults.shapes()
@@ -400,10 +416,11 @@ fun ScreenRotationPromptDialog(
             TextButton(
                 onClick = {
                     HapticHelper.performSelection(haptic, context)
-                    onDismissPrompt(dontAskAgain)
+                    onDismissPrompt(rememberChoice)
                 },
-                modifier = Modifier.heightIn(min = 48.dp)
-            , shapes = ButtonDefaults.shapes()) {
+                modifier = Modifier.heightIn(min = 48.dp),
+                shapes = ButtonDefaults.shapes()
+            ) {
                 Text(stringResource(R.string.rotation_prompt_cancel))
             }
         }

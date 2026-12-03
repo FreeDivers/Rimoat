@@ -11,6 +11,7 @@
     <string name="rotation_direction_landscape">左横向き</string>
     <string name="rotation_direction_reverse_landscape">右横向き</string>
     <string name="settings_auto_rotate_screen">自動回転</string>
+    <string name="settings_rotation_external_prompt">外部接続時に確認する</string>
     <string name="settings_rotation_condition">条件</string>
     <string name="rotation_condition_external_only">外部接続時のみ</string>
     <string name="rotation_condition_always">常に</string>
@@ -19,9 +20,9 @@
     <string name="rotation_scope_all_screens">全画面</string>
     <string name="screen_rotate_screen">画面を回転</string>
     <string name="screen_restore_orientation">画面の向きを戻す</string>
-    <string name="rotation_prompt_title">画面を回転しますか？</string>
-    <string name="rotation_prompt_message">外部赤外線デバイスが接続されています。赤外線ポートを家電に向けやすいよう画面を回転しますか？</string>
-    <string name="rotation_prompt_dont_ask_again">次回から表示しない</string>
+    <string name="rotation_prompt_title">画面を回転</string>
+    <string name="rotation_prompt_message">外部赤外線デバイスが接続されています。赤外線ポートを家電に向けやすいよう%1$sに切り替えますか？</string>
+    <string name="rotation_prompt_remember">この選択を記憶する</string>
     <string name="rotation_prompt_confirm">回転する</string>
     <string name="rotation_prompt_cancel">回転しない</string>
     <string name="settings_usb_permission_mode">外部 USB 機器の権限</string>

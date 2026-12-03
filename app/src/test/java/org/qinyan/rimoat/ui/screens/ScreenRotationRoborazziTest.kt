@@ -307,7 +307,10 @@ class ScreenRotationRoborazziTest {
 
             // 1. Entering RemoteControlScreen with external IR connected shows the prompt dialog
             composeRule.onNodeWithText(app.getString(R.string.rotation_prompt_title)).assertIsDisplayed()
-            composeRule.onNodeWithText(app.getString(R.string.rotation_prompt_dont_ask_again)).assertIsDisplayed()
+            composeRule.onNodeWithText(
+                app.getString(R.string.rotation_prompt_message, app.getString(R.string.rotation_direction_reverse_portrait))
+            ).assertIsDisplayed()
+            composeRule.onNodeWithText(app.getString(R.string.rotation_prompt_remember)).assertIsDisplayed()
             screenshotErrors.checkSucceeds {
                 composeRule.onNode(isDialog()).captureRoboImage(
                     filePath = "src/test/screenshots/rotation_prompt_dialog.webp",
@@ -337,12 +340,13 @@ class ScreenRotationRoborazziTest {
             composeRule.waitForIdle()
 
             composeRule.onNodeWithText(app.getString(R.string.rotation_prompt_title)).assertIsDisplayed()
-            // Check "Don't ask again" and dismiss
-            composeRule.onNodeWithText(app.getString(R.string.rotation_prompt_dont_ask_again)).performClick()
+            // Check "Remember my choice" and dismiss
+            composeRule.onNodeWithText(app.getString(R.string.rotation_prompt_remember)).performClick()
             composeRule.onNodeWithText(app.getString(R.string.rotation_prompt_cancel)).performClick()
             composeRule.waitForIdle()
 
             assertTrue(themePreferences.suppressRotationPrompt.value)
+            assertFalse(themePreferences.autoRotateScreen.value)
             composeRule.onNodeWithContentDescription(app.getString(R.string.screen_rotate_screen)).assertIsDisplayed()
 
             // 3. Navigate to Code Matching Wizard screen -> prompt is suppressed, top bar rotate button is present
@@ -410,17 +414,27 @@ class ScreenRotationRoborazziTest {
             composeRule.waitForIdle()
 
             val autoRotateTitle = app.getString(R.string.settings_auto_rotate_screen)
+            val externalPromptTitle = app.getString(R.string.settings_rotation_external_prompt)
             val conditionTitle = app.getString(R.string.settings_rotation_condition)
             val scopeTitle = app.getString(R.string.settings_rotation_scope)
 
-            composeRule.onNode(hasScrollAction()).performScrollToNode(hasText(autoRotateTitle))
+            composeRule.onNode(hasScrollAction()).performScrollToNode(hasText(externalPromptTitle))
             composeRule.waitForIdle()
 
             composeRule.onNodeWithText(app.getString(R.string.settings_group_rotation)).assertIsDisplayed()
             composeRule.onNodeWithText(app.getString(R.string.settings_rotation_direction)).assertIsDisplayed()
             composeRule.onNodeWithText(autoRotateTitle).assertIsDisplayed()
+            composeRule.onNodeWithText(externalPromptTitle).assertIsDisplayed()
             composeRule.onNodeWithText(conditionTitle).assertDoesNotExist()
             composeRule.onNodeWithText(scopeTitle).assertDoesNotExist()
+
+            // Toggle external IR prompt switch off and back on when auto-rotate is off
+            composeRule.onNodeWithText(externalPromptTitle).performClick()
+            composeRule.waitForIdle()
+            assertTrue(themePreferences.suppressRotationPrompt.value)
+            composeRule.onNodeWithText(externalPromptTitle).performClick()
+            composeRule.waitForIdle()
+            assertFalse(themePreferences.suppressRotationPrompt.value)
 
             // Toggle Auto-rotate screen ON -> sub-options expand inside the bordered sub-box
             composeRule.onNodeWithText(autoRotateTitle).performClick()
@@ -429,6 +443,7 @@ class ScreenRotationRoborazziTest {
 
             composeRule.onNode(hasScrollAction()).performScrollToNode(hasText(scopeTitle))
             composeRule.waitForIdle()
+            composeRule.onNodeWithText(externalPromptTitle).assertDoesNotExist()
             composeRule.onNodeWithText(conditionTitle).assertIsDisplayed()
             composeRule.onNodeWithText(scopeTitle).assertIsDisplayed()
 
@@ -608,5 +623,120 @@ class ScreenRotationRoborazziTest {
             ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED,
             composeRule.activity.requestedOrientation
         )
+    }
+
+    @Test
+    fun rememberChoiceConfirmEnablesAutoRotateAndReflectsConfiguredDirection() {
+        val app = RuntimeEnvironment.getApplication()
+        AppStrings.initialize(app)
+        val themePreferences = ThemePreferences(app).apply {
+            setAutoRotateScreen(false)
+            setSuppressRotationPrompt(false)
+            setRotationDirection(ScreenRotationDirection.LANDSCAPE)
+            setRotationCondition(ScreenRotationCondition.EXTERNAL_ONLY)
+            setRotationScope(ScreenRotationScope.REMOTE_AND_MATCHING)
+        }
+        var currentPage by mutableStateOf("remote_1")
+
+        composeRule.setContent {
+            IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                ScreenRotationHost(
+                    themePreferences = themePreferences,
+                    isTargetRotationScreen = currentPage != "home",
+                    targetScreenKey = currentPage,
+                    isExternalIrConnected = true
+                ) {}
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText(
+            app.getString(R.string.rotation_prompt_message, app.getString(R.string.rotation_direction_landscape))
+        ).assertIsDisplayed()
+        composeRule.onNodeWithText(app.getString(R.string.rotation_prompt_remember)).performClick()
+        composeRule.onNodeWithText(app.getString(R.string.rotation_prompt_confirm)).performClick()
+        composeRule.waitForIdle()
+
+        assertTrue(themePreferences.autoRotateScreen.value)
+        assertFalse(themePreferences.suppressRotationPrompt.value)
+        assertEquals(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE, composeRule.activity.requestedOrientation)
+
+        // Leaving and re-entering a different remote screen auto-rotates without prompting again.
+        currentPage = "home"
+        composeRule.waitForIdle()
+        assertEquals(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED, composeRule.activity.requestedOrientation)
+
+        currentPage = "remote_2"
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(app.getString(R.string.rotation_prompt_title)).assertDoesNotExist()
+        assertEquals(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE, composeRule.activity.requestedOrientation)
+    }
+
+    @Test
+    fun dismissRequestDoesNotPersistRememberChoice() {
+        val app = RuntimeEnvironment.getApplication()
+        AppStrings.initialize(app)
+        val themePreferences = ThemePreferences(app).apply {
+            setAutoRotateScreen(false)
+            setSuppressRotationPrompt(false)
+            setRotationDirection(ScreenRotationDirection.REVERSE_PORTRAIT)
+        }
+
+        composeRule.setContent {
+            IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                ScreenRotationHost(
+                    themePreferences = themePreferences,
+                    isTargetRotationScreen = true,
+                    targetScreenKey = "remote_back",
+                    isExternalIrConnected = true
+                ) {}
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText(app.getString(R.string.rotation_prompt_remember)).performClick()
+        composeRule.waitForIdle()
+
+        // Pressing Back triggers Dialog onDismissRequest without invoking confirm/cancel buttons.
+        androidx.test.espresso.Espresso.pressBack()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText(app.getString(R.string.rotation_prompt_title)).assertDoesNotExist()
+        assertFalse(themePreferences.suppressRotationPrompt.value)
+        assertFalse(themePreferences.autoRotateScreen.value)
+    }
+
+    @Test
+    @Config(qualifiers = "zh-rCN-w320dp-h480dp-mdpi")
+    fun rotationPromptLargeTextKeepsCheckboxAndButtonsReachable() {
+        val app = RuntimeEnvironment.getApplication()
+        AppStrings.initialize(app)
+        RuntimeEnvironment.setFontScale(2f)
+        val themePreferences = ThemePreferences(app).apply {
+            setAutoRotateScreen(false)
+            setSuppressRotationPrompt(false)
+            setRotationDirection(ScreenRotationDirection.REVERSE_PORTRAIT)
+        }
+        try {
+            composeRule.setContent {
+                IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                    ScreenRotationHost(
+                        themePreferences = themePreferences,
+                        isTargetRotationScreen = true,
+                        targetScreenKey = "remote_large",
+                        isExternalIrConnected = true
+                    ) {}
+                }
+            }
+            composeRule.waitForIdle()
+            assertEquals(2f, app.resources.configuration.fontScale, 0.01f)
+            composeRule.onNodeWithText(app.getString(R.string.rotation_prompt_title)).assertIsDisplayed()
+            composeRule.onNodeWithText(app.getString(R.string.rotation_prompt_remember)).performScrollTo().performClick()
+            composeRule.onNodeWithText(app.getString(R.string.rotation_prompt_confirm)).assertIsDisplayed().performClick()
+            composeRule.waitForIdle()
+            assertTrue(themePreferences.autoRotateScreen.value)
+        } finally {
+            RuntimeEnvironment.setFontScale(1f)
+        }
     }
 }

@@ -11,6 +11,7 @@
     <string name="rotation_direction_landscape">左横屏</string>
     <string name="rotation_direction_reverse_landscape">右横屏</string>
     <string name="settings_auto_rotate_screen">自动旋转</string>
+    <string name="settings_rotation_external_prompt">外置接入时提示</string>
     <string name="settings_rotation_condition">触发条件</string>
     <string name="rotation_condition_external_only">外置接入时</string>
     <string name="rotation_condition_always">始终</string>
@@ -19,9 +20,9 @@
     <string name="rotation_scope_all_screens">所有界面</string>
     <string name="screen_rotate_screen">旋转屏幕</string>
     <string name="screen_restore_orientation">恢复屏幕方向</string>
-    <string name="rotation_prompt_title">是否旋转手机屏幕？</string>
-    <string name="rotation_prompt_message">检测到外置红外设备已接入，是否将画面旋转以便将外置红外接口对准电器操作？</string>
-    <string name="rotation_prompt_dont_ask_again">不再提示</string>
+    <string name="rotation_prompt_title">旋转屏幕</string>
+    <string name="rotation_prompt_message">检测到外置红外设备已接入，是否切换为%1$s，以便将外置红外接口对准电器操作？</string>
+    <string name="rotation_prompt_remember">记住我的选择</string>
     <string name="rotation_prompt_confirm">旋转</string>
     <string name="rotation_prompt_cancel">暂不旋转</string>
     <string name="settings_usb_permission_mode">外置 USB 授权</string>

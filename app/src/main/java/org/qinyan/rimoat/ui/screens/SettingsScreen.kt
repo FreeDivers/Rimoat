@@ -99,6 +99,7 @@ internal fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, on
     val autoRotateScreen by viewModel.autoRotateScreen.collectAsStateWithLifecycle()
     val rotationCondition by viewModel.rotationCondition.collectAsStateWithLifecycle()
     val rotationScope by viewModel.rotationScope.collectAsStateWithLifecycle()
+    val suppressRotationPrompt by viewModel.suppressRotationPrompt.collectAsStateWithLifecycle()
     val externalUsbPermissionMode by viewModel.externalUsbPermissionMode.collectAsStateWithLifecycle()
     val errorMessage by backupViewModel.errorMessage.collectAsStateWithLifecycle()
     val errorAppMessage by backupViewModel.errorAppMessage.collectAsStateWithLifecycle()
@@ -430,6 +431,58 @@ internal fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, on
                                                     titleStyle = MaterialTheme.typography.bodyMedium
                                                 )
                                             }
+                                        }
+                                    }
+                                }
+                                ExpandSection(visible = !autoRotateScreen) {
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        HorizontalDivider(
+                                            modifier = Modifier.padding(horizontal = 16.dp),
+                                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
+                                        )
+                                        Surface(
+                                            shape = MaterialTheme.shapes.large,
+                                            color = if (ExpressiveSurface.isDark) {
+                                                MaterialTheme.colorScheme.surfaceContainer
+                                            } else {
+                                                MaterialTheme.colorScheme.surfaceContainerLow
+                                            },
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(start = 16.dp, end = 12.dp)
+                                        ) {
+                                            val promptEnabled = !suppressRotationPrompt
+                                            ListItem(
+                                                modifier = Modifier.toggleable(
+                                                    value = promptEnabled,
+                                                    enabled = screenActive,
+                                                    role = Role.Switch,
+                                                    onValueChange = { enabled ->
+                                                        viewModel.setSuppressRotationPrompt(!enabled)
+                                                    }
+                                                ).heightIn(min = 64.dp),
+                                                colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
+                                                headlineContent = {
+                                                    Text(
+                                                        text = stringResource(R.string.settings_rotation_external_prompt),
+                                                        style = MaterialTheme.typography.bodyMedium
+                                                    )
+                                                },
+                                                leadingContent = {
+                                                    Icon(
+                                                        Icons.Rounded.Usb,
+                                                        null,
+                                                        Modifier.size(24.dp),
+                                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                },
+                                                trailingContent = {
+                                                    Switch(checked = promptEnabled, onCheckedChange = null)
+                                                }
+                                            )
                                         }
                                     }
                                 }
