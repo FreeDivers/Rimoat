@@ -13,9 +13,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Usb
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -44,6 +47,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.qinyan.rimoat.R
+import org.qinyan.rimoat.data.ExternalUsbPermissionMode
 import org.qinyan.rimoat.data.ThemePreferences
 import org.qinyan.rimoat.hardware.IrTransmitterManager
 import org.qinyan.rimoat.hardware.TransmitterType
@@ -71,8 +75,7 @@ internal sealed interface ExternalUsbPermissionAction {
 internal fun resolveExternalUsbPermissionAction(
     isResumed: Boolean,
     usbDevices: List<UsbAccessState>,
-    autoRequestPermission: Boolean,
-    suppressPrompt: Boolean,
+    permissionMode: ExternalUsbPermissionMode,
     handledDeviceNames: Set<String>,
     externalPromptBlocking: Boolean = false
 ): ExternalUsbPermissionAction {
@@ -90,10 +93,10 @@ internal fun resolveExternalUsbPermissionAction(
                 device.deviceName !in handledDeviceNames
         } ?: return ExternalUsbPermissionAction.None
     if (externalPromptBlocking) return ExternalUsbPermissionAction.None
-    return when {
-        autoRequestPermission -> ExternalUsbPermissionAction.AutoRequest(nextDevice)
-        suppressPrompt -> ExternalUsbPermissionAction.None
-        else -> ExternalUsbPermissionAction.ShowPrompt(nextDevice)
+    return when (permissionMode) {
+        ExternalUsbPermissionMode.AUTO_REQUEST -> ExternalUsbPermissionAction.AutoRequest(nextDevice)
+        ExternalUsbPermissionMode.NEVER_ASK -> ExternalUsbPermissionAction.None
+        ExternalUsbPermissionMode.ASK_EVERY_TIME -> ExternalUsbPermissionAction.ShowPrompt(nextDevice)
     }
 }
 
@@ -110,16 +113,13 @@ fun ExternalUsbPermissionHost(
     content: @Composable (isUsbPromptActive: Boolean) -> Unit
 ) {
     val usbDevices by transmitterManager.usbDevices.collectAsStateWithLifecycle()
-    val autoRequestPermission by themePreferences.autoRequestUsbPermission.collectAsStateWithLifecycle()
-    val suppressPrompt by themePreferences.suppressUsbPermissionPrompt.collectAsStateWithLifecycle()
+    val permissionMode by themePreferences.externalUsbPermissionMode.collectAsStateWithLifecycle()
 
     ExternalUsbPermissionHostContent(
         usbDevices = usbDevices,
-        autoRequestPermission = autoRequestPermission,
-        suppressPrompt = suppressPrompt,
+        permissionMode = permissionMode,
         onRequestPermission = transmitterManager::requestUsbPermission,
-        onSetAutoRequestPermission = themePreferences::setAutoRequestUsbPermission,
-        onSetSuppressPrompt = themePreferences::setSuppressUsbPermissionPrompt,
+        onSetPermissionMode = themePreferences::setExternalUsbPermissionMode,
         externalPromptBlocking = externalPromptBlocking,
         content = content
     )
@@ -128,11 +128,9 @@ fun ExternalUsbPermissionHost(
 @Composable
 internal fun ExternalUsbPermissionHostContent(
     usbDevices: List<UsbAccessState>,
-    autoRequestPermission: Boolean,
-    suppressPrompt: Boolean,
+    permissionMode: ExternalUsbPermissionMode,
     onRequestPermission: (String) -> Unit,
-    onSetAutoRequestPermission: (Boolean) -> Unit,
-    onSetSuppressPrompt: (Boolean) -> Unit,
+    onSetPermissionMode: (ExternalUsbPermissionMode) -> Unit,
     externalPromptBlocking: Boolean = false,
     content: @Composable (isUsbPromptActive: Boolean) -> Unit
 ) {
@@ -171,16 +169,14 @@ internal fun ExternalUsbPermissionHostContent(
     val action = remember(
         isResumed,
         usbDevices,
-        autoRequestPermission,
-        suppressPrompt,
+        permissionMode,
         activeHandled,
         externalPromptBlocking
     ) {
         resolveExternalUsbPermissionAction(
             isResumed = isResumed,
             usbDevices = usbDevices,
-            autoRequestPermission = autoRequestPermission,
-            suppressPrompt = suppressPrompt,
+            permissionMode = permissionMode,
             handledDeviceNames = activeHandled,
             externalPromptBlocking = externalPromptBlocking
         )
@@ -211,14 +207,14 @@ internal fun ExternalUsbPermissionHostContent(
                 onConfirmAuthorize = { rememberChoice ->
                     handledDeviceNames = activeHandled + promptDevice.deviceName
                     if (rememberChoice) {
-                        onSetAutoRequestPermission(true)
+                        onSetPermissionMode(ExternalUsbPermissionMode.AUTO_REQUEST)
                     }
                     onRequestPermission(promptDevice.deviceName)
                 },
                 onDismissPrompt = { rememberChoice ->
                     handledDeviceNames = activeHandled + promptDevice.deviceName
                     if (rememberChoice) {
-                        onSetSuppressPrompt(true)
+                        onSetPermissionMode(ExternalUsbPermissionMode.NEVER_ASK)
                     }
                 }
             )
@@ -256,7 +252,8 @@ fun ExternalUsbPermissionDialog(
     val deviceDisplayName = formatExternalUsbDeviceName(device)
 
     MotionAlertDialog(
-        onDismissRequest = { onDismissPrompt(rememberChoice) },
+        onDismissRequest = { onDismissPrompt(false) },
+        icon = { Icon(Icons.Rounded.Usb, contentDescription = null) },
         title = {
             SilenceWindowClickSounds()
             Text(

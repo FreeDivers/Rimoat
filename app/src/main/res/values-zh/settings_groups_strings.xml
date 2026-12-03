@@ -24,11 +24,14 @@
     <string name="rotation_prompt_dont_ask_again">不再提示</string>
     <string name="rotation_prompt_confirm">旋转</string>
     <string name="rotation_prompt_cancel">暂不旋转</string>
-    <string name="settings_auto_request_usb_permission">接入外置设备时自动申请授权</string>
+    <string name="settings_usb_permission_mode">外置 USB 授权</string>
+    <string name="settings_usb_permission_ask_every_time">每次询问</string>
+    <string name="settings_usb_permission_auto_request">自动申请</string>
+    <string name="settings_usb_permission_never_ask">不再提示</string>
     <string name="usb_permission_device_with_product">%1$s（%2$s）</string>
-    <string name="usb_permission_prompt_title">是否授权外置红外设备？</string>
-    <string name="usb_permission_prompt_message">检测到外置红外设备已接入：%1$s。需要授予系统 USB 权限才能在软件中使用，是否立即授权？</string>
+    <string name="usb_permission_prompt_title">授权外置红外设备</string>
+    <string name="usb_permission_prompt_message">检测到外置红外设备：%1$s。需要授予系统 USB 权限后才能使用。</string>
     <string name="usb_permission_prompt_remember">记住我的选择</string>
     <string name="usb_permission_prompt_confirm">授权</string>
-    <string name="usb_permission_prompt_cancel">取消</string>
+    <string name="usb_permission_prompt_cancel">暂不授权</string>
 </resources>

@@ -82,7 +82,8 @@ internal fun MotionAlertDialog(
     containerColor: Color = AlertDialogDefaults.containerColor,
     properties: DialogProperties = DialogProperties(),
     animateSize: Boolean = true,
-    stableWindowHeight: Dp = Dp.Unspecified
+    stableWindowHeight: Dp = Dp.Unspecified,
+    icon: (@Composable () -> Unit)? = null
 ) {
     val centeredContent = if (stableWindowHeight == Dp.Unspecified) Modifier else {
         Modifier.centerDialogContent(stableWindowHeight, onDismissRequest.takeIf { properties.dismissOnClickOutside })
@@ -95,6 +96,9 @@ internal fun MotionAlertDialog(
         },
         modifier = modifier.dialogMotion(animateSize).then(centeredContent),
         dismissButton = dismissButton?.let { content ->
+            { SoundEffectOnInteraction(enabled = false, content = content) }
+        },
+        icon = icon?.let { content ->
             { SoundEffectOnInteraction(enabled = false, content = content) }
         },
         title = title?.let { content ->

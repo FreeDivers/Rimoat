@@ -15,13 +15,18 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
@@ -36,7 +41,6 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -45,6 +49,7 @@ import org.junit.runner.RunWith
 import org.qinyan.rimoat.PageViewModelFixture
 import org.qinyan.rimoat.R
 import org.qinyan.rimoat.data.BackupFileStore
+import org.qinyan.rimoat.data.ExternalUsbPermissionMode
 import org.qinyan.rimoat.data.RemoteRepository
 import org.qinyan.rimoat.data.ThemePreferences
 import org.qinyan.rimoat.hardware.IrTransmitterManager
@@ -177,7 +182,7 @@ class ExternalUsbPermissionRoborazziTest {
     }
 
     @Test
-    fun darkDialogOmitsGenericProductNameAndHandlesCancelCallback() {
+    fun darkDialogOmitsGenericProductNameAndRemembersExplicitNotNowChoice() {
         val device = UsbAccessState(
             deviceName = "/dev/bus/usb/001/003",
             label = app.getString(R.string.msg_usb_ir_device),
@@ -223,11 +228,14 @@ class ExternalUsbPermissionRoborazziTest {
         composeRule.onNodeWithText(expectedMessage).assertIsDisplayed()
         captureDialog("external_usb_permission_dialog_dark")
 
+        composeRule.onNodeWithText(app.getString(R.string.usb_permission_prompt_remember))
+            .performClick()
+            .assertIsOn()
         composeRule.onNodeWithText(app.getString(R.string.usb_permission_prompt_cancel)).performClick()
         composeRule.waitForIdle()
 
         assertEquals(null, confirmedRemember)
-        assertEquals(false, dismissedRemember)
+        assertEquals(true, dismissedRemember)
         assertEquals(0, clickSounds)
     }
 
@@ -281,13 +289,13 @@ class ExternalUsbPermissionRoborazziTest {
     }
 
     @Test
-    fun settingsSwitchTogglesAutoRequestAndResetsPromptSuppression() {
+    fun settingsChoiceShowsRememberedSuppressionAndCanSelectAllThreeModes() {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val repository = RemoteRepository(app, scope)
         runBlocking { repository.awaitLoaded() }
         val transmitterManager = IrTransmitterManager(app, scope)
         val themePreferences = ThemePreferences(app).apply {
-            setSuppressUsbPermissionPrompt(true)
+            setExternalUsbPermissionMode(ExternalUsbPermissionMode.NEVER_ASK)
         }
         val vm = PageViewModelFixture(
             repository = repository,
@@ -308,25 +316,54 @@ class ExternalUsbPermissionRoborazziTest {
             }
             composeRule.waitForIdle()
 
-            val switchTitle = app.getString(R.string.settings_auto_request_usb_permission)
-            composeRule.onNode(hasScrollAction()).performScrollToNode(hasText(switchTitle))
-            composeRule.waitForIdle()
-            composeRule.onNodeWithText(switchTitle).assertIsDisplayed().assertIsOff()
+            val title = app.getString(R.string.settings_usb_permission_mode)
+            val askLabel = app.getString(R.string.settings_usb_permission_ask_every_time)
+            val autoLabel = app.getString(R.string.settings_usb_permission_auto_request)
+            val neverLabel = app.getString(R.string.settings_usb_permission_never_ask)
+            val row = composeRule.onNodeWithText(title)
+            val popup = isPopup()
+            val askOption = composeRule.onNode(hasText(askLabel) and hasAnyAncestor(popup))
+            val autoOption = composeRule.onNode(hasText(autoLabel) and hasAnyAncestor(popup))
+            val neverOption = composeRule.onNode(hasText(neverLabel) and hasAnyAncestor(popup))
 
-            // Turn ON -> autoRequest = true, suppress = false
-            composeRule.onNodeWithText(switchTitle).performClick()
-            composeRule.waitForIdle()
-            composeRule.onNodeWithText(switchTitle).assertIsOn()
-            assertTrue(themePreferences.autoRequestUsbPermission.value)
-            assertFalse(themePreferences.suppressUsbPermissionPrompt.value)
+            composeRule.onNode(hasScrollAction()).performScrollToNode(hasText(title))
+            composeRule.onNode(hasText(title) and hasText(neverLabel)).assertIsDisplayed()
 
-            // Turn OFF -> autoRequest = false, suppress = false
-            themePreferences.setSuppressUsbPermissionPrompt(true)
-            composeRule.onNodeWithText(switchTitle).performClick()
-            composeRule.waitForIdle()
-            composeRule.onNodeWithText(switchTitle).assertIsOff()
-            assertFalse(themePreferences.autoRequestUsbPermission.value)
-            assertFalse(themePreferences.suppressUsbPermissionPrompt.value)
+            row.performClick()
+            neverOption.assertIsSelected()
+            askOption.assertIsNotSelected()
+            autoOption.assertIsNotSelected()
+            screenshotErrors.checkSucceeds {
+                composeRule.onNode(popup).assertIsDisplayed().captureRoboImage(
+                    "src/test/screenshots/external_usb_permission_settings_choices.webp",
+                    roborazziOptions = screenshotOptions
+                )
+            }
+
+            askOption.performClick()
+            composeRule.onNode(popup).assertDoesNotExist()
+            composeRule.onNode(hasText(title) and hasText(askLabel)).assertIsDisplayed()
+            assertEquals(ExternalUsbPermissionMode.ASK_EVERY_TIME, themePreferences.externalUsbPermissionMode.value)
+            screenshotErrors.checkSucceeds {
+                composeRule.onRoot().captureRoboImage(
+                    "src/test/screenshots/external_usb_permission_settings_restored.webp",
+                    roborazziOptions = screenshotOptions
+                )
+            }
+
+            row.performClick()
+            askOption.assertIsSelected()
+            autoOption.performClick()
+            composeRule.onNode(popup).assertDoesNotExist()
+            composeRule.onNode(hasText(title) and hasText(autoLabel)).assertIsDisplayed()
+            assertEquals(ExternalUsbPermissionMode.AUTO_REQUEST, themePreferences.externalUsbPermissionMode.value)
+
+            row.performClick()
+            autoOption.assertIsSelected()
+            neverOption.performClick()
+            composeRule.onNode(popup).assertDoesNotExist()
+            composeRule.onNode(hasText(title) and hasText(neverLabel)).assertIsDisplayed()
+            assertEquals(ExternalUsbPermissionMode.NEVER_ASK, themePreferences.externalUsbPermissionMode.value)
         } finally {
             transmitterManager.release()
             runBlocking { scope.coroutineContext[Job]!!.cancelAndJoin() }

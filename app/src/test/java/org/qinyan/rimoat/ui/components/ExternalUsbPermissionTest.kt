@@ -5,11 +5,15 @@ import android.app.PendingIntent
 import android.content.Context
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
+import android.os.SystemClock
+import android.view.MotionEvent
+import androidx.activity.ComponentDialog
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -17,6 +21,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -31,6 +36,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.qinyan.rimoat.R
+import org.qinyan.rimoat.data.ExternalUsbPermissionMode
 import org.qinyan.rimoat.data.PortablePreferenceStore
 import org.qinyan.rimoat.data.PortablePreferences
 import org.qinyan.rimoat.data.ThemePreferences
@@ -47,6 +53,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowDialog
 import org.robolectric.util.ReflectionHelpers
 
 @RunWith(RobolectricTestRunner::class)
@@ -90,8 +97,7 @@ class ExternalUsbPermissionTest {
         val actionWithOnlyAudioAndBuiltIn = resolveExternalUsbPermissionAction(
             isResumed = true,
             usbDevices = listOf(audio, builtIn, mock),
-            autoRequestPermission = false,
-            suppressPrompt = false,
+            permissionMode = ExternalUsbPermissionMode.ASK_EVERY_TIME,
             handledDeviceNames = emptySet()
         )
         assertEquals(ExternalUsbPermissionAction.None, actionWithOnlyAudioAndBuiltIn)
@@ -100,8 +106,7 @@ class ExternalUsbPermissionTest {
             val action = resolveExternalUsbPermissionAction(
                 isResumed = true,
                 usbDevices = listOf(audio, builtIn, supported),
-                autoRequestPermission = false,
-                suppressPrompt = false,
+                permissionMode = ExternalUsbPermissionMode.ASK_EVERY_TIME,
                 handledDeviceNames = emptySet()
             )
             assertEquals(ExternalUsbPermissionAction.ShowPrompt(supported), action)
@@ -109,36 +114,44 @@ class ExternalUsbPermissionTest {
     }
 
     @Test
-    fun themePreferencesAndSettingsViewModelLinkAutoRequestAndSuppressFlagsWithoutPortableStore() {
+    fun themePreferencesAndSettingsViewModelMapLegacyFlagsAndSaveAllModesLocally() {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val transmitterManager = IrTransmitterManager(app, scope)
         try {
+            val stored = app.getSharedPreferences("rimoat_theme_prefs", Context.MODE_PRIVATE)
             val prefs = ThemePreferences(app)
             val vm = SettingsViewModel(prefs, transmitterManager)
 
-            assertFalse(vm.autoRequestUsbPermission.value)
-            assertFalse(vm.suppressUsbPermissionPrompt.value)
+            assertEquals(ExternalUsbPermissionMode.ASK_EVERY_TIME, vm.externalUsbPermissionMode.value)
 
-            vm.setSuppressUsbPermissionPrompt(true)
-            assertTrue(prefs.suppressUsbPermissionPrompt.value)
-            assertTrue(vm.suppressUsbPermissionPrompt.value)
+            val legacyModes = listOf(
+                Triple(false, false, ExternalUsbPermissionMode.ASK_EVERY_TIME),
+                Triple(true, false, ExternalUsbPermissionMode.AUTO_REQUEST),
+                Triple(false, true, ExternalUsbPermissionMode.NEVER_ASK),
+                Triple(true, true, ExternalUsbPermissionMode.AUTO_REQUEST)
+            )
+            for ((autoRequest, suppressPrompt, mode) in legacyModes) {
+                stored.edit()
+                    .putBoolean("auto_request_usb_permission", autoRequest)
+                    .putBoolean("suppress_usb_permission_prompt", suppressPrompt)
+                    .apply()
+                composeRule.runOnIdle {
+                    assertEquals(mode, prefs.externalUsbPermissionMode.value)
+                    assertEquals(mode, vm.externalUsbPermissionMode.value)
+                    assertEquals(mode, ThemePreferences(app).externalUsbPermissionMode.value)
+                }
+            }
 
-            // Turning ON resets suppress flag.
-            vm.setAutoRequestUsbPermission(true)
-            assertTrue(vm.autoRequestUsbPermission.value)
-            assertFalse(vm.suppressUsbPermissionPrompt.value)
+            for ((autoRequest, suppressPrompt, mode) in legacyModes.dropLast(1)) {
+                vm.setExternalUsbPermissionMode(mode)
+                assertEquals(mode, prefs.externalUsbPermissionMode.value)
+                assertEquals(mode, vm.externalUsbPermissionMode.value)
+                assertEquals(autoRequest, stored.getBoolean("auto_request_usb_permission", false))
+                assertEquals(suppressPrompt, stored.getBoolean("suppress_usb_permission_prompt", false))
 
-            // Turning OFF also resets suppress flag so users can restore per-connection prompts.
-            vm.setSuppressUsbPermissionPrompt(true)
-            assertTrue(vm.suppressUsbPermissionPrompt.value)
-            vm.setAutoRequestUsbPermission(false)
-            assertFalse(vm.autoRequestUsbPermission.value)
-            assertFalse(vm.suppressUsbPermissionPrompt.value)
-
-            // PortablePreferenceStore only touches theme flags and leaves USB permission flags intact.
-            vm.setAutoRequestUsbPermission(true)
-            PortablePreferenceStore.write(app, PortablePreferences(dynamicColors = true, pureBlack = false))
-            assertTrue(ThemePreferences(app).autoRequestUsbPermission.value)
+                PortablePreferenceStore.write(app, PortablePreferences(dynamicColors = true, pureBlack = false))
+                assertEquals(mode, ThemePreferences(app).externalUsbPermissionMode.value)
+            }
         } finally {
             transmitterManager.release()
             runBlocking { scope.coroutineContext[Job]!!.cancelAndJoin() }
@@ -156,11 +169,9 @@ class ExternalUsbPermissionTest {
                 IrRemoteTheme(darkTheme = false, dynamicColor = false) {
                     ExternalUsbPermissionHostContent(
                         usbDevices = listOf(device),
-                        autoRequestPermission = false,
-                        suppressPrompt = false,
+                        permissionMode = ExternalUsbPermissionMode.ASK_EVERY_TIME,
                         onRequestPermission = { name: String -> requested += name },
-                        onSetAutoRequestPermission = {},
-                        onSetSuppressPrompt = {}
+                        onSetPermissionMode = {}
                     ) {}
                 }
             }
@@ -189,27 +200,23 @@ class ExternalUsbPermissionTest {
         composeRule.setContent {
             CompositionLocalProvider(LocalLifecycleOwner provides lifecycleOwner) {
                 IrRemoteTheme(darkTheme = false, dynamicColor = false) {
-                    val autoRequest = prefs.autoRequestUsbPermission.value
-                    val suppress = prefs.suppressUsbPermissionPrompt.value
+                    val mode by prefs.externalUsbPermissionMode.collectAsStateWithLifecycle()
                     ExternalUsbPermissionHostContent(
                         usbDevices = devices,
-                        autoRequestPermission = autoRequest,
-                        suppressPrompt = suppress,
+                        permissionMode = mode,
                         onRequestPermission = { name: String -> requested += name },
-                        onSetAutoRequestPermission = prefs::setAutoRequestUsbPermission,
-                        onSetSuppressPrompt = prefs::setSuppressUsbPermissionPrompt
+                        onSetPermissionMode = prefs::setExternalUsbPermissionMode
                     ) {}
                 }
             }
         }
         composeRule.waitForIdle()
 
-        // 1. Dismiss without remember: ignores current connection only; replug prompts again.
+        // Unremembered choices apply to the current connection.
         composeRule.onNodeWithText(app.getString(R.string.usb_permission_prompt_title)).assertIsDisplayed()
         composeRule.onNodeWithText(app.getString(R.string.usb_permission_prompt_cancel)).performClick()
         composeRule.waitForIdle()
-        assertFalse(prefs.suppressUsbPermissionPrompt.value)
-        assertFalse(prefs.autoRequestUsbPermission.value)
+        assertEquals(ExternalUsbPermissionMode.ASK_EVERY_TIME, prefs.externalUsbPermissionMode.value)
         composeRule.onNodeWithText(app.getString(R.string.usb_permission_prompt_title)).assertDoesNotExist()
 
         // Unplug and replug -> prompts again.
@@ -219,12 +226,10 @@ class ExternalUsbPermissionTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithText(app.getString(R.string.usb_permission_prompt_title)).assertIsDisplayed()
 
-        // 2. Dismiss WITH remember -> persists suppressUsbPermissionPrompt = true.
         composeRule.onNodeWithText(app.getString(R.string.usb_permission_prompt_remember)).performClick()
         composeRule.onNodeWithText(app.getString(R.string.usb_permission_prompt_cancel)).performClick()
         composeRule.waitForIdle()
-        assertTrue(prefs.suppressUsbPermissionPrompt.value)
-        assertFalse(prefs.autoRequestUsbPermission.value)
+        assertEquals(ExternalUsbPermissionMode.NEVER_ASK, prefs.externalUsbPermissionMode.value)
 
         // Replug does not prompt while suppressed.
         devices = emptyList()
@@ -233,22 +238,72 @@ class ExternalUsbPermissionTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithText(app.getString(R.string.usb_permission_prompt_title)).assertDoesNotExist()
 
-        // 3. Toggling auto-request OFF clears suppressUsbPermissionPrompt, restoring prompt on next plug.
         devices = emptyList()
         composeRule.waitForIdle()
-        prefs.setAutoRequestUsbPermission(false)
-        assertFalse(prefs.suppressUsbPermissionPrompt.value)
+        prefs.setExternalUsbPermissionMode(ExternalUsbPermissionMode.ASK_EVERY_TIME)
         devices = listOf(deviceA)
         composeRule.waitForIdle()
         composeRule.onNodeWithText(app.getString(R.string.usb_permission_prompt_title)).assertIsDisplayed()
 
-        // 4. Confirm WITH remember -> requests permission and enables auto-request.
         composeRule.onNodeWithText(app.getString(R.string.usb_permission_prompt_remember)).performClick()
         composeRule.onNodeWithText(app.getString(R.string.usb_permission_prompt_confirm)).performClick()
         composeRule.waitForIdle()
         assertEquals(listOf(deviceA.deviceName), requested)
-        assertTrue(prefs.autoRequestUsbPermission.value)
-        assertFalse(prefs.suppressUsbPermissionPrompt.value)
+        assertEquals(ExternalUsbPermissionMode.AUTO_REQUEST, prefs.externalUsbPermissionMode.value)
+    }
+
+    @Test
+    fun backAndOutsideDismissIgnoreOnlyThisConnectionEvenWhenRememberIsChecked() {
+        val prefs = ThemePreferences(app)
+        val device = UsbAccessState("/dev/bus/usb/001/001", "CH340", granted = false, transmitterType = TransmitterType.USB_SERIAL)
+        var devices by mutableStateOf(listOf(device))
+        val requested = mutableListOf<String>()
+
+        composeRule.setContent {
+            IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                val mode by prefs.externalUsbPermissionMode.collectAsStateWithLifecycle()
+                ExternalUsbPermissionHostContent(
+                    usbDevices = devices,
+                    permissionMode = mode,
+                    onRequestPermission = { requested += it },
+                    onSetPermissionMode = prefs::setExternalUsbPermissionMode
+                ) {}
+            }
+        }
+
+        val title = composeRule.onNodeWithText(app.getString(R.string.usb_permission_prompt_title))
+        val rememberChoice = composeRule.onNodeWithText(app.getString(R.string.usb_permission_prompt_remember))
+        val dismissActions: List<(ComponentDialog) -> Unit> = listOf(
+            { it.onBackPressedDispatcher.onBackPressed() },
+            { dialog ->
+                val downTime = SystemClock.uptimeMillis()
+                for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+                    val event = MotionEvent.obtain(downTime, downTime, action, -1f, -1f, 0)
+                    try {
+                        assertTrue(dialog.dispatchTouchEvent(event))
+                    } finally {
+                        event.recycle()
+                    }
+                }
+            }
+        )
+
+        for (dismiss in dismissActions) {
+            title.assertIsDisplayed()
+            rememberChoice.performClick().assertIsOn()
+            composeRule.runOnIdle { dismiss(ShadowDialog.getLatestDialog() as ComponentDialog) }
+
+            title.assertDoesNotExist()
+            assertTrue(requested.isEmpty())
+            assertEquals(ExternalUsbPermissionMode.ASK_EVERY_TIME, prefs.externalUsbPermissionMode.value)
+            val stored = app.getSharedPreferences("rimoat_theme_prefs", Context.MODE_PRIVATE)
+            assertFalse(stored.getBoolean("suppress_usb_permission_prompt", false))
+
+            composeRule.runOnIdle { devices = emptyList() }
+            composeRule.waitForIdle()
+            composeRule.runOnIdle { devices = listOf(device) }
+            title.assertIsDisplayed()
+        }
     }
 
     @Test
@@ -263,16 +318,14 @@ class ExternalUsbPermissionTest {
                 IrRemoteTheme(darkTheme = false, dynamicColor = false) {
                     ExternalUsbPermissionHostContent(
                         usbDevices = devices,
-                        autoRequestPermission = true,
-                        suppressPrompt = false,
+                        permissionMode = ExternalUsbPermissionMode.AUTO_REQUEST,
                         onRequestPermission = { name: String ->
                             requested += name
                             devices = devices.map { state ->
                                 if (state.deviceName == name) state.copy(pending = true) else state
                             }
                         },
-                        onSetAutoRequestPermission = {},
-                        onSetSuppressPrompt = {}
+                        onSetPermissionMode = {}
                     ) {}
                 }
             }
@@ -311,16 +364,14 @@ class ExternalUsbPermissionTest {
                 IrRemoteTheme(darkTheme = false, dynamicColor = false) {
                     ExternalUsbPermissionHostContent(
                         usbDevices = devices,
-                        autoRequestPermission = true,
-                        suppressPrompt = false,
+                        permissionMode = ExternalUsbPermissionMode.AUTO_REQUEST,
                         onRequestPermission = { name: String ->
                             requested += name
                             devices = devices.map { state ->
                                 if (state.deviceName == name) state.copy(pending = true) else state
                             }
                         },
-                        onSetAutoRequestPermission = {},
-                        onSetSuppressPrompt = {}
+                        onSetPermissionMode = {}
                     ) {}
                 }
             }
@@ -395,11 +446,9 @@ class ExternalUsbPermissionTest {
                 IrRemoteTheme(darkTheme = false, dynamicColor = false) {
                     ExternalUsbPermissionHostContent(
                         usbDevices = devices,
-                        autoRequestPermission = false,
-                        suppressPrompt = false,
+                        permissionMode = ExternalUsbPermissionMode.ASK_EVERY_TIME,
                         onRequestPermission = {},
-                        onSetAutoRequestPermission = {},
-                        onSetSuppressPrompt = {},
+                        onSetPermissionMode = {},
                         externalPromptBlocking = rotationVisible
                     ) { usbBlocking ->
                         ScreenRotationHost(

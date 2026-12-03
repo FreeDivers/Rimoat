@@ -6,6 +6,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+enum class ExternalUsbPermissionMode {
+    ASK_EVERY_TIME,
+    AUTO_REQUEST,
+    NEVER_ASK
+}
+
 /**
  * Manages theme preferences: choosing between the app's custom built-in
  * green palette or Android's system dynamic colors (Material You).
@@ -43,11 +49,9 @@ class ThemePreferences(context: Context) {
     private val _suppressRotationPrompt = MutableStateFlow(prefs.getBoolean(KEY_SUPPRESS_ROTATION_PROMPT, false))
     val suppressRotationPrompt: StateFlow<Boolean> = _suppressRotationPrompt.asStateFlow()
 
-    private val _autoRequestUsbPermission = MutableStateFlow(prefs.getBoolean(KEY_AUTO_REQUEST_USB_PERMISSION, false))
-    val autoRequestUsbPermission: StateFlow<Boolean> = _autoRequestUsbPermission.asStateFlow()
-
-    private val _suppressUsbPermissionPrompt = MutableStateFlow(prefs.getBoolean(KEY_SUPPRESS_USB_PERMISSION_PROMPT, false))
-    val suppressUsbPermissionPrompt: StateFlow<Boolean> = _suppressUsbPermissionPrompt.asStateFlow()
+    private val _externalUsbPermissionMode = MutableStateFlow(readExternalUsbPermissionMode())
+    val externalUsbPermissionMode: StateFlow<ExternalUsbPermissionMode> =
+        _externalUsbPermissionMode.asStateFlow()
 
     private val preferenceListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         when (key) {
@@ -63,10 +67,8 @@ class ThemePreferences(context: Context) {
                 ScreenRotationScope.fromPreference(prefs.getString(KEY_ROTATION_SCOPE, null))
             KEY_SUPPRESS_ROTATION_PROMPT -> _suppressRotationPrompt.value =
                 prefs.getBoolean(KEY_SUPPRESS_ROTATION_PROMPT, false)
-            KEY_AUTO_REQUEST_USB_PERMISSION -> _autoRequestUsbPermission.value =
-                prefs.getBoolean(KEY_AUTO_REQUEST_USB_PERMISSION, false)
-            KEY_SUPPRESS_USB_PERMISSION_PROMPT -> _suppressUsbPermissionPrompt.value =
-                prefs.getBoolean(KEY_SUPPRESS_USB_PERMISSION_PROMPT, false)
+            KEY_AUTO_REQUEST_USB_PERMISSION, KEY_SUPPRESS_USB_PERMISSION_PROMPT ->
+                _externalUsbPermissionMode.value = readExternalUsbPermissionMode()
         }
     }
     init { prefs.registerOnSharedPreferenceChangeListener(preferenceListener) }
@@ -126,18 +128,22 @@ class ThemePreferences(context: Context) {
         _suppressRotationPrompt.value = suppressed
     }
 
-    fun setAutoRequestUsbPermission(enabled: Boolean) {
+    fun setExternalUsbPermissionMode(mode: ExternalUsbPermissionMode) {
         prefs.edit()
-            .putBoolean(KEY_AUTO_REQUEST_USB_PERMISSION, enabled)
-            .putBoolean(KEY_SUPPRESS_USB_PERMISSION_PROMPT, false)
+            .putBoolean(KEY_AUTO_REQUEST_USB_PERMISSION, mode == ExternalUsbPermissionMode.AUTO_REQUEST)
+            .putBoolean(KEY_SUPPRESS_USB_PERMISSION_PROMPT, mode == ExternalUsbPermissionMode.NEVER_ASK)
             .apply()
-        _autoRequestUsbPermission.value = enabled
-        _suppressUsbPermissionPrompt.value = false
+        _externalUsbPermissionMode.value = readExternalUsbPermissionMode()
     }
 
-    fun setSuppressUsbPermissionPrompt(suppressed: Boolean) {
-        prefs.edit().putBoolean(KEY_SUPPRESS_USB_PERMISSION_PROMPT, suppressed).apply()
-        _suppressUsbPermissionPrompt.value = suppressed
+    private fun readExternalUsbPermissionMode(): ExternalUsbPermissionMode {
+        val stored = prefs.all
+        // Automatic requests take precedence when both legacy flags are set.
+        return when {
+            stored[KEY_AUTO_REQUEST_USB_PERMISSION] == true -> ExternalUsbPermissionMode.AUTO_REQUEST
+            stored[KEY_SUPPRESS_USB_PERMISSION_PROMPT] == true -> ExternalUsbPermissionMode.NEVER_ASK
+            else -> ExternalUsbPermissionMode.ASK_EVERY_TIME
+        }
     }
 }
 

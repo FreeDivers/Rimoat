@@ -24,11 +24,14 @@
     <string name="rotation_prompt_dont_ask_again">不再提示</string>
     <string name="rotation_prompt_confirm">旋轉</string>
     <string name="rotation_prompt_cancel">暫不旋轉</string>
-    <string name="settings_auto_request_usb_permission">接入外置裝置時自動申請授權</string>
+    <string name="settings_usb_permission_mode">外接 USB 授權</string>
+    <string name="settings_usb_permission_ask_every_time">每次詢問</string>
+    <string name="settings_usb_permission_auto_request">自動申請</string>
+    <string name="settings_usb_permission_never_ask">不再提示</string>
     <string name="usb_permission_device_with_product">%1$s（%2$s）</string>
-    <string name="usb_permission_prompt_title">是否授權外置紅外線裝置？</string>
-    <string name="usb_permission_prompt_message">偵測到外置紅外線裝置已接入：%1$s。需要授予系統 USB 權限才能在應用程式中使用，是否立即授權？</string>
+    <string name="usb_permission_prompt_title">授權外接紅外線裝置</string>
+    <string name="usb_permission_prompt_message">偵測到外接紅外線裝置：%1$s。需要授予系統 USB 權限才能使用。</string>
     <string name="usb_permission_prompt_remember">記住我的選擇</string>
     <string name="usb_permission_prompt_confirm">授權</string>
-    <string name="usb_permission_prompt_cancel">取消</string>
+    <string name="usb_permission_prompt_cancel">暫不授權</string>
 </resources>

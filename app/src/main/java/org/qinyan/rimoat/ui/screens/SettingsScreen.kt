@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import org.qinyan.rimoat.data.AppColorMode
+import org.qinyan.rimoat.data.ExternalUsbPermissionMode
 import org.qinyan.rimoat.data.ScreenRotationCondition
 import org.qinyan.rimoat.data.ScreenRotationDirection
 import org.qinyan.rimoat.data.ScreenRotationScope
@@ -98,7 +99,7 @@ internal fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, on
     val autoRotateScreen by viewModel.autoRotateScreen.collectAsStateWithLifecycle()
     val rotationCondition by viewModel.rotationCondition.collectAsStateWithLifecycle()
     val rotationScope by viewModel.rotationScope.collectAsStateWithLifecycle()
-    val autoRequestUsbPermission by viewModel.autoRequestUsbPermission.collectAsStateWithLifecycle()
+    val externalUsbPermissionMode by viewModel.externalUsbPermissionMode.collectAsStateWithLifecycle()
     val errorMessage by backupViewModel.errorMessage.collectAsStateWithLifecycle()
     val errorAppMessage by backupViewModel.errorAppMessage.collectAsStateWithLifecycle()
     val transferMessage by backupViewModel.transferMessage.collectAsStateWithLifecycle()
@@ -282,31 +283,26 @@ internal fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, on
                         )
                     }
                     item { index, count ->
-                        val autoRequestInteraction = remember { MutableInteractionSource() }
-                        ExpressiveSegmentedSurface(
-                            index = index,
-                            count = count,
-                            interactionSource = autoRequestInteraction,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            ListItem(
-                                modifier = Modifier.toggleable(
-                                    value = autoRequestUsbPermission,
-                                    interactionSource = autoRequestInteraction,
-                                    indication = ripple(),
-                                    enabled = screenActive,
-                                    role = Role.Switch,
-                                    onValueChange = viewModel::setAutoRequestUsbPermission
-                                ).heightIn(min = 64.dp),
-                                colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
-                                headlineContent = { Text(stringResource(R.string.settings_auto_request_usb_permission)) },
-                                leadingContent = {
-                                    Icon(Icons.Rounded.Usb, null, Modifier.size(24.dp),
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                                },
-                                trailingContent = { Switch(checked = autoRequestUsbPermission, onCheckedChange = null) }
+                        val choices = ExternalUsbPermissionMode.entries
+                        val labels = choices.map { mode ->
+                            stringResource(
+                                when (mode) {
+                                    ExternalUsbPermissionMode.ASK_EVERY_TIME -> R.string.settings_usb_permission_ask_every_time
+                                    ExternalUsbPermissionMode.AUTO_REQUEST -> R.string.settings_usb_permission_auto_request
+                                    ExternalUsbPermissionMode.NEVER_ASK -> R.string.settings_usb_permission_never_ask
+                                }
                             )
                         }
+                        SettingsChoiceAction(
+                            title = stringResource(R.string.settings_usb_permission_mode),
+                            icon = Icons.Rounded.Usb,
+                            value = labels[externalUsbPermissionMode.ordinal],
+                            options = labels,
+                            selectedIndex = externalUsbPermissionMode.ordinal,
+                            onSelected = { viewModel.setExternalUsbPermissionMode(choices[it]) },
+                            index = index,
+                            count = count
+                        )
                     }
                     item { index, count ->
                         SettingsAction(stringResource(R.string.settings_rooms), Icons.Rounded.MeetingRoom, index = index, count = count, onClick = onRoomsClick)

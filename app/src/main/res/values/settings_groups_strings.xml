@@ -24,11 +24,14 @@
     <string name="rotation_prompt_dont_ask_again">Don\'t ask again</string>
     <string name="rotation_prompt_confirm">Rotate</string>
     <string name="rotation_prompt_cancel">Not now</string>
-    <string name="settings_auto_request_usb_permission">Auto-request external USB permission</string>
+    <string name="settings_usb_permission_mode">External USB permission</string>
+    <string name="settings_usb_permission_ask_every_time">Ask every time</string>
+    <string name="settings_usb_permission_auto_request">Request automatically</string>
+    <string name="settings_usb_permission_never_ask">Never ask</string>
     <string name="usb_permission_device_with_product">%1$s (%2$s)</string>
-    <string name="usb_permission_prompt_title">Authorize external IR device?</string>
-    <string name="usb_permission_prompt_message">Detected external IR device: %1$s. System USB permission is required to use it in the app. Authorize now?</string>
+    <string name="usb_permission_prompt_title">Authorize external IR device</string>
+    <string name="usb_permission_prompt_message">Detected external IR device: %1$s. System USB permission is required to use it.</string>
     <string name="usb_permission_prompt_remember">Remember my choice</string>
     <string name="usb_permission_prompt_confirm">Authorize</string>
-    <string name="usb_permission_prompt_cancel">Cancel</string>
+    <string name="usb_permission_prompt_cancel">Not now</string>
 </resources>
