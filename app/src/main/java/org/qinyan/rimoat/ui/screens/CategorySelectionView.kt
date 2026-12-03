@@ -27,6 +27,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -69,11 +71,11 @@ fun CategorySelectionView(
     categories: List<IrCategory>,
     isLoading: Boolean,
     onCategoryClick: (IrCategory) -> Unit,
-    onCustomWizardClick: () -> Unit = {}
+    onCustomWizardClick: () -> Unit = {},
+    categoryGridState: LazyGridState = rememberLazyGridState()
 ) {
     val context = LocalContext.current
     val textMeasurer = rememberTextMeasurer()
-    val categoryGridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
     val labelStyle = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
     val locales = LocalConfiguration.current.locales.toLanguageTags()
     val density = LocalDensity.current

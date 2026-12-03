@@ -29,7 +29,7 @@ import org.qinyan.rimoat.ui.components.*
 import org.qinyan.rimoat.ui.motion.*
 import org.qinyan.rimoat.ui.screens.BrandSelectionView
 import kotlinx.coroutines.CancellationException
-import androidx.compose.material3.TopAppBarDefaults
+import org.qinyan.rimoat.ui.components.rememberContentTopAppBarScrollBehavior
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 import org.qinyan.rimoat.ui.theme.ProvideExpressiveCanvas
@@ -66,7 +66,10 @@ internal fun WizardBrandPicker(
     val category = remember(type, label) {
         org.qinyan.rimoat.data.db.IrCategory(0, label, "", type.catalogCode)
     }
-    val brandScrollBehavior = if (!wide) TopAppBarDefaults.exitUntilCollapsedScrollBehavior() else null
+    val brandListState = rememberLazyListState()
+    val brandScrollBehavior = rememberContentTopAppBarScrollBehavior(
+        brandListState, enabled = !wide && filteredBrands.isNotEmpty()
+    )
     ProvideExpressiveCanvas {
     Scaffold(
         modifier = Modifier.let { if (brandScrollBehavior != null) it.nestedScroll(brandScrollBehavior.nestedScrollConnection) else it },
@@ -129,7 +132,7 @@ internal fun WizardBrandPicker(
                             Text(stringResource(R.string.screen_retry))
                         }
                     }
-                    BrandSelectionView(filteredBrands, rememberLazyListState(), query, category, loading, { query = it }, {
+                    BrandSelectionView(filteredBrands, brandListState, query, category, loading, { query = it }, {
                         HapticHelper.performRemoteClick(haptic, context)
                         viewModel.selectCatalogBrand(it)
                         onBack()

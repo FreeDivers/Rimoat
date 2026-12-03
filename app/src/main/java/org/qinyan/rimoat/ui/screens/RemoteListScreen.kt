@@ -61,9 +61,9 @@ import org.qinyan.rimoat.ui.components.ActionIconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.rememberModalBottomSheetState
+import org.qinyan.rimoat.ui.components.rememberContentTopAppBarScrollBehavior
 import androidx.compose.material3.rememberTopAppBarState
+import androidx.compose.material3.rememberModalBottomSheetState
 import kotlin.math.abs
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.withFrameNanos
@@ -299,15 +299,9 @@ fun RemoteListScreen(
     val expandedFab = fabExpandedByScroll && with(density) { addLabelWidth.toDp() } + 96.dp <= windowWidth - 32.dp
     val searchFocus = rememberSearchFocusController()
     val topAppBarState = rememberTopAppBarState()
-    val scrollBehavior = if (wide) null else TopAppBarDefaults.exitUntilCollapsedScrollBehavior(
-        state = topAppBarState,
-        canScroll = { canListScroll || topAppBarState.heightOffset < 0f }
+    val scrollBehavior = rememberContentTopAppBarScrollBehavior(
+        listState, enabled = !wide && remotes.isNotEmpty(), appBarState = topAppBarState
     )
-    LaunchedEffect(remotes.size, selectedCategory, selectedRoom, searchQuery, trulyEmpty) {
-        if (!canListScroll && topAppBarState.heightOffset != 0f) {
-            topAppBarState.heightOffset = 0f
-        }
-    }
 
     val currentWide by rememberUpdatedState(wide)
     val latestFlightTargetReady by rememberUpdatedState(onFlightTargetReady)

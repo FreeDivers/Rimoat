@@ -47,6 +47,7 @@ import org.qinyan.rimoat.ui.components.ScreenRotationIcon
 import org.qinyan.rimoat.ui.components.TwoPaneLayout
 import org.qinyan.rimoat.ui.components.rememberWideLayout
 import androidx.compose.foundation.lazy.rememberLazyListState
+import org.qinyan.rimoat.ui.components.rememberContentTopAppBarScrollBehavior
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.*
@@ -145,7 +146,7 @@ internal fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, on
         }
     }
 
-    val scrollBehavior = if (twoColumn) null else TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    val scrollBehavior = rememberContentTopAppBarScrollBehavior(portraitScroll, enabled = !twoColumn)
 
     ProvideExpressiveCanvas {
     Scaffold(

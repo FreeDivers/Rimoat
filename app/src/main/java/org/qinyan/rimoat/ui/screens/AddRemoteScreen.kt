@@ -30,7 +30,8 @@ import androidx.compose.material3.Icon
 import org.qinyan.rimoat.ui.components.ActionIconButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import org.qinyan.rimoat.ui.components.rememberContentTopAppBarScrollBehavior
 import androidx.compose.runtime.Composable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
@@ -170,9 +171,15 @@ fun AddRemoteScreen(
             AddRemoteStep.CONFIRM -> stringResource(R.string.screen_save_remote)
         }
 
-        val scrollBehavior = if (!wide && (stepState.step == AddRemoteStep.CATEGORY || stepState.step == AddRemoteStep.BRAND)) {
-            TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-        } else null
+        val categoryGridState = rememberLazyGridState()
+        val scrollContent = when (stepState.step) {
+            AddRemoteStep.CATEGORY -> categoryGridState.takeUnless {
+                stepState.isLoading && stepState.categories.isEmpty()
+            }
+            AddRemoteStep.BRAND -> brandListState.takeIf { stepState.brands.isNotEmpty() }
+            else -> null
+        }
+        val scrollBehavior = rememberContentTopAppBarScrollBehavior(scrollContent, enabled = !wide)
         ProvideExpressiveCanvas {
         Scaffold(
             modifier = Modifier.let { if (scrollBehavior != null) it.nestedScroll(scrollBehavior.nestedScrollConnection) else it },
@@ -254,6 +261,7 @@ fun AddRemoteScreen(
                         CategorySelectionView(
                             categories = stepState.categories,
                             isLoading = stepState.isLoading,
+                            categoryGridState = categoryGridState,
                             onCategoryClick = { cat ->
                                 HapticHelper.performRemoteClick(haptic, context)
                                 viewModel.selectCategory(cat)

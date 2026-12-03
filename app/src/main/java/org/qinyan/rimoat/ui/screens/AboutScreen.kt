@@ -11,6 +11,8 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -47,6 +49,7 @@ import org.qinyan.rimoat.ui.components.ExpressivePageTopBar
 import org.qinyan.rimoat.ui.components.ExpressiveSegmentedSurface
 import org.qinyan.rimoat.ui.components.ExpressiveShapeTokens
 import org.qinyan.rimoat.ui.components.TwoPaneLayout
+import org.qinyan.rimoat.ui.components.rememberContentTopAppBarScrollBehavior
 import org.qinyan.rimoat.ui.components.rememberWideLayout
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 import org.qinyan.rimoat.ui.theme.IrRemoteTheme
@@ -82,7 +85,8 @@ private fun AboutContent(versionName: String, onBack: () -> Unit, onLicensesClic
     val versionShape = if (compactCorners) MaterialTheme.shapes.small else MaterialTheme.shapes.medium
     val identityScroll = rememberScrollState()
     val linksScroll = rememberScrollState()
-    val scrollBehavior = if (wide) null else TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    val portraitScroll = rememberLazyListState()
+    val scrollBehavior = rememberContentTopAppBarScrollBehavior(portraitScroll, enabled = !wide)
 
     ProvideExpressiveCanvas {
     Scaffold(
@@ -229,12 +233,15 @@ private fun AboutContent(versionName: String, onBack: () -> Unit, onLicensesClic
         if (wide) TwoPaneLayout(Modifier.fillMaxSize().padding(padding), primaryFraction = .4f,
             primary = { Column(Modifier.fillMaxSize().verticalScroll(identityScroll), horizontalAlignment = Alignment.CenterHorizontally) { identity() } },
             secondary = { Column(Modifier.fillMaxSize().verticalScroll(linksScroll)) { links() } })
-        else Column(
-            Modifier.fillMaxSize().padding(padding).verticalScroll(identityScroll).padding(top = 8.dp, bottom = 24.dp),
+        else LazyColumn(
+            modifier = Modifier.fillMaxSize().padding(padding),
+            state = portraitScroll,
+            contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            identity(); links()
+            item { identity() }
+            item { links() }
         }
     }
     }

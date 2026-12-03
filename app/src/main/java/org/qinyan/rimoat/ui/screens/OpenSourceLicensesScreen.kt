@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import org.qinyan.rimoat.ui.components.rememberContentTopAppBarScrollBehavior
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
@@ -119,7 +120,7 @@ private fun OpenSourceLicensesContent(
         }
     }
     val isListRoot = !wide && libraryId == null
-    val scrollBehavior = if (isListRoot) TopAppBarDefaults.exitUntilCollapsedScrollBehavior() else null
+    val scrollBehavior = rememberContentTopAppBarScrollBehavior(listState, enabled = isListRoot && catalog != null)
 
     ProvideExpressiveCanvas {
     Scaffold(

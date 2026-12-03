@@ -45,6 +45,7 @@ import org.qinyan.rimoat.ui.viewmodel.TrashViewModel
 import java.util.Date
 import org.qinyan.rimoat.ui.motion.MotionAlertDialog
 import org.qinyan.rimoat.ui.motion.StateFade
+import org.qinyan.rimoat.ui.components.rememberContentTopAppBarScrollBehavior
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -70,7 +71,7 @@ fun TrashScreen(viewModel: TrashViewModel, onBack: () -> Unit) {
     val date = rememberLocalizedDateTimeFormatter(includeDate = true)
     LaunchedEffect(active) { if (active) viewModel.loadTrash() }
     LaunchedEffect(active, error, displayedError) { if (active && displayedError != null) { snackbar.showSnackbar(displayedError, duration = SnackbarDuration.Long); viewModel.clearError() } }
-    val scrollBehavior = if (wide) null else TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    val scrollBehavior = rememberContentTopAppBarScrollBehavior(listState, enabled = !wide && entries.isNotEmpty())
 
     ProvideExpressiveCanvas {
     Scaffold(

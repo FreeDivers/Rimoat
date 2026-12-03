@@ -43,7 +43,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -167,7 +166,6 @@ fun BrandSelectionView(
             focusController = searchFocus
         )
     }
-    var viewportHeight by remember { mutableIntStateOf(0) }
     val results: @Composable ColumnScope.() -> Unit = {
         key(category?.id) {
             val showBrandCodeLoading = isLoading && loadingBrandId != null
@@ -194,13 +192,13 @@ fun BrandSelectionView(
                     positions.entries.lastOrNull { it.value <= listState.firstVisibleItemIndex }?.key
                 }
             }
-            val density = LocalDensity.current
-            // Even a short final section must be able to reach the sticky-header position.
-            val bottomSpace = with(density) {
-                (viewportHeight.toDp() - 40.dp - (64 * (groups.lastOrNull()?.brands?.size ?: 0)).dp)
-                    .coerceAtLeast(16.dp)
+            var indexedLetter by remember(positions) { mutableStateOf<Char?>(null) }
+            LaunchedEffect(listState, positions) {
+                snapshotFlow { listState.isScrollInProgress }.collect { scrolling ->
+                    if (scrolling) indexedLetter = null
+                }
             }
-            Box(Modifier.fillMaxWidth().weight(1f).onSizeChanged { viewportHeight = it.height }) {
+            Box(Modifier.fillMaxWidth().weight(1f)) {
                 val listStateKind = when {
                     brands.isNotEmpty() -> BrandListStateKind.CONTENT
                     isLoading && loadingBrandId == null -> BrandListStateKind.LOADING
@@ -215,7 +213,7 @@ fun BrandSelectionView(
                                     state = listState,
                                     modifier = Modifier.fillMaxSize().padding(end = 56.dp),
                                     verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap),
-                                    contentPadding = PaddingValues(start = if (wide) 8.dp else 16.dp, end = 12.dp, bottom = bottomSpace)
+                                    contentPadding = PaddingValues(start = if (wide) 8.dp else 16.dp, end = 12.dp, bottom = 16.dp)
                                 ) {
                                     if (showPopular && !wide) item(key = "popular", contentType = "popular") { popularContent() }
                                     groups.forEach { group ->
@@ -249,8 +247,13 @@ fun BrandSelectionView(
                                     }
                                 }
                                 BrandAlphabetIndexRail(
-                                    letters, positions.keys, activeLetter,
-                                    onSelect = { letter -> positions[letter]?.let { listState.requestScrollToItem(it) } },
+                                    letters, positions.keys, indexedLetter ?: activeLetter,
+                                    onSelect = { letter ->
+                                        positions[letter]?.let {
+                                            indexedLetter = letter
+                                            listState.requestScrollToItem(it)
+                                        }
+                                    },
                                     enabled = !isLoading,
                                     modifier = Modifier.align(Alignment.CenterEnd).padding(end = 4.dp, top = 8.dp, bottom = 8.dp)
                                 )

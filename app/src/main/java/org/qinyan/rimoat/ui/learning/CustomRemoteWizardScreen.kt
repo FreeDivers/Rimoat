@@ -60,7 +60,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.TopAppBarDefaults
+import org.qinyan.rimoat.ui.components.rememberContentTopAppBarScrollBehavior
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -151,9 +151,10 @@ fun CustomRemoteWizardScreen(viewModel: CustomRemoteWizardViewModel, onBack: () 
     MotionContent(targetState = state, contentKey = { it.motionKey },
         isBack = { from, to -> to.step.ordinal < from.step.ordinal },
         backTarget = state.backPreview(), onBack = { viewModel.handleBack() }) { page ->
-        val scrollBehavior = if (!wide && page.step != WizardStep.LEARNING) {
-            TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-        } else null
+        val portraitScroll = rememberLazyListState()
+        val scrollBehavior = rememberContentTopAppBarScrollBehavior(
+            portraitScroll, enabled = !wide && !page.isRestoring && page.step != WizardStep.LEARNING
+        )
         ProvideExpressiveCanvas {
         Scaffold(
             modifier = Modifier.let { if (scrollBehavior != null) it.nestedScroll(scrollBehavior.nestedScrollConnection) else it },
@@ -217,7 +218,8 @@ fun CustomRemoteWizardScreen(viewModel: CustomRemoteWizardViewModel, onBack: () 
                     WizardStep.SETUP -> LearningSetupContent(
                         page, viewModel::setApplianceType, viewModel::setRemoteName, viewModel::setBrand,
                         onPickBrand = { pickBrand = true }, onStart = { viewModel.proceedToLearning() },
-                        modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)
+                        modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding),
+                        portraitScroll = portraitScroll
                     )
                     WizardStep.LEARNING -> LearningKeyWorkspace(
                         page = page, learner = { learner.value }, learnerType = learnerType,
@@ -253,7 +255,7 @@ fun CustomRemoteWizardScreen(viewModel: CustomRemoteWizardViewModel, onBack: () 
                                 .consumeWindowInsets(padding)
                         }
                         LearningReviewContent(page, viewModel::returnToLearning,
-                            { viewModel.saveRemote() }, reviewModifier, rooms, viewModel::setRoom)
+                            { viewModel.saveRemote() }, reviewModifier, rooms, viewModel::setRoom, portraitScroll)
                     }
                 }
             }
@@ -308,7 +310,8 @@ internal fun LearningSetupContent(
     onBrandChange: (String) -> Unit,
     onPickBrand: () -> Unit,
     onStart: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    portraitScroll: LazyListState = rememberLazyListState()
 ) {
     val haptic = LocalHapticFeedback.current
     val context = LocalContext.current
@@ -467,9 +470,14 @@ internal fun LearningSetupContent(
     verticalArrangement = Arrangement.spacedBy(Spacing.medium)) { form() }
             })
     } else {
-        Column(modifier.fillMaxSize().imePadding().verticalScroll(secondaryScroll).contentWidth()
-            .padding(horizontal = Spacing.large, vertical = Spacing.small), verticalArrangement = Arrangement.spacedBy(Spacing.medium)) {
-            types(); form()
+        LazyColumn(
+            modifier = modifier.fillMaxSize().imePadding().contentWidth(),
+            state = portraitScroll,
+            contentPadding = PaddingValues(horizontal = Spacing.large, vertical = Spacing.small),
+            verticalArrangement = Arrangement.spacedBy(Spacing.medium)
+        ) {
+            item { types() }
+            item { form() }
         }
     }
 }
@@ -478,7 +486,8 @@ internal fun LearningSetupContent(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun LearningReviewContent(page: CustomRemoteWizardUiState, onContinue: () -> Unit,
-    onSave: () -> Unit, modifier: Modifier = Modifier, rooms: List<String> = emptyList(), onRoomChange: (String) -> Unit = {}) {
+    onSave: () -> Unit, modifier: Modifier = Modifier, rooms: List<String> = emptyList(),
+    onRoomChange: (String) -> Unit = {}, portraitScroll: LazyListState = rememberLazyListState()) {
     val haptic = LocalHapticFeedback.current
     val context = LocalContext.current
     val wide = rememberWideLayout()
@@ -562,6 +571,7 @@ internal fun LearningReviewContent(page: CustomRemoteWizardUiState, onContinue: 
         Column(modifier.fillMaxSize()) {
             LazyColumn(
                 modifier = Modifier.weight(1f).contentWidth(),
+                state = portraitScroll,
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap)
             ) {

@@ -6,6 +6,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.fillMaxHeight
 import org.qinyan.rimoat.ui.components.contentWidth
+import org.qinyan.rimoat.ui.components.rememberContentTopAppBarScrollBehavior
 import org.qinyan.rimoat.R
 import org.qinyan.rimoat.i18n.asString
 import androidx.compose.foundation.rememberScrollState
@@ -98,7 +99,7 @@ fun RoomManagementScreen(viewModel: RoomViewModel, onBack: () -> Unit) {
         val room = destination.room
         val members = remotesByRoom[room].orEmpty()
         val isRoomListRoot = !wide && room == null
-        val scrollBehavior = if (isRoomListRoot) TopAppBarDefaults.exitUntilCollapsedScrollBehavior() else null
+        val scrollBehavior = rememberContentTopAppBarScrollBehavior(roomListState, enabled = isRoomListRoot)
         Scaffold(
             modifier = if (scrollBehavior != null) Modifier.nestedScroll(scrollBehavior.nestedScrollConnection) else Modifier,
             containerColor = ExpressiveSurface.canvas,
