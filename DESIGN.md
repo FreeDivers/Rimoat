@@ -133,7 +133,7 @@
 | `dismissSpatialSpec` | `1.0f` | `700f` | 中大区域收起（数字键盘、折叠列表）与卡片左滑移出 |
 | `layoutSpatialSpec` | `1.0f` | `700f` | 普通区域展开、折叠、尺寸变化与卡片移出 |
 | `compactLayoutSpatialSpec` | `1.0f` | `1400f` | 单行提示、短距离浮层和展开箭头 |
-| `menuEnterSpatialSpec` | `1.0f` | `1000f` | 锚定菜单入场 |
+| `dialogEnterSpatialSpec` / `menuEnterSpatialSpec` | `1.0f` | `1000f` | 对话框和锚定菜单入场 |
 | `highlightEffectsSpec` | `1.0f` | `350f` | 新建遥控器卡片落地后的强调底色柔和消散 |
 
 ### 6.4 全应用元素级动效选型与参数规范
@@ -145,7 +145,7 @@
 - **遥控双页水平滑动（`RemoteControlPages` `HorizontalPager`）：** 使用 Standard `defaultSpatialSpec`（`0.9f / 700f`，或等量高阻尼 `0.9f / 420f`），避免整屏翻页边缘大幅回弹。
 
 **B. 弹窗、浮层与条件显隐**
-- **对话框（`MotionAlertDialog` / `MotionBasicAlertDialog`）：** 入场在 Compose 内由状态驱动，使用 Spatial `0.85f / 480f`（缩放 `0.94 → 1.0`）+ `defaultEffectsSpec`（`1.0f / 1600f`），内部高度变化使用 `defaultSpatialSpec`；`RimoatDialogAnimation` 将 `windowEnterAnimation` 置为 `@null`，退场保留条件卸载与 `windowExitAnimation`（`res/anim/dialog_exit.xml`）负责系统窗口退场（退场期间 Compose 内容可立即释放），对齐 MD3E `fast effects`（时长 `150ms`、缩放 `1.0 → 0.96`、曲线 `pathInterpolator(0.31, 0.94, 0.34, 1.00)`），内部控件继续使用主题形变与弹簧。
+- **对话框（`MotionAlertDialog` / `MotionBasicAlertDialog`）**由 Compose 入场，使用 `dialogEnterSpatialSpec` 缩放（`0.94 → 1.0`）与 `defaultEffectsSpec` 淡入，使用 `RimoatDialogAnimation` 的 `150ms` 系统窗口动画退场。内容已用 `StateSwap` 或 `ExpandSection` 负责尺寸变化时，将外层的 `animateSize` 设为 `false`。
 - **页内锚定菜单（`ExpressiveAnchoredDropdownMenu`）**使用 `menuEnterSpatialSpec` 展开，使用 `compactLayoutSpatialSpec` 收起，透明度使用 `fastEffectsSpec`。
 - **悬浮气泡（`MotionPopup`）**显隐均使用 `compactLayoutSpatialSpec` 与 `fastEffectsSpec`。
 - **条件显隐块（`ExpandSection` / `InlineNotice` / 对码确认区）**按尺寸使用弹簧。单行提示用 `compactLayoutSpatialSpec`，数字键盘、折叠列表和对码操作区用 `layoutSpatialSpec`。透明度统一使用 `fastEffectsSpec`。

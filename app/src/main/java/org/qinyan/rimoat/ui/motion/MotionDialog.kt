@@ -1,6 +1,5 @@
 package org.qinyan.rimoat.ui.motion
 
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.rememberTransition
@@ -36,7 +35,7 @@ private fun DialogWindowMotion() {
 }
 
 @Composable
-private fun Modifier.dialogMotion(): Modifier {
+private fun Modifier.dialogMotion(animateSize: Boolean): Modifier {
     val motion = AppMotion.current
     val inspectionMode = LocalInspectionMode.current
     val transitionState = remember {
@@ -57,7 +56,7 @@ private fun Modifier.dialogMotion(): Modifier {
             scaleY = scale
             this.alpha = alpha
         }
-        .animateContentSize(motion.defaultSpatialSpec())
+        .then(if (animateSize) Modifier.animateLayoutChange() else Modifier)
 }
 
 @Composable
@@ -69,7 +68,8 @@ internal fun MotionAlertDialog(
     title: (@Composable () -> Unit)? = null,
     text: (@Composable () -> Unit)? = null,
     containerColor: Color = AlertDialogDefaults.containerColor,
-    properties: DialogProperties = DialogProperties()
+    properties: DialogProperties = DialogProperties(),
+    animateSize: Boolean = true
 ) {
     AlertDialog(
         onDismissRequest = onDismissRequest,
@@ -77,7 +77,7 @@ internal fun MotionAlertDialog(
             DialogWindowMotion()
             SoundEffectOnInteraction(enabled = false, content = confirmButton)
         },
-        modifier = modifier.dialogMotion(),
+        modifier = modifier.dialogMotion(animateSize),
         dismissButton = dismissButton?.let { content ->
             { SoundEffectOnInteraction(enabled = false, content = content) }
         },
@@ -102,9 +102,10 @@ internal fun MotionBasicAlertDialog(
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
     properties: DialogProperties = DialogProperties(),
+    animateSize: Boolean = true,
     content: @Composable () -> Unit
 ) {
-    BasicAlertDialog(onDismissRequest, modifier.dialogMotion(), properties) {
+    BasicAlertDialog(onDismissRequest, modifier.dialogMotion(animateSize), properties) {
         DialogWindowMotion()
         CompositionLocalProvider(LocalExpressiveDialogSurface provides true) {
             SoundEffectOnInteraction(enabled = false, content = content)

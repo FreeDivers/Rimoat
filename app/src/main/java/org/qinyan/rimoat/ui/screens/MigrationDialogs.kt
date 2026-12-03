@@ -51,7 +51,7 @@ fun MigrationImportDialog(document: ImportDocument, existingIds: Set<String>, bu
     val summary = importSummary(document.backup, existingIds, choices)
     val showDynamic = document.backup.preferences?.dynamicColors != null && dynamicColorSupported
     val showBlack = document.backup.preferences?.pureBlack != null
-    MotionBasicAlertDialog(onDismissRequest = { if (!busy) onDismiss() }) {
+    MotionBasicAlertDialog(onDismissRequest = { if (!busy) onDismiss() }, animateSize = false) {
         Surface(shape = AlertDialogDefaults.shape, color = AlertDialogDefaults.containerColor) {
             Column(Modifier.fillMaxWidth().heightIn(max = 640.dp)) {
                 LazyColumn(

@@ -152,6 +152,7 @@ internal fun AppUpdateDialog(
     MotionAlertDialog(
         onDismissRequest = { if (guardedPhase) confirmCancel = true else onCancel() },
         modifier = modifier.testTag("app_update_dialog"),
+        animateSize = false,
         properties = DialogProperties(dismissOnClickOutside = !guardedPhase),
         title = { Text(stringResource(title)) },
         text = {
