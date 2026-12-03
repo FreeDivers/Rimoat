@@ -287,6 +287,35 @@ class MotionPrimitivesAnimationTest {
     }
 
     @Test
+    fun reversingPageTransitionKeepsMovingThenRestoresInteraction() {
+        var page by mutableStateOf(0)
+        var homeClicks = 0
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                MotionContent(page, contentKey = Int::toString, isBack = { from, to -> to < from }) {
+                    Surface(Modifier.testTag("motion_page_$it"), color = if (it == 0) Color.Blue else Color.Red) {
+                        TextButton(onClick = { homeClicks++ }) { Text("Page $it") }
+                    }
+                }
+            }
+        }
+        compose.onNodeWithTag("motion_page_0").assertExists()
+        compose.runOnIdle { page = 1 }
+        compose.mainClock.advanceTimeUntil(1_000) {
+            compose.onAllNodesWithTag("motion_page_1", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.mainClock.advanceTimeByFrame()
+        compose.runOnIdle { page = 0 }
+        compose.mainClock.advanceTimeByFrame()
+        compose.onNodeWithTag("motion_page_1", useUnmergedTree = true).assertExists()
+        settleAnimations()
+        compose.onNodeWithTag("motion_page_1", useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithText("Page 0").performClick()
+        assertEquals(1, compose.runOnIdle { homeClicks })
+    }
+
+    @Test
     fun compactSectionCollapsesFasterThanDefaultAfterTap() {
         compose.mainClock.autoAdvance = false
         var visible by mutableStateOf(true)

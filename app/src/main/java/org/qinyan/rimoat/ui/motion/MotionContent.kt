@@ -34,6 +34,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.util.lerp
 import androidx.compose.ui.zIndex
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.collect
@@ -56,12 +57,35 @@ private class Scene<T>(
     val back: Boolean,
     val direction: Float,
     val style: MotionTransitionStyle = MotionTransitionStyle.SLIDE,
-    initialProgress: Float = 0f
+    private val initialProgress: Float = 0f,
+    private val fromOffset: Float? = null,
+    private val toOffset: Float? = null
 ) {
     val progress = Animatable(initialProgress)
     var reverting = false
 
-    fun offset(outgoing: Boolean): Float = pageOffset(progress.value, outgoing, back, direction)
+    fun offset(outgoing: Boolean): Float {
+        if (style == MotionTransitionStyle.CROSSFADE) return 0f
+        val position = progress.value
+        val start = if (outgoing) fromOffset else toOffset
+        val offset = pageOffset(position, outgoing, back, direction)
+        if (start == null) return offset
+        val initialOffset = pageOffset(initialProgress, outgoing, back, direction)
+        val remainingCorrection = if (position >= initialProgress) {
+            if (initialProgress == 1f) 0f else (1f - position) / (1f - initialProgress)
+        } else if (initialProgress > 0f) {
+            position / initialProgress
+        } else {
+            1f
+        }
+        return offset + lerp(0f, start - initialOffset, remainingCorrection)
+    }
+
+    fun offsetFor(key: String, contentKey: (T) -> String): Float? = when (key) {
+        contentKey(from) -> offset(outgoing = true)
+        contentKey(to) -> offset(outgoing = false)
+        else -> null
+    }
 }
 
 /**
@@ -113,32 +137,31 @@ fun <T : Any> MotionContent(
             return@LaunchedEffect
         }
         if (pending != null) pendingBack = null
-        if (contentKey(settled) != targetKey) {
-            if (!active) {
-                settled = latestTarget
-                scene = null
-                return@LaunchedEffect
-            }
-            // External navigation supersedes a preview. Old gesture cleanup checks scene identity.
-            val origin = if (pending != null && scene === pending && !pending.reverting) pending.to else settled
-            settled = origin
-            val style = transitionStyle(origin, latestTarget)
-            val next = Scene(origin, latestTarget, isBack(origin, latestTarget), direction, style = style)
-            scene = next
-            try {
-                val spec = if (style == MotionTransitionStyle.CROSSFADE) {
-                    motion.slowEffectsSpec<Float>()
-                } else {
-                    AppMotion.pageSpatialSpec<Float>()
-                }
-                next.progress.animateTo(1f, spec)
-                if (scene === next) settled = latestTarget
-            } finally {
-                if (scene === next) scene = null
-            }
+        val interrupted = scene
+        if (!active || (interrupted == null && contentKey(settled) == targetKey)) {
+            settled = latestTarget
+            scene = null
+            return@LaunchedEffect
+        }
+        val origin = when {
+            interrupted == null -> settled
+            contentKey(interrupted.to) == targetKey -> interrupted.from
+            else -> interrupted.to
+        }
+        val style = transitionStyle(origin, latestTarget)
+        val next = Scene(
+            origin, latestTarget, isBack(origin, latestTarget), direction, style = style,
+            fromOffset = interrupted?.offsetFor(contentKey(origin), contentKey),
+            toOffset = interrupted?.offsetFor(targetKey, contentKey)
+        )
+        scene = next
+        val spec = if (style == MotionTransitionStyle.CROSSFADE) {
+            motion.defaultEffectsSpec<Float>()
         } else {
-            // A programmatic reversal can return to the settled page before the
-            // previous transition completes. Its cancelled effect cannot clear scene.
+            AppMotion.pageSpatialSpec<Float>()
+        }
+        next.progress.animateTo(1f, spec)
+        if (scene === next) {
             settled = latestTarget
             scene = null
         }
@@ -180,18 +203,14 @@ fun <T : Any> MotionContent(
                         latestBack?.let(contentKey) == contentKey(destination)
                     ) {
                         val interrupted = scene
-                        fun offsetOf(page: T): Float? = interrupted?.let {
-                            when (contentKey(page)) {
-                                contentKey(it.from) -> it.offset(true)
-                                contentKey(it.to) -> it.offset(false)
-                                else -> null
-                            }
-                        }
                         val swipeDirection = if (event.swipeEdge == BackEventCompat.EDGE_RIGHT) -1f else 1f
                         // Continue from the visible page, even when the new gesture uses the opposite edge.
-                        gestureStartProgress = (offsetOf(origin) ?: 0f) / swipeDirection
-                        preview = Scene(origin, destination, true, swipeDirection,
-                            initialProgress = gestureStartProgress)
+                        gestureStartProgress = (interrupted?.offsetFor(contentKey(origin), contentKey) ?: 0f) / swipeDirection
+                        preview = Scene(
+                            origin, destination, true, swipeDirection,
+                            initialProgress = gestureStartProgress,
+                            toOffset = interrupted?.offsetFor(contentKey(destination), contentKey)
+                        )
                         settled = origin
                         pendingBack = null
                         scene = preview

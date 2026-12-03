@@ -29,8 +29,8 @@ object AppMotion {
     val current: MotionScheme
         @Composable @ReadOnlyComposable get() = MaterialTheme.motionScheme
 
-    fun <T> pageSpatialSpec() = spring<T>(dampingRatio = 0.95f, stiffness = 300f)
-    fun <T> pageRevertSpatialSpec() = spring<T>(dampingRatio = 0.95f, stiffness = 700f)
+    fun <T> pageSpatialSpec() = spring<T>(dampingRatio = 1.0f, stiffness = 1000f)
+    fun <T> pageRevertSpatialSpec() = spring<T>(dampingRatio = 1.0f, stiffness = 1400f)
     fun <T> dismissSpatialSpec() = spring<T>(dampingRatio = 1.0f, stiffness = 700f)
     fun <T> layoutSpatialSpec() = spring<T>(dampingRatio = 1.0f, stiffness = 700f)
     fun <T> compactLayoutSpatialSpec() = spring<T>(dampingRatio = 1.0f, stiffness = 1400f)

@@ -128,8 +128,8 @@
 
 | 语义令牌 | `dampingRatio` (`ζ`) | `stiffness` (`k`) | 适用职责 |
 |---|---|---|---|
-| `pageSpatialSpec` | `0.95f` | `300f` | 全屏页面侧滑（前进 / 返回），自然减速且无边缘露底回弹 |
-| `pageRevertSpatialSpec` | `0.95f` | `700f` | 预测性返回手势取消后的快速回正 |
+| `pageSpatialSpec` | `1.0f` | `1000f` | 整页侧滑 |
+| `pageRevertSpatialSpec` | `1.0f` | `1400f` | 预测性返回取消回正 |
 | `dismissSpatialSpec` | `1.0f` | `700f` | 中大区域收起（数字键盘、折叠列表）与卡片左滑移出 |
 | `layoutSpatialSpec` | `1.0f` | `700f` | 普通区域展开、折叠、尺寸变化与卡片移出 |
 | `compactLayoutSpatialSpec` | `1.0f` | `1400f` | 单行提示、短距离浮层和展开箭头 |
@@ -139,8 +139,8 @@
 ### 6.4 全应用元素级动效选型与参数规范
 
 **A. 全屏导航与大尺寸容器变换**
-- **整页侧滑（`MotionContent` `SLIDE`）：** 前进与返回使用 `pageSpatialSpec`（`0.95f / 300f`）；预测性返回取消使用 `pageRevertSpatialSpec`（`0.95f / 700f`）；不截断弹簧进度，避免拦截层尾段锁点击。
-- **整页交叉淡化（`MotionContent` `CROSSFADE`）：** 使用 `slowEffectsSpec`（`1.0f / 800f`），与跨屏飞行节奏衔接。
+- **整页侧滑（`MotionContent` `SLIDE`）**使用 `pageSpatialSpec`。中断时从当前图层位置接续，预测性返回取消使用 `pageRevertSpatialSpec`。
+- **整页交叉淡化（`MotionContent` `CROSSFADE`）**使用 `defaultEffectsSpec`，与卡片飞行衔接。
 - **新增遥控器跨屏飞行（`AppNavHost`）：** 作为核心愉悦时刻，使用 Spatial `0.85f / 280f`；不对 `left`/`top` 做 `coerceIn(0f, 1f)` 截断，仅对圆角、阴影、透明度做范围保护，落地后衔接近景高亮。
 - **遥控双页水平滑动（`RemoteControlPages` `HorizontalPager`）：** 使用 Standard `defaultSpatialSpec`（`0.9f / 700f`，或等量高阻尼 `0.9f / 420f`），避免整屏翻页边缘大幅回弹。
 
