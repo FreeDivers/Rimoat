@@ -443,4 +443,72 @@ class ExpressiveDropdownMenuRoborazziTest {
             runBlocking { scope.coroutineContext[Job]!!.cancelAndJoin() }
         }
     }
+
+    @Test
+    fun anchoredMenuExpandsAndCollapsesSmoothlyWithoutClickSound() {
+        val app = RuntimeEnvironment.getApplication()
+        AppStrings.initialize(app)
+        var anchoredOpen by mutableStateOf(false)
+        var anchoredSelections = 0
+        var anchoredClickSounds = 0
+        val sound = object : SoundEffect {
+            override fun playClickSound() {
+                anchoredClickSounds++
+            }
+        }
+        composeRule.setContent {
+            CompositionLocalProvider(LocalSoundEffect provides sound) {
+                IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                    Surface(Modifier.fillMaxSize()) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Box {
+                                Button(onClick = { anchoredOpen = true }) { Text("Anchored") }
+                                ExpressiveAnchoredDropdownMenu(expanded = anchoredOpen) {
+                                    ExpressiveMenuItem(
+                                        onClick = {
+                                            anchoredSelections++
+                                            anchoredOpen = false
+                                        },
+                                        text = { Text("Item A") },
+                                        index = 0,
+                                        count = 2
+                                    )
+                                    ExpressiveMenuItem(
+                                        onClick = { anchoredOpen = false },
+                                        text = { Text("Item B") },
+                                        index = 1,
+                                        count = 2
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        composeRule.onNodeWithText("Anchored").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Item A").assertIsDisplayed()
+        composeRule.onRoot().captureRoboImage(
+            filePath = "src/test/screenshots/expressive_anchored_menu_open.webp",
+            roborazziOptions = screenshotOptions
+        )
+
+        composeRule.mainClock.autoAdvance = false
+        composeRule.onNodeWithText("Item A").performTouchInput { click() }
+        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.waitForIdle()
+        composeRule.mainClock.advanceTimeBy(80)
+        composeRule.waitForIdle()
+        assertEquals(1, anchoredSelections)
+        assertEquals(0, anchoredClickSounds)
+        composeRule.onNodeWithText("Item A").assertExists().assertIsNotEnabled()
+        composeRule.mainClock.autoAdvance = true
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Item A").assertDoesNotExist()
+        composeRule.onRoot().captureRoboImage(
+            filePath = "src/test/screenshots/expressive_anchored_menu_closed.webp",
+            roborazziOptions = screenshotOptions
+        )
+    }
 }

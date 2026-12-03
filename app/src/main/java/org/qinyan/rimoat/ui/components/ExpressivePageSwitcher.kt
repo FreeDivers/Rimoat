@@ -95,7 +95,7 @@ fun ExpressivePageSwitcher(
                             val isSelected = selectedIndex == index
                             val textColor by animateColorAsState(
                                 targetValue = if (isSelected) ExpressiveSurface.onSelectedCard else colors.onSurfaceVariant,
-                                animationSpec = motion.fastEffectsSpec(),
+                                animationSpec = motion.defaultEffectsSpec(),
                                 label = "PageSwitcherText"
                             )
                             Box(

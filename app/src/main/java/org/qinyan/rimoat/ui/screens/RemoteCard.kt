@@ -4,8 +4,6 @@ package org.qinyan.rimoat.ui.screens
 
 import android.provider.Settings
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.SpringSpec
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import org.qinyan.rimoat.ui.components.getCategoryIcon
 import org.qinyan.rimoat.ui.theme.Spacing
@@ -194,7 +192,6 @@ fun RemoteCard(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val cardShape = rememberSegmentedExpressiveShape(interactionSource, index, count)
-    val motion = AppMotion.current
     val context = LocalContext.current
     val latestHighlightFinished by rememberUpdatedState(onLandingHighlightFinished)
     val highlightProgress = remember(remote.id) { Animatable(0f) }
@@ -215,17 +212,7 @@ fun RemoteCard(
                 try {
                     val holdMs = (320f * composeScale).roundToLong()
                     if (holdMs > 0L) delay(holdMs)
-                    val baseSpec = motion.slowEffectsSpec<Float>() as? SpringSpec<Float>
-                    val gentleFadeSpec = if (baseSpec != null) {
-                        spring(
-                            dampingRatio = baseSpec.dampingRatio,
-                            stiffness = baseSpec.stiffness * 0.25f,
-                            visibilityThreshold = baseSpec.visibilityThreshold
-                        )
-                    } else {
-                        motion.slowEffectsSpec()
-                    }
-                    highlightProgress.animateTo(0f, gentleFadeSpec)
+                    highlightProgress.animateTo(0f, AppMotion.highlightEffectsSpec())
                 } finally {
                     latestHighlightFinished()
                 }

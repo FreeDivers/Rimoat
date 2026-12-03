@@ -1,5 +1,6 @@
 package org.qinyan.rimoat.ui.components
 
+import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -7,6 +8,7 @@ import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MotionScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.geometry.Size
@@ -50,20 +52,20 @@ fun segmentedItemShape(
 fun rememberExpressiveShape(
     interactionSource: MutableInteractionSource,
     restingShape: CornerBasedShape = MaterialTheme.shapes.medium,
-    pressedShape: CornerBasedShape = MaterialTheme.shapes.extraLarge
+    pressedShape: CornerBasedShape = MaterialTheme.shapes.extraLarge,
+    animationSpec: AnimationSpec<Float> = MaterialTheme.motionScheme.fastSpatialSpec()
 ): RoundedCornerShape {
     val pressed by interactionSource.collectIsPressedAsState()
     val progress by animateFloatAsState(
         targetValue = if (pressed) 1f else 0f,
-        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+        animationSpec = animationSpec,
         label = "CardPressShape"
     )
-    val fraction = progress.coerceIn(0f, 1f)
     return RoundedCornerShape(
-        topStart = InterpolatedCorner(restingShape.topStart, pressedShape.topStart, fraction),
-        topEnd = InterpolatedCorner(restingShape.topEnd, pressedShape.topEnd, fraction),
-        bottomEnd = InterpolatedCorner(restingShape.bottomEnd, pressedShape.bottomEnd, fraction),
-        bottomStart = InterpolatedCorner(restingShape.bottomStart, pressedShape.bottomStart, fraction)
+        topStart = InterpolatedCorner(restingShape.topStart, pressedShape.topStart, progress),
+        topEnd = InterpolatedCorner(restingShape.topEnd, pressedShape.topEnd, progress),
+        bottomEnd = InterpolatedCorner(restingShape.bottomEnd, pressedShape.bottomEnd, progress),
+        bottomStart = InterpolatedCorner(restingShape.bottomStart, pressedShape.bottomStart, progress)
     )
 }
 
@@ -79,7 +81,12 @@ fun rememberSegmentedExpressiveShape(
 ): RoundedCornerShape {
     val resting = segmentedItemShape(index, count, outerRadius, innerRadius)
     val pressed = RoundedCornerShape(pressedRadius)
-    return rememberExpressiveShape(interactionSource, restingShape = resting, pressedShape = pressed)
+    return rememberExpressiveShape(
+        interactionSource,
+        restingShape = resting,
+        pressedShape = pressed,
+        animationSpec = MotionScheme.standard().defaultSpatialSpec()
+    )
 }
 
 private data class InterpolatedCorner(
@@ -91,5 +98,5 @@ private data class InterpolatedCorner(
         resting.toPx(shapeSize, density),
         pressed.toPx(shapeSize, density),
         fraction
-    )
+    ).coerceAtLeast(0f)
 }

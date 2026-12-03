@@ -24,7 +24,7 @@ fun RemoteControlPages(
     content: @Composable (more: Boolean) -> Unit
 ) {
     if (!hasMore) { content(false); return }
-    val motion = MaterialTheme.motionScheme
+    val pageScrollSpec = MotionScheme.standard().defaultSpatialSpec<Float>()
     val pager = rememberPagerState(initialPage = selectedPage, pageCount = { 2 })
     LaunchedEffect(selectedPage) { if (pager.currentPage != selectedPage) pager.scrollToPage(selectedPage) }
     val currentOnPageSelected by rememberUpdatedState(onPageSelected)
@@ -37,7 +37,7 @@ fun RemoteControlPages(
             labels = labels,
             selectedIndex = pager.currentPage,
             onSelect = { index ->
-                scope.launch { pager.animateScrollToPage(index, animationSpec = motion.defaultSpatialSpec()) }
+                scope.launch { pager.animateScrollToPage(index, animationSpec = pageScrollSpec) }
             }
         )
         HorizontalPager(state = pager, modifier = Modifier.weight(1f).fillMaxWidth().testTag("remote_pages"), key = { it }) { page ->

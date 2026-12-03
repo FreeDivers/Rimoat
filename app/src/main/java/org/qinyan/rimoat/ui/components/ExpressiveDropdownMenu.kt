@@ -165,7 +165,9 @@ fun ExpressiveAnchoredDropdownMenu(
         val motion = AppMotion.current
         val transition = updateTransition(expandedState, label = "AnchoredDropdownMenu")
         val scale by transition.animateFloat(
-            transitionSpec = { motion.fastSpatialSpec() },
+            transitionSpec = {
+                if (targetState) motion.defaultSpatialSpec() else AppMotion.compactDismissSpatialSpec()
+            },
             label = "AnchoredMenuScale"
         ) { targetExpanded -> if (targetExpanded) 1f else 0.8f }
         val alpha by transition.animateFloat(

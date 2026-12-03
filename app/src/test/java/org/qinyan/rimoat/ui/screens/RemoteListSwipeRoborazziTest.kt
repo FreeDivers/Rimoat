@@ -864,4 +864,51 @@ class RemoteListSwipeRoborazziTest {
         assertEquals(expandedWidth, reExpandedWidth, 1f)
         capture("long_list_fab_expanded")
     }
+
+    @Test fun belowThresholdFlingReboundsSmoothlyWithoutTriggeringActions() {
+        var favorites = 0
+        var removals = 0
+        compose.setContent {
+            IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                SwipeRemoteCard(
+                    favorite = false,
+                    onFavorite = { favorites++ },
+                    onRemove = { removals++; true },
+                    modifier = Modifier.fillMaxWidth().height(72.dp)
+                ) {
+                    Box(Modifier.fillMaxWidth().height(72.dp).testTag("rebound_card")) {
+                        Text("回弹测试卡片")
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+
+        val card = compose.onNodeWithTag("rebound_card")
+        val initialRight = card.fetchSemanticsNode().boundsInRoot.right
+        card.performTouchInput {
+            down(center)
+            moveBy(Offset(-60f, 0f), delayMillis = 40)
+        }
+        compose.waitForIdle()
+        val displacedRight = card.fetchSemanticsNode().boundsInRoot.right
+        assertTrue(
+            "Expected card to displace left before release (initialRight=$initialRight, displacedRight=$displacedRight)",
+            displacedRight < initialRight - 10f
+        )
+
+        compose.mainClock.autoAdvance = false
+        card.performTouchInput { up() }
+        compose.mainClock.advanceTimeByFrame()
+        compose.mainClock.advanceTimeByFrame()
+        compose.waitForIdle()
+        assertEquals(0, favorites)
+        assertEquals(0, removals)
+
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        assertEquals(0, favorites)
+        assertEquals(0, removals)
+        assertEquals(initialRight, card.fetchSemanticsNode().boundsInRoot.right, 1f)
+    }
 }

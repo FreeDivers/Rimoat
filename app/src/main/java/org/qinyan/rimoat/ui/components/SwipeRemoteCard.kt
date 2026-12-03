@@ -2,7 +2,8 @@ package org.qinyan.rimoat.ui.components
 
 import androidx.compose.animation.core.animate
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -18,11 +19,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.input.pointer.util.addPointerInputChange
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Velocity
 import org.qinyan.rimoat.ui.HapticHelper
 import org.qinyan.rimoat.ui.motion.AppMotion
 import kotlinx.coroutines.coroutineScope
@@ -60,7 +64,7 @@ fun SwipeRemoteCard(
             if (ready && !settling) HapticHelper.performSelection(context = context)
         }
     }
-    fun settle(released: Boolean) {
+    fun settle(released: Boolean, releaseVelocity: Float = 0f) {
         if (settling) return
         settling = true
         scope.launch {
@@ -79,7 +83,8 @@ fun SwipeRemoteCard(
                     }
                     animate(
                         offset, if (removing) -width.toFloat() else 0f,
-                        animationSpec = if (removing) motion.defaultEffectsSpec() else motion.defaultSpatialSpec()
+                        initialVelocity = if (completed) 0f else releaseVelocity,
+                        animationSpec = if (removing) AppMotion.dismissSpatialSpec() else motion.defaultSpatialSpec()
                     ) { value, _ -> offset = value }
                 }
                 if (removing) {
@@ -104,12 +109,30 @@ fun SwipeRemoteCard(
         modifier.fillMaxWidth().clipToBounds().onSizeChanged { width = it.width }
             .pointerInput(threshold, limit) {
                 var accepted = false
-                detectHorizontalDragGestures(
-                    onDragStart = { accepted = !settling },
-                    onDragEnd = { if (accepted) settle(released = true) },
+                val velocityTracker = VelocityTracker()
+                val maxVelocity = viewConfiguration.maximumFlingVelocity
+                detectDragGestures(
+                    orientationLock = Orientation.Horizontal,
+                    onDragStart = { down, _, _ ->
+                        accepted = !settling
+                        if (accepted) {
+                            velocityTracker.resetTracking()
+                            velocityTracker.addPointerInputChange(down)
+                        }
+                    },
+                    onDragEnd = { up ->
+                        if (accepted) {
+                            velocityTracker.addPointerInputChange(up)
+                            val releaseVelocity = velocityTracker.calculateVelocity(Velocity(maxVelocity, maxVelocity))
+                            settle(released = true, releaseVelocity = releaseVelocity.x)
+                        }
+                    },
                     onDragCancel = { if (accepted) settle(released = false) }
-                ) { _, delta ->
-                    if (accepted && !settling) offset = (offset + delta).coerceIn(-limit, limit)
+                ) { change, dragAmount ->
+                    if (accepted && !settling) {
+                        velocityTracker.addPointerInputChange(change)
+                        offset = (offset + dragAmount.x).coerceIn(-limit, limit)
+                    }
                 }
             }
     ) {

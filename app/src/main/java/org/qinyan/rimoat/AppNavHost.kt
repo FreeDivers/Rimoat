@@ -38,6 +38,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.lerp as lerpDp
 import androidx.compose.ui.util.lerp
 import org.qinyan.rimoat.ui.motion.AppMotion
@@ -320,7 +321,7 @@ internal fun AppNavHost(
             }
             return@LaunchedEffect
         }
-        flightProgress.animateTo(1f, motion.defaultSpatialSpec())
+        flightProgress.animateTo(1f, AppMotion.cardFlightSpatialSpec())
         if (pendingCardFlight?.id == activeFlight.id) {
             highlightedRemoteId = activeFlight.profile.id
             pendingCardFlight = null
@@ -494,7 +495,7 @@ internal fun AppNavHost(
         val overlayOrigin = overlayCoords?.positionInRoot() ?: Offset.Zero
         val startRect = flight.startBoundsInRoot.translate(-overlayOrigin)
         val targetRect = (flight.targetBoundsInRoot ?: flight.startBoundsInRoot).translate(-overlayOrigin)
-        val p = flightProgress.value.coerceIn(0f, 1f)
+        val p = flightProgress.value
         val currentLeft = lerp(startRect.left, targetRect.left, p)
         val currentTop = lerp(startRect.top, targetRect.top, p)
         val currentWidth = lerp(startRect.width, targetRect.width, p).coerceAtLeast(1f)
@@ -509,8 +510,8 @@ internal fun AppNavHost(
         } else {
             ExpressiveShapeTokens.SegmentedInnerRadius
         }
-        val topRadius = lerpDp(ExpressiveShapeTokens.SegmentedOuterRadius, targetTopRadius, p)
-        val bottomRadius = lerpDp(ExpressiveShapeTokens.SegmentedOuterRadius, targetBottomRadius, p)
+        val topRadius = lerpDp(ExpressiveShapeTokens.SegmentedOuterRadius, targetTopRadius, p).coerceAtLeast(0.dp)
+        val bottomRadius = lerpDp(ExpressiveShapeTokens.SegmentedOuterRadius, targetBottomRadius, p).coerceAtLeast(0.dp)
         val overlayShape = RoundedCornerShape(
             topStart = topRadius,
             topEnd = topRadius,

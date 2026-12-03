@@ -434,8 +434,16 @@ private fun PanelTile(entry: PanelEntry, visible: Boolean, dragged: Boolean, onT
     val tileShape = rememberExpressiveShape(interactionSource, RoundedCornerShape(18.dp), RoundedCornerShape(24.dp))
     val keyShape = rememberExpressiveShape(interactionSource, RoundedCornerShape(50))
     val colors = MaterialTheme.colorScheme
-    val scale by animateFloatAsState(if (dragged) 1.04f else 1f, motion.fastSpatialSpec(), label = "PanelTileScale")
-    val elevation by animateDpAsState(if (dragged) 6.dp else 0.dp, motion.fastSpatialSpec(), label = "PanelTileElevation")
+    val scale by animateFloatAsState(
+        if (dragged) 1.04f else 1f,
+        AppMotion.panelTileDragSpatialSpec(),
+        label = "PanelTileScale"
+    )
+    val elevation by animateDpAsState(
+        if (dragged) 6.dp else 0.dp,
+        motion.fastEffectsSpec(),
+        label = "PanelTileElevation"
+    )
     val hiddenTile = lerp(ExpressiveSurface.canvas, ExpressiveSurface.card, 0.45f)
     val tileContainer by animateColorAsState(if (visible) ExpressiveSurface.card else hiddenTile, motion.defaultEffectsSpec(), label = "PanelTileBg")
     val container by animateColorAsState(if (visible) colors.secondaryContainer else Color.Transparent, motion.defaultEffectsSpec(), label = "PanelTileColor")
