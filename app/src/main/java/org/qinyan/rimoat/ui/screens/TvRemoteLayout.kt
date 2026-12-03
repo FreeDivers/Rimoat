@@ -18,7 +18,6 @@ import org.qinyan.rimoat.ui.components.RemoteFunctionGroups
 import org.qinyan.rimoat.ui.components.RemoteFunctionGrid
 import org.qinyan.rimoat.ui.theme.Spacing
 import org.qinyan.rimoat.ui.motion.ExpandSection
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -55,7 +54,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.SoundEffectOnInteraction
 import androidx.compose.ui.res.stringResource
@@ -75,8 +73,10 @@ import org.qinyan.rimoat.data.RemoteProfile
 import org.qinyan.rimoat.ui.components.DpadController
 import org.qinyan.rimoat.ui.components.HoldTooltip
 import org.qinyan.rimoat.ui.components.RemoteButtonView
+import org.qinyan.rimoat.ui.components.interpolatedShape
+import org.qinyan.rimoat.ui.components.remoteKeyPressProgress
+import org.qinyan.rimoat.ui.components.remoteKeyPressScale
 import org.qinyan.rimoat.ui.components.rememberRemoteKeyController
-import org.qinyan.rimoat.ui.motion.AppMotion
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 
 /**
@@ -358,16 +358,11 @@ private fun TvRockerHalf(
     onRepeatButton: ((RemoteButton) -> Unit)?,
     onUnavailable: ((RemoteButton) -> Unit)?
 ) {
-    val motion = AppMotion.current
     val enabled = isLearningMode || button.hasSignal
     val acceptsClick = enabled || onUnavailable != null
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed && enabled) 0.96f else 1f,
-        animationSpec = motion.fastSpatialSpec(),
-        label = "RockerHalfPress"
-    )
+    val pressProgress = remoteKeyPressProgress(pressed && enabled)
     val controller = rememberRemoteKeyController(
         interactionSource = interactionSource,
         enabled = enabled,
@@ -395,13 +390,13 @@ private fun TvRockerHalf(
             onClick = controller.click,
             enabled = acceptsClick,
             interactionSource = interactionSource,
-            shape = shape,
+            shape = interpolatedShape(shape, RoundedCornerShape(20.dp), pressProgress.value),
             color = Color.Transparent,
             border = if (isLearningMode) BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)) else null,
             modifier = controller.hapticModifier
                 .fillMaxWidth()
                 .then(if (isLearningMode) Modifier.padding(6.dp) else Modifier)
-                .graphicsLayer { scaleX = scale; scaleY = scale }
+                .remoteKeyPressScale(pressProgress)
                 .clearAndSetSemantics {
                     role = Role.Button
                     if (!enabled && onUnavailable == null) disabled()

@@ -10,7 +10,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MotionScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
@@ -61,13 +64,32 @@ fun rememberExpressiveShape(
         animationSpec = animationSpec,
         label = "CardPressShape"
     )
-    return RoundedCornerShape(
-        topStart = InterpolatedCorner(restingShape.topStart, pressedShape.topStart, progress),
-        topEnd = InterpolatedCorner(restingShape.topEnd, pressedShape.topEnd, progress),
-        bottomEnd = InterpolatedCorner(restingShape.bottomEnd, pressedShape.bottomEnd, progress),
-        bottomStart = InterpolatedCorner(restingShape.bottomStart, pressedShape.bottomStart, progress)
-    )
+    return interpolatedShape(restingShape, pressedShape, progress)
 }
+
+@Composable
+internal fun remoteKeyPressProgress(pressed: Boolean): State<Float> = animateFloatAsState(
+    targetValue = if (pressed) 1f else 0f,
+    animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+    label = "RemoteKeyPress"
+)
+
+internal fun Modifier.remoteKeyPressScale(progress: State<Float>): Modifier = graphicsLayer {
+    val scale = lerp(1f, 0.96f, progress.value)
+    scaleX = scale
+    scaleY = scale
+}
+
+internal fun interpolatedShape(
+    restingShape: CornerBasedShape,
+    pressedShape: CornerBasedShape,
+    progress: Float
+): RoundedCornerShape = RoundedCornerShape(
+    topStart = InterpolatedCorner(restingShape.topStart, pressedShape.topStart, progress),
+    topEnd = InterpolatedCorner(restingShape.topEnd, pressedShape.topEnd, progress),
+    bottomEnd = InterpolatedCorner(restingShape.bottomEnd, pressedShape.bottomEnd, progress),
+    bottomStart = InterpolatedCorner(restingShape.bottomStart, pressedShape.bottomStart, progress)
+)
 
 /** Segmented list variant that morphs smoothly toward a uniform pressed radius without losing group continuity. */
 @Composable

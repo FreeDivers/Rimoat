@@ -1,8 +1,6 @@
 package org.qinyan.rimoat.ui.components
 
 import org.qinyan.rimoat.R
-import org.qinyan.rimoat.ui.motion.AppMotion
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.TextAutoSize
@@ -32,7 +30,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.SoundEffectOnInteraction
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -126,21 +123,20 @@ private fun DpadKey(
     traversalOrder: Float,
     modifier: Modifier
 ) {
-    val motion = AppMotion.current
     val interactionSource = remember { MutableInteractionSource() }
-    val pressShape = rememberExpressiveShape(
-        interactionSource,
-        CircleShape,
-        if (direction == DpadDirection.OK) RoundedCornerShape(20.dp) else RoundedCornerShape(40)
-    )
     val pressed by interactionSource.collectIsPressedAsState()
+    val pressProgress = remoteKeyPressProgress(pressed && enabled)
+    val pressShape = interpolatedShape(
+        CircleShape,
+        if (direction == DpadDirection.OK) RoundedCornerShape(20.dp) else RoundedCornerShape(40),
+        pressProgress.value
+    )
     val controller = rememberRemoteKeyController(
         interactionSource, enabled, isLearningMode,
         onClick = if (isLearningMode) onLearn else onClick,
         onRepeat = onRepeat, onUnavailable = onUnavailable
     )
     val acceptsClick = enabled || onUnavailable != null
-    val scale = animateFloatAsState(if (pressed && enabled) 0.96f else 1f, motion.fastSpatialSpec(), label = "DpadPress")
     val click = controller.click
     val label = stringResource(direction.labelRes)
     val spokenLabel = if (isLearningMode) stringResource(R.string.control_learn, label) else label
@@ -148,7 +144,7 @@ private fun DpadKey(
     val showReasonLabel = stringResource(R.string.control_show_reason)
     val repeatActionLabel = stringResource(R.string.control_repeat_action, spokenLabel)
     val keyModifier = Modifier.then(controller.hapticModifier).size(if (direction == DpadDirection.OK) 64.dp else 56.dp)
-        .graphicsLayer { scaleX = scale.value; scaleY = scale.value }
+        .remoteKeyPressScale(pressProgress)
         .clearAndSetSemantics {
             role = Role.Button
             if (!enabled && onUnavailable == null) disabled()
