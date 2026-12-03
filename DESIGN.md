@@ -70,16 +70,16 @@
 - **形状令牌：** 保留 `Shapes()` 的组件默认角色：`extraSmall`（4dp）、`small`（8dp）、`medium`（12dp）、`large`（16dp）、`extraLarge`（28dp）。这些是静止状态的通用令牌，不能据此覆盖所有官方组件为同一圆角。按钮组、切换按钮和浮动工具栏使用各自的官方形状与按压行为。
 - **标准按钮形变：** `Button`、`FilledTonalButton`、`TextButton` 等使用 `ButtonDefaults.shapes()`；图标按钮使用 `IconButtonDefaults.shapes()`，图标切换按钮使用 `toggleableShapes()`。新增代码优先选择 `shapes` 重载，并用命名参数传入 `modifier`，避免仍落入静态 `shape` 重载。
 - **自定义可点击容器与分段列表（`ExpressiveContainers`）：** 遥控器卡片、品牌行、设置行、房间、回收站、关于链接与开源库列表通过 `ExpressiveSegmentedSurface` 与 `rememberSegmentedExpressiveShape` 统一管理圆角（组首尾外侧 `20dp`、相邻内侧 `4dp`、条目间距 `2dp`）与按压形变；形变只改变轮廓和视觉反馈，不改变布局占位、焦点顺序或点击区域。不可点击容器保持静态。
-- **顶栏与双页切换角色：** 浏览与管理类页面（首页、分类、设置、房间管理、回收站、关于、开源许可列表）在竖屏使用可折叠 `MediumFlexibleTopAppBar`（`ExpressivePageTopBar`），横屏双栏窗口自动切换为紧凑 `TopAppBar` 以节省纵向空间；遥控面板、布局编辑、品牌筛选、对码与学习工作区使用单行紧凑 `ExpressiveCompactTopBar`。双页内容切换采用居中次级轻量切换器 `ExpressivePageSwitcher`（高度 `44–48dp`，轨道 `surfaceContainerHigh`，滑块 `primaryContainer` / `onPrimaryContainer`，单行省略），不以满饱和 `primary` 抢夺主内容焦点。
+- **顶栏与双页切换角色：** 首页采用 MD3E Search App Bar（`AppBarWithSearch` + `ExpandedFullScreenSearchBar`，左外侧发射源按钮、中间搜索胶囊、右外侧设置入口），不设置底部 Navigation Bar；其余浏览与管理类页面（分类、设置、房间管理、回收站、关于、开源许可列表）在竖屏使用可折叠 `MediumFlexibleTopAppBar`（`ExpressivePageTopBar`），横屏双栏窗口自动切换为紧凑 `TopAppBar` 以节省纵向空间；遥控面板、布局编辑、品牌筛选、对码与学习工作区使用单行紧凑 `ExpressiveCompactTopBar`。双页内容切换采用居中次级轻量切换器 `ExpressivePageSwitcher`（高度 `44–48dp`，轨道 `surfaceContainerHigh`，滑块 `primaryContainer` / `onPrimaryContainer`，单行省略），不以满饱和 `primary` 抢夺主内容焦点。
 
 | 场景 | 首选组件与使用规则 |
 |---|---|
 | 短筛选、定时预设 | `ToggleButton`（首页分类、定时预设使用统一胶囊形状与 `selected` 语义）；选中状态由页面状态驱动，重复点选不产生第二份状态。 |
-| 搜索框、表单与弹窗输入框 | 列表搜索统一使用胶囊 `RemoteSearchBar`（`SearchBar`）；表单与弹窗输入统一使用 `ExpressiveTextField`（`TextFieldDefaults.roundedShape` 与 `tonalColors()`，无底边线并按卡片/弹窗层级自适应填充色）。 |
+| 搜索框、表单与弹窗输入框 | 首页使用 Search App Bar（`AppBarWithSearch`）配全屏搜索（`ExpandedFullScreenSearchBar`，浅色胶囊用 `ExpressiveSurface.card`、深色用 `surfaceContainerHigh`）；品牌页与开源许可列表的原地过滤继续使用胶囊 `RemoteSearchBar`（`SearchBar`）；表单与弹窗输入统一使用 `ExpressiveTextField`（`TextFieldDefaults.roundedShape` 与 `tonalColors()`，无底边线并按卡片/弹窗层级自适应填充色）。 |
 | 全宽单选列表（通道、串口模块等） | `ExpressiveSingleChoiceRow`（分段卡片、圆形图标底徽与右侧选中标志）；保留 `Role.RadioButton` 与 `selected` 合并语义，避免全宽条目按胶囊翻方导致比例失调。 |
 | 同一任务的并列确认动作 | 在容器内依据实测译文宽度切换横向并排 `Row` 或纵向堆叠 `Column`（如对码确认“无响应 / 有响应”通过 `BoxWithConstraints` 自适应），不使用溢出菜单折叠隐藏。 |
 | 页面底部单一或简单动作栏 | 在锚定底部表面、卡片或弹窗底部内直接放置无边框 `Button` 或 `FilledTonalButton`（避免混用带硬边描边的 `OutlinedButton`），不为单个主按钮或窄屏操作额外嵌套外层 `HorizontalFloatingToolbar`。 |
-| 多个相关悬浮快捷操作 | 评估 `FloatingActionButtonMenu`；首页单一“添加”入口保留单一胶囊 `ExtendedFloatingActionButton`（窄屏按空间自适应），不额外增加菜单层级。 |
+| 多个相关悬浮快捷操作 | 首页有数据时，竖屏与横屏统一在右下角使用 `FloatingActionButtonMenu`（标准 `ToggleFloatingActionButton`，不搭配 `ExtendedFloatingActionButton`），展开“匹配遥控器”与“学习遥控器”两项平级入口，配半透明点击遮罩与返回键收起；空库时隐藏 FAB Menu，改在中央空状态提供双按钮。 |
 | 一个主动作及其同一任务的替代操作 | 评估 `SplitButtonLayout`；前提是主次关系明确。测试发射与保存、恢复与永久删除等含义不同的操作继续独立呈现。 |
 | 不确定耗时的加载、恢复或发送等待 | `LoadingIndicator`；需要独立容器强调时使用 `ContainedLoadingIndicator`。仅在真实忙碌状态显示，结束即移除。 |
 | 下载进度、已学习数量或外设配置加载 | `LinearWavyProgressIndicator`；已知进度绑定真实数值，未知进度使用不确定模式。静态完成比例关闭波浪平移，不模拟任务前进。 |
@@ -214,9 +214,9 @@
 
 ### 8.2 首页、筛选与遥控器卡片（`RemoteListScreen`）
 
-- **顶栏与筛选：** 顶栏使用 `ExpressivePageTopBar`（竖屏为可折叠 `MediumFlexibleTopAppBar`，展示应用名与遥控器数量副标题；横屏双栏为紧凑 `TopAppBar`），右侧保留发射通道图标与设置入口。搜索栏使用纯白圆角 `SearchBar`；竖屏分类使用可横向滚动的 `ToggleButton` 胶囊组（选中滚入可见区，并在弹簧过冲下保持单行），横屏侧栏按可用宽度换行排列。
+- **顶栏、全屏搜索与筛选：** 顶栏采用 MD3E Search App Bar（`AppBarWithSearch`），左外侧放置发射源状态按钮（`HardwareStatusButton`），中间为搜索胶囊（浅色纯白 `ExpressiveSurface.card` / 深色 `surfaceContainerHigh`），右外侧放置设置入口；不设底部 Navigation Bar，空库时顶栏保持显示以防布局跳变并确保发射源与设置随时可达。点击搜索胶囊展开全屏搜索（`ExpandedFullScreenSearchBar`），针对全量遥控器实时检索（不受主页当前分类或房间筛选限制），点击结果卡片直接进入遥控面板，结果项不挂左右滑动手势；品牌页与开源许可页继续使用原地过滤 `RemoteSearchBar`。竖屏分类使用可横向滚动的 `ToggleButton` 胶囊组（选中滚入可见区，并在弹簧过冲下保持单行），横屏侧栏按可用宽度换行排列。
 - **房间与排序：** 房间选择（锚点 `ExpressiveDropdownMenu`）与排序按钮使用色调胶囊样式；下拉菜单统一采用 MD3E 分段菜单容器（`DropdownMenuPopup` + `DropdownMenuGroup` + `SelectableDropdownMenuItem` / `DropdownMenuItem`），呈现分组圆角、`tertiaryContainer` 选中高亮与勾选图标，适配任意房间长度；排序按钮保留当前状态与无障碍说明。
-- **列表、空状态与滑动：** 空库居中展示带 `88dp` 主色容器图标的空状态卡片；单一添加入口保留胶囊 `ExtendedFloatingActionButton`；仅在实际读取期间展示波浪进度。遥控卡片使用 `ExpressiveSegmentedSurface`（最小高 `72dp`、组内间隔 `2dp`），左侧为 `44dp` 圆角方形 `surfaceContainer` 图标底徽，中部展示名称与房间/品牌副信息（禁用 `U+00B7`）及收藏星标，右侧菜单热区 `>= 48dp`。右滑收藏、左滑移入回收站保持既有阈值：距侧边 `28dp` 处露出 `48dp` 正圆图标，`80dp` 完全显现，`104dp` 触发阈值，最大拖动 `144dp`。
+- **列表、空状态、FAB Menu 与滑动：** 空库居中展示带 `88dp` 主色容器图标的空状态卡片并隐藏 FAB Menu，下方提供按宽度自适应并排或纵向堆叠的双按钮——主按钮“匹配遥控器”（`Button`）与次按钮“学习遥控器”（`FilledTonalButton`）。有数据时，竖屏与横屏统一在右下角使用 `FloatingActionButtonMenu`（标准 `ToggleFloatingActionButton`，横屏不再于左侧栏底部单独放置添加按钮，右侧网格预留底部避让内边距），展开“匹配遥控器”与“学习遥控器”两项平级入口，支持遮罩点击与返回键收起；仅在实际读取期间展示波浪进度。遥控卡片使用 `ExpressiveSegmentedSurface`（最小高 `72dp`、组内间隔 `2dp`），左侧为 `44dp` 圆角方形 `surfaceContainer` 图标底徽，中部展示名称与房间/品牌副信息（禁用 `U+00B7`）及收藏星标，右侧菜单热区 `>= 48dp`。右滑收藏、左滑移入回收站保持既有阈值：距侧边 `28dp` 处露出 `48dp` 正圆图标，`80dp` 完全显现，`104dp` 触发阈值，最大拖动 `144dp`。
 
 ### 8.3 遥控面板、定时与布局编辑
 
@@ -227,7 +227,7 @@
 
 ### 8.4 添加、品牌、对码与红外学习
 
-- **添加对码：** 保持“选择类型 → 选择品牌 → 按键对码 → 确认保存”。电器类型采用 `20dp` 圆角图标徽章卡片，确认表单置于 `24dp` 卡片内。品牌页展示 `38dp` `primaryContainer` 首字母方徽、字母分组下的分段白卡行、胶囊搜索框及右侧 A–Z/`#` 快速索引。
+- **匹配对码：** “匹配遥控器”保持“选择类型 → 选择品牌 → 按键对码 → 确认保存”，分类选择页仅展示电器类型网格（不内嵌实体学习入口）；“学习遥控器”从首页直达红外学习向导，返回时直接回到首页。电器类型采用 `20dp` 圆角图标徽章卡片，确认表单置于 `24dp` 卡片内。品牌页展示 `38dp` `primaryContainer` 首字母方徽、字母分组下的分段白卡行、胶囊搜索框及右侧 A–Z/`#` 快速索引。
 - **对码确认：** 代码切换器使用 `24dp` 胶囊，按键分组置于 `24dp` 卡片内；下方 `28dp` 确认区依据实测译文宽度直接并排或堆叠显示“无响应 / 有响应”，不使用溢出菜单隐藏；底部直接放置胶囊主按钮“使用此方案”，忙碌时真实禁用。
 - **学习配置与工作区：** 学习向导的电器类型卡片与添加页一致（选中态呈现 `primaryContainer` 与勾选徽章），队列按钮使用 `16dp` 圆角切片；工作区顶部状态条与 `24dp` 主卡展示 `headlineSmall`（或 `titleLarge`）当前按键名，等待接收使用 `ContainedLoadingIndicator` 与真实剩余秒数，捕获后展示真实波形、脉冲数、时长与频率，已学进度使用确定的 `LinearWavyProgressIndicator`。
 - **学习动作：** 测试发射与确认/保存直接在底部容器内按可用宽度并排或纵向排列，单键学习对话框与主体保持统一透明/高容器层级，禁用条件及取消、重录、跳过、继续学习回调不变。
