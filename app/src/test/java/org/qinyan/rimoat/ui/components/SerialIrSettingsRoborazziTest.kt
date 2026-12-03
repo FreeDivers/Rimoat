@@ -6,6 +6,7 @@ import android.view.WindowInsets
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.*
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -107,6 +108,111 @@ class SerialIrSettingsRoborazziTest {
     }
 
     @Test
+    @Config(qualifiers = "zh-rCN-w320dp-h640dp-mdpi")
+    fun selectingModuleExpandsTheCenteredDialogWithoutResizingTheWindow() {
+        assertCenteredExpansion(wide = false)
+    }
+
+    @Test
+    @Config(qualifiers = "zh-rCN-w900dp-h560dp-land-mdpi")
+    fun wideDialogExpandsParametersBesideTheModuleList() {
+        assertCenteredExpansion(wide = true)
+    }
+
+    private fun assertCenteredExpansion(wide: Boolean) {
+        val app = RuntimeEnvironment.getApplication()
+        AppStrings.initialize(app)
+        var screenIsWide = false
+        composeRule.setContent {
+            IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                screenIsWide = rememberWideLayout()
+                SerialIrSettingsForm(SerialIrSettings(), emptyList(), {}, { _, _ -> Result.success(Unit) }, {})
+            }
+        }
+        val dialog = composeRule.onNode(isDialog())
+        val title = composeRule.onNodeWithText(app.getString(R.string.control_serial_config))
+        val cancel = composeRule.onNodeWithText(app.getString(R.string.control_cancel))
+        val save = composeRule.onNodeWithText(app.getString(R.string.control_save))
+        val parameters = composeRule.onNodeWithText(app.getString(R.string.control_serial_parameters))
+        val unconfigured = composeRule.onNodeWithText(SerialIrModule.UNCONFIGURED.label)
+        val lastModule = composeRule.onNodeWithText(SerialIrModule.IR_TOY.label)
+        val titleBounds = title.fetchSemanticsNode().boundsInRoot
+        val cancelBounds = cancel.fetchSemanticsNode().boundsInRoot
+        val saveBounds = save.fetchSemanticsNode().boundsInRoot
+        val dialogCenter = dialog.fetchSemanticsNode().boundsInRoot.center.y
+        // The Material surface uses equal padding above the title and below the buttons.
+        assertEquals(dialogCenter, (titleBounds.top + cancelBounds.bottom) / 2, 2f)
+        assertEquals(wide, screenIsWide)
+        val window = ShadowDialog.getLatestDialog().window!!
+        val windowHeight = window.decorView.height
+        val windowWidth = window.decorView.width
+        if (wide) assertTrue("The collapsed surface should wrap the module list", titleBounds.top > 24f)
+        unconfigured.assertIsSelected()
+        parameters.assertDoesNotExist()
+        capture(if (wide) "serial_module_wide_unconfigured" else "serial_module_unconfigured")
+
+        for (option in listOf(SerialIrModule.YS_IRTM, SerialIrModule.IR_TOY)) {
+            val module = composeRule.onNodeWithText(option.label)
+            val listOffset = lastModule.fetchSemanticsNode().boundsInRoot.top - titleBounds.top
+            val footerPositions = mutableListOf(cancelBounds.center.y)
+            composeRule.mainClock.autoAdvance = false
+            try {
+                module.performTouchInput { click() }
+                composeRule.mainClock.advanceTimeUntil(2_000) {
+                    val titleTop = title.fetchSemanticsNode().boundsInRoot.top
+                    val lastModuleTop = lastModule.fetchSemanticsNode().boundsInRoot.top
+                    assertEquals("The module list follows the title", listOffset, lastModuleTop - titleTop, 1f)
+                    assertEquals(windowHeight, window.decorView.height)
+                    assertEquals(windowWidth, window.decorView.width)
+                    val currentCancelBounds = cancel.fetchSemanticsNode().boundsInRoot
+                    val footer = currentCancelBounds.center.y
+                    assertEquals(dialogCenter, (titleTop + currentCancelBounds.bottom) / 2, 2f)
+                    assertEquals(saveBounds.center.y - cancelBounds.center.y,
+                        save.fetchSemanticsNode().boundsInRoot.center.y - footer, 1f)
+                    assertTrue("The footer should expand downwards", footer >= footerPositions.last())
+                    footerPositions.add(footer)
+                    footer > footerPositions.first() && footerPositions.takeLast(5).distinct().size == 1
+                }
+            } finally {
+                composeRule.mainClock.autoAdvance = true
+            }
+            module.assertIsSelected()
+            assertTrue("The footer should pass through intermediate positions", footerPositions.distinct().size > 2)
+            assertEquals(cancel.fetchSemanticsNode().boundsInRoot.center.y, footerPositions.last(), 1f)
+            parameters.assertIsDisplayed()
+            val parameterBounds = parameters.fetchSemanticsNode().boundsInRoot
+            val lastModuleBounds = lastModule.fetchSemanticsNode().boundsInRoot
+            if (wide) {
+                val left = composeRule.onNodeWithTag("two_pane_primary").fetchSemanticsNode().boundsInRoot
+                val right = composeRule.onNodeWithTag("two_pane_secondary").fetchSemanticsNode().boundsInRoot
+                assertEquals(left.top, right.top, 1f)
+                assertTrue("Parameters expand in the right pane", parameterBounds.left > lastModuleBounds.right)
+            } else {
+                assertTrue("Parameters expand below the last module", parameterBounds.top > lastModuleBounds.bottom)
+            }
+            cancel.assertIsDisplayed()
+            save.assertIsDisplayed().assertIsEnabled()
+
+            if (option == SerialIrModule.YS_IRTM) {
+                if (!wide) capture("serial_module_expanded")
+                field(R.string.control_baud_rate).performScrollTo().assertIsDisplayed()
+                field(R.string.control_module_address).performScrollTo().assertIsDisplayed()
+                capture(if (wide) "serial_module_wide_ys" else "serial_module_configured")
+            } else {
+                composeRule.onNodeWithText(app.getString(R.string.control_firmware)).performScrollTo().assertIsDisplayed()
+                field(R.string.control_baud_rate).assertDoesNotExist()
+                capture(if (wide) "serial_module_wide_usb" else "serial_module_ir_toy")
+            }
+
+            unconfigured.performScrollTo().performTouchInput { click() }
+            unconfigured.assertIsSelected()
+            parameters.assertDoesNotExist()
+            assertEquals(titleBounds, title.fetchSemanticsNode().boundsInRoot)
+            assertEquals(cancelBounds, cancel.fetchSemanticsNode().boundsInRoot)
+        }
+    }
+
+    @Test
     fun systemBarInsetsDoNotResizeOrMoveTheOpenForm() {
         val app = RuntimeEnvironment.getApplication()
         AppStrings.initialize(app)
@@ -142,7 +248,11 @@ class SerialIrSettingsRoborazziTest {
         assertEquals("System bars must not resize the dialog", initialDialog,
             composeRule.onNode(isDialog()).fetchSemanticsNode().boundsInRoot)
         capture("serial_dialog_insets")
-        composeRule.onNodeWithText(app.getString(R.string.control_cancel)).performClick()
+        val footerBottom = composeRule.onNodeWithText(app.getString(R.string.control_cancel))
+            .fetchSemanticsNode().boundsInRoot.bottom
+        composeRule.onNode(isDialog()).performTouchInput {
+            click(Offset(center.x, footerBottom - initialDialog.top + 48f))
+        }
         composeRule.onNode(isDialog()).assertDoesNotExist()
     }
 
@@ -164,6 +274,8 @@ class SerialIrSettingsRoborazziTest {
             }
         }
         composeRule.onNodeWithText(SerialIrModule.YS_IRTM.label).assertIsSelected()
+        assertEquals(2f, ShadowDialog.getLatestDialog().context.resources.configuration.fontScale, 0f)
+        composeRule.onNodeWithText(app.getString(R.string.control_cancel)).assertIsDisplayed().assertIsEnabled()
         val port = composeRule.onNode(hasText(app.getString(R.string.control_port_index)) and hasSetTextAction())
         port.performScrollTo().performTextReplacement("1")
         composeRule.onNodeWithText(SerialIrModule.IR_TOY.label).performScrollTo().performClick()

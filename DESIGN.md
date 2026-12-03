@@ -147,6 +147,7 @@
 
 **B. 弹窗、浮层与条件显隐**
 - **对话框（`MotionAlertDialog` / `MotionBasicAlertDialog`）**由 Compose 入场，使用 `dialogEnterSpatialSpec` 缩放（`0.94 → 1.0`）与 `defaultEffectsSpec` 淡入，使用 `RimoatDialogAnimation` 的 `150ms` 系统窗口动画退场。内容已用 `StateSwap` 或 `ExpandSection` 负责尺寸变化时，将外层的 `animateSize` 设为 `false`。
+- **串口模块配置**固定窗口的布局范围，弹窗表面居中并按内容包裹。选择模块时，参数区用 `ExpandSection` 在单列布局的模块列表下方展开。横屏宽窗口保留双栏，参数区在右栏展开，两栏独立滚动。取消和保存留在弹窗底部。
 - **页内锚定菜单（`ExpressiveAnchoredDropdownMenu`）**使用 `menuEnterSpatialSpec` 展开，使用 `compactLayoutSpatialSpec` 收起，透明度使用 `fastEffectsSpec`。
 - **悬浮气泡（`MotionPopup`）**显隐均使用 `compactLayoutSpatialSpec` 与 `fastEffectsSpec`。
 - **条件显隐块（`ExpandSection` / `InlineNotice` / 对码确认区）**按尺寸使用弹簧。单行提示用 `compactLayoutSpatialSpec`，数字键盘、折叠列表和对码操作区用 `layoutSpatialSpec`。透明度统一使用 `fastEffectsSpec`。
