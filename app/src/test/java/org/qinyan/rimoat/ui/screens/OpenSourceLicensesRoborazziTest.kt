@@ -11,6 +11,7 @@ import com.github.takahirom.roborazzi.LosslessWebPImageIoFormat
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.rules.ErrorCollector
 import org.junit.Test
@@ -120,5 +121,48 @@ class OpenSourceLicensesRoborazziTest {
         composeRule.runOnIdle {
             assertEquals("com.github.mik3y:usb-serial-for-android:3.9.0", selectedLibrary)
         }
+    }
+
+    @Test @Config(qualifiers = "en-w411dp-h891dp-port-mdpi")
+    fun returningFromLicenseKeepsListScrolledAndTopBarCollapsed() {
+        AppStrings.initialize(app)
+        var libraryId by mutableStateOf<String?>(null)
+        composeRule.setContent {
+            IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                OpenSourceLicensesScreen(
+                    libraryId = libraryId,
+                    onBack = { libraryId = null },
+                    onLibraryClick = { libraryId = it }
+                )
+            }
+        }
+        composeRule.waitUntil(10_000) {
+            composeRule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty()
+        }
+        val list = composeRule.onNode(hasScrollAction())
+        val expandedTop = list.fetchSemanticsNode().boundsInRoot.top
+        list.performTouchInput { swipeUp(startY = bottom - 80f, endY = bottom - 490f, durationMillis = 500) }
+
+        val collapsedList = list.fetchSemanticsNode()
+        val collapsedTop = collapsedList.boundsInRoot.top
+        val scrollPosition = collapsedList.config[SemanticsProperties.VerticalScrollAxisRange].value()
+        val library = composeRule.onNodeWithText("Android DB").assertIsDisplayed()
+        val libraryBounds = library.fetchSemanticsNode().boundsInRoot
+        assertTrue(collapsedTop < expandedTop)
+        assertTrue(scrollPosition > 1f)
+        capture("scrolled_list")
+
+        library.performTouchInput { click() }
+        val coordinate = "androidx.sqlite:sqlite:2.1.0"
+        composeRule.onNodeWithText(coordinate).assertIsDisplayed()
+        capture("scrolled_detail")
+
+        composeRule.onNodeWithContentDescription(app.getString(R.string.common_back)).performTouchInput { click() }
+        composeRule.onNodeWithText(coordinate).assertDoesNotExist()
+        val restoredList = list.fetchSemanticsNode()
+        assertEquals(collapsedTop, restoredList.boundsInRoot.top, 0f)
+        assertEquals(scrollPosition, restoredList.config[SemanticsProperties.VerticalScrollAxisRange].value(), 0f)
+        assertEquals(libraryBounds, library.fetchSemanticsNode().boundsInRoot)
+        capture("scrolled_return")
     }
 }

@@ -5,9 +5,9 @@
 
 package org.qinyan.rimoat.ui.components
 
-import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.gestures.ScrollableState
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -44,6 +44,7 @@ internal fun rememberContentTopAppBarScrollBehavior(
         derivedStateOf {
             enabled && contentState != null &&
                 (contentState.canScrollForward || contentState.canScrollBackward ||
+                    contentState.hasPendingRestoredScroll() ||
                     contentState.overflowsExpandedViewport(appBarState.heightOffset.roundToInt()))
         }
     }
@@ -58,6 +59,15 @@ internal fun rememberContentTopAppBarScrollBehavior(
         canScroll = remember(canCollapse) { { canCollapse.value } }
     )
     return behavior.takeIf { canCollapse.value }
+}
+
+private fun ScrollableState.hasPendingRestoredScroll(): Boolean = when (this) {
+    is LazyListState -> layoutInfo.totalItemsCount == 0 &&
+        (firstVisibleItemIndex > 0 || firstVisibleItemScrollOffset > 0)
+    is LazyGridState -> layoutInfo.totalItemsCount == 0 &&
+        (firstVisibleItemIndex > 0 || firstVisibleItemScrollOffset > 0)
+    is ScrollState -> maxValue == Int.MAX_VALUE && value > 0
+    else -> false
 }
 
 private fun ScrollableState.overflowsExpandedViewport(heightOffset: Int): Boolean {

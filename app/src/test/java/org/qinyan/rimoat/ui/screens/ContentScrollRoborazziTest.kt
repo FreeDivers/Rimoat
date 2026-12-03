@@ -1,6 +1,7 @@
 package org.qinyan.rimoat.ui.screens
 
 import android.app.Application
+import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -8,15 +9,23 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBarState
+import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
@@ -47,6 +56,7 @@ import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -126,6 +136,114 @@ class ContentScrollRoborazziTest {
         list.performTouchInput { swipeDown() }
         assertEquals(expanded, list.fetchSemanticsNode().boundsInRoot)
         capture("threshold_expanded")
+    }
+
+    @Test
+    fun lazyListRestoresCollapsedTopBarAndResetsWhenContentFits() {
+        exerciseRestoredScroll(grid = false)
+    }
+
+    @Test
+    fun lazyGridRestoresCollapsedTopBarAndResetsWhenContentFits() {
+        exerciseRestoredScroll(grid = true)
+    }
+
+    private fun exerciseRestoredScroll(grid: Boolean) {
+        var showPage by mutableStateOf(true)
+        var measureContent by mutableStateOf(true)
+        var itemCount by mutableIntStateOf(48)
+        lateinit var contentState: ScrollableState
+        lateinit var appBarState: TopAppBarState
+        var canCollapse = false
+        show {
+            val savedState = rememberSaveableStateHolder()
+            if (showPage) savedState.SaveableStateProvider("browse") {
+                val content = if (grid) rememberLazyGridState() else rememberLazyListState()
+                val appBar = rememberTopAppBarState()
+                val behavior = rememberContentTopAppBarScrollBehavior(content, enabled = true, appBarState = appBar)
+                SideEffect {
+                    contentState = content
+                    appBarState = appBar
+                    canCollapse = behavior != null
+                }
+                Scaffold(
+                    modifier = if (behavior != null) Modifier.nestedScroll(behavior.nestedScrollConnection) else Modifier,
+                    containerColor = ExpressiveSurface.canvas,
+                    topBar = { ExpressivePageTopBar("Rooms", wide = false, scrollBehavior = behavior) }
+                ) { padding ->
+                    val viewport = Modifier.fillMaxSize().padding(padding).testTag("browse")
+                    if (measureContent) {
+                        when (content) {
+                            is LazyGridState -> LazyVerticalGrid(GridCells.Fixed(2), viewport, state = content) {
+                                items(itemCount) { ScrollTestItem(it) }
+                            }
+                            is LazyListState -> LazyColumn(viewport, state = content) {
+                                items(itemCount) { ScrollTestItem(it) }
+                            }
+                        }
+                    }
+                }
+            } else {
+                Text("Room details")
+            }
+        }
+
+        fun scrollPosition() = when (val state = contentState) {
+            is LazyGridState -> state.firstVisibleItemIndex to state.firstVisibleItemScrollOffset
+            is LazyListState -> state.firstVisibleItemIndex to state.firstVisibleItemScrollOffset
+            else -> error("Expected a lazy scroll state")
+        }
+        val viewport = compose.onNodeWithTag("browse")
+        val expandedTop = viewport.fetchSemanticsNode().boundsInRoot.top
+        viewport.performTouchInput { swipeUp() }
+        val collapsedTop = viewport.fetchSemanticsNode().boundsInRoot.top
+        val previousContent = compose.runOnIdle { contentState }
+        val previousAppBar = compose.runOnIdle { appBarState }
+        val position = compose.runOnIdle { scrollPosition() }
+        val offsets = compose.runOnIdle { appBarState.heightOffset to appBarState.contentOffset }
+        assertTrue(position.first > 0)
+        assertTrue(collapsedTop < expandedTop)
+        assertEquals(previousAppBar.heightOffsetLimit, offsets.first, 0f)
+        val name = if (grid) "restored_grid" else "restored_list"
+        capture("${name}_before")
+
+        compose.runOnIdle {
+            showPage = false
+            measureContent = false
+        }
+        compose.onNodeWithText("Room details").assertIsDisplayed()
+        compose.runOnIdle { showPage = true }
+        // Hold back layout so the restored state must keep the bar collapsed before measurement.
+        compose.waitForIdle()
+        compose.runOnIdle {
+            assertNotSame(previousContent, contentState)
+            assertNotSame(previousAppBar, appBarState)
+            assertFalse(contentState.canScrollForward || contentState.canScrollBackward)
+            assertEquals(position, scrollPosition())
+            assertTrue(canCollapse)
+            assertEquals(offsets.first, appBarState.heightOffset, 0f)
+            assertEquals(offsets.second, appBarState.contentOffset, 0f)
+        }
+        compose.runOnIdle { measureContent = true }
+        assertEquals(collapsedTop, viewport.fetchSemanticsNode().boundsInRoot.top, 0f)
+        assertEquals(position, compose.runOnIdle { scrollPosition() })
+        capture("${name}_after")
+
+        compose.runOnIdle { itemCount = 2 }
+        assertEquals(expandedTop, viewport.fetchSemanticsNode().boundsInRoot.top, 0f)
+        compose.runOnIdle {
+            assertFalse(canCollapse)
+            assertEquals(0f, appBarState.heightOffset, 0f)
+            assertEquals(0f, appBarState.contentOffset, 0f)
+        }
+        capture("${name}_fit")
+    }
+
+    @Composable
+    private fun ScrollTestItem(index: Int) {
+        Surface(Modifier.fillMaxWidth().height(80.dp), color = ExpressiveSurface.card) {
+            Text("Room ${index + 1}", Modifier.padding(16.dp))
+        }
     }
 
     @Test

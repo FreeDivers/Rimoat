@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import org.qinyan.rimoat.ui.components.rememberContentTopAppBarScrollBehavior
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
@@ -18,6 +17,7 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -54,6 +54,7 @@ import org.qinyan.rimoat.ui.components.ExpressiveShapeTokens
 import org.qinyan.rimoat.ui.components.RemoteSearchBar
 import org.qinyan.rimoat.ui.components.TwoPaneLayout
 import org.qinyan.rimoat.ui.components.clearSearchFocusOnTapOutside
+import org.qinyan.rimoat.ui.components.rememberContentTopAppBarScrollBehavior
 import org.qinyan.rimoat.ui.components.rememberSearchFocusController
 import org.qinyan.rimoat.ui.components.rememberWideLayout
 import org.qinyan.rimoat.ui.motion.AppMotion
@@ -103,7 +104,8 @@ private fun OpenSourceLicensesContent(
     val motion = AppMotion.current
     val wide = rememberWideLayout()
     val listState = rememberLazyListState()
-    val detailStates = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+    val listTopBarState = rememberTopAppBarState()
+    val detailStates = rememberSaveableStateHolder()
     val catalog = result?.getOrNull()
     val libraries = remember(catalog, isDebug) { catalog?.libraries.orEmpty().filter { isDebug || !it.debugOnly } }
     var selectedId by rememberSaveable { mutableStateOf(libraryId) }
@@ -113,211 +115,240 @@ private fun OpenSourceLicensesContent(
         val search = query.trim()
         libraries.filter { it.name.contains(search, true) || it.id.contains(search, true) || it.license.contains(search, true) }
     }
-    val library = if (wide) filtered.firstOrNull { it.id == selectedId } ?: filtered.firstOrNull() else libraries.firstOrNull { it.id == libraryId }
-    LaunchedEffect(wide, library?.id, active) {
-        if (active && wide && library != null) {
-            selectedId = library.id
+    val wideSelection = if (wide) filtered.firstOrNull { it.id == selectedId } ?: filtered.firstOrNull() else null
+    LaunchedEffect(wideSelection?.id, active) {
+        if (active && wideSelection != null) {
+            selectedId = wideSelection.id
         }
     }
-    val isListRoot = !wide && libraryId == null
-    val scrollBehavior = rememberContentTopAppBarScrollBehavior(listState, enabled = isListRoot && catalog != null)
+    val fadeSpec = motion.slowEffectsSpec<Float>()
 
     ProvideExpressiveCanvas {
-    Scaffold(
-        modifier = modifier.let { if (scrollBehavior != null) it.nestedScroll(scrollBehavior.nestedScrollConnection) else it },
-        containerColor = ExpressiveSurface.canvas,
-        topBar = {
-            ExpressivePageTopBar(
-                title = stringResource(R.string.licenses_title),
-                wide = !isListRoot,
-                scrollBehavior = scrollBehavior,
-                navigationIcon = {
-                    ActionIconButton(stringResource(R.string.common_back), onClick = { if (active) onBack() }, enabled = active) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null)
-                    }
+        MotionContent(
+            targetState = LicensePage(libraryId),
+            modifier = modifier,
+            contentKey = { if (wide) "wide" else if (it.libraryId == null) "list" else "detail" },
+            isBack = { _, to -> to.libraryId == null },
+            backTarget = if (!wide && libraryId != null) LicensePage(null) else null,
+            onBack = onBack
+        ) { page ->
+            val pageActive = LocalMotionActive.current
+            val isListRoot = !wide && page.libraryId == null
+            val scrollBehavior = if (isListRoot) {
+                rememberContentTopAppBarScrollBehavior(
+                    listState,
+                    enabled = catalog != null,
+                    appBarState = listTopBarState
+                )
+            } else null
+            Scaffold(
+                modifier = if (scrollBehavior != null) Modifier.nestedScroll(scrollBehavior.nestedScrollConnection) else Modifier,
+                containerColor = ExpressiveSurface.canvas,
+                topBar = {
+                    ExpressivePageTopBar(
+                        title = stringResource(R.string.licenses_title),
+                        wide = !isListRoot,
+                        scrollBehavior = scrollBehavior,
+                        navigationIcon = {
+                            ActionIconButton(stringResource(R.string.common_back), onClick = onBack, enabled = pageActive) {
+                                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null)
+                            }
+                        }
+                    )
                 }
-            )
-        }
-    ) { padding ->
-        val searchFocus = rememberSearchFocusController()
-        val screenState = when {
-            result == null -> 0
-            catalog == null || (!wide && libraryId != null && library == null) -> 1
-            else -> 2
-        }
-        val fadeSpec = motion.slowEffectsSpec<Float>()
-        StateFade(
-            target = screenState,
-            modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()
-                .clearSearchFocusOnTapOutside(searchFocus),
-            enterSpec = fadeSpec,
-            exitSpec = fadeSpec
-        ) { state ->
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-                when (state) {
-                    0 -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        ContainedLoadingIndicator(Modifier.padding(24.dp))
-                    }
-                    1 -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text(
-                            stringResource(R.string.licenses_unavailable),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(24.dp)
-                        )
-                    }
-                    else -> {
-                        val activeCatalog = checkNotNull(catalog)
-                        val paneContentPadding = PaddingValues(horizontal = if (wide) 0.dp else 16.dp, vertical = 12.dp)
-                        val list: @Composable () -> Unit = {
-                        LazyColumn(
-                            Modifier.fillMaxSize(),
-                            state = listState,
-                            contentPadding = paneContentPadding,
-                            verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap)
-                        ) {
-                            item(key = "search") {
-                                RemoteSearchBar(
-                                    query = query,
-                                    onQueryChange = { query = it },
-                                    placeholder = stringResource(R.string.licenses_search),
-                                    modifier = Modifier.padding(bottom = 10.dp),
-                                    focusController = searchFocus
-                                )
+            ) { padding ->
+                val searchFocus = rememberSearchFocusController()
+                val screenState = when {
+                    result == null -> 0
+                    catalog == null || (!wide && page.libraryId != null && libraries.none { it.id == page.libraryId }) -> 1
+                    else -> 2
+                }
+                StateFade(
+                    target = screenState,
+                    modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()
+                        .clearSearchFocusOnTapOutside(searchFocus),
+                    enterSpec = fadeSpec,
+                    exitSpec = fadeSpec
+                ) { state ->
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                        when (state) {
+                            0 -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                ContainedLoadingIndicator(Modifier.padding(24.dp))
                             }
-                            if (filtered.isEmpty()) item {
+                            1 -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                 Text(
-                                    stringResource(R.string.licenses_empty),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    textAlign = TextAlign.Center,
-                                    modifier = Modifier.fillMaxWidth().padding(24.dp)
-                                        .semantics { liveRegion = LiveRegionMode.Polite }
-                                )
-                            }
-                            itemsIndexed(filtered, key = { _, entry -> entry.id }) { index, entry ->
-                                val interactionSource = remember { MutableInteractionSource() }
-                                val isSelected = wide && entry.id == library?.id
-                                val containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer else ExpressiveSurface.card
-                                val contentColor = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
-                                val supportingColor = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
-                                ExpressiveSegmentedSurface(
-                                    index = index,
-                                    count = filtered.size,
-                                    interactionSource = interactionSource,
-                                    containerColor = containerColor,
-                                    modifier = Modifier.fillMaxWidth().animateItem(
-                                        fadeInSpec = motion.defaultEffectsSpec(),
-                                        placementSpec = motion.defaultSpatialSpec(),
-                                        fadeOutSpec = motion.fastEffectsSpec()
-                                    )
-                                ) {
-                                    ListItem(
-                                        modifier = Modifier
-                                            .semantics { if (wide) selected = isSelected }
-                                            .clickable(interactionSource = interactionSource, indication = ripple(), enabled = active, role = Role.Button, onClick = { if (active) { selectedId = entry.id; onLibraryClick(entry.id) } })
-                                            .heightIn(min = 64.dp),
-                                        headlineContent = { Text(entry.name) },
-                                        supportingContent = {
-                                            Column {
-                                                Text(stringResource(R.string.licenses_version_license, entry.version, entry.license))
-                                                if (entry.debugOnly) Text(stringResource(R.string.licenses_debug_only))
-                                            }
-                                        },
-                                        colors = ListItemDefaults.colors(
-                                            containerColor = Color.Transparent,
-                                            headlineColor = contentColor,
-                                            supportingColor = supportingColor,
-                                            trailingIconColor = supportingColor
-                                        ),
-                                        trailingContent = { Icon(Icons.Rounded.ChevronRight, contentDescription = null) }
-                                    )
-                                }
-                            }
-                        }
-                        }
-                        val detail: @Composable (String?) -> Unit = { id ->
-                            val shownLibrary = libraries.firstOrNull { it.id == id }
-                            if (shownLibrary == null) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Text(
-                                    stringResource(R.string.licenses_empty),
-                                    style = MaterialTheme.typography.bodyMedium,
+                                    stringResource(R.string.licenses_unavailable),
+                                    style = MaterialTheme.typography.bodyLarge,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     textAlign = TextAlign.Center,
                                     modifier = Modifier.padding(24.dp)
                                 )
-                            } else detailStates.SaveableStateProvider(shownLibrary.id) {
-                                val detailState = rememberLazyListState()
-                                LazyColumn(Modifier.fillMaxSize(), state = detailState, contentPadding = paneContentPadding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    item {
-                                        Surface(
-                                            shape = RoundedCornerShape(24.dp),
-                                            color = ExpressiveSurface.card,
-                                            modifier = Modifier.fillMaxWidth()
-                                        ) {
-                                            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                Text(shownLibrary.name, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
-                                                SelectionContainer {
-                                                    Text(
-                                                        licenseCoordinateDisplay(shownLibrary.id),
-                                                        modifier = Modifier.clearAndSetSemantics { text = AnnotatedString(shownLibrary.id) },
-                                                        style = MaterialTheme.typography.bodyMedium,
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                    )
-                                                }
-                                                Surface(
-                                                    shape = RoundedCornerShape(100),
-                                                    color = if (ExpressiveSurface.isDark) {
-                                                        MaterialTheme.colorScheme.surfaceContainerHigh
-                                                    } else {
-                                                        MaterialTheme.colorScheme.surfaceContainer
+                            }
+                            else -> {
+                                val activeCatalog = checkNotNull(catalog)
+                                val paneContentPadding = PaddingValues(horizontal = if (wide) 0.dp else 16.dp, vertical = 12.dp)
+                                val list: @Composable () -> Unit = {
+                                    LazyColumn(
+                                        Modifier.fillMaxSize(),
+                                        state = listState,
+                                        contentPadding = paneContentPadding,
+                                        verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap)
+                                    ) {
+                                        item(key = "search") {
+                                            RemoteSearchBar(
+                                                query = query,
+                                                onQueryChange = { query = it },
+                                                placeholder = stringResource(R.string.licenses_search),
+                                                modifier = Modifier.padding(bottom = 10.dp),
+                                                focusController = searchFocus
+                                            )
+                                        }
+                                        if (filtered.isEmpty()) item {
+                                            Text(
+                                                stringResource(R.string.licenses_empty),
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                textAlign = TextAlign.Center,
+                                                modifier = Modifier.fillMaxWidth().padding(24.dp)
+                                                    .semantics { liveRegion = LiveRegionMode.Polite }
+                                            )
+                                        }
+                                        itemsIndexed(filtered, key = { _, entry -> entry.id }) { index, entry ->
+                                            val interactionSource = remember { MutableInteractionSource() }
+                                            val isSelected = wide && entry.id == wideSelection?.id
+                                            val containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer else ExpressiveSurface.card
+                                            val contentColor = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+                                            val supportingColor = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                                            ExpressiveSegmentedSurface(
+                                                index = index,
+                                                count = filtered.size,
+                                                interactionSource = interactionSource,
+                                                containerColor = containerColor,
+                                                modifier = Modifier.fillMaxWidth().animateItem(
+                                                    fadeInSpec = motion.defaultEffectsSpec(),
+                                                    placementSpec = motion.defaultSpatialSpec(),
+                                                    fadeOutSpec = motion.fastEffectsSpec()
+                                                )
+                                            ) {
+                                                ListItem(
+                                                    modifier = Modifier
+                                                        .semantics { if (wide) selected = isSelected }
+                                                        .clickable(
+                                                            interactionSource = interactionSource,
+                                                            indication = ripple(),
+                                                            enabled = pageActive,
+                                                            role = Role.Button
+                                                        ) {
+                                                            selectedId = entry.id
+                                                            onLibraryClick(entry.id)
+                                                        }
+                                                        .heightIn(min = 64.dp),
+                                                    headlineContent = { Text(entry.name) },
+                                                    supportingContent = {
+                                                        Column {
+                                                            Text(stringResource(R.string.licenses_version_license, entry.version, entry.license))
+                                                            if (entry.debugOnly) Text(stringResource(R.string.licenses_debug_only))
+                                                        }
                                                     },
-                                                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    colors = ListItemDefaults.colors(
+                                                        containerColor = Color.Transparent,
+                                                        headlineColor = contentColor,
+                                                        supportingColor = supportingColor,
+                                                        trailingIconColor = supportingColor
+                                                    ),
+                                                    trailingContent = { Icon(Icons.Rounded.ChevronRight, contentDescription = null) }
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                                val detail: @Composable (String?) -> Unit = { id ->
+                                    val shownLibrary = libraries.firstOrNull { it.id == id }
+                                    if (shownLibrary == null) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                        Text(
+                                            stringResource(R.string.licenses_empty),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            textAlign = TextAlign.Center,
+                                            modifier = Modifier.padding(24.dp)
+                                        )
+                                    } else detailStates.SaveableStateProvider(shownLibrary.id) {
+                                        val detailState = rememberLazyListState()
+                                        LazyColumn(Modifier.fillMaxSize(), state = detailState, contentPadding = paneContentPadding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                            item {
+                                                Surface(
+                                                    shape = RoundedCornerShape(24.dp),
+                                                    color = ExpressiveSurface.card,
+                                                    modifier = Modifier.fillMaxWidth()
                                                 ) {
-                                                    Text(
-                                                        shownLibrary.license,
-                                                        style = MaterialTheme.typography.labelLarge,
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-                                                    )
+                                                    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                        Text(shownLibrary.name, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
+                                                        SelectionContainer {
+                                                            Text(
+                                                                licenseCoordinateDisplay(shownLibrary.id),
+                                                                modifier = Modifier.clearAndSetSemantics { text = AnnotatedString(shownLibrary.id) },
+                                                                style = MaterialTheme.typography.bodyMedium,
+                                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                            )
+                                                        }
+                                                        Surface(
+                                                            shape = RoundedCornerShape(100),
+                                                            color = if (ExpressiveSurface.isDark) {
+                                                                MaterialTheme.colorScheme.surfaceContainerHigh
+                                                            } else {
+                                                                MaterialTheme.colorScheme.surfaceContainer
+                                                            },
+                                                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                                        ) {
+                                                            Text(
+                                                                shownLibrary.license,
+                                                                style = MaterialTheme.typography.labelLarge,
+                                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            shownLibrary.documents.forEach { docId ->
+                                                item(key = docId) {
+                                                    Surface(
+                                                        shape = RoundedCornerShape(20.dp),
+                                                        color = ExpressiveSurface.card,
+                                                        modifier = Modifier.fillMaxWidth()
+                                                    ) {
+                                                        SelectionContainer {
+                                                            Text(activeCatalog.documents.getValue(docId), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(16.dp))
+                                                        }
+                                                    }
                                                 }
                                             }
                                         }
                                     }
-                                    shownLibrary.documents.forEach { docId -> item(key = docId) {
-                                        Surface(
-                                            shape = RoundedCornerShape(20.dp),
-                                            color = ExpressiveSurface.card,
-                                            modifier = Modifier.fillMaxWidth()
-                                        ) {
-                                            SelectionContainer {
-                                                Text(activeCatalog.documents.getValue(docId), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(16.dp))
+                                }
+                                if (wide) {
+                                    TwoPaneLayout(
+                                        Modifier.fillMaxSize(),
+                                        primaryFraction = .4f,
+                                        primaryMaxWidth = 320.dp,
+                                        primary = list,
+                                        secondary = {
+                                            StateFade(wideSelection?.id, Modifier.fillMaxSize(), enterSpec = fadeSpec, exitSpec = fadeSpec) { selected ->
+                                                detail(selected)
                                             }
                                         }
-                                    } }
+                                    )
+                                } else {
+                                    Box(Modifier.widthIn(max = ContentMaxWidth).fillMaxSize()) {
+                                        if (isListRoot) list() else detail(page.libraryId)
+                                    }
                                 }
                             }
-                        }
-                        MotionContent(
-                            targetState = LicensePage(libraryId),
-                            contentKey = { if (wide) "wide" else if (it.libraryId == null) "list" else "detail" },
-                            isBack = { _, to -> to.libraryId == null },
-                            backTarget = if (!wide && libraryId != null) LicensePage(null) else null,
-                            onBack = onBack
-                        ) { page ->
-                            if (wide) TwoPaneLayout(Modifier.fillMaxSize(), primaryFraction = .4f, primaryMaxWidth = 320.dp, primary = list, secondary = {
-                                StateFade(library?.id, Modifier.fillMaxSize(), enterSpec = fadeSpec, exitSpec = fadeSpec) { selected ->
-                                    detail(selected)
-                                }
-                            })
-                            else Box(Modifier.widthIn(max = ContentMaxWidth).fillMaxSize()) { if (page.libraryId != null) detail(page.libraryId) else list() }
                         }
                     }
                 }
             }
         }
-    }
     }
 }
 
