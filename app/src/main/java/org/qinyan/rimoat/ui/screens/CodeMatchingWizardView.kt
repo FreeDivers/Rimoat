@@ -303,8 +303,8 @@ fun CodeMatchingActions(state: AddRemoteUiState, onMatched: () -> Unit, onConfir
             verticalArrangement = Arrangement.spacedBy(Spacing.medium)
         ) {
             AnimatedVisibility(visible, Modifier.fillMaxWidth(),
-                enter = expandVertically(motion.defaultSpatialSpec(), expandFrom = Alignment.Bottom) + fadeIn(motion.defaultEffectsSpec()),
-                exit = shrinkVertically(AppMotion.dismissSpatialSpec(), shrinkTowards = Alignment.Bottom) + fadeOut(motion.fastEffectsSpec())) {
+                enter = expandVertically(AppMotion.layoutSpatialSpec(), expandFrom = Alignment.Bottom) + fadeIn(motion.defaultEffectsSpec()),
+                exit = shrinkVertically(AppMotion.layoutSpatialSpec(), shrinkTowards = Alignment.Bottom) + fadeOut(motion.fastEffectsSpec())) {
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.medium)) {
                     StateSwap(
                         target = feedback?.question to feedback?.message,

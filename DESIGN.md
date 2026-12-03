@@ -124,14 +124,16 @@
 
 ### 6.3 `AppMotion` 语义化扩展弹簧令牌
 
-除官方 6 槽位外，`AppMotion` 集中提供以下 5 个语义令牌覆盖导航稳态、临界阻尼退场与柔和强调消散：
+`AppMotion` 在官方令牌之外集中定义导航、布局、浮层和卡片反馈使用的弹簧。
 
 | 语义令牌 | `dampingRatio` (`ζ`) | `stiffness` (`k`) | 适用职责 |
 |---|---|---|---|
 | `pageSpatialSpec` | `0.95f` | `300f` | 全屏页面侧滑（前进 / 返回），自然减速且无边缘露底回弹 |
 | `pageRevertSpatialSpec` | `0.95f` | `700f` | 预测性返回手势取消后的快速回正 |
 | `dismissSpatialSpec` | `1.0f` | `700f` | 中大区域收起（数字键盘、折叠列表）与卡片左滑移出 |
-| `compactDismissSpatialSpec` | `1.0f` | `1400f` | 单行提示、悬浮气泡、页内锚定菜单的快速无回弹收起 |
+| `layoutSpatialSpec` | `1.0f` | `700f` | 普通区域展开、折叠、尺寸变化与卡片移出 |
+| `compactLayoutSpatialSpec` | `1.0f` | `1400f` | 单行提示、短距离浮层和展开箭头 |
+| `menuEnterSpatialSpec` | `1.0f` | `1000f` | 锚定菜单入场 |
 | `highlightEffectsSpec` | `1.0f` | `350f` | 新建遥控器卡片落地后的强调底色柔和消散 |
 
 ### 6.4 全应用元素级动效选型与参数规范
@@ -144,11 +146,11 @@
 
 **B. 弹窗、浮层与条件显隐**
 - **对话框（`MotionAlertDialog` / `MotionBasicAlertDialog`）：** 入场在 Compose 内由状态驱动，使用 Spatial `0.85f / 480f`（缩放 `0.94 → 1.0`）+ `defaultEffectsSpec`（`1.0f / 1600f`），内部高度变化使用 `defaultSpatialSpec`；`RimoatDialogAnimation` 将 `windowEnterAnimation` 置为 `@null`，退场保留条件卸载与 `windowExitAnimation`（`res/anim/dialog_exit.xml`）负责系统窗口退场（退场期间 Compose 内容可立即释放），对齐 MD3E `fast effects`（时长 `150ms`、缩放 `1.0 → 0.96`、曲线 `pathInterpolator(0.31, 0.94, 0.34, 1.00)`），内部控件继续使用主题形变与弹簧。
-- **页内锚定菜单（`ExpressiveAnchoredDropdownMenu`）：** 展开使用 `defaultSpatialSpec`（`0.8f / 380f`）+ `fastEffectsSpec`（`1.0f / 3800f`）；收起使用 `compactDismissSpatialSpec`（`1.0f / 1400f`）+ `fastEffectsSpec`。
-- **悬浮气泡（`MotionPopup`）：** 出现使用 `fastSpatialSpec`（`0.6f / 800f`）+ `fastEffectsSpec`；消失使用 `compactDismissSpatialSpec`（`1.0f / 1400f`）+ `fastEffectsSpec`。
-- **条件显隐块（`ExpandSection` / `InlineNotice` / 对码确认区）：** 按尺寸分级——小块（单行 `InlineNotice`、状态条）入场使用 Spatial `0.8f / 800f` + `fastEffectsSpec`，退场使用 `compactDismissSpatialSpec`（`1.0f / 1400f`）+ `fastEffectsSpec`；中大块（数字键盘、折叠列表、对码操作区）入场使用 `defaultSpatialSpec`（`0.8f / 380f`）+ `fastEffectsSpec`，退场使用 `dismissSpatialSpec`（`1.0f / 700f`）+ `fastEffectsSpec`。
-- **同屏内容切换（`StateFade` / `StateSwap`）：** 按尺寸选用 `Effects` 速度——小元素（`28dp` 图标、按钮文案）用 `fastEffectsSpec`，中大局部区域用 `defaultEffectsSpec`，整页空态/列表切换用 `slowEffectsSpec`；变高切换（`StateSwap`）的尺寸变换使用 `defaultSpatialSpec`。
-- **底部提示条（`AppSnackbarHost`）：** 使用 `defaultEffectsSpec` 淡入 + `fastEffectsSpec` 淡出（如叠加位移，进场用 `0.85f / 800f`，退场用 `compactDismissSpatialSpec`）。
+- **页内锚定菜单（`ExpressiveAnchoredDropdownMenu`）**使用 `menuEnterSpatialSpec` 展开，使用 `compactLayoutSpatialSpec` 收起，透明度使用 `fastEffectsSpec`。
+- **悬浮气泡（`MotionPopup`）**显隐均使用 `compactLayoutSpatialSpec` 与 `fastEffectsSpec`。
+- **条件显隐块（`ExpandSection` / `InlineNotice` / 对码确认区）**按尺寸使用弹簧。单行提示用 `compactLayoutSpatialSpec`，数字键盘、折叠列表和对码操作区用 `layoutSpatialSpec`。透明度统一使用 `fastEffectsSpec`。
+- **同屏内容切换（`StateFade` / `StateSwap`）：** 按尺寸选用 `Effects` 速度——小元素（`28dp` 图标、按钮文案）用 `fastEffectsSpec`，中大局部区域用 `defaultEffectsSpec`，整页空态/列表切换用 `slowEffectsSpec`；变高切换（`StateSwap`）的尺寸变换使用 `layoutSpatialSpec`。
+- **底部提示条（`AppSnackbarHost`）：** 使用 `defaultEffectsSpec` 淡入 + `fastEffectsSpec` 淡出（如叠加位移，进场用 `0.85f / 800f`，退场用 `compactLayoutSpatialSpec`）。
 
 **C. 列表、卡片、切换器与编辑器**
 - **全宽分段卡片按压形变（`ExpressiveSegmentedSurface` / `RemoteCard` / `ExpressiveSingleChoiceRow`）：** 使用 Standard `defaultSpatialSpec`（`0.9f / 700f`），圆角插值仅做 `coerceAtLeast(0f)` 防负值，不截断上限，保持温润稳重；形变只改变轮廓和视觉反馈，不改变布局占位、焦点顺序或点击区域。
@@ -174,7 +176,7 @@
 | 悬浮气泡 / 页内锚定菜单 | `MotionPopup` / `ExpressiveAnchoredDropdownMenu`（或 `ExpressiveDropdownMenu`） | 禁止裸 `if (...) Popup(...)` |
 | 同屏条件显隐块（进度条、横幅、折叠区、数字键盘、状态标签区） | `ExpandSection` | 禁止裸 `if (show) ...` |
 | 表单错误与行内状态提示 | `InlineNotice` | 基于 `ExpandSection` 且退场期间保留旧文案，禁止裸 `error?.let { Text(...) }` |
-| 同屏变高多状态切换（加载态→内容、弹窗多阶段、横屏切页） | `StateSwap` | 内置 `fadeIn`/`fadeOut` + `SizeTransform(defaultSpatialSpec())`，禁止使用关闭尺寸动画的 `StateFade` 或裸 `if/else` |
+| 同屏变高多状态切换（加载态→内容、弹窗多阶段、横屏切页） | `StateSwap` | 内置 `fadeIn`/`fadeOut` + `SizeTransform(layoutSpatialSpec())`，禁止使用关闭尺寸动画的 `StateFade` 或裸 `if/else` |
 | 同屏等高切换（按钮文案、图标、宽屏双栏固定右侧详情） | `StateFade` | 显式仅用于等高场景 |
 | 列表筛选 / 增删 / 重排与动态容器 | `Modifier.animateItem(...)` / `Modifier.animateLayoutChange()` | 列表项必用 `Modifier.animateItem(...)`；BottomSheet、卡片、底部操作栏内部有动态子项时配合 `Modifier.animateLayoutChange()` |
 | 旋转类展开箭头 | 单图标 `animateFloatAsState` 旋转 | 不硬切不同方向图标 |

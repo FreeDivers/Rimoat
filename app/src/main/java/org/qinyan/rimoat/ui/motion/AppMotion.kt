@@ -32,10 +32,12 @@ object AppMotion {
     fun <T> pageSpatialSpec() = spring<T>(dampingRatio = 0.95f, stiffness = 300f)
     fun <T> pageRevertSpatialSpec() = spring<T>(dampingRatio = 0.95f, stiffness = 700f)
     fun <T> dismissSpatialSpec() = spring<T>(dampingRatio = 1.0f, stiffness = 700f)
-    fun <T> compactDismissSpatialSpec() = spring<T>(dampingRatio = 1.0f, stiffness = 1400f)
+    fun <T> layoutSpatialSpec() = spring<T>(dampingRatio = 1.0f, stiffness = 700f)
+    fun <T> compactLayoutSpatialSpec() = spring<T>(dampingRatio = 1.0f, stiffness = 1400f)
     fun <T> highlightEffectsSpec() = spring<T>(dampingRatio = 1.0f, stiffness = 350f)
 
     internal fun <T> compactExpandSpatialSpec() = spring<T>(dampingRatio = 0.8f, stiffness = 800f)
+    internal fun <T> menuEnterSpatialSpec() = spring<T>(dampingRatio = 1.0f, stiffness = 1000f)
     internal fun <T> dialogEnterSpatialSpec() = spring<T>(dampingRatio = 0.85f, stiffness = 480f)
     internal fun cardFlightSpatialSpec() = spring<Float>(dampingRatio = 0.85f, stiffness = 280f)
     internal fun panelTileDragSpatialSpec() = spring<Float>(dampingRatio = 0.8f, stiffness = 800f)
@@ -76,13 +78,12 @@ fun <T> StateSwap(
     exitSpec: FiniteAnimationSpec<Float> = AppMotion.current.fastEffectsSpec(),
     content: @Composable (T) -> Unit
 ) {
-    val motion = AppMotion.current
     AnimatedContent(
         targetState = target,
         modifier = modifier,
         transitionSpec = {
             (fadeIn(enterSpec) togetherWith fadeOut(exitSpec))
-                .using(SizeTransform { _, _ -> motion.defaultSpatialSpec() })
+                .using(SizeTransform { _, _ -> AppMotion.layoutSpatialSpec() })
         },
         contentKey = contentKey,
         label = "StateSwap"
@@ -134,7 +135,7 @@ fun <T : Any> MotionPopup(
             val transition = rememberTransition(visibleState, label = "MotionPopup")
             val scale by transition.animateFloat(
                 transitionSpec = {
-                    if (targetState) motion.fastSpatialSpec() else AppMotion.compactDismissSpatialSpec()
+                    AppMotion.compactLayoutSpatialSpec()
                 },
                 label = "MotionPopupScale"
             ) { shown -> if (shown) 1f else 0.9f }
@@ -157,6 +158,5 @@ fun <T : Any> MotionPopup(
     }
 }
 
-@Composable
 fun Modifier.animateLayoutChange(): Modifier =
-    animateContentSize(AppMotion.current.defaultSpatialSpec())
+    animateContentSize(AppMotion.layoutSpatialSpec())

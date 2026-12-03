@@ -19,14 +19,13 @@ fun ExpandSection(
     content: @Composable () -> Unit
 ) {
     val motion = AppMotion.current
-    val enterSpec = if (compact) AppMotion.compactExpandSpatialSpec<IntSize>() else motion.defaultSpatialSpec<IntSize>()
-    val exitSpec = if (compact) AppMotion.compactDismissSpatialSpec<IntSize>() else AppMotion.dismissSpatialSpec<IntSize>()
+    val sizeSpec = if (compact) AppMotion.compactLayoutSpatialSpec<IntSize>() else AppMotion.layoutSpatialSpec<IntSize>()
     AnimatedVisibility(
         visible = visible,
         modifier = modifier,
-        enter = expandVertically(enterSpec, expandFrom = Alignment.Top) +
+        enter = expandVertically(sizeSpec, expandFrom = Alignment.Top) +
             fadeIn(motion.fastEffectsSpec()),
-        exit = shrinkVertically(exitSpec, shrinkTowards = Alignment.Top) +
+        exit = shrinkVertically(sizeSpec, shrinkTowards = Alignment.Top) +
             fadeOut(motion.fastEffectsSpec())
     ) { content() }
 }
