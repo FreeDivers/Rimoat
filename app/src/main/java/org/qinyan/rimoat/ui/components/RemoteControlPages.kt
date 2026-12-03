@@ -3,6 +3,8 @@ package org.qinyan.rimoat.ui.components
 import org.qinyan.rimoat.R
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
+import org.qinyan.rimoat.ui.motion.AppMotion
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -24,7 +26,7 @@ fun RemoteControlPages(
     content: @Composable (more: Boolean) -> Unit
 ) {
     if (!hasMore) { content(false); return }
-    val pageScrollSpec = MotionScheme.standard().defaultSpatialSpec<Float>()
+    val pageScrollSpec = AppMotion.pageSpatialSpec<Float>()
     val pager = rememberPagerState(initialPage = selectedPage, pageCount = { 2 })
     LaunchedEffect(selectedPage) { if (pager.currentPage != selectedPage) pager.scrollToPage(selectedPage) }
     val currentOnPageSelected by rememberUpdatedState(onPageSelected)
@@ -38,9 +40,15 @@ fun RemoteControlPages(
             selectedIndex = pager.currentPage,
             onSelect = { index ->
                 scope.launch { pager.animateScrollToPage(index, animationSpec = pageScrollSpec) }
-            }
+            },
+            pagePosition = { pager.currentPage + pager.currentPageOffsetFraction }
         )
-        HorizontalPager(state = pager, modifier = Modifier.weight(1f).fillMaxWidth().testTag("remote_pages"), key = { it }) { page ->
+        HorizontalPager(
+            state = pager,
+            modifier = Modifier.weight(1f).fillMaxWidth().testTag("remote_pages"),
+            flingBehavior = PagerDefaults.flingBehavior(state = pager, snapAnimationSpec = pageScrollSpec),
+            key = { it }
+        ) { page ->
             content(page == 1)
         }
     }

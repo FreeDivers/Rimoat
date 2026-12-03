@@ -6,8 +6,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
 import androidx.compose.material3.Text
 import org.qinyan.rimoat.ui.components.RemoteControlPages
+import org.qinyan.rimoat.ui.components.ExpressivePageSwitcher
 import android.app.Application
 import android.content.ContextWrapper
 import android.os.Looper
@@ -44,6 +46,7 @@ import org.qinyan.rimoat.hardware.IrTransmitterManager
 import org.qinyan.rimoat.hardware.learning.IrLearnerManager
 import org.qinyan.rimoat.i18n.AppStrings
 import org.qinyan.rimoat.i18n.labelRes
+import org.qinyan.rimoat.testing.collectScreenshotDifference
 import org.qinyan.rimoat.ui.components.FunctionCard
 import org.qinyan.rimoat.ui.components.FunctionGroup
 import org.qinyan.rimoat.ui.components.RemoteFunctionGroups
@@ -95,7 +98,7 @@ class RemotePagesTest {
         var selected by mutableStateOf(0)
         composeRule.setContent {
             IrRemoteTheme(dynamicColor = false) {
-                RemoteControlPages(hasMore = true, selectedPage = selected,
+                RemoteControlPages(hasMore = true, labels = listOf("Controls", "More"), selectedPage = selected,
                     onPageSelected = if (latest) ({ changes += it; selected = it })
                         else ({ oldChanges += it; selected = it })) { more ->
                     Box(Modifier.fillMaxSize()) { Text(if (more) "Extensions" else "Controls") }
@@ -107,11 +110,16 @@ class RemotePagesTest {
         composeRule.runOnIdle { latest = true }
         composeRule.mainClock.autoAdvance = false
         val pager = composeRule.onNodeWithTag("remote_pages")
+        val indicator = composeRule.onNodeWithTag("page_switcher_indicator", useUnmergedTree = true)
+        val left = indicator.fetchSemanticsNode().boundsInRoot.left
+        capturePager("motion_pager_start")
         pager.performTouchInput {
             down(center)
             moveBy(Offset(-width * .65f, 0f), delayMillis = 300)
         }
         composeRule.mainClock.advanceTimeByFrame()
+        assertTrue(indicator.fetchSemanticsNode().boundsInRoot.left > left)
+        capturePager("motion_pager_drag")
         assertTrue(changes.isEmpty())
         pager.performTouchInput {
             moveBy(Offset(width * .65f, 0f), delayMillis = 300)
@@ -128,6 +136,41 @@ class RemotePagesTest {
         pager.performTouchInput { swipeRight() }
         composeRule.waitForIdle()
         assertEquals(listOf(1, 0), changes)
+        composeRule.onNodeWithText("More").performClick()
+        composeRule.waitForIdle()
+        assertEquals(listOf(1, 0, 1), changes)
+        capturePager("motion_pager_end")
+    }
+
+    @Test fun switcherPositionMovesTheIndicatorWithoutRemeasuringTheTrack() {
+        var position by mutableFloatStateOf(0f)
+        var measurements = 0
+        composeRule.setContent {
+            IrRemoteTheme(dynamicColor = false) {
+                ExpressivePageSwitcher(
+                    labels = listOf("Controls", "More"),
+                    selectedIndex = 0,
+                    onSelect = {},
+                    modifier = Modifier.layout { measurable, constraints ->
+                        measurements++
+                        val child = measurable.measure(constraints)
+                        layout(child.width, child.height) { child.place(0, 0) }
+                    },
+                    pagePosition = { position }
+                )
+            }
+        }
+        val indicator = composeRule.onNodeWithTag("page_switcher_indicator", useUnmergedTree = true)
+        val start = indicator.fetchSemanticsNode().boundsInRoot
+        val before = composeRule.runOnIdle { measurements }
+        composeRule.runOnIdle { position = 0.35f }
+        val intermediate = indicator.fetchSemanticsNode().boundsInRoot
+        assertEquals(start.left + start.width * 0.35f, intermediate.left, 1f)
+        assertEquals(before, composeRule.runOnIdle { measurements })
+    }
+
+    private fun capturePager(name: String) = screenshotErrors.collectScreenshotDifference {
+        composeRule.onRoot().captureRoboImage("src/test/screenshots/$name.webp", roborazziOptions = options)
     }
 
     @Test fun televisionKeepsDigitsAndDirectionKeysOnRegularPage() {

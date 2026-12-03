@@ -128,7 +128,7 @@
 
 | 语义令牌 | `dampingRatio` (`ζ`) | `stiffness` (`k`) | 适用职责 |
 |---|---|---|---|
-| `pageSpatialSpec` | `1.0f` | `1000f` | 整页侧滑 |
+| `pageSpatialSpec` | `1.0f` | `1000f` | 整页侧滑、双页吸附 |
 | `pageRevertSpatialSpec` | `1.0f` | `1400f` | 预测性返回取消回正 |
 | `dismissSpatialSpec` | `1.0f` | `700f` | 中大区域收起（数字键盘、折叠列表）与卡片左滑移出 |
 | `layoutSpatialSpec` | `1.0f` | `700f` | 普通区域展开、折叠、尺寸变化与卡片移出 |
@@ -143,7 +143,7 @@
 - **整页侧滑（`MotionContent` `SLIDE`）**使用 `pageSpatialSpec`。中断时从当前图层位置接续，预测性返回取消使用 `pageRevertSpatialSpec`。
 - **整页交叉淡化（`MotionContent` `CROSSFADE`）**使用 `defaultEffectsSpec`，与卡片飞行衔接。
 - **新增遥控器跨屏飞行（`AppNavHost`）**使用 `cardFlightSpatialSpec`。固定测量内容，在图层更新位置、缩放、圆角和阴影，落地后高亮列表卡片。
-- **遥控双页水平滑动（`RemoteControlPages` `HorizontalPager`）：** 使用 Standard `defaultSpatialSpec`（`0.9f / 700f`，或等量高阻尼 `0.9f / 420f`），避免整屏翻页边缘大幅回弹。
+- **遥控双页水平滑动（`RemoteControlPages` `HorizontalPager`）**的点击翻页和手势吸附均使用 `pageSpatialSpec`。胶囊指示器读取 Pager 的连续位置，选页回调在页面收稳时触发。
 
 **B. 弹窗、浮层与条件显隐**
 - **对话框（`MotionAlertDialog` / `MotionBasicAlertDialog`）**由 Compose 入场，使用 `dialogEnterSpatialSpec` 缩放（`0.94 → 1.0`）与 `defaultEffectsSpec` 淡入，使用 `RimoatDialogAnimation` 的 `150ms` 系统窗口动画退场。内容已用 `StateSwap` 或 `ExpandSection` 负责尺寸变化时，将外层的 `animateSize` 设为 `false`。
@@ -157,7 +157,7 @@
 - **全宽分段卡片按压形变（`ExpressiveSegmentedSurface` / `RemoteCard` / `ExpressiveSingleChoiceRow`）：** 使用 Standard `defaultSpatialSpec`（`0.9f / 700f`），圆角插值仅做 `coerceAtLeast(0f)` 防负值，不截断上限，保持温润稳重；形变只改变轮廓和视觉反馈，不改变布局占位、焦点顺序或点击区域。
 - **卡片滑动操作（`SwipeRemoteCard`）：** 左滑删除移出使用 `dismissSpatialSpec`（`1.0f / 600f~700f`，属于 Spatial 而非 Effects）；未达阈值回弹使用 `defaultSpatialSpec`（`0.8f / 380f`）并尽量承接松手速度。
 - **落地卡片高亮渐隐（`RemoteCard`）：** 使用 `highlightEffectsSpec`（`1.0f / 350f`）。
-- **双页切换器（`ExpressivePageSwitcher`）：** 胶囊滑块位移使用 `defaultSpatialSpec`（`0.8f / 380f`），文字颜色使用 `defaultEffectsSpec`（`1.0f / 1600f`），保证文字变色与滑块移动节奏同步。
+- **双页切换器（`ExpressivePageSwitcher`）**在图层更新胶囊位置。独立切换时使用 `pageSpatialSpec`，连接 Pager 时跟随页位置。文字颜色使用 `defaultEffectsSpec`。
 - **面板编辑器磁贴（`RemotePanelEditor`）：** 拖拽缩放使用 Spatial `0.8f / 800f`；拖拽阴影抬升（`shadowElevation`）严格归属 Effects，使用 `fastEffectsSpec`（`1.0f / 3800f`）或 `defaultEffectsSpec`（`1.0f / 1600f`）；显隐底色使用 `defaultEffectsSpec`；列表项重排使用 `defaultSpatialSpec`。
 
 **D. 高频遥控按键与状态微动效**

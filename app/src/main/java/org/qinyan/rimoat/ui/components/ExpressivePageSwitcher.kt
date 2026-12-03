@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -38,7 +37,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.LayoutDirection
 import org.qinyan.rimoat.ui.motion.AppMotion
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 
@@ -51,12 +54,17 @@ fun ExpressivePageSwitcher(
     labels: List<String>,
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    pagePosition: (() -> Float)? = null
 ) {
     if (labels.size != 2) return
     val motion = AppMotion.current
     val colors = MaterialTheme.colorScheme
     val trackColor = colors.surfaceContainerHigh
+    val direction = if (LocalLayoutDirection.current == LayoutDirection.Ltr) 1f else -1f
+    val selection = if (pagePosition == null) {
+        animateFloatAsState(selectedIndex.toFloat(), AppMotion.pageSpatialSpec(), label = "PageSwitcherOffset")
+    } else null
 
     Box(
         modifier = modifier
@@ -73,17 +81,16 @@ fun ExpressivePageSwitcher(
                 modifier = Modifier.fillMaxWidth().padding(4.dp)
             ) {
                 val segmentWidth = maxWidth / 2
-                val indicatorOffset by animateDpAsState(
-                    targetValue = if (selectedIndex == 1) segmentWidth else 0.dp,
-                    animationSpec = motion.defaultSpatialSpec(),
-                    label = "PageSwitcherOffset"
-                )
                 Box(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
                     Surface(
                         shape = CircleShape,
                         color = ExpressiveSurface.selectedCard,
                         modifier = Modifier
-                            .offset(x = indicatorOffset)
+                            .graphicsLayer {
+                                val position = pagePosition?.invoke() ?: checkNotNull(selection).value
+                                translationX = position * direction * size.width
+                            }
+                            .testTag("page_switcher_indicator")
                             .width(segmentWidth)
                             .fillMaxHeight()
                     ) {}
