@@ -130,10 +130,10 @@
 |---|---|---|---|
 | `pageSpatialSpec` | `1.0f` | `1000f` | 整页侧滑、双页吸附 |
 | `pageRevertSpatialSpec` | `1.0f` | `1400f` | 预测性返回取消回正 |
-| `dismissSpatialSpec` | `1.0f` | `700f` | 中大区域收起（数字键盘、折叠列表）与卡片左滑移出 |
 | `layoutSpatialSpec` | `1.0f` | `700f` | 普通区域展开、折叠、尺寸变化与卡片移出 |
 | `compactLayoutSpatialSpec` | `1.0f` | `1400f` | 单行提示、短距离浮层和展开箭头 |
 | `dialogEnterSpatialSpec` / `menuEnterSpatialSpec` | `1.0f` | `1000f` | 对话框和锚定菜单入场 |
+| `cardReturnSpatialSpec` | `0.85f` | `700f` | 卡片滑动后轻弹归位 |
 | `cardFlightSpatialSpec` | `0.9f` | `450f` | 新卡片跨屏飞行与落位 |
 | `highlightEffectsSpec` | `1.0f` | `350f` | 新建遥控器卡片落地后的强调底色柔和消散 |
 
@@ -155,7 +155,7 @@
 
 **C. 列表、卡片、切换器与编辑器**
 - **全宽分段卡片按压形变（`ExpressiveSegmentedSurface` / `RemoteCard` / `ExpressiveSingleChoiceRow`）：** 使用 Standard `defaultSpatialSpec`（`0.9f / 700f`），圆角插值仅做 `coerceAtLeast(0f)` 防负值，不截断上限，保持温润稳重；形变只改变轮廓和视觉反馈，不改变布局占位、焦点顺序或点击区域。
-- **卡片滑动操作（`SwipeRemoteCard`）：** 左滑删除移出使用 `dismissSpatialSpec`（`1.0f / 600f~700f`，属于 Spatial 而非 Effects）；未达阈值回弹使用 `defaultSpatialSpec`（`0.8f / 380f`）并尽量承接松手速度。
+- **卡片滑动操作（`SwipeRemoteCard`）**使用 `layoutSpatialSpec` 左滑移出。未达阈值时使用 `cardReturnSpatialSpec` 承接松手速度并轻弹归位。
 - **落地卡片高亮渐隐（`RemoteCard`）：** 使用 `highlightEffectsSpec`（`1.0f / 350f`）。
 - **双页切换器（`ExpressivePageSwitcher`）**在图层更新胶囊位置。独立切换时使用 `pageSpatialSpec`，连接 Pager 时跟随页位置。文字颜色使用 `defaultEffectsSpec`。
 - **面板编辑器磁贴（`RemotePanelEditor`）：** 拖拽缩放使用 Spatial `0.8f / 800f`；拖拽阴影抬升（`shadowElevation`）严格归属 Effects，使用 `fastEffectsSpec`（`1.0f / 3800f`）或 `defaultEffectsSpec`（`1.0f / 1600f`）；显隐底色使用 `defaultEffectsSpec`；列表项重排使用 `defaultSpatialSpec`。

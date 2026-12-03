@@ -84,14 +84,14 @@ fun SwipeRemoteCard(
                     animate(
                         offset, if (removing) -width.toFloat() else 0f,
                         initialVelocity = if (completed) 0f else releaseVelocity,
-                        animationSpec = if (removing) AppMotion.dismissSpatialSpec() else motion.defaultSpatialSpec()
+                        animationSpec = if (removing) AppMotion.layoutSpatialSpec() else AppMotion.cardReturnSpatialSpec()
                     ) { value, _ -> offset = value }
                 }
                 if (removing) {
                     if (removeAction()) {
                         keepHidden = true
                     } else {
-                        animate(offset, 0f, animationSpec = motion.defaultSpatialSpec()) { value, _ ->
+                        animate(offset, 0f, animationSpec = AppMotion.cardReturnSpatialSpec()) { value, _ ->
                             offset = value
                         }
                     }
