@@ -43,7 +43,10 @@ import org.qinyan.rimoat.data.db.IrCategory
 import org.qinyan.rimoat.PageViewModelFixture
 import org.qinyan.rimoat.testing.collectScreenshotDifference
 import org.qinyan.rimoat.ui.learning.CustomRemoteWizardUiState
-import org.qinyan.rimoat.ui.learning.LearningSetupContent
+import org.qinyan.rimoat.ui.learning.KeyLearnStatus
+import org.qinyan.rimoat.ui.learning.LearningReviewContent
+import org.qinyan.rimoat.ui.learning.WizardKeyItem
+import org.qinyan.rimoat.ui.learning.WizardStep
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
@@ -446,7 +449,21 @@ class ManagementLandscapeRoborazziTest {
     private fun exerciseLearningBrand(name: String, dark: Boolean = false, black: Boolean = false, dynamic: Boolean = false) {
         RuntimeEnvironment.setFontScale(2f)
         AppStrings.initialize(app)
-        var page by mutableStateOf(CustomRemoteWizardUiState(remoteName = "Living room", category = DeviceCategory.TV))
+        var page by mutableStateOf(
+            CustomRemoteWizardUiState(
+                step = WizardStep.REVIEW,
+                remoteName = "Living room",
+                category = DeviceCategory.TV,
+                keyQueue = listOf(
+                    WizardKeyItem(
+                        id = "power",
+                        label = "Power",
+                        status = KeyLearnStatus.LEARNED,
+                        capturedSignal = org.qinyan.rimoat.hardware.IrSignal.Raw(38000, intArrayOf(9000, 4500, 560))
+                    )
+                )
+            )
+        )
         var picking by mutableStateOf(false)
         var clicks = 0
         val brand = IrBrand(1, "Example", "Example", "example", 1)
@@ -458,8 +475,14 @@ class ManagementLandscapeRoborazziTest {
                             BrandSelectionView(listOf(brand), rememberLazyListState(), "", IrCategory(1, "TV", "TV", "tv"), false,
                                 {}, { page = page.copy(brand = "Example"); picking = false })
                         } else {
-                            LearningSetupContent(page, {}, { page = page.copy(remoteName = it) }, { page = page.copy(brand = it) },
-                                { clicks++; picking = true }, {})
+                            LearningReviewContent(
+                                page = page,
+                                onContinue = {},
+                                onSave = {},
+                                onNameChange = { page = page.copy(remoteName = it) },
+                                onBrandChange = { page = page.copy(brand = it) },
+                                onPickBrand = { clicks++; picking = true }
+                            )
                         }
                     }
                 }

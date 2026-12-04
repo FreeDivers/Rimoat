@@ -15,6 +15,8 @@ import org.qinyan.rimoat.data.RemoteProfile
 import org.qinyan.rimoat.data.SignalType
 import org.qinyan.rimoat.hardware.IrSignal
 import org.qinyan.rimoat.hardware.IrTransmitterManager
+import org.qinyan.rimoat.hardware.TransmitFailureReason
+import org.qinyan.rimoat.hardware.TransmitterType
 import org.qinyan.rimoat.hardware.learning.IrLearnerManager
 import org.qinyan.rimoat.i18n.UiText
 import org.qinyan.rimoat.ui.components.DpadDirection
@@ -117,25 +119,70 @@ class CustomRemoteWizardViewModelTest {
     }
 
     @Test
-    fun testProceedToLearningValidation() {
+    fun testSelectApplianceTypeAndStartEntersLearningWithoutName() {
+        val viewModel = tracked(CustomRemoteWizardViewModel(
+            learnerManager = learnerManager,
+            initialCategory = DeviceCategory.CUSTOM
+        ))
+
+        assertTrue(viewModel.uiState.value.remoteName.isEmpty())
+        viewModel.selectApplianceTypeAndStart(ApplianceType.TV)
+        assertEquals(WizardStep.LEARNING, viewModel.uiState.value.step)
+        assertEquals(ApplianceType.TV, viewModel.uiState.value.selectedApplianceType)
+        assertEquals(0, viewModel.uiState.value.currentIndex)
+        assertTrue(viewModel.uiState.value.keyQueue.any { it.key == ButtonKey.MUTE })
+    }
+
+    @Test
+    fun testSelectApplianceTypeWithProgressPromptsAndEntersLearningOnConfirm() {
         val viewModel = tracked(CustomRemoteWizardViewModel(
             learnerManager = learnerManager,
             initialCategory = DeviceCategory.TV
         ))
-
-        // Blank name should fail
-        viewModel.setRemoteName("   ")
-        val proceedingFailed = viewModel.proceedToLearning()
-        assertFalse(proceedingFailed)
+        viewModel.selectApplianceTypeAndStart(ApplianceType.TV)
+        learnCurrentKey(viewModel)
+        assertTrue(viewModel.handleBack())
         assertEquals(WizardStep.SETUP, viewModel.uiState.value.step)
+
+        // Clicking the same type resumes learning directly without prompting.
+        viewModel.selectApplianceTypeAndStart(ApplianceType.TV)
+        assertEquals(WizardStep.LEARNING, viewModel.uiState.value.step)
+        assertEquals(null, viewModel.uiState.value.pendingApplianceType)
+
+        // Clicking a different type prompts for keep/reset and enters LEARNING after confirm.
+        assertTrue(viewModel.handleBack())
+        viewModel.selectApplianceTypeAndStart(ApplianceType.AC)
+        assertEquals(WizardStep.SETUP, viewModel.uiState.value.step)
+        assertEquals(ApplianceType.AC, viewModel.uiState.value.pendingApplianceType)
+
+        viewModel.confirmApplianceTypeChange(keepLearnedKeys = true)
+        assertEquals(WizardStep.LEARNING, viewModel.uiState.value.step)
+        assertEquals(ApplianceType.AC, viewModel.uiState.value.selectedApplianceType)
+        assertEquals(null, viewModel.uiState.value.pendingApplianceType)
+        assertEquals(1, viewModel.uiState.value.learnedCount)
+    }
+
+    @Test
+    fun testSaveRemoteRequiresNonBlankNameWhenKeysLearned() {
+        val viewModel = tracked(CustomRemoteWizardViewModel(
+            learnerManager = learnerManager,
+            initialCategory = DeviceCategory.TV
+        ))
+        viewModel.selectApplianceTypeAndStart(ApplianceType.TV)
+        learnCurrentKey(viewModel)
+        viewModel.finishEarly()
+        assertEquals(WizardStep.REVIEW, viewModel.uiState.value.step)
+
+        var saved = false
+        viewModel.setRemoteName("   ")
+        viewModel.saveRemote { saved = true }
+        assertFalse(saved)
         assertEquals(UiText.Resource(R.string.screen_enter_name), viewModel.uiState.value.errorMessage)
 
-        // Valid name should succeed
         viewModel.setRemoteName("客厅索尼电视")
-        val proceedingSucceeded = viewModel.proceedToLearning()
-        assertTrue(proceedingSucceeded)
-        assertEquals(WizardStep.LEARNING, viewModel.uiState.value.step)
-        assertEquals(0, viewModel.uiState.value.currentIndex)
+        assertEquals(null, viewModel.uiState.value.errorMessage)
+        viewModel.saveRemote { saved = true }
+        assertTrue(awaitCondition { saved })
     }
 
     @Test
@@ -355,12 +402,17 @@ class CustomRemoteWizardViewModelTest {
         awaitCondition { viewModel.uiState.value.currentKey?.status == KeyLearnStatus.CAPTURED }
 
         viewModel.testTransmitCurrentKey()
-        val finished = awaitCondition { !viewModel.uiState.value.isTestingTransmit && viewModel.uiState.value.testFeedbackMessage != null }
+        val finished = awaitCondition { !viewModel.uiState.value.isTestingTransmit && viewModel.lastTransmitLog.value != null }
         assertTrue(finished)
 
         val state = viewModel.uiState.value
         assertFalse(state.isTestingTransmit)
-        assertEquals(UiText.Resource(R.string.screen_simulated_send), state.testFeedbackMessage)
+        val log = viewModel.lastTransmitLog.value
+        assertNotNull(log)
+        assertTrue(log!!.isSuccess)
+        assertEquals(TransmitterType.MOCK, log.transmitterType)
+        viewModel.dismissFeedback(log)
+        assertEquals(null, viewModel.lastTransmitLog.value)
     }
 
     @Test
@@ -384,15 +436,15 @@ class CustomRemoteWizardViewModelTest {
         awaitCondition { viewModel.uiState.value.currentKey?.status == KeyLearnStatus.CAPTURED }
 
         viewModel.testTransmitCurrentKey()
-        val finished = awaitCondition { !viewModel.uiState.value.isTestingTransmit && viewModel.uiState.value.testFeedbackMessage != null }
+        val finished = awaitCondition { !viewModel.uiState.value.isTestingTransmit && viewModel.lastTransmitLog.value != null }
         assertTrue(finished)
 
         val state = viewModel.uiState.value
         assertFalse(state.isTestingTransmit)
-        assertEquals(
-            UiText.resource(R.string.screen_send_error_t, UiText.Resource(R.string.screen_hardware_error)),
-            state.testFeedbackMessage
-        )
+        val log = viewModel.lastTransmitLog.value
+        assertNotNull(log)
+        assertFalse(log!!.isSuccess)
+        assertEquals(TransmitFailureReason.HARDWARE_ERROR, log.failureReason)
     }
 
     @Test
@@ -411,15 +463,15 @@ class CustomRemoteWizardViewModelTest {
         awaitCondition { viewModel.uiState.value.currentKey?.status == KeyLearnStatus.CAPTURED }
 
         viewModel.testTransmitCurrentKey()
-        val finished = awaitCondition { !viewModel.uiState.value.isTestingTransmit && viewModel.uiState.value.testFeedbackMessage != null }
+        val finished = awaitCondition { !viewModel.uiState.value.isTestingTransmit && viewModel.lastTransmitLog.value != null }
         assertTrue(finished)
 
         val state = viewModel.uiState.value
         assertFalse(state.isTestingTransmit)
-        assertEquals(
-            UiText.resource(R.string.screen_send_error_t, UiText.Resource(R.string.screen_transmitter_unavailable)),
-            state.testFeedbackMessage
-        )
+        val log = viewModel.lastTransmitLog.value
+        assertNotNull(log)
+        assertFalse(log!!.isSuccess)
+        assertEquals(TransmitFailureReason.HARDWARE_ERROR, log.failureReason)
     }
 
     @Test

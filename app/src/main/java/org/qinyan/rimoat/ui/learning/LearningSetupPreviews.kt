@@ -21,8 +21,8 @@ internal fun LearningSetupPreview() {
         ProvideExpressiveCanvas {
             Box(Modifier.fillMaxSize().background(ExpressiveSurface.canvas)) {
                 LearningSetupContent(
-                    CustomRemoteWizardUiState(remoteName = "Living room", category = DeviceCategory.TV),
-                    {}, {}, {}, {}, {}
+                    CustomRemoteWizardUiState(category = DeviceCategory.TV),
+                    {}
                 )
             }
         }

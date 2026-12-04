@@ -52,6 +52,7 @@ import org.qinyan.rimoat.data.AcAction
 import org.qinyan.rimoat.data.ButtonKey
 import org.qinyan.rimoat.data.DeviceCategory
 import org.qinyan.rimoat.data.RemoteProfile
+import org.qinyan.rimoat.hardware.TransmitterType
 import org.qinyan.rimoat.ui.HapticHelper
 import org.qinyan.rimoat.ui.components.*
 import org.qinyan.rimoat.ui.motion.*
@@ -102,6 +103,10 @@ fun CustomRemoteWizardScreen(viewModel: CustomRemoteWizardViewModel, onBack: () 
     val available by viewModel.isHardwareAvailable.collectAsStateWithLifecycle()
     val mock by viewModel.forceMockMode.collectAsStateWithLifecycle()
     val confirmed by viewModel.receiveConfirmed.collectAsStateWithLifecycle()
+    val transmitterType by viewModel.transmitterType.collectAsStateWithLifecycle()
+    val isTransmitterReady by viewModel.isTransmitterReady.collectAsStateWithLifecycle()
+    val isTransmitterForceMock by viewModel.isTransmitterForceMock.collectAsStateWithLifecycle()
+    val lastTransmitLog by viewModel.lastTransmitLog.collectAsStateWithLifecycle()
     val haptic = LocalHapticFeedback.current
     val context = LocalContext.current
     var addKey by rememberSaveable { mutableStateOf(false) }
@@ -109,6 +114,7 @@ fun CustomRemoteWizardScreen(viewModel: CustomRemoteWizardViewModel, onBack: () 
     var assignmentKeyId by rememberSaveable { mutableStateOf<String?>(null) }
     var assignmentAction by rememberSaveable { mutableStateOf<AcAction?>(null) }
     var pickReceiver by rememberSaveable { mutableStateOf(false) }
+    var showTransmitterSheet by rememberSaveable { mutableStateOf(false) }
     val receiverDevices = viewModel.transmitterManager?.usbDevices?.collectAsStateWithLifecycle()?.value.orEmpty()
         .filter { it.transmitterType in receiverTypes }
     var pickBrand by rememberSaveable { mutableStateOf(false) }
@@ -159,9 +165,17 @@ fun CustomRemoteWizardScreen(viewModel: CustomRemoteWizardViewModel, onBack: () 
         Scaffold(
             modifier = Modifier.let { if (scrollBehavior != null) it.nestedScroll(scrollBehavior.nestedScrollConnection) else it },
             containerColor = ExpressiveSurface.canvas,
+            snackbarHost = {
+                if (page.step == WizardStep.LEARNING) {
+                    TransmitFeedbackBanner(
+                        log = lastTransmitLog?.takeUnless { it.isSuccess && it.transmitterType != TransmitterType.MOCK },
+                        onDismissed = viewModel::dismissFeedback
+                    )
+                }
+            },
             topBar = {
                 val title = when (page.step) {
-                    WizardStep.SETUP -> stringResource(R.string.screen_learn_remote)
+                    WizardStep.SETUP -> stringResource(R.string.screen_choose_category)
                     WizardStep.LEARNING -> stringResource(R.string.screen_learn_buttons)
                     WizardStep.REVIEW -> stringResource(R.string.screen_save_remote)
                 }
@@ -170,27 +184,61 @@ fun CustomRemoteWizardScreen(viewModel: CustomRemoteWizardViewModel, onBack: () 
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null)
                     }
                 }
-                val barActions: @Composable RowScope.() -> Unit = {
-                    ScreenRotationIconButton()
-                    if (page.step == WizardStep.LEARNING && page.currentIndex < page.keyQueue.lastIndex &&
-                        page.keyQueue.any { it.status != KeyLearnStatus.LEARNED }) {
-                        Spacer(Modifier.width(Spacing.compact))
-                        TextButton(
-                            shapes = ButtonDefaults.shapes(),
-                            onClick = {
-                                HapticHelper.performRemoteClick(haptic, context)
-                                viewModel.finishEarly()
-                            },
-                            enabled = page.canFinishEarly,
-                            modifier = Modifier.heightIn(min = 48.dp)
-                        ) { Text(stringResource(R.string.learning_skip_remaining)) }
-                    }
-                }
                 if (page.step == WizardStep.LEARNING) {
                     ExpressiveCompactTopBar(
                         title = title,
                         navigationIcon = navIcon,
-                        actions = barActions
+                        actions = {
+                            HardwareStatusButton(
+                                transmitterType = transmitterType,
+                                isReady = isTransmitterReady,
+                                forceMock = isTransmitterForceMock,
+                                onClick = { showTransmitterSheet = true },
+                                transmitFeedback = lastTransmitLog?.takeIf { it.isSuccess && active },
+                                onFeedbackFinished = { log ->
+                                    if (log.transmitterType != TransmitterType.MOCK) {
+                                        viewModel.dismissFeedback(log)
+                                    }
+                                }
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            var menuExpanded by remember { mutableStateOf(false) }
+                            val showSkipRemaining = page.currentIndex < page.keyQueue.lastIndex &&
+                                page.keyQueue.any { it.status != KeyLearnStatus.LEARNED }
+                            val menuCount = if (showSkipRemaining) 2 else 1
+                            Box {
+                                ActionIconButton(
+                                    stringResource(R.string.control_more_options),
+                                    onClick = { menuExpanded = true }
+                                ) {
+                                    Icon(Icons.Rounded.MoreVert, contentDescription = null)
+                                }
+                                ExpressiveDropdownMenu(
+                                    expanded = menuExpanded && active,
+                                    onDismissRequest = { menuExpanded = false }
+                                ) {
+                                    if (showSkipRemaining) {
+                                        ExpressiveMenuItem(
+                                            onClick = {
+                                                menuExpanded = false
+                                                HapticHelper.performRemoteClick(haptic, context)
+                                                viewModel.finishEarly()
+                                            },
+                                            text = { Text(stringResource(R.string.learning_skip_remaining)) },
+                                            leadingIcon = { Icon(Icons.Rounded.SkipNext, contentDescription = null) },
+                                            enabled = page.canFinishEarly,
+                                            index = 0,
+                                            count = menuCount
+                                        )
+                                    }
+                                    ScreenRotationMenuItem(
+                                        onDismiss = { menuExpanded = false },
+                                        index = if (showSkipRemaining) 1 else 0,
+                                        count = menuCount
+                                    )
+                                }
+                            }
+                        }
                     )
                 } else {
                     ExpressivePageTopBar(
@@ -198,7 +246,7 @@ fun CustomRemoteWizardScreen(viewModel: CustomRemoteWizardViewModel, onBack: () 
                         wide = wide,
                         scrollBehavior = scrollBehavior,
                         navigationIcon = navIcon,
-                        actions = barActions
+                        actions = { ScreenRotationIconButton() }
                     )
                 }
             }, bottomBar = {
@@ -216,8 +264,8 @@ fun CustomRemoteWizardScreen(viewModel: CustomRemoteWizardViewModel, onBack: () 
                     Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) { ContainedLoadingIndicator() }
                 } else when (page.step) {
                     WizardStep.SETUP -> LearningSetupContent(
-                        page, viewModel::setApplianceType, viewModel::setRemoteName, viewModel::setBrand,
-                        onPickBrand = { pickBrand = true }, onStart = { viewModel.proceedToLearning() },
+                        page = page,
+                        onCategory = viewModel::selectApplianceTypeAndStart,
                         modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding),
                         portraitScroll = portraitScroll
                     )
@@ -254,8 +302,18 @@ fun CustomRemoteWizardScreen(viewModel: CustomRemoteWizardViewModel, onBack: () 
                                 )
                                 .consumeWindowInsets(padding)
                         }
-                        LearningReviewContent(page, viewModel::returnToLearning,
-                            { viewModel.saveRemote() }, reviewModifier, rooms, viewModel::setRoom, portraitScroll)
+                        LearningReviewContent(
+                            page = page,
+                            onContinue = viewModel::returnToLearning,
+                            onSave = { viewModel.saveRemote() },
+                            modifier = reviewModifier,
+                            rooms = rooms,
+                            onRoomChange = viewModel::setRoom,
+                            portraitScroll = portraitScroll,
+                            onNameChange = viewModel::setRemoteName,
+                            onBrandChange = viewModel::setBrand,
+                            onPickBrand = { pickBrand = true }
+                        )
                     }
                 }
             }
@@ -296,28 +354,31 @@ fun CustomRemoteWizardScreen(viewModel: CustomRemoteWizardViewModel, onBack: () 
         WizardAddKeyDialog(keyName, onNameChange = { keyName = it },
             onAdd = { viewModel.addCustomKey(it) }, onDismiss = { addKey = false })
     }
+    if (active && showTransmitterSheet) {
+        viewModel.transmitterManager?.let { tm ->
+            TransmitterSelectionBottomSheet(
+                transmitterManager = tm,
+                sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                onDismissRequest = { showTransmitterSheet = false }
+            )
+        }
+    }
     }
     }
     }
 }
 
-/** Setup categories and the editable draft share one state across window sizes. */
+/** Step 1: Appliance type picker grid; tapping a category immediately starts learning. */
 @Composable
 internal fun LearningSetupContent(
     page: CustomRemoteWizardUiState,
     onCategory: (ApplianceType) -> Unit,
-    onNameChange: (String) -> Unit,
-    onBrandChange: (String) -> Unit,
-    onPickBrand: () -> Unit,
-    onStart: () -> Unit,
     modifier: Modifier = Modifier,
     portraitScroll: LazyListState = rememberLazyListState()
 ) {
     val haptic = LocalHapticFeedback.current
     val context = LocalContext.current
     val wide = rememberWideLayout()
-    val primaryScroll = rememberScrollState()
-    val secondaryScroll = rememberScrollState()
     val textMeasurer = rememberTextMeasurer()
     val categoryLabelStyle = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
     val categoryLabels = ApplianceType.entries.map { it to it.label() }
@@ -327,97 +388,153 @@ internal fun LearningSetupContent(
             textMeasurer.measure(label, categoryLabelStyle, softWrap = false).size.width
         } ?: 0
     }
-    val minimumCardWidth = with(LocalDensity.current) { labelWidth.toDp() } + 24.dp
+    val minimumCardWidth = with(density) { labelWidth.toDp() } + Spacing.extraLarge
+    val containerModifier = if (wide) {
+        modifier.fillMaxSize()
+    } else {
+        modifier.fillMaxSize().contentWidth(720.dp)
+    }
+    BoxWithConstraints(containerModifier) {
+        val availableWidth = (maxWidth - Spacing.large * 2).coerceAtLeast(0.dp)
+        val columns = ((availableWidth + Spacing.medium) / (minimumCardWidth + Spacing.medium)).toInt().coerceIn(1, 3)
+        val rows = remember(categoryLabels, columns) { categoryLabels.chunked(columns) }
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().selectableGroup(),
+            state = portraitScroll,
+            contentPadding = PaddingValues(horizontal = Spacing.large, vertical = Spacing.medium),
+            verticalArrangement = Arrangement.spacedBy(Spacing.medium)
+        ) {
+            itemsIndexed(rows, key = { idx, row -> row.firstOrNull()?.first?.name ?: idx }) { _, row ->
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.medium)
+                ) {
+                    row.forEach { (category, label) ->
+                        val selected = page.hasLearningProgress && page.selectedApplianceType == category
+                        val interactionSource = remember { MutableInteractionSource() }
+                        val shape = rememberExpressiveShape(
+                            interactionSource,
+                            ExpressiveShapeTokens.Tile20,
+                            ExpressiveShapeTokens.TilePressed26
+                        )
+                        Surface(
+                            shape = shape,
+                            color = if (selected) MaterialTheme.colorScheme.primaryContainer else ExpressiveSurface.card,
+                            contentColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 96.dp)
+                                .clip(shape)
+                                .selectable(
+                                    selected = selected,
+                                    interactionSource = interactionSource,
+                                    indication = ripple(),
+                                    role = Role.RadioButton
+                                ) {
+                                    HapticHelper.performSelection(haptic, context)
+                                    onCategory(category)
+                                }
+                        ) {
+                            Box(Modifier.fillMaxWidth().heightIn(min = 96.dp).padding(Spacing.medium)) {
+                                if (selected) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.CheckCircle,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.align(Alignment.TopEnd).size(18.dp)
+                                    )
+                                }
+                                Column(
+                                    Modifier.fillMaxWidth().align(Alignment.Center),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Center
+                                ) {
+                                    Surface(
+                                        shape = ExpressiveShapeTokens.Badge14,
+                                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(44.dp)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(getCategoryIcon(category.catalogCode), null, Modifier.size(24.dp))
+                                        }
+                                    }
+                                    Spacer(Modifier.height(Spacing.small))
+                                    Text(
+                                        label,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                        textAlign = TextAlign.Center
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+        }
+    }
+}
+
+/** Review keeps metadata form and saving beside the complete learned-key list. */
+@Composable
+internal fun LearningReviewContent(
+    page: CustomRemoteWizardUiState,
+    onContinue: () -> Unit,
+    onSave: () -> Unit,
+    modifier: Modifier = Modifier,
+    rooms: List<String> = emptyList(),
+    onRoomChange: (String) -> Unit = {},
+    portraitScroll: LazyListState = rememberLazyListState(),
+    onNameChange: (String) -> Unit = {},
+    onBrandChange: (String) -> Unit = {},
+    onPickBrand: () -> Unit = {}
+) {
+    val haptic = LocalHapticFeedback.current
+    val context = LocalContext.current
+    val wide = rememberWideLayout()
+    val nameFocusRequester = remember { FocusRequester() }
     val brandFocusRequester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
     val nameError = if (page.errorMessage != null && page.remoteName.isBlank()) page.errorMessage.asString() else null
 
-    val types: @Composable () -> Unit = {
-        Text(
-            stringResource(R.string.screen_appliance_type),
-            style = MaterialTheme.typography.titleSmall,
-            modifier = Modifier.semantics { heading() }
-        )
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val columns = ((maxWidth + 8.dp) / (minimumCardWidth + 8.dp)).toInt().coerceIn(1, 3)
-            Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(Spacing.small)) {
-                categoryLabels.chunked(columns).forEach { row ->
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.small)) {
-                        row.forEach { (category, label) ->
-                            val selected = page.selectedApplianceType == category
-                            val interactionSource = remember { MutableInteractionSource() }
-                            val shape = rememberExpressiveShape(interactionSource, ExpressiveShapeTokens.Tile20, ExpressiveShapeTokens.TilePressed26)
-                            Surface(
-                                shape = shape,
-                                color = if (selected) MaterialTheme.colorScheme.primaryContainer else ExpressiveSurface.card,
-                                contentColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 96.dp)
-                                    .clip(shape)
-                                    .selectable(
-                                        selected = selected,
-                                        interactionSource = interactionSource,
-                                        indication = ripple(),
-                                        role = Role.RadioButton
-                                    ) {
-                                        HapticHelper.performSelection(haptic, context)
-                                        onCategory(category)
-                                    }
-
-                            ) {
-                                Box(Modifier.fillMaxWidth().heightIn(min = 96.dp).padding(Spacing.medium)) {
-                                    if (selected) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.CheckCircle,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.align(Alignment.TopEnd).size(18.dp)
-                                        )
-                                    }
-                                    Column(
-                                        Modifier.fillMaxWidth().align(Alignment.Center),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.Center
-                                    ) {
-                                        Surface(
-                                            shape = ExpressiveShapeTokens.Badge14,
-                                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
-                                            contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(44.dp)
-                                        ) {
-                                            Box(contentAlignment = Alignment.Center) {
-                                                Icon(getCategoryIcon(category.catalogCode), null, Modifier.size(24.dp))
-                                            }
-                                        }
-                                        Spacer(Modifier.height(Spacing.small))
-                                        Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
-                                    }
-                                }
-                            }
-                        }
-                        repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
-                    }
-                }
-            }
-        }
-
-    }
-    val form: @Composable () -> Unit = {
+    val summary: @Composable () -> Unit = {
         Surface(
             shape = ExpressiveShapeTokens.Card24,
             color = ExpressiveSurface.card,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Column(Modifier.fillMaxWidth().padding(Spacing.large), verticalArrangement = Arrangement.spacedBy(Spacing.medium)) {
+            Column(
+                Modifier.fillMaxWidth().padding(Spacing.large),
+                verticalArrangement = Arrangement.spacedBy(Spacing.medium)
+            ) {
+                Text(
+                    page.selectedApplianceType.label(),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 ExpressiveTextField(
                     value = page.remoteName,
                     onValueChange = onNameChange,
-                    modifier = Modifier.fillMaxWidth().semantics { nameError?.let { error(it) } },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(nameFocusRequester)
+                        .semantics { nameError?.let { error(it) } },
                     label = { Text(stringResource(R.string.screen_remote_name)) },
                     singleLine = true,
+                    enabled = !page.isSaving,
                     isError = nameError != null,
+                    supportingText = nameError?.let { msg ->
+                        {
+                            Text(
+                                msg,
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                            )
+                        }
+                    },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                     keyboardActions = KeyboardActions(onNext = { brandFocusRequester.requestFocus() })
                 )
@@ -427,113 +544,78 @@ internal fun LearningSetupContent(
                     modifier = Modifier.fillMaxWidth().focusRequester(brandFocusRequester),
                     label = { Text(stringResource(R.string.screen_brand_optional)) },
                     singleLine = true,
+                    enabled = !page.isSaving,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = {
                         keyboard?.hide()
                         focusManager.clearFocus()
                     }),
                     trailingIcon = {
-                        ActionIconButton(stringResource(R.string.screen_choose_catalog_brand), {
-                            keyboard?.hide()
-                            onPickBrand()
-                        }) { Icon(Icons.Rounded.Sell, contentDescription = null) }
+                        ActionIconButton(
+                            stringResource(R.string.screen_choose_catalog_brand),
+                            onClick = {
+                                keyboard?.hide()
+                                onPickBrand()
+                            },
+                            enabled = !page.isSaving
+                        ) { Icon(Icons.Rounded.Sell, contentDescription = null) }
                     }
                 )
-                page.errorMessage?.let {
-                    Text(
-                        it.asString(),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
-                    )
-                }
-            }
-        }
-        Button(
-            onClick = {
-                keyboard?.hide()
-                HapticHelper.performRemoteClick(haptic, context)
-                onStart()
-            },
-            shapes = ButtonDefaults.shapes(),
-            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
-        ) { Text(stringResource(R.string.screen_start_learning)) }
-    }
-    if (wide) {
-        TwoPaneLayout(modifier.fillMaxSize().imePadding(),
-            primary = {
-                Column(Modifier.fillMaxSize().verticalScroll(primaryScroll).padding(Spacing.small),
-    verticalArrangement = Arrangement.spacedBy(Spacing.medium)) { types() }
-            },
-            secondary = {
-                Column(Modifier.fillMaxSize().verticalScroll(secondaryScroll).padding(Spacing.small),
-    verticalArrangement = Arrangement.spacedBy(Spacing.medium)) { form() }
-            })
-    } else {
-        LazyColumn(
-            modifier = modifier.fillMaxSize().imePadding().contentWidth(),
-            state = portraitScroll,
-            contentPadding = PaddingValues(horizontal = Spacing.large, vertical = Spacing.small),
-            verticalArrangement = Arrangement.spacedBy(Spacing.medium)
-        ) {
-            item { types() }
-            item { form() }
-        }
-    }
-}
-
-/** Review keeps metadata and saving beside the complete learned-key list. */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-internal fun LearningReviewContent(page: CustomRemoteWizardUiState, onContinue: () -> Unit,
-    onSave: () -> Unit, modifier: Modifier = Modifier, rooms: List<String> = emptyList(),
-    onRoomChange: (String) -> Unit = {}, portraitScroll: LazyListState = rememberLazyListState()) {
-    val haptic = LocalHapticFeedback.current
-    val context = LocalContext.current
-    val wide = rememberWideLayout()
-    val summary: @Composable () -> Unit = {
-        Surface(
-            shape = ExpressiveShapeTokens.Card24,
-            color = ExpressiveSurface.card,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(Modifier.fillMaxWidth().padding(Spacing.page), verticalArrangement = Arrangement.spacedBy(Spacing.small)) {
-                Text(page.remoteName, style = MaterialTheme.typography.headlineSmall,
-                    modifier = Modifier.semantics { heading() })
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.medium), verticalArrangement = Arrangement.spacedBy(Spacing.small)) {
-                    Text(page.selectedApplianceType.label(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (page.brand.isNotBlank()) Text(page.catalogBrand?.displayText?.asString() ?: page.brand,
-                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Text(stringResource(R.string.screen_learned_count, page.learnedCount),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.primary, modifier = Modifier.semantics { heading() })
-                HorizontalDivider(
-                    modifier = Modifier.padding(vertical = Spacing.compact),
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                org.qinyan.rimoat.ui.components.RoomPickerField(
+                    page.room,
+                    rooms,
+                    onRoomChange,
+                    enabled = !page.isSaving
                 )
-                org.qinyan.rimoat.ui.components.RoomPickerField(page.room, rooms, onRoomChange, enabled = !page.isSaving)
             }
         }
     }
     val actions: @Composable () -> Unit = {
-        page.errorMessage?.let { error ->
-            Text(error.asString(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+        val generalError = page.errorMessage?.takeUnless { page.remoteName.isBlank() }
+        generalError?.let { error ->
+            Text(
+                error.asString(),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+            )
         }
         FilledTonalButton(
-            onClick = { HapticHelper.performSelection(haptic, context); onContinue() },
+            onClick = {
+                keyboard?.hide()
+                HapticHelper.performSelection(haptic, context)
+                onContinue()
+            },
             shapes = ButtonDefaults.shapes(),
-            enabled = !page.isSaving, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+            enabled = !page.isSaving,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
         ) { Text(stringResource(R.string.screen_continue_learning)) }
         Button(
-            onClick = { HapticHelper.performSelection(haptic, context); onSave() },
+            onClick = {
+                HapticHelper.performSelection(haptic, context)
+                if (page.remoteName.isBlank()) {
+                    nameFocusRequester.requestFocus()
+                } else {
+                    keyboard?.hide()
+                }
+                onSave()
+            },
             shapes = ButtonDefaults.shapes(),
             enabled = page.learnedCount > 0 && !page.isSaving,
             modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
         ) { Text(if (page.isSaving) stringResource(R.string.screen_saving) else stringResource(R.string.screen_save)) }
     }
     val learnedItems = remember(page.keyQueue) { page.keyQueue.filter { it.status == KeyLearnStatus.LEARNED } }
+    val learnedHeader: LazyListScope.() -> Unit = {
+        item(key = "learned_count_header") {
+            SectionHeader(
+                text = stringResource(R.string.screen_learned_count, page.learnedCount),
+                modifier = Modifier
+                    .padding(horizontal = 4.dp)
+                    .padding(bottom = Spacing.small)
+            )
+        }
+    }
     val learned: LazyListScope.() -> Unit = {
         itemsIndexed(learnedItems, key = { _, key -> key.id }) { index, key ->
             val icon = resolveButtonIcon(key.key, key.iconName) ?: Icons.Rounded.Tune
@@ -558,24 +640,41 @@ internal fun LearningReviewContent(page: CustomRemoteWizardUiState, onContinue: 
         }
     }
     if (wide) {
-        TwoPaneLayout(modifier.fillMaxSize(), primaryFraction = .4f,
+        TwoPaneLayout(
+            modifier.fillMaxSize().imePadding(),
+            primaryFraction = .4f,
             primary = {
-                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Spacing.small),
-                    verticalArrangement = Arrangement.spacedBy(Spacing.medium)) { summary(); actions() }
+                Column(
+                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Spacing.small),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.medium)
+                ) {
+                    summary()
+                    actions()
+                }
             },
             secondary = {
-                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap), content = learned)
-            })
+                LazyColumn(
+                    Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap)
+                ) {
+                    learnedHeader()
+                    learned()
+                }
+            }
+        )
     } else {
-        Column(modifier.fillMaxSize()) {
+        Column(modifier.fillMaxSize().imePadding()) {
             LazyColumn(
                 modifier = Modifier.weight(1f).contentWidth(),
                 state = portraitScroll,
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap)
             ) {
-                item { Box(Modifier.padding(bottom = Spacing.medium)) { summary() } }
+                item(key = "review_metadata_card") {
+                    Box(Modifier.padding(bottom = Spacing.large)) { summary() }
+                }
+                learnedHeader()
                 learned()
             }
             Surface(

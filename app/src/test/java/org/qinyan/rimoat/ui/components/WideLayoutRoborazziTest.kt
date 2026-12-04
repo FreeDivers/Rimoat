@@ -34,7 +34,10 @@ import org.junit.runner.RunWith
 import org.qinyan.rimoat.R
 import org.qinyan.rimoat.i18n.AppStrings
 import org.qinyan.rimoat.ui.learning.CustomRemoteWizardUiState
-import org.qinyan.rimoat.ui.learning.LearningSetupContent
+import org.qinyan.rimoat.ui.learning.KeyLearnStatus
+import org.qinyan.rimoat.ui.learning.LearningReviewContent
+import org.qinyan.rimoat.ui.learning.WizardKeyItem
+import org.qinyan.rimoat.ui.learning.WizardStep
 import org.qinyan.rimoat.ui.theme.IrRemoteTheme
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
@@ -72,13 +75,22 @@ class WideLayoutRoborazziTest {
             }
             IrRemoteTheme(darkTheme = false, dynamicColor = false) {
                 Surface(Modifier.fillMaxSize()) {
-                    LearningSetupContent(
-                        page = draft,
-                        onCategory = { draft = draft.copy(category = it.category, applianceType = it) },
+                    LearningReviewContent(
+                        page = draft.copy(
+                            step = WizardStep.REVIEW,
+                            keyQueue = listOf(
+                                WizardKeyItem(
+                                    id = "power",
+                                    label = "Power",
+                                    status = KeyLearnStatus.LEARNED,
+                                    capturedSignal = org.qinyan.rimoat.hardware.IrSignal.Raw(38000, intArrayOf(9000, 4500, 560))
+                                )
+                            )
+                        ),
+                        onContinue = {},
+                        onSave = { saves++ },
                         onNameChange = { draft = draft.copy(remoteName = it) },
-                        onBrandChange = { draft = draft.copy(brand = it) },
-                        onPickBrand = {},
-                        onStart = { saves++ }
+                        onBrandChange = { draft = draft.copy(brand = it) }
                     )
                 }
             }
@@ -127,7 +139,7 @@ class WideLayoutRoborazziTest {
         dispatchInsets(imeBottom = 180)
         assertTrue("IME visibility must not change the window layout", observedWide)
         compose.onNodeWithTag("two_pane_secondary").assertExists()
-        compose.onNodeWithText(app.getString(R.string.screen_start_learning))
+        compose.onNodeWithText(app.getString(R.string.screen_save))
             .performScrollTo().assertIsDisplayed().performClick()
         assertEquals("Study television", draft.remoteName)
         assertEquals(1, saves)

@@ -155,24 +155,14 @@ class AdversarialUiWorkflowTest {
             initialCategory = DeviceCategory.TV
         ))
 
-        // 1. Whitespace or empty name should be rejected
+        // 1. Proceeding to LEARNING no longer requires a remote name upfront
         viewModel.setRemoteName("")
-        assertFalse(viewModel.proceedToLearning())
-        assertEquals(WizardStep.SETUP, viewModel.uiState.value.step)
-        assertEquals(UiText.Resource(R.string.screen_enter_name), viewModel.uiState.value.errorMessage)
-
-        viewModel.setRemoteName("   \t\n  ")
-        assertFalse(viewModel.proceedToLearning())
-        assertEquals(WizardStep.SETUP, viewModel.uiState.value.step)
-
-        // 2. Valid name proceeds to LEARNING
-        viewModel.setRemoteName(" 客厅智能电视 ")
         assertTrue(viewModel.proceedToLearning())
         assertEquals(WizardStep.LEARNING, viewModel.uiState.value.step)
         assertEquals(0, viewModel.uiState.value.currentIndex)
         assertNull(viewModel.uiState.value.errorMessage)
 
-        // 3. Rapid redundant proceedToLearning calls should remain in LEARNING
+        // 2. Rapid redundant proceedToLearning calls should remain in LEARNING
         repeat(10) {
             viewModel.proceedToLearning()
             assertEquals(WizardStep.LEARNING, viewModel.uiState.value.step)
@@ -586,25 +576,17 @@ class AdversarialUiWorkflowTest {
         wizardVm.testTransmitCurrentKey()
         testDispatcher.scheduler.advanceUntilIdle()
 
-        val feedbackReceived = awaitCondition { wizardVm.uiState.value.testFeedbackMessage != null }
+        val feedbackReceived = awaitCondition { wizardVm.lastTransmitLog.value != null }
         assertTrue(feedbackReceived)
 
-        // VERIFY DEFECT REMEDIATION:
-        // transmitterManager.transmit(signal) returns Result<Unit> encapsulating the failure.
-        // CustomRemoteWizardViewModel properly invokes .getOrThrow(), catches the failure,
-        // and updates testFeedbackMessage to indicate failure instead of falsely reporting success.
         assertFalse(wizardVm.uiState.value.isTestingTransmit)
-        val feedback = wizardVm.uiState.value.testFeedbackMessage
+        val feedback = wizardVm.lastTransmitLog.value
         assertNotNull(feedback)
-        assertNotEquals(
-            "CustomRemoteWizardViewModel must NOT swallow Result.failure as success",
-            UiText.Resource(R.string.screen_test_sent),
-            feedback
-        )
+        assertFalse("CustomRemoteWizardViewModel must NOT swallow Result.failure as success", feedback!!.isSuccess)
         assertEquals(
-            "testFeedbackMessage should expose a localizable transmission failure",
-            UiText.resource(R.string.screen_send_error_t, UiText.Resource(R.string.screen_hardware_error)),
-            feedback
+            "lastTransmitLog should expose a localizable transmission failure reason",
+            org.qinyan.rimoat.hardware.TransmitFailureReason.HARDWARE_ERROR,
+            feedback.failureReason
         )
     }
 

@@ -185,7 +185,7 @@ class AddLearningLandscapeRoborazziTest {
 
     @Test fun learningPreviewUsesExpressiveCanvas() {
         compose.setContent { LearningSetupPreview() }
-        compose.onNodeWithText(app.getString(R.string.screen_start_learning)).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.screen_category_tv)).performScrollTo().assertIsDisplayed()
         capture("preview_learning_setup")
     }
 
@@ -317,14 +317,15 @@ class AddLearningLandscapeRoborazziTest {
         var page by mutableStateOf(CustomRemoteWizardUiState())
         var starts = 0
         show {
-            LearningSetupContent(page, { page = page.copy(category = it.category, applianceType = it) }, { page = page.copy(remoteName = it) },
-                { page = page.copy(brand = it) }, {}, { starts++ })
+            LearningSetupContent(page, {
+                page = page.copy(category = it.category, applianceType = it)
+                starts++
+            })
         }
-        panes()
+        compose.onNodeWithTag("two_pane_primary").assertDoesNotExist()
         capture("learning_setup_before")
-        compose.onNode(hasSetTextAction() and hasText(app.getString(R.string.screen_remote_name))).performTextInput("Study remote")
-        compose.onNodeWithText(app.getString(R.string.screen_start_learning)).performScrollTo().performClick()
-        assertEquals("Study remote", page.remoteName); assertEquals(1, starts)
+        compose.onNodeWithText(app.getString(R.string.screen_category_tv)).performScrollTo().performClick()
+        assertEquals(org.qinyan.rimoat.data.ApplianceType.TV, page.selectedApplianceType); assertEquals(1, starts)
         capture("learning_setup_after")
     }
 
@@ -358,15 +359,35 @@ class AddLearningLandscapeRoborazziTest {
     @Test fun learningReviewKeepsSaveBesideLearnedButtons() {
         var saves = 0
         val signal = IrSignal.Raw(patternMicros = intArrayOf(9000, 4500, 560))
-        val page = CustomRemoteWizardUiState(step = WizardStep.REVIEW, remoteName = "Study remote",
+        var page by mutableStateOf(CustomRemoteWizardUiState(step = WizardStep.REVIEW, remoteName = "",
             keyQueue = listOf(WizardKeyItem("power", "Power", key = ButtonKey.POWER,
-                status = KeyLearnStatus.LEARNED, capturedSignal = signal)))
-        show { LearningReviewContent(page, {}, { saves++ }, Modifier.fillMaxSize()) }
+                status = KeyLearnStatus.LEARNED, capturedSignal = signal))))
+        show {
+            LearningReviewContent(
+                page = page,
+                onContinue = {},
+                onSave = {
+                    if (page.remoteName.isBlank()) {
+                        page = page.copy(errorMessage = org.qinyan.rimoat.i18n.UiText.Resource(R.string.screen_enter_name))
+                    } else {
+                        saves++
+                    }
+                },
+                modifier = Modifier.fillMaxSize(),
+                onNameChange = { page = page.copy(remoteName = it, errorMessage = null) },
+                onBrandChange = { page = page.copy(brand = it) }
+            )
+        }
         panes()
         capture("learning_review_before")
+        val learnedHeader = compose.onNodeWithText(app.getString(R.string.screen_learned_count, 1))
+            .assertIsDisplayed().fetchSemanticsNode()
+        val powerNode = compose.onNodeWithText("Power").assertIsDisplayed().fetchSemanticsNode()
+        assertTrue(learnedHeader.boundsInRoot.bottom <= powerNode.boundsInRoot.top + 4f)
+        compose.onNode(hasSetTextAction() and hasText(app.getString(R.string.screen_remote_name))).performTextInput("Study remote")
         val save = compose.onNodeWithText(app.getString(R.string.screen_save)).performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Power").assertIsDisplayed()
         save.performClick()
+        assertEquals("Study remote", page.remoteName)
         assertEquals(1, saves)
         capture("learning_review_after")
     }

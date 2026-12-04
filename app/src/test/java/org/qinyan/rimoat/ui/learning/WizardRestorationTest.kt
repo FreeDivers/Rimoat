@@ -355,7 +355,6 @@ class WizardRestorationTest {
             val activeState = CustomRemoteWizardUiState(
                 step = WizardStep.LEARNING,
                 remoteName = "餐厅风扇",
-                testFeedbackMessage = UiText.Resource(R.string.screen_simulated_send),
                 errorMessage = UiText.Resource(R.string.screen_enter_name),
                 keyQueue = listOf(WizardKeyItem(label = "电源", status = KeyLearnStatus.LEARNED, capturedSignal = signal))
             )
@@ -371,7 +370,6 @@ class WizardRestorationTest {
             assertEquals(WizardStep.LEARNING, fromHandle.uiState.value.step)
             assertEquals(1, fromHandle.uiState.value.learnedCount)
             assertNull(fromHandle.uiState.value.errorMessage)
-            assertNull(fromHandle.uiState.value.testFeedbackMessage)
 
             val draft = java.io.File(dir, "legacy-draft.json").apply { writeText(legacyJson) }
             val draftHandle = SavedStateHandle(mapOf("wizard_state" to "local-draft"))
@@ -386,7 +384,6 @@ class WizardRestorationTest {
             assertEquals("餐厅风扇", fromDraft.uiState.value.remoteName)
             assertEquals(1, fromDraft.uiState.value.learnedCount)
             assertNull(fromDraft.uiState.value.errorMessage)
-            assertNull(fromDraft.uiState.value.testFeedbackMessage)
         } finally { org.qinyan.rimoat.clearViewModelsAndAwait(store, dispatcher); Dispatchers.resetMain(); dir.deleteRecursively() }
     }
 
@@ -532,10 +529,9 @@ class WizardRestorationTest {
             dispatcher.scheduler.advanceUntilIdle()
             Thread.sleep(400)
             dispatcher.scheduler.advanceUntilIdle()
-            assertNotNull(vm.uiState.value.testFeedbackMessage)
+            assertNotNull(vm.lastTransmitLog.value)
             val savedAfterTest = Json.decodeFromString<CustomRemoteWizardUiState>(draft.readText())
             assertEquals("卧室", savedAfterTest.remoteName)
-            assertNull(savedAfterTest.testFeedbackMessage)
 
             // Deleting the file after restore lets us verify testTransmitCurrentKey alone never triggers a write.
             assertTrue(draft.delete())

@@ -98,9 +98,18 @@ class LearningApplianceTypesRoborazziTest {
         }
     }
 
-    private fun select(type: ApplianceType, vm: CustomRemoteWizardViewModel) {
+    private fun scrollToType(type: ApplianceType) {
+        val text = app.getString(labels.getValue(type))
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(text))
+        compose.waitForIdle()
+    }
+
+    private fun tapTypeAndEnterLearning(type: ApplianceType, vm: CustomRemoteWizardViewModel) {
+        scrollToType(type)
         compose.onNodeWithText(app.getString(labels.getValue(type)))
-            .performScrollTo().assertIsDisplayed().performClick().assertIsSelected()
+            .assertIsDisplayed().performClick()
+        compose.waitForIdle()
+        assertEquals(WizardStep.LEARNING, vm.uiState.value.step)
         assertEquals(type, vm.uiState.value.selectedApplianceType)
         assertEquals(type.category, vm.uiState.value.category)
     }
@@ -127,15 +136,16 @@ class LearningApplianceTypesRoborazziTest {
     @Test fun allApplianceTypesCanBeSelectedAndCameraStartsWithShutter() {
         val vm = show()
         assertEquals(ApplianceType.entries.toSet(), labels.keys)
+        compose.onNodeWithText(app.getString(R.string.screen_choose_category)).assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.screen_category_custom)).performScrollTo().assertIsNotSelected()
         capture("portrait_before")
-        labels.keys.forEach { select(it, vm) }
-        select(ApplianceType.CAMERA, vm)
-        compose.onNode(hasSetTextAction() and hasText(app.getString(R.string.screen_remote_name)))
-            .performScrollTo().performTextInput("相机遥控器")
-        capture("portrait_selected")
-        compose.onNodeWithText(app.getString(R.string.screen_start_learning)).performScrollTo().performClick()
-        compose.waitForIdle()
-        assertEquals(WizardStep.LEARNING, vm.uiState.value.step)
+        labels.keys.forEach { type ->
+            tapTypeAndEnterLearning(type, vm)
+            compose.onNodeWithContentDescription(app.getString(R.string.screen_back)).performClick()
+            compose.waitForIdle()
+            assertEquals(WizardStep.SETUP, vm.uiState.value.step)
+        }
+        tapTypeAndEnterLearning(ApplianceType.CAMERA, vm)
         assertEquals(ButtonKey.SHUTTER, vm.uiState.value.currentKey?.key)
         assertEquals(ButtonKey.SHUTTER.name, vm.uiState.value.currentKey?.builtinLabel)
         compose.onAllNodesWithText(app.getString(R.string.control_shutter))[0].assertIsDisplayed()
@@ -146,16 +156,13 @@ class LearningApplianceTypesRoborazziTest {
     @Config(qualifiers = "en-w320dp-h740dp-port-mdpi")
     fun narrowDarkSetupAtDoubleFontSizeKeepsAllTypesAndStartReachable() {
         val vm = show(dark = true, fontScale = 2f)
-        select(ApplianceType.SET_TOP_BOX, vm)
         capture("narrow_dark_before")
-        labels.keys.forEach { select(it, vm) }
-        select(ApplianceType.LIGHT, vm)
-        compose.onNode(hasSetTextAction() and hasText(app.getString(R.string.screen_remote_name)))
-            .performScrollTo().performTextInput("Desk light")
-        compose.onNodeWithText(app.getString(R.string.screen_start_learning)).performScrollTo().assertIsDisplayed()
+        labels.keys.forEach { type ->
+            scrollToType(type)
+            compose.onNodeWithText(app.getString(labels.getValue(type))).assertIsDisplayed()
+        }
+        tapTypeAndEnterLearning(ApplianceType.LIGHT, vm)
         capture("narrow_dark_after")
-        compose.onNodeWithText(app.getString(R.string.screen_start_learning)).performClick()
-        compose.waitForIdle()
         assertEquals(WizardStep.LEARNING, vm.uiState.value.step)
         assertEquals(ApplianceType.LIGHT, vm.uiState.value.selectedApplianceType)
     }
@@ -164,17 +171,10 @@ class LearningApplianceTypesRoborazziTest {
     @Config(qualifiers = "en-w640dp-h360dp-land-mdpi")
     fun landscapeKeepsNameVisibleWhileScrollingToIptv() {
         val vm = show()
-        compose.onNode(hasSetTextAction() and hasText(app.getString(R.string.screen_remote_name)))
-            .performTextInput("Living room")
+        compose.onNodeWithTag("two_pane_primary").assertDoesNotExist()
         capture("landscape_before")
-        select(ApplianceType.IPTV, vm)
-        compose.onNodeWithText("Living room").assertIsDisplayed()
-        val left = compose.onNodeWithTag("two_pane_primary").fetchSemanticsNode().boundsInRoot
-        val right = compose.onNodeWithTag("two_pane_secondary").fetchSemanticsNode().boundsInRoot
-        assertTrue(left.right < right.left)
+        tapTypeAndEnterLearning(ApplianceType.IPTV, vm)
         capture("landscape_after")
-        compose.onNodeWithText(app.getString(R.string.screen_start_learning)).performScrollTo().performClick()
-        compose.waitForIdle()
         assertEquals(WizardStep.LEARNING, vm.uiState.value.step)
         assertTrue(vm.uiState.value.keyQueue.any { it.key == ButtonKey.CHANNEL_UP })
     }
@@ -234,12 +234,7 @@ class LearningApplianceTypesRoborazziTest {
                     CustomRemoteWizardScreen(vm, {}, {})
                 }
             }
-            select(ApplianceType.TV, vm)
-            compose.onNode(hasSetTextAction() and hasText(app.getString(R.string.screen_remote_name)))
-                .performScrollTo().performTextInput("Living room")
-            compose.onNodeWithText(app.getString(R.string.screen_start_learning)).performScrollTo().performClick()
-            compose.waitForIdle()
-            assertEquals(WizardStep.LEARNING, vm.uiState.value.step)
+            tapTypeAndEnterLearning(ApplianceType.TV, vm)
 
             val signal = IrSignal.Raw(38000, intArrayOf(9000, 4500, 560, 1690))
             learner.mockLearner.triggerManualSignal(signal)
@@ -258,6 +253,7 @@ class LearningApplianceTypesRoborazziTest {
             compose.onNodeWithContentDescription(app.getString(R.string.screen_back)).performClick()
             compose.waitForIdle()
             assertEquals(WizardStep.SETUP, vm.uiState.value.step)
+            compose.onNodeWithText(app.getString(R.string.screen_category_tv)).performScrollTo().assertIsSelected()
             capture("${screenshot}_before")
 
             requestAcType()
@@ -284,9 +280,10 @@ class LearningApplianceTypesRoborazziTest {
             requestAcType()
             val choice = if (keepLearnedKeys) R.string.wizard_change_type_keep else R.string.wizard_change_type_reset
             compose.onNodeWithText(app.getString(choice)).performScrollTo().performTouchInput { click() }
+            compose.waitForIdle()
             compose.onNodeWithTag("wizard_change_type_dialog").assertDoesNotExist()
+            assertEquals(WizardStep.LEARNING, vm.uiState.value.step)
             assertEquals(ApplianceType.AC, vm.uiState.value.selectedApplianceType)
-            compose.onNodeWithText(app.getString(R.string.screen_category_ac)).assertIsSelected()
             assertNull(vm.uiState.value.pendingApplianceType)
             val newQueue = vm.uiState.value.keyQueue
             val defaults = CustomRemoteWizardViewModel.generateDefaultQueue(ApplianceType.AC)
@@ -302,11 +299,6 @@ class LearningApplianceTypesRoborazziTest {
                 assertTrue(newQueue.none { it.id in expectedQueue.map(WizardKeyItem::id) })
             }
             capture("${screenshot}_after")
-
-            compose.onNodeWithText(app.getString(R.string.screen_start_learning)).performScrollTo().performClick()
-            compose.waitForIdle()
-            assertEquals(WizardStep.LEARNING, vm.uiState.value.step)
-            assertEquals(newQueue, vm.uiState.value.keyQueue)
         } finally {
             learner.cancel()
         }

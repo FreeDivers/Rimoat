@@ -126,4 +126,36 @@ class LearningApplianceTypeTest {
         assertEquals(ApplianceType.FAN, vm.uiState.value.selectedApplianceType)
         assertTrue(vm.uiState.value.keyQueue.any { it.key == ButtonKey.OSCILLATION })
     }
+
+    @Test fun selectingTypeDirectlyStartsLearningAndConfirmsSwitchIntoLearning() {
+        val vm = viewModel()
+        vm.selectApplianceTypeAndStart(ApplianceType.CAMERA)
+        assertEquals(WizardStep.LEARNING, vm.uiState.value.step)
+        assertEquals(ApplianceType.CAMERA, vm.uiState.value.selectedApplianceType)
+        assertEquals(listOf(ButtonKey.SHUTTER, ButtonKey.SUB_SHUTTER), vm.uiState.value.keyQueue.map { it.key })
+
+        val withProgress = viewModel(
+            CustomRemoteWizardUiState(
+                step = WizardStep.SETUP,
+                category = DeviceCategory.TV,
+                applianceType = ApplianceType.TV,
+                keyQueue = listOf(
+                    WizardKeyItem(
+                        label = ButtonKey.POWER.name,
+                        builtinLabel = ButtonKey.POWER.name,
+                        key = ButtonKey.POWER,
+                        status = KeyLearnStatus.LEARNED,
+                        capturedSignal = signal
+                    )
+                )
+            )
+        )
+        withProgress.selectApplianceTypeAndStart(ApplianceType.FAN)
+        assertEquals(WizardStep.SETUP, withProgress.uiState.value.step)
+        assertEquals(ApplianceType.FAN, withProgress.uiState.value.pendingApplianceType)
+        withProgress.confirmApplianceTypeChange(keepLearnedKeys = true)
+        assertEquals(WizardStep.LEARNING, withProgress.uiState.value.step)
+        assertEquals(ApplianceType.FAN, withProgress.uiState.value.selectedApplianceType)
+        assertEquals(1, withProgress.uiState.value.learnedCount)
+    }
 }

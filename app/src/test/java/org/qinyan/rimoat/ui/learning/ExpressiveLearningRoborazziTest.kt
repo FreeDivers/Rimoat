@@ -878,15 +878,150 @@ class ExpressiveLearningRoborazziTest {
         val store = androidx.lifecycle.ViewModelStore().apply { put("skip", vm) }
         try {
             compose.setContent { IrRemoteTheme(dynamicColor = false, darkTheme = false) { CustomRemoteWizardScreen(vm, {}, {}) } }
+            val moreOptions = app.getString(R.string.control_more_options)
+            compose.onNodeWithContentDescription(moreOptions).assertIsDisplayed().performClick()
+            compose.waitForIdle()
             compose.onNodeWithText(app.getString(R.string.learning_skip_remaining)).assertIsDisplayed()
+            compose.onNodeWithText(
+                app.getString(R.string.control_rotation_state, app.getString(R.string.control_auto))
+            ).assertIsDisplayed()
             capture("skip_remaining_before")
+            // Dismiss menu and jump to last key
             compose.runOnIdle { vm.selectKey(1) }
+            compose.waitForIdle()
+            compose.onNodeWithContentDescription(moreOptions).performClick()
+            compose.waitForIdle()
             compose.onNodeWithText(app.getString(R.string.learning_skip_remaining)).assertDoesNotExist()
+            compose.onNodeWithText(
+                app.getString(R.string.control_rotation_state, app.getString(R.string.control_auto))
+            ).assertIsDisplayed()
             capture("skip_remaining_last")
             compose.runOnIdle { vm.selectKey(0) }
+            compose.waitForIdle()
             compose.onNodeWithText(app.getString(R.string.learning_skip_remaining)).performClick()
+            compose.waitForIdle()
             assertEquals(WizardStep.REVIEW, vm.uiState.value.step)
             assertEquals(1, vm.uiState.value.learnedCount)
         } finally { compose.runOnIdle { store.clear() }; folder.deleteRecursively() }
+    }
+
+    @Test fun testTransmissionLocksButtonBoundsAndShowsMockOrFailureSnackbar() {
+        AppStrings.initialize(app)
+        val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
+        val transmitter = org.qinyan.rimoat.hardware.IrTransmitterManager(app, scope)
+        transmitter.mockTransmitter.simulateDelayMs = 250L
+        val learner = org.qinyan.rimoat.hardware.learning.IrLearnerManager(null, scope)
+        val page = CustomRemoteWizardUiState(
+            step = WizardStep.LEARNING,
+            category = org.qinyan.rimoat.data.DeviceCategory.TV,
+            applianceType = org.qinyan.rimoat.data.ApplianceType.TV,
+            keyQueue = listOf(
+                WizardKeyItem("power", "Power", status = KeyLearnStatus.CAPTURED, capturedSignal = signal),
+                WizardKeyItem("mute", "Mute")
+            )
+        )
+        val vm = CustomRemoteWizardViewModel(
+            transmitterManager = transmitter,
+            learnerManager = learner,
+            savedStateHandle = androidx.lifecycle.SavedStateHandle(
+                mapOf("wizard_state" to kotlinx.serialization.json.Json.encodeToString(page))
+            )
+        )
+        val store = androidx.lifecycle.ViewModelStore().apply { put("test_bounds", vm) }
+        try {
+            compose.setContent { IrRemoteTheme(dynamicColor = false, darkTheme = false) { CustomRemoteWizardScreen(vm, {}, {}) } }
+            compose.waitForIdle()
+            // Top progress card falls back to appliance type when unnamed
+            compose.onNodeWithText(app.getString(R.string.screen_category_tv)).assertIsDisplayed()
+            compose.onNodeWithContentDescription(app.getString(R.string.control_channel_settings)).assertIsDisplayed()
+
+            val testBtnBefore = compose.onNodeWithTag("learning_test_transmit_button").fetchSemanticsNode().boundsInRoot
+            val confirmBtnBefore = compose.onNodeWithText(app.getString(R.string.screen_confirm_continue)).fetchSemanticsNode().boundsInRoot
+
+            compose.onNodeWithTag("learning_test_transmit_button").performClick()
+            compose.waitUntil(3000) {
+                org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                vm.uiState.value.isTestingTransmit
+            }
+            compose.waitForIdle()
+            val testBtnSending = compose.onNodeWithTag("learning_test_transmit_button").fetchSemanticsNode().boundsInRoot
+            val confirmBtnSending = compose.onNodeWithText(app.getString(R.string.screen_confirm_continue)).fetchSemanticsNode().boundsInRoot
+            assertEquals(testBtnBefore.left, testBtnSending.left, 1f)
+            assertEquals(testBtnBefore.right, testBtnSending.right, 1f)
+            assertEquals(testBtnBefore.top, testBtnSending.top, 1f)
+            assertEquals(testBtnBefore.bottom, testBtnSending.bottom, 1f)
+            assertEquals(confirmBtnBefore.left, confirmBtnSending.left, 1f)
+            assertEquals(confirmBtnBefore.right, confirmBtnSending.right, 1f)
+
+            compose.waitUntil(3000) {
+                org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                !vm.uiState.value.isTestingTransmit && vm.lastTransmitLog.value != null
+            }
+            compose.waitForIdle()
+            compose.onNodeWithText(app.getString(R.string.control_simulated_send)).assertIsDisplayed()
+            compose.onNodeWithText(app.getString(R.string.screen_test_sent)).assertDoesNotExist()
+
+            // Hardware failure shows error snackbar
+            transmitter.mockTransmitter.simulateDelayMs = 0L
+            transmitter.mockTransmitter.shouldFail = true
+            compose.onNodeWithTag("learning_test_transmit_button").performClick()
+            compose.waitUntil(3000) {
+                org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                !vm.uiState.value.isTestingTransmit && vm.lastTransmitLog.value?.isSuccess == false
+            }
+            compose.waitForIdle()
+            compose.onNodeWithText(
+                app.getString(R.string.control_send_failed, app.getString(R.string.screen_hardware_error))
+            ).assertIsDisplayed()
+        } finally {
+            compose.runOnIdle { store.clear() }
+            learner.cancel()
+            transmitter.release()
+            scope.cancel()
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-w320dp-h740dp-port-mdpi")
+    fun reviewValidatesBlankNameAndPlacesLearnedCountAboveButtonListAtDoubleFontScale() {
+        RuntimeEnvironment.setFontScale(2f)
+        AppStrings.initialize(app)
+        val page = CustomRemoteWizardUiState(
+            step = WizardStep.REVIEW,
+            remoteName = "",
+            category = org.qinyan.rimoat.data.DeviceCategory.TV,
+            applianceType = org.qinyan.rimoat.data.ApplianceType.TV,
+            keyQueue = listOf(
+                WizardKeyItem("power", "Power", status = KeyLearnStatus.LEARNED, capturedSignal = signal)
+            )
+        )
+        val vm = CustomRemoteWizardViewModel(
+            savedStateHandle = androidx.lifecycle.SavedStateHandle(
+                mapOf("wizard_state" to kotlinx.serialization.json.Json.encodeToString(page))
+            )
+        )
+        val store = androidx.lifecycle.ViewModelStore().apply { put("review_large", vm) }
+        try {
+            compose.setContent { IrRemoteTheme(dynamicColor = false, darkTheme = false) { CustomRemoteWizardScreen(vm, {}, {}) } }
+            compose.waitForIdle()
+            // Clicking save with blank name shows validation error and keeps step on REVIEW
+            compose.onNodeWithText(app.getString(R.string.screen_save)).assertIsEnabled().performClick()
+            compose.waitForIdle()
+            compose.onNodeWithText(app.getString(R.string.screen_enter_name)).assertIsDisplayed()
+            assertEquals(WizardStep.REVIEW, vm.uiState.value.step)
+
+            // Verify learned count header appears above the learned button item
+            val learnedCountText = app.getString(R.string.screen_learned_count, 1)
+            compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Power"))
+            compose.waitForIdle()
+            val headerNode = compose.onNodeWithText(learnedCountText)
+                .assertIsDisplayed().fetchSemanticsNode()
+            val keyNode = compose.onNodeWithText("Power")
+                .assertIsDisplayed().fetchSemanticsNode()
+            assertTrue(headerNode.boundsInRoot.bottom <= keyNode.boundsInRoot.top + 4f)
+        } finally {
+            compose.runOnIdle { store.clear() }
+            RuntimeEnvironment.setFontScale(1f)
+        }
     }
 }

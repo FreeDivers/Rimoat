@@ -45,6 +45,7 @@ import org.qinyan.rimoat.hardware.learning.LearningState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import org.qinyan.rimoat.ui.theme.Spacing
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
@@ -77,8 +78,12 @@ internal fun LearningKeyWorkspace(
         ) {
             Column(Modifier.fillMaxWidth().padding(Spacing.large)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(page.remoteName, Modifier.weight(1f).padding(end = Spacing.medium), style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        page.remoteName.ifBlank { page.selectedApplianceType.label() },
+                        Modifier.weight(1f).padding(end = Spacing.medium),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                     Text(stringResource(R.string.screen_learned_position, page.learnedCount, page.keyQueue.size), style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary)
                 }
@@ -143,14 +148,6 @@ internal fun LearningKeyWorkspace(
                         Text(notice.asString(), style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-                    }
-                    InlineNotice(page.testFeedbackMessage) { feedback ->
-                        Text(
-                            feedback.asString(),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
-                        )
                     }
                     InlineNotice(page.errorMessage) { error ->
                         Text(
@@ -372,17 +369,34 @@ internal fun LearningKeyActions(
                 )
                 KeyLearnStatus.CAPTURED, KeyLearnStatus.LEARNED -> LearningActionBar(
                     primaryLabel = stringResource(R.string.screen_confirm_continue),
-                    secondaryLabel = stringResource(if (page.isTestingTransmit) R.string.screen_sending else R.string.screen_test_transmit),
+                    secondaryLabel = stringResource(R.string.screen_test_transmit),
                     docked = docked,
                     secondary = { actionModifier ->
+                        val testLabel = stringResource(R.string.screen_test_transmit)
+                        val sendingLabel = stringResource(R.string.screen_sending)
                         FilledTonalButton(
                             onClick = onTest, shapes = ButtonDefaults.shapes(),
-                            modifier = actionModifier.heightIn(min = 52.dp), enabled = !page.isTestingTransmit
+                            modifier = actionModifier.heightIn(min = 52.dp).testTag("learning_test_transmit_button"),
+                            enabled = !page.isTestingTransmit
                         ) {
-                            if (page.isTestingTransmit) LoadingIndicator(Modifier.size(20.dp))
-                            else Icon(Icons.Rounded.PlayArrow, null, Modifier.size(20.dp))
-                            Spacer(Modifier.width(Spacing.small))
-                            Text(stringResource(if (page.isTestingTransmit) R.string.screen_sending else R.string.screen_test_transmit))
+                            Box(contentAlignment = Alignment.Center) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.alpha(0f).clearAndSetSemantics {}
+                                ) {
+                                    Icon(Icons.Rounded.PlayArrow, null, Modifier.size(20.dp))
+                                    Spacer(Modifier.width(Spacing.small))
+                                    Text(testLabel)
+                                }
+                                StateFade(page.isTestingTransmit) { testing ->
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        if (testing) LoadingIndicator(Modifier.size(20.dp))
+                                        else Icon(Icons.Rounded.PlayArrow, null, Modifier.size(20.dp))
+                                        Spacer(Modifier.width(Spacing.small))
+                                        Text(if (testing) sendingLabel else testLabel)
+                                    }
+                                }
+                            }
                         }
                     },
                     primary = { actionModifier ->

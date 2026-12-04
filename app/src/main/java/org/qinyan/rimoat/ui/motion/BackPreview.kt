@@ -35,7 +35,7 @@ internal fun CustomRemoteWizardUiState.backPreview(): CustomRemoteWizardUiState?
     if (isSaving || isRestoring) return null
     return when (step) {
         WizardStep.SETUP -> null
-        WizardStep.REVIEW -> copy(step = WizardStep.LEARNING, isTestingTransmit = false, testFeedbackMessage = null)
-        WizardStep.LEARNING -> copy(step = WizardStep.SETUP, isTestingTransmit = false, testFeedbackMessage = null)
+        WizardStep.REVIEW -> copy(step = WizardStep.LEARNING, isTestingTransmit = false)
+        WizardStep.LEARNING -> copy(step = WizardStep.SETUP, isTestingTransmit = false)
     }
 }

@@ -22,6 +22,9 @@ import org.qinyan.rimoat.data.RemoteRepository
 import org.qinyan.rimoat.data.SignalType
 import org.qinyan.rimoat.hardware.IrSignal
 import org.qinyan.rimoat.hardware.IrTransmitterManager
+import org.qinyan.rimoat.hardware.TransmitFailureReason
+import org.qinyan.rimoat.hardware.TransmitLog
+import org.qinyan.rimoat.hardware.TransmitterType
 import org.qinyan.rimoat.hardware.learning.IrLearnerManager
 import org.qinyan.rimoat.hardware.learning.LearnerType
 import org.qinyan.rimoat.hardware.learning.LearningState
@@ -88,7 +91,6 @@ data class CustomRemoteWizardUiState(
     val keyQueue: List<WizardKeyItem> = emptyList(),
     val currentIndex: Int = 0,
     val isTestingTransmit: Boolean = false,
-    @kotlinx.serialization.Transient val testFeedbackMessage: UiText? = null,
     @kotlinx.serialization.Transient val errorMessage: UiText? = null,
     @kotlinx.serialization.Transient val learningNotice: UiText? = null,
     val isSaving: Boolean = false,
@@ -240,6 +242,21 @@ class CustomRemoteWizardViewModel(
     private val _savedRemote = MutableStateFlow<RemoteProfile?>(null)
     val savedRemote: StateFlow<RemoteProfile?> = _savedRemote.asStateFlow()
 
+    val transmitterType: StateFlow<TransmitterType> = transmitterManager?.transmitterType
+        ?: MutableStateFlow(TransmitterType.NONE).asStateFlow()
+    val isTransmitterReady: StateFlow<Boolean> = transmitterManager?.isReady
+        ?: MutableStateFlow(false).asStateFlow()
+    val isTransmitterForceMock: StateFlow<Boolean> = transmitterManager?.forceMockMode
+        ?: MutableStateFlow(false).asStateFlow()
+
+    private val feedbackOwner = UUID.randomUUID().toString()
+    private val _feedback = MutableStateFlow<TransmitLog?>(null)
+    val lastTransmitLog: StateFlow<TransmitLog?> = _feedback.asStateFlow()
+
+    fun dismissFeedback(log: TransmitLog) {
+        _feedback.compareAndSet(log, null)
+    }
+
     suspend fun brandsFor(type: ApplianceType): List<org.qinyan.rimoat.data.db.IrBrand> {
         val library = brandLibrary ?: return emptyList()
         val code = type.catalogCode.takeUnless { type == ApplianceType.CUSTOM }
@@ -255,6 +272,13 @@ class CustomRemoteWizardViewModel(
     @Volatile private var lastWrittenSnapshot: WizardDraftSnapshot? = null
 
     init {
+        transmitterManager?.let { tm ->
+            viewModelScope.launch {
+                tm.lastTransmitLog.collect { log ->
+                    if (log?.ownerId == feedbackOwner) _feedback.value = log
+                }
+            }
+        }
         val targetFile = resolvedDraftFile
         if (targetFile != null) draftJob = viewModelScope.launch {
             if (_uiState.value.isRestoring) {
@@ -377,6 +401,25 @@ class CustomRemoteWizardViewModel(
         }
     }
 
+    fun selectApplianceTypeAndStart(type: ApplianceType) {
+        val state = _uiState.value
+        if (state.isSaving || state.isRestoring) return
+        if (state.hasLearningProgress && state.selectedApplianceType != type) {
+            _uiState.update { it.copy(pendingApplianceType = type, errorMessage = null) }
+            return
+        }
+        if (state.selectedApplianceType != type || state.applianceType == null) {
+            applyApplianceType(type, keepLearnedKeys = false)
+        }
+        _uiState.update {
+            it.copy(
+                step = WizardStep.LEARNING,
+                currentIndex = it.currentIndex.coerceIn(0, it.keyQueue.lastIndex.coerceAtLeast(0)),
+                errorMessage = null
+            )
+        }
+    }
+
     fun cancelApplianceTypeChange() {
         _uiState.update { it.copy(pendingApplianceType = null) }
     }
@@ -386,6 +429,15 @@ class CustomRemoteWizardViewModel(
         val type = state.pendingApplianceType ?: return
         if (state.isSaving || state.isRestoring) return
         applyApplianceType(type, keepLearnedKeys)
+        if (_uiState.value.pendingApplianceType == null) {
+            _uiState.update {
+                it.copy(
+                    step = WizardStep.LEARNING,
+                    currentIndex = it.currentIndex.coerceIn(0, it.keyQueue.lastIndex.coerceAtLeast(0)),
+                    errorMessage = null
+                )
+            }
+        }
     }
 
     private fun applyApplianceType(type: ApplianceType, keepLearnedKeys: Boolean) {
@@ -418,11 +470,6 @@ class CustomRemoteWizardViewModel(
 
     fun proceedToLearning(): Boolean {
         if (_uiState.value.pendingApplianceType != null) return false
-        val name = _uiState.value.remoteName.trim()
-        if (name.isBlank()) {
-            _uiState.update { it.copy(errorMessage = UiText.Resource(R.string.screen_enter_name)) }
-            return false
-        }
         _uiState.update {
             it.copy(
                 step = WizardStep.LEARNING,
@@ -444,7 +491,7 @@ class CustomRemoteWizardViewModel(
             val updatedKey = currentKey.copy(status = KeyLearnStatus.LEARNING)
             val newQueue = current.keyQueue.toMutableList()
             newQueue[current.currentIndex] = updatedKey
-            current.copy(keyQueue = newQueue, testFeedbackMessage = null, errorMessage = null, learningNotice = null)
+            current.copy(keyQueue = newQueue, errorMessage = null, learningNotice = null)
         }
 
         fun restoreAfterFailure(error: Throwable) {
@@ -546,33 +593,73 @@ class CustomRemoteWizardViewModel(
         testEpoch++
         testJob?.cancel()
         testJob = null
-        _uiState.update { it.copy(isTestingTransmit = false, testFeedbackMessage = null) }
+        _uiState.update { it.copy(isTestingTransmit = false) }
     }
 
     fun testTransmitCurrentKey() {
         if (_uiState.value.isTestingTransmit) return
         val signal = _uiState.value.currentKey?.capturedSignal ?: return
         val epoch = ++testEpoch
-        _uiState.update { it.copy(isTestingTransmit = true, testFeedbackMessage = null) }
+        _uiState.update { it.copy(isTestingTransmit = true) }
         testJob = viewModelScope.launch {
             try {
                 val tm = transmitterManager
                 if (tm == null) {
-                    if (epoch == testEpoch) _uiState.update {
-                        it.copy(testFeedbackMessage = UiText.resource(R.string.screen_send_error_t, UiText.Resource(R.string.screen_transmitter_unavailable)))
+                    if (epoch == testEpoch) {
+                        _feedback.value = TransmitLog(
+                            transmitterType = TransmitterType.MOCK,
+                            signal = signal,
+                            isSuccess = false,
+                            ownerId = feedbackOwner,
+                            failureReason = TransmitFailureReason.HARDWARE_ERROR
+                        )
                     }
                     return@launch
                 }
-                val receipt = tm.transmitWithReceipt(listOf(signal)).getOrThrow()
-                if (epoch == testEpoch) _uiState.update { it.copy(testFeedbackMessage =
-                    if (receipt.simulated) UiText.Resource(R.string.screen_simulated_send) else UiText.Resource(R.string.screen_test_sent)) }
-            } catch (e: CancellationException) { throw e }
-            catch (e: Exception) {
-                if (epoch == testEpoch) _uiState.update {
-                    it.copy(
-                        testFeedbackMessage = e.toAppError(R.string.screen_hardware_error)
-                            .wrapped(R.string.screen_send_error_t)
-                            .message
+                val previousLog = tm.lastTransmitLog.value
+                val result = tm.transmitWithReceipt(listOf(signal), ownerId = feedbackOwner)
+                if (epoch != testEpoch) return@launch
+                val managerLog = tm.lastTransmitLog.value
+                if (managerLog != null && managerLog !== previousLog && managerLog.ownerId == feedbackOwner) {
+                    _feedback.value = managerLog
+                } else {
+                    val receipt = result.getOrNull()
+                    if (receipt != null) {
+                        _feedback.value = TransmitLog(
+                            transmitterType = if (receipt.simulated) TransmitterType.MOCK else tm.transmitterType.value,
+                            signal = signal,
+                            isSuccess = true,
+                            ownerId = feedbackOwner
+                        )
+                    } else {
+                        val error = result.exceptionOrNull()
+                        _feedback.value = TransmitLog(
+                            transmitterType = tm.transmitterType.value,
+                            signal = signal,
+                            isSuccess = false,
+                            errorMessage = error?.message,
+                            ownerId = feedbackOwner,
+                            failureReason = when (error) {
+                                is SecurityException -> TransmitFailureReason.PERMISSION_DENIED
+                                else -> TransmitFailureReason.HARDWARE_ERROR
+                            }
+                        )
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (epoch == testEpoch) {
+                    _feedback.value = TransmitLog(
+                        transmitterType = transmitterManager?.transmitterType?.value ?: TransmitterType.MOCK,
+                        signal = signal,
+                        isSuccess = false,
+                        errorMessage = e.message,
+                        ownerId = feedbackOwner,
+                        failureReason = when (e) {
+                            is SecurityException -> TransmitFailureReason.PERMISSION_DENIED
+                            else -> TransmitFailureReason.HARDWARE_ERROR
+                        }
                     )
                 }
             } finally {
@@ -597,9 +684,9 @@ class CustomRemoteWizardViewModel(
 
             val nextIndex = current.currentIndex + 1
             if (nextIndex >= newQueue.size) {
-                current.copy(keyQueue = newQueue, step = WizardStep.REVIEW, testFeedbackMessage = null)
+                current.copy(keyQueue = newQueue, step = WizardStep.REVIEW)
             } else {
-                current.copy(keyQueue = newQueue, currentIndex = nextIndex, testFeedbackMessage = null)
+                current.copy(keyQueue = newQueue, currentIndex = nextIndex)
             }
         }
     }
@@ -617,9 +704,9 @@ class CustomRemoteWizardViewModel(
 
             val nextIndex = current.currentIndex + 1
             if (nextIndex >= newQueue.size) {
-                current.copy(keyQueue = newQueue, step = WizardStep.REVIEW, testFeedbackMessage = null)
+                current.copy(keyQueue = newQueue, step = WizardStep.REVIEW)
             } else {
-                current.copy(keyQueue = newQueue, currentIndex = nextIndex, testFeedbackMessage = null)
+                current.copy(keyQueue = newQueue, currentIndex = nextIndex)
             }
         }
     }
@@ -682,7 +769,7 @@ class CustomRemoteWizardViewModel(
         if (_uiState.value.canFinishEarly) {
             cancelTest()
             cancelCurrentKeyLearning()
-            _uiState.update { it.copy(step = WizardStep.REVIEW, testFeedbackMessage = null) }
+            _uiState.update { it.copy(step = WizardStep.REVIEW) }
         }
     }
 
@@ -693,8 +780,12 @@ class CustomRemoteWizardViewModel(
     fun saveRemote(onSaved: (RemoteProfile) -> Unit = {}) {
         val state = _uiState.value
         if (state.isSaving || state.isRestoring || completed) return
-        if (state.learnedCount == 0 || state.remoteName.isBlank()) {
+        if (state.learnedCount == 0) {
             _uiState.update { it.copy(errorMessage = UiText.Resource(R.string.screen_need_learned_key)) }
+            return
+        }
+        if (state.remoteName.isBlank()) {
+            _uiState.update { it.copy(errorMessage = UiText.Resource(R.string.screen_enter_name)) }
             return
         }
         _uiState.update { it.copy(isSaving = true, errorMessage = null) }
