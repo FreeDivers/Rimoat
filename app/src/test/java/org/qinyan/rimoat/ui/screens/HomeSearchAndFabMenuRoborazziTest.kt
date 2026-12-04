@@ -5,6 +5,7 @@ import android.content.Intent
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
@@ -295,5 +296,49 @@ class HomeSearchAndFabMenuRoborazziTest {
         compose.onNodeWithTag("home_fab_match_remote").assertIsDisplayed()
         compose.onNodeWithTag("home_fab_learn_remote").assertIsDisplayed()
         capture("landscape_dark_fab_menu_expanded")
+    }
+
+    @Test
+    fun closingSearchClearsQueryAndUnfocusesCollapsedInput() {
+        val tv = RemoteProfile("tv_1", "客厅电视", room = "客厅", category = DeviceCategory.TV)
+        val ac = RemoteProfile("ac_1", "卧室空调", room = "卧室", category = DeviceCategory.AC)
+        val vm = fixture(listOf(tv, ac))
+
+        compose.setContent {
+            IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                RemoteListScreen(
+                    viewModel = vm.home,
+                    onRemoteClick = {},
+                    onAddRemoteClick = {},
+                    onLearnRemoteClick = {},
+                    backupViewModel = vm.homeBackup
+                )
+            }
+        }
+
+        compose.waitUntil(5_000) { vm.home.filteredRemotes.value.size == 2 }
+
+        // 1. Expand, type query, then close via the expanded back button.
+        compose.onNodeWithTag("home_search_collapsed_input").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("home_search_expanded_input").performTextInput("卧室")
+        compose.waitUntil(5_000) { vm.home.searchQuery.value == "卧室" }
+
+        compose.onNodeWithContentDescription(app.getString(R.string.screen_back)).performClick()
+        compose.waitUntil(5_000) { vm.home.searchQuery.value.isEmpty() }
+        compose.waitForIdle()
+        compose.onAllNodesWithTag("home_search_expanded_input").assertCountEquals(0)
+        compose.onNodeWithTag("home_search_collapsed_input").assertIsNotFocused()
+
+        // 2. Expand again, type query, then close via clicking a search result.
+        compose.onNodeWithTag("home_search_collapsed_input").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("home_search_expanded_input").performTextInput("客厅")
+        compose.waitUntil(5_000) { vm.home.searchResults.value.map { it.id } == listOf(tv.id) }
+        compose.onNode(hasText(tv.name) and hasAnyAncestor(hasTestTag("home_search_results"))).performClick()
+        compose.waitUntil(5_000) { vm.home.searchQuery.value.isEmpty() }
+        compose.waitForIdle()
+        compose.onAllNodesWithTag("home_search_expanded_input").assertCountEquals(0)
+        compose.onNodeWithTag("home_search_collapsed_input").assertIsNotFocused()
     }
 }

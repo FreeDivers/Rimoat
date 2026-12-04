@@ -77,6 +77,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.input.pointer.pointerInput
@@ -85,6 +86,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.SoundEffectOnInteraction
@@ -215,7 +217,13 @@ fun RemoteListScreen(
     val isForceMock by viewModel.isForceMock.collectAsStateWithLifecycle()
     var showTransmitterSheet by rememberSaveable { mutableStateOf(false) }
 
-    val searchBarState = rememberContainedSearchBarState()
+    val searchBarState = rememberContainedSearchBarState(
+        animationSpecForExpand = AppMotion.layoutSpatialSpec(),
+        animationSpecForCollapse = AppMotion.pageSpatialSpec(),
+        animationSpecForContentFadeIn = motion.defaultEffectsSpec(),
+        animationSpecForContentFadeOut = motion.fastEffectsSpec()
+    )
+    val hostFocusManager = LocalFocusManager.current
     val textFieldState = rememberTextFieldState(initialText = searchQuery)
     LaunchedEffect(textFieldState) {
         snapshotFlow { textFieldState.text.toString() }.collect { typed ->
@@ -230,10 +238,34 @@ fun RemoteListScreen(
         }
     }
 
+    val isSearchOpen = searchBarState.currentValue == SearchBarValue.Expanded ||
+        searchBarState.targetValue == SearchBarValue.Expanded ||
+        searchBarState.progress > 0f
+    var wasSearchExpanded by remember { mutableStateOf(isSearchOpen) }
+    LaunchedEffect(isSearchOpen) {
+        if (wasSearchExpanded && !isSearchOpen) {
+            if (textFieldState.text.isNotEmpty()) {
+                textFieldState.clearText()
+            }
+            if (viewModel.searchQuery.value.isNotEmpty()) {
+                viewModel.setSearchQuery("")
+            }
+            if (activeSearchRoom != null) {
+                viewModel.closeSearchRoom()
+            }
+        }
+        wasSearchExpanded = isSearchOpen
+    }
+
     var fabMenuExpanded by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(screenActive, trulyEmpty, searchBarState.targetValue) {
         if (!screenActive || trulyEmpty || searchBarState.targetValue == SearchBarValue.Expanded) {
             fabMenuExpanded = false
+        }
+        if (searchBarState.targetValue == SearchBarValue.Collapsed) {
+            // Clear the main-window collapsed field's focus immediately on collapse so closing
+            // the expanded dialog never flashes a caret during Material 3's 100ms delay.
+            hostFocusManager.clearFocus(force = true)
         }
         if (!screenActive && searchBarState.currentValue != SearchBarValue.Collapsed) {
             searchBarState.animateToCollapsed()
@@ -414,8 +446,24 @@ fun RemoteListScreen(
             unfocusedContainerColor = searchCapsuleColor,
             disabledContainerColor = searchCapsuleColor
         )
+        val hiddenCursorInputFieldColors = SearchBarDefaults.inputFieldColors(
+            focusedContainerColor = searchCapsuleColor,
+            unfocusedContainerColor = searchCapsuleColor,
+            disabledContainerColor = searchCapsuleColor,
+            cursorColor = Color.Transparent
+        )
         val searchInputField: @Composable (Boolean) -> Unit = { expandedHost ->
             val backLabel = stringResource(R.string.screen_back)
+            val fieldFocusManager = LocalFocusManager.current
+            if (expandedHost) {
+                LaunchedEffect(searchBarState.targetValue) {
+                    if (searchBarState.targetValue == SearchBarValue.Collapsed) {
+                        fieldFocusManager.clearFocus(force = true)
+                        keyboard?.hide()
+                    }
+                }
+            }
+            val showCursor = expandedHost && searchBarState.targetValue == SearchBarValue.Expanded
             SearchBarDefaults.InputField(
                 textFieldState = textFieldState,
                 searchBarState = searchBarState,
@@ -423,7 +471,7 @@ fun RemoteListScreen(
                 modifier = Modifier.testTag(
                     if (expandedHost) "home_search_expanded_input" else "home_search_collapsed_input"
                 ),
-                colors = searchInputFieldColors,
+                colors = if (showCursor) searchInputFieldColors else hiddenCursorInputFieldColors,
                 textStyle = LocalTextStyle.current.copy(
                     textAlign = if (expandedHost) TextAlign.Start else TextAlign.Center
                 ),
@@ -440,7 +488,9 @@ fun RemoteListScreen(
                     {
                         ActionIconButton(
                             label = backLabel,
+                            modifier = Modifier.graphicsLayer { alpha = searchBarState.progress },
                             onClick = {
+                                fieldFocusManager.clearFocus(force = true)
                                 keyboard?.hide()
                                 scope.launch { searchBarState.animateToCollapsed() }
                             }
@@ -451,9 +501,13 @@ fun RemoteListScreen(
                 } else {
                     null
                 },
-                trailingIcon = if (textFieldState.text.isNotEmpty()) {
+                trailingIcon = if (expandedHost && textFieldState.text.isNotEmpty()) {
                     {
-                        ActionIconButton(clearSearchLabel, onClick = { textFieldState.clearText() }) {
+                        ActionIconButton(
+                            label = clearSearchLabel,
+                            modifier = Modifier.graphicsLayer { alpha = searchBarState.progress },
+                            onClick = { textFieldState.clearText() }
+                        ) {
                             Icon(Icons.Rounded.Clear, contentDescription = null)
                         }
                     }
