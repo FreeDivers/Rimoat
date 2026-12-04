@@ -48,7 +48,7 @@
 - **制冷蓝（`AccentCool`）：** `#1976d2`
 - **制热橙（`AccentHeat`）：** `#f57c00`
 - **成功绿（`AccentSuccess`）：** `#2e7d32`
-- **发射反馈：** 使用当前 `colorScheme.tertiary`，随深浅色与动态取色变化，不单独固定波纹颜色。
+- **发射反馈：** 使用当前 `colorScheme.primary`（扩散波纹与高亮图标），不叠加实心底晕，随深浅色与动态取色变化，不单独固定波纹颜色。
 - **错误（Error）：** `#ba1a1a`（浅色模式 `errorContainer = #ffdad6`）/ `#ffb4ab`（深色模式 `errorContainer = #761b1b`）
 
 ## 3. 字体与排版
@@ -163,7 +163,7 @@
 
 **D. 高频遥控按键与状态微动效**
 - **高频遥控区（`RemoteButtonView`、`RemoteIconButton`、`DpadKey`、`TvRockerHalf`）：** 局部使用 `MaterialTheme(motionScheme = MotionScheme.standard())` 的 `fastSpatialSpec`（`0.9f / 1400f`），全系统一按压缩放为 `0.96f` + 圆角形变（含空调温度加减 `RemoteIconButton`）。正圆按键保持既定静止尺寸，形变不能推动邻键、缩小热区或产生大幅回弹；方向键的物理方位及中心确认区域始终稳定。
-- **发射天线水波纹（`StatusIndicator` `TransmitWaves`）：** `48dp` 图标水波纹因同步包含透明度消散，使用 `slowEffectsSpec`（`1.0f / 800f`）或 `defaultEffectsSpec`（`1.0f / 1600f`），无过冲自然收尾。
+- **发射天线水波纹（`StatusIndicator`）：** 采用混合节拍且聚焦波纹本身（不铺实心底晕）：单次发射触发向外减速扩散的高对比双圈脉冲波纹（`560ms` `LinearOutSlowInEasing`，`9dp → 30dp`）并同步点亮 `primary` 天线图标与 `fastSpatialSpec` 初速度弹跳；连续发射时延长活跃窗口并以稳定节拍（前一波纹行进至 `45%` 后）衔接单圈雷达波，旧波纹自然走完不被打断，避免高速连发叠成杂乱重影。
 - **旋转展开箭头（`NumpadToggle`、`TransmitterSelectionBottomSheet`）**使用 `compactLayoutSpatialSpec` 更新图层旋转。
 - **确定进度与倒计时（`IrListeningRipple`、`LearningKeyWorkspace`、`AppUpdateDialog`）：** 使用 `defaultEffectsSpec`（`1.0f / 1600f`）。
 

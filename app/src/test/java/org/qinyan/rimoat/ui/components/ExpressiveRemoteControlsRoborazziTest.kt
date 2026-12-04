@@ -60,6 +60,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.test.*
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsDisplayed
@@ -274,6 +275,80 @@ class ExpressiveRemoteControlsRoborazziTest {
         compose.runOnIdle { assertEquals(result, completed) }
         assertEquals(bounds, antenna.fetchSemanticsNode().boundsInRoot)
         capture("transmit_waves_finished")
+    }
+
+    @Test fun continuousTransmitSustainsPacedWavePulsesAndExtendsActiveWindow() {
+        val first = TransmitLog(timestamp = 1_000L, transmitterType = TransmitterType.MOCK, signal = IrSignal.Nec(0, 1), isSuccess = true)
+        val second = TransmitLog(timestamp = 1_560L, transmitterType = TransmitterType.MOCK, signal = IrSignal.Nec(0, 1), isSuccess = true)
+        val third = TransmitLog(timestamp = 1_740L, transmitterType = TransmitterType.MOCK, signal = IrSignal.Nec(0, 1), isSuccess = true)
+        val label = app.getString(R.string.control_channel_settings)
+        val channel = app.getString(TransmitterType.MOCK.shortLabelRes())
+        val sendingStatus = app.getString(R.string.control_status_feedback, channel, app.getString(R.string.control_simulated_send))
+        var feedback by mutableStateOf<TransmitLog?>(null)
+        var completed: TransmitLog? = null
+        compose.setContent {
+            IrRemoteTheme(dynamicColor = false) {
+                Surface(Modifier.fillMaxSize()) {
+                    Box(Modifier.padding(24.dp)) {
+                        HardwareStatusButton(
+                            transmitterType = TransmitterType.MOCK,
+                            isReady = true,
+                            forceMock = true,
+                            onClick = {},
+                            transmitFeedback = feedback,
+                            onFeedbackFinished = { completed = it; feedback = null }
+                        )
+                    }
+                }
+            }
+        }
+        val antenna = compose.onNodeWithContentDescription(label)
+        val idleStatus = SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, channel)
+        val activeStatus = SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, sendingStatus)
+        val bounds = antenna.assert(idleStatus).fetchSemanticsNode().boundsInRoot
+
+        compose.mainClock.autoAdvance = false
+        compose.runOnUiThread { feedback = first }
+        compose.mainClock.advanceTimeUntil(1_000) {
+            activeStatus.matches(antenna.fetchSemanticsNode())
+        }
+        // Advance 448ms (matching long-press repeat onset) so the first burst is past the 45% gate
+        // while staying comfortably inside the 600ms active window.
+        compose.mainClock.advanceTimeBy(448)
+        antenna.assert(activeStatus)
+        val beforeSecondPulse = compose.onRoot().captureToImage().asAndroidBitmap()
+
+        // A follow-up transmission during the active window emits a fresh paced radar wave.
+        compose.runOnUiThread { feedback = second }
+        compose.mainClock.advanceTimeBy(144)
+        antenna.assert(activeStatus)
+        capture("transmit_waves_continuous")
+        val duringSecondPulse = compose.onRoot().captureToImage().asAndroidBitmap()
+
+        var changedPixels = 0
+        for (y in 0 until beforeSecondPulse.height) {
+            for (x in 0 until beforeSecondPulse.width) {
+                if (beforeSecondPulse.getPixel(x, y) != duringSecondPulse.getPixel(x, y)) {
+                    changedPixels++
+                }
+            }
+        }
+        assertTrue(
+            "Expected continuous transmission to draw fresh wave pulse pixels, but only $changedPixels differed",
+            changedPixels > 80
+        )
+
+        // Rapid 180ms repeat extends the active window and still completes cleanly after release.
+        compose.runOnUiThread { feedback = third }
+        compose.mainClock.advanceTimeBy(180)
+        antenna.assert(activeStatus)
+
+        compose.mainClock.advanceTimeUntil(1_200) {
+            idleStatus.matches(antenna.fetchSemanticsNode())
+        }
+        compose.mainClock.autoAdvance = true
+        compose.runOnIdle { assertEquals(third, completed) }
+        assertEquals(bounds, antenna.fetchSemanticsNode().boundsInRoot)
     }
 
     @Test fun timerTogglePresetUpdatesSelectionBeforeToolbarSends() = exerciseTimer(fontScale = 1f)
