@@ -208,6 +208,17 @@
     <string name="add_brand_empty_category">此電器類型暫無品牌。</string>
     <string name="add_brand_loading_codes">正在載入%1$s的遙控方案</string>
     <string name="screen_search_short">搜尋</string>
+    <string name="search_filter_remotes">遙控器</string>
+    <string name="search_filter_rooms">房間</string>
+    <string name="search_filter_brands">品牌</string>
+    <string name="search_manage_rooms">管理房間</string>
+    <string name="search_room_empty">此房間暫無遙控器</string>
+    <string name="search_room_empty_short">暫無遙控器</string>
+    <string name="search_no_rooms">暫無房間</string>
+    <plurals name="search_room_remote_count">
+        <item quantity="other">%1$d 個遙控器</item>
+    </plurals>
+    <string name="screen_choose_brand_category_for">選擇 %1$s 的電器類型</string>
     <string name="screen_edit_name">編輯名稱</string>
     <string name="screen_edit_room">編輯房間</string>
     <string name="screen_edit_room_optional">編輯房間（可選）</string>

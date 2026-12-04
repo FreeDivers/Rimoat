@@ -209,6 +209,18 @@
     <string name="add_brand_empty_category">No brands are available for this appliance type.</string>
     <string name="add_brand_loading_codes">Loading remote codes for %1$s</string>
     <string name="screen_search_short">Search</string>
+    <string name="search_filter_remotes">Remotes</string>
+    <string name="search_filter_rooms">Rooms</string>
+    <string name="search_filter_brands">Brands</string>
+    <string name="search_manage_rooms">Manage rooms</string>
+    <string name="search_room_empty">No remotes in this room</string>
+    <string name="search_room_empty_short">No remotes</string>
+    <string name="search_no_rooms">No rooms yet</string>
+    <plurals name="search_room_remote_count">
+        <item quantity="one">%1$d remote</item>
+        <item quantity="other">%1$d remotes</item>
+    </plurals>
+    <string name="screen_choose_brand_category_for">Choose %1$s category</string>
     <string name="screen_edit_name">Edit name</string>
     <string name="screen_edit_room">Edit room</string>
     <string name="screen_edit_room_optional">Edit room (optional)</string>

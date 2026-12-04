@@ -208,6 +208,17 @@
     <string name="add_brand_empty_category">此电器类型暂无品牌。</string>
     <string name="add_brand_loading_codes">正在加载%1$s的遥控方案</string>
     <string name="screen_search_short">搜索</string>
+    <string name="search_filter_remotes">遥控器</string>
+    <string name="search_filter_rooms">房间</string>
+    <string name="search_filter_brands">品牌</string>
+    <string name="search_manage_rooms">管理房间</string>
+    <string name="search_room_empty">此房间暂无遥控器</string>
+    <string name="search_room_empty_short">暂无遥控器</string>
+    <string name="search_no_rooms">暂无房间</string>
+    <plurals name="search_room_remote_count">
+        <item quantity="other">%1$d 个遥控器</item>
+    </plurals>
+    <string name="screen_choose_brand_category_for">选择 %1$s 的电器类型</string>
     <string name="screen_edit_name">编辑名称</string>
     <string name="screen_edit_room">编辑房间</string>
     <string name="screen_edit_room_optional">编辑房间（可选）</string>
