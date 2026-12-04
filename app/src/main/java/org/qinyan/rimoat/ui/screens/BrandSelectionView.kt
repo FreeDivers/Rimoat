@@ -349,7 +349,7 @@ private fun BrandListItem(
 
 /** Typographic brand identifiers; no invented logo assets or decorative category badges. */
 @Composable
-private fun BrandMark(brand: IrBrand) {
+internal fun BrandMark(brand: IrBrand) {
     val mark = remember(brand.brandIdx, brand.nameEn, brand.pinyin, brand.nameCn) { brandMonogram(brand) }
     Surface(
         shape = MaterialTheme.shapes.medium,
