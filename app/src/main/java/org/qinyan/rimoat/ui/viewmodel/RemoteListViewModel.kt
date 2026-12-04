@@ -25,19 +25,40 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import org.qinyan.rimoat.data.db.IrBrand
 
+enum class HomeSearchFilter {
+    REMOTES,
+    ROOMS,
+    BRANDS
+}
+
+data class RoomSearchResult(
+    val name: String,
+    val remoteCount: Int
+)
+
 class RemoteListViewModel(
     private val repository: RemoteRepository,
     val transmitterManager: IrTransmitterManager,
-    private val loadBrands: suspend (Set<Int>) -> Map<Int, IrBrand> = { emptyMap() }
+    private val loadBrands: suspend (Set<Int>) -> Map<Int, IrBrand> = { emptyMap() },
+    private val searchCatalogBrands: suspend (String, Int) -> List<IrBrand> = { _, _ -> emptyList() },
+    private val loadPopularBrands: suspend (Int) -> List<IrBrand> = { emptyList() },
+    private val brandSearchDebounceMs: Long = 150L
 ) : OperationViewModel() {
 
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
+
+    private val _selectedSearchFilters = MutableStateFlow<Set<HomeSearchFilter>>(emptySet())
+    val selectedSearchFilters: StateFlow<Set<HomeSearchFilter>> = _selectedSearchFilters.asStateFlow()
+
+    private val _activeSearchRoom = MutableStateFlow<String?>(null)
+    val activeSearchRoom: StateFlow<String?> = _activeSearchRoom.asStateFlow()
 
     private val _selectedCategory = MutableStateFlow<DeviceCategory?>(null)
     val selectedCategory: StateFlow<DeviceCategory?> = _selectedCategory.asStateFlow()
@@ -97,18 +118,25 @@ class RemoteListViewModel(
         repository.remotes,
         _searchQuery,
         categoryLabels,
-        catalogBrands
-    ) { remotes, query, labels, brands ->
+        catalogBrands,
+        _selectedSearchFilters
+    ) { remotes, query, labels, brands, filters ->
+        val includeRemotes = filters.isEmpty() || HomeSearchFilter.REMOTES in filters
+        if (!includeRemotes) return@combine emptyList()
         val trimmed = query.trim()
+        val expandedQueries = expandSearchQueries(trimmed)
+        val matchedJpIds = matchingJapaneseBrandIds(trimmed)
         remotes.filter { remote ->
-            if (trimmed.isEmpty()) return@filter true
+            if (expandedQueries.isEmpty()) return@filter true
             val catalogBrand = brands[remote.brandIdx]
-            remote.name.contains(trimmed, ignoreCase = true) ||
-                remote.brand.contains(trimmed, ignoreCase = true) ||
-                catalogBrand?.nameCn?.contains(trimmed, ignoreCase = true) == true ||
-                catalogBrand?.nameEn?.contains(trimmed, ignoreCase = true) == true ||
-                remote.room.contains(trimmed, ignoreCase = true) ||
-                labels[remote.category]?.contains(trimmed, ignoreCase = true) == true
+            matchesAnyQuery(remote.name, expandedQueries) ||
+                matchesAnyQuery(remote.brand, expandedQueries) ||
+                matchesAnyQuery(catalogBrand?.nameCn, expandedQueries) ||
+                matchesAnyQuery(catalogBrand?.nameEn, expandedQueries) ||
+                matchesAnyQuery(catalogBrand?.pinyin, expandedQueries) ||
+                matchesAnyQuery(remote.room, expandedQueries) ||
+                matchesAnyQuery(labels[remote.category], expandedQueries) ||
+                (remote.brandIdx != null && remote.brandIdx in matchedJpIds)
         }.sortedWith(
             compareByDescending<RemoteProfile> { it.isFavorite }
                 .thenBy(String.CASE_INSENSITIVE_ORDER) { it.name }
@@ -120,8 +148,100 @@ class RemoteListViewModel(
     }.flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val roomSearchResults: StateFlow<List<RoomSearchResult>> = combine(
+        repository.rooms,
+        repository.remotes,
+        _searchQuery,
+        _selectedSearchFilters
+    ) { roomList, remotes, query, filters ->
+        val trimmed = query.trim()
+        val explicitlyRooms = HomeSearchFilter.ROOMS in filters
+        val includeRooms = if (trimmed.isEmpty()) explicitlyRooms else (filters.isEmpty() || explicitlyRooms)
+        if (!includeRooms) return@combine emptyList()
+        val expandedQueries = expandSearchQueries(trimmed)
+        val counts = remotes.groupingBy { it.room }.eachCount()
+        roomList.filter { room ->
+            expandedQueries.isEmpty() || matchesAnyQuery(room, expandedQueries)
+        }.map { room ->
+            RoomSearchResult(name = room, remoteCount = counts[room] ?: 0)
+        }
+    }.distinctUntilChanged()
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    @OptIn(kotlinx.coroutines.FlowPreview::class, kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val brandSearchResults: StateFlow<List<IrBrand>> = combine(
+        _searchQuery.map { it.trim() }.distinctUntilChanged().let { flow ->
+            if (brandSearchDebounceMs > 0L) {
+                flow.debounce { q -> if (q.isEmpty()) 0L else brandSearchDebounceMs }
+            } else {
+                flow
+            }
+        },
+        _selectedSearchFilters
+    ) { trimmed, filters -> trimmed to filters }
+        .distinctUntilChanged()
+        .mapLatest { (trimmed, filters) ->
+            val explicitlyBrands = HomeSearchFilter.BRANDS in filters
+            try {
+                when {
+                    trimmed.isEmpty() && explicitlyBrands -> loadPopularBrands(20)
+                    trimmed.isNotEmpty() && (filters.isEmpty() || explicitlyBrands) -> searchCatalogBrands(trimmed, 20)
+                    else -> emptyList()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                emptyList()
+            }
+        }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val activeRoomRemotes: StateFlow<List<RemoteProfile>> = combine(
+        repository.remotes,
+        _activeSearchRoom
+    ) { remotes, room ->
+        if (room == null) return@combine emptyList()
+        remotes.filter { it.room == room }
+            .sortedWith(
+                compareByDescending<RemoteProfile> { it.isFavorite }
+                    .thenBy(String.CASE_INSENSITIVE_ORDER) { it.name }
+            )
+    }.distinctUntilChanged { old, new ->
+        old.size == new.size && old.indices.all { i ->
+            old[i].copy(lastUsedAt = 0L, lastSentAt = 0L) == new[i].copy(lastUsedAt = 0L, lastSentAt = 0L)
+        }
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     fun setSearchQuery(query: String) {
-        _searchQuery.value = query
+        if (_searchQuery.value != query) {
+            _searchQuery.value = query
+            if (_activeSearchRoom.value != null) {
+                _activeSearchRoom.value = null
+            }
+        }
+    }
+
+    fun toggleSearchFilter(filter: HomeSearchFilter) {
+        _activeSearchRoom.value = null
+        _selectedSearchFilters.update { current ->
+            if (filter in current) current - filter else current + filter
+        }
+    }
+
+    fun clearSearchFilters() {
+        _selectedSearchFilters.value = emptySet()
+        _activeSearchRoom.value = null
+    }
+
+    fun openSearchRoom(room: String) {
+        _activeSearchRoom.value = room
+    }
+
+    fun closeSearchRoom() {
+        _activeSearchRoom.value = null
     }
 
     fun selectCategory(category: DeviceCategory?) {

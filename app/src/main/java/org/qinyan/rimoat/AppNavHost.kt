@@ -47,6 +47,7 @@ import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import org.qinyan.rimoat.data.DeviceCategory
 import org.qinyan.rimoat.data.RemoteProfile
+import org.qinyan.rimoat.data.db.IrBrand
 import org.qinyan.rimoat.data.isExternalIrActive
 import org.qinyan.rimoat.i18n.UiText
 import org.qinyan.rimoat.i18n.cardBrandLabel
@@ -90,6 +91,7 @@ import kotlin.math.sin
 
 sealed interface AppScreen {
     object Rooms : AppScreen
+    object SearchRooms : AppScreen
     object Trash : AppScreen
     object Settings : AppScreen
     object About : AppScreen
@@ -106,6 +108,7 @@ sealed interface AppScreen {
 
 private fun encodeScreen(screen: AppScreen): List<String> = when (screen) {
     AppScreen.Rooms -> listOf("rooms")
+    AppScreen.SearchRooms -> listOf("search_rooms")
     AppScreen.Trash -> listOf("trash")
     AppScreen.Settings -> listOf("settings")
     AppScreen.About -> listOf("about")
@@ -120,6 +123,7 @@ private fun encodeScreen(screen: AppScreen): List<String> = when (screen) {
 private fun decodeScreen(values: List<String>): AppScreen = when (values.firstOrNull()) {
     "control" -> AppScreen.RemoteControl(values[1])
     "rooms" -> AppScreen.Rooms
+    "search_rooms" -> AppScreen.SearchRooms
     "trash" -> AppScreen.Trash
     "settings" -> AppScreen.Settings
     "about" -> AppScreen.About
@@ -181,6 +185,7 @@ internal fun AppNavHost(
         mutableStateOf<AppScreen>(AppScreen.RemoteList)
     }
     var addFlowInitialized by rememberSaveable { mutableStateOf(false) }
+    var pendingAddBrand by remember { mutableStateOf<IrBrand?>(null) }
     var pendingExternalDestination by rememberSaveable(stateSaver = NullableScreenSaver) {
         mutableStateOf<AppScreen?>(null)
     }
@@ -213,6 +218,15 @@ internal fun AppNavHost(
             factory = factories.addRemote
         )
     } else null
+
+    LaunchedEffect(currentScreen, addViewModel, pendingAddBrand) {
+        val brand = pendingAddBrand ?: return@LaunchedEffect
+        val vm = addViewModel ?: return@LaunchedEffect
+        if (currentScreen == AppScreen.AddRemote) {
+            pendingAddBrand = null
+            vm.startFromBrand(brand)
+        }
+    }
 
     fun applyExternalDestination(destination: AppScreen, discardWizardDraft: Boolean) {
         if (destination is AppScreen.RemoteControl && repository.remotes.value.none { it.id == destination.remoteId }) {
@@ -388,9 +402,18 @@ internal fun AppNavHost(
                     onSettingsClick = { navigate(AppScreen.Settings, true) },
                     onRemoteClick = { id -> navigate(AppScreen.RemoteControl(id), true) },
                     onAddRemoteClick = {
+                        pendingAddBrand = null
                         addViewModel?.reset()
                         addFlowInitialized = true
                         navigate(AppScreen.AddRemote, true)
+                    },
+                    onBrandClick = { brand ->
+                        pendingAddBrand = brand
+                        addFlowInitialized = true
+                        navigate(AppScreen.AddRemote, true)
+                    },
+                    onManageRoomsClick = {
+                        navigate(AppScreen.SearchRooms, true)
                     },
                     onLearnRemoteClick = {
                         navigate(AppScreen.CustomRemoteWizard(), true)
@@ -411,9 +434,10 @@ internal fun AppNavHost(
                     }
                 )
             }
-            AppScreen.Rooms -> {
+            AppScreen.Rooms, AppScreen.SearchRooms -> {
                 val roomFactory = remember(factories, listViewModel) { factories.rooms(listViewModel::onRoomEdited) }
-                RoomManagementScreen(viewModel(factory = roomFactory)) { navigate(AppScreen.Settings, true) }
+                val backDest = screen.backDestination(wide) ?: AppScreen.Settings
+                RoomManagementScreen(viewModel(factory = roomFactory)) { navigate(backDest, true) }
             }
             AppScreen.Trash -> TrashScreen(viewModel(factory = factories.trash)) { navigate(AppScreen.Settings, true) }
             AppScreen.Settings -> {

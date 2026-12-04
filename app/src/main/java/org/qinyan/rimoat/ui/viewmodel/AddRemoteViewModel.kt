@@ -52,6 +52,7 @@ data class AddRemoteUiState(
     val brandGroupsCn: List<BrandIndexGroup>? = null,
     val brandGroupsEn: List<BrandIndexGroup>? = null,
     val selectedBrand: IrBrand? = null,
+    val lockedBrand: IrBrand? = null,
     val brandSearchQuery: String = "",
     val remotes: List<IrRemoteModel> = emptyList(),
     val currentRemoteIndex: Int = 0,
@@ -247,8 +248,99 @@ class AddRemoteViewModel(
         }
     }
 
+    fun startFromBrand(brand: IrBrand) {
+        if (saving) return
+        savedStateHandle.remove<String>("remote_room")
+        flowCompleted = false
+        restoring = false
+        progressStore.clear()
+        testPressCounts.clear()
+        saveEpoch++
+        saveJob?.cancel()
+        saveJob = null
+        val epoch = cancelLoad()
+        testEpoch++
+        testJob?.cancel()
+        clearFeedback()
+        _uiState.update {
+            AddRemoteUiState(
+                step = AddRemoteStep.CATEGORY,
+                lockedBrand = brand,
+                selectedBrand = brand,
+                isLoading = true,
+                sessionRevision = it.sessionRevision + 1
+            )
+        }
+        loadJob = viewModelScope.launch {
+            try {
+                val supported = irDbRepository.getCategoriesForBrand(brand.brandIdx)
+                if (epoch != loadEpoch) return@launch
+                when {
+                    supported.size == 1 -> {
+                        val onlyCategory = supported.first()
+                        _uiState.update {
+                            it.copy(
+                                categories = supported,
+                                selectedCategory = onlyCategory,
+                                lockedBrand = brand,
+                                selectedBrand = brand
+                            )
+                        }
+                        selectBrand(brand)
+                    }
+                    supported.isNotEmpty() -> {
+                        _uiState.update {
+                            it.copy(
+                                step = AddRemoteStep.CATEGORY,
+                                categories = supported,
+                                lockedBrand = brand,
+                                selectedBrand = brand,
+                                isLoading = false
+                            )
+                        }
+                    }
+                    else -> {
+                        _uiState.update { it.copy(lockedBrand = null, selectedBrand = null) }
+                        loadCategories()
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (epoch == loadEpoch) {
+                    retryAction = { startFromBrand(brand) }
+                    val mapped = e.toAppError(R.string.control_unknown_error, ErrorAction.Retry)
+                        .wrapped(R.string.msg_categories_load_failed, ErrorAction.Retry)
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            error = mapped.message,
+                            errorAction = mapped.action
+                        )
+                    }
+                }
+            }
+        }
+    }
+
     fun selectCategory(category: IrCategory) {
         if (saving) return
+        val locked = _uiState.value.lockedBrand
+        if (locked != null) {
+            flowCompleted = false
+            checkpoint()
+            restoring = false
+            _uiState.update {
+                it.copy(
+                    selectedCategory = category,
+                    selectedBrand = locked,
+                    error = null,
+                    errorAction = null
+                )
+            }
+            selectBrand(locked)
+            return
+        }
         flowCompleted = false
         checkpoint()
         restoring = false
@@ -620,8 +712,24 @@ class AddRemoteViewModel(
             }
             AddRemoteStep.WIZARD -> {
                 onScreenStopped()
-                _uiState.update { it.copy(step = AddRemoteStep.BRAND, testedButton = null) }
-                true
+                val state = _uiState.value
+                if (state.lockedBrand != null) {
+                    if (state.categories.size <= 1) {
+                        false
+                    } else {
+                        _uiState.update {
+                            it.copy(
+                                step = AddRemoteStep.CATEGORY,
+                                selectedCategory = null,
+                                testedButton = null
+                            )
+                        }
+                        true
+                    }
+                } else {
+                    _uiState.update { it.copy(step = AddRemoteStep.BRAND, testedButton = null) }
+                    true
+                }
             }
             AddRemoteStep.BRAND -> {
                 _uiState.update { it.copy(step = AddRemoteStep.CATEGORY) }

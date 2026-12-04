@@ -1,0 +1,522 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+
+package org.qinyan.rimoat.ui.screens
+
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.MeetingRoom
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import org.qinyan.rimoat.R
+import org.qinyan.rimoat.data.RemoteProfile
+import org.qinyan.rimoat.data.db.IrBrand
+import org.qinyan.rimoat.i18n.asString
+import org.qinyan.rimoat.i18n.displayText
+import org.qinyan.rimoat.ui.components.ActionIconButton
+import org.qinyan.rimoat.ui.components.ExpressiveSegmentedSurface
+import org.qinyan.rimoat.ui.components.ExpressiveShapeTokens
+import org.qinyan.rimoat.ui.components.SectionHeader
+import org.qinyan.rimoat.ui.components.scrollEdgeFade
+import org.qinyan.rimoat.ui.motion.AppMotion
+import org.qinyan.rimoat.ui.theme.ExpressiveSurface
+import org.qinyan.rimoat.ui.theme.Spacing
+import org.qinyan.rimoat.ui.viewmodel.HomeSearchFilter
+import org.qinyan.rimoat.ui.viewmodel.RoomSearchResult
+
+@Composable
+internal fun HomeSearchBody(
+    searchQuery: String,
+    trulyEmpty: Boolean,
+    selectedFilters: Set<HomeSearchFilter>,
+    activeSearchRoom: String?,
+    remoteResults: List<RemoteProfile>,
+    roomResults: List<RoomSearchResult>,
+    brandResults: List<IrBrand>,
+    activeRoomRemotes: List<RemoteProfile>,
+    catalogBrands: Map<Int, IrBrand>,
+    onToggleFilter: (HomeSearchFilter) -> Unit,
+    onResetSearch: () -> Unit,
+    onRemoteClick: (String) -> Unit,
+    onToggleFavorite: (String) -> Unit,
+    onDeleteRemote: (String) -> Unit,
+    onEditRemote: (String) -> Unit,
+    onExportRemote: (RemoteProfile) -> Unit,
+    onRoomClick: (String) -> Unit,
+    onCloseRoom: () -> Unit,
+    onManageRoomsClick: () -> Unit,
+    onBrandClick: (IrBrand) -> Unit,
+    onMatchRemote: () -> Unit,
+    onLearnRemote: () -> Unit
+) {
+    if (activeSearchRoom != null) {
+        HomeSearchRoomSubView(
+            roomName = activeSearchRoom,
+            remotes = activeRoomRemotes,
+            catalogBrands = catalogBrands,
+            onBack = onCloseRoom,
+            onManageRoomsClick = onManageRoomsClick,
+            onRemoteClick = onRemoteClick,
+            onToggleFavorite = onToggleFavorite,
+            onDeleteRemote = onDeleteRemote,
+            onEditRemote = onEditRemote,
+            onExportRemote = onExportRemote
+        )
+        return
+    }
+
+    val motion = AppMotion.current
+    val hasQuery = searchQuery.isNotBlank()
+    val hasFilters = selectedFilters.isNotEmpty()
+    val hasAnyResults = remoteResults.isNotEmpty() || roomResults.isNotEmpty() || brandResults.isNotEmpty()
+    val showSectionHeaders = hasQuery || hasFilters
+
+    Column(Modifier.fillMaxSize()) {
+        HomeSearchFilterChipsRow(
+            selectedFilters = selectedFilters,
+            onToggleFilter = onToggleFilter
+        )
+
+        if (!hasAnyResults) {
+            if (!hasQuery && selectedFilters == setOf(HomeSearchFilter.ROOMS)) {
+                HomeSearchEmptyRoomsState(onManageRoomsClick = onManageRoomsClick)
+            } else {
+                val showEmptyAsSearch = !trulyEmpty || hasQuery || hasFilters
+                EmptyStateView(
+                    isSearch = showEmptyAsSearch,
+                    hasSearchQuery = hasQuery,
+                    showAddAction = true,
+                    actionsEnabled = true,
+                    onResetSearch = onResetSearch,
+                    onMatchRemote = onMatchRemote,
+                    onLearnRemote = onLearnRemote
+                )
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize().testTag("home_search_results"),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap)
+            ) {
+                if (remoteResults.isNotEmpty()) {
+                    if (showSectionHeaders) {
+                        item(key = "header_remotes") {
+                            SectionHeader(
+                                text = stringResource(R.string.search_filter_remotes),
+                                modifier = Modifier.padding(start = 4.dp, top = 4.dp, bottom = 6.dp)
+                            )
+                        }
+                    }
+                    itemsIndexed(remoteResults, key = { _, item -> item.id }) { index, remote ->
+                        RemoteCard(
+                            remote = remote,
+                            onClick = { onRemoteClick(remote.id) },
+                            onToggleFavorite = { onToggleFavorite(remote.id) },
+                            onDelete = { onDeleteRemote(remote.id) },
+                            onEdit = { onEditRemote(remote.id) },
+                            onExport = { onExportRemote(remote) },
+                            index = index,
+                            count = remoteResults.size,
+                            catalogBrand = catalogBrands[remote.brandIdx],
+                            modifier = Modifier.animateItem(
+                                fadeInSpec = motion.defaultEffectsSpec(),
+                                placementSpec = motion.defaultSpatialSpec(),
+                                fadeOutSpec = motion.fastEffectsSpec()
+                            )
+                        )
+                    }
+                }
+
+                if (roomResults.isNotEmpty()) {
+                    item(key = "header_rooms") {
+                        SectionHeader(
+                            text = stringResource(R.string.search_filter_rooms),
+                            modifier = Modifier.padding(
+                                start = 4.dp,
+                                top = if (remoteResults.isNotEmpty()) 16.dp else 4.dp,
+                                bottom = 6.dp
+                            )
+                        )
+                    }
+                    itemsIndexed(roomResults, key = { _, room -> "room:${room.name}" }) { index, room ->
+                        HomeSearchRoomRow(
+                            room = room,
+                            index = index,
+                            count = roomResults.size,
+                            onClick = { onRoomClick(room.name) },
+                            modifier = Modifier.animateItem(
+                                fadeInSpec = motion.defaultEffectsSpec(),
+                                placementSpec = motion.defaultSpatialSpec(),
+                                fadeOutSpec = motion.fastEffectsSpec()
+                            )
+                        )
+                    }
+                }
+
+                if (brandResults.isNotEmpty()) {
+                    item(key = "header_brands") {
+                        SectionHeader(
+                            text = stringResource(
+                                if (!hasQuery) R.string.screen_popular_brands else R.string.search_filter_brands
+                            ),
+                            modifier = Modifier.padding(
+                                start = 4.dp,
+                                top = if (remoteResults.isNotEmpty() || roomResults.isNotEmpty()) 16.dp else 4.dp,
+                                bottom = 6.dp
+                            )
+                        )
+                    }
+                    itemsIndexed(brandResults, key = { _, brand -> "brand:${brand.brandIdx}" }) { index, brand ->
+                        HomeSearchBrandRow(
+                            brand = brand,
+                            index = index,
+                            count = brandResults.size,
+                            onClick = { onBrandClick(brand) },
+                            modifier = Modifier.animateItem(
+                                fadeInSpec = motion.defaultEffectsSpec(),
+                                placementSpec = motion.defaultSpatialSpec(),
+                                fadeOutSpec = motion.fastEffectsSpec()
+                            )
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun HomeSearchFilterChipsRow(
+    selectedFilters: Set<HomeSearchFilter>,
+    onToggleFilter: (HomeSearchFilter) -> Unit
+) {
+    val scroll = rememberScrollState()
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .scrollEdgeFade(scroll)
+            .horizontalScroll(scroll)
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .testTag("home_search_filter_chips"),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        val items = listOf(
+            Triple(HomeSearchFilter.REMOTES, R.string.search_filter_remotes, "home_search_chip_remotes"),
+            Triple(HomeSearchFilter.ROOMS, R.string.search_filter_rooms, "home_search_chip_rooms"),
+            Triple(HomeSearchFilter.BRANDS, R.string.search_filter_brands, "home_search_chip_brands")
+        )
+        items.forEach { (filter, labelRes, tag) ->
+            val selected = filter in selectedFilters
+            FilterChip(
+                selected = selected,
+                onClick = { onToggleFilter(filter) },
+                label = { Text(stringResource(labelRes), maxLines = 1) },
+                leadingIcon = if (selected) {
+                    {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = null,
+                            modifier = Modifier.size(FilterChipDefaults.IconSize)
+                        )
+                    }
+                } else {
+                    null
+                },
+                colors = FilterChipDefaults.filterChipColors(
+                    containerColor = ExpressiveSurface.card,
+                    selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    selectedLeadingIconColor = MaterialTheme.colorScheme.onSecondaryContainer
+                ),
+                modifier = Modifier.testTag(tag)
+            )
+        }
+    }
+}
+
+@Composable
+private fun HomeSearchRoomRow(
+    room: RoomSearchResult,
+    index: Int,
+    count: Int,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val subtitle = if (room.remoteCount == 0) {
+        stringResource(R.string.search_room_empty_short)
+    } else {
+        pluralStringResource(R.plurals.search_room_remote_count, room.remoteCount, room.remoteCount)
+    }
+    ExpressiveSegmentedSurface(
+        index = index,
+        count = count,
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 64.dp)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                modifier = Modifier.size(40.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.MeetingRoom,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = room.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun HomeSearchBrandRow(
+    brand: IrBrand,
+    index: Int,
+    count: Int,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    ExpressiveSegmentedSurface(
+        index = index,
+        count = count,
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 60.dp)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.primaryContainer,
+                modifier = Modifier.size(40.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        text = brandMonogram(brand),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                }
+            }
+            Spacer(Modifier.width(14.dp))
+            Text(
+                text = brand.displayText.asString(),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Spacer(Modifier.width(8.dp))
+            Icon(
+                imageVector = Icons.Rounded.Add,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary
+            )
+        }
+    }
+}
+
+@Composable
+private fun HomeSearchRoomSubView(
+    roomName: String,
+    remotes: List<RemoteProfile>,
+    catalogBrands: Map<Int, IrBrand>,
+    onBack: () -> Unit,
+    onManageRoomsClick: () -> Unit,
+    onRemoteClick: (String) -> Unit,
+    onToggleFavorite: (String) -> Unit,
+    onDeleteRemote: (String) -> Unit,
+    onEditRemote: (String) -> Unit,
+    onExportRemote: (RemoteProfile) -> Unit
+) {
+    val motion = AppMotion.current
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            ActionIconButton(label = stringResource(R.string.screen_back), onClick = onBack) {
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null)
+            }
+            Spacer(Modifier.width(4.dp))
+            Text(
+                text = roomName,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Spacer(Modifier.width(8.dp))
+            FilledTonalButton(
+                onClick = onManageRoomsClick,
+                modifier = Modifier.heightIn(min = 40.dp).testTag("home_search_manage_rooms"),
+                shapes = ButtonDefaults.shapes()
+            ) {
+                Text(stringResource(R.string.search_manage_rooms))
+            }
+        }
+
+        if (remotes.isEmpty()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(32.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.MeetingRoom,
+                    contentDescription = null,
+                    modifier = Modifier.size(40.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(Spacing.medium))
+                Text(
+                    text = stringResource(R.string.search_room_empty),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center
+                )
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize().testTag("home_search_room_results"),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap)
+            ) {
+                itemsIndexed(remotes, key = { _, item -> item.id }) { index, remote ->
+                    RemoteCard(
+                        remote = remote,
+                        onClick = { onRemoteClick(remote.id) },
+                        onToggleFavorite = { onToggleFavorite(remote.id) },
+                        onDelete = { onDeleteRemote(remote.id) },
+                        onEdit = { onEditRemote(remote.id) },
+                        onExport = { onExportRemote(remote) },
+                        index = index,
+                        count = remotes.size,
+                        catalogBrand = catalogBrands[remote.brandIdx],
+                        modifier = Modifier.animateItem(
+                            fadeInSpec = motion.defaultEffectsSpec(),
+                            placementSpec = motion.defaultSpatialSpec(),
+                            fadeOutSpec = motion.fastEffectsSpec()
+                        )
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeSearchEmptyRoomsState(
+    onManageRoomsClick: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.MeetingRoom,
+            contentDescription = null,
+            modifier = Modifier.size(40.dp),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.height(Spacing.medium))
+        Text(
+            text = stringResource(R.string.search_no_rooms),
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            textAlign = TextAlign.Center
+        )
+        Spacer(Modifier.height(Spacing.large))
+        FilledTonalButton(
+            onClick = onManageRoomsClick,
+            modifier = Modifier.heightIn(min = 48.dp).testTag("home_search_manage_rooms"),
+            shapes = ButtonDefaults.shapes()
+        ) {
+            Text(stringResource(R.string.search_manage_rooms))
+        }
+    }
+}

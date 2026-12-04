@@ -104,6 +104,7 @@ import kotlinx.coroutines.launch
 import org.qinyan.rimoat.R
 import org.qinyan.rimoat.data.DeviceCategory
 import org.qinyan.rimoat.data.RemoteProfile
+import org.qinyan.rimoat.data.db.IrBrand
 import org.qinyan.rimoat.i18n.ErrorAction
 import org.qinyan.rimoat.i18n.UiText
 import org.qinyan.rimoat.i18n.asString
@@ -145,6 +146,8 @@ fun RemoteListScreen(
     onAddRemoteClick: () -> Unit,
     onLearnRemoteClick: () -> Unit = {},
     onSettingsClick: () -> Unit = {},
+    onBrandClick: (IrBrand) -> Unit = {},
+    onManageRoomsClick: () -> Unit = {},
     backupViewModel: BackupViewModel,
     flightRemoteId: String? = null,
     hideFlightTarget: Boolean = false,
@@ -166,6 +169,11 @@ fun RemoteListScreen(
     val screenActive = LocalMotionActive.current
     val remotes by viewModel.filteredRemotes.collectAsStateWithLifecycle()
     val searchResults by viewModel.searchResults.collectAsStateWithLifecycle()
+    val roomSearchResults by viewModel.roomSearchResults.collectAsStateWithLifecycle()
+    val brandSearchResults by viewModel.brandSearchResults.collectAsStateWithLifecycle()
+    val selectedSearchFilters by viewModel.selectedSearchFilters.collectAsStateWithLifecycle()
+    val activeSearchRoom by viewModel.activeSearchRoom.collectAsStateWithLifecycle()
+    val activeRoomRemotes by viewModel.activeRoomRemotes.collectAsStateWithLifecycle()
     val currentRemotes by rememberUpdatedState(remotes)
 
     LaunchedEffect(wide) {
@@ -230,6 +238,12 @@ fun RemoteListScreen(
         if (!screenActive && searchBarState.currentValue != SearchBarValue.Collapsed) {
             searchBarState.animateToCollapsed()
         }
+        if (searchBarState.targetValue == SearchBarValue.Collapsed && activeSearchRoom != null) {
+            viewModel.closeSearchRoom()
+        }
+    }
+    BackHandler(enabled = screenActive && searchBarState.currentValue == SearchBarValue.Expanded && activeSearchRoom != null) {
+        viewModel.closeSearchRoom()
     }
     BackHandler(enabled = screenActive && !trulyEmpty && fabMenuExpanded) {
         fabMenuExpanded = false
@@ -794,56 +808,58 @@ fun RemoteListScreen(
             ProvideExpressiveCanvas {
                 SoundEffectOnInteraction(enabled = false) {
                     Box(Modifier.fillMaxSize()) {
-                        if (trulyEmpty || searchResults.isEmpty()) {
-                            EmptyStateView(
-                                isSearch = !trulyEmpty,
-                                hasSearchQuery = searchQuery.isNotBlank(),
-                                showAddAction = true,
-                                actionsEnabled = true,
-                                onResetSearch = { textFieldState.clearText() },
-                                onMatchRemote = {
-                                    scope.launch { searchBarState.animateToCollapsed() }
-                                    onAddRemoteClick()
-                                },
-                                onLearnRemote = {
-                                    scope.launch { searchBarState.animateToCollapsed() }
-                                    onLearnRemoteClick()
-                                }
-                            )
-                        } else {
-                            LazyColumn(
-                                modifier = Modifier.fillMaxSize().testTag("home_search_results"),
-                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                                verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap)
-                            ) {
-                                itemsIndexed(searchResults, key = { _, item -> item.id }) { index, remote ->
-                                    RemoteCard(
-                                        remote = remote,
-                                        onClick = {
-                                            keyboard?.hide()
-                                            scope.launch { searchBarState.animateToCollapsed() }
-                                            onRemoteClick(remote.id)
-                                        },
-                                        onToggleFavorite = { viewModel.toggleFavorite(remote.id) },
-                                        onDelete = { viewModel.deleteRemote(remote.id) },
-                                        onEdit = { editingId = remote.id },
-                                        onExport = {
-                                            exportId = remote.id
-                                            exportFileName = remoteExportFileName(remote.name)
-                                            exportLauncher.launch(exportFileName)
-                                        },
-                                        index = index,
-                                        count = searchResults.size,
-                                        catalogBrand = catalogBrands[remote.brandIdx],
-                                        modifier = Modifier.animateItem(
-                                            fadeInSpec = motion.defaultEffectsSpec(),
-                                            placementSpec = motion.defaultSpatialSpec(),
-                                            fadeOutSpec = motion.fastEffectsSpec()
-                                        )
-                                    )
-                                }
+                        HomeSearchBody(
+                            searchQuery = searchQuery,
+                            trulyEmpty = trulyEmpty,
+                            selectedFilters = selectedSearchFilters,
+                            activeSearchRoom = activeSearchRoom,
+                            remoteResults = searchResults,
+                            roomResults = roomSearchResults,
+                            brandResults = brandSearchResults,
+                            activeRoomRemotes = activeRoomRemotes,
+                            catalogBrands = catalogBrands,
+                            onToggleFilter = viewModel::toggleSearchFilter,
+                            onResetSearch = {
+                                textFieldState.clearText()
+                                viewModel.clearSearchFilters()
+                            },
+                            onRemoteClick = { id ->
+                                keyboard?.hide()
+                                scope.launch { searchBarState.animateToCollapsed() }
+                                onRemoteClick(id)
+                            },
+                            onToggleFavorite = viewModel::toggleFavorite,
+                            onDeleteRemote = { id -> viewModel.deleteRemote(id) },
+                            onEditRemote = { id -> editingId = id },
+                            onExportRemote = { remote ->
+                                exportId = remote.id
+                                exportFileName = remoteExportFileName(remote.name)
+                                exportLauncher.launch(exportFileName)
+                            },
+                            onRoomClick = { room ->
+                                keyboard?.hide()
+                                viewModel.openSearchRoom(room)
+                            },
+                            onCloseRoom = viewModel::closeSearchRoom,
+                            onManageRoomsClick = {
+                                keyboard?.hide()
+                                scope.launch { searchBarState.animateToCollapsed() }
+                                onManageRoomsClick()
+                            },
+                            onBrandClick = { brand ->
+                                keyboard?.hide()
+                                scope.launch { searchBarState.animateToCollapsed() }
+                                onBrandClick(brand)
+                            },
+                            onMatchRemote = {
+                                scope.launch { searchBarState.animateToCollapsed() }
+                                onAddRemoteClick()
+                            },
+                            onLearnRemote = {
+                                scope.launch { searchBarState.animateToCollapsed() }
+                                onLearnRemoteClick()
                             }
-                        }
+                        )
                     }
                 }
             }

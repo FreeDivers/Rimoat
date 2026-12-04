@@ -11,7 +11,11 @@ internal fun AddRemoteUiState.backPreview(): AddRemoteUiState? {
     val previous = when (step) {
         AddRemoteStep.CATEGORY -> return null
         AddRemoteStep.BRAND -> AddRemoteStep.CATEGORY
-        AddRemoteStep.WIZARD -> AddRemoteStep.BRAND
+        AddRemoteStep.WIZARD -> if (lockedBrand != null) {
+            if (categories.size <= 1) return null else AddRemoteStep.CATEGORY
+        } else {
+            AddRemoteStep.BRAND
+        }
         AddRemoteStep.CONFIRM -> AddRemoteStep.WIZARD
     }
     return copy(step = previous, isLoading = false, error = null)

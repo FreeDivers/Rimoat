@@ -19,7 +19,15 @@ import org.qinyan.rimoat.ui.viewmodel.TrashViewModel
 internal class AppViewModelFactories(private val app: IrRemoteApplication) {
     val remoteList by lazy {
         viewModelFactory {
-            initializer { RemoteListViewModel(app.repository, app.transmitterManager, app.irDatabaseRepository::getBrandsById) }
+            initializer {
+                RemoteListViewModel(
+                    repository = app.repository,
+                    transmitterManager = app.transmitterManager,
+                    loadBrands = app.irDatabaseRepository::getBrandsById,
+                    searchCatalogBrands = app.irDatabaseRepository::searchBrands,
+                    loadPopularBrands = app.irDatabaseRepository::getPopularBrands
+                )
+            }
         }
     }
 

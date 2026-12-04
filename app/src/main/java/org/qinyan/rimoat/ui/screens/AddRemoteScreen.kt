@@ -158,7 +158,9 @@ fun AddRemoteScreen(
         discardSavedStateOnExit = { it.step == AddRemoteStep.CONFIRM }
     ) { stepState ->
         val title = when (stepState.step) {
-            AddRemoteStep.CATEGORY -> stringResource(R.string.screen_choose_category)
+            AddRemoteStep.CATEGORY -> stepState.lockedBrand?.let { brand ->
+                stringResource(R.string.screen_choose_brand_category_for, brand.displayName(context))
+            } ?: stringResource(R.string.screen_choose_category)
             AddRemoteStep.BRAND -> stringResource(
                 R.string.screen_choose_brand_category,
                 stepState.selectedCategory?.displayName(context).orEmpty()
