@@ -34,7 +34,12 @@ import org.qinyan.rimoat.i18n.localizedAcRawButtonLabel
 import org.qinyan.rimoat.i18n.labelRes
 import org.qinyan.rimoat.ui.components.*
 import org.qinyan.rimoat.ui.motion.ExpandSection
+import org.qinyan.rimoat.ui.motion.ProvideExpandScrollHost
 import org.qinyan.rimoat.ui.motion.StateSwap
+import org.qinyan.rimoat.ui.motion.expandScrollAnchor
+import org.qinyan.rimoat.ui.motion.expandScrollViewport
+import org.qinyan.rimoat.ui.motion.rememberExpandScrollAnchor
+import org.qinyan.rimoat.ui.motion.rememberExpandScrollHost
 import org.qinyan.rimoat.ui.viewmodel.AcControlState
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 import org.qinyan.rimoat.ui.theme.IrRemoteTheme
@@ -304,9 +309,18 @@ internal fun LandscapeRemotePanel(
                                         StateSwap(selectedPage) { page ->
                                             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                                                 if (split.numbers.isNotEmpty() && page == 0) {
-                                                    NumpadToggle(showNumberPad, onCheckedChange = onNumberPadChange)
-                                                    ExpandSection(visible = showNumberPad) {
-                                                        NumberGrid(split.numbers, onSendButton, onLearnButton, isLearningMode, onRepeatButton, explain)
+                                                    val numpadAnchor = rememberExpandScrollAnchor()
+                                                    Column(Modifier.fillMaxWidth()) {
+                                                        NumpadToggle(
+                                                            showNumberPad,
+                                                            modifier = Modifier.expandScrollAnchor(numpadAnchor),
+                                                            onCheckedChange = onNumberPadChange
+                                                        )
+                                                        ExpandSection(visible = showNumberPad, revealOnExpand = true, anchor = numpadAnchor) {
+                                                            Box(Modifier.padding(top = 16.dp)) {
+                                                                NumberGrid(split.numbers, onSendButton, onLearnButton, isLearningMode, onRepeatButton, explain)
+                                                            }
+                                                        }
                                                     }
                                                 }
                                                 if (page == 1) {
@@ -317,9 +331,18 @@ internal fun LandscapeRemotePanel(
                                         }
                                     } else {
                                         if (split.numbers.isNotEmpty()) {
-                                            NumpadToggle(showNumberPad, onCheckedChange = onNumberPadChange)
-                                            ExpandSection(visible = showNumberPad) {
-                                                NumberGrid(split.numbers, onSendButton, onLearnButton, isLearningMode, onRepeatButton, explain)
+                                            val numpadAnchor = rememberExpandScrollAnchor()
+                                            Column(Modifier.fillMaxWidth()) {
+                                                NumpadToggle(
+                                                    showNumberPad,
+                                                    modifier = Modifier.expandScrollAnchor(numpadAnchor),
+                                                    onCheckedChange = onNumberPadChange
+                                                )
+                                                ExpandSection(visible = showNumberPad, revealOnExpand = true, anchor = numpadAnchor) {
+                                                    Box(Modifier.padding(top = 16.dp)) {
+                                                        NumberGrid(split.numbers, onSendButton, onLearnButton, isLearningMode, onRepeatButton, explain)
+                                                    }
+                                                }
                                             }
                                         }
                                         RemoteFunctionGroups(split.extensions, onSendButton, onLearnButton, isLearningMode, onRepeatButton,
@@ -374,12 +397,17 @@ private fun CenteredRemotePanel(state: ScrollState, content: @Composable ColumnS
 
 @Composable
 private fun PanelScroll(tag: String, state: ScrollState, content: @Composable ColumnScope.() -> Unit) {
+    val expandScrollHost = rememberExpandScrollHost(state, topMargin = 8.dp, bottomMargin = 12.dp)
     Column(
-        Modifier.fillMaxSize().testTag(tag)
+        Modifier.fillMaxSize().testTag(tag).expandScrollViewport(expandScrollHost)
             .then(if (tag == "remote_secondary") Modifier.scrollEdgeFade(state, vertical = true) else Modifier).verticalScroll(state).padding(vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(16.dp), content = content
-    )
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        ProvideExpandScrollHost(expandScrollHost) {
+            content()
+        }
+    }
 }
 
 @Composable

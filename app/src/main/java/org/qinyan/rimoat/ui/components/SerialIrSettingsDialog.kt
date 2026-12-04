@@ -11,8 +11,13 @@ import org.qinyan.rimoat.ui.motion.AppMotion
 import org.qinyan.rimoat.ui.motion.ExpandSection
 import org.qinyan.rimoat.ui.motion.FadeVisibility
 import org.qinyan.rimoat.ui.motion.InlineNotice
+import org.qinyan.rimoat.ui.motion.ProvideExpandScrollHost
 import org.qinyan.rimoat.ui.motion.StateFade
 import org.qinyan.rimoat.ui.motion.StateSwap
+import org.qinyan.rimoat.ui.motion.expandScrollAnchor
+import org.qinyan.rimoat.ui.motion.expandScrollViewport
+import org.qinyan.rimoat.ui.motion.rememberExpandScrollAnchor
+import org.qinyan.rimoat.ui.motion.rememberExpandScrollHost
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
@@ -102,8 +107,9 @@ internal fun SerialIrSettingsForm(
                 FadeVisibility(!loaded) { LinearWavyProgressIndicator(Modifier.fillMaxWidth()) }
                 FadeVisibility(loaded) {
                     val moduleEntries = SerialIrModule.entries
+                    val modulesAnchor = rememberExpandScrollAnchor()
                     val modules: @Composable () -> Unit = {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(Modifier.expandScrollAnchor(modulesAnchor), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             SectionHeader(
                                 stringResource(R.string.control_serial_module),
                                 modifier = Modifier.padding(horizontal = 4.dp)
@@ -132,7 +138,12 @@ internal fun SerialIrSettingsForm(
                         }
                     }
                     val parameters: @Composable (Dp) -> Unit = { topPadding ->
-                        ExpandSection(visible = module != SerialIrModule.UNCONFIGURED) {
+                        ExpandSection(
+                            visible = module != SerialIrModule.UNCONFIGURED,
+                            revealOnExpand = true,
+                            anchor = modulesAnchor,
+                            revealKey = module.takeIf { it != SerialIrModule.UNCONFIGURED }
+                        ) {
                             Column(Modifier.fillMaxWidth().padding(top = topPadding), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 SectionHeader(
                                     stringResource(R.string.control_serial_parameters),
@@ -277,6 +288,8 @@ internal fun SerialIrSettingsForm(
                     BoxWithConstraints(Modifier.fillMaxWidth()) {
                         if (wide && maxWidth >= 480.dp) {
                             val spacing = if (maxWidth < 600.dp) 8.dp else 16.dp
+                            val secondaryScroll = rememberScrollState()
+                            val secondaryHost = rememberExpandScrollHost(secondaryScroll, topMargin = 4.dp, bottomMargin = 8.dp)
                             Row(horizontalArrangement = Arrangement.spacedBy(spacing)) {
                                 Column(
                                     Modifier.weight(.4f).testTag("two_pane_primary")
@@ -286,13 +299,22 @@ internal fun SerialIrSettingsForm(
                                 Column(
                                     Modifier.weight(.6f).testTag("two_pane_secondary")
                                         .semantics { isTraversalGroup = true }
-                                        .verticalScroll(rememberScrollState())
-                                ) { parameters(0.dp) }
+                                        .expandScrollViewport(secondaryHost)
+                                        .verticalScroll(secondaryScroll)
+                                ) { ProvideExpandScrollHost(secondaryHost) { parameters(0.dp) } }
                             }
                         } else {
-                            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-                                modules()
-                                parameters(16.dp)
+                            val singleScroll = rememberScrollState()
+                            val singleHost = rememberExpandScrollHost(singleScroll, topMargin = 4.dp, bottomMargin = 8.dp)
+                            Column(
+                                Modifier.fillMaxWidth()
+                                    .expandScrollViewport(singleHost)
+                                    .verticalScroll(singleScroll)
+                            ) {
+                                ProvideExpandScrollHost(singleHost) {
+                                    modules()
+                                    parameters(16.dp)
+                                }
                             }
                         }
                     }

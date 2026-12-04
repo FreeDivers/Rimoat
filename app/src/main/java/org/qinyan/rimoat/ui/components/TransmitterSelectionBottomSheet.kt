@@ -46,7 +46,12 @@ import org.qinyan.rimoat.hardware.IrTransmitterManager
 import org.qinyan.rimoat.hardware.TransmitterType
 import org.qinyan.rimoat.ui.motion.AppMotion
 import org.qinyan.rimoat.ui.motion.ExpandSection
+import org.qinyan.rimoat.ui.motion.ProvideExpandScrollHost
 import org.qinyan.rimoat.ui.motion.animateLayoutChange
+import org.qinyan.rimoat.ui.motion.expandScrollAnchor
+import org.qinyan.rimoat.ui.motion.expandScrollViewport
+import org.qinyan.rimoat.ui.motion.rememberExpandScrollAnchor
+import org.qinyan.rimoat.ui.motion.rememberExpandScrollHost
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 import org.qinyan.rimoat.ui.theme.ProvideExpressiveCanvas
 import org.qinyan.rimoat.ui.theme.SilenceWindowClickSounds
@@ -140,12 +145,13 @@ fun TransmitterSelectionBottomSheet(
                     }
                     if (unavailable.isNotEmpty()) {
                         val expansionLabel = stringResource(if (showUnavailable) R.string.control_expanded else R.string.control_collapsed)
+                        val unavailableAnchor = rememberExpandScrollAnchor()
                         // Keep the toggle and its expanding list in one child so spacedBy never jumps on mount/unmount.
                         Column(Modifier.fillMaxWidth()) {
                             // This row expands information; it never looks like a channel choice.
                             TextButton(
                                 onClick = { showUnavailable = !showUnavailable },
-                                modifier = Modifier.fillMaxWidth().padding(top = 4.dp).semantics {
+                                modifier = Modifier.fillMaxWidth().padding(top = 4.dp).expandScrollAnchor(unavailableAnchor).semantics {
                                     heading()
                                     stateDescription = expansionLabel
                                 },
@@ -165,7 +171,7 @@ fun TransmitterSelectionBottomSheet(
                                     modifier = Modifier.graphicsLayer { rotationZ = arrowRotation }
                                 )
                             }
-                            ExpandSection(visible = showUnavailable) {
+                            ExpandSection(visible = showUnavailable, revealOnExpand = true, anchor = unavailableAnchor) {
                                 Column(
                                     Modifier.padding(top = 8.dp),
                                     verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap)
@@ -185,15 +191,35 @@ fun TransmitterSelectionBottomSheet(
                                 ActiveChannelSummary(currentActive, ready, automatic)
                             }
                         }, secondary = {
-                            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
-                                verticalArrangement = Arrangement.spacedBy(16.dp)) { choices() }
+                            val secondaryScroll = rememberScrollState()
+                            val secondaryHost = rememberExpandScrollHost(
+                                secondaryScroll,
+                                topMargin = 8.dp,
+                                bottomMargin = if (inlineSerialSettings) 16.dp else 4.dp
+                            )
+                            Column(
+                                Modifier.fillMaxSize().expandScrollViewport(secondaryHost).verticalScroll(secondaryScroll),
+                                verticalArrangement = Arrangement.spacedBy(16.dp)
+                            ) {
+                                ProvideExpandScrollHost(secondaryHost) { choices() }
+                            }
                         })
                 } else {
-                    Column(Modifier.verticalScroll(rememberScrollState())
-                        .padding(horizontal = 20.dp).padding(bottom = if (inlineSerialSettings) 24.dp else 0.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        ActiveChannelSummary(currentActive, ready, automatic)
-                        choices()
+                    val portraitScroll = rememberScrollState()
+                    val portraitHost = rememberExpandScrollHost(
+                        portraitScroll,
+                        topMargin = 8.dp,
+                        bottomMargin = if (inlineSerialSettings) 24.dp else 4.dp
+                    )
+                    Column(
+                        Modifier.expandScrollViewport(portraitHost).verticalScroll(portraitScroll)
+                            .padding(horizontal = 20.dp).padding(bottom = if (inlineSerialSettings) 24.dp else 0.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+                        ProvideExpandScrollHost(portraitHost) {
+                            ActiveChannelSummary(currentActive, ready, automatic)
+                            choices()
+                        }
                     }
                 }
             }

@@ -18,6 +18,8 @@ import org.qinyan.rimoat.ui.components.RemoteFunctionGroups
 import org.qinyan.rimoat.ui.components.RemoteFunctionGrid
 import org.qinyan.rimoat.ui.theme.Spacing
 import org.qinyan.rimoat.ui.motion.ExpandSection
+import org.qinyan.rimoat.ui.motion.expandScrollAnchor
+import org.qinyan.rimoat.ui.motion.rememberExpandScrollAnchor
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -225,9 +227,12 @@ internal fun LazyListScope.tvRemoteItems(
         if (hasNumpad) {
         var localNumberPad by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
         val showNumpad = showNumberPad ?: localNumberPad
+        val numpadAnchor = rememberExpandScrollAnchor()
         // 5. Collapsible Numpad Toggle
-        NumpadToggle(showNumpad) { onNumberPadChange?.invoke(it) ?: run { localNumberPad = it } }
-        ExpandSection(visible = showNumpad) {
+        NumpadToggle(showNumpad, modifier = Modifier.expandScrollAnchor(numpadAnchor)) {
+            onNumberPadChange?.invoke(it) ?: run { localNumberPad = it }
+        }
+        ExpandSection(visible = showNumpad, revealOnExpand = true, anchor = numpadAnchor) {
             Surface(
                 shape = ExpressiveShapeTokens.NumberPad,
                 color = ExpressiveSurface.card,

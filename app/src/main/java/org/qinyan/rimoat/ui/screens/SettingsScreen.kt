@@ -70,6 +70,11 @@ import org.qinyan.rimoat.data.ScreenRotationScope
 import org.qinyan.rimoat.ui.components.TransmitterSelectionBottomSheet
 import org.qinyan.rimoat.ui.motion.ExpandSection
 import org.qinyan.rimoat.ui.motion.LocalMotionActive
+import org.qinyan.rimoat.ui.motion.ProvideExpandScrollHost
+import org.qinyan.rimoat.ui.motion.expandScrollAnchor
+import org.qinyan.rimoat.ui.motion.expandScrollViewport
+import org.qinyan.rimoat.ui.motion.rememberExpandScrollAnchor
+import org.qinyan.rimoat.ui.motion.rememberExpandScrollHost
 import org.qinyan.rimoat.ui.viewmodel.SettingsViewModel
 import org.qinyan.rimoat.ui.motion.MotionAlertDialog
 
@@ -359,9 +364,10 @@ internal fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, on
                             interactionSource = rotationInteraction,
                             modifier = Modifier.fillMaxWidth()
                         ) {
+                            val rotationAnchor = rememberExpandScrollAnchor()
                             Column(Modifier.fillMaxWidth()) {
                                 ListItem(
-                                    modifier = Modifier.toggleable(
+                                    modifier = Modifier.expandScrollAnchor(rotationAnchor).toggleable(
                                         value = autoRotateScreen,
                                         interactionSource = rotationInteraction,
                                         indication = ripple(),
@@ -377,7 +383,7 @@ internal fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, on
                                     },
                                     trailingContent = { Switch(checked = autoRotateScreen, onCheckedChange = null) }
                                 )
-                                ExpandSection(visible = autoRotateScreen) {
+                                ExpandSection(visible = autoRotateScreen, revealOnExpand = true, anchor = rotationAnchor) {
                                     Column(
                                         modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
                                         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -521,18 +527,24 @@ internal fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, on
                             contentPadding = PaddingValues(bottom = 16.dp),
                             verticalArrangement = Arrangement.spacedBy(20.dp)) { replay(left) }
                     }, secondary = {
-                        LazyColumn(Modifier.fillMaxSize(), state = managementScroll,
-                            contentPadding = PaddingValues(bottom = 16.dp),
-                            verticalArrangement = Arrangement.spacedBy(20.dp)) { replay(right) }
+                        val managementHost = rememberExpandScrollHost(managementScroll, topMargin = 8.dp, bottomMargin = 16.dp)
+                        ProvideExpandScrollHost(managementHost) {
+                            LazyColumn(Modifier.fillMaxSize().expandScrollViewport(managementHost), state = managementScroll,
+                                contentPadding = PaddingValues(bottom = 16.dp),
+                                verticalArrangement = Arrangement.spacedBy(20.dp)) { replay(right) }
+                        }
                     })
                 } else {
-                    LazyColumn(
-                        Modifier.contentWidth(),
-                        state = portraitScroll,
-                        contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 24.dp),
-                        verticalArrangement = Arrangement.spacedBy(20.dp),
-                        content = settingsItems
-                    )
+                    val portraitHost = rememberExpandScrollHost(portraitScroll, topMargin = 8.dp, bottomMargin = 24.dp)
+                    ProvideExpandScrollHost(portraitHost) {
+                        LazyColumn(
+                            Modifier.contentWidth().expandScrollViewport(portraitHost),
+                            state = portraitScroll,
+                            contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 24.dp),
+                            verticalArrangement = Arrangement.spacedBy(20.dp),
+                            content = settingsItems
+                        )
+                    }
                 }
             }
         }

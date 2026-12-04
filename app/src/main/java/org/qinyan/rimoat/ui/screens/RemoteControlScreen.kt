@@ -40,6 +40,9 @@ import org.qinyan.rimoat.ui.components.rememberWideLayout
 import androidx.compose.runtime.CompositionLocalProvider
 import org.qinyan.rimoat.ui.theme.Spacing
 import org.qinyan.rimoat.ui.motion.ExpandSection
+import org.qinyan.rimoat.ui.motion.ProvideExpandScrollHost
+import org.qinyan.rimoat.ui.motion.expandScrollViewport
+import org.qinyan.rimoat.ui.motion.rememberExpandScrollHost
 import org.qinyan.rimoat.ui.motion.LocalMotionActive
 import org.qinyan.rimoat.ui.motion.MotionContent
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -582,12 +585,20 @@ private fun RemoteControlContent(
                     }
                 }
                 CenteredContent(Modifier.fillMaxSize()) {
-                    LazyColumn(
-                        state = if (morePage) moreListState else regularListState,
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) { panelItems() }
+                    val activeListState = if (morePage) moreListState else regularListState
+                    val expandScrollHost = rememberExpandScrollHost(
+                        activeListState,
+                        topMargin = 8.dp,
+                        bottomMargin = 16.dp
+                    )
+                    ProvideExpandScrollHost(expandScrollHost) {
+                        LazyColumn(
+                            state = activeListState,
+                            modifier = Modifier.fillMaxSize().expandScrollViewport(expandScrollHost),
+                            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) { panelItems() }
+                    }
                 }
                 }
                 }
