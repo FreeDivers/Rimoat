@@ -1,8 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="migration_ir_import">匯入紅外線檔案</string>
-    <string name="migration_ir_formats">支援 Flipper .ir 檔案（raw、NEC、NECext）。</string>
+    <string name="migration_ir_formats">支援 Flipper .ir（raw、NEC、NECext、NEC42、Samsung32、SIRC、RC5、RC6、Kaseikyo）、Pronto Hex 與 LIRC .conf 檔案。</string>
     <string name="migration_ir_invalid">紅外線檔案無效或超出支援範圍。</string>
+    <string name="migration_ir_export_no_signals">此遙控器沒有可匯出的靜態紅外線訊號。</string>
+    <string name="migration_export_format_title">選擇匯出格式</string>
+    <string name="migration_export_format_json">Rimoat 備份（.json）</string>
+    <string name="migration_export_format_json_desc">保留完整版面、房間與冷氣狀態設定</string>
+    <string name="migration_export_format_flipper_ir">Flipper 紅外線檔案（.ir）</string>
+    <string name="migration_export_format_flipper_ir_desc">匯出靜態 NEC 與原始脈衝訊號，方便跨裝置分享</string>
+    <string name="migration_export_confirm">匯出</string>
     <string name="migration_no_snapshot">尚無可用的復原快照。</string>
     <string name="migration_preferences_failed">無法儲存所選偏好。</string>
     <string name="migration_dynamic_colors">配色主題：%1$s</string>

@@ -37,6 +37,8 @@ import androidx.compose.material3.Switch
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.selection.toggleable
 import org.qinyan.rimoat.ui.components.contentWidth
@@ -545,7 +547,12 @@ internal fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, on
         }
         if (showIrFormats) MotionAlertDialog(onDismissRequest = { showIrFormats = false },
             title = { Text(stringResource(R.string.migration_ir_import)) },
-            text = { Text(stringResource(R.string.migration_ir_formats)) },
+            text = {
+                Text(
+                    stringResource(R.string.migration_ir_formats),
+                    modifier = Modifier.verticalScroll(rememberScrollState())
+                )
+            },
             dismissButton = {
                 TextButton(
                     onClick = { showIrFormats = false },

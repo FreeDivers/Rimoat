@@ -86,4 +86,14 @@ class BackupViewModel(
         }
     }
 
+    fun exportFlipperIr(uri: android.net.Uri, id: String, onSaved: () -> Unit) {
+        lastExportAction = { exportFlipperIr(uri, id, onSaved) }
+        transfer(defaultAction = ErrorAction.Retry) {
+            val text = repository.exportFlipperIr(id)
+            checkNotNull(backupFiles).write(uri, text)
+            lastExportAction = null
+            onSaved()
+        }
+    }
+
 }

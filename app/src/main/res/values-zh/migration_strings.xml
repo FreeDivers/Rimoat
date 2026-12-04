@@ -1,8 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="migration_ir_import">导入红外文件</string>
-    <string name="migration_ir_formats">支持 Flipper .ir 文件（raw、NEC、NECext）。</string>
+    <string name="migration_ir_formats">支持 Flipper .ir（raw、NEC、NECext、NEC42、Samsung32、SIRC、RC5、RC6、Kaseikyo）、Pronto Hex 与 LIRC .conf 文件。</string>
     <string name="migration_ir_invalid">红外文件无效或超出支持的范围。</string>
+    <string name="migration_ir_export_no_signals">该遥控器没有可导出的静态红外信号。</string>
+    <string name="migration_export_format_title">选择导出格式</string>
+    <string name="migration_export_format_json">Rimoat 备份（.json）</string>
+    <string name="migration_export_format_json_desc">保留完整布局、房间与空调状态配置</string>
+    <string name="migration_export_format_flipper_ir">Flipper 红外文件（.ir）</string>
+    <string name="migration_export_format_flipper_ir_desc">导出静态 NEC 与原始脉冲信号，便于跨设备共享</string>
+    <string name="migration_export_confirm">导出</string>
     <string name="migration_no_snapshot">尚无可用的恢复快照。</string>
     <string name="migration_preferences_failed">无法保存所选偏好。</string>
     <string name="migration_dynamic_colors">配色主题：%1$s</string>

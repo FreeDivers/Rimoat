@@ -30,7 +30,7 @@ class BackupFileStore(private val context: Context) {
             val name = context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
                 if (it.moveToFirst()) it.getString(0) else null
             } ?: uri.lastPathSegment?.substringAfterLast('/') ?: "IR.ir"
-            FlipperIrImporter.decode(text, name)
+            IrFileImporter.decode(text, name)
         } else ImportDocument(RemoteBackupCodec.decodeBackup(text))
     }
     suspend fun write(uri: Uri, text: String) = withContext(Dispatchers.IO) {

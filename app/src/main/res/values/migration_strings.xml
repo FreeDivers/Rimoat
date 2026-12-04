@@ -1,8 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="migration_ir_import">Import infrared file</string>
-    <string name="migration_ir_formats">Supports Flipper .ir files (raw, NEC, NECext).</string>
+    <string name="migration_ir_formats">Supports Flipper .ir (raw, NEC, NECext, NEC42, Samsung32, SIRC, RC5, RC6, Kaseikyo), Pronto Hex, and LIRC .conf files.</string>
     <string name="migration_ir_invalid">This infrared file is invalid or exceeds supported limits.</string>
+    <string name="migration_ir_export_no_signals">This remote has no static infrared signals to export.</string>
+    <string name="migration_export_format_title">Choose export format</string>
+    <string name="migration_export_format_json">Rimoat backup (.json)</string>
+    <string name="migration_export_format_json_desc">Keeps full layout, room, and AC state settings</string>
+    <string name="migration_export_format_flipper_ir">Flipper IR file (.ir)</string>
+    <string name="migration_export_format_flipper_ir_desc">Exports static NEC and raw signals for cross-device sharing</string>
+    <string name="migration_export_confirm">Export</string>
     <string name="migration_no_snapshot">No recovery snapshot is available yet.</string>
     <string name="migration_preferences_failed">Unable to save the selected preferences.</string>
     <string name="migration_dynamic_colors">Color theme: %1$s</string>

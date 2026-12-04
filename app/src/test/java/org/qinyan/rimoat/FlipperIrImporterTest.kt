@@ -36,10 +36,10 @@ class FlipperIrImporterTest {
     }
 
     @Test fun unsupportedProtocolsAreExplicitlySkippedAndAllUnsupportedCanBePreviewed() {
-        val source = document(parsed("RC6", "00 00 00 00", "01 00 00 00"))
+        val source = document(parsed("Pioneer", "00 00 00 00", "01 00 00 00"))
         val result = FlipperIrImporter.decode(source, "unsupported.ir")
         assertTrue(result.backup.remotes.isEmpty())
-        assertEquals(listOf(SkippedIrSignal("Power", "RC6")), result.skippedSignals)
+        assertEquals(listOf(SkippedIrSignal("Power", "Pioneer")), result.skippedSignals)
     }
 
     @Test fun rejectsMalformedRawWrongEndianWidthAndOutOfRangeFields() {

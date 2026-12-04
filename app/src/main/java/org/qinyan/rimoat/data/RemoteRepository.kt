@@ -363,6 +363,17 @@ class RemoteRepository(
         }
     }
 
+    suspend fun exportFlipperIr(id: String): String = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            recoverRoomMutation()
+            val profile = _remotes.value.firstOrNull { it.id == id }
+            checkUiText(profile != null, R.string.msg_no_remotes_export)
+            FlipperIrExporter.encode(checkNotNull(profile)).also {
+                checkUiText(it.toByteArray(Charsets.UTF_8).size <= RemoteBackupCodec.MAX_BYTES, R.string.msg_backup_split_needed)
+            }
+        }
+    }
+
     private fun recoverPendingImport() {
         val journal = File(storageDir, ".import-pending.json")
         if (!journal.exists()) return

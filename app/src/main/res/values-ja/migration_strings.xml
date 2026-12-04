@@ -1,8 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="migration_ir_import">赤外線ファイルを読み込む</string>
-    <string name="migration_ir_formats">Flipper .ir ファイル（raw、NEC、NECext）に対応しています。</string>
+    <string name="migration_ir_formats">Flipper .ir（raw、NEC、NECext、NEC42、Samsung32、SIRC、RC5、RC6、Kaseikyo）、Pronto Hex、LIRC .conf ファイルに対応しています。</string>
     <string name="migration_ir_invalid">赤外線ファイルが無効か、対応範囲を超えています。</string>
+    <string name="migration_ir_export_no_signals">このリモコンには書き出せる静的赤外線信号がありません。</string>
+    <string name="migration_export_format_title">書き出し形式を選択</string>
+    <string name="migration_export_format_json">Rimoat バックアップ（.json）</string>
+    <string name="migration_export_format_json_desc">レイアウト、部屋、エアコン状態設定をすべて保持</string>
+    <string name="migration_export_format_flipper_ir">Flipper 赤外線ファイル（.ir）</string>
+    <string name="migration_export_format_flipper_ir_desc">他機器との共有向けに静的 NEC と生パルス信号を書き出し</string>
+    <string name="migration_export_confirm">書き出す</string>
     <string name="migration_no_snapshot">復元用スナップショットはまだありません。</string>
     <string name="migration_preferences_failed">選択した設定を保存できません。</string>
     <string name="migration_dynamic_colors">カラーテーマ：%1$s</string>

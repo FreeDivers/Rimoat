@@ -1,14 +1,25 @@
 package org.qinyan.rimoat.data
 
 import org.qinyan.rimoat.R
-import org.qinyan.rimoat.i18n.AppStrings
+import org.qinyan.rimoat.hardware.DualRawSignal
+import org.qinyan.rimoat.hardware.IrProtocolEncoder
+import org.qinyan.rimoat.hardware.IrSignal
+import org.qinyan.rimoat.i18n.UiText
+import org.qinyan.rimoat.i18n.UiTextException
+import org.qinyan.rimoat.i18n.requireUiText
 import java.security.MessageDigest
 
 /** Independent reader of the published Flipper IR signals format; no upstream code or database is bundled. */
 object FlipperIrImporter {
+    private const val MAX_ENTRIES = 4096
+    private const val MAX_PULSES = 20_000
+    private const val MAX_TOTAL_DURATION_US = 2_000_000L
+
     fun decode(text: String, fileName: String): ImportDocument {
-        fun invalid(): Nothing = error(AppStrings.get(R.string.migration_ir_invalid))
-        require(text.toByteArray(Charsets.UTF_8).size <= RemoteBackupCodec.MAX_BYTES) { AppStrings.get(R.string.msg_backup_too_large) }
+        fun invalid(): Nothing = throw UiTextException(UiText.Resource(R.string.migration_ir_invalid))
+        val utf8Bytes = text.toByteArray(Charsets.UTF_8)
+        requireUiText(utf8Bytes.size <= RemoteBackupCodec.MAX_BYTES, R.string.msg_backup_too_large)
+
         val entries = mutableListOf<MutableMap<String, String>>()
         val header = mutableMapOf<String, String>()
         var current: MutableMap<String, String>? = null
@@ -20,20 +31,65 @@ object FlipperIrImporter {
             val key = line.substring(0, delimiter).trim()
             val value = line.substring(delimiter + 1).trim()
             if (key == "name") {
-                current = mutableMapOf(); entries += current
-                if (entries.size > 4096) invalid()
+                current = mutableMapOf()
+                entries += current
+                if (entries.size > MAX_ENTRIES) invalid()
             }
             val target = current ?: header
             if (target.put(key, value) != null) invalid()
         }
-        if (header["Filetype"] !in setOf("IR signals file", "IR library file") || header["Version"] != "1" || entries.isEmpty()) invalid()
+        if (header["Filetype"] !in setOf("IR signals file", "IR library file") || header["Version"] != "1" || entries.isEmpty()) {
+            invalid()
+        }
+
         val skipped = mutableListOf<SkippedIrSignal>()
-        val digest = MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }.take(32)
+        val digest = MessageDigest.getInstance("SHA-256").digest(utf8Bytes)
+            .joinToString("") { "%02x".format(it) }.take(32)
+
         fun hex(value: String?): Long {
             val bytes = value?.split(Regex("\\s+")) ?: invalid()
             if (bytes.size != 4 || bytes.any { !it.matches(Regex("[0-9a-fA-F]{2}")) }) invalid()
             return bytes.mapIndexed { index, byte -> byte.toLong(16) shl (index * 8) }.sum()
         }
+
+        fun validateRawSignal(signal: IrSignal.Raw) {
+            val pulses = signal.patternMicros
+            if (signal.frequencyHz !in IrProtocolEncoder.MIN_FREQUENCY_HZ..IrProtocolEncoder.MAX_FREQUENCY_HZ ||
+                pulses.size !in 1..MAX_PULSES ||
+                pulses.any { it <= 0 } ||
+                pulses.sumOf { it.toLong() } > MAX_TOTAL_DURATION_US
+            ) {
+                invalid()
+            }
+        }
+
+        fun rawButton(id: String, label: String, signal: IrSignal.Raw): RemoteButton {
+            validateRawSignal(signal)
+            return RemoteButton(
+                id = id,
+                label = label,
+                signalType = SignalType.RAW,
+                frequencyHz = signal.frequencyHz,
+                rawPattern = signal.patternMicros.toList(),
+                isLearned = true
+            )
+        }
+
+        fun dualButton(id: String, label: String, dual: DualRawSignal): RemoteButton {
+            validateRawSignal(dual.primary)
+            validateRawSignal(dual.alternate)
+            return RemoteButton(
+                id = id,
+                label = label,
+                signalType = SignalType.RAW,
+                frequencyHz = dual.primary.frequencyHz,
+                rawPattern = dual.primary.patternMicros.toList(),
+                alternateFrequencyHz = dual.alternate.frequencyHz,
+                alternateRawPattern = dual.alternate.patternMicros.toList(),
+                isLearned = true
+            )
+        }
+
         val buttons = entries.mapIndexedNotNull { index, entry ->
             val label = entry["name"]?.takeIf { it.isNotBlank() && it.length <= 100 } ?: invalid()
             val id = "import_${digest}_$index"
@@ -42,35 +98,117 @@ object FlipperIrImporter {
                     val frequency = entry["frequency"]?.toIntOrNull() ?: invalid()
                     val duty = entry["duty_cycle"]?.toDoubleOrNull() ?: invalid()
                     val pulses = entry["data"]?.split(Regex("\\s+"))?.map { it.toIntOrNull() ?: invalid() } ?: invalid()
-                    if (frequency !in 1000..1_000_000 || !duty.isFinite() || duty <= 0 || duty >= 1 ||
-                        pulses.size !in 1..1024 || pulses.any { it <= 0 } || pulses.sumOf { it.toLong() } > 2_000_000) invalid()
+                    if (frequency !in IrProtocolEncoder.MIN_FREQUENCY_HZ..IrProtocolEncoder.MAX_FREQUENCY_HZ ||
+                        !duty.isFinite() || duty <= 0 || duty >= 1 ||
+                        pulses.size !in 1..MAX_PULSES ||
+                        pulses.any { it <= 0 } ||
+                        pulses.sumOf { it.toLong() } > MAX_TOTAL_DURATION_US
+                    ) {
+                        invalid()
+                    }
                     RemoteButton(id, label, frequencyHz = frequency, rawPattern = pulses, isLearned = true)
                 }
                 "parsed" -> {
                     val protocol = entry["protocol"] ?: invalid()
-                    if (protocol !in setOf("NEC", "NECext")) { skipped += SkippedIrSignal(label, protocol); null }
-                    else {
-                        val address = hex(entry["address"]); val command = hex(entry["command"])
-                        if (protocol == "NEC") {
-                            if (address !in 0..255 || command !in 0..255) invalid()
-                            RemoteButton(id, label, signalType = SignalType.NEC, necAddress = address.toInt(), necCommand = command.toInt(), isLearned = true)
-                        } else {
-                            if (address !in 0..65535 || command !in 0..65535) invalid()
-                            val bits = address or (command shl 16)
-                            val pulses = mutableListOf(9000, 4500)
-                            repeat(32) { bit -> pulses += 560; pulses += if (bits and (1L shl bit) != 0L) 1690 else 560 }
-                            pulses += 560
-                            RemoteButton(id, label, frequencyHz = 38000, rawPattern = pulses, isLearned = true)
+                    when (protocol) {
+                        "NEC" -> {
+                            val address = hex(entry["address"])
+                            val command = hex(entry["command"])
+                            if (address !in 0..0xFF || command !in 0..0xFF) invalid()
+                            RemoteButton(
+                                id = id,
+                                label = label,
+                                signalType = SignalType.NEC,
+                                necAddress = address.toInt(),
+                                necCommand = command.toInt(),
+                                necExtended = false,
+                                isLearned = true
+                            )
+                        }
+                        "NECext" -> {
+                            val address = hex(entry["address"])
+                            val command = hex(entry["command"])
+                            if (address !in 0..0xFFFF || command !in 0..0xFFFF) invalid()
+                            rawButton(id, label, IrProtocolEncoder.encodeNecExt(address.toInt(), command.toInt()))
+                        }
+                        "NEC42" -> {
+                            val address = hex(entry["address"])
+                            val command = hex(entry["command"])
+                            if (address !in 0..0x1FFF || command !in 0..0xFF) invalid()
+                            rawButton(id, label, IrProtocolEncoder.encodeNec42(address.toInt(), command.toInt(), extended = false))
+                        }
+                        "NEC42ext" -> {
+                            val address = hex(entry["address"])
+                            val command = hex(entry["command"])
+                            if (address !in 0..0x03FF_FFFF || command !in 0..0xFFFF) invalid()
+                            rawButton(id, label, IrProtocolEncoder.encodeNec42(address.toInt(), command.toInt(), extended = true))
+                        }
+                        "Samsung32" -> {
+                            val address = hex(entry["address"])
+                            val command = hex(entry["command"])
+                            if (address !in 0..0xFF || command !in 0..0xFF) invalid()
+                            rawButton(id, label, IrProtocolEncoder.encodeSamsung32(address.toInt(), command.toInt()))
+                        }
+                        "SIRC" -> {
+                            val address = hex(entry["address"])
+                            val command = hex(entry["command"])
+                            if (address !in 0..0x1F || command !in 0..0x7F) invalid()
+                            rawButton(id, label, IrProtocolEncoder.encodeSirc(address.toInt(), command.toInt(), bits = 12))
+                        }
+                        "SIRC15" -> {
+                            val address = hex(entry["address"])
+                            val command = hex(entry["command"])
+                            if (address !in 0..0xFF || command !in 0..0x7F) invalid()
+                            rawButton(id, label, IrProtocolEncoder.encodeSirc(address.toInt(), command.toInt(), bits = 15))
+                        }
+                        "SIRC20" -> {
+                            val address = hex(entry["address"])
+                            val command = hex(entry["command"])
+                            if (address !in 0..0x1FFF || command !in 0..0x7F) invalid()
+                            rawButton(id, label, IrProtocolEncoder.encodeSirc(address.toInt(), command.toInt(), bits = 20))
+                        }
+                        "RC5" -> {
+                            val address = hex(entry["address"])
+                            val command = hex(entry["command"])
+                            if (address !in 0..0x1F || command !in 0..0x3F) invalid()
+                            dualButton(id, label, IrProtocolEncoder.encodeRc5(address.toInt(), command.toInt(), extended = false))
+                        }
+                        "RC5X" -> {
+                            val address = hex(entry["address"])
+                            val command = hex(entry["command"])
+                            if (address !in 0..0x1F || command !in 0..0x7F) invalid()
+                            dualButton(id, label, IrProtocolEncoder.encodeRc5(address.toInt(), command.toInt(), extended = true))
+                        }
+                        "RC6" -> {
+                            val address = hex(entry["address"])
+                            val command = hex(entry["command"])
+                            if (address !in 0..0xFF || command !in 0..0xFF) invalid()
+                            dualButton(id, label, IrProtocolEncoder.encodeRc6(address.toInt(), command.toInt()))
+                        }
+                        "Kaseikyo" -> {
+                            val address = hex(entry["address"])
+                            val command = hex(entry["command"])
+                            if (address !in 0..0x03FF_FFFF || command !in 0..0x03FF) invalid()
+                            rawButton(id, label, IrProtocolEncoder.encodeKaseikyo(address.toInt(), command.toInt()))
+                        }
+                        else -> {
+                            skipped += SkippedIrSignal(label, protocol)
+                            null
                         }
                     }
                 }
                 else -> invalid()
             }
         }
+
         val baseName = fileName.substringBeforeLast('.').take(90).ifBlank { "IR" }
         val profiles = buttons.chunked(256).mapIndexed { index, keys ->
-            RemoteProfile("ir_${digest}_$index", if (buttons.size > 256) "$baseName ${index + 1}" else baseName,
-                category = DeviceCategory.CUSTOM, buttons = keys)
+            RemoteProfile(
+                id = "ir_${digest}_$index",
+                name = if (buttons.size > 256) "$baseName ${index + 1}" else baseName,
+                category = DeviceCategory.CUSTOM,
+                buttons = keys
+            )
         }
         return ImportDocument(RemoteBackup(remotes = profiles), skipped)
     }

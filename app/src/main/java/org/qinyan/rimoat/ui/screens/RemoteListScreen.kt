@@ -126,6 +126,8 @@ import org.qinyan.rimoat.ui.motion.ExpandSection
 import org.qinyan.rimoat.ui.motion.FadeVisibility
 import org.qinyan.rimoat.ui.motion.LocalMotionActive
 import org.qinyan.rimoat.ui.screens.settings.BackupSavedDialog
+import org.qinyan.rimoat.ui.screens.settings.RemoteExportFormat
+import org.qinyan.rimoat.ui.screens.settings.RemoteExportFormatDialog
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 import org.qinyan.rimoat.ui.theme.ProvideExpressiveCanvas
 import org.qinyan.rimoat.ui.theme.SilenceWindowClickSounds
@@ -288,11 +290,24 @@ fun RemoteListScreen(
     var editingId by rememberSaveable { mutableStateOf<String?>(null) }
     var editingError by remember(editingId) { mutableStateOf<UiText?>(null) }
     var editingBusy by remember(editingId) { mutableStateOf(false) }
+    var pendingExportRemoteId by rememberSaveable { mutableStateOf<String?>(null) }
     var exportFileName by rememberSaveable { mutableStateOf(remoteExportFileName("")) }
     var exportId by rememberSaveable { mutableStateOf<String?>(null) }
+    var exportFormat by rememberSaveable { mutableStateOf(RemoteExportFormat.RIMOAT_JSON) }
     var exportedUri by rememberSaveable { mutableStateOf<String?>(null) }
-    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
-        if (uri != null) backupViewModel.export(uri, exportId) { exportedUri = uri.toString() }
+    var exportedMimeType by rememberSaveable { mutableStateOf("application/json") }
+    val exportJsonLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) backupViewModel.export(uri, exportId) {
+            exportedMimeType = "application/json"
+            exportedUri = uri.toString()
+        }
+    }
+    val exportFlipperIrLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        val targetId = exportId
+        if (uri != null && targetId != null) backupViewModel.exportFlipperIr(uri, targetId) {
+            exportedMimeType = "text/plain"
+            exportedUri = uri.toString()
+        }
     }
     val backupError by backupViewModel.errorAppMessage.collectAsStateWithLifecycle()
     val storageError by viewModel.storageError.collectAsStateWithLifecycle()
@@ -303,7 +318,10 @@ fun RemoteListScreen(
             if (result == SnackbarResult.ActionPerformed) {
                 when (appError.action) {
                     is ErrorAction.Retry -> if (!backupViewModel.retryLastExport()) {
-                        exportLauncher.launch(exportFileName)
+                        when (exportFormat) {
+                            RemoteExportFormat.RIMOAT_JSON -> exportJsonLauncher.launch(exportFileName)
+                            RemoteExportFormat.FLIPPER_IR -> exportFlipperIrLauncher.launch(exportFileName)
+                        }
                     }
                     is ErrorAction.OpenStorageSettings -> openStorageSettings(context)
                     else -> Unit
@@ -611,9 +629,7 @@ fun RemoteListScreen(
                                 onDelete = { viewModel.deleteRemote(remote.id) },
                                 onEdit = { editingId = remote.id },
                                 onExport = {
-                                    exportId = remote.id
-                                    exportFileName = remoteExportFileName(remote.name)
-                                    exportLauncher.launch(exportFileName)
+                                    pendingExportRemoteId = remote.id
                                 },
                                 index = index,
                                 count = count,
@@ -887,9 +903,7 @@ fun RemoteListScreen(
                             onDeleteRemote = { id -> viewModel.deleteRemote(id) },
                             onEditRemote = { id -> editingId = id },
                             onExportRemote = { remote ->
-                                exportId = remote.id
-                                exportFileName = remoteExportFileName(remote.name)
-                                exportLauncher.launch(exportFileName)
+                                pendingExportRemoteId = remote.id
                             },
                             onRoomClick = { room ->
                                 keyboard?.hide()
@@ -947,8 +961,28 @@ fun RemoteListScreen(
                 }
             )
         }
+        allRemotes.firstOrNull { it.id == pendingExportRemoteId }?.let { profile ->
+            RemoteExportFormatDialog(
+                onDismiss = { pendingExportRemoteId = null },
+                onConfirm = { chosenFormat ->
+                    pendingExportRemoteId = null
+                    exportId = profile.id
+                    exportFormat = chosenFormat
+                    exportFileName = remoteExportFileName(profile.name, chosenFormat)
+                    when (chosenFormat) {
+                        RemoteExportFormat.RIMOAT_JSON -> exportJsonLauncher.launch(exportFileName)
+                        RemoteExportFormat.FLIPPER_IR -> exportFlipperIrLauncher.launch(exportFileName)
+                    }
+                }
+            )
+        }
         exportedUri?.let { saved ->
-            BackupSavedDialog(saved, onDismiss = { exportedUri = null }, onError = backupViewModel::reportTransferError)
+            BackupSavedDialog(
+                savedUri = saved,
+                onDismiss = { exportedUri = null },
+                onError = backupViewModel::reportTransferError,
+                mimeType = exportedMimeType
+            )
         }
         if (showTransmitterSheet) {
             TransmitterSelectionBottomSheet(
