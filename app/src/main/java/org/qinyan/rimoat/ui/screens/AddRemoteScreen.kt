@@ -65,7 +65,6 @@ fun AddRemoteScreen(
     viewModel: AddRemoteViewModel,
     onBack: () -> Unit,
     onRemoteCreated: (RemoteProfile) -> Unit,
-    onCustomWizardClick: () -> Unit = {},
     onRemoteCreatedWithBounds: ((RemoteProfile, Rect?, String?) -> Unit)? = null,
     hideConfirmPreviewCard: Boolean = false
 ) {
@@ -265,10 +264,6 @@ fun AddRemoteScreen(
                             onCategoryClick = { cat ->
                                 HapticHelper.performRemoteClick(haptic, context)
                                 viewModel.selectCategory(cat)
-                            },
-                            onCustomWizardClick = {
-                                HapticHelper.performRemoteClick(haptic, context)
-                                onCustomWizardClick()
                             }
                         )
                     }

@@ -208,7 +208,7 @@ internal fun AppNavHost(
         factory = factories.remoteList
     )
 
-    val addViewModel: AddRemoteViewModel? = if (addFlowInitialized || currentScreen == AppScreen.AddRemote || currentScreen is AppScreen.CustomRemoteWizard) {
+    val addViewModel: AddRemoteViewModel? = if (addFlowInitialized || currentScreen == AppScreen.AddRemote) {
         viewModel<AddRemoteViewModel>(
             factory = factories.addRemote
         )
@@ -392,6 +392,9 @@ internal fun AppNavHost(
                         addFlowInitialized = true
                         navigate(AppScreen.AddRemote, true)
                     },
+                    onLearnRemoteClick = {
+                        navigate(AppScreen.CustomRemoteWizard(), true)
+                    },
                     flightRemoteId = pendingCardFlight?.profile?.id,
                     hideFlightTarget = pendingCardFlight?.let { it.animationsEnabled && it.startBoundsInRoot != null } == true,
                     highlightedRemoteId = highlightedRemoteId,
@@ -440,9 +443,6 @@ internal fun AppNavHost(
                         resolvedAddVm.reset()
                         navigate(AppScreen.RemoteList, true)
                     },
-                    onCustomWizardClick = {
-                        navigate(AppScreen.CustomRemoteWizard(), true)
-                    },
                     onRemoteCreatedWithBounds = { profile, startBounds, brandLabel ->
                         listViewModel.ensureVisibleForCreatedRemote(profile)
                         val systemScale = runCatching {
@@ -474,7 +474,7 @@ internal fun AppNavHost(
 
                 CustomRemoteWizardScreen(
                     viewModel = wizardViewModel,
-                    onBack = { navigate(AppScreen.AddRemote, true) },
+                    onBack = { navigate(AppScreen.RemoteList, true) },
                     onRemoteCreated = { profile ->
                         if (currentScreen == screen) navigate(AppScreen.RemoteControl(profile.id), true)
                     }

@@ -8,14 +8,12 @@ import org.qinyan.rimoat.ui.components.getCategoryIcon
 import androidx.compose.foundation.layout.fillMaxHeight
 import org.qinyan.rimoat.ui.components.contentWidth
 import org.qinyan.rimoat.ui.components.ExpressiveShapeTokens
-import org.qinyan.rimoat.R
 import org.qinyan.rimoat.ui.theme.Spacing
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -23,16 +21,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.Sensors
 import androidx.compose.material3.Card
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.Icon
@@ -45,9 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -71,7 +62,6 @@ fun CategorySelectionView(
     categories: List<IrCategory>,
     isLoading: Boolean,
     onCategoryClick: (IrCategory) -> Unit,
-    onCustomWizardClick: () -> Unit = {},
     categoryGridState: LazyGridState = rememberLazyGridState()
 ) {
     val context = LocalContext.current
@@ -88,60 +78,6 @@ fun CategorySelectionView(
         } ?: 0
         with(density) { labelWidth.toDp() } + Spacing.extraLarge
     }
-    val learnEntry: @Composable () -> Unit = {
-                val interactionSource = remember { MutableInteractionSource() }
-                val shape = rememberExpressiveShape(interactionSource, RoundedCornerShape(20.dp), RoundedCornerShape(ExpressiveShapeTokens.LargeContainerRadius))
-                Card(
-                    shape = shape, interactionSource = interactionSource,
-                    onClick = onCustomWizardClick,
-                    colors = CardDefaults.cardColors(containerColor = ExpressiveSurface.card),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = Spacing.compact)
-                        .semantics(mergeDescendants = true) { role = Role.Button }
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(Spacing.large),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Surface(
-                            shape = androidx.compose.foundation.shape.CircleShape,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(44.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Sensors,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onPrimary,
-                                    modifier = Modifier.size(24.dp)
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.width(Spacing.large))
-
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = stringResource(R.string.screen_learn_physical),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.width(Spacing.small))
-
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                }
-    }
     val categoriesContent: @Composable () -> Unit = {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val availableWidth = (maxWidth - Spacing.large * 2).coerceAtLeast(0.dp)
@@ -154,7 +90,6 @@ fun CategorySelectionView(
                 verticalArrangement = Arrangement.spacedBy(Spacing.medium),
                 modifier = Modifier.fillMaxSize()
             ) {
-                item(key = "learn_physical_hero", span = { GridItemSpan(maxLineSpan) }) { learnEntry() }
                 items(categoryLabels, key = { (cat, _) -> cat.id }) { (cat, label) ->
                     CategoryGridCard(category = cat, label = label, onClick = { onCategoryClick(cat) })
                 }

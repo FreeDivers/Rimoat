@@ -74,27 +74,45 @@ class RemoteListViewModel(
             catch (_: Exception) { emptyMap() }
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
-    private val queryAndLabels = combine(_searchQuery, categoryLabels) { query, labels -> query to labels }
-
     val filteredRemotes: StateFlow<List<RemoteProfile>> = combine(
         repository.remotes,
-        queryAndLabels,
         _selectedCategory, selectedRoom, _recentFirst
-    ) { remotes, search, category, room, recent ->
-        val (query, labels) = search
+    ) { remotes, category, room, recent ->
         remotes.filter { remote ->
             val matchesCategory = category == null || remote.category == category
-            val matchesQuery = query.isBlank() ||
-                remote.name.contains(query, ignoreCase = true) ||
-                remote.brand.contains(query, ignoreCase = true) ||
-                remote.room.contains(query, ignoreCase = true) ||
-                labels[remote.category]?.contains(query, ignoreCase = true) == true
-            matchesCategory && matchesQuery && (room == null || remote.room == room)
+            matchesCategory && (room == null || remote.room == room)
         }.let { matches ->
             if (recent) matches.sortedByDescending { it.lastUsedAt }
             else matches.sortedWith(compareByDescending<RemoteProfile> { it.isFavorite }
                 .thenBy(String.CASE_INSENSITIVE_ORDER) { it.name })
         }
+    }.distinctUntilChanged { old, new ->
+        old.size == new.size && old.indices.all { i ->
+            old[i].copy(lastUsedAt = 0L, lastSentAt = 0L) == new[i].copy(lastUsedAt = 0L, lastSentAt = 0L)
+        }
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val searchResults: StateFlow<List<RemoteProfile>> = combine(
+        repository.remotes,
+        _searchQuery,
+        categoryLabels,
+        catalogBrands
+    ) { remotes, query, labels, brands ->
+        val trimmed = query.trim()
+        remotes.filter { remote ->
+            if (trimmed.isEmpty()) return@filter true
+            val catalogBrand = brands[remote.brandIdx]
+            remote.name.contains(trimmed, ignoreCase = true) ||
+                remote.brand.contains(trimmed, ignoreCase = true) ||
+                catalogBrand?.nameCn?.contains(trimmed, ignoreCase = true) == true ||
+                catalogBrand?.nameEn?.contains(trimmed, ignoreCase = true) == true ||
+                remote.room.contains(trimmed, ignoreCase = true) ||
+                labels[remote.category]?.contains(trimmed, ignoreCase = true) == true
+        }.sortedWith(
+            compareByDescending<RemoteProfile> { it.isFavorite }
+                .thenBy(String.CASE_INSENSITIVE_ORDER) { it.name }
+        )
     }.distinctUntilChanged { old, new ->
         old.size == new.size && old.indices.all { i ->
             old[i].copy(lastUsedAt = 0L, lastSentAt = 0L) == new[i].copy(lastUsedAt = 0L, lastSentAt = 0L)
@@ -112,14 +130,8 @@ class RemoteListViewModel(
 
     /** Clears any active home search or filter that would hide [profile] upon returning to the list. */
     fun ensureVisibleForCreatedRemote(profile: RemoteProfile) {
-        val query = _searchQuery.value
-        if (query.isNotBlank()) {
-            val labels = categoryLabels.value
-            val matchesQuery = profile.name.contains(query, ignoreCase = true) ||
-                profile.brand.contains(query, ignoreCase = true) ||
-                profile.room.contains(query, ignoreCase = true) ||
-                labels[profile.category]?.contains(query, ignoreCase = true) == true
-            if (!matchesQuery) _searchQuery.value = ""
+        if (_searchQuery.value.isNotBlank()) {
+            _searchQuery.value = ""
         }
         val category = _selectedCategory.value
         if (category != null && category != profile.category) {

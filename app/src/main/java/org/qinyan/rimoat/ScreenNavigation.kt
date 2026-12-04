@@ -18,6 +18,5 @@ internal fun AppScreen.backDestination(wide: Boolean = false): AppScreen? = when
     AppScreen.OpenSourceLicenses -> AppScreen.About
     is AppScreen.LibraryLicense -> if (wide) AppScreen.About else AppScreen.OpenSourceLicenses
     AppScreen.RemoteList -> null // Leave root back to Android's back-to-home animation.
-    is AppScreen.CustomRemoteWizard -> AppScreen.AddRemote
     else -> AppScreen.RemoteList
 }

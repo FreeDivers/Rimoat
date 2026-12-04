@@ -2,118 +2,133 @@
 
 package org.qinyan.rimoat.ui.screens
 
-import androidx.compose.ui.semantics.Role
-import androidx.compose.material3.LinearWavyProgressIndicator
-import org.qinyan.rimoat.i18n.ErrorAction
-import org.qinyan.rimoat.i18n.asString
-import org.qinyan.rimoat.ui.components.openStorageSettings
-import org.qinyan.rimoat.ui.components.showAppError
-import org.qinyan.rimoat.ui.screens.settings.BackupSavedDialog
-import org.qinyan.rimoat.ui.theme.Spacing
-import org.qinyan.rimoat.ui.motion.LocalMotionActive
-import org.qinyan.rimoat.ui.motion.ExpandSection
-import org.qinyan.rimoat.ui.motion.FadeVisibility
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
-import androidx.compose.ui.input.nestedscroll.nestedScroll
-import org.qinyan.rimoat.ui.components.ExpressivePageTopBar
-import org.qinyan.rimoat.ui.components.ExpressiveShapeTokens
-import org.qinyan.rimoat.ui.theme.ExpressiveSurface
-import org.qinyan.rimoat.ui.theme.ProvideExpressiveCanvas
-import androidx.compose.foundation.layout.BoxWithConstraints
-import org.qinyan.rimoat.ui.components.rememberWideLayout
-import org.qinyan.rimoat.ui.components.TwoPaneLayout
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.ui.platform.testTag
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Clear
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Sensors
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.SettingsRemote
+import androidx.compose.material3.AppBarWithSearch
+import androidx.compose.material3.ExpandedFullScreenContainedSearchBar
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FloatingActionButtonMenu
+import androidx.compose.material3.FloatingActionButtonMenuItem
 import androidx.compose.material3.Icon
-import org.qinyan.rimoat.ui.components.ActionIconButton
+import androidx.compose.material3.LinearWavyProgressIndicator
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import org.qinyan.rimoat.ui.components.rememberContentTopAppBarScrollBehavior
-import androidx.compose.material3.rememberTopAppBarState
-import androidx.compose.material3.rememberModalBottomSheetState
-import kotlin.math.abs
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.withFrameNanos
+import androidx.compose.material3.SearchBarDefaults
+import androidx.compose.material3.SearchBarValue
 import androidx.compose.material3.SnackbarDuration
-import org.qinyan.rimoat.ui.components.AppSnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Text
+import androidx.compose.material3.ToggleFloatingActionButton
+import androidx.compose.material3.ToggleFloatingActionButtonDefaults
+import androidx.compose.material3.ToggleFloatingActionButtonDefaults.animateIcon
+import androidx.compose.material3.rememberContainedSearchBarState
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.snapshotFlow
-import kotlinx.coroutines.flow.collect
-import kotlinx.coroutines.flow.first
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.SoundEffectOnInteraction
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.onClick
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import org.qinyan.rimoat.R
-import org.qinyan.rimoat.data.RemoteProfile
 import org.qinyan.rimoat.data.DeviceCategory
-import org.qinyan.rimoat.i18n.homeLabelRes
+import org.qinyan.rimoat.data.RemoteProfile
+import org.qinyan.rimoat.i18n.ErrorAction
 import org.qinyan.rimoat.i18n.UiText
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.mutableIntStateOf
+import org.qinyan.rimoat.i18n.asString
+import org.qinyan.rimoat.i18n.homeLabelRes
+import org.qinyan.rimoat.ui.components.ActionIconButton
+import org.qinyan.rimoat.ui.components.AppSnackbarHost
+import org.qinyan.rimoat.ui.components.ExpressiveShapeTokens
 import org.qinyan.rimoat.ui.components.HardwareStatusButton
+import org.qinyan.rimoat.ui.components.SwipeRemoteCard
 import org.qinyan.rimoat.ui.components.TransmitterSelectionBottomSheet
-import org.qinyan.rimoat.ui.components.clearSearchFocusOnTapOutside
-import org.qinyan.rimoat.ui.components.rememberSearchFocusController
+import org.qinyan.rimoat.ui.components.TwoPaneLayout
+import org.qinyan.rimoat.ui.components.openStorageSettings
+import org.qinyan.rimoat.ui.components.rememberWideLayout
+import org.qinyan.rimoat.ui.components.showAppError
+import org.qinyan.rimoat.ui.motion.AppMotion
+import org.qinyan.rimoat.ui.motion.ExpandSection
+import org.qinyan.rimoat.ui.motion.FadeVisibility
+import org.qinyan.rimoat.ui.motion.LocalMotionActive
+import org.qinyan.rimoat.ui.screens.settings.BackupSavedDialog
+import org.qinyan.rimoat.ui.theme.ExpressiveSurface
+import org.qinyan.rimoat.ui.theme.ProvideExpressiveCanvas
+import org.qinyan.rimoat.ui.theme.SilenceWindowClickSounds
+import org.qinyan.rimoat.ui.theme.Spacing
+import org.qinyan.rimoat.ui.viewmodel.BackupViewModel
 import org.qinyan.rimoat.ui.viewmodel.RemoteListViewModel
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.runtime.saveable.rememberSaveable
 
 private data class FlightTargetMeasurement(
     val remoteId: String,
@@ -128,8 +143,9 @@ fun RemoteListScreen(
     viewModel: RemoteListViewModel,
     onRemoteClick: (String) -> Unit,
     onAddRemoteClick: () -> Unit,
+    onLearnRemoteClick: () -> Unit = {},
     onSettingsClick: () -> Unit = {},
-    backupViewModel: org.qinyan.rimoat.ui.viewmodel.BackupViewModel,
+    backupViewModel: BackupViewModel,
     flightRemoteId: String? = null,
     hideFlightTarget: Boolean = false,
     highlightedRemoteId: String? = null,
@@ -137,23 +153,30 @@ fun RemoteListScreen(
     onFlightScrollCompleted: (remoteId: String) -> Unit = {},
     onHighlightFinished: (remoteId: String) -> Unit = {}
 ) {
-    val motion = org.qinyan.rimoat.ui.motion.AppMotion.current
+    val motion = AppMotion.current
     val wide = rememberWideLayout()
+    val scope = rememberCoroutineScope()
+    val keyboard = LocalSoftwareKeyboardController.current
     val listState = rememberLazyListState()
     val gridState = rememberLazyGridState()
     val filtersScroll = rememberScrollState()
     var previousWide by rememberSaveable { mutableStateOf(wide) }
     var anchorRemoteId by rememberSaveable { mutableStateOf<String?>(null) }
-    var anchorOffset by rememberSaveable { mutableStateOf(0) }
+    var anchorOffset by rememberSaveable { mutableIntStateOf(0) }
     val screenActive = LocalMotionActive.current
     val remotes by viewModel.filteredRemotes.collectAsStateWithLifecycle()
+    val searchResults by viewModel.searchResults.collectAsStateWithLifecycle()
     val currentRemotes by rememberUpdatedState(remotes)
+
     LaunchedEffect(wide) {
         if (previousWide != wide) {
             homeAnchorIndex(currentRemotes, anchorRemoteId)?.let { index ->
                 if (wide) gridState.scrollToItem(index, anchorOffset) else listState.scrollToItem(index, anchorOffset)
             }
-            if (currentRemotes.isEmpty()) { anchorRemoteId = null; anchorOffset = 0 }
+            if (currentRemotes.isEmpty()) {
+                anchorRemoteId = null
+                anchorOffset = 0
+            }
             previousWide = wide
         }
         snapshotFlow {
@@ -169,6 +192,7 @@ fun RemoteListScreen(
             }
         }
     }
+
     val allRemotes by viewModel.allRemotes.collectAsStateWithLifecycle()
     val trulyEmpty = allRemotes.isEmpty()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
@@ -183,8 +207,35 @@ fun RemoteListScreen(
     val isForceMock by viewModel.isForceMock.collectAsStateWithLifecycle()
     var showTransmitterSheet by rememberSaveable { mutableStateOf(false) }
 
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val errorMessage by viewModel.errorMessage.collectAsStateWithLifecycle()
+    val searchBarState = rememberContainedSearchBarState()
+    val textFieldState = rememberTextFieldState(initialText = searchQuery)
+    LaunchedEffect(textFieldState) {
+        snapshotFlow { textFieldState.text.toString() }.collect { typed ->
+            if (typed != viewModel.searchQuery.value) {
+                viewModel.setSearchQuery(typed)
+            }
+        }
+    }
+    LaunchedEffect(searchQuery) {
+        if (textFieldState.text.toString() != searchQuery) {
+            textFieldState.setTextAndPlaceCursorAtEnd(searchQuery)
+        }
+    }
+
+    var fabMenuExpanded by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(screenActive, trulyEmpty, searchBarState.targetValue) {
+        if (!screenActive || trulyEmpty || searchBarState.targetValue == SearchBarValue.Expanded) {
+            fabMenuExpanded = false
+        }
+        if (!screenActive && searchBarState.currentValue != SearchBarValue.Collapsed) {
+            searchBarState.animateToCollapsed()
+        }
+    }
+    BackHandler(enabled = screenActive && !trulyEmpty && fabMenuExpanded) {
+        fabMenuExpanded = false
+    }
+
+    val context = LocalContext.current
     val errorAppMessage by viewModel.errorAppMessage.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     var editingId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -202,7 +253,7 @@ fun RemoteListScreen(
     LaunchedEffect(screenActive, activeError, editingId) {
         if (screenActive && editingId == null) activeError?.let { appError ->
             val result = snackbar.showAppError(context, appError)
-            if (result == androidx.compose.material3.SnackbarResult.ActionPerformed) {
+            if (result == SnackbarResult.ActionPerformed) {
                 when (appError.action) {
                     is ErrorAction.Retry -> if (!backupViewModel.retryLastExport()) {
                         exportLauncher.launch(exportFileName)
@@ -231,9 +282,15 @@ fun RemoteListScreen(
     }
     val undoLabel = stringResource(R.string.screen_undo)
     val addRemoteLabel = stringResource(R.string.screen_add_remote)
+    val expandedLabel = stringResource(R.string.screen_expanded)
+    val collapsedLabel = stringResource(R.string.screen_collapsed)
+    val closeLabel = stringResource(R.string.screen_close)
+    val clearSearchLabel = stringResource(R.string.control_clear_search)
+    val searchPlaceholder = stringResource(R.string.screen_search_short)
     val transferBusy by backupViewModel.transferBusy.collectAsStateWithLifecycle()
     val transferMessage by backupViewModel.transferMessage.collectAsStateWithLifecycle()
     val displayedTransfer = transferMessage?.asString()
+
     LaunchedEffect(screenActive, deletedIds) {
         if (screenActive && deletedIds.isNotEmpty()) {
             val ids = deletedIds
@@ -242,7 +299,7 @@ fun RemoteListScreen(
                 val result = snackbar.showSnackbar(
                     message, actionLabel = undoLabel, duration = SnackbarDuration.Long
                 )
-                if (result == androidx.compose.material3.SnackbarResult.ActionPerformed) viewModel.restoreDeleted(ids)
+                if (result == SnackbarResult.ActionPerformed) viewModel.restoreDeleted(ids)
             } finally {
                 // Do not replay a cancelled notice on return or consume a newer deletion.
                 viewModel.consumeDeleted(ids)
@@ -257,51 +314,11 @@ fun RemoteListScreen(
     }
 
     val density = LocalDensity.current
-    val windowWidth = LocalConfiguration.current.screenWidthDp.dp
     var fabHeightPx by remember { mutableIntStateOf(0) }
-    val canListScroll by remember {
-        derivedStateOf { listState.canScrollForward || listState.canScrollBackward }
+    val effectiveFabDp = with(density) {
+        (if (fabHeightPx > 0) fabHeightPx else 56.dp.roundToPx()).toDp()
     }
-    var fabExpandedByScroll by rememberSaveable { mutableStateOf(true) }
-    val fabScrollThresholdPx = with(density) { 8.dp.roundToPx() }
-    LaunchedEffect(listState, canListScroll, fabScrollThresholdPx) {
-        if (!canListScroll) {
-            fabExpandedByScroll = true
-            return@LaunchedEffect
-        }
-        var previousIndex = listState.firstVisibleItemIndex
-        var previousOffset = listState.firstVisibleItemScrollOffset
-        snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
-            .collect { (index, offset) ->
-                when {
-                    index == 0 && offset == 0 -> {
-                        fabExpandedByScroll = true
-                        previousIndex = index
-                        previousOffset = offset
-                    }
-                    index != previousIndex -> {
-                        fabExpandedByScroll = index < previousIndex
-                        previousIndex = index
-                        previousOffset = offset
-                    }
-                    else -> {
-                        val delta = offset - previousOffset
-                        if (abs(delta) >= fabScrollThresholdPx) {
-                            fabExpandedByScroll = delta < 0
-                            previousOffset = offset
-                        }
-                    }
-                }
-            }
-    }
-    val addLabelWidth = androidx.compose.ui.text.rememberTextMeasurer().measure(
-        androidx.compose.ui.text.AnnotatedString(addRemoteLabel), MaterialTheme.typography.labelLarge).size.width
-    val expandedFab = fabExpandedByScroll && with(density) { addLabelWidth.toDp() } + 96.dp <= windowWidth - 32.dp
-    val searchFocus = rememberSearchFocusController()
-    val topAppBarState = rememberTopAppBarState()
-    val scrollBehavior = rememberContentTopAppBarScrollBehavior(
-        listState, enabled = !wide && remotes.isNotEmpty(), appBarState = topAppBarState
-    )
+    val fabBottomPadding = if (trulyEmpty) 8.dp else effectiveFabDp + 32.dp
 
     val currentWide by rememberUpdatedState(wide)
     val latestFlightTargetReady by rememberUpdatedState(onFlightTargetReady)
@@ -320,20 +337,25 @@ fun RemoteListScreen(
         snapshotFlow {
             if (currentWide) gridState.layoutInfo.viewportEndOffset else listState.layoutInfo.viewportEndOffset
         }.first { it > 0 }
+        val effectiveFabPx = if (fabHeightPx > 0) fabHeightPx else with(density) { 56.dp.roundToPx() }
+        val fabClearancePx = effectiveFabPx + with(density) { 24.dp.roundToPx() }
         if (currentWide) {
             val info = gridState.layoutInfo
             val visible = info.visibleItemsInfo.firstOrNull { it.index == targetIndex }
+            val safeTop = info.viewportStartOffset
+            val safeBottom = (info.viewportEndOffset - fabClearancePx).coerceAtLeast(safeTop)
             val fullyVisible = visible != null &&
-                visible.offset.y >= info.viewportStartOffset &&
-                visible.offset.y + visible.size.height <= info.viewportEndOffset
+                visible.offset.y >= safeTop &&
+                visible.offset.y + visible.size.height <= safeBottom
             if (!fullyVisible) {
-                gridState.scrollToItem(targetIndex)
+                val safeHeight = (safeBottom - safeTop).coerceAtLeast(0)
+                val estimatedHeight = visible?.size?.height ?: info.visibleItemsInfo.firstOrNull()?.size?.height ?: 0
+                val centerOffset = ((safeHeight - estimatedHeight) / 2).coerceAtLeast(0)
+                gridState.scrollToItem(targetIndex, scrollOffset = -centerOffset)
             }
         } else {
             val info = listState.layoutInfo
             val visible = info.visibleItemsInfo.firstOrNull { it.index == targetIndex }
-            val effectiveFabPx = if (fabHeightPx > 0) fabHeightPx else with(density) { 56.dp.roundToPx() }
-            val fabClearancePx = effectiveFabPx + with(density) { 24.dp.roundToPx() }
             val safeTop = info.viewportStartOffset
             val safeBottom = (info.viewportEndOffset - fabClearancePx).coerceAtLeast(safeTop)
             val fullyVisible = visible != null &&
@@ -341,7 +363,6 @@ fun RemoteListScreen(
                 visible.offset + visible.size <= safeBottom
             if (!fullyVisible) {
                 if (targetIndex == 0) {
-                    topAppBarState.heightOffset = 0f
                     listState.scrollToItem(0)
                 } else {
                     val safeHeight = (safeBottom - safeTop).coerceAtLeast(0)
@@ -369,241 +390,468 @@ fun RemoteListScreen(
     }
 
     ProvideExpressiveCanvas {
-    Scaffold(
-        modifier = Modifier
-            .let { if (scrollBehavior != null) it.nestedScroll(scrollBehavior.nestedScrollConnection) else it }
-            .clearSearchFocusOnTapOutside(searchFocus),
-        containerColor = ExpressiveSurface.canvas,
-        snackbarHost = { AppSnackbarHost(snackbar) },
-        topBar = {
-            ExpressivePageTopBar(
-                title = stringResource(R.string.app_name),
-                wide = wide,
-                subtitle = if (!trulyEmpty) stringResource(R.string.screen_remote_count, allRemotes.size) else null,
-                scrollBehavior = scrollBehavior,
-                actions = {
-                    HardwareStatusButton(
-                        transmitterType = transmitterType,
-                        isReady = isHardwareReady,
-                        forceMock = isForceMock,
-                        onClick = { showTransmitterSheet = true }
+        val searchCapsuleColor = if (ExpressiveSurface.isDark) {
+            MaterialTheme.colorScheme.surfaceContainerHigh
+        } else {
+            ExpressiveSurface.card
+        }
+        val searchInputFieldColors = SearchBarDefaults.inputFieldColors(
+            focusedContainerColor = searchCapsuleColor,
+            unfocusedContainerColor = searchCapsuleColor,
+            disabledContainerColor = searchCapsuleColor
+        )
+        val searchInputField: @Composable (Boolean) -> Unit = { expandedHost ->
+            val backLabel = stringResource(R.string.screen_back)
+            SearchBarDefaults.InputField(
+                textFieldState = textFieldState,
+                searchBarState = searchBarState,
+                onSearch = { keyboard?.hide() },
+                modifier = Modifier.testTag(
+                    if (expandedHost) "home_search_expanded_input" else "home_search_collapsed_input"
+                ),
+                colors = searchInputFieldColors,
+                textStyle = LocalTextStyle.current.copy(
+                    textAlign = if (expandedHost) TextAlign.Start else TextAlign.Center
+                ),
+                placeholder = {
+                    Text(
+                        text = searchPlaceholder,
+                        modifier = if (expandedHost) Modifier else Modifier.fillMaxWidth(),
+                        textAlign = if (expandedHost) TextAlign.Start else TextAlign.Center,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
-                    Spacer(Modifier.width(4.dp))
-                    ActionIconButton(stringResource(R.string.screen_settings), onClick = onSettingsClick) {
-                        Icon(Icons.Rounded.Settings, contentDescription = stringResource(R.string.screen_settings))
+                },
+                leadingIcon = if (expandedHost) {
+                    {
+                        ActionIconButton(
+                            label = backLabel,
+                            onClick = {
+                                keyboard?.hide()
+                                scope.launch { searchBarState.animateToCollapsed() }
+                            }
+                        ) {
+                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null)
+                        }
                     }
+                } else {
+                    null
+                },
+                trailingIcon = if (textFieldState.text.isNotEmpty()) {
+                    {
+                        ActionIconButton(clearSearchLabel, onClick = { textFieldState.clearText() }) {
+                            Icon(Icons.Rounded.Clear, contentDescription = null)
+                        }
+                    }
+                } else {
+                    null
                 }
             )
-        },
-        floatingActionButton = {
-            FadeVisibility(visible = !trulyEmpty && !wide) {
-                ExtendedFloatingActionButton(
-                    onClick = { if (!trulyEmpty) onAddRemoteClick() },
-                    expanded = expandedFab,
-                    shape = CircleShape,
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier
-                        .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal))
-                        .onSizeChanged { fabHeightPx = it.height }
-                        .semantics { contentDescription = addRemoteLabel },
-                    icon = { Icon(Icons.Rounded.Add, contentDescription = null) },
-                    text = { Text(stringResource(R.string.screen_add_remote)) })
-            }
         }
-    ) { padding ->
-        BoxWithConstraints(
-            Modifier.fillMaxSize().padding(padding)
-                .pointerInput(screenActive, trulyEmpty, selectedCategory, layoutDirection) {
-                    if (!screenActive || trulyEmpty) return@pointerInput
-                    val threshold = 64.dp.toPx()
-                    var dragDistance = 0f
-                    // Child card gestures and scrolling consume their own drags first.
-                    detectHorizontalDragGestures(
-                        onDragStart = { dragDistance = 0f },
-                        onDragCancel = { dragDistance = 0f },
-                        onDragEnd = {
-                            val distance = if (layoutDirection == LayoutDirection.Rtl) -dragDistance else dragDistance
-                            val step = when {
-                                distance <= -threshold -> 1
-                                distance >= threshold -> -1
-                                else -> 0
-                            }
-                            val currentIndex = categories.indexOf(selectedCategory)
-                            val nextIndex = (currentIndex + step).coerceIn(categories.indices)
-                            if (nextIndex != currentIndex) viewModel.selectCategory(categories[nextIndex])
-                        }
-                    ) { _, amount -> dragDistance += amount }
-                }
-        ) {
-            val searchBar: @Composable (Modifier) -> Unit = { barModifier ->
-                org.qinyan.rimoat.ui.components.RemoteSearchBar(
-                    query = searchQuery,
-                    onQueryChange = viewModel::setSearchQuery,
-                    placeholder = stringResource(if (wide && maxWidth < 600.dp) R.string.screen_search_short else R.string.screen_search_remote),
-                    modifier = barModifier,
-                    focusController = searchFocus
-                )
-            }
-            val roomAndSortBar: @Composable () -> Unit = {
-                RoomAndSortBar(
-                    rooms = rooms,
-                    selectedRoom = selectedRoom,
-                    recentFirst = recentFirst,
-                    onSetRecentFirst = viewModel::setRecentFirst,
-                    onSelectRoom = viewModel::selectRoom,
-                    horizontalPadding = if (wide) 0.dp else 16.dp
-                )
-            }
-            val remoteRow: @Composable (RemoteProfile, Int, Int, Modifier) -> Unit = { remote, index, count, itemModifier ->
-                val isFlightHidden = flightRemoteId == remote.id && hideFlightTarget
-                val isHighlighted = highlightedRemoteId == remote.id
-                org.qinyan.rimoat.ui.components.SwipeRemoteCard(
-                    remote.isFavorite,
-                    onFavorite = { viewModel.toggleFavorite(remote.id) },
-                    onRemove = { viewModel.deleteRemote(remote.id).await() },
-                    modifier = itemModifier.graphicsLayer { alpha = if (isFlightHidden) 0f else 1f }
-                ) {
-                    RemoteCard(
-                        remote = remote,
-                        onClick = { onRemoteClick(remote.id) },
-                        onToggleFavorite = { viewModel.toggleFavorite(remote.id) },
-                        onDelete = { viewModel.deleteRemote(remote.id) },
-                        onEdit = { editingId = remote.id },
-                        onExport = { exportId = remote.id; exportFileName = remoteExportFileName(remote.name); exportLauncher.launch(exportFileName) },
-                        index = index,
-                        count = count,
-                        catalogBrand = catalogBrands[remote.brandIdx],
-                        highlightLanding = isHighlighted,
-                        onLandingHighlightFinished = { onHighlightFinished(remote.id) },
-                        modifier = if (isFlightHidden) {
-                            Modifier.onGloballyPositioned { coords ->
-                                if (coords.isAttached) {
-                                    latestTargetMeasurement = FlightTargetMeasurement(
-                                        remoteId = remote.id,
-                                        boundsInRoot = coords.boundsInRoot(),
-                                        index = index,
-                                        count = count
-                                    )
-                                }
-                            }
-                        } else {
-                            Modifier
-                        }
+
+        Box(Modifier.fillMaxSize()) {
+            Scaffold(
+                containerColor = ExpressiveSurface.canvas,
+                snackbarHost = {
+                    AppSnackbarHost(
+                        hostState = snackbar,
+                        modifier = Modifier.padding(
+                            bottom = if (trulyEmpty) 0.dp else effectiveFabDp + 24.dp
+                        )
                     )
-                }
-            }
-            val emptyState: @Composable () -> Unit = {
-                FadeVisibility(visible = remotes.isEmpty()) {
-                    EmptyStateView(
-                        isSearch = !trulyEmpty,
-                        hasSearchQuery = searchQuery.isNotBlank(),
-                        showAddAction = !wide,
-                        actionsEnabled = remotes.isEmpty(),
-                        onResetSearch = {
-                            if (searchQuery.isNotBlank()) viewModel.setSearchQuery("")
-                            else {
-                                viewModel.selectCategory(null)
-                                viewModel.selectRoom(null)
+                },
+                topBar = {
+                    AppBarWithSearch(
+                        state = searchBarState,
+                        modifier = Modifier.testTag("home_search_bar"),
+                        inputField = { searchInputField(false) },
+                        navigationIcon = {
+                            HardwareStatusButton(
+                                transmitterType = transmitterType,
+                                isReady = isHardwareReady,
+                                forceMock = isForceMock,
+                                onClick = { showTransmitterSheet = true }
+                            )
+                        },
+                        actions = {
+                            ActionIconButton(stringResource(R.string.screen_settings), onClick = onSettingsClick) {
+                                Icon(Icons.Rounded.Settings, contentDescription = stringResource(R.string.screen_settings))
                             }
                         },
-                        onAddRemote = onAddRemoteClick
+                        colors = SearchBarDefaults.appBarWithSearchColors(
+                            searchBarColors = SearchBarDefaults.colors(
+                                containerColor = searchCapsuleColor,
+                                inputFieldColors = searchInputFieldColors
+                            ),
+                            scrolledSearchBarContainerColor = searchCapsuleColor,
+                            appBarContainerColor = ExpressiveSurface.canvas,
+                            scrolledAppBarContainerColor = ExpressiveSurface.scrolledTopBar
+                        )
                     )
                 }
-            }
-            if (wide) {
-                TwoPaneLayout(primaryFraction = .4f, primaryMaxWidth = 320.dp, primaryMinWidth = 200.dp, primary = {
-                    Column(Modifier.fillMaxSize().testTag("home_filters"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(filtersScroll),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ExpandSection(visible = !trulyEmpty) {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                searchBar(Modifier)
-                                CategoryFilterChips(
+            ) { padding ->
+                BoxWithConstraints(
+                    Modifier
+                        .fillMaxSize()
+                        .padding(padding)
+                        .pointerInput(screenActive, trulyEmpty, selectedCategory, layoutDirection, fabMenuExpanded) {
+                            if (!screenActive || trulyEmpty || fabMenuExpanded) return@pointerInput
+                            val threshold = 64.dp.toPx()
+                            var dragDistance = 0f
+                            // Child card gestures and scrolling consume their own drags first.
+                            detectHorizontalDragGestures(
+                                onDragStart = { dragDistance = 0f },
+                                onDragCancel = { dragDistance = 0f },
+                                onDragEnd = {
+                                    val distance = if (layoutDirection == LayoutDirection.Rtl) -dragDistance else dragDistance
+                                    val step = when {
+                                        distance <= -threshold -> 1
+                                        distance >= threshold -> -1
+                                        else -> 0
+                                    }
+                                    val currentIndex = categories.indexOf(selectedCategory)
+                                    val nextIndex = (currentIndex + step).coerceIn(categories.indices)
+                                    if (nextIndex != currentIndex) viewModel.selectCategory(categories[nextIndex])
+                                }
+                            ) { _, amount -> dragDistance += amount }
+                        }
+                ) {
+                    val roomAndSortBar: @Composable () -> Unit = {
+                        RoomAndSortBar(
+                            rooms = rooms,
+                            selectedRoom = selectedRoom,
+                            recentFirst = recentFirst,
+                            onSetRecentFirst = viewModel::setRecentFirst,
+                            onSelectRoom = viewModel::selectRoom,
+                            horizontalPadding = if (wide) 0.dp else 16.dp
+                        )
+                    }
+                    val remoteRow: @Composable (RemoteProfile, Int, Int, Modifier) -> Unit = { remote, index, count, itemModifier ->
+                        val isFlightHidden = flightRemoteId == remote.id && hideFlightTarget
+                        val isHighlighted = highlightedRemoteId == remote.id
+                        SwipeRemoteCard(
+                            remote.isFavorite,
+                            onFavorite = { viewModel.toggleFavorite(remote.id) },
+                            onRemove = { viewModel.deleteRemote(remote.id).await() },
+                            modifier = itemModifier.graphicsLayer { alpha = if (isFlightHidden) 0f else 1f }
+                        ) {
+                            RemoteCard(
+                                remote = remote,
+                                onClick = { onRemoteClick(remote.id) },
+                                onToggleFavorite = { viewModel.toggleFavorite(remote.id) },
+                                onDelete = { viewModel.deleteRemote(remote.id) },
+                                onEdit = { editingId = remote.id },
+                                onExport = {
+                                    exportId = remote.id
+                                    exportFileName = remoteExportFileName(remote.name)
+                                    exportLauncher.launch(exportFileName)
+                                },
+                                index = index,
+                                count = count,
+                                catalogBrand = catalogBrands[remote.brandIdx],
+                                highlightLanding = isHighlighted,
+                                onLandingHighlightFinished = { onHighlightFinished(remote.id) },
+                                modifier = if (isFlightHidden) {
+                                    Modifier.onGloballyPositioned { coords ->
+                                        if (coords.isAttached) {
+                                            latestTargetMeasurement = FlightTargetMeasurement(
+                                                remoteId = remote.id,
+                                                boundsInRoot = coords.boundsInRoot(),
+                                                index = index,
+                                                count = count
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    Modifier
+                                }
+                            )
+                        }
+                    }
+                    val emptyState: @Composable () -> Unit = {
+                        FadeVisibility(visible = remotes.isEmpty()) {
+                            EmptyStateView(
+                                isSearch = !trulyEmpty,
+                                hasSearchQuery = false,
+                                showAddAction = true,
+                                actionsEnabled = remotes.isEmpty(),
+                                onResetSearch = {
+                                    viewModel.selectCategory(null)
+                                    viewModel.selectRoom(null)
+                                },
+                                onMatchRemote = onAddRemoteClick,
+                                onLearnRemote = onLearnRemoteClick
+                            )
+                        }
+                    }
+
+                    if (trulyEmpty) {
+                        Column(Modifier.fillMaxSize()) {
+                            ExpandSection(visible = transferBusy) {
+                                LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
+                            }
+                            Box(Modifier.fillMaxSize().testTag("home_results")) {
+                                emptyState()
+                            }
+                        }
+                    } else if (wide) {
+                        TwoPaneLayout(
+                            primaryFraction = .4f,
+                            primaryMaxWidth = 320.dp,
+                            primaryMinWidth = 200.dp,
+                            primary = {
+                                Column(
+                                    Modifier
+                                        .fillMaxSize()
+                                        .testTag("home_filters")
+                                        .verticalScroll(filtersScroll),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    CategoryFilterChips(
+                                        selectedCategory = selectedCategory,
+                                        onSelectCategory = { viewModel.selectCategory(it) }
+                                    )
+                                    roomAndSortBar()
+                                }
+                            },
+                            secondary = {
+                                Column(Modifier.fillMaxSize()) {
+                                    ExpandSection(visible = transferBusy) {
+                                        LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
+                                    }
+                                    Box(Modifier.fillMaxSize()) {
+                                        LazyVerticalGrid(
+                                            columns = GridCells.Adaptive(240.dp),
+                                            state = gridState,
+                                            modifier = Modifier.fillMaxSize().testTag("home_results"),
+                                            contentPadding = PaddingValues(bottom = fabBottomPadding),
+                                            horizontalArrangement = Arrangement.spacedBy(Spacing.small),
+                                            verticalArrangement = Arrangement.spacedBy(Spacing.small)
+                                        ) {
+                                            gridItems(remotes, key = { it.id }) { remote ->
+                                                remoteRow(
+                                                    remote,
+                                                    0,
+                                                    1,
+                                                    Modifier.animateItem(
+                                                        fadeInSpec = motion.defaultEffectsSpec(),
+                                                        placementSpec = motion.defaultSpatialSpec(),
+                                                        fadeOutSpec = motion.fastEffectsSpec()
+                                                    )
+                                                )
+                                            }
+                                        }
+                                        emptyState()
+                                    }
+                                }
+                            }
+                        )
+                    } else {
+                        Column(Modifier.fillMaxSize()) {
+                            Column(
+                                modifier = Modifier.padding(top = 4.dp, bottom = 4.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                CategoryFilterBar(
                                     selectedCategory = selectedCategory,
                                     onSelectCategory = { viewModel.selectCategory(it) }
                                 )
                                 roomAndSortBar()
                             }
-                        }
-                        }
-                        androidx.compose.material3.Button(onClick = onAddRemoteClick, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shapes = ButtonDefaults.shapes()) {
-                            Icon(Icons.Rounded.Add, contentDescription = null)
-                            Spacer(Modifier.width(8.dp))
-                            Text(stringResource(R.string.screen_add_remote))
+                            ExpandSection(visible = transferBusy) {
+                                LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
+                            }
+                            Box(Modifier.fillMaxSize()) {
+                                LazyColumn(
+                                    modifier = Modifier.fillMaxSize().testTag("home_results"),
+                                    state = listState,
+                                    contentPadding = PaddingValues(
+                                        start = 16.dp,
+                                        end = 16.dp,
+                                        top = 8.dp,
+                                        bottom = fabBottomPadding
+                                    ),
+                                    verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap)
+                                ) {
+                                    itemsIndexed(remotes, key = { _, item -> item.id }) { index, remote ->
+                                        remoteRow(
+                                            remote,
+                                            index,
+                                            remotes.size,
+                                            Modifier.animateItem(
+                                                fadeInSpec = motion.defaultEffectsSpec(),
+                                                placementSpec = motion.defaultSpatialSpec(),
+                                                fadeOutSpec = motion.fastEffectsSpec()
+                                            )
+                                        )
+                                    }
+                                }
+                                emptyState()
+                            }
                         }
                     }
-                }, secondary = {
-                    Column(Modifier.fillMaxSize()) {
-                        ExpandSection(visible = transferBusy) {
-                            androidx.compose.material3.LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
+            }
+
+            FadeVisibility(visible = !trulyEmpty && fabMenuExpanded) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.32f))
+                        .testTag("home_fab_menu_scrim")
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClickLabel = closeLabel
+                        ) {
+                            fabMenuExpanded = false
                         }
-                        Box(Modifier.fillMaxSize()) {
-                            LazyVerticalGrid(
-                                columns = GridCells.Adaptive(240.dp),
-                                state = gridState,
-                                modifier = Modifier.fillMaxSize().testTag("home_results"),
-                                contentPadding = PaddingValues(bottom = 8.dp),
-                                horizontalArrangement = Arrangement.spacedBy(Spacing.small),
-                                verticalArrangement = Arrangement.spacedBy(Spacing.small)
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .windowInsetsPadding(WindowInsets.navigationBars)
+                    .padding(bottom = 16.dp)
+            ) {
+                FadeVisibility(visible = !trulyEmpty) {
+                    FloatingActionButtonMenu(
+                        expanded = fabMenuExpanded,
+                        modifier = Modifier.testTag("home_fab_menu"),
+                        button = {
+                            ToggleFloatingActionButton(
+                                checked = fabMenuExpanded,
+                                onCheckedChange = { fabMenuExpanded = it },
+                                containerColor = ToggleFloatingActionButtonDefaults.containerColor(
+                                    initialColor = MaterialTheme.colorScheme.primary,
+                                    finalColor = MaterialTheme.colorScheme.primary
+                                ),
+                                modifier = Modifier
+                                    .onSizeChanged { fabHeightPx = it.height }
+                                    .testTag("home_fab_toggle")
+                                    .semantics {
+                                        contentDescription = addRemoteLabel
+                                        stateDescription = if (fabMenuExpanded) expandedLabel else collapsedLabel
+                                    }
                             ) {
-                                gridItems(remotes, key = { it.id }) { remote ->
-                                    remoteRow(remote, 0, 1, Modifier.animateItem(
-                                        fadeInSpec = motion.defaultEffectsSpec(),
-                                        placementSpec = motion.defaultSpatialSpec(),
-                                        fadeOutSpec = motion.fastEffectsSpec()))
+                                val iconVector by remember {
+                                    derivedStateOf {
+                                        if (checkedProgress > 0.5f) Icons.Rounded.Close else Icons.Rounded.Add
+                                    }
+                                }
+                                Icon(
+                                    painter = rememberVectorPainter(iconVector),
+                                    contentDescription = null,
+                                    modifier = Modifier.animateIcon(
+                                        checkedProgress = { checkedProgress },
+                                        color = ToggleFloatingActionButtonDefaults.iconColor(
+                                            initialColor = MaterialTheme.colorScheme.onPrimary,
+                                            finalColor = MaterialTheme.colorScheme.onPrimary
+                                        )
+                                    )
+                                )
+                            }
+                        }
+                    ) {
+                        FloatingActionButtonMenuItem(
+                            onClick = {
+                                fabMenuExpanded = false
+                                onAddRemoteClick()
+                            },
+                            text = { Text(stringResource(R.string.home_action_match_remote)) },
+                            icon = { Icon(Icons.Rounded.SettingsRemote, contentDescription = null) },
+                            modifier = Modifier.testTag("home_fab_match_remote")
+                        )
+                        FloatingActionButtonMenuItem(
+                            onClick = {
+                                fabMenuExpanded = false
+                                onLearnRemoteClick()
+                            },
+                            text = { Text(stringResource(R.string.home_action_learn_remote)) },
+                            icon = { Icon(Icons.Rounded.Sensors, contentDescription = null) },
+                            modifier = Modifier.testTag("home_fab_learn_remote")
+                        )
+                    }
+                }
+            }
+        }
+
+        ExpandedFullScreenContainedSearchBar(
+            state = searchBarState,
+            inputField = {
+                SilenceWindowClickSounds()
+                SoundEffectOnInteraction(enabled = false) {
+                    searchInputField(true)
+                }
+            },
+            colors = SearchBarDefaults.colors(
+                containerColor = ExpressiveSurface.canvas,
+                inputFieldColors = searchInputFieldColors
+            )
+        ) {
+            SilenceWindowClickSounds()
+            ProvideExpressiveCanvas {
+                SoundEffectOnInteraction(enabled = false) {
+                    Box(Modifier.fillMaxSize()) {
+                        if (trulyEmpty || searchResults.isEmpty()) {
+                            EmptyStateView(
+                                isSearch = !trulyEmpty,
+                                hasSearchQuery = searchQuery.isNotBlank(),
+                                showAddAction = true,
+                                actionsEnabled = true,
+                                onResetSearch = { textFieldState.clearText() },
+                                onMatchRemote = {
+                                    scope.launch { searchBarState.animateToCollapsed() }
+                                    onAddRemoteClick()
+                                },
+                                onLearnRemote = {
+                                    scope.launch { searchBarState.animateToCollapsed() }
+                                    onLearnRemoteClick()
+                                }
+                            )
+                        } else {
+                            LazyColumn(
+                                modifier = Modifier.fillMaxSize().testTag("home_search_results"),
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap)
+                            ) {
+                                itemsIndexed(searchResults, key = { _, item -> item.id }) { index, remote ->
+                                    RemoteCard(
+                                        remote = remote,
+                                        onClick = {
+                                            keyboard?.hide()
+                                            scope.launch { searchBarState.animateToCollapsed() }
+                                            onRemoteClick(remote.id)
+                                        },
+                                        onToggleFavorite = { viewModel.toggleFavorite(remote.id) },
+                                        onDelete = { viewModel.deleteRemote(remote.id) },
+                                        onEdit = { editingId = remote.id },
+                                        onExport = {
+                                            exportId = remote.id
+                                            exportFileName = remoteExportFileName(remote.name)
+                                            exportLauncher.launch(exportFileName)
+                                        },
+                                        index = index,
+                                        count = searchResults.size,
+                                        catalogBrand = catalogBrands[remote.brandIdx],
+                                        modifier = Modifier.animateItem(
+                                            fadeInSpec = motion.defaultEffectsSpec(),
+                                            placementSpec = motion.defaultSpatialSpec(),
+                                            fadeOutSpec = motion.fastEffectsSpec()
+                                        )
+                                    )
                                 }
                             }
-                            emptyState()
                         }
-                    }
-                })
-            } else {
-                Column(Modifier.fillMaxSize()) {
-                    ExpandSection(visible = !trulyEmpty) {
-                        Column(
-                            modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            searchBar(Modifier.padding(horizontal = 16.dp))
-                            CategoryFilterBar(
-                                selectedCategory = selectedCategory,
-                                onSelectCategory = { viewModel.selectCategory(it) }
-                            )
-                            roomAndSortBar()
-                        }
-                    }
-                    ExpandSection(visible = transferBusy) {
-                        androidx.compose.material3.LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
-                    }
-
-                    // Remotes List
-                    Box(Modifier.fillMaxSize()) {
-                        LazyColumn(
-                            modifier = Modifier.fillMaxSize().testTag("home_results"),
-                            state = listState,
-                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp,
-                                bottom = if (trulyEmpty) 8.dp else with(density) { fabHeightPx.toDp() } + 32.dp),
-                            verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap)
-                        ) {
-                            itemsIndexed(remotes, key = { _, item -> item.id }) { index, remote ->
-                                remoteRow(remote, index, remotes.size, Modifier.animateItem(
-                                    fadeInSpec = motion.defaultEffectsSpec(),
-                                    placementSpec = motion.defaultSpatialSpec(),
-                                    fadeOutSpec = motion.fastEffectsSpec()))
-                            }
-
-                        }
-                        emptyState()
                     }
                 }
             }
         }
     }
-    }
 
     if (screenActive) {
-        remotes.firstOrNull { it.id == editingId }?.let { profile ->
+        allRemotes.firstOrNull { it.id == editingId }?.let { profile ->
             RemoteEditDialog(
                 profile = profile,
                 displayedError = editingError?.asString(),
@@ -615,7 +863,10 @@ fun RemoteListScreen(
                     editingError = null
                     editingBusy = true
                     viewModel.updateDetails(profile.id, name, room, onError = {
-                        if (editingId == profile.id) { editingError = it; editingBusy = false }
+                        if (editingId == profile.id) {
+                            editingError = it
+                            editingBusy = false
+                        }
                     }) { editingId = null }
                 }
             )
