@@ -158,6 +158,7 @@ class AddRemoteViewModel(
 
     private var loadJob: Job? = null
     private var loadEpoch = 0
+    private var allCategories: List<IrCategory> = emptyList()
     private var saveJob: Job? = null
     private var saveEpoch = 0
     private var retryAction: (() -> Unit)? = null
@@ -208,6 +209,7 @@ class AddRemoteViewModel(
             try {
                 val categories = irDbRepository.getCategories()
                 if (epoch != loadEpoch) return@launch
+                allCategories = categories
                 _uiState.update { it.copy(categories = categories, isLoading = false) }
                 val draft = progress
                 val category = categories.firstOrNull { it.id == draft.categoryId }
@@ -677,15 +679,16 @@ class AddRemoteViewModel(
         testEpoch++
         testJob?.cancel()
         clearFeedback()
+        val cachedCategories = allCategories
         _uiState.update {
             AddRemoteUiState(
                 step = AddRemoteStep.CATEGORY,
-                categories = it.categories,
-                isLoading = false,
+                categories = cachedCategories,
+                isLoading = cachedCategories.isEmpty(),
                 sessionRevision = it.sessionRevision + 1
             )
         }
-        if (_uiState.value.categories.isEmpty()) loadCategories()
+        if (cachedCategories.isEmpty()) loadCategories()
     }
 
     fun onScreenStopped() {

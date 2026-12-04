@@ -264,4 +264,90 @@ class HomeSearchTest {
             dir.deleteRecursively()
         }
     }
+
+    @Test
+    fun resetAfterStartFromBrandRestoresAllCategories() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        val dir = Files.createTempDirectory("brand-reset-categories-test-").toFile()
+        val store = ViewModelStore()
+        try {
+            val context = object : ContextWrapper(null) {
+                override fun getFilesDir() = dir
+                override fun getApplicationContext(): Context = this
+            }
+            val tv = IrCategory(1, "电视", "TV", "tv")
+            val ac = IrCategory(2, "空调", "AC", "air")
+            val fan = IrCategory(3, "风扇", "Fan", "fan")
+            val projector = IrCategory(4, "投影仪", "Projector", "projector")
+            val allCategories = listOf(tv, ac, fan, projector)
+            val twoCatBrand = IrBrand(483, "小米", "Xiaomi", "xiaomi", 25)
+            val oneCatBrand = IrBrand(18, "大金", "Daikin", "daijin", 10)
+
+            val fakeCatalog = object : IrCatalog {
+                override suspend fun getCategories(): List<IrCategory> = allCategories
+                override suspend fun getBrandsForCategory(categoryId: Int, searchQuery: String): List<IrBrand> =
+                    listOf(twoCatBrand, oneCatBrand)
+
+                override suspend fun getCategoriesForBrand(brandIdx: Int): List<IrCategory> = when (brandIdx) {
+                    483 -> listOf(tv, ac)
+                    18 -> listOf(ac)
+                    else -> emptyList()
+                }
+
+                override suspend fun getRemotesForBrand(categoryId: Int, brandIdx: Int): List<IrRemoteModel> =
+                    listOf(IrRemoteModel("R_${categoryId}_${brandIdx}", categoryId, "Cat", brandIdx, "B", "B", 1, "M1", 1))
+
+                override suspend fun getTestKeysForRemote(remoteId: String): Pair<RemoteButton?, RemoteButton?> =
+                    RemoteButton(id = "power", label = "Power", rawPattern = listOf(9000, 4500)) to null
+
+                override suspend fun buildRemoteProfile(model: IrRemoteModel, customName: String?): RemoteProfile =
+                    RemoteProfile(
+                        id = model.remoteId,
+                        name = customName ?: model.brandCn,
+                        brand = model.brandCn,
+                        brandIdx = model.brandIdx,
+                        buttons = listOf(RemoteButton(id = "power", label = "Power", rawPattern = listOf(9000, 4500)))
+                    )
+            }
+
+            // Case 1: ViewModel initialized directly via brand search before initial loadCategories() finishes.
+            val vmCold = AddRemoteViewModel(
+                irDbRepository = fakeCatalog,
+                remoteRepository = RemoteRepository(context),
+                transmitterManager = IrTransmitterManager(context)
+            ).also { store.put("add_cold", it) }
+            vmCold.startFromBrand(twoCatBrand)
+            runCurrent()
+            assertEquals(listOf(tv, ac), vmCold.uiState.value.categories)
+            vmCold.selectCategory(tv)
+            runCurrent()
+            assertEquals(AddRemoteStep.WIZARD, vmCold.uiState.value.step)
+
+            // Returning to home and opening Match Remote resets the ViewModel and must restore all categories.
+            vmCold.reset()
+            runCurrent()
+            assertEquals(AddRemoteStep.CATEGORY, vmCold.uiState.value.step)
+            assertNull(vmCold.uiState.value.lockedBrand)
+            assertEquals(allCategories, vmCold.uiState.value.categories)
+            assertFalse(vmCold.uiState.value.isLoading)
+
+            // Case 2: ViewModel already loaded all categories, then entered a single-category brand, then reset.
+            vmCold.startFromBrand(oneCatBrand)
+            runCurrent()
+            assertEquals(listOf(ac), vmCold.uiState.value.categories)
+            assertEquals(AddRemoteStep.WIZARD, vmCold.uiState.value.step)
+
+            vmCold.reset()
+            runCurrent()
+            assertEquals(AddRemoteStep.CATEGORY, vmCold.uiState.value.step)
+            assertNull(vmCold.uiState.value.lockedBrand)
+            assertEquals(allCategories, vmCold.uiState.value.categories)
+            assertFalse(vmCold.uiState.value.isLoading)
+        } finally {
+            store.clear()
+            Dispatchers.resetMain()
+            dir.deleteRecursively()
+        }
+    }
 }
