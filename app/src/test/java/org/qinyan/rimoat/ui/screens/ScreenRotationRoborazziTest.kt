@@ -347,7 +347,7 @@ class ScreenRotationRoborazziTest {
 
             assertTrue(themePreferences.suppressRotationPrompt.value)
             assertFalse(themePreferences.autoRotateScreen.value)
-            composeRule.onNodeWithContentDescription(app.getString(R.string.screen_rotate_screen)).assertIsDisplayed()
+            composeRule.onNodeWithContentDescription(app.getString(R.string.screen_rotate_screen)).assertDoesNotExist()
 
             // 3. Navigate to Code Matching Wizard screen -> prompt is suppressed, top bar rotate button is present
             composeRule.runOnIdle { addVm.selectCategory(fakeCatalog.cat) }

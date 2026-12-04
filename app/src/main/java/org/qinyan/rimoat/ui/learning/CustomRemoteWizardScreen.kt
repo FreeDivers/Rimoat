@@ -245,8 +245,7 @@ fun CustomRemoteWizardScreen(viewModel: CustomRemoteWizardViewModel, onBack: () 
                         title = title,
                         wide = wide,
                         scrollBehavior = scrollBehavior,
-                        navigationIcon = navIcon,
-                        actions = { ScreenRotationIconButton() }
+                        navigationIcon = navIcon
                     )
                 }
             }, bottomBar = {

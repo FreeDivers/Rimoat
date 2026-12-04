@@ -304,7 +304,13 @@ fun ScreenRotationIconButton(
             },
             modifier = modifier.semantics { stateDescription = stateLabel },
             enabled = enabled,
-            shapes = IconButtonDefaults.toggleableShapes()
+            shapes = IconButtonDefaults.toggleableShapes(),
+            colors = IconButtonDefaults.filledTonalIconToggleButtonColors(
+                containerColor = Color.Transparent,
+                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                checkedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                checkedContentColor = MaterialTheme.colorScheme.onPrimaryContainer
+            )
         ) {
             Icon(ScreenRotationIcon, contentDescription = label)
         }

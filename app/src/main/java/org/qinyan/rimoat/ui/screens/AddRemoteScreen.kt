@@ -210,44 +210,40 @@ fun AddRemoteScreen(
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null)
                     }
                 }
-                val barActions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {
-                    if (stepState.step == AddRemoteStep.WIZARD) {
-                        org.qinyan.rimoat.ui.components.ScreenRotationIconButton()
-                        Spacer(Modifier.width(4.dp))
-                        ActionIconButton(
-                            stringResource(R.string.pairing_restart),
-                            onClick = {
-                                HapticHelper.performSelection(haptic, context)
-                                showRestart = true
-                            },
-                            enabled = !blocked && !stepState.isLoading
-                        ) {
-                            Icon(Icons.Rounded.Refresh, contentDescription = null)
-                        }
-                        Spacer(Modifier.width(4.dp))
-                    }
-                    HardwareStatusButton(
-                        transmitterType = transmitterType,
-                        isReady = isHardwareReady,
-                        forceMock = isForceMock,
-                        onClick = { showTransmitterSheet = true },
-                        transmitFeedback = lastTransmitLog,
-                        onFeedbackFinished = viewModel::dismissFeedback
-                    )
-                }
                 if (stepState.step == AddRemoteStep.WIZARD) {
                     ExpressiveCompactTopBar(
                         title = title,
                         navigationIcon = navIcon,
-                        actions = barActions
+                        actions = {
+                            org.qinyan.rimoat.ui.components.ScreenRotationIconButton()
+                            Spacer(Modifier.width(4.dp))
+                            ActionIconButton(
+                                stringResource(R.string.pairing_restart),
+                                onClick = {
+                                    HapticHelper.performSelection(haptic, context)
+                                    showRestart = true
+                                },
+                                enabled = !blocked && !stepState.isLoading
+                            ) {
+                                Icon(Icons.Rounded.Refresh, contentDescription = null)
+                            }
+                            Spacer(Modifier.width(4.dp))
+                            HardwareStatusButton(
+                                transmitterType = transmitterType,
+                                isReady = isHardwareReady,
+                                forceMock = isForceMock,
+                                onClick = { showTransmitterSheet = true },
+                                transmitFeedback = lastTransmitLog,
+                                onFeedbackFinished = viewModel::dismissFeedback
+                            )
+                        }
                     )
                 } else {
                     ExpressivePageTopBar(
                         title = title,
                         wide = wide,
                         scrollBehavior = scrollBehavior,
-                        navigationIcon = navIcon,
-                        actions = barActions
+                        navigationIcon = navIcon
                     )
                 }
             }
