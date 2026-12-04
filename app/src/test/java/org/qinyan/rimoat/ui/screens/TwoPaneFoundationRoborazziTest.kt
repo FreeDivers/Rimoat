@@ -85,30 +85,45 @@ class TwoPaneFoundationRoborazziTest {
         assertTrue(left.right < right.left)
         assertTrue(right.width > 240)
         capture("home_480_before")
-        compose.onNode(hasSetTextAction()).performTextInput("客厅")
-        compose.waitUntil(5_000) { vm.home.filteredRemotes.value.size == 1 }
-        compose.onNodeWithText(tv.name).assertIsDisplayed().performClick()
+        compose.onNode(hasSetTextAction()).performClick()
+        compose.waitForIdle()
+        compose.onAllNodes(hasSetTextAction()).onLast().performTextInput("客厅")
+        compose.waitUntil(5_000) { vm.home.searchResults.value.size == 1 }
+        compose.onNode(hasText(tv.name) and hasAnyAncestor(hasTestTag("home_search_results")))
+            .assertIsDisplayed().performClick()
+        compose.waitForIdle()
         assertEquals(tv.id, opened)
         assertEquals(1, opens)
         assertTrue(left.width >= 200f)
-        compose.onNodeWithText(app.getString(R.string.screen_add_remote)).assertIsDisplayed()
-        compose.onNodeWithText(app.getString(R.string.screen_add_remote)).performClick()
+        compose.onNodeWithContentDescription(app.getString(R.string.screen_add_remote)).assertIsDisplayed().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText(app.getString(R.string.home_action_match_remote)).assertIsDisplayed().performClick()
         assertEquals(1, addClicks)
         compose.onNodeWithText(app.getString(R.string.screen_all_rooms)).performScrollTo().assertIsDisplayed()
         compose.onNodeWithContentDescription(app.getString(R.string.screen_sort)).performScrollTo().assertIsDisplayed()
         capture("home_480_after")
     }
 
-    @Test fun emptyHomeKeepsOneAddActionAndRealEmptyState() {
+    @Test fun emptyHomeKeepsDualActionsAndRealEmptyState() {
         val vm = model()
-        var clicks = 0
+        var matchClicks = 0
+        var learnClicks = 0
         compose.setContent { IrRemoteTheme(darkTheme = false, dynamicColor = false) {
-            RemoteListScreen(vm.home, {}, { clicks++ }, backupViewModel = vm.homeBackup)
+            RemoteListScreen(
+                viewModel = vm.home,
+                onRemoteClick = {},
+                onAddRemoteClick = { matchClicks++ },
+                onLearnRemoteClick = { learnClicks++ },
+                backupViewModel = vm.homeBackup
+            )
         } }
+        compose.onNodeWithTag("home_search_bar").assertIsDisplayed()
         compose.onNodeWithText(app.getString(R.string.screen_no_saved_remotes)).assertIsDisplayed()
-        compose.onAllNodesWithText(app.getString(R.string.screen_add_remote)).assertCountEquals(1)
-        compose.onNodeWithText(app.getString(R.string.screen_add_remote)).performClick()
-        assertEquals(1, clicks)
+        compose.onAllNodesWithTag("home_fab_toggle").assertCountEquals(0)
+        compose.onNodeWithText(app.getString(R.string.home_action_match_remote)).performClick()
+        compose.onNodeWithText(app.getString(R.string.home_action_learn_remote)).performClick()
+        assertEquals(1, matchClicks)
+        assertEquals(1, learnClicks)
         capture("home_empty_480")
     }
 
@@ -178,11 +193,11 @@ class TwoPaneFoundationRoborazziTest {
         }
         compose.waitUntil(5_000) { vm.home.filteredRemotes.value.size == 25 }
         compose.onNodeWithTag("home_results").performScrollToIndex(16)
-        compose.runOnIdle { vm.home.setSearchQuery("missing") }
+        compose.runOnIdle { vm.home.selectCategory(DeviceCategory.AC) }
         compose.waitUntil(5_000) { vm.home.filteredRemotes.value.isEmpty() }
         portrait = false
         restoration.emulateSavedInstanceStateRestore()
-        compose.runOnIdle { vm.home.setSearchQuery("") }
+        compose.runOnIdle { vm.home.selectCategory(null) }
         compose.waitUntil(5_000) { vm.home.filteredRemotes.value.size == 25 }
         compose.onNodeWithText(vm.home.filteredRemotes.value.first().name).assertIsDisplayed()
         compose.onNodeWithTag("home_results").performScrollToIndex(4)
@@ -239,14 +254,16 @@ class TwoPaneFoundationRoborazziTest {
             compose.onNodeWithText(app.getString(R.string.screen_search_short), useUnmergedTree = true)
                 .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult) { it(searchLayout) }
             assertEquals(1, searchLayout.single().lineCount)
-            compose.onNodeWithText(app.getString(R.string.screen_add_remote)).assertIsDisplayed()
+            compose.onNodeWithContentDescription(app.getString(R.string.screen_add_remote)).assertIsDisplayed()
             capture("home_480_${locale}_200_before")
             compose.onNodeWithText(app.getString(R.string.screen_all_rooms)).performScrollTo().assertIsDisplayed().performClick()
             compose.onNodeWithText("Study").performClick()
             compose.waitForIdle()
             compose.onNodeWithContentDescription(app.getString(R.string.screen_room)).assertIsDisplayed()
             compose.onNodeWithContentDescription(app.getString(R.string.screen_sort)).performScrollTo().assertIsDisplayed()
-            compose.onNodeWithText(app.getString(R.string.screen_add_remote)).performClick()
+            compose.onNodeWithContentDescription(app.getString(R.string.screen_add_remote)).performClick()
+            compose.waitForIdle()
+            compose.onNodeWithText(app.getString(R.string.home_action_match_remote)).performClick()
             assertEquals(1, additions)
             capture("home_480_${locale}_200_after")
         } finally { RuntimeEnvironment.setFontScale(1f) }

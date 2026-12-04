@@ -429,6 +429,11 @@ class ConfirmAndFlyInNavRoborazziTest {
         brandText: String = "索尼"
     ) {
         compose.onNodeWithContentDescription(app.getString(R.string.screen_add_remote)).performClick()
+        compose.waitUntil(5_000) {
+            Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            compose.onAllNodesWithText(app.getString(R.string.home_action_match_remote)).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText(app.getString(R.string.home_action_match_remote)).performClick()
         compose.waitUntil(10_000) {
             Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
             compose.onAllNodesWithText(categoryText).fetchSemanticsNodes().isNotEmpty()

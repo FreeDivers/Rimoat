@@ -173,15 +173,15 @@ class RemoteListSwipeRoborazziTest {
 
     @Test fun swipingKeepsSearchRoomAndSortFilters() {
         val vm = showHome()
-        compose.onNode(hasSetTextAction()).performTextInput("客厅")
         compose.runOnIdle {
+            vm.home.setSearchQuery("客厅")
             vm.home.selectRoom("客厅")
             vm.home.setRecentFirst(true)
         }
         swipeBlank()
         assertCategory(vm, DeviceCategory.TV, R.string.screen_category_tv)
         swipeBlank()
-        compose.onNodeWithText(app.getString(R.string.screen_search_empty)).assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.screen_filter_empty)).assertIsDisplayed()
         swipeBlank(left = false)
         assertCategory(vm, DeviceCategory.TV, R.string.screen_category_tv)
         compose.waitUntil(5_000) { vm.home.filteredRemotes.value.map { it.id } == listOf(tv.id) }
@@ -341,7 +341,7 @@ class RemoteListSwipeRoborazziTest {
         swipeBlank(left = false)
         compose.runOnIdle { assertNull(vm.home.selectedCategory.value) }
         compose.onNodeWithText(app.getString(R.string.screen_no_saved_remotes)).assertIsDisplayed()
-        compose.onNodeWithText(app.getString(R.string.screen_add_remote)).performClick()
+        compose.onNodeWithText(app.getString(R.string.home_action_match_remote)).performClick()
         compose.runOnIdle { assertEquals(1, adds) }
     }
 
@@ -421,8 +421,12 @@ class RemoteListSwipeRoborazziTest {
             compose.onNodeWithText(app.getString(R.string.screen_recent)).performClick()
             compose.onNodeWithContentDescription(app.getString(R.string.screen_sort))
                 .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, app.getString(R.string.screen_recent)))
-            compose.onNode(hasSetTextAction()).performTextInput("no match")
-            compose.waitUntil(5_000) { vm.home.filteredRemotes.value.isEmpty() }
+            compose.onNodeWithTag("home_search_collapsed_input").performClick()
+            compose.waitForIdle()
+            compose.onNodeWithTag("home_search_expanded_input").performTextInput("no match")
+            compose.waitForIdle()
+            assertEquals("no match", vm.home.searchQuery.value)
+            compose.waitUntil(5_000) { vm.home.searchResults.value.isEmpty() }
             compose.onNode(hasText(app.getString(R.string.screen_search_empty)), useUnmergedTree = true)
                 .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
             capture("compact_${name}_after")
@@ -436,11 +440,11 @@ class RemoteListSwipeRoborazziTest {
             vm.home.setCategoryLabels(mapOf(DeviceCategory.TV to "Television"))
             vm.home.setSearchQuery("Television")
         }
-        compose.waitUntil(5_000) { vm.home.filteredRemotes.value.size == 1 }
+        compose.waitUntil(5_000) { vm.home.searchResults.value.size == 1 }
         compose.runOnIdle { vm.home.setCategoryLabels(mapOf(DeviceCategory.TV to "テレビ")) }
-        compose.waitUntil(5_000) { vm.home.filteredRemotes.value.isEmpty() }
+        compose.waitUntil(5_000) { vm.home.searchResults.value.isEmpty() }
         compose.runOnIdle { vm.home.setSearchQuery("テレビ") }
-        compose.waitUntil(5_000) { vm.home.filteredRemotes.value.size == 1 }
+        compose.waitUntil(5_000) { vm.home.searchResults.value.size == 1 }
         assertEquals("Remote", vm.home.allRemotes.value.single().name)
     }
 
@@ -825,43 +829,39 @@ class RemoteListSwipeRoborazziTest {
     @Test fun shortListDoesNotScrollOrCollapseTopBar() {
         showHome()
         val results = compose.onNodeWithTag("home_results")
-        val title = compose.onNodeWithText(app.getString(R.string.app_name))
+        val searchBar = compose.onNodeWithTag("home_search_bar")
         val fab = compose.onNodeWithContentDescription(app.getString(R.string.screen_add_remote))
         val initialResultsTop = results.fetchSemanticsNode().boundsInRoot.top
-        val initialTitleTop = title.fetchSemanticsNode().boundsInRoot.top
+        val initialBarTop = searchBar.fetchSemanticsNode().boundsInRoot.top
         val initialFabWidth = fab.fetchSemanticsNode().boundsInRoot.width
 
         results.performTouchInput { swipeUp(startY = height * 0.8f, endY = height * 0.2f, durationMillis = 300) }
         compose.waitForIdle()
 
         assertEquals(initialResultsTop, results.fetchSemanticsNode().boundsInRoot.top, 0.5f)
-        assertEquals(initialTitleTop, title.fetchSemanticsNode().boundsInRoot.top, 0.5f)
+        assertEquals(initialBarTop, searchBar.fetchSemanticsNode().boundsInRoot.top, 0.5f)
         assertEquals(initialFabWidth, fab.fetchSemanticsNode().boundsInRoot.width, 1f)
         capture("short_list_after_swipe")
     }
 
-    @Test fun longListCollapsesFabOnScrollUpAndExpandsOnScrollDownWithoutJitter() {
+    @Test fun longListKeepsFabMenuToggleStableOnScrollAndExpandsOnClick() {
         val profiles = (1..12).map { index ->
             RemoteProfile("remote_$index", "客厅设备 $index", category = DeviceCategory.TV, room = "客厅")
         }
         showHome(profiles = profiles)
         val results = compose.onNodeWithTag("home_results")
         val fab = compose.onNodeWithContentDescription(app.getString(R.string.screen_add_remote))
-        val expandedWidth = fab.fetchSemanticsNode().boundsInRoot.width
+        val initialWidth = fab.fetchSemanticsNode().boundsInRoot.width
 
-        // Swipe up (scroll down the list) -> FAB collapses and stays collapsed after scrolling stops
         results.performTouchInput { swipeUp(startY = height * 0.8f, endY = height * 0.2f, durationMillis = 300) }
         compose.waitForIdle()
-        val collapsedWidth = fab.fetchSemanticsNode().boundsInRoot.width
-        assertTrue("Expected FAB to collapse on upward swipe (expanded=$expandedWidth, collapsed=$collapsedWidth)",
-            collapsedWidth < expandedWidth - 20f)
+        assertEquals(initialWidth, fab.fetchSemanticsNode().boundsInRoot.width, 1f)
         capture("long_list_fab_collapsed")
 
-        // Swipe down (scroll back toward top) -> FAB expands and stays expanded
-        results.performTouchInput { swipeDown(startY = height * 0.2f, endY = height * 0.8f, durationMillis = 300) }
+        fab.performClick()
         compose.waitForIdle()
-        val reExpandedWidth = fab.fetchSemanticsNode().boundsInRoot.width
-        assertEquals(expandedWidth, reExpandedWidth, 1f)
+        compose.onNodeWithText(app.getString(R.string.home_action_match_remote)).assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.home_action_learn_remote)).assertIsDisplayed()
         capture("long_list_fab_expanded")
     }
 

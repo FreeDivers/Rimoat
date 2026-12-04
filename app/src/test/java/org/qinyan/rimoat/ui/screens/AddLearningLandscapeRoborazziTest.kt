@@ -126,14 +126,13 @@ class AddLearningLandscapeRoborazziTest {
         var state by mutableStateOf(AddRemoteUiState(remotes = listOf(model)))
         var saves = 0
         var selections = 0
-        var learns = 0
         compose.setContent {
             IrRemoteTheme(darkTheme = dark, dynamicColor = dynamic, pureBlackBackground = black) {
                 ProvideExpressiveCanvas {
                     Surface(Modifier.fillMaxSize(), color = ExpressiveSurface.canvas) {
                         if (state.selectedCategory == null) {
                             CategorySelectionView(listOf(category, IrCategory(2, "Air", "Air conditioner", "air")), false,
-                                { selections++; state = state.copy(selectedCategory = it) }, { learns++ })
+                                { selections++; state = state.copy(selectedCategory = it) })
                         } else {
                             ConfirmRemoteView(state, { state = state.copy(customRemoteName = it) }, { saves++ })
                         }
@@ -143,8 +142,7 @@ class AddLearningLandscapeRoborazziTest {
         }
         assertEquals(2f, app.resources.configuration.fontScale, 0f)
         capture("add_${name}_category")
-        compose.onNodeWithText(app.getString(R.string.screen_learn_physical)).performClick()
-        assertEquals(1, learns)
+        compose.onAllNodesWithText(app.getString(R.string.screen_learn_physical)).assertCountEquals(0)
         compose.onNodeWithText(category.displayName(app)).performScrollTo().performClick()
         assertEquals(1, selections)
         val save = compose.onNodeWithText(app.getString(R.string.screen_save))
@@ -191,15 +189,14 @@ class AddLearningLandscapeRoborazziTest {
         capture("preview_learning_setup")
     }
 
-    @Test fun categoriesKeepLearningEntryAboveFullWidthGrid() {
+    @Test fun categoriesRenderOnlyApplianceGridWithoutEmbeddedLearningEntry() {
         var clicks = 0
         var selected: IrCategory? = null
         show { CategorySelectionView(listOf(category, IrCategory(2, "空调", "Air conditioner", "air")), false,
             { selected = it; clicks++ }) }
         compose.onNodeWithTag("two_pane_primary").assertDoesNotExist()
-        val learning = compose.onNodeWithText(app.getString(R.string.screen_learn_physical)).fetchSemanticsNode().boundsInRoot
-        val tv = compose.onNodeWithText(category.displayName(app)).fetchSemanticsNode().boundsInRoot
-        assertTrue(learning.bottom < tv.top)
+        compose.onAllNodesWithText(app.getString(R.string.screen_learn_physical)).assertCountEquals(0)
+        compose.onNodeWithText(category.displayName(app)).assertIsDisplayed()
         capture("categories_before")
         compose.onNodeWithText(category.displayName(app)).performClick()
         assertEquals(category, selected)

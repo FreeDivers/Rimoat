@@ -128,7 +128,7 @@ class PredictiveBackRoborazziTest {
                 assertEquals("Cancellation must fully restore the Settings page", 0, changedSamples(stableSettings, frame()))
                 compose.onNodeWithContentDescription(app.getString(R.string.common_back)).performTouchInput { click() }
                 compose.onNodeWithContentDescription(app.getString(R.string.screen_settings)).assertIsDisplayed()
-                compose.onNodeWithText(app.getString(R.string.screen_add_remote)).assertIsDisplayed()
+                compose.onNodeWithText(app.getString(R.string.home_action_match_remote)).assertIsDisplayed()
             } finally {
                 compose.mainClock.autoAdvance = true
             }
@@ -155,7 +155,7 @@ class PredictiveBackRoborazziTest {
             scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
             compose.waitForIdle()
             compose.onNodeWithContentDescription(app.getString(R.string.screen_settings)).assertIsDisplayed()
-            compose.onNodeWithText(app.getString(R.string.screen_add_remote)).assertIsDisplayed()
+            compose.onNodeWithText(app.getString(R.string.home_action_match_remote)).assertIsDisplayed()
             scenario.onActivity { assertFalse("Home must leave back-to-home to Android", it.onBackPressedDispatcher.hasEnabledCallbacks()) }
             capture("settings_${name}_completed")
 
@@ -294,7 +294,7 @@ class PredictiveBackRoborazziTest {
 
     private fun awaitHome() {
         compose.waitUntil(10_000) {
-            compose.onAllNodesWithText(app.getString(R.string.screen_add_remote)).fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodesWithText(app.getString(R.string.home_action_match_remote)).fetchSemanticsNodes().isNotEmpty()
         }
         compose.waitForIdle()
     }
@@ -323,7 +323,7 @@ class PredictiveBackRoborazziTest {
         compose.mainClock.autoAdvance = true
         compose.waitForIdle()
         compose.onNodeWithContentDescription(app.getString(R.string.screen_settings)).assertIsDisplayed()
-        compose.onNodeWithText(app.getString(R.string.screen_add_remote)).assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.home_action_match_remote)).assertIsDisplayed()
         scenario.onActivity { assertFalse(it.onBackPressedDispatcher.hasEnabledCallbacks()) }
         capture("${name}_back_completed")
     }

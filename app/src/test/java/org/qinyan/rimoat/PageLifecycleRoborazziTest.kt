@@ -251,10 +251,9 @@ class PageLifecycleRoborazziTest {
     }
 
     @Test fun systemBackLeavesWizardAndRemovesDraft() {
-        launch("add").use { scenario ->
-            awaitText(R.string.screen_choose_category)
-            awaitText(R.string.screen_learn_physical)
-            compose.onNodeWithText(app.getString(R.string.screen_learn_physical)).performClick()
+        launch("list").use { scenario ->
+            awaitText(R.string.home_action_learn_remote)
+            compose.onNodeWithText(app.getString(R.string.home_action_learn_remote)).performClick()
             awaitText(R.string.screen_remote_name)
             compose.onNodeWithText(app.getString(R.string.screen_remote_name)).performTextInput("Living room remote")
             val drafts = app.filesDir.resolve("wizard-drafts")
@@ -262,7 +261,7 @@ class PageLifecycleRoborazziTest {
             capture("page_lifecycle_wizard_before_back")
 
             scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
-            awaitText(R.string.screen_choose_category)
+            awaitText(R.string.screen_no_saved_remotes)
             compose.waitUntil(10_000) { drafts.listFiles().orEmpty().none { it.extension == "json" } }
             capture("page_lifecycle_wizard_after_back")
         }
@@ -325,17 +324,14 @@ class PageLifecycleRoborazziTest {
         val profile = RemoteProfile(id = "fixture-remote", name = "Living room TV")
         runBlocking { app.repository.awaitLoaded(); app.repository.saveRemote(profile) }
         launch("list").use { scenario ->
-            awaitText(R.string.screen_search_remote)
-            compose.onNode(hasSetTextAction()).performClick()
-            compose.onNode(hasSetTextAction()).assertIsFocused()
-
+            awaitText(R.string.screen_search_short)
             compose.onNodeWithContentDescription(app.getString(R.string.screen_settings)).performClick()
             awaitText(R.string.settings_title)
             compose.onNodeWithText(app.getString(R.string.settings_title)).assertIsDisplayed()
             capture("page_lifecycle_settings_after_search")
 
             scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
-            awaitText(R.string.screen_search_remote)
+            awaitText(R.string.screen_search_short)
             compose.onNode(hasSetTextAction()).assertIsNotFocused()
         }
     }
@@ -343,10 +339,11 @@ class PageLifecycleRoborazziTest {
     @Test fun widgetIntentDuringWizardPromptsAndPreservesDraftWhenCancelled() {
         val profile = RemoteProfile(id = "fixture-remote", name = "Living room TV")
         runBlocking { app.repository.awaitLoaded(); app.repository.saveRemote(profile) }
-        launch("add").use { scenario ->
-            awaitText(R.string.screen_choose_category)
-            awaitText(R.string.screen_learn_physical)
-            compose.onNodeWithText(app.getString(R.string.screen_learn_physical)).performClick()
+        launch("list").use { scenario ->
+            awaitText(R.string.screen_search_short)
+            compose.onNodeWithContentDescription(app.getString(R.string.screen_add_remote)).performClick()
+            awaitText(R.string.home_action_learn_remote)
+            compose.onNodeWithText(app.getString(R.string.home_action_learn_remote)).performClick()
             awaitText(R.string.screen_remote_name)
             compose.onNodeWithText(app.getString(R.string.screen_remote_name)).performTextInput("Living room remote")
             val drafts = app.filesDir.resolve("wizard-drafts")

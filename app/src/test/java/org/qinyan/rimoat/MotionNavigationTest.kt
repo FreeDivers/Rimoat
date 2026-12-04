@@ -42,10 +42,10 @@ class MotionNavigationTest {
         ), states)
     }
 
-    @Test fun wizardReturnsToAddInTheOppositeDirection() {
+    @Test fun wizardReturnsDirectlyToHomeInTheOppositeDirection() {
         val wizard = AppScreen.CustomRemoteWizard(sessionId = "test")
-        assertEquals(AppScreen.AddRemote, wizard.backDestination())
-        assertNotEquals(wizard, AppScreen.AddRemote.backDestination())
+        assertEquals(AppScreen.RemoteList, wizard.backDestination())
+        assertNotEquals(wizard, AppScreen.RemoteList.backDestination())
         assertNotEquals(AppScreen.RemoteControl("saved"), wizard.backDestination())
     }
 
