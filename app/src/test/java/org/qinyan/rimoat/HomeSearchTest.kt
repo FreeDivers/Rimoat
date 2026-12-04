@@ -1,0 +1,267 @@
+package org.qinyan.rimoat
+
+import android.content.Context
+import android.content.ContextWrapper
+import androidx.lifecycle.ViewModelStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.qinyan.rimoat.data.DeviceCategory
+import org.qinyan.rimoat.data.RemoteButton
+import org.qinyan.rimoat.data.RemoteProfile
+import org.qinyan.rimoat.data.RemoteRepository
+import org.qinyan.rimoat.data.expandSearchQueries
+import org.qinyan.rimoat.data.matchingJapaneseBrandIds
+import org.qinyan.rimoat.data.normalizeHiraganaToKatakana
+import org.qinyan.rimoat.data.db.IrBrand
+import org.qinyan.rimoat.data.db.IrCatalog
+import org.qinyan.rimoat.data.db.IrCategory
+import org.qinyan.rimoat.data.db.IrRemoteModel
+import org.qinyan.rimoat.hardware.IrTransmitterManager
+import org.qinyan.rimoat.ui.motion.backPreview
+import org.qinyan.rimoat.ui.viewmodel.AddRemoteStep
+import org.qinyan.rimoat.ui.viewmodel.AddRemoteViewModel
+import org.qinyan.rimoat.ui.viewmodel.HomeSearchFilter
+import org.qinyan.rimoat.ui.viewmodel.RemoteListViewModel
+import java.nio.file.Files
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class HomeSearchTest {
+    @get:Rule
+    val strings = org.qinyan.rimoat.testing.AppStringsResourceRule()
+
+    @Test
+    fun hiraganaNormalizesToKatakanaAndMatchesJapaneseBrandAliases() {
+        assertEquals("パナソニック", normalizeHiraganaToKatakana("ぱなそにっく"))
+        assertEquals("ソニー", normalizeHiraganaToKatakana("そにー"))
+        assertTrue(48 in matchingJapaneseBrandIds("パナソニック"))
+        assertTrue(48 in matchingJapaneseBrandIds("ぱなそにっく"))
+        assertTrue(59 in matchingJapaneseBrandIds("そにー"))
+        assertTrue(61 in matchingJapaneseBrandIds("東芝"))
+        assertTrue(18 in matchingJapaneseBrandIds("だいきん"))
+        assertTrue(expandSearchQueries("ぱなそにっく").contains("パナソニック"))
+    }
+
+    @Test
+    fun searchRoomsBackDestinationReturnsToRemoteListWhileSettingsRoomsReturnsToSettings() {
+        assertEquals(AppScreen.Settings, AppScreen.Rooms.backDestination())
+        assertEquals(AppScreen.RemoteList, AppScreen.SearchRooms.backDestination())
+    }
+
+    @Test
+    fun homeSearchFiltersRoomsPopularBrandsAndJapaneseAliases() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        val dir = Files.createTempDirectory("home-search-test-").toFile()
+        val store = ViewModelStore()
+        try {
+            val context = object : ContextWrapper(null) {
+                override fun getFilesDir() = dir
+                override fun getApplicationContext(): Context = this
+            }
+            val repo = RemoteRepository(context)
+            repo.awaitLoaded()
+            repo.editRoom(null, "Living Room")
+            repo.editRoom(null, "Empty Study")
+            val panasonic = RemoteProfile(
+                id = "r1",
+                name = "Living AC",
+                brand = "松下",
+                brandIdx = 48,
+                category = DeviceCategory.AC,
+                room = "Living Room"
+            )
+            val sony = RemoteProfile(
+                id = "r2",
+                name = "Bedroom TV",
+                brand = "索尼",
+                brandIdx = 59,
+                category = DeviceCategory.TV,
+                room = ""
+            )
+            repo.saveRemote(panasonic)
+            repo.saveRemote(sony)
+
+            val popular = listOf(
+                IrBrand(483, "小米", "Xiaomi", "xiaomi", 25),
+                IrBrand(59, "索尼", "Sony", "suoni", 158)
+            )
+            val catalogBrands = mapOf(
+                48 to IrBrand(48, "松下", "Panasonic", "songxia", 76),
+                59 to IrBrand(59, "索尼", "Sony", "suoni", 158)
+            )
+
+            val vm = RemoteListViewModel(
+                repository = repo,
+                transmitterManager = IrTransmitterManager(context),
+                loadBrands = { ids -> catalogBrands.filterKeys { it in ids } },
+                searchCatalogBrands = { query, _ ->
+                    if (query.contains("sony", ignoreCase = true) || query.contains("そにー") || query.contains("ソニー")) {
+                        listOf(catalogBrands.getValue(59))
+                    } else {
+                        emptyList()
+                    }
+                },
+                loadPopularBrands = { popular }
+            ).also { store.put("home", it) }
+
+            val collectors = listOf(
+                backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.searchResults.collect {} },
+                backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.roomSearchResults.collect {} },
+                backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.brandSearchResults.collect {} },
+                backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.activeRoomRemotes.collect {} }
+            )
+            runCurrent()
+
+            // Default empty query & empty filters: shows all remotes, no rooms, no brands.
+            assertEquals(2, vm.searchResults.first { it.size == 2 }.size)
+            assertTrue(vm.roomSearchResults.value.isEmpty())
+            assertTrue(vm.brandSearchResults.value.isEmpty())
+
+            // Toggle ROOMS chip with empty query: lists all rooms including empty ones, hides remotes.
+            vm.toggleSearchFilter(HomeSearchFilter.ROOMS)
+            runCurrent()
+            val allRooms = vm.roomSearchResults.first { it.size == 2 }
+            assertEquals(mapOf("Living Room" to 1, "Empty Study" to 0), allRooms.associate { it.name to it.remoteCount })
+            assertTrue(vm.searchResults.first { it.isEmpty() }.isEmpty())
+
+            // Toggle BRANDS chip alongside ROOMS (multi-select): shows rooms + popular brands.
+            vm.toggleSearchFilter(HomeSearchFilter.BRANDS)
+            runCurrent()
+            assertEquals(popular, vm.brandSearchResults.first { it.size == 2 })
+
+            // Toggle both off -> back to empty set (all).
+            vm.clearSearchFilters()
+            runCurrent()
+            assertTrue(vm.brandSearchResults.first { it.isEmpty() }.isEmpty())
+
+            // Searching with Japanese Hiragana matches both saved Sony remote and catalog Sony brand.
+            vm.setSearchQuery("そにー")
+            advanceTimeBy(200)
+            runCurrent()
+            assertEquals(listOf("r2"), vm.searchResults.first { it.size == 1 }.map { it.id })
+            assertEquals(listOf(59), vm.brandSearchResults.first { it.size == 1 }.map { it.brandIdx })
+
+            // Searching empty room name finds it.
+            vm.setSearchQuery("Empty Study")
+            advanceTimeBy(200)
+            runCurrent()
+            val matchedEmptyRoom = vm.roomSearchResults.first { it.size == 1 }
+            assertEquals("Empty Study", matchedEmptyRoom.single().name)
+            assertEquals(0, matchedEmptyRoom.single().remoteCount)
+
+            // Opening a room populates activeRoomRemotes.
+            vm.openSearchRoom("Living Room")
+            runCurrent()
+            assertEquals(listOf("r1"), vm.activeRoomRemotes.first { it.size == 1 }.map { it.id })
+            vm.closeSearchRoom()
+            runCurrent()
+            assertNull(vm.activeSearchRoom.value)
+
+            collectors.forEach { it.cancel() }
+            store.clear()
+            runCurrent()
+        } finally {
+            store.clear()
+            Dispatchers.resetMain()
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun startFromBrandSkipsCategoryWhenSingleCategoryAndFiltersWhenMultiple() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        val dir = Files.createTempDirectory("brand-start-test-").toFile()
+        val store = ViewModelStore()
+        try {
+            val context = object : ContextWrapper(null) {
+                override fun getFilesDir() = dir
+                override fun getApplicationContext(): Context = this
+            }
+            val tv = IrCategory(1, "电视", "TV", "tv")
+            val ac = IrCategory(2, "空调", "AC", "air")
+            val singleCatBrand = IrBrand(18, "大金", "Daikin", "daijin", 10)
+            val multiCatBrand = IrBrand(483, "小米", "Xiaomi", "xiaomi", 25)
+
+            val fakeCatalog = object : IrCatalog {
+                override suspend fun getCategories(): List<IrCategory> = listOf(tv, ac)
+                override suspend fun getBrandsForCategory(categoryId: Int, searchQuery: String): List<IrBrand> =
+                    listOf(singleCatBrand, multiCatBrand)
+
+                override suspend fun getCategoriesForBrand(brandIdx: Int): List<IrCategory> = when (brandIdx) {
+                    18 -> listOf(ac)
+                    483 -> listOf(tv, ac)
+                    else -> emptyList()
+                }
+
+                override suspend fun getRemotesForBrand(categoryId: Int, brandIdx: Int): List<IrRemoteModel> =
+                    listOf(IrRemoteModel("R_${categoryId}_${brandIdx}", categoryId, "Cat", brandIdx, "B", "B", 1, "M1", 1))
+
+                override suspend fun getTestKeysForRemote(remoteId: String): Pair<RemoteButton?, RemoteButton?> =
+                    RemoteButton(id = "power", label = "Power", rawPattern = listOf(9000, 4500)) to null
+
+                override suspend fun buildRemoteProfile(model: IrRemoteModel, customName: String?): RemoteProfile =
+                    RemoteProfile(
+                        id = model.remoteId,
+                        name = customName ?: model.brandCn,
+                        brand = model.brandCn,
+                        brandIdx = model.brandIdx,
+                        buttons = listOf(RemoteButton(id = "power", label = "Power", rawPattern = listOf(9000, 4500)))
+                    )
+            }
+
+            val vm = AddRemoteViewModel(
+                irDbRepository = fakeCatalog,
+                remoteRepository = RemoteRepository(context),
+                transmitterManager = IrTransmitterManager(context)
+            ).also { store.put("add", it) }
+            runCurrent()
+
+            // Single-category brand jumps directly to WIZARD and back exits straight to home.
+            vm.startFromBrand(singleCatBrand)
+            runCurrent()
+            assertEquals(AddRemoteStep.WIZARD, vm.uiState.value.step)
+            assertEquals(ac, vm.uiState.value.selectedCategory)
+            assertEquals(singleCatBrand, vm.uiState.value.lockedBrand)
+            assertNull(vm.uiState.value.backPreview())
+            assertFalse(vm.handleBack())
+
+            // Multi-category brand lands on CATEGORY with only its supported categories.
+            vm.startFromBrand(multiCatBrand)
+            runCurrent()
+            assertEquals(AddRemoteStep.CATEGORY, vm.uiState.value.step)
+            assertEquals(listOf(tv, ac), vm.uiState.value.categories)
+            assertEquals(multiCatBrand, vm.uiState.value.lockedBrand)
+
+            // Selecting a category skips BRAND and goes straight to WIZARD.
+            vm.selectCategory(tv)
+            runCurrent()
+            assertEquals(AddRemoteStep.WIZARD, vm.uiState.value.step)
+            assertEquals(tv, vm.uiState.value.selectedCategory)
+            assertEquals(AddRemoteStep.CATEGORY, vm.uiState.value.backPreview()?.step)
+
+            // Pressing back from WIZARD returns to CATEGORY (skipping BRAND).
+            assertTrue(vm.handleBack())
+            assertEquals(AddRemoteStep.CATEGORY, vm.uiState.value.step)
+        } finally {
+            store.clear()
+            Dispatchers.resetMain()
+            dir.deleteRecursively()
+        }
+    }
+}
