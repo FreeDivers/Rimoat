@@ -2,7 +2,6 @@
 
 package org.qinyan.rimoat.ui.screens
 
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.horizontalScroll
@@ -227,8 +226,18 @@ internal fun RoomAndSortBar(
             animationSpec = motion.defaultSpatialSpec(),
             label = "RoomFilterWidth"
         )
-        val sortWidth = with(density) { sortTextWidth.toDp() } + 64.dp
-        val expandedSort = maxWidth >= 300.dp && targetRoomWidth + 8.dp + sortWidth <= maxWidth
+        val expandedSortWidth = maxOf(
+            ButtonDefaults.MinWidth,
+            with(density) { sortTextWidth.toDp() } + 56.dp
+        )
+        val expandedSort = maxWidth >= 300.dp && targetRoomWidth + 8.dp + expandedSortWidth <= maxWidth
+        val targetSortWidth = (if (expandedSort) expandedSortWidth else ButtonDefaults.MinWidth)
+            .coerceAtMost(maxWidth)
+        val animatedSortWidth by animateDpAsState(
+            targetValue = targetSortWidth,
+            animationSpec = motion.defaultSpatialSpec(),
+            label = "SortFilterWidth"
+        )
         val buttonPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
@@ -290,11 +299,11 @@ internal fun RoomAndSortBar(
                 }
             }
         }
-        Box(Modifier.animateContentSize(motion.defaultSpatialSpec())) {
+        Box(Modifier.width(animatedSortWidth)) {
             val sortActive = recentFirst
             FilledTonalButton(
                 onClick = { showSort = true },
-                modifier = Modifier.heightIn(min = 48.dp).semantics {
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics {
                     contentDescription = sortLabel
                     stateDescription = sortStateLabel
                 },
@@ -309,9 +318,11 @@ internal fun RoomAndSortBar(
                 if (expandedSort) {
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        sortStateLabel,
+                        text = sortStateLabel,
+                        modifier = Modifier.weight(1f, fill = false),
                         style = MaterialTheme.typography.labelLarge,
                         maxLines = 1,
+                        softWrap = false,
                         overflow = TextOverflow.Ellipsis
                     )
                 }

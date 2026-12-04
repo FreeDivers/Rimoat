@@ -59,6 +59,91 @@ class RoomAndSortBarRoborazziTest {
     @Config(qualifiers = "en-w411dp-h891dp-mdpi")
     fun shortAndLongRoomSelectionAnimatesWidthAndGapEn() = exerciseRoomAndSortBar("en")
 
+    @Test
+    fun sortSelectionAnimatesWidthBothWaysZh() = exerciseSortAnimation()
+
+    @Test
+    @Config(qualifiers = "en-w411dp-h891dp-mdpi")
+    fun sortSelectionAnimatesWidthBothWaysEn() = exerciseSortAnimation()
+
+    private fun exerciseSortAnimation() {
+        AppStrings.initialize(app)
+        val sortDesc = app.getString(R.string.screen_sort)
+        val defaultSortLabel = app.getString(R.string.screen_default_sort)
+        val recentSortLabel = app.getString(R.string.screen_recent)
+        var recentFirst by mutableStateOf(false)
+
+        compose.setContent {
+            IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                ProvideExpressiveCanvas {
+                    Box(Modifier.fillMaxWidth()) {
+                        RoomAndSortBar(
+                            rooms = emptyList(),
+                            selectedRoom = null,
+                            recentFirst = recentFirst,
+                            onSelectRoom = {},
+                            onSetRecentFirst = { recentFirst = it }
+                        )
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+
+        val nameBounds = compose.onNodeWithContentDescription(sortDesc)
+            .fetchSemanticsNode().boundsInRoot
+
+        // Switch from Name -> Recently used and verify mid-animation expansion.
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithContentDescription(sortDesc).performClick()
+        compose.mainClock.advanceTimeBy(120)
+        compose.waitForIdle()
+        compose.onNodeWithText(recentSortLabel).assertIsDisplayed().performClick()
+        compose.mainClock.advanceTimeBy(48)
+        compose.waitForIdle()
+        val midExpandWidth = compose.onNodeWithContentDescription(sortDesc)
+            .fetchSemanticsNode().boundsInRoot.width
+
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        val recentBounds = compose.onNodeWithContentDescription(sortDesc)
+            .fetchSemanticsNode().boundsInRoot
+
+        assertTrue(
+            "Expected sort button to expand for '$recentSortLabel' (${recentBounds.width} > ${nameBounds.width})",
+            recentBounds.width > nameBounds.width + 10f
+        )
+        assertTrue(
+            "Expected sort expanding animation to pass through intermediate width (start=${nameBounds.width}, mid=$midExpandWidth, end=${recentBounds.width})",
+            midExpandWidth > nameBounds.width && midExpandWidth < recentBounds.width
+        )
+
+        // Switch back from Recently used -> Name and verify mid-animation shrink.
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithContentDescription(sortDesc).performClick()
+        compose.mainClock.advanceTimeBy(120)
+        compose.waitForIdle()
+        compose.onNodeWithText(defaultSortLabel).assertIsDisplayed().performClick()
+        compose.mainClock.advanceTimeBy(48)
+        compose.waitForIdle()
+        val midShrinkWidth = compose.onNodeWithContentDescription(sortDesc)
+            .fetchSemanticsNode().boundsInRoot.width
+
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        val backToNameBounds = compose.onNodeWithContentDescription(sortDesc)
+            .fetchSemanticsNode().boundsInRoot
+
+        assertTrue(
+            "Expected sort button to shrink back for '$defaultSortLabel' (${backToNameBounds.width} < ${recentBounds.width})",
+            backToNameBounds.width < recentBounds.width - 10f
+        )
+        assertTrue(
+            "Expected sort shrinking animation to pass through intermediate width (start=${recentBounds.width}, mid=$midShrinkWidth, end=${backToNameBounds.width})",
+            midShrinkWidth < recentBounds.width && midShrinkWidth > backToNameBounds.width
+        )
+    }
+
     private fun exerciseRoomAndSortBar(localeTag: String) {
         AppStrings.initialize(app)
         val roomDesc = app.getString(R.string.screen_room)
