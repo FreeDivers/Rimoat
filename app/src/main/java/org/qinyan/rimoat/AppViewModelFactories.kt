@@ -79,7 +79,8 @@ internal class AppViewModelFactories(private val app: IrRemoteApplication) {
                     learnerManager = app.learnerManager,
                     initialCategory = screen.category,
                     draftFile = WizardDrafts.file(app.filesDir, screen.sessionId),
-                    brandLibrary = app.irDatabaseRepository
+                    brandLibrary = app.irDatabaseRepository,
+                    initialBrand = screen.initialBrand
                 )
             }
         })[CustomRemoteWizardViewModel::class.java]

@@ -4,6 +4,7 @@ package org.qinyan.rimoat.ui.screens
 
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -21,9 +22,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.MeetingRoom
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Sensors
+import androidx.compose.material.icons.rounded.SettingsRemote
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
@@ -32,6 +35,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -47,11 +54,14 @@ import org.qinyan.rimoat.i18n.asString
 import org.qinyan.rimoat.i18n.displayText
 import org.qinyan.rimoat.ui.components.ActionIconButton
 import org.qinyan.rimoat.ui.components.CategoryIconBadge
+import org.qinyan.rimoat.ui.components.ExpressiveDropdownMenu
+import org.qinyan.rimoat.ui.components.ExpressiveMenuItem
 import org.qinyan.rimoat.ui.components.ExpressiveSegmentedSurface
 import org.qinyan.rimoat.ui.components.ExpressiveShapeTokens
 import org.qinyan.rimoat.ui.components.SectionHeader
 import org.qinyan.rimoat.ui.components.scrollEdgeFade
 import org.qinyan.rimoat.ui.motion.AppMotion
+import org.qinyan.rimoat.ui.motion.LocalMotionActive
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 import org.qinyan.rimoat.ui.theme.Spacing
 import org.qinyan.rimoat.ui.viewmodel.HomeSearchFilter
@@ -79,6 +89,7 @@ internal fun HomeSearchBody(
     onCloseRoom: () -> Unit,
     onManageRoomsClick: () -> Unit,
     onBrandClick: (IrBrand) -> Unit,
+    onLearnBrandClick: (IrBrand) -> Unit = {},
     onMatchRemote: () -> Unit,
     onLearnRemote: () -> Unit
 ) {
@@ -205,6 +216,7 @@ internal fun HomeSearchBody(
                             index = index,
                             count = brandResults.size,
                             onClick = { onBrandClick(brand) },
+                            onLearnClick = { onLearnBrandClick(brand) },
                             modifier = Modifier.animateItem(
                                 fadeInSpec = motion.defaultEffectsSpec(),
                                 placementSpec = motion.defaultSpatialSpec(),
@@ -331,8 +343,10 @@ private fun HomeSearchBrandRow(
     index: Int,
     count: Int,
     onClick: () -> Unit,
+    onLearnClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var showActions by remember { mutableStateOf(false) }
     ExpressiveSegmentedSurface(
         index = index,
         count = count,
@@ -343,7 +357,7 @@ private fun HomeSearchBrandRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 60.dp)
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             BrandMark(brand)
@@ -357,11 +371,42 @@ private fun HomeSearchBrandRow(
                 modifier = Modifier.weight(1f)
             )
             Spacer(Modifier.width(8.dp))
-            Icon(
-                imageVector = Icons.Rounded.Add,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary
-            )
+            Box {
+                ActionIconButton(
+                    label = stringResource(R.string.control_more_options),
+                    onClick = { showActions = true }
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.MoreVert,
+                        contentDescription = null
+                    )
+                }
+                ExpressiveDropdownMenu(
+                    expanded = LocalMotionActive.current && showActions,
+                    onDismissRequest = { showActions = false }
+                ) {
+                    ExpressiveMenuItem(
+                        onClick = {
+                            showActions = false
+                            onClick()
+                        },
+                        text = { Text(stringResource(R.string.home_action_match_remote)) },
+                        leadingIcon = { Icon(Icons.Rounded.SettingsRemote, contentDescription = null) },
+                        index = 0,
+                        count = 2
+                    )
+                    ExpressiveMenuItem(
+                        onClick = {
+                            showActions = false
+                            onLearnClick()
+                        },
+                        text = { Text(stringResource(R.string.home_action_learn_remote)) },
+                        leadingIcon = { Icon(Icons.Rounded.Sensors, contentDescription = null) },
+                        index = 1,
+                        count = 2
+                    )
+                }
+            }
         }
     }
 }

@@ -141,4 +141,32 @@ class MotionNavigationTest {
             assertTrue(direction * pageOffset(-0.0001f, true, true, direction) < 0f)
         }
     }
+
+    @Test fun wizardScreenEncodeDecodePreservesInitialBrandAndSupportsLegacyFormat() {
+        val brand = IrBrand(59, "索尼", "Sony", "suoni", 158)
+        val withBrand = AppScreen.CustomRemoteWizard(
+            category = org.qinyan.rimoat.data.DeviceCategory.TV,
+            sessionId = "sess-brand",
+            initialBrand = brand
+        )
+        assertEquals(withBrand, decodeScreen(encodeScreen(withBrand)))
+
+        val withoutBrand = AppScreen.CustomRemoteWizard(
+            category = org.qinyan.rimoat.data.DeviceCategory.CUSTOM,
+            sessionId = "sess-plain"
+        )
+        val encodedPlain = encodeScreen(withoutBrand)
+        assertEquals(3, encodedPlain.size)
+        assertEquals(withoutBrand, decodeScreen(encodedPlain))
+
+        val legacyDecoded = decodeScreen(listOf("wizard", "AC", "sess-legacy"))
+        assertEquals(
+            AppScreen.CustomRemoteWizard(
+                category = org.qinyan.rimoat.data.DeviceCategory.AC,
+                sessionId = "sess-legacy",
+                initialBrand = null
+            ),
+            legacyDecoded
+        )
+    }
 }

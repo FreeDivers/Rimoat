@@ -87,6 +87,8 @@ data class CustomRemoteWizardUiState(
     val room: String = "",
     val brand: String = "",
     val catalogBrand: org.qinyan.rimoat.data.db.IrBrand? = null,
+    val initialBrand: String = "",
+    val initialCatalogBrandIdx: Int? = null,
     val category: DeviceCategory = DeviceCategory.CUSTOM,
     val keyQueue: List<WizardKeyItem> = emptyList(),
     val currentIndex: Int = 0,
@@ -120,11 +122,14 @@ data class CustomRemoteWizardUiState(
                 it.id.startsWith("custom_")
         }
 
+    private val hasBrandProgress: Boolean
+        get() = brand.trim() != initialBrand.trim() || catalogBrand?.brandIdx != initialCatalogBrandIdx
+
     val hasDraftProgress: Boolean
         get() = step != WizardStep.SETUP ||
             remoteName.isNotBlank() ||
             room.isNotBlank() ||
-            brand.isNotBlank() ||
+            hasBrandProgress ||
             hasLearningProgress
 }
 
@@ -140,7 +145,9 @@ private data class WizardDraftSnapshot(
     val applianceType: ApplianceType?,
     val templateApplianceType: ApplianceType?,
     val keySchemaVersion: Int,
-    val catalogBrand: org.qinyan.rimoat.data.db.IrBrand? = null
+    val catalogBrand: org.qinyan.rimoat.data.db.IrBrand? = null,
+    val initialBrand: String = "",
+    val initialCatalogBrandIdx: Int? = null
 )
 
 private fun CustomRemoteWizardUiState.toDraftSnapshot(): WizardDraftSnapshot = WizardDraftSnapshot(
@@ -149,6 +156,8 @@ private fun CustomRemoteWizardUiState.toDraftSnapshot(): WizardDraftSnapshot = W
     room = room,
     brand = brand,
     catalogBrand = catalogBrand,
+    initialBrand = initialBrand,
+    initialCatalogBrandIdx = initialCatalogBrandIdx,
     category = category,
     keyQueue = keyQueue,
     currentIndex = currentIndex,
@@ -197,7 +206,8 @@ class CustomRemoteWizardViewModel(
     val initialCategory: DeviceCategory = DeviceCategory.CUSTOM,
     private val savedStateHandle: SavedStateHandle? = null,
     private val draftFile: File? = null,
-    private val brandLibrary: org.qinyan.rimoat.data.db.IrCatalog? = null
+    private val brandLibrary: org.qinyan.rimoat.data.db.IrCatalog? = null,
+    val initialBrand: org.qinyan.rimoat.data.db.IrBrand? = null
 ) : ViewModel() {
 
     private val draftJson = Json { ignoreUnknownKeys = true }
@@ -224,8 +234,15 @@ class CustomRemoteWizardViewModel(
     private val shouldRestoreFromDisk: Boolean = initialInlineState == null &&
         (draftFile != null || (initialSavedState == LOCAL_DRAFT_MARKER && resolvedDraftFile != null))
 
+    private val initialBrandName: String = initialBrand?.canonicalName.orEmpty()
+    private val initialCatalogBrandIdx: Int? = initialBrand?.brandIdx
+
     private val _uiState = MutableStateFlow(
         initialInlineState ?: CustomRemoteWizardUiState(
+            brand = initialBrandName,
+            catalogBrand = initialBrand,
+            initialBrand = initialBrandName,
+            initialCatalogBrandIdx = initialCatalogBrandIdx,
             category = initialCategory,
             templateApplianceType = ApplianceType.fromCategory(initialCategory),
             keySchemaVersion = 1,
@@ -880,6 +897,10 @@ class CustomRemoteWizardViewModel(
         cancelTest()
         cancelCurrentKeyLearning()
         _uiState.value = CustomRemoteWizardUiState(
+            brand = initialBrandName,
+            catalogBrand = initialBrand,
+            initialBrand = initialBrandName,
+            initialCatalogBrandIdx = initialCatalogBrandIdx,
             category = category,
             templateApplianceType = ApplianceType.fromCategory(category),
             keySchemaVersion = 1,

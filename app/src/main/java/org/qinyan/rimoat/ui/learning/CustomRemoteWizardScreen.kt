@@ -70,6 +70,7 @@ import org.qinyan.rimoat.ui.theme.Spacing
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 import org.qinyan.rimoat.ui.theme.ProvideExpressiveCanvas
 import org.qinyan.rimoat.ui.motion.MotionAlertDialog
+import org.qinyan.rimoat.ui.screens.chooseCategoryTitle
 
 @Composable
 internal fun ApplianceType.label(): String = stringResource(when (this) {
@@ -175,7 +176,7 @@ fun CustomRemoteWizardScreen(viewModel: CustomRemoteWizardViewModel, onBack: () 
             },
             topBar = {
                 val title = when (page.step) {
-                    WizardStep.SETUP -> stringResource(R.string.screen_choose_category)
+                    WizardStep.SETUP -> chooseCategoryTitle(page.catalogBrand)
                     WizardStep.LEARNING -> stringResource(R.string.screen_learn_buttons)
                     WizardStep.REVIEW -> stringResource(R.string.screen_save_remote)
                 }

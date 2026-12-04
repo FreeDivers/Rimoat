@@ -82,6 +82,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.Json
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import java.util.UUID
@@ -102,11 +103,14 @@ sealed interface AppScreen {
     object AddRemote : AppScreen
     data class CustomRemoteWizard(
         val category: DeviceCategory = DeviceCategory.CUSTOM,
-        val sessionId: String = UUID.randomUUID().toString()
+        val sessionId: String = UUID.randomUUID().toString(),
+        val initialBrand: IrBrand? = null
     ) : AppScreen
 }
 
-private fun encodeScreen(screen: AppScreen): List<String> = when (screen) {
+private val ScreenJson = Json { ignoreUnknownKeys = true }
+
+internal fun encodeScreen(screen: AppScreen): List<String> = when (screen) {
     AppScreen.Rooms -> listOf("rooms")
     AppScreen.SearchRooms -> listOf("search_rooms")
     AppScreen.Trash -> listOf("trash")
@@ -117,10 +121,15 @@ private fun encodeScreen(screen: AppScreen): List<String> = when (screen) {
     AppScreen.RemoteList -> listOf("list")
     AppScreen.AddRemote -> listOf("add")
     is AppScreen.RemoteControl -> listOf("control", screen.remoteId)
-    is AppScreen.CustomRemoteWizard -> listOf("wizard", screen.category.name, screen.sessionId)
+    is AppScreen.CustomRemoteWizard -> buildList {
+        add("wizard")
+        add(screen.category.name)
+        add(screen.sessionId)
+        screen.initialBrand?.let { add(ScreenJson.encodeToString(IrBrand.serializer(), it)) }
+    }
 }
 
-private fun decodeScreen(values: List<String>): AppScreen = when (values.firstOrNull()) {
+internal fun decodeScreen(values: List<String>): AppScreen = when (values.firstOrNull()) {
     "control" -> AppScreen.RemoteControl(values[1])
     "rooms" -> AppScreen.Rooms
     "search_rooms" -> AppScreen.SearchRooms
@@ -130,7 +139,13 @@ private fun decodeScreen(values: List<String>): AppScreen = when (values.firstOr
     "licenses" -> AppScreen.OpenSourceLicenses
     "license" -> AppScreen.LibraryLicense(values[1])
     "add" -> AppScreen.AddRemote
-    "wizard" -> AppScreen.CustomRemoteWizard(DeviceCategory.valueOf(values[1]), values[2])
+    "wizard" -> AppScreen.CustomRemoteWizard(
+        category = DeviceCategory.valueOf(values[1]),
+        sessionId = values[2],
+        initialBrand = values.getOrNull(3)?.let { encoded ->
+            runCatching { ScreenJson.decodeFromString(IrBrand.serializer(), encoded) }.getOrNull()
+        }
+    )
     else -> AppScreen.RemoteList
 }
 
@@ -411,6 +426,9 @@ internal fun AppNavHost(
                         pendingAddBrand = brand
                         addFlowInitialized = true
                         navigate(AppScreen.AddRemote, true)
+                    },
+                    onLearnBrandClick = { brand ->
+                        navigate(AppScreen.CustomRemoteWizard(initialBrand = brand), true)
                     },
                     onManageRoomsClick = {
                         navigate(AppScreen.SearchRooms, true)

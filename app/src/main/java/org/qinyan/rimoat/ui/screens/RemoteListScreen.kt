@@ -149,6 +149,7 @@ fun RemoteListScreen(
     onLearnRemoteClick: () -> Unit = {},
     onSettingsClick: () -> Unit = {},
     onBrandClick: (IrBrand) -> Unit = {},
+    onLearnBrandClick: (IrBrand) -> Unit = {},
     onManageRoomsClick: () -> Unit = {},
     backupViewModel: BackupViewModel,
     flightRemoteId: String? = null,
@@ -904,6 +905,11 @@ fun RemoteListScreen(
                                 keyboard?.hide()
                                 scope.launch { searchBarState.animateToCollapsed() }
                                 onBrandClick(brand)
+                            },
+                            onLearnBrandClick = { brand ->
+                                keyboard?.hide()
+                                scope.launch { searchBarState.animateToCollapsed() }
+                                onLearnBrandClick(brand)
                             },
                             onMatchRemote = {
                                 scope.launch { searchBarState.animateToCollapsed() }

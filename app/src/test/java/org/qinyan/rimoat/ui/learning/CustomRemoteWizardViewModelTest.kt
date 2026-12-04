@@ -863,6 +863,51 @@ class CustomRemoteWizardViewModelTest {
         assertTrue(vm.uiState.value.errorMessage !is UiText.Dynamic)
     }
 
+    @Test fun initialBrandPrefillSupportsSilentExitAndWritesBrandIdxOnSave() {
+        val sony = org.qinyan.rimoat.data.db.IrBrand(59, "索尼", "Sony", "suoni", 158)
+        val vm = tracked(CustomRemoteWizardViewModel(learnerManager = learnerManager, initialBrand = sony))
+
+        assertEquals(WizardStep.SETUP, vm.uiState.value.step)
+        assertEquals(sony, vm.uiState.value.catalogBrand)
+        assertEquals("索尼", vm.uiState.value.brand)
+        assertFalse(vm.uiState.value.hasLearningProgress)
+        assertFalse(vm.uiState.value.hasDraftProgress)
+        assertFalse(vm.handleBack())
+
+        // Entering learning and backing out without learning keys restores silent exit.
+        vm.selectApplianceTypeAndStart(ApplianceType.TV)
+        assertTrue(vm.uiState.value.hasDraftProgress)
+        assertTrue(vm.handleBack())
+        assertEquals(WizardStep.SETUP, vm.uiState.value.step)
+        assertFalse(vm.uiState.value.hasDraftProgress)
+
+        // Modifying the prefilled brand enables draft protection.
+        vm.setBrand("索尼自定义")
+        assertTrue(vm.uiState.value.hasDraftProgress)
+
+        // Reset restores initial brand and silent exit.
+        vm.reset()
+        assertEquals(sony, vm.uiState.value.catalogBrand)
+        assertEquals("索尼", vm.uiState.value.brand)
+        assertFalse(vm.uiState.value.hasDraftProgress)
+
+        // Learning a key enables draft protection and saving writes brandIdx.
+        vm.selectApplianceTypeAndStart(ApplianceType.TV)
+        learnCurrentKey(vm)
+        assertTrue(vm.uiState.value.hasDraftProgress)
+        vm.finishEarly()
+        assertEquals(WizardStep.REVIEW, vm.uiState.value.step)
+        assertEquals(sony, vm.uiState.value.catalogBrand)
+        assertEquals("索尼", vm.uiState.value.brand)
+
+        vm.setRemoteName("客厅电视")
+        var saved: RemoteProfile? = null
+        vm.saveRemote { saved = it }
+        assertTrue(awaitCondition { saved != null })
+        assertEquals("索尼", saved!!.brand)
+        assertEquals(59, saved!!.brandIdx)
+    }
+
     private fun learnCurrentKey(vm: CustomRemoteWizardViewModel): IrSignal.Raw {
         val signal = IrSignal.Raw(38000, intArrayOf(9000, 4500, 560, 560 + vm.uiState.value.currentIndex * 10))
         learnerManager.mockLearner.triggerManualSignal(signal)

@@ -3,9 +3,15 @@ package org.qinyan.rimoat.ui.screens
 import android.app.Application
 import android.os.Looper
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -13,6 +19,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.lifecycle.ViewModelStore
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.LosslessWebPImageIoFormat
 import com.github.takahirom.roborazzi.RoborazziOptions
@@ -25,20 +32,28 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.ErrorCollector
 import org.junit.runner.RunWith
 import org.qinyan.rimoat.R
+import org.qinyan.rimoat.data.ApplianceType
 import org.qinyan.rimoat.data.BackupFileStore
 import org.qinyan.rimoat.data.DeviceCategory
 import org.qinyan.rimoat.data.RemoteProfile
 import org.qinyan.rimoat.data.RemoteRepository
 import org.qinyan.rimoat.data.ThemePreferences
 import org.qinyan.rimoat.data.db.IrBrand
+import org.qinyan.rimoat.hardware.IrSignal
 import org.qinyan.rimoat.hardware.IrTransmitterManager
+import org.qinyan.rimoat.hardware.learning.IrLearnerManager
 import org.qinyan.rimoat.i18n.AppStrings
 import org.qinyan.rimoat.testing.collectScreenshotDifference
+import org.qinyan.rimoat.ui.learning.CustomRemoteWizardScreen
+import org.qinyan.rimoat.ui.learning.CustomRemoteWizardViewModel
+import org.qinyan.rimoat.ui.learning.KeyLearnStatus
+import org.qinyan.rimoat.ui.learning.WizardStep
 import org.qinyan.rimoat.ui.theme.IrRemoteTheme
 import org.qinyan.rimoat.ui.viewmodel.BackupViewModel
 import org.qinyan.rimoat.ui.viewmodel.RemoteListViewModel
@@ -125,6 +140,7 @@ class HomeSearchDiscoveryRoborazziTest {
         )
         val backupVm = BackupViewModel(repository, BackupFileStore(app), ThemePreferences(app).isDynamicColorSupported)
         var clickedBrand: IrBrand? = null
+        var learnClickedBrand: IrBrand? = null
         var manageRoomsClicks = 0
 
         compose.setContent {
@@ -134,6 +150,7 @@ class HomeSearchDiscoveryRoborazziTest {
                     onRemoteClick = {},
                     onAddRemoteClick = {},
                     onBrandClick = { clickedBrand = it },
+                    onLearnBrandClick = { learnClickedBrand = it },
                     onManageRoomsClick = { manageRoomsClicks++ },
                     backupViewModel = backupVm
                 )
@@ -152,8 +169,11 @@ class HomeSearchDiscoveryRoborazziTest {
         compose.onNodeWithTag("home_search_expanded_input").performTextInput("格力")
         compose.waitUntil(5_000) {
             Shadows.shadowOf(Looper.getMainLooper()).idle()
-            homeVm.searchQuery.value == "格力" && homeVm.brandSearchResults.value.isNotEmpty()
+            homeVm.searchQuery.value == "格力" &&
+                homeVm.searchResults.value.size == 1 &&
+                homeVm.brandSearchResults.value.size == 1
         }
+        compose.onAllNodesWithContentDescription(app.getString(R.string.control_more_options)).assertCountEquals(1)
         capture("grouped_results")
 
         // 3. Clear query & tap Rooms chip -> shows all rooms including empty room ("书房").
@@ -190,10 +210,111 @@ class HomeSearchDiscoveryRoborazziTest {
         }
         capture("brands_chip")
 
-        // Tap brand invokes callback.
+        // Open MoreVert overflow menu on the first brand row (Xiaomi, 483) -> shows Match remote & Learn remote.
+        val moreDesc = app.getString(R.string.control_more_options)
+        compose.onAllNodesWithContentDescription(moreDesc)[0].assertIsDisplayed().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText(app.getString(R.string.home_action_match_remote)).assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.home_action_learn_remote)).assertIsDisplayed()
+        capture("brand_overflow_menu")
+
+        // Tap "Learn remote" in menu -> invokes onLearnBrandClick.
+        compose.onNodeWithText(app.getString(R.string.home_action_learn_remote)).performClick()
+        compose.waitForIdle()
+        assertEquals(483, learnClickedBrand?.brandIdx)
+        assertEquals(null, clickedBrand)
+
+        // Re-open search, open menu for Gree (second brand row, 25), tap "Match remote" -> invokes onBrandClick.
+        compose.onNode(hasSetTextAction()).performClick()
+        compose.waitForIdle()
+        compose.onAllNodesWithContentDescription(moreDesc)[1].assertIsDisplayed().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText(app.getString(R.string.home_action_match_remote)).performClick()
+        compose.waitForIdle()
+        assertEquals(25, clickedBrand?.brandIdx)
+
+        // Re-open search, tap brand row directly -> invokes onBrandClick.
+        compose.onNode(hasSetTextAction()).performClick()
+        compose.waitForIdle()
         compose.onNodeWithText("小米").performClick()
         compose.waitForIdle()
         assertEquals(483, clickedBrand?.brandIdx)
         assertEquals(0, manageRoomsClicks)
+    }
+
+    @Test
+    fun prefilledBrandWizardShowsNormalAndOtherTitlesAndSavesBrandIdx() {
+        AppStrings.initialize(app)
+        val sony = IrBrand(59, "索尼", "Sony", "suoni", 158)
+        val otherBrand = IrBrand(0, "其他", "Other", "qita", 10)
+        val learnerManager = IrLearnerManager(context = null).apply {
+            mockLearner.setSimulatedDelayMs(0L)
+        }
+        val store = ViewModelStore()
+        val normalVm = CustomRemoteWizardViewModel(
+            learnerManager = learnerManager,
+            initialBrand = sony
+        ).also { store.put("normal", it) }
+        val otherVm = CustomRemoteWizardViewModel(
+            learnerManager = learnerManager,
+            initialBrand = otherBrand
+        ).also { store.put("other", it) }
+
+        var activeVm by mutableStateOf(normalVm)
+        try {
+            compose.setContent {
+                IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                    CustomRemoteWizardScreen(
+                        viewModel = activeVm,
+                        onBack = {},
+                        onRemoteCreated = {}
+                    )
+                }
+            }
+            compose.waitForIdle()
+
+            // Normal brand: Step 1 title uses screen_choose_brand_category_for, no default selection, silent exit ready.
+            compose.onNodeWithText(app.getString(R.string.screen_choose_brand_category_for, "索尼")).assertIsDisplayed()
+            compose.onAllNodes(isSelected()).assertCountEquals(0)
+            assertFalse(normalVm.uiState.value.hasDraftProgress)
+            capture("wizard_prefilled_brand_setup")
+
+            // Learn one key and verify Step 3 review prefills brand and writes brandIdx on save.
+            normalVm.selectApplianceTypeAndStart(ApplianceType.TV)
+            val signal = IrSignal.Raw(38000, intArrayOf(9000, 4500, 560, 560))
+            learnerManager.mockLearner.triggerManualSignal(signal)
+            normalVm.startLearningCurrentKey()
+            compose.waitUntil(5_000) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                normalVm.uiState.value.currentKey?.status == KeyLearnStatus.CAPTURED
+            }
+            normalVm.confirmCurrentKey()
+            normalVm.finishEarly()
+            compose.waitUntil(5_000) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                normalVm.uiState.value.step == WizardStep.REVIEW
+            }
+            compose.onNodeWithText("索尼").assertIsDisplayed()
+            normalVm.setRemoteName("客厅索尼电视")
+            var saved: RemoteProfile? = null
+            normalVm.saveRemote { saved = it }
+            compose.waitUntil(5_000) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                saved != null
+            }
+            assertEquals("索尼", saved?.brand)
+            assertEquals(59, saved?.brandIdx)
+
+            // "Other" brand: Step 1 title uses screen_choose_other_brand_category, silent exit ready.
+            activeVm = otherVm
+            compose.waitForIdle()
+            compose.onNodeWithText(app.getString(R.string.screen_choose_other_brand_category)).assertIsDisplayed()
+            compose.onAllNodes(isSelected()).assertCountEquals(0)
+            assertFalse(otherVm.uiState.value.hasDraftProgress)
+            capture("wizard_prefilled_other_brand_setup")
+        } finally {
+            learnerManager.cancel()
+            store.clear()
+        }
     }
 }
