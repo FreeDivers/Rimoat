@@ -158,7 +158,6 @@
     <string name="screen_code_number">コードセット %1$d</string>
     <string name="screen_no_brand_match">「%1$s」に一致するメーカーがありません</string>
     <string name="screen_code_position">コードセット %1$d / %2$d</string>
-    <string name="screen_verified_count">確認済み：%1$d</string>
     <string name="screen_response_question">「%1$s」で機器が反応しましたか？</string>
     <string name="screen_setting_state">%1$s：%2$s</string>
     <string name="screen_room_expansion">%1$s、%2$s</string>
@@ -219,6 +218,7 @@
         <item quantity="other">%1$d 件のリモコン</item>
     </plurals>
     <string name="screen_choose_brand_category_for">%1$s の種類を選択</string>
+    <string name="screen_choose_other_brand_category">その他のブランドの種類を選択</string>
     <string name="screen_edit_name">名前を編集</string>
     <string name="screen_edit_room">部屋を編集</string>
     <string name="screen_edit_room_optional">部屋を編集（任意）</string>

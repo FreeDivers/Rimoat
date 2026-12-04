@@ -159,7 +159,6 @@
     <string name="screen_code_number">Code set %1$d</string>
     <string name="screen_no_brand_match">No brands match “%1$s”</string>
     <string name="screen_code_position">Code set %1$d / %2$d</string>
-    <string name="screen_verified_count">Confirmed: %1$d</string>
     <string name="screen_response_question">Did the appliance respond to %1$s?</string>
     <string name="screen_setting_state">%1$s: %2$s</string>
     <string name="screen_room_expansion">%1$s, %2$s</string>
@@ -221,6 +220,7 @@
         <item quantity="other">%1$d remotes</item>
     </plurals>
     <string name="screen_choose_brand_category_for">Choose %1$s category</string>
+    <string name="screen_choose_other_brand_category">Choose category for other brand</string>
     <string name="screen_edit_name">Edit name</string>
     <string name="screen_edit_room">Edit room</string>
     <string name="screen_edit_room_optional">Edit room (optional)</string>

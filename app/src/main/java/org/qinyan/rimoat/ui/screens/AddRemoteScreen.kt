@@ -47,6 +47,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
 import org.qinyan.rimoat.data.RemoteProfile
+import org.qinyan.rimoat.hardware.TransmitterType
 import org.qinyan.rimoat.ui.HapticHelper
 import org.qinyan.rimoat.ui.components.HardwareStatusButton
 import org.qinyan.rimoat.ui.components.TransmitFeedbackBanner
@@ -158,9 +159,7 @@ fun AddRemoteScreen(
         discardSavedStateOnExit = { it.step == AddRemoteStep.CONFIRM }
     ) { stepState ->
         val title = when (stepState.step) {
-            AddRemoteStep.CATEGORY -> stepState.lockedBrand?.let { brand ->
-                stringResource(R.string.screen_choose_brand_category_for, brand.displayName(context))
-            } ?: stringResource(R.string.screen_choose_category)
+            AddRemoteStep.CATEGORY -> chooseCategoryTitle(stepState.lockedBrand)
             AddRemoteStep.BRAND -> stringResource(
                 R.string.screen_choose_brand_category,
                 stepState.selectedCategory?.displayName(context).orEmpty()
@@ -188,7 +187,9 @@ fun AddRemoteScreen(
             snackbarHost = {
                 Column {
                     if (stepState.step == AddRemoteStep.WIZARD) TransmitFeedbackBanner(
-                        log = lastTransmitLog?.takeUnless { it.isSuccess }, onDismissed = viewModel::dismissFeedback)
+                        log = lastTransmitLog?.takeUnless { it.isSuccess && it.transmitterType != TransmitterType.MOCK },
+                        onDismissed = viewModel::dismissFeedback
+                    )
                     org.qinyan.rimoat.ui.components.AppSnackbarHost(errorSnackbar)
                 }
             },
@@ -233,8 +234,12 @@ fun AddRemoteScreen(
                                 isReady = isHardwareReady,
                                 forceMock = isForceMock,
                                 onClick = { showTransmitterSheet = true },
-                                transmitFeedback = lastTransmitLog,
-                                onFeedbackFinished = viewModel::dismissFeedback
+                                transmitFeedback = lastTransmitLog?.takeIf { it.isSuccess && screenActive },
+                                onFeedbackFinished = { log ->
+                                    if (log.transmitterType != TransmitterType.MOCK) {
+                                        viewModel.dismissFeedback(log)
+                                    }
+                                }
                             )
                         }
                     )

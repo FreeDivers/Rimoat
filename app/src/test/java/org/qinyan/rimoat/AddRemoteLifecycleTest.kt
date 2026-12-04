@@ -174,7 +174,7 @@ class AddRemoteLifecycleTest {
         advanceUntilIdle()
         assertFalse(vm.uiState.value.isSendingTest)
         assertFalse(vm.uiState.value.canConfirmTest)
-        assertNull(vm.uiState.value.testMessage)
+        assertNull(vm.uiState.value.testedButton)
         assertEquals("R_tv_1", vm.uiState.value.currentRemote?.remoteId)
         assertEquals(0, vm.transmitterManager.mockTransmitter.transmitCount.value)
     }
@@ -311,7 +311,7 @@ class AddRemoteLifecycleTest {
         } finally { store.clear(); runCurrent(); Dispatchers.resetMain(); dir.deleteRecursively() }
     }
 
-    @Test fun testMessageUsesUiTextResourceIdentity() = scenario { vm, catalog ->
+    @Test fun simulatedSendEmitsMockTransmitLogAndClearsPendingButton() = scenario { vm, catalog ->
         vm.selectCategory(catalog.category)
         runCurrent()
         catalog.brands.getValue("").complete(listOf(IrBrand(1, "测试", "Test", "test", 1)))
@@ -326,7 +326,75 @@ class AddRemoteLifecycleTest {
             }
         }
         runCurrent()
-        assertEquals(UiText.Resource(R.string.msg_simulated_send), vm.uiState.value.testMessage)
+        val log = checkNotNull(vm.lastTransmitLog.value)
+        assertTrue(log.isSuccess)
+        assertEquals(org.qinyan.rimoat.hardware.TransmitterType.MOCK, log.transmitterType)
+        assertFalse(vm.uiState.value.canConfirmTest)
+        assertNull(vm.uiState.value.testedButton)
+        assertTrue(vm.uiState.value.observations.getValue("power").simulated)
+    }
+
+    @Test fun confirmTestClearsTestedButtonAndRecordsValidOrInvalidResult() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val dir = Files.createTempDirectory("add-remote-confirm-").toFile()
+        val context = object : ContextWrapper(null) {
+            override fun getApplicationContext(): Context = this
+            override fun getSystemService(name: String): Any? = null
+            override fun getFilesDir() = dir
+        }
+        val store = androidx.lifecycle.ViewModelStore()
+        try {
+            val catalog = Catalog()
+            val repo = RemoteRepository(context, backgroundScope)
+            val manager = IrTransmitterManager(context, backgroundScope)
+            val vm = AddRemoteViewModel(catalog, repo, manager, transmitSignals = { _, _ ->
+                Result.success(org.qinyan.rimoat.hardware.TransmissionReceipt(simulated = false))
+            })
+            store.put("add", vm)
+            runCurrent()
+            vm.selectCategory(catalog.category)
+            runCurrent()
+            catalog.brands.getValue("").complete(listOf(IrBrand(1, "测试", "Test", "test", 1)))
+            catalog.models.complete(listOf(IrRemoteModel("R_tv_1", 1, "电视", 1, "测试", "Test", 1, "方案", 1)))
+            vm.selectBrand(IrBrand(1, "测试", "Test", "test", 1))
+            runCurrent()
+
+            val power = RemoteButton("power", "电源", acAction = AcAction.POWER_ON)
+            val mute = RemoteButton("mute", "静音", rawPattern = listOf(9000, 4500, 560))
+
+            vm.testSignal(power)
+            withContext(Dispatchers.Default) {
+                withTimeout(10000) {
+                    while (vm.uiState.value.isSendingTest) delay(10)
+                }
+            }
+            runCurrent()
+            assertEquals(power, vm.uiState.value.testedButton)
+            assertTrue(vm.uiState.value.canConfirmTest)
+
+            vm.confirmTest(true)
+            assertNull(vm.uiState.value.testedButton)
+            assertFalse(vm.uiState.value.canConfirmTest)
+            assertEquals(PairingResult.VALID, vm.uiState.value.observations.getValue(power.id).result)
+            assertEquals(setOf(power.id), vm.uiState.value.verifiedFunctions)
+
+            vm.testSignal(mute)
+            withContext(Dispatchers.Default) {
+                withTimeout(10000) {
+                    while (vm.uiState.value.isSendingTest) delay(10)
+                }
+            }
+            runCurrent()
+            assertEquals(mute, vm.uiState.value.testedButton)
+            assertTrue(vm.uiState.value.canConfirmTest)
+
+            vm.confirmTest(false)
+            assertNull(vm.uiState.value.testedButton)
+            assertFalse(vm.uiState.value.canConfirmTest)
+            assertEquals(PairingResult.INVALID, vm.uiState.value.observations.getValue(mute.id).result)
+            assertEquals(setOf(power.id), vm.uiState.value.verifiedFunctions)
+            backgroundScope.coroutineContext.cancelChildren()
+        } finally { store.clear(); runCurrent(); Dispatchers.resetMain(); dir.deleteRecursively() }
     }
 
     @Test fun resetDuringInFlightSaveCancelsStaleSaveAndKeepsFreshSessionSaveable() = runTest {

@@ -14,10 +14,7 @@
     <string name="msg_codes_load_failed">Unable to load code sets: %1$s</string>
     <string name="msg_code_set_closed">The code set was closed</string>
     <string name="msg_simulated_send">Simulated send</string>
-    <string name="msg_button_sent">Sent “%1$s”</string>
     <string name="msg_test_failed">Test failed: %1$s</string>
-    <string name="msg_response_recorded">Recorded a response to “%1$s”</string>
-    <string name="msg_no_response_recorded">Recorded no response to “%1$s”</string>
     <string name="msg_remote_save_failed">Unable to save the remote: %1$s</string>
     <string name="msg_captured_save_failed">Saving failed. The captured signal was kept: %1$s</string>
     <string name="msg_recent_history_save_failed">Unable to save recent usage history</string>

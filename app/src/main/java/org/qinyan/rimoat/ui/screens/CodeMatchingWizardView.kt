@@ -9,10 +9,14 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -44,8 +48,6 @@ import androidx.compose.ui.unit.dp
 import org.qinyan.rimoat.R
 import org.qinyan.rimoat.data.RemoteButton
 import org.qinyan.rimoat.data.ButtonKey
-import org.qinyan.rimoat.i18n.UiText
-import org.qinyan.rimoat.i18n.asString
 import org.qinyan.rimoat.i18n.localizedButtonLabel
 import org.qinyan.rimoat.ui.HapticHelper
 import org.qinyan.rimoat.ui.components.*
@@ -166,65 +168,81 @@ fun CodeMatchingWizardView(
                                     buttons.chunked(columns).forEach { row ->
                                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.medium)) {
                                             row.forEach { button ->
+                                                val motion = AppMotion.current
                                                 val observation = page.observations[button.id]
                                                 val result = observation?.result
+                                                val isPending = page.testedButton?.id == button.id &&
+                                                    (page.isSendingTest || page.canConfirmTest)
+                                                val isValid = result == PairingResult.VALID && !isPending
+                                                val isInvalid = result == PairingResult.INVALID && !isPending
                                                 val statusLabel = stringResource(when (result) {
                                                     PairingResult.VALID -> R.string.pairing_result_valid
                                                     PairingResult.INVALID -> R.string.pairing_result_invalid
                                                     else -> R.string.pairing_result_untested
                                                 })
-                                                Column(
+                                                val showBadge = isValid || isInvalid
+                                                var lastBadgeResult by remember {
+                                                    mutableStateOf(result.takeIf { it == PairingResult.VALID || it == PairingResult.INVALID })
+                                                }
+                                                if (showBadge) lastBadgeResult = result
+                                                RemoteButtonView(
+                                                    localizedButtonLabel(button, context),
+                                                    button.iconName,
+                                                    { onTestKey(button) },
                                                     Modifier.weight(1f),
-                                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                                    verticalArrangement = Arrangement.spacedBy(Spacing.compact)
-                                                ) {
-                                                    RemoteButtonView(
-                                                        localizedButtonLabel(button, context),
-                                                        button.iconName,
-                                                        { onTestKey(button) },
-                                                        Modifier.fillMaxWidth(),
-                                                        enabled = !busy && button.hasSignal,
-                                                        currentState = statusLabel,
-                                                        active = page.testedButton?.id == button.id,
-                                                        isToggle = false,
-                                                        variant = RemoteButtonVariant.STANDARD,
-                                                        diameter = RemoteControlSizes.RegularDiameter,
-                                                        buttonId = button.id,
-                                                        builtinLabel = button.builtinLabel,
-                                                        buttonKey = button.key
-                                                    )
-                                                    val hasObservation = result == PairingResult.VALID || result == PairingResult.INVALID
-                                                    var lastObservation by remember {
-                                                        mutableStateOf(result.takeIf { it == PairingResult.VALID || it == PairingResult.INVALID })
-                                                    }
-                                                    if (hasObservation) lastObservation = result
-                                                    ExpandSection(visible = hasObservation) {
-                                                        val shownResult = if (hasObservation) result else lastObservation
-                                                        if (shownResult == PairingResult.VALID || shownResult == PairingResult.INVALID) {
-                                                            val isValid = shownResult == PairingResult.VALID
-                                                            val badgeColor = if (isValid) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
-                                                            val badgeLabel = stringResource(if (isValid) R.string.pairing_result_valid else R.string.pairing_result_invalid)
-                                                            Row(
-                                                                modifier = Modifier.clearAndSetSemantics { },
-                                                                horizontalArrangement = Arrangement.spacedBy(Spacing.compact, Alignment.CenterHorizontally),
-                                                                verticalAlignment = Alignment.CenterVertically
-                                                            ) {
-                                                                Icon(
-                                                                    imageVector = if (isValid) Icons.Rounded.Check else Icons.Rounded.Close,
-                                                                    contentDescription = null,
-                                                                    tint = badgeColor,
-                                                                    modifier = Modifier.size(14.dp)
-                                                                )
-                                                                Text(
-                                                                    text = badgeLabel,
-                                                                    style = MaterialTheme.typography.labelSmall,
-                                                                    color = badgeColor,
-                                                                    textAlign = TextAlign.Center
-                                                                )
+                                                    enabled = !busy && button.hasSignal,
+                                                    currentState = statusLabel,
+                                                    active = isPending,
+                                                    isToggle = false,
+                                                    variant = RemoteButtonVariant.STANDARD,
+                                                    diameter = RemoteControlSizes.RegularDiameter,
+                                                    buttonId = button.id,
+                                                    builtinLabel = button.builtinLabel,
+                                                    buttonKey = button.key,
+                                                    containerColor = if (isValid) MaterialTheme.colorScheme.primaryContainer else null,
+                                                    contentColor = if (isValid) MaterialTheme.colorScheme.onPrimaryContainer else null,
+                                                    badge = {
+                                                        androidx.compose.animation.AnimatedVisibility(
+                                                            visible = showBadge,
+                                                            modifier = Modifier
+                                                                .align(Alignment.TopEnd)
+                                                                .clearAndSetSemantics { },
+                                                            enter = scaleIn(
+                                                                animationSpec = motion.fastSpatialSpec(),
+                                                                initialScale = 0.6f
+                                                            ) + fadeIn(motion.fastEffectsSpec()),
+                                                            exit = scaleOut(
+                                                                animationSpec = AppMotion.compactLayoutSpatialSpec(),
+                                                                targetScale = 0.6f
+                                                            ) + fadeOut(motion.fastEffectsSpec())
+                                                        ) {
+                                                            val shownResult = if (showBadge) result else lastBadgeResult
+                                                            if (shownResult == PairingResult.VALID || shownResult == PairingResult.INVALID) {
+                                                                val badgeValid = shownResult == PairingResult.VALID
+                                                                Box(
+                                                                    modifier = Modifier
+                                                                        .size(20.dp)
+                                                                        .background(ExpressiveSurface.card, CircleShape)
+                                                                        .padding(2.dp)
+                                                                        .background(
+                                                                            if (badgeValid) MaterialTheme.colorScheme.primary
+                                                                            else MaterialTheme.colorScheme.error,
+                                                                            CircleShape
+                                                                        ),
+                                                                    contentAlignment = Alignment.Center
+                                                                ) {
+                                                                    Icon(
+                                                                        imageVector = if (badgeValid) Icons.Rounded.Check else Icons.Rounded.Close,
+                                                                        contentDescription = null,
+                                                                        tint = if (badgeValid) MaterialTheme.colorScheme.onPrimary
+                                                                        else MaterialTheme.colorScheme.onError,
+                                                                        modifier = Modifier.size(12.dp)
+                                                                    )
+                                                                }
                                                             }
                                                         }
                                                     }
-                                                }
+                                                )
                                             }
                                             repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                                         }
@@ -261,10 +279,6 @@ fun CodeMatchingWizardView(
     }
 }
 
-private data class PairingFeedback(
-    val remoteId: String?, val question: String?, val message: UiText?, val verifiedCount: Int
-)
-
 @Composable
 fun CodeMatchingActions(state: AddRemoteUiState, onMatched: () -> Unit, onConfirmTest: (Boolean) -> Unit) {
     val wide = rememberWideLayout()
@@ -274,23 +288,12 @@ fun CodeMatchingActions(state: AddRemoteUiState, onMatched: () -> Unit, onConfir
     val noResponse = stringResource(R.string.screen_no_response)
     val responded = stringResource(R.string.screen_responded)
     val busy = state.isSendingTest || state.isLoading
-    val remoteId = state.currentRemote?.remoteId
-    val currentFeedback = if (state.canConfirmTest || state.testMessage != null ||
-        (!state.isSendingTest && state.verifiedCount > 0)) {
-        PairingFeedback(
-            remoteId,
-            state.testedButton?.let { localizedButtonLabel(it, context) }?.takeIf { state.canConfirmTest },
-            state.testMessage,
-            state.verifiedCount
-        )
+    val currentQuestion = if (state.canConfirmTest) {
+        state.testedButton?.let { localizedButtonLabel(it, context) }
     } else null
-    val lastFeedback = remember { object { var value: PairingFeedback? = null } }
-    SideEffect { if (currentFeedback != null) lastFeedback.value = currentFeedback }
-    // Retain the measured content during another send and while the exit animation finishes.
-    // It is presentation only: confirmation always uses the live state and is disabled while busy.
-    val feedback = currentFeedback ?: lastFeedback.value
-    val visible = currentFeedback != null ||
-        (state.isSendingTest && lastFeedback.value != null && lastFeedback.value?.remoteId == remoteId)
+    var lastQuestion by remember { mutableStateOf<String?>(null) }
+    if (currentQuestion != null) lastQuestion = currentQuestion
+    val visible = currentQuestion != null
     Surface(
         shape = if (wide) RoundedCornerShape(ExpressiveShapeTokens.ContentCardRadius) else RoundedCornerShape(topStart = ExpressiveShapeTokens.LargeContainerRadius, topEnd = ExpressiveShapeTokens.LargeContainerRadius),
         color = ExpressiveSurface.card
@@ -302,119 +305,89 @@ fun CodeMatchingActions(state: AddRemoteUiState, onMatched: () -> Unit, onConfir
                 .padding(horizontal = Spacing.page, vertical = Spacing.large),
             verticalArrangement = Arrangement.spacedBy(Spacing.medium)
         ) {
-            AnimatedVisibility(visible, Modifier.fillMaxWidth(),
+            AnimatedVisibility(
+                visible = visible,
+                modifier = Modifier.fillMaxWidth(),
                 enter = expandVertically(AppMotion.layoutSpatialSpec(), expandFrom = Alignment.Bottom) + fadeIn(motion.defaultEffectsSpec()),
-                exit = shrinkVertically(AppMotion.layoutSpatialSpec(), shrinkTowards = Alignment.Bottom) + fadeOut(motion.fastEffectsSpec())) {
-                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.medium)) {
-                    StateSwap(
-                        target = feedback?.question to feedback?.message,
-                        contentKey = { (question, message) ->
-                            when {
-                                question != null -> true
-                                message != null -> false
-                                else -> null
+                exit = shrinkVertically(AppMotion.layoutSpatialSpec(), shrinkTowards = Alignment.Bottom) + fadeOut(motion.fastEffectsSpec())
+            ) {
+                lastQuestion?.let { question ->
+                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.medium)) {
+                        Text(
+                            stringResource(R.string.screen_response_question, question),
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                        )
+                        val canAnswer = state.canConfirmTest && !busy && state.testedButton != null
+                        val measurer = rememberTextMeasurer()
+                        val labelStyle = MaterialTheme.typography.labelLarge
+                        val density = LocalDensity.current
+                        val layoutDirection = androidx.compose.ui.platform.LocalLayoutDirection.current
+                        val contentPadding = ButtonDefaults.ContentPadding
+                        val sideBySideWidth = remember(noResponse, responded, labelStyle, density, layoutDirection, measurer, contentPadding) {
+                            val labelWidth = with(density) {
+                                maxOf(
+                                    measurer.measure(noResponse, labelStyle, softWrap = false).size.width,
+                                    measurer.measure(responded, labelStyle, softWrap = false).size.width
+                                ).toDp()
                             }
+                            (labelWidth + contentPadding.calculateLeftPadding(layoutDirection) +
+                                contentPadding.calculateRightPadding(layoutDirection)) * 2 + Spacing.medium
                         }
-                    ) { (question, message) ->
-                        if (question != null) {
-                            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.medium)) {
-                                Text(
-                                    stringResource(R.string.screen_response_question, question),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
-                                )
-                                val canAnswer = state.canConfirmTest && !busy && feedback?.remoteId == remoteId
-                                val measurer = rememberTextMeasurer()
-                                val labelStyle = MaterialTheme.typography.labelLarge
-                                val density = LocalDensity.current
-                                val layoutDirection = androidx.compose.ui.platform.LocalLayoutDirection.current
-                                val contentPadding = ButtonDefaults.ContentPadding
-                                val sideBySideWidth = remember(noResponse, responded, labelStyle, density, layoutDirection, measurer, contentPadding) {
-                                    val labelWidth = with(density) {
-                                        maxOf(
-                                            measurer.measure(noResponse, labelStyle, softWrap = false).size.width,
-                                            measurer.measure(responded, labelStyle, softWrap = false).size.width
-                                        ).toDp()
-                                    }
-                                    (labelWidth + contentPadding.calculateLeftPadding(layoutDirection) +
-                                        contentPadding.calculateRightPadding(layoutDirection)) * 2 + Spacing.medium
-                                }
-                                BoxWithConstraints(
-                                    Modifier.fillMaxWidth().testTag("pairing_answers_group")
+                        BoxWithConstraints(
+                            Modifier.fillMaxWidth().testTag("pairing_answers_group")
+                        ) {
+                            val answerNo = {
+                                HapticHelper.performSelection(haptic, context)
+                                onConfirmTest(false)
+                            }
+                            val answerYes = {
+                                HapticHelper.performSelection(haptic, context)
+                                onConfirmTest(true)
+                            }
+                            if (maxWidth >= sideBySideWidth) {
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(Spacing.medium)
                                 ) {
-                                    val answerNo = {
-                                        HapticHelper.performSelection(haptic, context)
-                                        onConfirmTest(false)
-                                    }
-                                    val answerYes = {
-                                        HapticHelper.performSelection(haptic, context)
-                                        onConfirmTest(true)
-                                    }
-                                    if (maxWidth >= sideBySideWidth) {
-                                        Row(
-                                            Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(Spacing.medium)
-                                        ) {
-                                            TextButton(
-                                                onClick = answerNo,
-                                                shapes = ButtonDefaults.shapes(),
-                                                enabled = canAnswer,
-                                                colors = ButtonDefaults.textButtonColors(
-                                                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant
-                                                ),
-                                                modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-                                            ) { Text(noResponse, textAlign = TextAlign.Center) }
-                                            FilledTonalButton(
-                                                onClick = answerYes,
-                                                shapes = ButtonDefaults.shapes(),
-                                                enabled = canAnswer,
-                                                modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-                                            ) { Text(responded, textAlign = TextAlign.Center) }
-                                        }
-                                    } else {
-                                        Column(
-                                            Modifier.fillMaxWidth(),
-                                            verticalArrangement = Arrangement.spacedBy(Spacing.small)
-                                        ) {
-                                            TextButton(
-                                                onClick = answerNo,
-                                                shapes = ButtonDefaults.shapes(),
-                                                enabled = canAnswer,
-                                                colors = ButtonDefaults.textButtonColors(
-                                                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant
-                                                ),
-                                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                                            ) { Text(noResponse, textAlign = TextAlign.Center) }
-                                            FilledTonalButton(
-                                                onClick = answerYes,
-                                                shapes = ButtonDefaults.shapes(),
-                                                enabled = canAnswer,
-                                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                                            ) { Text(responded, textAlign = TextAlign.Center) }
-                                        }
-                                    }
+                                    TextButton(
+                                        onClick = answerNo,
+                                        shapes = ButtonDefaults.shapes(),
+                                        enabled = canAnswer,
+                                        colors = ButtonDefaults.textButtonColors(
+                                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                        ),
+                                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                                    ) { Text(noResponse, textAlign = TextAlign.Center) }
+                                    FilledTonalButton(
+                                        onClick = answerYes,
+                                        shapes = ButtonDefaults.shapes(),
+                                        enabled = canAnswer,
+                                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                                    ) { Text(responded, textAlign = TextAlign.Center) }
+                                }
+                            } else {
+                                Column(
+                                    Modifier.fillMaxWidth(),
+                                    verticalArrangement = Arrangement.spacedBy(Spacing.small)
+                                ) {
+                                    TextButton(
+                                        onClick = answerNo,
+                                        shapes = ButtonDefaults.shapes(),
+                                        enabled = canAnswer,
+                                        colors = ButtonDefaults.textButtonColors(
+                                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                        ),
+                                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                    ) { Text(noResponse, textAlign = TextAlign.Center) }
+                                    FilledTonalButton(
+                                        onClick = answerYes,
+                                        shapes = ButtonDefaults.shapes(),
+                                        enabled = canAnswer,
+                                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                    ) { Text(responded, textAlign = TextAlign.Center) }
                                 }
                             }
-                        } else if (message != null) {
-                            Text(
-                                message.asString(),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
-                            )
-                        }
-                    }
-                    val verifiedCount = feedback?.verifiedCount ?: 0
-                    var lastVerifiedCount by remember { mutableIntStateOf(verifiedCount) }
-                    if (verifiedCount > 0) lastVerifiedCount = verifiedCount
-                    ExpandSection(visible = verifiedCount > 0) {
-                        if (lastVerifiedCount > 0) {
-                            Text(
-                                stringResource(R.string.screen_verified_count, lastVerifiedCount),
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
-                            )
                         }
                     }
                 }

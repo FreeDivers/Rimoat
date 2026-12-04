@@ -395,6 +395,7 @@ class ExpressiveScreensRoborazziTest {
                                 CodeMatchingActions(page, onMatched = {}, onConfirmTest = { didRespond ->
                                     answers += didRespond
                                     page = page.copy(
+                                        testedButton = null,
                                         canConfirmTest = false,
                                         verifiedFunctions = if (didRespond) setOf(power.id) else emptySet(),
                                         observations = mapOf(power.id to PairingObservation(
@@ -454,34 +455,43 @@ class ExpressiveScreensRoborazziTest {
         compose.waitForIdle()
         compose.runOnIdle {
             assertEquals(listOf(false), answers)
+            assertEquals(null, page.testedButton)
             assertEquals(PairingResult.INVALID, page.observations.getValue(power.id).result)
             assertEquals(0, page.verifiedCount)
             assertTrue(page.verifiedFunctions.isEmpty())
-            page = page.copy(canConfirmTest = true, verifiedFunctions = emptySet(), observations = emptyMap())
         }
+        compose.onNodeWithText(app.getString(R.string.screen_response_question, "Power")).assertDoesNotExist()
+        compose.onNodeWithTag("pairing_answers_group").assertDoesNotExist()
+        compose.runOnIdle {
+            page = page.copy(testedButton = power, canConfirmTest = true, verifiedFunctions = emptySet(), observations = emptyMap())
+        }
+        compose.waitForIdle()
         assertAnswerLayout()
         respondedNode.performTouchInput { click() }
         compose.waitForIdle()
         compose.runOnIdle {
             assertEquals(listOf(false, true), answers)
+            assertEquals(null, page.testedButton)
             assertEquals(PairingResult.VALID, page.observations.getValue(power.id).result)
             assertEquals(1, page.verifiedCount)
             assertEquals(setOf(power.id), page.verifiedFunctions)
         }
-        compose.onNodeWithText(app.getString(R.string.screen_verified_count, 1)).assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.screen_response_question, "Power")).assertDoesNotExist()
+        compose.onNodeWithTag("pairing_answers_group").assertDoesNotExist()
+        compose.onNodeWithText(app.getString(R.string.screen_use_code)).assertIsDisplayed()
         capture("${prefix}_after")
 
         compose.runOnIdle {
-            page = page.copy(canConfirmTest = true, verifiedFunctions = emptySet(), observations = emptyMap())
+            page = page.copy(testedButton = power, canConfirmTest = true, verifiedFunctions = emptySet(), observations = emptyMap())
         }
         compose.waitForIdle()
         compose.runOnIdle { page = page.copy(canConfirmTest = false, isSendingTest = true) }
-        compose.onNodeWithText(app.getString(R.string.screen_response_question, "Power")).assertIsDisplayed()
-        assertAnswerLayout()
-        noResponseNode.assertIsNotEnabled()
-        respondedNode.assertIsNotEnabled().performTouchInput { click() }
+        compose.waitForIdle()
+        compose.onNodeWithText(app.getString(R.string.screen_response_question, "Power")).assertDoesNotExist()
+        compose.onNodeWithText(app.getString(R.string.screen_use_code)).assertIsNotEnabled()
         compose.runOnIdle { assertEquals(listOf(false, true), answers) }
-        compose.runOnIdle { page = page.copy(remotes = listOf(model.copy(remoteId = "other_code"))) }
+        compose.runOnIdle { page = page.copy(remotes = listOf(model.copy(remoteId = "other_code")), isSendingTest = false, testedButton = null) }
+        compose.waitForIdle()
         compose.onNodeWithText(app.getString(R.string.screen_response_question, "Power")).assertDoesNotExist()
     }
 }

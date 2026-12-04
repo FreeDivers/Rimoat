@@ -71,7 +71,6 @@ data class AddRemoteUiState(
     val testedButton: RemoteButton? = null,
     val canConfirmTest: Boolean = false,
     val verifiedFunctions: Set<String> = emptySet(),
-    val testMessage: UiText? = null,
     val observations: Map<String, PairingObservation> = emptyMap(),
     val distinguishingKeys: Set<String> = emptySet(),
     val sessionRevision: Int = 0
@@ -407,7 +406,7 @@ class AddRemoteViewModel(
             _uiState.update {
                 it.copy(
                     selectedBrand = brand, remotes = emptyList(),
-                    verifiedFunctions = emptySet(), observations = emptyMap(), distinguishingKeys = emptySet(), testedButton = null, canConfirmTest = false, testMessage = null,
+                    verifiedFunctions = emptySet(), observations = emptyMap(), distinguishingKeys = emptySet(), testedButton = null, canConfirmTest = false,
                     isLoading = true,
                     loadingBrandId = brand.brandIdx,
                     error = null,
@@ -478,13 +477,21 @@ class AddRemoteViewModel(
         if (_uiState.value.isSendingTest || _uiState.value.isLoading || _uiState.value.step != AddRemoteStep.WIZARD) return
         val modelId = _uiState.value.currentRemote?.remoteId ?: return
         val epoch = ++testEpoch
-        _uiState.update { it.copy(isSendingTest = true, testedButton = button, canConfirmTest = false, testMessage = null) }
+        val logBefore = _feedback.value
+        _uiState.update { it.copy(isSendingTest = true, testedButton = button, canConfirmTest = false) }
         testJob = viewModelScope.launch {
             try {
                 val countKey = "${transmitterManager.currentTransmitterTypeAfterCheck()}:${button.id}"
                 val index = testPressCounts[countKey] ?: 0
                 val model = _uiState.value.currentRemote ?: run {
-                    _uiState.update { it.copy(isSendingTest = false, testMessage = UiText.Resource(R.string.msg_code_set_closed)) }
+                    _uiState.update {
+                        it.copy(
+                            isSendingTest = false,
+                            testedButton = null,
+                            error = UiText.Resource(R.string.msg_code_set_closed),
+                            errorAction = null
+                        )
+                    }
                     return@launch
                 }
                 val signals = if (button.acAction != null) irDbRepository.testSignalsFor(model, button)
@@ -497,24 +504,23 @@ class AddRemoteViewModel(
                     recordObservation(button, observation)
                     _uiState.update {
                         it.copy(
+                            testedButton = if (receipt.simulated) null else button,
                             canConfirmTest = !receipt.simulated,
-                            observations = it.observations + (button.id to observation),
-                            testMessage = if (receipt.simulated) {
-                                UiText.Resource(R.string.msg_simulated_send)
-                            } else {
-                                UiText.resource(R.string.msg_button_sent, UiText.ButtonLabel(button))
-                            }
+                            observations = it.observations + (button.id to observation)
                         )
                     }
                 }
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (e: Exception) {
                 if (epoch == testEpoch) {
+                    val emittedFailureLog = _feedback.value !== logBefore && _feedback.value?.isSuccess == false
                     _uiState.update {
                         it.copy(
-                            testMessage = e.toAppError(R.string.control_unknown_error)
+                            testedButton = null,
+                            error = if (emittedFailureLog) it.error else e.toAppError(R.string.control_unknown_error)
                                 .wrapped(R.string.msg_test_failed)
-                                .message
+                                .message,
+                            errorAction = if (emittedFailureLog) it.errorAction else null
                         )
                     }
                 }
@@ -532,14 +538,10 @@ class AddRemoteViewModel(
         recordObservation(button, observation)
         _uiState.update {
             it.copy(
+                testedButton = null,
                 canConfirmTest = false,
                 observations = it.observations + (button.id to observation),
-                verifiedFunctions = if (responded) it.verifiedFunctions + button.id else it.verifiedFunctions - button.id,
-                testMessage = if (responded) {
-                    UiText.resource(R.string.msg_response_recorded, UiText.ButtonLabel(button))
-                } else {
-                    UiText.resource(R.string.msg_no_response_recorded, UiText.ButtonLabel(button))
-                }
+                verifiedFunctions = if (responded) it.verifiedFunctions + button.id else it.verifiedFunctions - button.id
             )
         }
     }
@@ -576,7 +578,7 @@ class AddRemoteViewModel(
                 _uiState.update { it.copy(currentRemoteIndex = newIndex,
                     verifiedFunctions = verifiedFor(model.remoteId, previewKeys + listOfNotNull(primaryKey, secondaryKey)),
                     observations = observationsFor(model.remoteId, previewKeys + listOfNotNull(primaryKey, secondaryKey)),
-                    distinguishingKeys = distinctions, testedButton = null, canConfirmTest = false, testMessage = null,
+                    distinguishingKeys = distinctions, testedButton = null, canConfirmTest = false,
                     primaryTestKey = primaryKey, secondaryTestKey = secondaryKey,
                     allPreviewButtons = previewKeys, isLoading = false) }
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
@@ -697,7 +699,7 @@ class AddRemoteViewModel(
         testJob?.cancel()
         testJob = null
         clearFeedback()
-        _uiState.update { it.copy(isSendingTest = false, canConfirmTest = false, testMessage = null) }
+        _uiState.update { it.copy(isSendingTest = false, testedButton = null, canConfirmTest = false) }
     }
 
     fun handleBack(): Boolean {

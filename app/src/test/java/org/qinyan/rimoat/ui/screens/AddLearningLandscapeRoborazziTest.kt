@@ -241,12 +241,16 @@ class AddLearningLandscapeRoborazziTest {
             }, onNextModel = {}, onPrevModel = {}, onMatched = { saves++ }, onConfirmTest = {
                 assertTrue(it)
                 confirms++
-                state = state.copy(canConfirmTest = false, verifiedFunctions = setOf(power.id),
+                state = state.copy(testedButton = null, canConfirmTest = false, verifiedFunctions = setOf(power.id),
                     observations = mapOf(power.id to PairingObservation(
                         pairingFingerprint(power), PairingResult.VALID, sent = true)))
             })
         }
         panes()
+        compose.onNode(hasContentDescription("Power") and SemanticsMatcher.expectValue(
+            androidx.compose.ui.semantics.SemanticsProperties.StateDescription,
+            app.getString(R.string.pairing_result_untested)
+        )).assertIsDisplayed()
         capture("pairing_before")
         compose.onNodeWithContentDescription("Power").performClick()
         val question = compose.onNodeWithText(app.getString(R.string.screen_response_question, "Power"))
@@ -258,13 +262,60 @@ class AddLearningLandscapeRoborazziTest {
             compose.onNodeWithTag("pairing_answers_overflow").performScrollTo().performClick()
         }
         compose.onNodeWithText(response).performScrollTo().performClick()
+        compose.waitForIdle()
+        assertEquals(null, state.testedButton)
+        assertEquals(false, state.canConfirmTest)
         assertEquals(1, state.verifiedCount)
         assertEquals(setOf(power.id), state.verifiedFunctions)
         assertEquals(PairingResult.VALID, state.observations.getValue(power.id).result)
-        compose.onNodeWithText(app.getString(R.string.screen_verified_count, 1)).assertIsDisplayed()
+        question.assertDoesNotExist()
+        compose.onNodeWithTag("pairing_answers_group").assertDoesNotExist()
+        compose.onNode(hasContentDescription("Power") and SemanticsMatcher.expectValue(
+            androidx.compose.ui.semantics.SemanticsProperties.StateDescription,
+            app.getString(R.string.pairing_result_valid)
+        )).assertIsDisplayed()
         compose.onNodeWithText(app.getString(R.string.screen_use_code)).performScrollTo().performClick()
         assertEquals(1, sends); assertEquals(1, confirms); assertEquals(1, saves)
         capture("pairing_after")
+    }
+
+    @Test fun pairingBadgesReflectValidInvalidAndUntestedAccessibilityStates() {
+        val mute = RemoteButton("mute", "Mute", key = ButtonKey.MUTE, iconName = "mute", rawPattern = listOf(9000, 4500, 560))
+        val powerOn = RemoteButton("power_on", "Power On", key = ButtonKey.POWER_ON, iconName = "power", rawPattern = listOf(9000, 4500, 560))
+        val state = AddRemoteUiState(
+            remotes = listOf(model),
+            primaryTestKey = power,
+            secondaryTestKey = mute,
+            allPreviewButtons = listOf(power, mute, powerOn),
+            verifiedFunctions = setOf(power.id),
+            observations = mapOf(
+                power.id to PairingObservation(pairingFingerprint(power), PairingResult.VALID, sent = true),
+                mute.id to PairingObservation(pairingFingerprint(mute), PairingResult.INVALID, sent = true)
+            )
+        )
+        show {
+            CodeMatchingWizardView(state, onTestKey = {}, onNextModel = {}, onPrevModel = {}, onMatched = {})
+        }
+        compose.onNode(hasContentDescription("Power") and SemanticsMatcher.expectValue(
+            androidx.compose.ui.semantics.SemanticsProperties.StateDescription,
+            app.getString(R.string.pairing_result_valid)
+        )).assertIsDisplayed()
+        compose.onNode(hasContentDescription("Mute") and SemanticsMatcher.expectValue(
+            androidx.compose.ui.semantics.SemanticsProperties.StateDescription,
+            app.getString(R.string.pairing_result_invalid)
+        )).assertIsDisplayed()
+        compose.onNode(hasContentDescription("Power On") and SemanticsMatcher.expectValue(
+            androidx.compose.ui.semantics.SemanticsProperties.StateDescription,
+            app.getString(R.string.pairing_result_untested)
+        )).assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.pairing_result_valid)).assertDoesNotExist()
+        compose.onNodeWithText(app.getString(R.string.pairing_result_invalid)).assertDoesNotExist()
+        val powerBounds = compose.onNodeWithContentDescription("Power").fetchSemanticsNode().boundsInRoot
+        val muteBounds = compose.onNodeWithContentDescription("Mute").fetchSemanticsNode().boundsInRoot
+        val powerOnBounds = compose.onNodeWithContentDescription("Power On").fetchSemanticsNode().boundsInRoot
+        assertEquals(powerBounds.top, muteBounds.top, 1f)
+        assertEquals(powerBounds.top, powerOnBounds.top, 1f)
+        capture("pairing_state_badges")
     }
 
     @Test fun pairingButtonsMaintainUniformSizeAndAlignmentWithPowerKeys() {

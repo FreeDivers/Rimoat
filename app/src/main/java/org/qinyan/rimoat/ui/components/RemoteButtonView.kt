@@ -12,6 +12,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.SoundEffectOnInteraction
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -63,7 +64,10 @@ fun RemoteButtonView(
     buttonId: String = "",
     builtinLabel: String? = null,
     buttonKey: ButtonKey? = null,
-    labelMinHeight: Dp = RemoteControlSizes.LabelMinHeight
+    labelMinHeight: Dp = RemoteControlSizes.LabelMinHeight,
+    containerColor: Color? = null,
+    contentColor: Color? = null,
+    badge: (@Composable BoxScope.() -> Unit)? = null
 ) {
     SoundEffectOnInteraction(enabled = false) {
     MaterialTheme(motionScheme = MotionScheme.standard()) {
@@ -119,31 +123,46 @@ fun RemoteButtonView(
     }
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         // The touch target stays square while only the visible key shape responds to pressure.
-        when {
-            !enabled && onUnavailable != null -> FilledTonalButton(
-                onClick = click, modifier = buttonModifier, enabled = acceptsClick, shape = pressShape,
-                colors = ButtonDefaults.filledTonalButtonColors(
-                    containerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = .12f),
-                    contentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = .38f)),
-                contentPadding = PaddingValues(0.dp), interactionSource = interactionSource, content = content
-            )
-            isLearningMode || variant == RemoteButtonVariant.OUTLINED -> OutlinedButton(
-                onClick = click, modifier = buttonModifier, enabled = enabled, shape = pressShape,
-                contentPadding = PaddingValues(0.dp), interactionSource = interactionSource, content = content
-            )
-            variant == RemoteButtonVariant.POWER -> Button(
-                onClick = click, modifier = buttonModifier, enabled = enabled, shape = pressShape,
-                colors = RemotePowerColors.buttonColors(),
-                contentPadding = PaddingValues(0.dp), interactionSource = interactionSource, content = content
-            )
-            active == true -> Button(
-                onClick = click, modifier = buttonModifier, enabled = enabled, shape = pressShape,
-                contentPadding = PaddingValues(0.dp), interactionSource = interactionSource, content = content
-            )
-            else -> FilledTonalButton(
-                onClick = click, modifier = buttonModifier, enabled = enabled, shape = pressShape,
-                contentPadding = PaddingValues(0.dp), interactionSource = interactionSource, content = content
-            )
+        Box(contentAlignment = Alignment.Center) {
+            when {
+                !enabled && onUnavailable != null -> FilledTonalButton(
+                    onClick = click, modifier = buttonModifier, enabled = acceptsClick, shape = pressShape,
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = .12f),
+                        contentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = .38f)),
+                    contentPadding = PaddingValues(0.dp), interactionSource = interactionSource, content = content
+                )
+                isLearningMode || variant == RemoteButtonVariant.OUTLINED -> OutlinedButton(
+                    onClick = click, modifier = buttonModifier, enabled = enabled, shape = pressShape,
+                    contentPadding = PaddingValues(0.dp), interactionSource = interactionSource, content = content
+                )
+                variant == RemoteButtonVariant.POWER -> Button(
+                    onClick = click, modifier = buttonModifier, enabled = enabled, shape = pressShape,
+                    colors = RemotePowerColors.buttonColors(),
+                    contentPadding = PaddingValues(0.dp), interactionSource = interactionSource, content = content
+                )
+                active == true -> Button(
+                    onClick = click, modifier = buttonModifier, enabled = enabled, shape = pressShape,
+                    colors = if (containerColor != null || contentColor != null) {
+                        ButtonDefaults.buttonColors(
+                            containerColor = containerColor ?: MaterialTheme.colorScheme.primary,
+                            contentColor = contentColor ?: MaterialTheme.colorScheme.onPrimary
+                        )
+                    } else ButtonDefaults.buttonColors(),
+                    contentPadding = PaddingValues(0.dp), interactionSource = interactionSource, content = content
+                )
+                else -> FilledTonalButton(
+                    onClick = click, modifier = buttonModifier, enabled = enabled, shape = pressShape,
+                    colors = if (containerColor != null || contentColor != null) {
+                        ButtonDefaults.filledTonalButtonColors(
+                            containerColor = containerColor ?: MaterialTheme.colorScheme.secondaryContainer,
+                            contentColor = contentColor ?: MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                    } else ButtonDefaults.filledTonalButtonColors(),
+                    contentPadding = PaddingValues(0.dp), interactionSource = interactionSource, content = content
+                )
+            }
+            badge?.invoke(this)
         }
         if (!textKey && label.isNotEmpty()) {
             val compact = LocalCompactRemoteButtons.current
