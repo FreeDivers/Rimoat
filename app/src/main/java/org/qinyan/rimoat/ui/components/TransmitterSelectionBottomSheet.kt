@@ -140,32 +140,38 @@ fun TransmitterSelectionBottomSheet(
                     }
                     if (unavailable.isNotEmpty()) {
                         val expansionLabel = stringResource(if (showUnavailable) R.string.control_expanded else R.string.control_collapsed)
-                        // This row expands information; it never looks like a channel choice.
-                        TextButton(
-                            onClick = { showUnavailable = !showUnavailable },
-                            modifier = Modifier.fillMaxWidth().padding(top = 4.dp).semantics {
-                                heading()
-                                stateDescription = expansionLabel
-                            },
-                            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant),
-                            contentPadding = PaddingValues(start = 4.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
-                            shapes = ButtonDefaults.shapes()
-                        ) {
-                            val arrowRotation by animateFloatAsState(
-                                targetValue = if (showUnavailable) 180f else 0f,
-                                animationSpec = AppMotion.compactLayoutSpatialSpec(),
-                                label = "UnavailableArrowRotation"
-                            )
-                            Text(stringResource(R.string.control_unavailable_count, unavailable.size), Modifier.weight(1f))
-                            Icon(
-                                Icons.Rounded.ExpandMore,
-                                null,
-                                modifier = Modifier.graphicsLayer { rotationZ = arrowRotation }
-                            )
-                        }
-                        ExpandSection(visible = showUnavailable) {
-                            Column(verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap)) {
-                                unavailable.forEachIndexed { index, it -> UnavailableChannel(it, index, unavailable.size) }
+                        // Keep the toggle and its expanding list in one child so spacedBy never jumps on mount/unmount.
+                        Column(Modifier.fillMaxWidth()) {
+                            // This row expands information; it never looks like a channel choice.
+                            TextButton(
+                                onClick = { showUnavailable = !showUnavailable },
+                                modifier = Modifier.fillMaxWidth().padding(top = 4.dp).semantics {
+                                    heading()
+                                    stateDescription = expansionLabel
+                                },
+                                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant),
+                                contentPadding = PaddingValues(start = 4.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
+                                shapes = ButtonDefaults.shapes()
+                            ) {
+                                val arrowRotation by animateFloatAsState(
+                                    targetValue = if (showUnavailable) 180f else 0f,
+                                    animationSpec = AppMotion.compactLayoutSpatialSpec(),
+                                    label = "UnavailableArrowRotation"
+                                )
+                                Text(stringResource(R.string.control_unavailable_count, unavailable.size), Modifier.weight(1f))
+                                Icon(
+                                    Icons.Rounded.ExpandMore,
+                                    null,
+                                    modifier = Modifier.graphicsLayer { rotationZ = arrowRotation }
+                                )
+                            }
+                            ExpandSection(visible = showUnavailable) {
+                                Column(
+                                    Modifier.padding(top = 8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap)
+                                ) {
+                                    unavailable.forEachIndexed { index, it -> UnavailableChannel(it, index, unavailable.size) }
+                                }
                             }
                         }
                     }

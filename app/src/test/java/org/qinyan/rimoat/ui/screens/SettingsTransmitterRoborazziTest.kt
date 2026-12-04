@@ -475,4 +475,75 @@ class SettingsTransmitterRoborazziTest {
             runBlocking { scope.coroutineContext[Job]!!.cancelAndJoin() }
         }
     }
+
+    @Test
+    @OptIn(ExperimentalMaterial3Api::class)
+    fun unavailableSectionExpandAndCollapseDoesNotSnapSheetPosition() {
+        val app = RuntimeEnvironment.getApplication()
+        AppStrings.initialize(app)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val manager = IrTransmitterManager(app, scope)
+        manager.setChannelChoice(ChannelChoice.Auto)
+        lateinit var sheetState: androidx.compose.material3.SheetState
+        try {
+            composeRule.setContent {
+                IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                    sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+                    TransmitterSelectionBottomSheet(manager, sheetState, {})
+                }
+            }
+            composeRule.waitForIdle()
+            val unavailableText = app.getString(R.string.control_unavailable_count, 5)
+            val toggleMatcher = hasText(unavailableText)
+            val initialOffset = sheetState.requireOffset()
+
+            composeRule.mainClock.autoAdvance = false
+            composeRule.onNode(toggleMatcher).performClick()
+            val expandOffsets = mutableListOf(initialOffset)
+            repeat(40) {
+                composeRule.mainClock.advanceTimeByFrame()
+                composeRule.waitForIdle()
+                expandOffsets += sheetState.requireOffset()
+            }
+            // Sheet moves upward monotonically on expand without an initial layout-spacing jump.
+            for (i in 1 until expandOffsets.size) {
+                assertTrue(
+                    "Expand offset should not reverse at frame $i: ${expandOffsets[i - 1]} -> ${expandOffsets[i]}",
+                    expandOffsets[i] <= expandOffsets[i - 1]
+                )
+            }
+            assertTrue("Sheet should expand upward", expandOffsets.last() < initialOffset)
+
+            composeRule.onNode(toggleMatcher).performClick()
+            val collapseOffsets = mutableListOf(expandOffsets.last())
+            repeat(45) {
+                composeRule.mainClock.advanceTimeByFrame()
+                composeRule.waitForIdle()
+                collapseOffsets += sheetState.requireOffset()
+            }
+            // Sheet moves downward monotonically back to its exact initial offset without an unmount snap.
+            var enteredTail = false
+            for (i in 1 until collapseOffsets.size) {
+                val delta = collapseOffsets[i] - collapseOffsets[i - 1]
+                assertTrue(
+                    "Collapse offset should not reverse at frame $i: ${collapseOffsets[i - 1]} -> ${collapseOffsets[i]}",
+                    delta >= 0f
+                )
+                if (i > 10 && delta <= 1f) {
+                    enteredTail = true
+                }
+                if (enteredTail) {
+                    assertTrue(
+                        "Unexpected end-of-collapse snap at frame $i: ${collapseOffsets[i - 1]} -> ${collapseOffsets[i]}",
+                        delta <= 2f
+                    )
+                }
+            }
+            assertEquals(initialOffset, collapseOffsets.last(), 0.5f)
+            composeRule.mainClock.autoAdvance = true
+        } finally {
+            manager.release()
+            runBlocking { scope.coroutineContext[Job]!!.cancelAndJoin() }
+        }
+    }
 }
