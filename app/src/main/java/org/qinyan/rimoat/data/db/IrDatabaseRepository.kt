@@ -29,6 +29,9 @@ interface IrCatalog {
     suspend fun getTestKeysForRemote(remoteId: String): Pair<RemoteButton?, RemoteButton?>
     suspend fun buildRemoteProfile(model: IrRemoteModel, customName: String? = null): RemoteProfile
     suspend fun testSignalsFor(model: IrRemoteModel, button: RemoteButton): List<org.qinyan.rimoat.hardware.IrSignal> = listOf(button.toIrSignal())
+    suspend fun searchBrands(searchQuery: String, limit: Int = 20): List<IrBrand> = emptyList()
+    suspend fun getPopularBrands(limit: Int = 20): List<IrBrand> = emptyList()
+    suspend fun getCategoriesForBrand(brandIdx: Int): List<IrCategory> = emptyList()
 }
 
 class IrDatabaseRepository(
@@ -182,6 +185,122 @@ class IrDatabaseRepository(
                         nameEn = it.getString(2) ?: "",
                         pinyin = it.getString(3) ?: "",
                         remoteCount = it.getInt(4)
+                    )
+                )
+            }
+        }
+        list
+    }
+
+    override suspend fun searchBrands(
+        searchQuery: String,
+        limit: Int
+    ): List<IrBrand> = withContext(Dispatchers.IO) {
+        val queries = org.qinyan.rimoat.data.expandSearchQueries(searchQuery)
+        if (queries.isEmpty() || limit <= 0) return@withContext emptyList()
+        val jpBrandIds = org.qinyan.rimoat.data.matchingJapaneseBrandIds(searchQuery)
+        val db = getDb()
+
+        val clauses = mutableListOf<String>()
+        val args = mutableListOf<String>()
+        for (q in queries) {
+            val escaped = q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            val likeArg = "%$escaped%"
+            clauses.add("(r.brand_cn LIKE ? ESCAPE '\\' OR r.brand_en LIKE ? ESCAPE '\\' OR b.pinyin LIKE ? ESCAPE '\\')")
+            args.add(likeArg)
+            args.add(likeArg)
+            args.add(likeArg)
+        }
+        if (jpBrandIds.isNotEmpty()) {
+            val placeholders = jpBrandIds.joinToString(",") { "?" }
+            clauses.add("r.brand_idx IN ($placeholders)")
+            jpBrandIds.forEach { args.add(it.toString()) }
+        }
+
+        val whereClause = clauses.joinToString(" OR ")
+        val sql = """
+            SELECT r.brand_idx,
+                   COALESCE(NULLIF(b.name_cn, ''), MAX(r.brand_cn)) AS name_cn,
+                   COALESCE(NULLIF(b.name_en, ''), MAX(r.brand_en)) AS name_en,
+                   COALESCE(b.pinyin, '') AS pinyin,
+                   COUNT(r.remote_id) AS cnt
+            FROM remotes r
+            LEFT JOIN brands b ON r.brand_idx = b.brand_idx
+            WHERE r.brand_idx NOT IN (0, 1745) AND ($whereClause)
+            GROUP BY r.brand_idx
+            ORDER BY cnt DESC, name_cn ASC
+            LIMIT ?
+        """.trimIndent()
+        args.add(limit.toString())
+
+        val list = mutableListOf<IrBrand>()
+        db.rawQuery(sql, args.toTypedArray()).use { cursor ->
+            while (cursor.moveToNext()) {
+                list.add(
+                    IrBrand(
+                        brandIdx = cursor.getInt(0),
+                        nameCn = cursor.getString(1) ?: "",
+                        nameEn = cursor.getString(2) ?: "",
+                        pinyin = cursor.getString(3) ?: "",
+                        remoteCount = cursor.getInt(4)
+                    )
+                )
+            }
+        }
+        list
+    }
+
+    override suspend fun getPopularBrands(limit: Int): List<IrBrand> = withContext(Dispatchers.IO) {
+        if (limit <= 0) return@withContext emptyList()
+        val ids = org.qinyan.rimoat.data.allPopularCatalogBrandIds.take(limit)
+        if (ids.isEmpty()) return@withContext emptyList()
+        val db = getDb()
+        val placeholders = ids.joinToString(",") { "?" }
+        val sql = """
+            SELECT r.brand_idx,
+                   COALESCE(NULLIF(b.name_cn, ''), MAX(r.brand_cn)) AS name_cn,
+                   COALESCE(NULLIF(b.name_en, ''), MAX(r.brand_en)) AS name_en,
+                   COALESCE(b.pinyin, '') AS pinyin,
+                   COUNT(r.remote_id) AS cnt
+            FROM remotes r
+            LEFT JOIN brands b ON r.brand_idx = b.brand_idx
+            WHERE r.brand_idx IN ($placeholders)
+            GROUP BY r.brand_idx
+        """.trimIndent()
+        val byId = mutableMapOf<Int, IrBrand>()
+        db.rawQuery(sql, ids.map(Int::toString).toTypedArray()).use { cursor ->
+            while (cursor.moveToNext()) {
+                val brand = IrBrand(
+                    brandIdx = cursor.getInt(0),
+                    nameCn = cursor.getString(1) ?: "",
+                    nameEn = cursor.getString(2) ?: "",
+                    pinyin = cursor.getString(3) ?: "",
+                    remoteCount = cursor.getInt(4)
+                )
+                byId[brand.brandIdx] = brand
+            }
+        }
+        ids.mapNotNull(byId::get)
+    }
+
+    override suspend fun getCategoriesForBrand(brandIdx: Int): List<IrCategory> = withContext(Dispatchers.IO) {
+        val db = getDb()
+        val list = mutableListOf<IrCategory>()
+        val sql = """
+            SELECT DISTINCT c.id, c.name_cn, c.name_en, c.code
+            FROM categories c
+            INNER JOIN remotes r ON r.category_id = c.id
+            WHERE r.brand_idx = ?
+            ORDER BY c.id ASC
+        """.trimIndent()
+        db.rawQuery(sql, arrayOf(brandIdx.toString())).use { cursor ->
+            while (cursor.moveToNext()) {
+                list.add(
+                    IrCategory(
+                        id = cursor.getInt(0),
+                        nameCn = cursor.getString(1) ?: "",
+                        nameEn = cursor.getString(2) ?: "",
+                        code = cursor.getString(3) ?: ""
                     )
                 )
             }
