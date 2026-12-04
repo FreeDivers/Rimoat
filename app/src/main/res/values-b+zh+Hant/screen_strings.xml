@@ -6,6 +6,8 @@
     <string name="screen_close">關閉</string>
     <string name="screen_settings">設定</string>
     <string name="screen_add_remote">新增遙控器</string>
+    <string name="home_action_match_remote">配對遙控器</string>
+    <string name="home_action_learn_remote">學習遙控器</string>
     <string name="screen_search_remote">搜尋遙控器</string>
     <string name="screen_remote_name">遙控器名稱</string>
     <string name="screen_remote">遙控器</string>

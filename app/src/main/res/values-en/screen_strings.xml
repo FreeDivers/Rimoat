@@ -6,6 +6,8 @@
     <string name="screen_close">Close</string>
     <string name="screen_settings">Settings</string>
     <string name="screen_add_remote">Add remote</string>
+    <string name="home_action_match_remote">Match remote</string>
+    <string name="home_action_learn_remote">Learn remote</string>
     <string name="screen_search_remote">Search remotes</string>
     <string name="screen_remote_name">Remote name</string>
     <string name="screen_remote">Remote</string>
