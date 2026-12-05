@@ -2,56 +2,36 @@
 
 package org.qinyan.rimoat.ui.screens
 
-import org.qinyan.rimoat.ui.components.rememberExpressiveShape
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import org.qinyan.rimoat.ui.components.ApplianceTypeCard
 import org.qinyan.rimoat.ui.components.getCategoryIcon
 import androidx.compose.foundation.layout.fillMaxHeight
 import org.qinyan.rimoat.ui.components.contentWidth
-import org.qinyan.rimoat.ui.components.ExpressiveShapeTokens
 import org.qinyan.rimoat.ui.theme.Spacing
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.material3.Card
 import androidx.compose.material3.LoadingIndicator
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.platform.LocalDensity
 import org.qinyan.rimoat.data.db.IrCategory
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CardDefaults
 import org.qinyan.rimoat.ui.motion.AppMotion
 import org.qinyan.rimoat.ui.motion.StateFade
-import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 
 // ---------------------------------------------------------------------------
 // Step 1: Category Selection Grid
@@ -114,49 +94,11 @@ fun CategoryGridCard(
     onClick: () -> Unit,
     label: String = category.displayName(LocalContext.current)
 ) {
-    val icon = getCategoryIcon(category.code)
-    val interactionSource = remember { MutableInteractionSource() }
-    val shape = rememberExpressiveShape(interactionSource, RoundedCornerShape(20.dp), RoundedCornerShape(ExpressiveShapeTokens.LargeContainerRadius))
-
-    Card(
-        shape = shape, interactionSource = interactionSource,
-        onClick = onClick,
-        colors = CardDefaults.cardColors(containerColor = ExpressiveSurface.card),
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 96.dp)
-            .semantics(mergeDescendants = true) { role = Role.Button }
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth().heightIn(min = 96.dp)
-                .padding(Spacing.medium),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
-        ) {
-            Surface(
-                shape = MaterialTheme.shapes.medium,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                modifier = Modifier.size(44.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        modifier = Modifier.size(24.dp),
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.height(Spacing.small))
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold,
-                textAlign = TextAlign.Center
-            )
-        }
-    }
+    ApplianceTypeCard(
+        label = label,
+        icon = getCategoryIcon(category.code),
+        onClick = onClick
+    )
 }
 
 // ---------------------------------------------------------------------------

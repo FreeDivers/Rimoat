@@ -469,64 +469,17 @@ internal fun LearningSetupContent(
                 ) {
                     row.forEach { (category, label) ->
                         val selected = page.hasLearningProgress && page.selectedApplianceType == category
-                        val interactionSource = remember { MutableInteractionSource() }
-                        val shape = rememberExpressiveShape(
-                            interactionSource,
-                            ExpressiveShapeTokens.Tile20,
-                            ExpressiveShapeTokens.TilePressed26
+                        ApplianceTypeCard(
+                            label = label,
+                            icon = getCategoryIcon(category.catalogCode),
+                            selected = selected,
+                            selectable = true,
+                            onClick = {
+                                HapticHelper.performSelection(haptic, context)
+                                onCategory(category)
+                            },
+                            modifier = Modifier.weight(1f)
                         )
-                        Surface(
-                            shape = shape,
-                            color = if (selected) MaterialTheme.colorScheme.primaryContainer else ExpressiveSurface.card,
-                            contentColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 96.dp)
-                                .clip(shape)
-                                .selectable(
-                                    selected = selected,
-                                    interactionSource = interactionSource,
-                                    indication = ripple(),
-                                    role = Role.RadioButton
-                                ) {
-                                    HapticHelper.performSelection(haptic, context)
-                                    onCategory(category)
-                                }
-                        ) {
-                            Box(Modifier.fillMaxWidth().heightIn(min = 96.dp).padding(Spacing.medium)) {
-                                if (selected) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.CheckCircle,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.align(Alignment.TopEnd).size(18.dp)
-                                    )
-                                }
-                                Column(
-                                    Modifier.fillMaxWidth().align(Alignment.Center),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.Center
-                                ) {
-                                    Surface(
-                                        shape = ExpressiveShapeTokens.Badge14,
-                                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
-                                        contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(44.dp)
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(getCategoryIcon(category.catalogCode), null, Modifier.size(24.dp))
-                                        }
-                                    }
-                                    Spacer(Modifier.height(Spacing.small))
-                                    Text(
-                                        label,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.SemiBold,
-                                        textAlign = TextAlign.Center
-                                    )
-                                }
-                            }
-                        }
                     }
                     repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                 }

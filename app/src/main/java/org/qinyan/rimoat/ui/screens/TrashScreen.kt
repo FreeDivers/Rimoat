@@ -177,7 +177,7 @@ fun TrashScreen(viewModel: TrashViewModel, onBack: () -> Unit) {
                                 Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                         Surface(
-                                            shape = ExpressiveShapeTokens.Badge14,
+                                            shape = MaterialTheme.shapes.medium,
                                             color = MaterialTheme.colorScheme.primaryContainer,
                                             contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                                             modifier = Modifier.size(48.dp)
