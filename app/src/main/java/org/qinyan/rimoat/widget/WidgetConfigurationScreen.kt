@@ -17,7 +17,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.*
@@ -29,11 +31,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import org.qinyan.rimoat.IrRemoteApplication
 import org.qinyan.rimoat.data.RemoteProfile
@@ -60,9 +65,13 @@ import org.qinyan.rimoat.ui.components.ExpressiveSegmentedSurface
 import org.qinyan.rimoat.ui.components.ExpressiveShapeTokens
 import org.qinyan.rimoat.ui.components.SectionHeader
 import org.qinyan.rimoat.ui.motion.AppMotion
+import org.qinyan.rimoat.ui.motion.ExpandSection
+import org.qinyan.rimoat.ui.motion.InlineNotice
+import org.qinyan.rimoat.ui.motion.StateFade
 import org.qinyan.rimoat.ui.motion.StateSwap
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 import org.qinyan.rimoat.ui.theme.ProvideExpressiveCanvas
+import org.qinyan.rimoat.ui.theme.Spacing
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -85,7 +94,8 @@ internal fun WidgetConfigurationScreen(app: IrRemoteApplication, widgetId: Int, 
         if (draft == null) change(app.widgets.store.configurations.value[widgetId] ?: WidgetConfiguration(kind))
     }
     val currentDraft = draft
-    val preview = rememberConfigurationPreview(widgetId, currentDraft, snapshot)
+    val previewDraft = if (snapshot.loaded && snapshot.profiles.isNotEmpty()) currentDraft else null
+    val preview = rememberConfigurationPreview(widgetId, previewDraft, snapshot)
     WidgetConfigurationContent(widgetId, kind, snapshot, currentDraft, preview, saving, error,
         onChange = ::change, onCancel = onCancel,
         onRetry = { scope.launch { app.widgets.retry() } },
@@ -114,7 +124,18 @@ internal fun WidgetConfigurationScreen(app: IrRemoteApplication, widgetId: Int, 
         })
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+private enum class WidgetConfigurationPageState {
+    LOADING,
+    ERROR,
+    EMPTY,
+    CONTENT
+}
+
+@OptIn(
+    ExperimentalMaterial3Api::class,
+    ExperimentalMaterial3ExpressiveApi::class,
+    ExperimentalLayoutApi::class
+)
 @Composable
 internal fun WidgetConfigurationContent(
     widgetId: Int,
@@ -138,6 +159,14 @@ internal fun WidgetConfigurationContent(
     val previewListState = androidx.compose.foundation.lazy.rememberLazyListState()
     val configurationListState = androidx.compose.foundation.lazy.rememberLazyListState()
     fun change(value: WidgetConfiguration) = onChange(value)
+    val pageState = when {
+        !snapshot.loaded -> WidgetConfigurationPageState.LOADING
+        snapshot.error != null && snapshot.profiles.isEmpty() -> WidgetConfigurationPageState.ERROR
+        currentDraft == null -> WidgetConfigurationPageState.LOADING
+        snapshot.profiles.isEmpty() -> WidgetConfigurationPageState.EMPTY
+        else -> WidgetConfigurationPageState.CONTENT
+    }
+    val showActions = pageState == WidgetConfigurationPageState.CONTENT
     val title = when (kind) { WidgetKind.SINGLE -> stringResource(R.string.widget_single_name); WidgetKind.PANEL -> stringResource(R.string.widget_panel_name); WidgetKind.STATUS -> stringResource(R.string.widget_status_name) }
     val actions: @Composable RowScope.() -> Unit = {
         TextButton(onClick = onCancel, shapes = ButtonDefaults.shapes(), enabled = !saving) {
@@ -155,148 +184,247 @@ internal fun WidgetConfigurationContent(
         containerColor = ExpressiveSurface.canvas,
         topBar = { ExpressiveCompactTopBar(title = title, navigationIcon = {
             IconButton(onClick = onCancel, shapes = IconButtonDefaults.shapes(), enabled = !saving) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.widget_cancel_config)) }
-        }, actions = { if (wide) actions() }) },
+        }, actions = { if (wide && showActions) actions() }) },
         bottomBar = {
-            if (!wide) Surface(
-                color = ExpressiveSurface.card,
-                shape = RoundedCornerShape(
-                    topStart = ExpressiveShapeTokens.LargeContainerRadius,
-                    topEnd = ExpressiveShapeTokens.LargeContainerRadius
-                )
-            ) {
-                Row(
-                    Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    content = actions
-                )
+            ExpandSection(visible = !wide && showActions) {
+                Surface(
+                    color = ExpressiveSurface.card,
+                    shape = RoundedCornerShape(
+                        topStart = ExpressiveShapeTokens.LargeContainerRadius,
+                        topEnd = ExpressiveShapeTokens.LargeContainerRadius
+                    )
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        content = actions
+                    )
+                }
             }
         }
     ) { padding ->
-        val content = recordItems {
-            if (!snapshot.loaded || currentDraft == null) item(key = "preview_loading") { LinearWavyProgressIndicator(Modifier.fillMaxWidth()) }
-            if (snapshot.error != null) item(key = "preview_error") {
-                Text(snapshot.error!!.asString(), color = MaterialTheme.colorScheme.error)
-                TextButton(onClick = onRetry, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.widget_reload)) }
-            }
-            if (currentDraft != null) {
-                val draft = currentDraft
-                item(key = "preview") { ConfigurationPreview(widgetId, preview, kind) }
-                if (error != null) item(key = "error") { Text(error.asString(), color = MaterialTheme.colorScheme.error) }
-                if (snapshot.profiles.isEmpty()) item(key = "empty_remotes") {
-                    Text(stringResource(R.string.widget_no_remotes), style = MaterialTheme.typography.titleMedium)
-                    TextButton(onClick = onAddRemote, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.widget_add_remote)) }
-                }
-                if (kind != WidgetKind.PANEL) {
-                    item(key = "heading_remote") { ConfigurationHeading(R.string.widget_category_remote) }
-                    item(key = "selected_remote") {
-                        val profile = snapshot.profiles.firstOrNull { it.id == draft.remoteId }
-                        val selectLabel = stringResource(R.string.widget_select_remote)
-                        val interaction = remember { MutableInteractionSource() }
-                        ExpressiveSegmentedSurface(index = 0, count = 1, interactionSource = interaction) {
-                        ListItem(headlineContent = { Text(profile?.name ?: stringResource(R.string.widget_select_remote)) },
-                            supportingContent = profile?.room?.takeIf(String::isNotBlank)?.let { { Text(it) } },
-                            leadingContent = { Icon(profile?.let { org.qinyan.rimoat.ui.components.getCategoryIcon(it) } ?: Icons.Rounded.SettingsRemote, null) },
-                            trailingContent = { Icon(Icons.Rounded.ChevronRight, null) },
-                            colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
-                            modifier = Modifier.clickable(interactionSource = interaction, indication = ripple(),
-                                enabled = !saving, role = Role.Button, onClickLabel = selectLabel) { choosingRemote = true })
-                        }
-                    }
-                }
-                item(key = "heading_shortcuts") { ConfigurationHeading(R.string.widget_shortcuts) }
-                items(draft.shortcuts, key = { "shortcut:${it.remoteId}:${it.buttonId}" }) { shortcut ->
-                    val index = draft.shortcuts.indexOf(shortcut)
-                    val profile = snapshot.profiles.firstOrNull { it.id == shortcut.remoteId }
-                    val command = snapshot.commands[shortcut.remoteId].orEmpty().firstOrNull { it.id == shortcut.buttonId }
-                    BoxWithConstraints(Modifier.fillMaxWidth()) {
-                    val textMeasurer = rememberTextMeasurer()
-                    val localeTags = LocalConfiguration.current.locales.toLanguageTags()
-                    val removedLabel = stringResource(R.string.widget_button_removed)
-                    val label = remember(command, profile, context, localeTags, removedLabel) {
-                        command?.displayLabel(profile, context) ?: removedLabel
-                    }
-                    val density = LocalDensity.current
-                    val style = MaterialTheme.typography.bodyLarge
-                    val labelWidth = remember(label, style, textMeasurer, density) {
-                        with(density) { textMeasurer.measure(label, style).size.width.toDp() }
-                    }
-                    // Keep the label readable when large fonts and a narrow window meet.
-                    val stacked = kind != WidgetKind.SINGLE && maxWidth < 240.dp + labelWidth
-                    val controls: @Composable () -> Unit = {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (kind != WidgetKind.SINGLE) {
-                                IconButton(shapes = IconButtonDefaults.shapes(), enabled = index > 0 && !saving, onClick = {
-                                    val next = draft.shortcuts.toMutableList(); java.util.Collections.swap(next, index, index - 1); change(draft.copy(shortcuts = next))
-                                }) { Icon(Icons.Rounded.ArrowUpward, stringResource(R.string.widget_move_up, label)) }
-                                IconButton(shapes = IconButtonDefaults.shapes(), enabled = index < draft.shortcuts.lastIndex && !saving, onClick = {
-                                    val next = draft.shortcuts.toMutableList(); java.util.Collections.swap(next, index, index + 1); change(draft.copy(shortcuts = next))
-                                }) { Icon(Icons.Rounded.ArrowDownward, stringResource(R.string.widget_move_down, label)) }
-                                IconButton(shapes = IconButtonDefaults.shapes(), enabled = !saving, onClick = { change(draft.copy(shortcuts = draft.shortcuts - shortcut)) }) { Icon(Icons.Rounded.Close, stringResource(R.string.widget_remove_button, label)) }
-                            } else IconButton(shapes = IconButtonDefaults.shapes(), enabled = !saving, onClick = { chooseRemoteId = draft.remoteId; choosing = true }) { Icon(Icons.Rounded.Edit, stringResource(R.string.widget_change_button)) }
-                        }
-                    }
-                    ExpressiveSegmentedSurface(index = index, count = draft.shortcuts.size) {
-                    Column {
-                    ListItem(
-                        headlineContent = { Text(label) },
-                        supportingContent = if (kind == WidgetKind.PANEL) ({ Text(profile?.name.orEmpty()) }) else null,
-                        leadingContent = { Icon(command?.let { widgetCommandVector(profile, it, snapshot, context) } ?: Icons.Rounded.Edit, null) },
-                        trailingContent = if (stacked) null else controls,
-                        colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent)
-                    )
-                    if (stacked) Box(
-                        Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 8.dp),
-                        contentAlignment = Alignment.CenterEnd
-                    ) { controls() }
-                    }
-                    }
-                    }
-                }
-                if (kind != WidgetKind.SINGLE || draft.shortcuts.isEmpty()) item(key = "add_shortcut") {
-                    FilledTonalButton(
-                        shapes = ButtonDefaults.shapes(),
-                        enabled = !saving,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                        onClick = { chooseRemoteId = if (kind == WidgetKind.PANEL) "" else draft.remoteId; choosing = true }
+        val pageFadeSpec = AppMotion.current.slowEffectsSpec<Float>()
+        StateFade(
+            target = pageState,
+            modifier = Modifier.fillMaxSize().padding(padding),
+            enterSpec = pageFadeSpec,
+            exitSpec = pageFadeSpec
+        ) { state ->
+            when (state) {
+                WidgetConfigurationPageState.LOADING -> {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Icon(Icons.Rounded.Add, null)
-                        Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.widget_add_shortcut))
+                        LoadingIndicator(modifier = Modifier.size(48.dp))
                     }
                 }
-                if (kind == WidgetKind.PANEL) item(key = "arrangement") {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ConfigurationHeading(R.string.widget_button_layout)
-                        FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            ToggleButton(checked = draft.arrangement == WidgetArrangement.GRID,
+                WidgetConfigurationPageState.ERROR -> {
+                    WidgetConfigurationStatusPage(
+                        icon = Icons.Rounded.ErrorOutline,
+                        iconContainerColor = MaterialTheme.colorScheme.errorContainer,
+                        iconTint = MaterialTheme.colorScheme.onErrorContainer,
+                        title = snapshot.error?.asString() ?: stringResource(R.string.widget_config_read_failed),
+                        actionLabel = stringResource(R.string.widget_reload),
+                        onAction = onRetry,
+                        isError = true
+                    )
+                }
+                WidgetConfigurationPageState.EMPTY -> {
+                    WidgetConfigurationStatusPage(
+                        icon = Icons.Rounded.DevicesOther,
+                        iconContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                        iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        title = stringResource(R.string.widget_no_remotes),
+                        actionLabel = stringResource(R.string.widget_add_remote),
+                        onAction = onAddRemote
+                    )
+                }
+                WidgetConfigurationPageState.CONTENT -> {
+                    val draft = currentDraft ?: return@StateFade
+                    val content = recordItems {
+                        item(key = "preview") { ConfigurationPreview(widgetId, preview, kind) }
+                        item(key = "error") {
+                            InlineNotice(error) { message ->
+                                Text(
+                                    text = message.asString(),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.padding(bottom = 20.dp, start = 4.dp, end = 4.dp)
+                                )
+                            }
+                        }
+                        if (kind != WidgetKind.PANEL) {
+                            item(key = "heading_remote") { ConfigurationHeading(R.string.widget_category_remote) }
+                            item(key = "selected_remote") {
+                                val profile = snapshot.profiles.firstOrNull { it.id == draft.remoteId }
+                                val selectLabel = stringResource(R.string.widget_select_remote)
+                                val interaction = remember { MutableInteractionSource() }
+                                ExpressiveSegmentedSurface(index = 0, count = 1, interactionSource = interaction) {
+                                    ListItem(headlineContent = { Text(profile?.name ?: stringResource(R.string.widget_select_remote)) },
+                                        supportingContent = profile?.room?.takeIf(String::isNotBlank)?.let { { Text(it) } },
+                                        leadingContent = { Icon(profile?.let { org.qinyan.rimoat.ui.components.getCategoryIcon(it) } ?: Icons.Rounded.SettingsRemote, null) },
+                                        trailingContent = { Icon(Icons.Rounded.ChevronRight, null) },
+                                        colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
+                                        modifier = Modifier.clickable(interactionSource = interaction, indication = ripple(),
+                                            enabled = !saving, role = Role.Button, onClickLabel = selectLabel) { choosingRemote = true })
+                                }
+                            }
+                        }
+                        item(key = "heading_shortcuts") { ConfigurationHeading(R.string.widget_shortcuts) }
+                        items(draft.shortcuts, key = { "shortcut:${it.remoteId}:${it.buttonId}" }) { shortcut ->
+                            val index = draft.shortcuts.indexOf(shortcut)
+                            val profile = snapshot.profiles.firstOrNull { it.id == shortcut.remoteId }
+                            val command = snapshot.commands[shortcut.remoteId].orEmpty().firstOrNull { it.id == shortcut.buttonId }
+                            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                                val textMeasurer = rememberTextMeasurer()
+                                val localeTags = LocalConfiguration.current.locales.toLanguageTags()
+                                val removedLabel = stringResource(R.string.widget_button_removed)
+                                val label = remember(command, profile, context, localeTags, removedLabel) {
+                                    command?.displayLabel(profile, context) ?: removedLabel
+                                }
+                                val density = LocalDensity.current
+                                val style = MaterialTheme.typography.bodyLarge
+                                val labelWidth = remember(label, style, textMeasurer, density) {
+                                    with(density) { textMeasurer.measure(label, style).size.width.toDp() }
+                                }
+                                // Keep the label readable when large fonts and a narrow window meet.
+                                val stacked = kind != WidgetKind.SINGLE && maxWidth < 240.dp + labelWidth
+                                val controls: @Composable () -> Unit = {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        if (kind != WidgetKind.SINGLE) {
+                                            IconButton(shapes = IconButtonDefaults.shapes(), enabled = index > 0 && !saving, onClick = {
+                                                val next = draft.shortcuts.toMutableList(); java.util.Collections.swap(next, index, index - 1); change(draft.copy(shortcuts = next))
+                                            }) { Icon(Icons.Rounded.ArrowUpward, stringResource(R.string.widget_move_up, label)) }
+                                            IconButton(shapes = IconButtonDefaults.shapes(), enabled = index < draft.shortcuts.lastIndex && !saving, onClick = {
+                                                val next = draft.shortcuts.toMutableList(); java.util.Collections.swap(next, index, index + 1); change(draft.copy(shortcuts = next))
+                                            }) { Icon(Icons.Rounded.ArrowDownward, stringResource(R.string.widget_move_down, label)) }
+                                            IconButton(shapes = IconButtonDefaults.shapes(), enabled = !saving, onClick = { change(draft.copy(shortcuts = draft.shortcuts - shortcut)) }) { Icon(Icons.Rounded.Close, stringResource(R.string.widget_remove_button, label)) }
+                                        } else IconButton(shapes = IconButtonDefaults.shapes(), enabled = !saving, onClick = { chooseRemoteId = draft.remoteId; choosing = true }) { Icon(Icons.Rounded.Edit, stringResource(R.string.widget_change_button)) }
+                                    }
+                                }
+                                ExpressiveSegmentedSurface(index = index, count = draft.shortcuts.size) {
+                                    Column {
+                                        ListItem(
+                                            headlineContent = { Text(label) },
+                                            supportingContent = if (kind == WidgetKind.PANEL) ({ Text(profile?.name.orEmpty()) }) else null,
+                                            leadingContent = { Icon(command?.let { widgetCommandVector(profile, it, snapshot, context) } ?: Icons.Rounded.Edit, null) },
+                                            trailingContent = if (stacked) null else controls,
+                                            colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent)
+                                        )
+                                        if (stacked) Box(
+                                            Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 8.dp),
+                                            contentAlignment = Alignment.CenterEnd
+                                        ) { controls() }
+                                    }
+                                }
+                            }
+                        }
+                        if (kind != WidgetKind.SINGLE || draft.shortcuts.isEmpty()) item(key = "add_shortcut") {
+                            FilledTonalButton(
+                                shapes = ButtonDefaults.shapes(),
                                 enabled = !saving,
-                                onCheckedChange = { change(draft.copy(arrangement = WidgetArrangement.GRID)) },
-                                modifier = Modifier.heightIn(min = 48.dp).semantics {
-                                    selected = draft.arrangement == WidgetArrangement.GRID; role = Role.RadioButton
-                                }) { Text(stringResource(R.string.widget_grid)) }
-                            ToggleButton(checked = draft.arrangement == WidgetArrangement.LIST,
-                                enabled = !saving,
-                                onCheckedChange = { change(draft.copy(arrangement = WidgetArrangement.LIST)) },
-                                modifier = Modifier.heightIn(min = 48.dp).semantics {
-                                    selected = draft.arrangement == WidgetArrangement.LIST; role = Role.RadioButton
-                                }) { Text(stringResource(R.string.widget_list)) }
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                                onClick = { chooseRemoteId = if (kind == WidgetKind.PANEL) "" else draft.remoteId; choosing = true }
+                            ) {
+                                Icon(Icons.Rounded.Add, null)
+                                Spacer(Modifier.width(8.dp))
+                                Text(stringResource(R.string.widget_add_shortcut))
+                            }
+                        }
+                        if (kind == WidgetKind.PANEL) item(key = "arrangement") {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                ConfigurationHeading(R.string.widget_button_layout)
+                                FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    ToggleButton(checked = draft.arrangement == WidgetArrangement.GRID,
+                                        enabled = !saving,
+                                        onCheckedChange = { change(draft.copy(arrangement = WidgetArrangement.GRID)) },
+                                        modifier = Modifier.heightIn(min = 48.dp).semantics {
+                                            selected = draft.arrangement == WidgetArrangement.GRID; role = Role.RadioButton
+                                        }) { Text(stringResource(R.string.widget_grid)) }
+                                    ToggleButton(checked = draft.arrangement == WidgetArrangement.LIST,
+                                        enabled = !saving,
+                                        onCheckedChange = { change(draft.copy(arrangement = WidgetArrangement.LIST)) },
+                                        modifier = Modifier.heightIn(min = 48.dp).semantics {
+                                            selected = draft.arrangement == WidgetArrangement.LIST; role = Role.RadioButton
+                                        }) { Text(stringResource(R.string.widget_list)) }
+                                }
+                            }
                         }
                     }
+                    if (wide) TwoPaneLayout(Modifier.fillMaxSize().consumeWindowInsets(padding).imePadding(), primaryFraction = .45f,
+                        primary = { LazyColumn(Modifier.fillMaxSize(), state = previewListState) {
+                            configurationItems(content.filter { it.key == "preview" })
+                        } },
+                        secondary = { LazyColumn(Modifier.fillMaxSize(), state = configurationListState) {
+                            configurationItems(content.filterNot { it.key == "preview" })
+                        } })
+                    else LazyColumn(Modifier.fillMaxSize(), state = configurationListState, contentPadding = PaddingValues(16.dp)) { configurationItems(content) }
                 }
             }
         }
-        if (wide) TwoPaneLayout(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding(), primaryFraction = .45f,
-            primary = { LazyColumn(Modifier.fillMaxSize(), state = previewListState) {
-                configurationItems(content.filter { it.key in setOf("preview", "preview_loading", "preview_error") })
-            } },
-            secondary = { LazyColumn(Modifier.fillMaxSize(), state = configurationListState) {
-                configurationItems(content.filterNot { it.key in setOf("preview", "preview_loading", "preview_error") })
-            } })
-        else LazyColumn(Modifier.fillMaxSize().padding(padding), state = configurationListState, contentPadding = PaddingValues(16.dp)) { configurationItems(content) }
     }
-    WidgetShortcutPicker(choosingRemote, choosing, currentDraft, snapshot, kind, wide, chooseRemoteId,
-        change = ::change, onChooseRemote = { chooseRemoteId = it },
-        onDismissRemote = { choosingRemote = false }, onDismissShortcut = { choosing = false })
+    if (showActions) {
+        WidgetShortcutPicker(choosingRemote, choosing, currentDraft, snapshot, kind, wide, chooseRemoteId,
+            change = ::change, onChooseRemote = { chooseRemoteId = it },
+            onDismissRemote = { choosingRemote = false }, onDismissShortcut = { choosing = false })
+    }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun WidgetConfigurationStatusPage(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    iconContainerColor: androidx.compose.ui.graphics.Color,
+    iconTint: androidx.compose.ui.graphics.Color,
+    title: String,
+    actionLabel: String,
+    onAction: () -> Unit,
+    isError: Boolean = false
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Surface(
+            shape = MaterialTheme.shapes.extraLarge,
+            color = iconContainerColor,
+            modifier = Modifier.size(88.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    modifier = Modifier.size(40.dp),
+                    tint = iconTint
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(Spacing.large))
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleLarge,
+            textAlign = TextAlign.Center,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = if (isError) {
+                Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+            } else {
+                Modifier
+            }
+        )
+        Spacer(modifier = Modifier.height(Spacing.large))
+        Button(
+            onClick = onAction,
+            modifier = Modifier.heightIn(min = 48.dp),
+            shapes = ButtonDefaults.shapes()
+        ) {
+            Text(actionLabel, textAlign = TextAlign.Center)
+        }
     }
 }
 
@@ -317,6 +445,7 @@ private fun LazyListScope.configurationItems(entries: List<RecordedItem>) {
         val isHeading = keyStr?.startsWith("heading_") == true
         val bottomPadding = when {
             index == entries.lastIndex -> 0.dp
+            keyStr == "error" -> 0.dp
             isShortcut && nextIsShortcut -> 2.dp
             isHeading -> 8.dp
             isShortcut && nextKeyStr == "add_shortcut" -> 12.dp
