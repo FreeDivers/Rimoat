@@ -220,8 +220,13 @@
     <string name="screen_choose_brand_category_for">%1$s の種類を選択</string>
     <string name="screen_choose_other_brand_category">その他のブランドの種類を選択</string>
     <string name="screen_edit_name">名前を編集</string>
+    <string name="screen_edit_brand_optional">ブランドを編集（任意）</string>
     <string name="screen_edit_room">部屋を編集</string>
     <string name="screen_edit_room_optional">部屋を編集（任意）</string>
+    <string name="screen_custom_brand">カスタムブランド</string>
+    <string name="screen_use_custom_brand">「%1$s」を使用</string>
+    <string name="screen_clear_brand">ブランドをクリア</string>
+    <string name="screen_brand_name">ブランド名</string>
     <string name="screen_confirm_name">名前を確定</string>
     <string name="screen_confirm">確定</string>
 </resources>

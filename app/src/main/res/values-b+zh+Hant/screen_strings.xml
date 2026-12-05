@@ -220,8 +220,13 @@
     <string name="screen_choose_brand_category_for">選擇 %1$s 的電器類型</string>
     <string name="screen_choose_other_brand_category">選擇其他品牌的電器類型</string>
     <string name="screen_edit_name">編輯名稱</string>
+    <string name="screen_edit_brand_optional">編輯品牌（可選）</string>
     <string name="screen_edit_room">編輯房間</string>
     <string name="screen_edit_room_optional">編輯房間（可選）</string>
+    <string name="screen_custom_brand">自訂品牌</string>
+    <string name="screen_use_custom_brand">使用「%1$s」</string>
+    <string name="screen_clear_brand">清除品牌</string>
+    <string name="screen_brand_name">品牌名稱</string>
     <string name="screen_confirm_name">確認名稱</string>
     <string name="screen_confirm">確定</string>
 </resources>

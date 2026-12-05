@@ -83,7 +83,8 @@ fun BrandSelectionView(
     containerColor: androidx.compose.ui.graphics.Color = ExpressiveSurface.canvas,
     precomputedGroupsCn: List<BrandIndexGroup>? = null,
     precomputedGroupsEn: List<BrandIndexGroup>? = null,
-    loadingBrandId: Int? = null
+    loadingBrandId: Int? = null,
+    searchAccessory: (@Composable () -> Unit)? = null
 ) {
     val motion = AppMotion.current
     val brandContext = androidx.compose.ui.platform.LocalContext.current
@@ -285,6 +286,7 @@ fun BrandSelectionView(
             primary = {
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                     searchContent()
+                    searchAccessory?.invoke()
                     ExpandSection(visible = showPopular) { Box(Modifier.padding(horizontal = 8.dp)) { popularContent() } }
                 }
             },
@@ -293,6 +295,7 @@ fun BrandSelectionView(
     } else {
         Column(Modifier.fillMaxSize().background(containerColor).imePadding().then(focusDismissModifier).contentWidth(720.dp)) {
             searchContent()
+            searchAccessory?.invoke()
             results()
         }
     }

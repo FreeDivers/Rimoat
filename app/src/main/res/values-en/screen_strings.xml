@@ -222,8 +222,13 @@
     <string name="screen_choose_brand_category_for">Choose %1$s category</string>
     <string name="screen_choose_other_brand_category">Choose category for other brand</string>
     <string name="screen_edit_name">Edit name</string>
+    <string name="screen_edit_brand_optional">Edit brand (optional)</string>
     <string name="screen_edit_room">Edit room</string>
     <string name="screen_edit_room_optional">Edit room (optional)</string>
+    <string name="screen_custom_brand">Custom brand</string>
+    <string name="screen_use_custom_brand">Use \"%1$s\"</string>
+    <string name="screen_clear_brand">Clear brand</string>
+    <string name="screen_brand_name">Brand name</string>
     <string name="screen_confirm_name">Confirm name</string>
     <string name="screen_confirm">Confirm</string>
 </resources>
