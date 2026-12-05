@@ -222,6 +222,20 @@ class AddLearningLandscapeRoborazziTest {
             compose.waitForIdle()
             compose.onNodeWithText(label).assertIsDisplayed()
         }
+        compose.onNode(hasSetTextAction()).performTextInput("Missing")
+        compose.onNode(
+            hasText(app.getString(R.string.screen_no_brand_match, "Missing")) and
+                hasAnyAncestor(hasTestTag("two_pane_secondary"))
+        ).assertIsDisplayed()
+        val clearSearch = compose.onNode(
+            hasText(app.getString(R.string.screen_clear_search)) and
+                hasAnyAncestor(hasTestTag("two_pane_secondary"))
+        ).assertIsDisplayed().assertIsEnabled()
+        capture("brands_no_match")
+        clearSearch.performScrollTo().performClick()
+        compose.waitForIdle()
+        assertEquals("", query)
+        compose.onNode(hasText("Alpha") and hasAnyAncestor(hasTestTag("two_pane_secondary"))).assertIsDisplayed()
         compose.onNode(hasSetTextAction()).performTextInput("Zulu")
         compose.onNode(hasText("Zulu") and hasAnyAncestor(hasTestTag("two_pane_secondary")))
             .assertIsDisplayed().performClick()

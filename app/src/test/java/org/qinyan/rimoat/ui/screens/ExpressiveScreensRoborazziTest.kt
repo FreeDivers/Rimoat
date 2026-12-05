@@ -158,10 +158,18 @@ class ExpressiveScreensRoborazziTest {
         compose.onNodeWithText("Alpha").assertIsDisplayed()
         compose.runOnIdle { brands = emptyList() }
         compose.onNodeWithText(app.getString(R.string.add_brand_empty_category)).assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.screen_clear_search)).assertDoesNotExist()
         capture("brands_${name}_empty")
         compose.onNode(hasSetTextAction()).performTextInput("Missing")
         compose.onNodeWithText(app.getString(R.string.screen_no_brand_match, "Missing")).assertIsDisplayed()
+        val clearSearch = compose.onNodeWithText(app.getString(R.string.screen_clear_search))
+        clearSearch.assertIsDisplayed().assertIsEnabled()
         capture("brands_${name}_no_match")
+        clearSearch.performScrollTo().performClick()
+        compose.waitForIdle()
+        assertEquals("", query)
+        compose.onNodeWithText(app.getString(R.string.screen_clear_search)).assertDoesNotExist()
+        compose.onNodeWithText(app.getString(R.string.add_brand_empty_category)).assertIsDisplayed()
     }
 
     @Test

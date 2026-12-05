@@ -68,7 +68,7 @@ import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 
-private enum class BrandListStateKind { CONTENT, LOADING, EMPTY }
+private enum class BrandListStateKind { CONTENT, LOADING, EMPTY, NO_MATCH }
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
@@ -179,10 +179,15 @@ fun BrandSelectionView(
                     if (scrolling) indexedLetter = null
                 }
             }
+            var lastNonBlankSearchQuery by remember { mutableStateOf("") }
+            if (searchQuery.isNotBlank()) {
+                lastNonBlankSearchQuery = searchQuery
+            }
             Box(Modifier.fillMaxWidth().weight(1f)) {
                 val listStateKind = when {
                     brands.isNotEmpty() -> BrandListStateKind.CONTENT
                     isLoading -> BrandListStateKind.LOADING
+                    searchQuery.isNotBlank() -> BrandListStateKind.NO_MATCH
                     else -> BrandListStateKind.EMPTY
                 }
                 val fadeSpec = motion.slowEffectsSpec<Float>()
@@ -243,13 +248,28 @@ fun BrandSelectionView(
                                 LoadingIndicator(Modifier.align(Alignment.Center))
                             }
                             BrandListStateKind.EMPTY -> {
-                                Text(
-                                    if (searchQuery.isBlank()) stringResource(R.string.add_brand_empty_category)
-                                    else stringResource(R.string.screen_no_brand_match, searchQuery),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.align(Alignment.Center).fillMaxWidth().padding(24.dp)
-                                        .semantics { liveRegion = LiveRegionMode.Polite }
+                                ExpressiveEmptyState(
+                                    message = stringResource(R.string.add_brand_empty_category),
+                                    liveRegionPolite = true
+                                )
+                            }
+                            BrandListStateKind.NO_MATCH -> {
+                                ExpressiveEmptyState(
+                                    message = stringResource(R.string.screen_no_brand_match, lastNonBlankSearchQuery),
+                                    liveRegionPolite = true,
+                                    actions = {
+                                        FilledTonalButton(
+                                            onClick = { onSearchChange("") },
+                                            enabled = !isLoading,
+                                            modifier = Modifier.heightIn(min = 48.dp),
+                                            shapes = ButtonDefaults.shapes()
+                                        ) {
+                                            Text(
+                                                stringResource(R.string.screen_clear_search),
+                                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                            )
+                                        }
+                                    }
                                 )
                             }
                         }
