@@ -365,6 +365,113 @@ class MotionPrimitivesAnimationTest {
     }
 
     @Test
+    fun rapidMultiStepPageSwitchesNeverExposeEmptyCanvasGap() {
+        var page by mutableStateOf(0)
+        compose.mainClock.autoAdvance = false
+        val gapColor = Color(0xFF00FFFF)
+        val pageColors = listOf(Color(0xFFD32F2F), Color(0xFF2E7D32), Color(0xFF1976D2))
+        compose.setContent {
+            IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                Surface(
+                    modifier = Modifier.size(240.dp, 180.dp).testTag("rapid_motion_host"),
+                    color = gapColor
+                ) {
+                    MotionContent(
+                        targetState = page,
+                        contentKey = Int::toString,
+                        isBack = { from, to -> to < from },
+                        modifier = Modifier.size(240.dp, 180.dp)
+                    ) { index ->
+                        Surface(
+                            modifier = Modifier.size(240.dp, 180.dp).testTag("rapid_page_$index"),
+                            color = pageColors[index]
+                        ) {
+                            Box(contentAlignment = Alignment.Center) { Text("Scheme ${index + 1}") }
+                        }
+                    }
+                }
+            }
+        }
+        val host = compose.onNodeWithTag("rapid_motion_host")
+        assertEquals(0, countCyanPixels(host.captureToImage().asAndroidBitmap()))
+
+        // Forward rapid switch: 0 -> 1 interrupted mid-flight by 2.
+        compose.runOnIdle { page = 1 }
+        compose.mainClock.advanceTimeUntil(1_000L) {
+            val bmp = host.captureToImage().asAndroidBitmap()
+            countColorPixels(bmp, pageColors[0]) > 0 && countColorPixels(bmp, pageColors[1]) > 0
+        }
+        compose.runOnIdle { page = 2 }
+        compose.mainClock.advanceTimeUntil(1_000L) {
+            val bmp = host.captureToImage().asAndroidBitmap()
+            countColorPixels(bmp, pageColors[2]) > 0
+        }
+        val forwardMid = host.captureToImage().asAndroidBitmap()
+        assertEquals("Forward rapid switch should never reveal empty canvas gap", 0, countCyanPixels(forwardMid))
+        assertTrue("Forward rapid switch should show incoming page 3", countColorPixels(forwardMid, pageColors[2]) > 0)
+        assertTrue(
+            "Forward rapid switch should still show carried/outgoing pages while sliding",
+            countColorPixels(forwardMid, pageColors[0]) + countColorPixels(forwardMid, pageColors[1]) > 0
+        )
+        host.captureRoboImage("src/test/screenshots/motion_rapid_switch_forward.webp", roborazziOptions = screenshotOptions)
+
+        settleAnimations()
+        compose.onNodeWithText("Scheme 3").assertExists()
+
+        // Backward rapid switch: 2 -> 1 interrupted mid-flight by 0.
+        compose.runOnIdle { page = 1 }
+        compose.mainClock.advanceTimeUntil(1_000L) {
+            val bmp = host.captureToImage().asAndroidBitmap()
+            countColorPixels(bmp, pageColors[2]) > 0 && countColorPixels(bmp, pageColors[1]) > 0
+        }
+        compose.runOnIdle { page = 0 }
+        compose.mainClock.advanceTimeUntil(1_000L) {
+            val bmp = host.captureToImage().asAndroidBitmap()
+            countColorPixels(bmp, pageColors[0]) > 0
+        }
+        val backwardMid = host.captureToImage().asAndroidBitmap()
+        assertEquals("Backward rapid switch should never reveal empty canvas gap", 0, countCyanPixels(backwardMid))
+        assertTrue("Backward rapid switch should show incoming page 1", countColorPixels(backwardMid, pageColors[0]) > 0)
+        assertTrue(
+            "Backward rapid switch should still show carried/outgoing pages while sliding",
+            countColorPixels(backwardMid, pageColors[1]) + countColorPixels(backwardMid, pageColors[2]) > 0
+        )
+        host.captureRoboImage("src/test/screenshots/motion_rapid_switch_backward.webp", roborazziOptions = screenshotOptions)
+
+        settleAnimations()
+        compose.onNodeWithText("Scheme 1").assertExists()
+    }
+
+    private fun countColorPixels(bitmap: android.graphics.Bitmap, target: Color): Int {
+        val pixels = IntArray(bitmap.width * bitmap.height)
+        bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+        val tr = (target.red * 255f).toInt()
+        val tg = (target.green * 255f).toInt()
+        val tb = (target.blue * 255f).toInt()
+        var count = 0
+        for (pixel in pixels) {
+            val r = (pixel ushr 16) and 0xFF
+            val g = (pixel ushr 8) and 0xFF
+            val b = pixel and 0xFF
+            if (kotlin.math.abs(r - tr) <= 20 && kotlin.math.abs(g - tg) <= 20 && kotlin.math.abs(b - tb) <= 20) count++
+        }
+        return count
+    }
+
+    private fun countCyanPixels(bitmap: android.graphics.Bitmap): Int {
+        val pixels = IntArray(bitmap.width * bitmap.height)
+        bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+        var count = 0
+        for (pixel in pixels) {
+            val r = (pixel ushr 16) and 0xFF
+            val g = (pixel ushr 8) and 0xFF
+            val b = pixel and 0xFF
+            if (r < 20 && g > 235 && b > 235) count++
+        }
+        return count
+    }
+
+    @Test
     fun compactSectionCollapsesFasterThanDefaultAfterTap() {
         compose.mainClock.autoAdvance = false
         var visible by mutableStateOf(true)

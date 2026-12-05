@@ -781,4 +781,88 @@ class AddRemoteLifecycleTest {
             backgroundScope.coroutineContext.cancelChildren()
         } finally { store.clear(); runCurrent(); Dispatchers.resetMain(); dir.deleteRecursively() }
     }
+
+    @Test fun switchingModelsAvoidsTransientLoadingFlashCachesVisitedAndBlocksStaleActions() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val dir = Files.createTempDirectory("add-remote-switch-").toFile()
+        val context = object : ContextWrapper(null) {
+            override fun getApplicationContext(): Context = this
+            override fun getSystemService(name: String): Any? = null
+            override fun getFilesDir() = dir
+        }
+        val store = androidx.lifecycle.ViewModelStore()
+        try {
+            val brand = IrBrand(1, "测试", "Test", "test", 3)
+            val models = listOf(
+                IrRemoteModel("R_tv_1", 1, "电视", 1, "测试", "Test", 1, "方案1", 1),
+                IrRemoteModel("R_tv_2", 1, "电视", 1, "测试", "Test", 2, "方案2", 2),
+                IrRemoteModel("R_tv_3", 1, "电视", 1, "测试", "Test", 3, "方案3", 3)
+            )
+            var testKeyFetches = 0
+            val model2Gate = CompletableDeferred<Unit>()
+            val model3Gate = CompletableDeferred<Unit>()
+            val catalog = object : IrCatalog {
+                val category = IrCategory(1, "电视", "TV", "tv")
+                override suspend fun getCategories() = listOf(category)
+                override suspend fun getBrandsForCategory(categoryId: Int, searchQuery: String) = listOf(brand)
+                override suspend fun getRemotesForBrand(categoryId: Int, brandIdx: Int) = models
+                override suspend fun getTestKeysForRemote(remoteId: String): Pair<RemoteButton?, RemoteButton?> {
+                    testKeyFetches++
+                    if (remoteId == "R_tv_2") model2Gate.await()
+                    if (remoteId == "R_tv_3") model3Gate.await()
+                    val power = RemoteButton("${remoteId}_power", "电源", rawPattern = listOf(9000, 4500, 560))
+                    return power to null
+                }
+                override suspend fun buildRemoteProfile(model: IrRemoteModel, customName: String?): RemoteProfile {
+                    val power = RemoteButton("${model.remoteId}_power", "电源", rawPattern = listOf(9000, 4500, 560))
+                    return RemoteProfile(model.remoteId, customName ?: model.remoteId, buttons = listOf(power))
+                }
+            }
+            val repo = RemoteRepository(context, backgroundScope)
+            val manager = IrTransmitterManager(context, backgroundScope)
+            val vm = AddRemoteViewModel(catalog, repo, manager).also { store.put("switch", it) }
+            runCurrent()
+            vm.selectCategory(catalog.category); runCurrent()
+            vm.selectBrand(brand); runCurrent()
+            assertEquals("R_tv_1", vm.uiState.value.currentRemote?.remoteId)
+            assertEquals(1, testKeyFetches)
+
+            // Fast switch (< 180ms): stays visually interactive without flashing isLoading = true,
+            // while blocking test/confirm on the stale model.
+            vm.nextModel()
+            advanceTimeBy(50L)
+            runCurrent()
+            assertFalse("Fast switch should not flash isLoading=true", vm.uiState.value.isLoading)
+            assertEquals("R_tv_1", vm.uiState.value.currentRemote?.remoteId)
+            vm.proceedToConfirm()
+            assertEquals("Cannot confirm stale model while switching", AddRemoteStep.WIZARD, vm.uiState.value.step)
+            vm.testSignal(checkNotNull(vm.uiState.value.primaryTestKey))
+            assertFalse("Cannot transmit stale model while switching", vm.uiState.value.isSendingTest)
+
+            model2Gate.complete(Unit)
+            runCurrent()
+            assertEquals("R_tv_2", vm.uiState.value.currentRemote?.remoteId)
+            assertFalse(vm.uiState.value.isLoading)
+            val fetchesAfterModel2 = testKeyFetches
+
+            // Returning to an already visited model reuses memory cache synchronously with zero DB fetches.
+            vm.prevModel()
+            assertEquals("R_tv_1", vm.uiState.value.currentRemote?.remoteId)
+            assertFalse(vm.uiState.value.isLoading)
+            assertEquals(fetchesAfterModel2, testKeyFetches)
+
+            // Rapid multi-step advance while loading targets the latest index, and slow IO (>180ms) does set isLoading=true.
+            vm.nextModel() // cached -> R_tv_2 synchronously
+            assertEquals("R_tv_2", vm.uiState.value.currentRemote?.remoteId)
+            vm.nextModel() // async -> R_tv_3 gated on model3Gate
+            advanceTimeBy(200L)
+            runCurrent()
+            assertTrue("Slow model switch (>180ms) should expose true busy state", vm.uiState.value.isLoading)
+            model3Gate.complete(Unit)
+            runCurrent()
+            assertEquals("R_tv_3", vm.uiState.value.currentRemote?.remoteId)
+            assertFalse(vm.uiState.value.isLoading)
+            backgroundScope.coroutineContext.cancelChildren()
+        } finally { store.clear(); runCurrent(); Dispatchers.resetMain(); dir.deleteRecursively() }
+    }
 }

@@ -117,8 +117,14 @@ fun CodeMatchingWizardView(
         }
     }
     val keysContent: @Composable () -> Unit = {
-        MotionContent(targetState = state, contentKey = { it.currentRemote?.remoteId ?: "empty" },
-            isBack = { from, to -> to.currentRemoteIndex < from.currentRemoteIndex }, modifier = Modifier.fillMaxSize()) { page ->
+        MotionContent(
+            targetState = state,
+            contentKey = { it.currentRemote?.remoteId ?: "empty" },
+            isBack = { from, to -> to.currentRemoteIndex < from.currentRemoteIndex },
+            discardSavedStateOnExit = { true },
+            modifier = Modifier.fillMaxSize()
+        ) { page ->
+            val pageBusy = page.isSendingTest || page.isLoading
             val keys = remember(page.primaryTestKey, page.secondaryTestKey, page.allPreviewButtons) { pairingKeys(page) }
             val recommended = remember(keys, page.distinguishingKeys) {
                 (keys.filter { it.id in page.distinguishingKeys } +
@@ -190,7 +196,7 @@ fun CodeMatchingWizardView(
                                                     button.iconName,
                                                     { onTestKey(button) },
                                                     Modifier.weight(1f),
-                                                    enabled = !busy && button.hasSignal,
+                                                    enabled = !pageBusy && button.hasSignal,
                                                     currentState = statusLabel,
                                                     active = isPending,
                                                     isToggle = false,

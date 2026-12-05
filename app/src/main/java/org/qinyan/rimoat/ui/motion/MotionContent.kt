@@ -38,6 +38,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.util.lerp
 import androidx.compose.ui.zIndex
+import kotlin.math.abs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.NonCancellable
@@ -53,6 +54,15 @@ enum class MotionTransitionStyle {
     CROSSFADE
 }
 
+private class CarriedPage<T>(
+    val page: T,
+    val startOffset: Float,
+    val endOffset: Float,
+    val onTop: Boolean
+) {
+    fun offset(progress: Float): Float = lerp(startOffset, endOffset, progress)
+}
+
 private class Scene<T>(
     val from: T,
     val to: T,
@@ -61,7 +71,8 @@ private class Scene<T>(
     val style: MotionTransitionStyle = MotionTransitionStyle.SLIDE,
     private val initialProgress: Float = 0f,
     private val fromOffset: Float? = null,
-    private val toOffset: Float? = null
+    private val toOffset: Float? = null,
+    val carried: List<CarriedPage<T>> = emptyList()
 ) {
     val progress = Animatable(initialProgress)
     var reverting = false
@@ -86,7 +97,7 @@ private class Scene<T>(
     fun offsetFor(key: String, contentKey: (T) -> String): Float? = when (key) {
         contentKey(from) -> offset(outgoing = true)
         contentKey(to) -> offset(outgoing = false)
-        else -> null
+        else -> carried.firstOrNull { contentKey(it.page) == key }?.offset(progress.value)
     }
 }
 
@@ -164,11 +175,41 @@ fun <T : Any> MotionContent(
             contentKey(interrupted.to) == targetKey -> interrupted.from
             else -> interrupted.to
         }
+        val originKey = contentKey(origin)
         val style = transitionStyle(origin, latestTarget)
+        val carriedPages = if (
+            interrupted != null &&
+            style == MotionTransitionStyle.SLIDE &&
+            interrupted.style == MotionTransitionStyle.SLIDE
+        ) {
+            buildList {
+                interrupted.carried.forEach { prior ->
+                    val priorKey = contentKey(prior.page)
+                    if (priorKey != originKey && priorKey != targetKey) {
+                        val currentOffset = prior.offset(interrupted.progress.value)
+                        if (abs(currentOffset) < 1f) {
+                            add(CarriedPage(prior.page, currentOffset, prior.endOffset, prior.onTop))
+                        }
+                    }
+                }
+                val droppedKey = contentKey(interrupted.from)
+                if (droppedKey != originKey && droppedKey != targetKey && none { contentKey(it.page) == droppedKey }) {
+                    val droppedOffset = interrupted.offset(outgoing = true)
+                    if (abs(droppedOffset) < 1f) {
+                        val onTop = interrupted.back
+                        val endOffset = if (onTop) interrupted.direction else -0.25f * interrupted.direction
+                        add(CarriedPage(interrupted.from, droppedOffset, endOffset, onTop))
+                    }
+                }
+            }
+        } else {
+            emptyList()
+        }
         val next = Scene(
             origin, latestTarget, isBack(origin, latestTarget), direction, style = style,
-            fromOffset = interrupted?.offsetFor(contentKey(origin), contentKey),
-            toOffset = interrupted?.offsetFor(targetKey, contentKey)
+            fromOffset = interrupted?.offsetFor(originKey, contentKey),
+            toOffset = interrupted?.offsetFor(targetKey, contentKey),
+            carried = carriedPages
         )
         scene = next
         val spec = if (style == MotionTransitionStyle.CROSSFADE) {
@@ -286,14 +327,20 @@ fun <T : Any> MotionContent(
             }
         }
     }
-    val visiblePages = if (currentScene == null) listOf(settled) else listOf(currentScene.from, currentScene.to)
+    val visiblePages = if (currentScene == null) {
+        listOf(settled)
+    } else {
+        currentScene.carried.map { it.page } + listOf(currentScene.from, currentScene.to)
+    }
     val pages = (retained + visiblePages).distinctBy(contentKey)
     Box(modifier.fillMaxSize().clipToBounds()) {
         for (page in pages) {
             val pageKey = contentKey(page)
             val currentPage = if (pageKey == targetKey) targetState else page
             val visible = visiblePages.any { contentKey(it) == pageKey }
-            val outgoing = currentScene != null && pageKey == contentKey(currentScene.from)
+            val carriedIndex = currentScene?.carried?.indexOfFirst { contentKey(it.page) == pageKey } ?: -1
+            val carried = if (carriedIndex >= 0) currentScene?.carried?.get(carriedIndex) else null
+            val outgoing = currentScene != null && (carried != null || pageKey == contentKey(currentScene.from))
             val interactive = active && visible && currentScene == null && pageKey == targetKey
             key(pageKey) {
                 val latestPage by rememberUpdatedState(currentPage)
@@ -326,7 +373,7 @@ fun <T : Any> MotionContent(
                     }
                 }
                 Box(
-                    motionPageModifier(visible, outgoing, interactive, currentScene) {
+                    motionPageModifier(visible, outgoing, interactive, currentScene, carried, carriedIndex) {
                         pageHasFocus = it
                     }
                 ) {
@@ -340,7 +387,7 @@ fun <T : Any> MotionContent(
         }
         if (currentScene != null) {
             // Prevent a second click on either moving page; predictive back itself is system input.
-            Box(Modifier.fillMaxSize().zIndex(2f).pointerInput(Unit) {
+            Box(Modifier.fillMaxSize().zIndex(4f).pointerInput(Unit) {
                 awaitPointerEventScope {
                     while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
                 }
@@ -359,6 +406,8 @@ private fun motionPageModifier(
     outgoing: Boolean,
     interactive: Boolean,
     scene: Scene<*>?,
+    carried: CarriedPage<*>?,
+    carriedIndex: Int,
     onFocusChanged: (Boolean) -> Unit
 ): Modifier = Modifier.fillMaxSize()
     .layout { measurable, constraints ->
@@ -370,15 +419,23 @@ private fun motionPageModifier(
     .zIndex(
         when {
             !visible -> -1f
-            scene != null && scene.style == MotionTransitionStyle.CROSSFADE -> if (outgoing) 1f else 0f
-            scene != null && outgoing == scene.back -> 1f
-            else -> 0f
+            carried != null && scene != null -> {
+                val count = scene.carried.size
+                if (carried.onTop) 3f + (count - 1 - carriedIndex) * 0.01f else carriedIndex * 0.01f
+            }
+            scene != null && scene.style == MotionTransitionStyle.CROSSFADE -> if (outgoing) 2f else 1f
+            scene != null && outgoing == scene.back -> 2f
+            else -> 1f
         }
     )
     .graphicsLayer {
         when {
             scene == null -> {
                 translationX = 0f
+                alpha = 1f
+            }
+            carried != null -> {
+                translationX = carried.offset(scene.progress.value) * size.width
                 alpha = 1f
             }
             scene.style == MotionTransitionStyle.CROSSFADE -> {
