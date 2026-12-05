@@ -1,6 +1,7 @@
 package org.qinyan.rimoat.ui.components
 
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.LocalTextStyle
@@ -14,9 +15,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import org.qinyan.rimoat.R
+import org.qinyan.rimoat.ui.motion.AppMotion
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 
 /** True inside modal dialogs so tonal fields pick a container with crisp contrast against dialog surfaces. */
@@ -56,6 +64,31 @@ fun expressiveTextFieldColors(): TextFieldColors {
 }
 
 /**
+ * Reserves the focused single-line height (including CJK glyph metrics) so switching focus
+ * between tonal fields never shifts sibling components vertically.
+ */
+@Composable
+private fun rememberStableTextFieldMinHeight(
+    hasLabel: Boolean,
+    textStyle: TextStyle
+): Dp {
+    if (!hasLabel) return TextFieldDefaults.MinHeight
+    val density = LocalDensity.current
+    val measurer = rememberTextMeasurer()
+    val bodySmall = MaterialTheme.typography.bodySmall
+    val bodyLarge = MaterialTheme.typography.bodyLarge
+    val effectiveTextStyle = bodyLarge.merge(textStyle)
+    val sample = stringResource(R.string.screen_remote_name)
+    return remember(density, measurer, bodySmall, effectiveTextStyle, sample) {
+        val labelPx = measurer.measure(sample, bodySmall, softWrap = false).size.height
+        val inputPx = measurer.measure(sample, effectiveTextStyle, softWrap = false).size.height
+        with(density) {
+            maxOf(TextFieldDefaults.MinHeight, 16.dp + labelPx.toDp() + inputPx.toDp())
+        }
+    }
+}
+
+/**
  * Shared MD3 Expressive text field used across forms and modal dialogs.
  * Uses [TextFieldDefaults.roundedShape], interior floating labels, and borderless tonal containers.
  */
@@ -85,31 +118,34 @@ fun ExpressiveTextField(
     shape: Shape = TextFieldDefaults.roundedShape,
     colors: TextFieldColors = expressiveTextFieldColors()
 ) {
-    TextField(
-        value = value,
-        onValueChange = onValueChange,
-        modifier = modifier,
-        enabled = enabled,
-        readOnly = readOnly,
-        textStyle = textStyle,
-        label = label,
-        placeholder = placeholder,
-        leadingIcon = leadingIcon,
-        trailingIcon = trailingIcon,
-        prefix = prefix,
-        suffix = suffix,
-        supportingText = supportingText,
-        isError = isError,
-        visualTransformation = visualTransformation,
-        keyboardOptions = keyboardOptions,
-        keyboardActions = keyboardActions,
-        singleLine = singleLine,
-        maxLines = maxLines,
-        minLines = minLines,
-        interactionSource = interactionSource ?: remember { MutableInteractionSource() },
-        shape = shape,
-        colors = colors
-    )
+    val stableMinHeight = rememberStableTextFieldMinHeight(hasLabel = label != null, textStyle = textStyle)
+    MaterialTheme(motionScheme = AppMotion.textFieldMotionScheme()) {
+        TextField(
+            value = value,
+            onValueChange = onValueChange,
+            modifier = modifier.defaultMinSize(minHeight = stableMinHeight),
+            enabled = enabled,
+            readOnly = readOnly,
+            textStyle = textStyle,
+            label = label,
+            placeholder = placeholder,
+            leadingIcon = leadingIcon,
+            trailingIcon = trailingIcon,
+            prefix = prefix,
+            suffix = suffix,
+            supportingText = supportingText,
+            isError = isError,
+            visualTransformation = visualTransformation,
+            keyboardOptions = keyboardOptions,
+            keyboardActions = keyboardActions,
+            singleLine = singleLine,
+            maxLines = maxLines,
+            minLines = minLines,
+            interactionSource = interactionSource ?: remember { MutableInteractionSource() },
+            shape = shape,
+            colors = colors
+        )
+    }
 }
 
 /**
@@ -141,29 +177,32 @@ fun ExpressiveTextField(
     shape: Shape = TextFieldDefaults.roundedShape,
     colors: TextFieldColors = expressiveTextFieldColors()
 ) {
-    TextField(
-        value = value,
-        onValueChange = onValueChange,
-        modifier = modifier,
-        enabled = enabled,
-        readOnly = readOnly,
-        textStyle = textStyle,
-        label = label,
-        placeholder = placeholder,
-        leadingIcon = leadingIcon,
-        trailingIcon = trailingIcon,
-        prefix = prefix,
-        suffix = suffix,
-        supportingText = supportingText,
-        isError = isError,
-        visualTransformation = visualTransformation,
-        keyboardOptions = keyboardOptions,
-        keyboardActions = keyboardActions,
-        singleLine = singleLine,
-        maxLines = maxLines,
-        minLines = minLines,
-        interactionSource = interactionSource ?: remember { MutableInteractionSource() },
-        shape = shape,
-        colors = colors
-    )
+    val stableMinHeight = rememberStableTextFieldMinHeight(hasLabel = label != null, textStyle = textStyle)
+    MaterialTheme(motionScheme = AppMotion.textFieldMotionScheme()) {
+        TextField(
+            value = value,
+            onValueChange = onValueChange,
+            modifier = modifier.defaultMinSize(minHeight = stableMinHeight),
+            enabled = enabled,
+            readOnly = readOnly,
+            textStyle = textStyle,
+            label = label,
+            placeholder = placeholder,
+            leadingIcon = leadingIcon,
+            trailingIcon = trailingIcon,
+            prefix = prefix,
+            suffix = suffix,
+            supportingText = supportingText,
+            isError = isError,
+            visualTransformation = visualTransformation,
+            keyboardOptions = keyboardOptions,
+            keyboardActions = keyboardActions,
+            singleLine = singleLine,
+            maxLines = maxLines,
+            minLines = minLines,
+            interactionSource = interactionSource ?: remember { MutableInteractionSource() },
+            shape = shape,
+            colors = colors
+        )
+    }
 }

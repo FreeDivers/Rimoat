@@ -36,6 +36,25 @@ object AppMotion {
     fun <T> compactLayoutSpatialSpec() = spring<T>(dampingRatio = 1.0f, stiffness = 1400f)
     fun <T> highlightEffectsSpec() = spring<T>(dampingRatio = 1.0f, stiffness = 350f)
 
+    /**
+     * Critically damped motion scheme for text fields so Material 3's internal floating-label
+     * progress (`FastSpatial`) converges smoothly with zero overshoot or height jitter.
+     */
+    @Composable
+    fun textFieldMotionScheme(): MotionScheme {
+        val base = MaterialTheme.motionScheme
+        return remember(base) {
+            object : MotionScheme {
+                override fun <T> defaultSpatialSpec(): FiniteAnimationSpec<T> = layoutSpatialSpec()
+                override fun <T> fastSpatialSpec(): FiniteAnimationSpec<T> = compactLayoutSpatialSpec()
+                override fun <T> slowSpatialSpec(): FiniteAnimationSpec<T> = pageSpatialSpec()
+                override fun <T> defaultEffectsSpec(): FiniteAnimationSpec<T> = base.defaultEffectsSpec()
+                override fun <T> fastEffectsSpec(): FiniteAnimationSpec<T> = base.fastEffectsSpec()
+                override fun <T> slowEffectsSpec(): FiniteAnimationSpec<T> = base.slowEffectsSpec()
+            }
+        }
+    }
+
     internal fun <T> menuEnterSpatialSpec() = spring<T>(dampingRatio = 1.0f, stiffness = 1000f)
     internal fun <T> cardReturnSpatialSpec() = spring<T>(dampingRatio = 0.85f, stiffness = 700f)
     internal fun <T> dialogEnterSpatialSpec() = spring<T>(dampingRatio = 1.0f, stiffness = 1000f)
