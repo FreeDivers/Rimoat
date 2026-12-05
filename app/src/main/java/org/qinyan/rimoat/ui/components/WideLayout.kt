@@ -2,12 +2,21 @@ package org.qinyan.rimoat.ui.components
 
 import android.os.Build
 import android.view.WindowManager
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -21,9 +30,14 @@ import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -34,6 +48,8 @@ import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import org.qinyan.rimoat.ui.motion.AppMotion
+import org.qinyan.rimoat.ui.motion.LocalMotionActive
 
 /** Tightens non-interactive button label padding in wide landscape decks without altering portrait layout. */
 internal val LocalCompactRemoteButtons = compositionLocalOf { false }
@@ -77,25 +93,91 @@ fun TwoPaneLayout(
     primaryMaxWidth: Dp = Dp.Infinity,
     primaryMinWidth: Dp = 0.dp,
     contentPadding: PaddingValues? = null,
+    showPrimary: Boolean = true,
+    collapsePaddingWhenPrimaryHidden: Boolean = false,
     primary: @Composable () -> Unit,
     secondary: @Composable () -> Unit,
 ) {
+    val motion = AppMotion.current
+    val parentActive = LocalMotionActive.current
     BoxWithConstraints(modifier.fillMaxSize()) {
         val spacing = if (maxWidth < 600.dp) 8.dp else 16.dp
-        val padding = contentPadding ?: PaddingValues(horizontal = spacing, vertical = 8.dp)
+        val basePadding = contentPadding ?: PaddingValues(horizontal = spacing, vertical = 8.dp)
         val direction = LocalLayoutDirection.current
-        val horizontalPadding = padding.calculateLeftPadding(direction) + padding.calculateRightPadding(direction)
+        val baseStart = basePadding.calculateStartPadding(direction)
+        val baseEnd = basePadding.calculateEndPadding(direction)
+        val baseTop = basePadding.calculateTopPadding()
+        val baseBottom = basePadding.calculateBottomPadding()
+        val horizontalPadding = baseStart + baseEnd
         val available = (maxWidth - horizontalPadding - spacing).coerceAtLeast(0.dp)
         val primaryWidth = (available * primaryFraction.coerceIn(.3f, .7f))
             .coerceAtLeast(primaryMinWidth).coerceAtMost(primaryMaxWidth).coerceAtMost(available)
+        val keepPadding = showPrimary || !collapsePaddingWhenPrimaryHidden
+        val startPadding by animateDpAsState(
+            targetValue = if (keepPadding) baseStart else 0.dp,
+            animationSpec = AppMotion.layoutSpatialSpec(),
+            label = "TwoPaneStartPadding"
+        )
+        val endPadding by animateDpAsState(
+            targetValue = if (keepPadding) baseEnd else 0.dp,
+            animationSpec = AppMotion.layoutSpatialSpec(),
+            label = "TwoPaneEndPadding"
+        )
+        val topPadding by animateDpAsState(
+            targetValue = if (keepPadding) baseTop else 0.dp,
+            animationSpec = AppMotion.layoutSpatialSpec(),
+            label = "TwoPaneTopPadding"
+        )
+        val bottomPadding by animateDpAsState(
+            targetValue = if (keepPadding) baseBottom else 0.dp,
+            animationSpec = AppMotion.layoutSpatialSpec(),
+            label = "TwoPaneBottomPadding"
+        )
         Row(
-            Modifier.fillMaxSize().padding(padding),
-            horizontalArrangement = Arrangement.spacedBy(spacing)
+            Modifier
+                .fillMaxSize()
+                .padding(start = startPadding, top = topPadding, end = endPadding, bottom = bottomPadding)
         ) {
-            Box(Modifier.width(primaryWidth).fillMaxHeight().testTag("two_pane_primary")
-                .semantics { isTraversalGroup = true }) { primary() }
-            Box(Modifier.weight(1f).fillMaxHeight().testTag("two_pane_secondary")
-                .semantics { isTraversalGroup = true }) { secondary() }
+            AnimatedVisibility(
+                visible = showPrimary,
+                enter = expandHorizontally(AppMotion.layoutSpatialSpec(), expandFrom = Alignment.End) +
+                    fadeIn(motion.fastEffectsSpec()),
+                exit = shrinkHorizontally(AppMotion.layoutSpatialSpec(), shrinkTowards = Alignment.End) +
+                    fadeOut(motion.fastEffectsSpec())
+            ) {
+                val primaryActive = parentActive && showPrimary
+                Row(Modifier.fillMaxHeight()) {
+                    Box(
+                        Modifier
+                            .width(primaryWidth)
+                            .fillMaxHeight()
+                            .testTag("two_pane_primary")
+                            .focusProperties { canFocus = primaryActive }
+                            .semantics { isTraversalGroup = true }
+                            .then(
+                                if (primaryActive) Modifier else Modifier.pointerInput(Unit) {
+                                    awaitPointerEventScope {
+                                        while (true) {
+                                            awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+                                        }
+                                    }
+                                }
+                            )
+                    ) {
+                        CompositionLocalProvider(LocalMotionActive provides primaryActive) {
+                            primary()
+                        }
+                    }
+                    Spacer(Modifier.width(spacing))
+                }
+            }
+            Box(
+                Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .testTag("two_pane_secondary")
+                    .semantics { isTraversalGroup = true }
+            ) { secondary() }
         }
     }
 }

@@ -1,0 +1,317 @@
+package org.qinyan.rimoat.ui.screens
+
+import android.app.Application
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.os.Looper
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
+import androidx.lifecycle.ViewModelStore
+import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
+import com.github.takahirom.roborazzi.LosslessWebPImageIoFormat
+import com.github.takahirom.roborazzi.RoborazziOptions
+import com.github.takahirom.roborazzi.captureRoboImage
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.ErrorCollector
+import org.junit.runner.RunWith
+import org.qinyan.rimoat.PageViewModelFixture
+import org.qinyan.rimoat.R
+import org.qinyan.rimoat.data.BackupFileStore
+import org.qinyan.rimoat.data.DeviceCategory
+import org.qinyan.rimoat.data.RemoteProfile
+import org.qinyan.rimoat.data.RemoteRepository
+import org.qinyan.rimoat.data.ThemePreferences
+import org.qinyan.rimoat.hardware.IrTransmitterManager
+import org.qinyan.rimoat.i18n.AppStrings
+import org.qinyan.rimoat.testing.collectScreenshotDifference
+import org.qinyan.rimoat.ui.theme.IrRemoteTheme
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.LooperMode
+import kotlin.math.abs
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "zh-rCN-w411dp-h891dp-port-mdpi", application = Application::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@LooperMode(LooperMode.Mode.PAUSED)
+@OptIn(ExperimentalRoborazziApi::class)
+class HomeLastRemoteTransitionRoborazziTest {
+    @get:Rule val compose = createComposeRule()
+    @get:Rule val screenshotDifferences = ErrorCollector()
+    private val app get() = RuntimeEnvironment.getApplication()
+    private val job = SupervisorJob()
+    private val scope = CoroutineScope(job + Dispatchers.IO)
+    private val store = ViewModelStore()
+    private lateinit var manager: IrTransmitterManager
+    private val soleRemote = RemoteProfile(
+        id = "sole_tv",
+        name = "客厅电视",
+        brand = "索尼",
+        room = "客厅",
+        category = DeviceCategory.TV
+    )
+    private val options = RoborazziOptions(
+        recordOptions = RoborazziOptions.RecordOptions(imageIoFormat = LosslessWebPImageIoFormat())
+    )
+
+    @After
+    fun cleanup() {
+        compose.runOnUiThread { store.clear() }
+        if (::manager.isInitialized) manager.release()
+        runBlocking { job.cancelAndJoin() }
+    }
+
+    private fun showHome(
+        profiles: List<RemoteProfile> = listOf(soleRemote),
+        dark: Boolean = false,
+        pureBlackBackground: Boolean = false
+    ): PageViewModelFixture {
+        AppStrings.initialize(app)
+        app.filesDir.resolve("remotes").deleteRecursively()
+        val repository = RemoteRepository(app, scope)
+        runBlocking {
+            repository.awaitLoaded()
+            profiles.forEach { repository.saveRemote(it) }
+        }
+        manager = IrTransmitterManager(app, scope)
+        val vm = PageViewModelFixture(
+            repository,
+            manager,
+            ThemePreferences(app),
+            BackupFileStore(app)
+        )
+        store.put("home", vm)
+        compose.setContent {
+            IrRemoteTheme(
+                darkTheme = dark,
+                dynamicColor = false,
+                pureBlackBackground = pureBlackBackground
+            ) {
+                RemoteListScreen(
+                    viewModel = vm.home,
+                    onRemoteClick = {},
+                    onAddRemoteClick = {},
+                    onLearnRemoteClick = {},
+                    backupViewModel = vm.homeBackup
+                )
+            }
+        }
+        compose.waitUntil(5_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            vm.home.filteredRemotes.value.size == profiles.size
+        }
+        compose.waitForIdle()
+        return vm
+    }
+
+    private fun settleAnimations() {
+        repeat(60) {
+            compose.mainClock.advanceTimeByFrame()
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+        }
+        compose.waitForIdle()
+    }
+
+    private fun waitConditionManual(condition: () -> Boolean) {
+        val deadline = System.nanoTime() + 5_000_000_000L
+        while (!condition()) {
+            assertTrue("Timed out waiting for state update", System.nanoTime() < deadline)
+            compose.mainClock.advanceTimeByFrame()
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(10)
+        }
+    }
+
+    private fun capture(name: String) = screenshotDifferences.collectScreenshotDifference {
+        compose.onRoot().captureRoboImage(
+            "src/test/screenshots/home_last_transition_$name.webp",
+            roborazziOptions = options
+        )
+    }
+
+    @Test
+    fun portraitRemoveLastRemoteAndUndoAnimatesFiltersAndCardSmoothly() {
+        val vm = showHome()
+        compose.onNodeWithText(soleRemote.name).assertIsDisplayed()
+        val fullFiltersHeight = compose.onNodeWithTag("home_filters").fetchSemanticsNode().boundsInRoot.height
+        assertTrue("Expected filters to be visible initially (height=$fullFiltersHeight)", fullFiltersHeight > 60f)
+        capture("portrait_before")
+
+        // Delete the sole remote via card menu and inspect intermediate frames manually.
+        compose.onNodeWithContentDescription(app.getString(R.string.screen_manage_name, soleRemote.name)).performClick()
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithText(app.getString(R.string.screen_trash_remote)).performClick()
+        waitConditionManual { vm.home.allRemotes.value.isEmpty() && vm.home.filteredRemotes.value.isEmpty() }
+
+        // Advance ~64ms into the collapse animation: filters must be mid-collapse, not snapped to 0.
+        repeat(4) {
+            compose.mainClock.advanceTimeByFrame()
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+        }
+        val collapsingFiltersHeight = compose.onNodeWithTag("home_filters").fetchSemanticsNode().boundsInRoot.height
+        assertTrue(
+            "Filters should collapse smoothly instead of snapping (collapsing=$collapsingFiltersHeight vs full=$fullFiltersHeight)",
+            collapsingFiltersHeight > 1f && collapsingFiltersHeight < fullFiltersHeight - 1f
+        )
+        capture("portrait_exiting_mid")
+
+        settleAnimations()
+        assertEquals(
+            "Filters should unmount once collapse animation settles",
+            0,
+            compose.onAllNodesWithTag("home_filters").fetchSemanticsNodes().size
+        )
+        compose.onNodeWithText(app.getString(R.string.screen_no_saved_remotes)).assertIsDisplayed()
+        val undoLabel = app.getString(R.string.screen_undo)
+        compose.onNodeWithText(undoLabel).assertIsDisplayed()
+        capture("portrait_empty")
+
+        // Click Undo and verify filters expand smoothly, empty state never flashes filter-empty text,
+        // and the restored card animates in rather than snapping at full opacity on frame 1.
+        compose.onNodeWithText(undoLabel).performClick()
+        waitConditionManual { vm.home.allRemotes.value.size == 1 && vm.home.filteredRemotes.value.size == 1 }
+        waitConditionManual {
+            compose.onAllNodesWithTag("home_filters").fetchSemanticsNodes().isNotEmpty() &&
+                compose.onAllNodesWithText(soleRemote.name).fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // Advance ~48ms into the restore animation.
+        repeat(3) {
+            compose.mainClock.advanceTimeByFrame()
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+        }
+
+        val expandingFiltersHeight = compose.onNodeWithTag("home_filters").fetchSemanticsNode().boundsInRoot.height
+        assertTrue(
+            "Filters should expand smoothly on undo (expanding=$expandingFiltersHeight vs full=$fullFiltersHeight)",
+            expandingFiltersHeight > 1f && expandingFiltersHeight < fullFiltersHeight - 1f
+        )
+        assertEquals(
+            "Empty state must not flash filter-empty copy while fading out on undo",
+            0,
+            compose.onAllNodesWithText(app.getString(R.string.screen_filter_empty)).fetchSemanticsNodes().size
+        )
+        val midRestoreCardBitmap = compose.onNodeWithText(soleRemote.name).captureToImage().asAndroidBitmap()
+        capture("portrait_restoring_mid")
+
+        settleAnimations()
+        val restoredFiltersHeight = compose.onNodeWithTag("home_filters").fetchSemanticsNode().boundsInRoot.height
+        assertEquals("Filters should restore full height", fullFiltersHeight, restoredFiltersHeight, 1f)
+        compose.onNodeWithText(soleRemote.name).assertIsDisplayed()
+        val settledCardBitmap = compose.onNodeWithText(soleRemote.name).captureToImage().asAndroidBitmap()
+        val cardDelta = meanRgbDifference(midRestoreCardBitmap, settledCardBitmap)
+        assertTrue(
+            "Restored card should visibly fade in instead of snapping directly to final appearance (delta=$cardDelta)",
+            cardDelta > 2.0
+        )
+        capture("portrait_restored")
+    }
+
+    @Test
+    @Config(qualifiers = "zh-rCN-w891dp-h411dp-land-mdpi")
+    fun landscapeSwipeLastRemoteAndUndoAnimatesSidebarAndCardSmoothly() {
+        val vm = showHome(dark = true, pureBlackBackground = true)
+        compose.onNodeWithText(soleRemote.name).assertIsDisplayed()
+        val initialSecondaryLeft = compose.onNodeWithTag("two_pane_secondary").fetchSemanticsNode().boundsInRoot.left
+        assertTrue("Expected landscape sidebar before removal (secondaryLeft=$initialSecondaryLeft)", initialSecondaryLeft > 150f)
+        capture("landscape_before")
+
+        // Swipe left to remove the sole remote.
+        compose.onNodeWithText(soleRemote.name).performTouchInput { swipeLeft() }
+        compose.mainClock.autoAdvance = false
+        waitConditionManual { vm.home.allRemotes.value.isEmpty() && vm.home.filteredRemotes.value.isEmpty() }
+
+        repeat(4) {
+            compose.mainClock.advanceTimeByFrame()
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+        }
+        val collapsingSecondaryLeft = compose.onNodeWithTag("two_pane_secondary").fetchSemanticsNode().boundsInRoot.left
+        assertTrue(
+            "Landscape filter sidebar should collapse smoothly (mid=$collapsingSecondaryLeft vs initial=$initialSecondaryLeft)",
+            collapsingSecondaryLeft > 1f && collapsingSecondaryLeft < initialSecondaryLeft - 1f
+        )
+        capture("landscape_exiting_mid")
+
+        settleAnimations()
+        val emptySecondaryLeft = compose.onNodeWithTag("two_pane_secondary").fetchSemanticsNode().boundsInRoot.left
+        assertEquals("Landscape empty state should span full width", 0f, emptySecondaryLeft, 1f)
+        assertEquals(0, compose.onAllNodesWithTag("two_pane_primary").fetchSemanticsNodes().size)
+        compose.onNodeWithText(app.getString(R.string.screen_no_saved_remotes)).assertIsDisplayed()
+        capture("landscape_empty")
+
+        // Undo and check smooth horizontal sidebar expansion + card fade-in.
+        val undoLabel = app.getString(R.string.screen_undo)
+        compose.onNodeWithText(undoLabel).performClick()
+        waitConditionManual { vm.home.allRemotes.value.size == 1 && vm.home.filteredRemotes.value.size == 1 }
+        waitConditionManual {
+            compose.onAllNodesWithTag("two_pane_primary").fetchSemanticsNodes().isNotEmpty() &&
+                compose.onAllNodesWithText(soleRemote.name).fetchSemanticsNodes().isNotEmpty()
+        }
+
+        repeat(3) {
+            compose.mainClock.advanceTimeByFrame()
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+        }
+        val expandingSecondaryLeft = compose.onNodeWithTag("two_pane_secondary").fetchSemanticsNode().boundsInRoot.left
+        assertTrue(
+            "Landscape filter sidebar should expand smoothly on undo (mid=$expandingSecondaryLeft vs initial=$initialSecondaryLeft)",
+            expandingSecondaryLeft > 1f && expandingSecondaryLeft < initialSecondaryLeft - 1f
+        )
+        val midRestoreCardBitmap = compose.onNodeWithText(soleRemote.name).captureToImage().asAndroidBitmap()
+        capture("landscape_restoring_mid")
+
+        settleAnimations()
+        val restoredSecondaryLeft = compose.onNodeWithTag("two_pane_secondary").fetchSemanticsNode().boundsInRoot.left
+        assertEquals("Landscape sidebar should restore full width", initialSecondaryLeft, restoredSecondaryLeft, 1f)
+        compose.onNodeWithText(soleRemote.name).assertIsDisplayed()
+        val settledCardBitmap = compose.onNodeWithText(soleRemote.name).captureToImage().asAndroidBitmap()
+        val cardDelta = meanRgbDifference(midRestoreCardBitmap, settledCardBitmap)
+        assertTrue(
+            "Landscape restored card should visibly fade in instead of snapping (delta=$cardDelta)",
+            cardDelta > 2.0
+        )
+        capture("landscape_restored")
+    }
+
+    private fun meanRgbDifference(a: Bitmap, b: Bitmap): Double {
+        val width = minOf(a.width, b.width)
+        val height = minOf(a.height, b.height)
+        if (width <= 0 || height <= 0) return 0.0
+        var total = 0L
+        val count = width * height
+        for (y in 0 until height) {
+            for (x in 0 until width) {
+                val pa = a.getPixel(x, y)
+                val pb = b.getPixel(x, y)
+                total += abs(Color.red(pa) - Color.red(pb)) +
+                    abs(Color.green(pa) - Color.green(pb)) +
+                    abs(Color.blue(pa) - Color.blue(pb))
+            }
+        }
+        return total.toDouble() / (count * 3.0)
+    }
+}

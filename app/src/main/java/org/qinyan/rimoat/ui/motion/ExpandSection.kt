@@ -27,6 +27,7 @@ fun ExpandSection(
     visible: Boolean,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
+    expandFrom: Alignment.Vertical = Alignment.Top,
     revealOnExpand: Boolean = false,
     anchor: ExpandScrollAnchor? = null,
     revealKey: Any? = null,
@@ -34,9 +35,9 @@ fun ExpandSection(
 ) {
     val motion = AppMotion.current
     val sizeSpec = if (compact) AppMotion.compactLayoutSpatialSpec<IntSize>() else AppMotion.layoutSpatialSpec<IntSize>()
-    val enter = expandVertically(sizeSpec, expandFrom = Alignment.Top) +
+    val enter = expandVertically(sizeSpec, expandFrom = expandFrom) +
         fadeIn(motion.fastEffectsSpec())
-    val exit = shrinkVertically(sizeSpec, shrinkTowards = Alignment.Top) +
+    val exit = shrinkVertically(sizeSpec, shrinkTowards = expandFrom) +
         fadeOut(motion.fastEffectsSpec())
 
     val scrollHost = if (revealOnExpand) LocalExpandScrollHost.current else null

@@ -63,12 +63,18 @@ object AppMotion {
 }
 
 @Composable
-fun FadeVisibility(visible: Boolean, content: @Composable () -> Unit) {
-    val motion = AppMotion.current
+fun FadeVisibility(
+    visible: Boolean,
+    modifier: Modifier = Modifier,
+    enterSpec: FiniteAnimationSpec<Float> = AppMotion.current.defaultEffectsSpec(),
+    exitSpec: FiniteAnimationSpec<Float> = AppMotion.current.fastEffectsSpec(),
+    content: @Composable () -> Unit
+) {
     AnimatedVisibility(
         visible = visible,
-        enter = fadeIn(motion.defaultEffectsSpec()),
-        exit = fadeOut(motion.fastEffectsSpec())
+        modifier = modifier,
+        enter = fadeIn(enterSpec),
+        exit = fadeOut(exitSpec)
     ) { content() }
 }
 

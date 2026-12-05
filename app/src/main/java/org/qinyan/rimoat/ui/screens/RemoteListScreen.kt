@@ -8,6 +8,7 @@ import android.content.ContextWrapper
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -69,6 +70,7 @@ import androidx.compose.material3.ToggleFloatingActionButtonDefaults.animateIcon
 import androidx.compose.material3.rememberContainedSearchBarState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -84,10 +86,12 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.boundsInRoot
@@ -675,15 +679,19 @@ fun RemoteListScreen(
             }
         }
 
+        val snackbarBottomPadding by animateDpAsState(
+            targetValue = if (trulyEmpty) 0.dp else effectiveFabDp + 24.dp,
+            animationSpec = AppMotion.layoutSpatialSpec(),
+            label = "HomeSnackbarBottomPadding"
+        )
+
         Box(Modifier.fillMaxSize()) {
             Scaffold(
                 containerColor = ExpressiveSurface.canvas,
                 snackbarHost = {
                     AppSnackbarHost(
                         hostState = snackbar,
-                        modifier = Modifier.padding(
-                            bottom = if (trulyEmpty) 0.dp else effectiveFabDp + 24.dp
-                        )
+                        modifier = Modifier.padding(bottom = snackbarBottomPadding)
                     )
                 },
                 topBar = {
@@ -792,37 +800,52 @@ fun RemoteListScreen(
                             )
                         }
                     }
+                    val isFilterEmpty = !trulyEmpty && allRemotes.none { remote ->
+                        (selectedCategory == null || remote.category == selectedCategory) &&
+                            (selectedRoom == null || remote.room == selectedRoom)
+                    }
+                    val showEmptyState = trulyEmpty || isFilterEmpty
+                    var displayedEmptyIsSearch by remember { mutableStateOf(isFilterEmpty) }
+                    if (showEmptyState) {
+                        displayedEmptyIsSearch = isFilterEmpty
+                    }
                     val emptyState: @Composable () -> Unit = {
-                        FadeVisibility(visible = remotes.isEmpty()) {
-                            EmptyStateView(
-                                isSearch = !trulyEmpty,
-                                hasSearchQuery = false,
-                                showAddAction = true,
-                                actionsEnabled = remotes.isEmpty(),
-                                onResetSearch = {
-                                    viewModel.selectCategory(null)
-                                    viewModel.selectRoom(null)
-                                },
-                                onMatchRemote = onAddRemoteClick,
-                                onLearnRemote = onLearnRemoteClick
-                            )
+                        FadeVisibility(
+                            visible = showEmptyState,
+                            enterSpec = motion.slowEffectsSpec(),
+                            exitSpec = motion.fastEffectsSpec()
+                        ) {
+                            Box(
+                                Modifier
+                                    .fillMaxSize()
+                                    .focusProperties { canFocus = showEmptyState }
+                                    .then(if (showEmptyState) Modifier else Modifier.clearAndSetSemantics {})
+                            ) {
+                                EmptyStateView(
+                                    isSearch = displayedEmptyIsSearch,
+                                    hasSearchQuery = false,
+                                    showAddAction = true,
+                                    actionsEnabled = true,
+                                    onResetSearch = {
+                                        if (showEmptyState) {
+                                            viewModel.selectCategory(null)
+                                            viewModel.selectRoom(null)
+                                        }
+                                    },
+                                    onMatchRemote = { if (showEmptyState) onAddRemoteClick() },
+                                    onLearnRemote = { if (showEmptyState) onLearnRemoteClick() }
+                                )
+                            }
                         }
                     }
 
-                    if (trulyEmpty) {
-                        Column(Modifier.fillMaxSize()) {
-                            ExpandSection(visible = transferBusy) {
-                                LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
-                            }
-                            Box(Modifier.fillMaxSize().testTag("home_results")) {
-                                emptyState()
-                            }
-                        }
-                    } else if (wide) {
+                    if (wide) {
                         TwoPaneLayout(
                             primaryFraction = .4f,
                             primaryMaxWidth = 320.dp,
                             primaryMinWidth = 200.dp,
+                            showPrimary = !trulyEmpty,
+                            collapsePaddingWhenPrimaryHidden = true,
                             primary = {
                                 Column(
                                     Modifier
@@ -843,7 +866,7 @@ fun RemoteListScreen(
                                     ExpandSection(visible = transferBusy) {
                                         LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
                                     }
-                                    Box(Modifier.fillMaxSize()) {
+                                    Box(Modifier.weight(1f).fillMaxWidth()) {
                                         LazyVerticalGrid(
                                             columns = GridCells.Adaptive(240.dp),
                                             state = gridState,
@@ -872,20 +895,44 @@ fun RemoteListScreen(
                         )
                     } else {
                         Column(Modifier.fillMaxSize()) {
-                            Column(
-                                modifier = Modifier.padding(top = 4.dp, bottom = 4.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ExpandSection(
+                                visible = !trulyEmpty,
+                                modifier = Modifier.testTag("home_filters"),
+                                expandFrom = Alignment.Bottom
                             ) {
-                                CategoryFilterBar(
-                                    selectedCategory = selectedCategory,
-                                    onSelectCategory = { viewModel.selectCategory(it) }
-                                )
-                                roomAndSortBar()
+                                val filtersActive = screenActive && !trulyEmpty
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .focusProperties { canFocus = filtersActive }
+                                        .then(
+                                            if (filtersActive) Modifier else Modifier.pointerInput(Unit) {
+                                                awaitPointerEventScope {
+                                                    while (true) {
+                                                        awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+                                                    }
+                                                }
+                                            }
+                                        )
+                                ) {
+                                    CompositionLocalProvider(LocalMotionActive provides filtersActive) {
+                                        Column(
+                                            modifier = Modifier.padding(top = 4.dp, bottom = 4.dp),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            CategoryFilterBar(
+                                                selectedCategory = selectedCategory,
+                                                onSelectCategory = { viewModel.selectCategory(it) }
+                                            )
+                                            roomAndSortBar()
+                                        }
+                                    }
+                                }
                             }
                             ExpandSection(visible = transferBusy) {
                                 LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
                             }
-                            Box(Modifier.fillMaxSize()) {
+                            Box(Modifier.weight(1f).fillMaxWidth()) {
                                 LazyColumn(
                                     modifier = Modifier.fillMaxSize().testTag("home_results"),
                                     state = listState,
