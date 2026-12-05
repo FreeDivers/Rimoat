@@ -108,7 +108,8 @@ internal fun AcRemoteLayout(
     part: AcLayoutPart = AcLayoutPart.ALL,
     unavailableReasons: Map<AcAction, AcUnavailableReason> = emptyMap(),
     onUnavailable: (RemoteButton, AcUnavailableReason) -> Unit = { _, _ -> },
-    controls: AcPanelControls = rememberAcPanelControls(profile, availableActions, isLearningMode)
+    controls: AcPanelControls = rememberAcPanelControls(profile, availableActions, isLearningMode),
+    onOverlayOpenChanged: (Boolean) -> Unit = {}
 ) {
     val staticAc = profile.useStaticAcButtons || profile.acProtocolId == null
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -135,8 +136,23 @@ internal fun AcRemoteLayout(
         }
     }
     var showTimer by androidx.compose.runtime.saveable.rememberSaveable(profile.id) { mutableStateOf(false) }
+    var openChoiceAction by remember(profile.id) { mutableStateOf<AcAction?>(null) }
+    androidx.compose.runtime.LaunchedEffect(isLearningMode) {
+        if (isLearningMode) openChoiceAction = null
+    }
     val timerOptions = remember(profile.acProtocolId, acState.powerOn) {
         profile.acProtocolId?.let { org.qinyan.rimoat.data.AcTimerOptions.forProtocol(it, acState.powerOn) }.orEmpty()
+    }
+    val hasActiveOverlay = (showTimer && timerOptions.isNotEmpty()) ||
+        (openChoiceAction != null && !isLearningMode && LocalMotionActive.current)
+    val latestOverlayOpenChanged by androidx.compose.runtime.rememberUpdatedState(onOverlayOpenChanged)
+    androidx.compose.runtime.DisposableEffect(hasActiveOverlay) {
+        if (hasActiveOverlay) {
+            latestOverlayOpenChanged(true)
+            onDispose { latestOverlayOpenChanged(false) }
+        } else {
+            onDispose {}
+        }
     }
 
     val actions = controls.actions
@@ -215,7 +231,7 @@ internal fun AcRemoteLayout(
                 val available = if (recorded) button.hasSignal else
                     action in availableActions && (action != AcAction.TIMER || timerOptions.isNotEmpty())
                 val scope = rememberCoroutineScope()
-                var showChoices by remember(action) { mutableStateOf(false) }
+                val showChoices = openChoiceAction == action
                 var choices by remember(action) { mutableStateOf(emptyList<org.qinyan.rimoat.data.AcStateChoice>()) }
                 val canSelect = !isTransmitting && !recorded && !isLearningMode && available && org.qinyan.rimoat.data.AcStateChoice.forAction(action).isNotEmpty()
                 Box(Modifier.weight(1f), contentAlignment = Alignment.TopCenter) {
@@ -244,7 +260,7 @@ internal fun AcRemoteLayout(
                     onLongClick = onLearnButton?.let { learn -> { learn(button) } },
                     onSelectState = if (canSelect) ({ scope.launch {
                         choices = onLoadChoices(action)
-                        showChoices = choices.isNotEmpty()
+                        openChoiceAction = if (choices.isNotEmpty()) action else openChoiceAction.takeUnless { it == action }
                     } }) else null,
                     isLearningMode = isLearningMode,
                     enabled = !isTransmitting && (isLearningMode || available),
@@ -256,14 +272,17 @@ internal fun AcRemoteLayout(
                 )
                 ExpressiveDropdownMenu(
                     expanded = showChoices && !isLearningMode && LocalMotionActive.current,
-                    onDismissRequest = { showChoices = false },
+                    onDismissRequest = { if (openChoiceAction == action) openChoiceAction = null },
                     selectable = true
                 ) {
                     choices.forEachIndexed { index, choice ->
                         val isSelected = choice.isSelected(acState)
                         ExpressiveSelectableMenuItem(
                             selected = isSelected,
-                            onClick = { showChoices = false; onSelectChoice(choice) },
+                            onClick = {
+                                if (openChoiceAction == action) openChoiceAction = null
+                                onSelectChoice(choice)
+                            },
                             text = { Text(stringResource(choice.labelRes)) },
                             index = index,
                             count = choices.size

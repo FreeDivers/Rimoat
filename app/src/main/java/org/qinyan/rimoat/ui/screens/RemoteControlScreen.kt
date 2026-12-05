@@ -21,6 +21,8 @@ import androidx.compose.material3.ButtonDefaults
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.os.Build
+import android.view.Surface
 import org.qinyan.rimoat.i18n.labelRes
 import org.qinyan.rimoat.i18n.localizedButtonLabel
 import org.qinyan.rimoat.R
@@ -85,19 +87,30 @@ import androidx.compose.material3.TextButton
 import org.qinyan.rimoat.ui.learning.SingleButtonLearningDialog
 import androidx.compose.runtime.Composable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import org.qinyan.rimoat.IrRemoteApplication
 import org.qinyan.rimoat.data.AcAction
 import org.qinyan.rimoat.data.DeviceCategory
 import org.qinyan.rimoat.data.RemoteButton
+import org.qinyan.rimoat.data.RemoteProfile
+import org.qinyan.rimoat.ui.HapticHelper
+import org.qinyan.rimoat.ui.components.AcTempStepResult
+import org.qinyan.rimoat.ui.components.HardwareVolumeKeyController
 import org.qinyan.rimoat.ui.components.HardwareStatusButton
+import org.qinyan.rimoat.ui.components.LocalHardwareVolumeKeyDispatcher
 import org.qinyan.rimoat.ui.components.TransmitterSelectionBottomSheet
+import org.qinyan.rimoat.ui.components.acButtonForAction
+import org.qinyan.rimoat.ui.components.canInterceptHardwareVolumeKeys
 import androidx.compose.material3.rememberModalBottomSheetState
 import org.qinyan.rimoat.ui.components.TransmitFeedbackBanner
 import org.qinyan.rimoat.ui.components.ExpressiveCompactTopBar
@@ -108,8 +121,18 @@ import org.qinyan.rimoat.ui.viewmodel.RemoteControlViewModel
 @Composable
 fun RemoteControlScreen(
     viewModel: RemoteControlViewModel,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    volumeKeyMappingEnabled: Boolean? = null,
+    externalOverlayActive: Boolean = false
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val fallbackVolumeKeyMappingFlow = remember(context) {
+        (context.applicationContext as? IrRemoteApplication)?.themePreferences?.volumeKeyMapping
+            ?: MutableStateFlow(false)
+    }
+    val collectedVolumeKeyMapping by fallbackVolumeKeyMappingFlow.collectAsStateWithLifecycle()
+    val resolvedVolumeKeyMapping = volumeKeyMappingEnabled ?: collectedVolumeKeyMapping
+
     org.qinyan.rimoat.ui.components.StandaloneScreenRotationScope(
         isTargetRotationScreen = true,
         targetScreenKey = "control:${viewModel.remoteId}",
@@ -152,7 +175,10 @@ fun RemoteControlScreen(
                         showEditor = true
                     },
                     visitRecorded = visitRecorded,
-                    onVisitRecorded = { visitRecorded = true }
+                    onVisitRecorded = { visitRecorded = true },
+                    isEditing = editing,
+                    volumeKeyMappingEnabled = resolvedVolumeKeyMapping,
+                    externalOverlayActive = externalOverlayActive
                 )
             }
         }
@@ -166,7 +192,10 @@ private fun RemoteControlContent(
     onBack: () -> Unit,
     onEdit: () -> Unit,
     visitRecorded: Boolean,
-    onVisitRecorded: () -> Unit
+    onVisitRecorded: () -> Unit,
+    isEditing: Boolean = false,
+    volumeKeyMappingEnabled: Boolean = false,
+    externalOverlayActive: Boolean = false
 ) {
     val wide = rememberWideLayout()
     var selectedControlPage by androidx.compose.runtime.saveable.rememberSaveable(viewModel.remoteId) { mutableStateOf(0) }
@@ -196,6 +225,9 @@ private fun RemoteControlContent(
         }
     }
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    var isResumed by remember(lifecycleOwner) {
+        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED))
+    }
     androidx.compose.runtime.DisposableEffect(viewModel) {
         onDispose {
             if (hostActivity?.isChangingConfigurations != true) {
@@ -203,17 +235,6 @@ private fun RemoteControlContent(
                 if (viewModel.learningDialogButton.value != null) viewModel.dismissLearningDialog()
             }
         }
-    }
-    androidx.compose.runtime.DisposableEffect(viewModel, lifecycleOwner, screenActive) {
-        fun updateActivity() {
-            if (screenActive && lifecycleOwner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED))
-                viewModel.onScreenStarted()
-            else viewModel.onScreenStopped()
-        }
-        val observer = androidx.lifecycle.LifecycleEventObserver { _, _ -> updateActivity() }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        updateActivity()
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer); viewModel.onScreenStopped() }
     }
     val isLearningMode by viewModel.isLearningMode.collectAsStateWithLifecycle()
     val learningDialogButton by viewModel.learningDialogButton.collectAsStateWithLifecycle()
@@ -228,6 +249,11 @@ private fun RemoteControlContent(
     val feedbackScope = rememberCoroutineScope()
     var showTransmitterSheet by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var unavailableDetail by remember { mutableStateOf<UnavailableControl?>(null) }
+    var menuExpanded by remember { mutableStateOf(false) }
+    var childOverlayCount by remember { mutableIntStateOf(0) }
+    val onChildOverlayOpenChanged: (Boolean) -> Unit = remember {
+        { open -> childOverlayCount = (childOverlayCount + if (open) 1 else -1).coerceAtLeast(0) }
+    }
     val explainUnavailable: (RemoteButton, AcUnavailableReason) -> Unit = { button, reason ->
         feedbackScope.launch {
             snackbarHostState.currentSnackbarData?.dismiss()
@@ -242,6 +268,115 @@ private fun RemoteControlContent(
                 duration = if (temperatureLimit) androidx.compose.material3.SnackbarDuration.Short else androidx.compose.material3.SnackbarDuration.Indefinite)
             if (!temperatureLimit && result == androidx.compose.material3.SnackbarResult.ActionPerformed)
                 unavailableDetail = UnavailableControl(button, reason)
+        }
+    }
+    val hasActiveOverlay = externalOverlayActive ||
+        learningDialogButton != null ||
+        showTransmitterSheet ||
+        unavailableDetail != null ||
+        menuExpanded ||
+        childOverlayCount > 0
+    val canInterceptVolumeKeys = canInterceptHardwareVolumeKeys(
+        enabled = volumeKeyMappingEnabled,
+        screenActive = screenActive,
+        isResumed = isResumed && lifecycleOwner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED),
+        isEditing = isEditing,
+        isLearningMode = isLearningMode,
+        hasActiveOverlay = hasActiveOverlay,
+        transmitterType = transmitterType
+    )
+    val latestCanIntercept by rememberUpdatedState(canInterceptVolumeKeys)
+    val latestExplainUnavailable by rememberUpdatedState(explainUnavailable)
+    val latestHostActivity by rememberUpdatedState(hostActivity)
+    val volumeKeyDispatcher = LocalHardwareVolumeKeyDispatcher.current
+    val volumeKeyScope = rememberCoroutineScope()
+    val volumeKeyController = remember(viewModel, volumeKeyScope, lifecycleOwner, haptic, context) {
+        HardwareVolumeKeyController(
+            scope = volumeKeyScope,
+            isAllowed = {
+                latestCanIntercept &&
+                    lifecycleOwner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+            },
+            profileProvider = { viewModel.remoteProfile.value },
+            rotationProvider = { latestHostActivity?.currentDisplayRotation() ?: Surface.ROTATION_0 },
+            isTransmitting = { viewModel.isTransmitting.value },
+            onSendButton = viewModel::sendButton,
+            onRepeatButton = viewModel::repeatButton,
+            onExecuteAcTemp = { action ->
+                val currentProfile = viewModel.remoteProfile.value
+                    ?: return@HardwareVolumeKeyController AcTempStepResult.Rejected(AcUnavailableReason.CAPABILITY_UNAVAILABLE)
+                val actionButton = resolveAcActionButton(currentProfile, action)
+                if (actionButton.isLearned) {
+                    if (actionButton.hasSignal) {
+                        viewModel.sendButton(actionButton)
+                        AcTempStepResult.Dispatched
+                    } else {
+                        AcTempStepResult.Rejected(AcUnavailableReason.MISSING_SIGNAL)
+                    }
+                } else {
+                    val reason = viewModel.protocolAcTempUnavailableReason(action)
+                    if (reason != null) {
+                        AcTempStepResult.Rejected(reason)
+                    } else {
+                        if (action == AcAction.TEMP_UP) viewModel.increaseTemp() else viewModel.decreaseTemp()
+                        AcTempStepResult.Dispatched
+                    }
+                }
+            },
+            onPressHaptic = { HapticHelper.performRemoteClick(haptic, context) },
+            onRepeatHaptic = { HapticHelper.performSelection(haptic, context) },
+            onBoundaryReject = { action, reason ->
+                HapticHelper.performBoundaryReject(haptic, context)
+                val currentProfile = viewModel.remoteProfile.value
+                val button = if (currentProfile != null) {
+                    resolveAcActionButton(currentProfile, action)
+                } else {
+                    RemoteButton(
+                        id = "ac_function_${action.name}",
+                        label = action.name,
+                        sourceKeyType = action.keyType,
+                        acAction = action
+                    )
+                }
+                latestExplainUnavailable(button, reason)
+            }
+        )
+    }
+    androidx.compose.runtime.LaunchedEffect(canInterceptVolumeKeys) {
+        if (!canInterceptVolumeKeys) {
+            volumeKeyController.cancelRepeat()
+        }
+    }
+    androidx.compose.runtime.DisposableEffect(volumeKeyDispatcher, volumeKeyController, screenActive) {
+        if (volumeKeyDispatcher != null && screenActive) {
+            val registration = volumeKeyDispatcher.register(volumeKeyController)
+            onDispose {
+                volumeKeyController.cancelRepeat()
+                registration.unregister()
+            }
+        } else {
+            volumeKeyController.cancelRepeat()
+            onDispose { volumeKeyController.cancelRepeat() }
+        }
+    }
+    androidx.compose.runtime.DisposableEffect(viewModel, lifecycleOwner, screenActive, volumeKeyController) {
+        fun updateActivity() {
+            val resumed = lifecycleOwner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+            isResumed = resumed
+            if (screenActive && resumed) {
+                viewModel.onScreenStarted()
+            } else {
+                volumeKeyController.cancelRepeat()
+                viewModel.onScreenStopped()
+            }
+        }
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, _ -> updateActivity() }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        updateActivity()
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            volumeKeyController.cancelRepeat()
+            viewModel.onScreenStopped()
         }
     }
     if (screenActive) unavailableDetail?.let { detail ->
@@ -338,7 +473,6 @@ private fun RemoteControlContent(
                         onFeedbackFinished = viewModel::dismissFeedback
                     )
                     Spacer(Modifier.width(4.dp))
-                    var menuExpanded by remember { mutableStateOf(false) }
                     Box {
                         ActionIconButton(stringResource(R.string.control_more_options), onClick = { menuExpanded = true }) {
                             Icon(Icons.Rounded.MoreVert, contentDescription = null)
@@ -501,7 +635,8 @@ private fun RemoteControlContent(
                         transmitterType = transmitterType,
                         singleConfiguredKey = profile.buttons.size == 1,
                         primaryScroll = primaryScroll, secondaryScroll = secondaryScroll, controls = controls,
-                        onStartLearning = { viewModel.setLearningMode(true) }, onEdit = onEdit
+                        onStartLearning = { viewModel.setLearningMode(true) }, onEdit = onEdit,
+                        onOverlayOpenChanged = onChildOverlayOpenChanged
                     )
                 } else {
                 RemoteControlPages(hasMore = hasMore && !inline, selectedPage = selectedControlPage,
@@ -546,7 +681,8 @@ private fun RemoteControlContent(
                                 onLearnButton = { viewModel.startLearningButton(it) },
                                 isLearningMode = isLearningMode,
                                 isTransmitting = isTransmitting,
-                                onRepeatButton = viewModel::repeatButton, morePage = morePage
+                                onRepeatButton = viewModel::repeatButton, morePage = morePage,
+                                onOverlayOpenChanged = onChildOverlayOpenChanged
                             )
                             if (dynamicAc && (morePage || inline) && !isLearningMode) {
                                 Spacer(Modifier.height(Spacing.large))
@@ -618,6 +754,25 @@ private fun RemoteControlContent(
         )
     }
 }
+
+private fun resolveAcActionButton(profile: RemoteProfile, action: AcAction): RemoteButton {
+    val bound = acButtonForAction(profile, action)
+    return bound?.let { if (it.acAction == null) it.copy(acAction = action) else it }
+        ?: RemoteButton(
+            id = "ac_function_${action.name}",
+            label = action.name,
+            sourceKeyType = action.keyType,
+            acAction = action
+        )
+}
+
+private fun Activity.currentDisplayRotation(): Int =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        display?.rotation ?: Surface.ROTATION_0
+    } else {
+        @Suppress("DEPRECATION")
+        windowManager?.defaultDisplay?.rotation ?: Surface.ROTATION_0
+    }
 
 private fun Context.findActivity(): Activity? {
     var context = this

@@ -592,6 +592,18 @@ class RemoteControlViewModel(
 
     fun decreaseTemp() = changeTemperature(AcAction.TEMP_DOWN)
 
+    fun protocolAcTempUnavailableReason(action: AcAction): org.qinyan.rimoat.data.AcUnavailableReason? {
+        if (action !in _availableAcActions.value) {
+            return _acUnavailableReasons.value[action]
+                ?: org.qinyan.rimoat.data.AcUnavailableReason.CAPABILITY_UNAVAILABLE
+        }
+        acState.value.temperatureBoundaryReason(action)?.let { return it }
+        if (!isHardwareReady.value && transmitterManager != null) {
+            return org.qinyan.rimoat.data.AcUnavailableReason.HARDWARE_UNAVAILABLE
+        }
+        return null
+    }
+
     private fun changeTemperature(action: AcAction) = changeAc { state, _ ->
         state.temperatureBoundaryReason(action)?.let { reason ->
             throw UiTextException(UiText.Resource(when (reason) {

@@ -18,9 +18,13 @@ data class RemoteBackup(
     val preferences: PortablePreferences? = null
 )
 
-/** Only portable appearance choices; never device bindings, authorizations or Widget IDs. */
+/** Only portable appearance and control choices; never device bindings, authorizations or Widget IDs. */
 @Serializable
-data class PortablePreferences(val dynamicColors: Boolean? = null, val pureBlack: Boolean? = null)
+data class PortablePreferences(
+    val dynamicColors: Boolean? = null,
+    val pureBlack: Boolean? = null,
+    val volumeKeyMapping: Boolean? = null
+)
 
 enum class ImportMode { MERGE, COPIES }
 enum class ConflictChoice { KEEP, OVERWRITE, COPY }

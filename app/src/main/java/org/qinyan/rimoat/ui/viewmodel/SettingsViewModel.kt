@@ -18,6 +18,7 @@ class SettingsViewModel(
     val rotationScope: StateFlow<ScreenRotationScope> = themePreferences.rotationScope
     val suppressRotationPrompt: StateFlow<Boolean> = themePreferences.suppressRotationPrompt
     val externalUsbPermissionMode: StateFlow<ExternalUsbPermissionMode> = themePreferences.externalUsbPermissionMode
+    val volumeKeyMapping: StateFlow<Boolean> = themePreferences.volumeKeyMapping
 
     fun setUseDynamicColor(useDynamic: Boolean) {
         themePreferences.setUseDynamicColor(useDynamic)
@@ -53,5 +54,9 @@ class SettingsViewModel(
 
     fun setExternalUsbPermissionMode(mode: ExternalUsbPermissionMode) {
         themePreferences.setExternalUsbPermissionMode(mode)
+    }
+
+    fun setVolumeKeyMapping(enabled: Boolean) {
+        themePreferences.setVolumeKeyMapping(enabled)
     }
 }

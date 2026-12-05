@@ -35,4 +35,5 @@
     <string name="usb_permission_prompt_remember">記住我的選擇</string>
     <string name="usb_permission_prompt_confirm">授權</string>
     <string name="usb_permission_prompt_cancel">暫不授權</string>
+    <string name="settings_volume_key_mapping">實體音量鍵控制</string>
 </resources>

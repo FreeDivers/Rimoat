@@ -52,6 +52,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import org.qinyan.rimoat.ui.components.rememberContentTopAppBarScrollBehavior
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -108,6 +109,7 @@ internal fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, on
     val rotationScope by viewModel.rotationScope.collectAsStateWithLifecycle()
     val suppressRotationPrompt by viewModel.suppressRotationPrompt.collectAsStateWithLifecycle()
     val externalUsbPermissionMode by viewModel.externalUsbPermissionMode.collectAsStateWithLifecycle()
+    val volumeKeyMapping by viewModel.volumeKeyMapping.collectAsStateWithLifecycle()
     val errorMessage by backupViewModel.errorMessage.collectAsStateWithLifecycle()
     val errorAppMessage by backupViewModel.errorAppMessage.collectAsStateWithLifecycle()
     val transferMessage by backupViewModel.transferMessage.collectAsStateWithLifecycle()
@@ -311,6 +313,33 @@ internal fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, on
                             index = index,
                             count = count
                         )
+                    }
+                    item { index, count ->
+                        val volumeKeyInteraction = remember { MutableInteractionSource() }
+                        ExpressiveSegmentedSurface(
+                            index = index,
+                            count = count,
+                            interactionSource = volumeKeyInteraction,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            ListItem(
+                                modifier = Modifier.toggleable(
+                                    value = volumeKeyMapping,
+                                    interactionSource = volumeKeyInteraction,
+                                    indication = ripple(),
+                                    enabled = screenActive,
+                                    role = Role.Switch,
+                                    onValueChange = viewModel::setVolumeKeyMapping
+                                ).heightIn(min = 64.dp),
+                                colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
+                                headlineContent = { Text(stringResource(R.string.settings_volume_key_mapping)) },
+                                leadingContent = {
+                                    Icon(Icons.AutoMirrored.Rounded.VolumeUp, null, Modifier.size(24.dp),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                },
+                                trailingContent = { Switch(checked = volumeKeyMapping, onCheckedChange = null) }
+                            )
+                        }
                     }
                     item { index, count ->
                         SettingsAction(stringResource(R.string.settings_rooms), Icons.Rounded.MeetingRoom, index = index, count = count, onClick = onRoomsClick)

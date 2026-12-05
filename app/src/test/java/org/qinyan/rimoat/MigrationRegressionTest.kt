@@ -102,11 +102,11 @@ class MigrationRegressionTest {
         assertEquals(beforeRemotes.size + 1, repo.remotes.value.size)
         assertEquals(incoming, repo.getRemote(incoming.id))
         assertTrue("Imported room" in repo.rooms.value)
-        assertEquals(PortablePreferences(true, false), repo.portablePreferences())
+        assertEquals(PortablePreferences(true, false, false), repo.portablePreferences())
         val snapshot = repo.readRecoverySnapshot()
         assertEquals(beforeRemotes, snapshot.remotes)
         assertEquals(beforeRooms, snapshot.rooms)
-        assertEquals(PortablePreferences(false, true), snapshot.preferences)
+        assertEquals(PortablePreferences(false, true, false), snapshot.preferences)
         assertFalse(File(dir, "migration/before-import.json").readText().contains('\n'))
         assertFalse(File(dir, "migration/pending.json").exists())
         repo.loadAllRemotes()
@@ -129,7 +129,7 @@ class MigrationRegressionTest {
         assertEquals(saved, snapshot.remotes.single())
         assertTrue(snapshot.rooms.contains("Empty original"))
         assertFalse(snapshot.rooms.contains("Empty imported"))
-        assertEquals(PortablePreferences(true, false), snapshot.preferences)
+        assertEquals(PortablePreferences(true, false, false), snapshot.preferences)
     }
 
     @Test fun preferenceFailureRollsBackProfilesRoomsAndSelectedPreferences() = storage { repo, dir, prefs ->
@@ -242,7 +242,7 @@ class MigrationRegressionTest {
         val exported = repo.exportRemotes(preferences = repo.portablePreferences())
         assertFalse(exported.contains("usb_permission"))
         assertFalse(exported.contains("widgetId"))
-        assertEquals(PortablePreferences(true, false), RemoteBackupCodec.decodeBackup(exported).preferences)
+        assertEquals(PortablePreferences(true, false, false), RemoteBackupCodec.decodeBackup(exported).preferences)
     }
 
     @Test fun recoverySnapshotKeepsCurrentPortablePreferencesWhenImportDoesNotChangeThem() = storage { repo, _, prefs ->
@@ -250,8 +250,8 @@ class MigrationRegressionTest {
         prefs.values["pure_black_background"] = false
         repo.importBackup(RemoteBackup(remotes = emptyList(), preferences = PortablePreferences(false, true)), emptyMap())
 
-        assertEquals(PortablePreferences(true, false), repo.readRecoverySnapshot().preferences)
-        assertEquals(PortablePreferences(true, false), repo.portablePreferences())
+        assertEquals(PortablePreferences(true, false, false), repo.readRecoverySnapshot().preferences)
+        assertEquals(PortablePreferences(true, false, false), repo.portablePreferences())
     }
 
     @Test fun directBackupImportNormalizesBeforeWritingAndKeepsVersionTwo() = storage { repo, dir, _ ->
@@ -266,6 +266,67 @@ class MigrationRegressionTest {
         val exported = RemoteBackupCodec.decodeBackup(repo.exportRemotes())
         assertEquals(2, exported.version)
         assertEquals(saved, exported.remotes.single())
+    }
+
+    @Test fun volumeKeyMappingRoundTripsThroughPortablePreferencesAndBackup() = storage { repo, _, prefs ->
+        assertEquals(PortablePreferences(false, false, false), repo.portablePreferences())
+
+        repo.importBackup(
+            RemoteBackup(remotes = emptyList()),
+            emptyMap(),
+            PortablePreferences(dynamicColors = true, pureBlack = false, volumeKeyMapping = true)
+        )
+        assertEquals(true, prefs.values["volume_key_mapping"])
+        assertEquals(PortablePreferences(true, false, true), repo.portablePreferences())
+
+        val exported = repo.exportRemotes(preferences = repo.portablePreferences())
+        val decoded = RemoteBackupCodec.decodeBackup(exported)
+        assertEquals(PortablePreferences(true, false, true), decoded.preferences)
+
+        // Partial update with volumeKeyMapping == null preserves the stored value.
+        repo.importBackup(
+            RemoteBackup(remotes = emptyList()),
+            emptyMap(),
+            PortablePreferences(dynamicColors = false, pureBlack = null, volumeKeyMapping = null)
+        )
+        assertEquals(PortablePreferences(false, false, true), repo.portablePreferences())
+
+        // Failed preference commit rolls back volume_key_mapping cleanly.
+        prefs.failNextCommit = true
+        assertTrue(
+            runCatching {
+                repo.importBackup(
+                    RemoteBackup(remotes = emptyList()),
+                    emptyMap(),
+                    PortablePreferences(volumeKeyMapping = false)
+                )
+            }.isFailure
+        )
+        assertEquals(true, prefs.values["volume_key_mapping"])
+    }
+
+    @Test fun legacyBackupOmittingVolumeKeyMappingDecodesAndPreservesExistingPreference() = storage { repo, _, prefs ->
+        val legacyJson = """
+            {
+              "format": "rimoat.backup",
+              "version": 2,
+              "remotes": [],
+              "rooms": [],
+              "preferences": {
+                "dynamicColors": true,
+                "pureBlack": false
+              }
+            }
+        """.trimIndent()
+        val decoded = RemoteBackupCodec.decodeBackup(legacyJson)
+        assertEquals(PortablePreferences(dynamicColors = true, pureBlack = false, volumeKeyMapping = null), decoded.preferences)
+
+        prefs.values["volume_key_mapping"] = true
+        repo.importBackup(decoded, emptyMap(), decoded.preferences)
+        assertEquals(true, prefs.values["use_dynamic_color"])
+        assertEquals(false, prefs.values["pure_black_background"])
+        assertEquals(true, prefs.values["volume_key_mapping"])
+        assertEquals(PortablePreferences(true, false, true), repo.portablePreferences())
     }
 
 }

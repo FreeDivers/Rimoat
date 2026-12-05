@@ -35,4 +35,5 @@
     <string name="usb_permission_prompt_remember">Remember my choice</string>
     <string name="usb_permission_prompt_confirm">Authorize</string>
     <string name="usb_permission_prompt_cancel">Not now</string>
+    <string name="settings_volume_key_mapping">Volume button control</string>
 </resources>

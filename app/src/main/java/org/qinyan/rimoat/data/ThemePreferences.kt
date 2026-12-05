@@ -53,6 +53,9 @@ class ThemePreferences(context: Context) {
     val externalUsbPermissionMode: StateFlow<ExternalUsbPermissionMode> =
         _externalUsbPermissionMode.asStateFlow()
 
+    private val _volumeKeyMapping = MutableStateFlow(prefs.getBoolean(KEY_VOLUME_KEY_MAPPING, false))
+    val volumeKeyMapping: StateFlow<Boolean> = _volumeKeyMapping.asStateFlow()
+
     private val preferenceListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         when (key) {
             KEY_USE_DYNAMIC_COLOR -> _useDynamicColor.value = prefs.getBoolean(KEY_USE_DYNAMIC_COLOR, false)
@@ -69,6 +72,7 @@ class ThemePreferences(context: Context) {
                 prefs.getBoolean(KEY_SUPPRESS_ROTATION_PROMPT, false)
             KEY_AUTO_REQUEST_USB_PERMISSION, KEY_SUPPRESS_USB_PERMISSION_PROMPT ->
                 _externalUsbPermissionMode.value = readExternalUsbPermissionMode()
+            KEY_VOLUME_KEY_MAPPING -> _volumeKeyMapping.value = prefs.getBoolean(KEY_VOLUME_KEY_MAPPING, false)
         }
     }
     init { prefs.registerOnSharedPreferenceChangeListener(preferenceListener) }
@@ -96,6 +100,7 @@ class ThemePreferences(context: Context) {
         private const val KEY_SUPPRESS_ROTATION_PROMPT = "suppress_rotation_prompt"
         private const val KEY_AUTO_REQUEST_USB_PERMISSION = "auto_request_usb_permission"
         private const val KEY_SUPPRESS_USB_PERMISSION_PROMPT = "suppress_usb_permission_prompt"
+        private const val KEY_VOLUME_KEY_MAPPING = "volume_key_mapping"
     }
 
     fun setPureBlackBackground(enabled: Boolean) {
@@ -134,6 +139,11 @@ class ThemePreferences(context: Context) {
             .putBoolean(KEY_SUPPRESS_USB_PERMISSION_PROMPT, mode == ExternalUsbPermissionMode.NEVER_ASK)
             .apply()
         _externalUsbPermissionMode.value = readExternalUsbPermissionMode()
+    }
+
+    fun setVolumeKeyMapping(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_VOLUME_KEY_MAPPING, enabled).apply()
+        _volumeKeyMapping.value = enabled
     }
 
     private fun readExternalUsbPermissionMode(): ExternalUsbPermissionMode {

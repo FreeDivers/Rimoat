@@ -283,6 +283,7 @@ internal fun AppNavHost(
     val transmitterType by transmitterManager.transmitterType.collectAsStateWithLifecycle()
     val isTransmitterReady by transmitterManager.isReady.collectAsStateWithLifecycle()
     val isTransmitterMock by transmitterManager.forceMockMode.collectAsStateWithLifecycle()
+    val volumeKeyMapping by themePreferences.volumeKeyMapping.collectAsStateWithLifecycle()
     val learnerType by app.learnerManager.learnerType.collectAsStateWithLifecycle()
     val isLearnerAvailable by app.learnerManager.isAvailable.collectAsStateWithLifecycle()
     val isLearnerMock by app.learnerManager.forceMockMode.collectAsStateWithLifecycle()
@@ -531,7 +532,9 @@ internal fun AppNavHost(
 
                 RemoteControlScreen(
                     viewModel = controlViewModel,
-                    onBack = { navigate(AppScreen.RemoteList, true) }
+                    onBack = { navigate(AppScreen.RemoteList, true) },
+                    volumeKeyMappingEnabled = volumeKeyMapping,
+                    externalOverlayActive = usbPromptActive || rotationPromptVisible
                 )
             }
         }

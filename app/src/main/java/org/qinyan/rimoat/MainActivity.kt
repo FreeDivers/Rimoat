@@ -5,6 +5,7 @@ import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
+import android.view.KeyEvent
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.appcompat.app.AppCompatActivity
 import androidx.activity.compose.setContent
@@ -13,6 +14,7 @@ import androidx.activity.viewModels
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
@@ -22,6 +24,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
 import org.qinyan.rimoat.data.RemoteShortcutManager
 import org.qinyan.rimoat.ui.DisplayRefreshRateController
+import org.qinyan.rimoat.ui.components.HardwareVolumeKeyDispatcher
+import org.qinyan.rimoat.ui.components.LocalHardwareVolumeKeyDispatcher
 import org.qinyan.rimoat.ui.theme.IrRemoteTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -29,6 +33,7 @@ import kotlinx.coroutines.launch
 class MainActivity : AppCompatActivity() {
     private val pageViewModels by viewModels<PageViewModelStores>()
     private val refreshRateController by lazy { DisplayRefreshRateController(this) }
+    private val hardwareVolumeKeyDispatcher = HardwareVolumeKeyDispatcher()
     private var widgetDestination by mutableStateOf<AppScreen?>(null)
     private var initialColdResumeConsumed = false
 
@@ -81,13 +86,23 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        hardwareVolumeKeyDispatcher.clearSession()
         refreshRateController.stop()
         super.onPause()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) refreshRateController.update()
+        if (hasFocus) {
+            refreshRateController.update()
+        } else {
+            hardwareVolumeKeyDispatcher.onFocusLost()
+        }
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (hardwareVolumeKeyDispatcher.dispatchKeyEvent(event)) return true
+        return super.dispatchKeyEvent(event)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -109,18 +124,20 @@ class MainActivity : AppCompatActivity() {
             val colorMode by themePreferences.colorMode.collectAsStateWithLifecycle()
             val pureBlackBackground by themePreferences.pureBlackBackground.collectAsStateWithLifecycle()
 
-            IrRemoteTheme(colorMode = colorMode, dynamicColor = useDynamicColor, pureBlackBackground = pureBlackBackground) {
-                Surface(
-                    modifier = Modifier.fillMaxSize(),
-                    color = MaterialTheme.colorScheme.background
-                ) {
-                    AppNavHost(
-                        app = app,
-                        pageViewModels = pageViewModels,
-                        widgetDestination = widgetDestination,
-                        onWidgetDestinationConsumed = { widgetDestination = null },
-                        isChangingConfigurations = { isChangingConfigurations }
-                    )
+            CompositionLocalProvider(LocalHardwareVolumeKeyDispatcher provides hardwareVolumeKeyDispatcher) {
+                IrRemoteTheme(colorMode = colorMode, dynamicColor = useDynamicColor, pureBlackBackground = pureBlackBackground) {
+                    Surface(
+                        modifier = Modifier.fillMaxSize(),
+                        color = MaterialTheme.colorScheme.background
+                    ) {
+                        AppNavHost(
+                            app = app,
+                            pageViewModels = pageViewModels,
+                            widgetDestination = widgetDestination,
+                            onWidgetDestinationConsumed = { widgetDestination = null },
+                            isChangingConfigurations = { isChangingConfigurations }
+                        )
+                    }
                 }
             }
         }

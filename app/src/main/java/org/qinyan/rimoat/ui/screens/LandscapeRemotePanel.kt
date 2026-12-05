@@ -147,7 +147,8 @@ internal fun LandscapeRemotePanel(
     secondaryScroll: ScrollState = rememberScrollState(),
     controls: AcPanelControls = rememberAcPanelControls(profile, availableAcActions, isLearningMode),
     onStartLearning: () -> Unit = {},
-    onEdit: () -> Unit = {}
+    onEdit: () -> Unit = {},
+    onOverlayOpenChanged: (Boolean) -> Unit = {}
 ) {
     val acPanel = profile.hasAcControlPanel()
     val dynamicAc = acPanel && !profile.useStaticAcButtons && profile.acProtocolId != null
@@ -163,7 +164,8 @@ internal fun LandscapeRemotePanel(
             onSelectChoice = onSelectChoice, onLearnButton = onLearnButton, isLearningMode = isLearningMode,
             isTransmitting = isTransmitting,
             onRepeatButton = onRepeatButton, part = part, unavailableReasons = unavailableReasons,
-            onUnavailable = onUnavailable
+            onUnavailable = onUnavailable,
+            onOverlayOpenChanged = onOverlayOpenChanged
         )
     }
     CompositionLocalProvider(LocalCompactRemoteButtons provides true) {
