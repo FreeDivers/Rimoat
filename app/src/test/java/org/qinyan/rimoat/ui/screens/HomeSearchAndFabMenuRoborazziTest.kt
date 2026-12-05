@@ -3,9 +3,12 @@ package org.qinyan.rimoat.ui.screens
 import android.app.Application
 import android.content.Intent
 import androidx.activity.ComponentActivity
+import androidx.activity.ComponentDialog
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
@@ -37,6 +40,7 @@ import kotlinx.serialization.json.Json
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import kotlin.math.abs
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.ErrorCollector
@@ -57,6 +61,7 @@ import org.qinyan.rimoat.ui.theme.IrRemoteTheme
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows
+import org.robolectric.shadows.ShadowDialog
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
@@ -318,27 +323,236 @@ class HomeSearchAndFabMenuRoborazziTest {
 
         compose.waitUntil(5_000) { vm.home.filteredRemotes.value.size == 2 }
 
-        // 1. Expand, type query, then close via the expanded back button.
+        // 1. Expand, type query + select chips, then close via the expanded back button.
         compose.onNodeWithTag("home_search_collapsed_input").performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("home_search_expanded_input").performTextInput("卧室")
-        compose.waitUntil(5_000) { vm.home.searchQuery.value == "卧室" }
+        compose.onNodeWithTag("home_search_chip_remotes").performClick()
+        compose.onNodeWithTag("home_search_chip_rooms").performClick()
+        compose.waitUntil(5_000) {
+            vm.home.searchQuery.value == "卧室" && vm.home.selectedSearchFilters.value.size == 2
+        }
+        compose.onNodeWithTag("home_search_chip_remotes").assertIsSelected()
+        compose.onNodeWithTag("home_search_chip_rooms").assertIsSelected()
 
         compose.onNodeWithContentDescription(app.getString(R.string.screen_back)).performClick()
-        compose.waitUntil(5_000) { vm.home.searchQuery.value.isEmpty() }
+        compose.waitUntil(5_000) {
+            vm.home.searchQuery.value.isEmpty() && vm.home.selectedSearchFilters.value.isEmpty()
+        }
         compose.waitForIdle()
         compose.onAllNodesWithTag("home_search_expanded_input").assertCountEquals(0)
         compose.onNodeWithTag("home_search_collapsed_input").assertIsNotFocused()
 
-        // 2. Expand again, type query, then close via clicking a search result.
+        // Re-opening search must show empty query and unselected chips.
+        compose.onNodeWithTag("home_search_collapsed_input").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("home_search_expanded_placeholder", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithTag("home_search_chip_remotes").assertIsNotSelected()
+        compose.onNodeWithTag("home_search_chip_rooms").assertIsNotSelected()
+        compose.onNodeWithTag("home_search_chip_brands").assertIsNotSelected()
+
+        // 2. Type query + select chip, then close via the expanded search dialog's system back.
+        compose.onNodeWithTag("home_search_expanded_input").performTextInput("客厅")
+        compose.onNodeWithTag("home_search_chip_remotes").performClick()
+        compose.waitUntil(5_000) {
+            vm.home.searchQuery.value == "客厅" && vm.home.selectedSearchFilters.value.size == 1
+        }
+        compose.runOnUiThread {
+            (ShadowDialog.getLatestDialog() as ComponentDialog).onBackPressedDispatcher.onBackPressed()
+        }
+        compose.waitUntil(5_000) {
+            vm.home.searchQuery.value.isEmpty() && vm.home.selectedSearchFilters.value.isEmpty()
+        }
+        compose.waitForIdle()
+        compose.onAllNodesWithTag("home_search_expanded_input").assertCountEquals(0)
+        compose.onNodeWithTag("home_search_collapsed_input").assertIsNotFocused()
+
+        // 3. Expand again, type query + select chip, then close via clicking a search result.
         compose.onNodeWithTag("home_search_collapsed_input").performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("home_search_expanded_input").performTextInput("客厅")
-        compose.waitUntil(5_000) { vm.home.searchResults.value.map { it.id } == listOf(tv.id) }
+        compose.onNodeWithTag("home_search_chip_remotes").performClick()
+        compose.waitUntil(5_000) {
+            vm.home.searchResults.value.map { it.id } == listOf(tv.id) &&
+                vm.home.selectedSearchFilters.value.size == 1
+        }
         compose.onNode(hasText(tv.name) and hasAnyAncestor(hasTestTag("home_search_results"))).performClick()
-        compose.waitUntil(5_000) { vm.home.searchQuery.value.isEmpty() }
+        compose.waitUntil(5_000) {
+            vm.home.searchQuery.value.isEmpty() && vm.home.selectedSearchFilters.value.isEmpty()
+        }
         compose.waitForIdle()
         compose.onAllNodesWithTag("home_search_expanded_input").assertCountEquals(0)
         compose.onNodeWithTag("home_search_collapsed_input").assertIsNotFocused()
+    }
+
+    @Test
+    fun expandingAndCollapsingSearchMovesPlaceholderSmoothlyWithoutJumping() {
+        val tv = RemoteProfile("tv_1", "客厅电视", room = "客厅", category = DeviceCategory.TV)
+        val ac = RemoteProfile("ac_1", "卧室空调", room = "卧室", category = DeviceCategory.AC)
+        val vm = fixture(listOf(tv, ac))
+
+        compose.setContent {
+            IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                RemoteListScreen(
+                    viewModel = vm.home,
+                    onRemoteClick = {},
+                    onAddRemoteClick = {},
+                    onLearnRemoteClick = {},
+                    backupViewModel = vm.homeBackup
+                )
+            }
+        }
+
+        compose.waitUntil(5_000) { vm.home.filteredRemotes.value.size == 2 }
+        val collapsedBounds = compose.onNodeWithTag(
+            "home_search_collapsed_placeholder",
+            useUnmergedTree = true
+        ).fetchSemanticsNode().boundsInRoot
+
+        // Step frame-by-frame during expansion to ensure the placeholder glides from center to start.
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.onNodeWithTag("home_search_collapsed_input").performClick()
+            val expandCentersX = mutableListOf<Float>()
+            val expandCentersY = mutableListOf<Float>()
+            var capturedExpandMid = false
+            repeat(40) {
+                compose.mainClock.advanceTimeByFrame()
+                compose.waitForIdle()
+                val nodes = compose.onAllNodesWithTag(
+                    "home_search_expanded_placeholder",
+                    useUnmergedTree = true
+                ).fetchSemanticsNodes()
+                if (nodes.isNotEmpty()) {
+                    val b = nodes.first().boundsInRoot
+                    expandCentersX += b.center.x
+                    expandCentersY += b.center.y
+                    if (!capturedExpandMid && collapsedBounds.center.x - b.center.x > 25f) {
+                        capturedExpandMid = true
+                        screenshotDifferences.collectScreenshotDifference {
+                            compose.onRoot().captureRoboImage(
+                                "src/test/screenshots/home_refactor_search_expanding_mid.webp",
+                                roborazziOptions = options
+                            )
+                        }
+                    }
+                }
+            }
+
+            assertTrue("Expected multiple frames during search expansion, got ${expandCentersX.size}", expandCentersX.size >= 5)
+            val expandedFinalX = expandCentersX.last()
+            val totalTravel = collapsedBounds.center.x - expandedFinalX
+            assertTrue(
+                "Expected placeholder to move left on expand: collapsed=${collapsedBounds.center.x}, expanded=$expandedFinalX",
+                totalTravel > 40f
+            )
+            // First expanded frame must start near the collapsed center instead of jumping straight to the left.
+            assertTrue(
+                "First expanded frame jumped too far from collapsed center: collapsed=${collapsedBounds.center.x}, first=${expandCentersX.first()}, totalTravel=$totalTravel",
+                collapsedBounds.center.x - expandCentersX.first() < totalTravel * 0.45f
+            )
+            // Vertical alignment stays steady across expansion.
+            expandCentersY.forEach { y ->
+                assertTrue(
+                    "Placeholder Y jumped during expand: collapsed=${collapsedBounds.center.y}, frameY=$y",
+                    abs(y - collapsedBounds.center.y) <= 2f
+                )
+            }
+            // Monotonic leftward travel without reversing or snapping back.
+            for (i in 1 until expandCentersX.size) {
+                assertTrue(
+                    "Expand trajectory reversed at frame $i: prev=${expandCentersX[i - 1]}, curr=${expandCentersX[i]}",
+                    expandCentersX[i] <= expandCentersX[i - 1] + 1f
+                )
+            }
+
+            // Now collapse via back button and verify smooth glide back to center.
+            compose.onNodeWithContentDescription(app.getString(R.string.screen_back)).performClick()
+            val collapseCentersX = mutableListOf<Float>()
+            val collapseCentersY = mutableListOf<Float>()
+            repeat(40) {
+                compose.mainClock.advanceTimeByFrame()
+                compose.waitForIdle()
+                val nodes = compose.onAllNodesWithTag(
+                    "home_search_expanded_placeholder",
+                    useUnmergedTree = true
+                ).fetchSemanticsNodes()
+                if (nodes.isNotEmpty()) {
+                    val b = nodes.first().boundsInRoot
+                    collapseCentersX += b.center.x
+                    collapseCentersY += b.center.y
+                }
+            }
+
+            assertTrue("Expected multiple frames during search collapse, got ${collapseCentersX.size}", collapseCentersX.size >= 5)
+            // Final expanded frame before dialog dismissal must settle right near the collapsed center.
+            assertTrue(
+                "Final collapse frame jumped before handoff: collapsed=${collapsedBounds.center.x}, last=${collapseCentersX.last()}, totalTravel=$totalTravel",
+                abs(collapsedBounds.center.x - collapseCentersX.last()) < totalTravel * 0.2f
+            )
+            collapseCentersY.forEach { y ->
+                assertTrue(
+                    "Placeholder Y jumped during collapse: collapsed=${collapsedBounds.center.y}, frameY=$y",
+                    abs(y - collapsedBounds.center.y) <= 2f
+                )
+            }
+            for (i in 1 until collapseCentersX.size) {
+                assertTrue(
+                    "Collapse trajectory reversed at frame $i: prev=${collapseCentersX[i - 1]}, curr=${collapseCentersX[i]}",
+                    collapseCentersX[i] >= collapseCentersX[i - 1] - 1f
+                )
+            }
+
+            compose.onAllNodesWithTag("home_search_expanded_input").assertCountEquals(0)
+            val finalCollapsedBounds = compose.onNodeWithTag(
+                "home_search_collapsed_placeholder",
+                useUnmergedTree = true
+            ).fetchSemanticsNode().boundsInRoot
+            assertTrue(
+                "Collapsed placeholder drifted after round-trip: before=${collapsedBounds.center.x}, after=${finalCollapsedBounds.center.x}",
+                abs(finalCollapsedBounds.center.x - collapsedBounds.center.x) <= 1f
+            )
+
+            // Expand again, type a query, then collapse and verify the collapsed bar shows placeholder immediately.
+            compose.mainClock.autoAdvance = true
+            compose.onNodeWithTag("home_search_collapsed_input").performClick()
+            compose.waitForIdle()
+            compose.onNodeWithTag("home_search_expanded_input").performTextInput("卧室")
+            compose.waitUntil(5_000) { vm.home.searchQuery.value == "卧室" }
+
+            compose.mainClock.autoAdvance = false
+            compose.onNodeWithContentDescription(app.getString(R.string.screen_back)).performClick()
+            var capturedCollapseQueryMid = false
+            var sawDismissed = false
+            repeat(40) { frame ->
+                compose.mainClock.advanceTimeByFrame()
+                compose.waitForIdle()
+                val expandedOpen = compose.onAllNodesWithTag("home_search_expanded_input").fetchSemanticsNodes().isNotEmpty()
+                if (expandedOpen && !capturedCollapseQueryMid && frame >= 3) {
+                    capturedCollapseQueryMid = true
+                    screenshotDifferences.collectScreenshotDifference {
+                        compose.onRoot().captureRoboImage(
+                            "src/test/screenshots/home_refactor_search_collapsing_with_query_mid.webp",
+                            roborazziOptions = options
+                        )
+                    }
+                }
+                if (!expandedOpen && !sawDismissed) {
+                    sawDismissed = true
+                    // The very first frame after dialog dismissal must already show the centered placeholder, not "卧室".
+                    val handoffBounds = compose.onNodeWithTag(
+                        "home_search_collapsed_placeholder",
+                        useUnmergedTree = true
+                    ).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+                    assertTrue(
+                        "Collapsed placeholder drifted after query collapse: before=${collapsedBounds.center.x}, after=${handoffBounds.center.x}",
+                        abs(handoffBounds.center.x - collapsedBounds.center.x) <= 1f
+                    )
+                }
+            }
+            assertTrue("Expected expanded search dialog to dismiss during collapse", sawDismissed)
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
     }
 }

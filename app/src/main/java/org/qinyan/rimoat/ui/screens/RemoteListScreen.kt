@@ -2,6 +2,9 @@
 
 package org.qinyan.rimoat.ui.screens
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -15,6 +18,8 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
@@ -47,6 +52,7 @@ import androidx.compose.material3.FloatingActionButtonMenu
 import androidx.compose.material3.FloatingActionButtonMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearWavyProgressIndicator
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -56,12 +62,14 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.ToggleFloatingActionButton
 import androidx.compose.material3.ToggleFloatingActionButtonDefaults
 import androidx.compose.material3.ToggleFloatingActionButtonDefaults.animateIcon
 import androidx.compose.material3.rememberContainedSearchBarState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -81,6 +89,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
@@ -93,14 +102,19 @@ import androidx.compose.ui.platform.SoundEffectOnInteraction
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.isUnspecified
+import androidx.compose.ui.util.lerp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.qinyan.rimoat.R
@@ -226,8 +240,18 @@ fun RemoteListScreen(
         animationSpecForContentFadeIn = motion.defaultEffectsSpec(),
         animationSpecForContentFadeOut = motion.fastEffectsSpec()
     )
+    val context = LocalContext.current
     val hostFocusManager = LocalFocusManager.current
     val textFieldState = rememberTextFieldState(initialText = searchQuery)
+    val collapsedTextFieldState = rememberTextFieldState()
+    LaunchedEffect(collapsedTextFieldState) {
+        snapshotFlow { collapsedTextFieldState.text.toString() }.collect { typed ->
+            if (typed.isNotEmpty()) {
+                textFieldState.setTextAndPlaceCursorAtEnd(textFieldState.text.toString() + typed)
+                collapsedTextFieldState.clearText()
+            }
+        }
+    }
     LaunchedEffect(textFieldState) {
         snapshotFlow { textFieldState.text.toString() }.collect { typed ->
             if (typed != viewModel.searchQuery.value) {
@@ -241,23 +265,41 @@ fun RemoteListScreen(
         }
     }
 
-    val isSearchOpen = searchBarState.currentValue == SearchBarValue.Expanded ||
-        searchBarState.targetValue == SearchBarValue.Expanded ||
-        searchBarState.progress > 0f
-    var wasSearchExpanded by remember { mutableStateOf(isSearchOpen) }
-    LaunchedEffect(isSearchOpen) {
-        if (wasSearchExpanded && !isSearchOpen) {
-            if (textFieldState.text.isNotEmpty()) {
-                textFieldState.clearText()
-            }
-            if (viewModel.searchQuery.value.isNotEmpty()) {
-                viewModel.setSearchQuery("")
-            }
-            if (activeSearchRoom != null) {
-                viewModel.closeSearchRoom()
+    fun clearSearchSession() {
+        if (textFieldState.text.isNotEmpty()) {
+            textFieldState.clearText()
+        }
+        if (collapsedTextFieldState.text.isNotEmpty()) {
+            collapsedTextFieldState.clearText()
+        }
+        if (viewModel.searchQuery.value.isNotEmpty()) {
+            viewModel.setSearchQuery("")
+        }
+        if (viewModel.selectedSearchFilters.value.isNotEmpty()) {
+            viewModel.clearSearchFilters()
+        }
+        if (viewModel.activeSearchRoom.value != null) {
+            viewModel.closeSearchRoom()
+        }
+    }
+
+    val isSearchDialogVisible by remember(searchBarState) {
+        derivedStateOf { searchBarState.currentValue == SearchBarValue.Expanded }
+    }
+    var wasSearchVisible by remember { mutableStateOf(isSearchDialogVisible) }
+    LaunchedEffect(isSearchDialogVisible) {
+        if (wasSearchVisible && !isSearchDialogVisible) {
+            clearSearchSession()
+        }
+        wasSearchVisible = isSearchDialogVisible
+    }
+    DisposableEffect(context) {
+        onDispose {
+            val isConfigChange = context.findActivity()?.isChangingConfigurations == true
+            if (!isConfigChange && (wasSearchVisible || isSearchDialogVisible || searchBarState.targetValue == SearchBarValue.Expanded)) {
+                clearSearchSession()
             }
         }
-        wasSearchExpanded = isSearchOpen
     }
 
     var fabMenuExpanded by rememberSaveable { mutableStateOf(false) }
@@ -270,8 +312,14 @@ fun RemoteListScreen(
             // the expanded dialog never flashes a caret during Material 3's 100ms delay.
             hostFocusManager.clearFocus(force = true)
         }
-        if (!screenActive && searchBarState.currentValue != SearchBarValue.Collapsed) {
-            searchBarState.animateToCollapsed()
+        if (!screenActive && (wasSearchVisible || isSearchDialogVisible || searchBarState.targetValue == SearchBarValue.Expanded)) {
+            try {
+                if (searchBarState.currentValue != SearchBarValue.Collapsed || searchBarState.targetValue != SearchBarValue.Collapsed) {
+                    searchBarState.animateToCollapsed()
+                }
+            } finally {
+                clearSearchSession()
+            }
         }
         if (searchBarState.targetValue == SearchBarValue.Collapsed && activeSearchRoom != null) {
             viewModel.closeSearchRoom()
@@ -284,7 +332,6 @@ fun RemoteListScreen(
         fabMenuExpanded = false
     }
 
-    val context = LocalContext.current
     val errorAppMessage by viewModel.errorAppMessage.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     var editingId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -471,6 +518,20 @@ fun RemoteListScreen(
             disabledContainerColor = searchCapsuleColor,
             cursorColor = Color.Transparent
         )
+        val inputPadding = TextFieldDefaults.contentPaddingWithoutLabel()
+        val startTextPadding = inputPadding.calculateStartPadding(layoutDirection)
+        val endTextPadding = inputPadding.calculateEndPadding(layoutDirection)
+        val minTouchSize = LocalMinimumInteractiveComponentSize.current.let {
+            if (it.isUnspecified) 0.dp else it
+        }
+        val leadingSlotWidth = maxOf(48.dp, minTouchSize)
+        val horizontalIconPadding = ((minTouchSize - 24.dp) / 2).coerceAtLeast(0.dp)
+        val expandedStartInset = leadingSlotWidth + (startTextPadding - horizontalIconPadding).coerceAtLeast(0.dp)
+        val expandedEndInset = if (textFieldState.text.isNotEmpty()) {
+            leadingSlotWidth + (endTextPadding - horizontalIconPadding).coerceAtLeast(0.dp)
+        } else {
+            endTextPadding
+        }
         val searchInputField: @Composable (Boolean) -> Unit = { expandedHost ->
             val backLabel = stringResource(R.string.screen_back)
             val fieldFocusManager = LocalFocusManager.current
@@ -482,58 +543,136 @@ fun RemoteListScreen(
                     }
                 }
             }
-            val showCursor = expandedHost && searchBarState.targetValue == SearchBarValue.Expanded
-            SearchBarDefaults.InputField(
-                textFieldState = textFieldState,
-                searchBarState = searchBarState,
-                onSearch = { keyboard?.hide() },
-                modifier = Modifier.testTag(
-                    if (expandedHost) "home_search_expanded_input" else "home_search_collapsed_input"
-                ),
-                colors = if (showCursor) searchInputFieldColors else hiddenCursorInputFieldColors,
-                textStyle = LocalTextStyle.current.copy(
-                    textAlign = if (expandedHost) TextAlign.Start else TextAlign.Center
-                ),
-                placeholder = {
-                    Text(
-                        text = searchPlaceholder,
-                        modifier = if (expandedHost) Modifier else Modifier.fillMaxWidth(),
-                        textAlign = if (expandedHost) TextAlign.Start else TextAlign.Center,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                },
-                leadingIcon = if (expandedHost) {
-                    {
-                        ActionIconButton(
-                            label = backLabel,
-                            modifier = Modifier.graphicsLayer { alpha = searchBarState.progress },
-                            onClick = {
-                                fieldFocusManager.clearFocus(force = true)
-                                keyboard?.hide()
-                                scope.launch { searchBarState.animateToCollapsed() }
-                            }
-                        ) {
-                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null)
-                        }
-                    }
-                } else {
-                    null
-                },
-                trailingIcon = if (expandedHost && textFieldState.text.isNotEmpty()) {
-                    {
-                        ActionIconButton(
-                            label = clearSearchLabel,
-                            modifier = Modifier.graphicsLayer { alpha = searchBarState.progress },
-                            onClick = { textFieldState.clearText() }
-                        ) {
-                            Icon(Icons.Rounded.Clear, contentDescription = null)
-                        }
-                    }
-                } else {
-                    null
+            val showCursor by remember(expandedHost, searchBarState) {
+                derivedStateOf {
+                    expandedHost &&
+                        searchBarState.targetValue == SearchBarValue.Expanded &&
+                        searchBarState.progress >= 0.85f
                 }
-            )
+            }
+            val isCollapsingWithQuery = expandedHost &&
+                searchBarState.targetValue == SearchBarValue.Collapsed &&
+                textFieldState.text.isNotEmpty()
+            val effectiveColors = when {
+                isCollapsingWithQuery -> {
+                    val queryAlpha = collapsingQueryTextAlpha(
+                        searchBarExpandedFraction(searchBarState.progress)
+                    )
+                    SearchBarDefaults.inputFieldColors(
+                        focusedContainerColor = searchCapsuleColor,
+                        unfocusedContainerColor = searchCapsuleColor,
+                        disabledContainerColor = searchCapsuleColor,
+                        focusedTextColor = searchInputFieldColors.focusedTextColor.copy(alpha = queryAlpha),
+                        unfocusedTextColor = searchInputFieldColors.unfocusedTextColor.copy(alpha = queryAlpha),
+                        cursorColor = Color.Transparent
+                    )
+                }
+                showCursor -> searchInputFieldColors
+                else -> hiddenCursorInputFieldColors
+            }
+            val fieldContent: @Composable () -> Unit = {
+                SearchBarDefaults.InputField(
+                    textFieldState = if (expandedHost) textFieldState else collapsedTextFieldState,
+                    searchBarState = searchBarState,
+                    onSearch = { keyboard?.hide() },
+                    modifier = Modifier.testTag(
+                        if (expandedHost) "home_search_expanded_input" else "home_search_collapsed_input"
+                    ),
+                    colors = effectiveColors,
+                    textStyle = LocalTextStyle.current.copy(
+                        textAlign = if (expandedHost) TextAlign.Start else TextAlign.Center
+                    ),
+                    placeholder = {
+                        if (expandedHost) {
+                            ExpandedSearchPlaceholder(
+                                text = searchPlaceholder,
+                                progress = { searchBarState.progress },
+                                startInset = expandedStartInset,
+                                endInset = expandedEndInset,
+                                collapsedStartPadding = startTextPadding,
+                                collapsedEndPadding = endTextPadding
+                            )
+                        } else {
+                            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = searchPlaceholder,
+                                    modifier = Modifier.testTag("home_search_collapsed_placeholder"),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    },
+                    leadingIcon = if (expandedHost) {
+                        {
+                            ActionIconButton(
+                                label = backLabel,
+                                modifier = Modifier.graphicsLayer {
+                                    alpha = searchBarExpandedFraction(searchBarState.progress)
+                                },
+                                onClick = {
+                                    fieldFocusManager.clearFocus(force = true)
+                                    keyboard?.hide()
+                                    scope.launch { searchBarState.animateToCollapsed() }
+                                }
+                            ) {
+                                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null)
+                            }
+                        }
+                    } else {
+                        null
+                    },
+                    trailingIcon = if (expandedHost && textFieldState.text.isNotEmpty()) {
+                        {
+                            ActionIconButton(
+                                label = clearSearchLabel,
+                                modifier = Modifier.graphicsLayer {
+                                    val fraction = searchBarExpandedFraction(searchBarState.progress)
+                                    alpha = if (isCollapsingWithQuery) {
+                                        collapsingQueryTextAlpha(fraction)
+                                    } else {
+                                        fraction
+                                    }
+                                },
+                                onClick = { textFieldState.clearText() }
+                            ) {
+                                Icon(Icons.Rounded.Clear, contentDescription = null)
+                            }
+                        }
+                    } else {
+                        null
+                    }
+                )
+            }
+            if (expandedHost) {
+                Box(propagateMinConstraints = true) {
+                    fieldContent()
+                    if (isCollapsingWithQuery) {
+                        Box(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .padding(start = startTextPadding, end = endTextPadding)
+                                .clearAndSetSemantics {}
+                                .graphicsLayer {
+                                    alpha = collapsingPlaceholderAlpha(
+                                        searchBarExpandedFraction(searchBarState.progress)
+                                    )
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = searchPlaceholder,
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = searchInputFieldColors.unfocusedPlaceholderColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            } else {
+                fieldContent()
+            }
         }
 
         Box(Modifier.fillMaxSize()) {
@@ -992,4 +1131,60 @@ fun RemoteListScreen(
             )
         }
     }
+}
+
+private const val SEARCH_BAR_EXPANDED_THRESHOLD = 0.02f
+
+private fun searchBarExpandedFraction(progress: Float): Float =
+    ((progress - SEARCH_BAR_EXPANDED_THRESHOLD) / (1f - SEARCH_BAR_EXPANDED_THRESHOLD)).coerceIn(0f, 1f)
+
+private fun collapsingQueryTextAlpha(expandedFraction: Float): Float =
+    ((expandedFraction - 0.45f) / 0.55f).coerceIn(0f, 1f)
+
+private fun collapsingPlaceholderAlpha(expandedFraction: Float): Float =
+    ((0.55f - expandedFraction) / 0.55f).coerceIn(0f, 1f)
+
+@Composable
+private fun ExpandedSearchPlaceholder(
+    text: String,
+    progress: () -> Float,
+    startInset: Dp,
+    endInset: Dp,
+    collapsedStartPadding: Dp,
+    collapsedEndPadding: Dp
+) {
+    Layout(
+        content = {
+            Text(
+                text = text,
+                modifier = Modifier.testTag("home_search_expanded_placeholder"),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    ) { measurables, constraints ->
+        val slotWidth = constraints.maxWidth
+        val startInsetPx = startInset.roundToPx()
+        val endInsetPx = endInset.roundToPx()
+        val capsuleWidth = slotWidth + startInsetPx + endInsetPx
+        val collapsedSlotWidth = (
+            capsuleWidth - collapsedStartPadding.roundToPx() - collapsedEndPadding.roundToPx()
+            ).coerceAtLeast(slotWidth)
+        val fraction = searchBarExpandedFraction(progress())
+        val maxTextWidth = lerp(collapsedSlotWidth, slotWidth, fraction).coerceAtLeast(0)
+        val placeable = measurables.first().measure(
+            constraints.copy(minWidth = 0, maxWidth = maxTextWidth)
+        )
+        val centeredX = (capsuleWidth - placeable.width) / 2f - startInsetPx
+        val x = (centeredX * (1f - fraction)).roundToInt()
+        layout(slotWidth, placeable.height) {
+            placeable.placeRelative(x, 0)
+        }
+    }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }

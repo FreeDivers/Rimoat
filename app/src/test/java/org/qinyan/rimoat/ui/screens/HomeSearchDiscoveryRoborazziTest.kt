@@ -218,25 +218,38 @@ class HomeSearchDiscoveryRoborazziTest {
         compose.onNodeWithText(app.getString(R.string.home_action_learn_remote)).assertIsDisplayed()
         capture("brand_overflow_menu")
 
-        // Tap "Learn remote" in menu -> invokes onLearnBrandClick.
+        // Tap "Learn remote" in menu -> invokes onLearnBrandClick and clears search filters on collapse.
         compose.onNodeWithText(app.getString(R.string.home_action_learn_remote)).performClick()
+        compose.waitUntil(5_000) { homeVm.selectedSearchFilters.value.isEmpty() }
         compose.waitForIdle()
         assertEquals(483, learnClickedBrand?.brandIdx)
         assertEquals(null, clickedBrand)
 
-        // Re-open search, open menu for Gree (second brand row, 25), tap "Match remote" -> invokes onBrandClick.
+        // Re-open search, re-select Brands chip, open menu for Gree (second brand row, 25), tap "Match remote".
         compose.onNode(hasSetTextAction()).performClick()
         compose.waitForIdle()
+        compose.onNodeWithTag("home_search_chip_brands").performClick()
+        compose.waitUntil(5_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            homeVm.brandSearchResults.value.size == popularBrands.size
+        }
         compose.onAllNodesWithContentDescription(moreDesc)[1].assertIsDisplayed().performClick()
         compose.waitForIdle()
         compose.onNodeWithText(app.getString(R.string.home_action_match_remote)).performClick()
+        compose.waitUntil(5_000) { homeVm.selectedSearchFilters.value.isEmpty() }
         compose.waitForIdle()
         assertEquals(25, clickedBrand?.brandIdx)
 
-        // Re-open search, tap brand row directly -> invokes onBrandClick.
+        // Re-open search, re-select Brands chip, tap brand row directly -> invokes onBrandClick.
         compose.onNode(hasSetTextAction()).performClick()
         compose.waitForIdle()
+        compose.onNodeWithTag("home_search_chip_brands").performClick()
+        compose.waitUntil(5_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            homeVm.brandSearchResults.value.size == popularBrands.size
+        }
         compose.onNodeWithText("小米").performClick()
+        compose.waitUntil(5_000) { homeVm.selectedSearchFilters.value.isEmpty() }
         compose.waitForIdle()
         assertEquals(483, clickedBrand?.brandIdx)
         assertEquals(0, manageRoomsClicks)
