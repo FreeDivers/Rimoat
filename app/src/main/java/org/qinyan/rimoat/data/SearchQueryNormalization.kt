@@ -50,8 +50,11 @@ internal fun expandSearchQueries(raw: String): List<String> {
 internal fun matchesAnyQuery(text: String?, queries: List<String>): Boolean {
     if (text.isNullOrEmpty() || queries.isEmpty()) return false
     val normalizedText = normalizeHiraganaToKatakana(text)
+    val simplifiedText = traditionalToSimplified(text)
     return queries.any { q ->
-        text.contains(q, ignoreCase = true) || normalizedText.contains(q, ignoreCase = true)
+        text.contains(q, ignoreCase = true) ||
+            normalizedText.contains(q, ignoreCase = true) ||
+            simplifiedText.contains(q, ignoreCase = true)
     }
 }
 
