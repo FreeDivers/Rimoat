@@ -51,7 +51,8 @@ val LocalMotionActive = compositionLocalOf { true }
 
 enum class MotionTransitionStyle {
     SLIDE,
-    CROSSFADE
+    CROSSFADE,
+    SHARED_AXIS_ENTER
 }
 
 private class CarriedPage<T>(
@@ -79,6 +80,9 @@ private class Scene<T>(
 
     fun offset(outgoing: Boolean): Float {
         if (style == MotionTransitionStyle.CROSSFADE) return 0f
+        if (style == MotionTransitionStyle.SHARED_AXIS_ENTER) {
+            return if (outgoing) 0f else direction * (1f - progress.value) * SHARED_AXIS_ENTER_OFFSET_FRACTION
+        }
         val position = progress.value
         val start = if (outgoing) fromOffset else toOffset
         val offset = pageOffset(position, outgoing, back, direction)
@@ -119,6 +123,7 @@ fun <T : Any> MotionContent(
     discardSavedStateOnBack: Boolean = true,
     retainedSavedStateKeys: ((T) -> Set<String>)? = null,
     transitionStyle: (T, T) -> MotionTransitionStyle = { _, _ -> MotionTransitionStyle.SLIDE },
+    opaqueWhenSettled: Boolean = true,
     content: @Composable (T) -> Unit
 ) {
     val motion = AppMotion.current
@@ -334,6 +339,14 @@ fun <T : Any> MotionContent(
     }
     val pages = (retained + visiblePages).distinctBy(contentKey)
     Box(modifier.fillMaxSize().clipToBounds()) {
+        if (currentScene?.style == MotionTransitionStyle.SHARED_AXIS_ENTER) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .zIndex(1f)
+                    .background(ExpressiveSurface.canvas)
+            )
+        }
         for (page in pages) {
             val pageKey = contentKey(page)
             val currentPage = if (pageKey == targetKey) targetState else page
@@ -373,7 +386,15 @@ fun <T : Any> MotionContent(
                     }
                 }
                 Box(
-                    motionPageModifier(visible, outgoing, interactive, currentScene, carried, carriedIndex) {
+                    motionPageModifier(
+                        visible = visible,
+                        outgoing = outgoing,
+                        interactive = interactive,
+                        scene = currentScene,
+                        carried = carried,
+                        carriedIndex = carriedIndex,
+                        paintBackground = opaqueWhenSettled || currentScene != null
+                    ) {
                         pageHasFocus = it
                     }
                 ) {
@@ -408,6 +429,7 @@ private fun motionPageModifier(
     scene: Scene<*>?,
     carried: CarriedPage<*>?,
     carriedIndex: Int,
+    paintBackground: Boolean = true,
     onFocusChanged: (Boolean) -> Unit
 ): Modifier = Modifier.fillMaxSize()
     .layout { measurable, constraints ->
@@ -424,6 +446,7 @@ private fun motionPageModifier(
                 if (carried.onTop) 3f + (count - 1 - carriedIndex) * 0.01f else carriedIndex * 0.01f
             }
             scene != null && scene.style == MotionTransitionStyle.CROSSFADE -> if (outgoing) 2f else 1f
+            scene != null && scene.style == MotionTransitionStyle.SHARED_AXIS_ENTER -> if (outgoing) 0f else 2f
             scene != null && outgoing == scene.back -> 2f
             else -> 1f
         }
@@ -443,16 +466,28 @@ private fun motionPageModifier(
                 val progress = scene.progress.value.coerceIn(0f, 1f)
                 alpha = if (outgoing) 1f - progress else 1f
             }
+            scene.style == MotionTransitionStyle.SHARED_AXIS_ENTER -> {
+                translationX = if (outgoing) 0f else scene.offset(outgoing = false) * size.width
+                alpha = if (outgoing) 0f else 1f
+            }
             else -> {
                 translationX = scene.offset(outgoing) * size.width
                 alpha = 1f
             }
         }
     }
-    .background(if (LocalExpressiveCanvas.current) ExpressiveSurface.canvas else MaterialTheme.colorScheme.background)
+    .then(
+        if (paintBackground) {
+            Modifier.background(if (LocalExpressiveCanvas.current) ExpressiveSurface.canvas else MaterialTheme.colorScheme.background)
+        } else {
+            Modifier
+        }
+    )
     .focusProperties { canFocus = visible && !outgoing }
     .onFocusChanged { onFocusChanged(it.hasFocus) }
     .then(if (interactive) Modifier else Modifier.clearAndSetSemantics { })
+
+internal const val SHARED_AXIS_ENTER_OFFSET_FRACTION = 0.08f
 
 internal fun pageOffset(
     progress: Float,
