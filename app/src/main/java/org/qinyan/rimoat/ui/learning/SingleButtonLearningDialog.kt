@@ -124,13 +124,49 @@ fun SingleButtonLearningDialog(
     var testFeedbackMessage by remember(button.id) { mutableStateOf<UiText?>(null) }
     var testFeedbackError by remember(button.id) { mutableStateOf(false) }
     var testJob by remember(button.id) { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    var testEpoch by remember(button.id) { mutableStateOf(0) }
 
     fun cancelTest() {
+        testEpoch++
         testJob?.cancel()
         testJob = null
         isTestingEmit = false
         testFeedbackMessage = null
         testFeedbackError = false
+    }
+
+    fun testEmit(signal: IrSignal.Raw) {
+        if (isTestingEmit || isSaving) return
+        val epoch = ++testEpoch
+        isTestingEmit = true
+        learningErrorMessage = null
+        testFeedbackError = false
+        HapticHelper.performTestEmit(haptic, context)
+        testJob = scope.launch {
+            try {
+                val receipt = transmitterManager.transmitWithReceipt(listOf(signal)).getOrThrow()
+                if (epoch == testEpoch) {
+                    testFeedbackMessage = if (receipt.simulated) {
+                        UiText.Resource(R.string.screen_simulated_send)
+                    } else {
+                        UiText.Resource(R.string.screen_test_sent)
+                    }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (t: Exception) {
+                if (epoch == testEpoch) {
+                    testFeedbackError = true
+                    testFeedbackMessage = t.toAppError(R.string.screen_hardware_error)
+                        .wrapped(R.string.screen_send_error_t).message
+                }
+            } finally {
+                if (epoch == testEpoch) {
+                    isTestingEmit = false
+                    testJob = null
+                }
+            }
+        }
     }
 
     fun restoreCapturedOr(fallbackState: LearningState, previous: IrSignal.Raw?, errorMessage: UiText?) {
@@ -270,25 +306,7 @@ fun SingleButtonLearningDialog(
             HapticHelper.performSelection(haptic, context)
             cancelLearning()
         },
-        onTestEmit = { signal ->
-            testJob = scope.launch {
-                isTestingEmit = true
-                learningErrorMessage = null
-                testFeedbackError = false
-                HapticHelper.performTestEmit(haptic, context)
-                try {
-                    val receipt = transmitterManager.transmitWithReceipt(listOf(signal)).getOrThrow()
-                    testFeedbackMessage = if (receipt.simulated) UiText.Resource(R.string.screen_simulated_send) else UiText.Resource(R.string.screen_test_sent)
-                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                catch (t: Exception) {
-                    testFeedbackError = true
-                    testFeedbackMessage = t.toAppError(R.string.screen_hardware_error)
-                        .wrapped(R.string.screen_send_error_t).message
-                } finally {
-                    isTestingEmit = false
-                }
-            }
-        },
+        onTestEmit = { testEmit(it) },
         onSave = { signal ->
             HapticHelper.performSelection(haptic, context)
             onSaveLearnedButton(button, signal)

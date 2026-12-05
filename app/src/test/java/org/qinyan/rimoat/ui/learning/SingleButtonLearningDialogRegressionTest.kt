@@ -410,4 +410,172 @@ class SingleButtonLearningDialogRegressionTest {
         compose.onNodeWithText(saveError.resolve(app)).assertIsDisplayed()
         capture("save_error")
     }
+
+    @Test
+    fun rapidTestEmitClicksOnlyTransmitOnceAndRejectReentry() {
+        AppStrings.initialize(app)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val learner = IrLearnerManager(app, scope).apply { setForceMockMode(true) }
+        val transmitter = IrTransmitterManager(app, scope).apply {
+            setForceMockMode(true)
+            mockTransmitter.simulateDelayMs = 250
+        }
+        try {
+            compose.setContent {
+                IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                    SingleButtonLearningDialog(
+                        button = button,
+                        learnerManager = learner,
+                        transmitterManager = transmitter,
+                        onDismissRequest = {},
+                        onSaveLearnedButton = { _, _ -> },
+                        initialCapturedSignal = originalSignal
+                    )
+                }
+            }
+            val testButtonText = app.getString(R.string.screen_test_transmit)
+            val testingText = app.getString(R.string.screen_testing_transmit)
+            val simulatedText = app.getString(R.string.screen_simulated_send)
+            compose.onNodeWithText(testButtonText).assertIsDisplayed().assertIsEnabled()
+            capture("test_emit_before")
+
+            // Invoke twice before recomposition disables the button or the launched coroutine starts.
+            compose.mainClock.autoAdvance = false
+            compose.onNodeWithText(testButtonText).performSemanticsAction(SemanticsActions.OnClick)
+            compose.onNodeWithText(testButtonText).performSemanticsAction(SemanticsActions.OnClick)
+            compose.mainClock.autoAdvance = true
+
+            compose.waitUntil(3_000) {
+                compose.onAllNodesWithText(testingText).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText(testingText).assertIsDisplayed().assertIsNotEnabled()
+            compose.onNodeWithText(app.getString(R.string.screen_save_button)).assertIsNotEnabled()
+            compose.onNodeWithText(app.getString(R.string.screen_rerecord)).assertIsNotEnabled()
+            capture("test_emit_testing")
+
+            compose.waitUntil(5_000) {
+                compose.onAllNodesWithText(simulatedText).fetchSemanticsNodes().isNotEmpty() &&
+                    compose.onAllNodesWithText(testButtonText).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText(simulatedText).assertIsDisplayed()
+            compose.onNodeWithText(testButtonText).assertIsEnabled()
+            assertEquals(1, transmitter.mockTransmitter.transmitCount.value)
+            capture("test_emit_completed")
+        } finally {
+            compose.mainClock.autoAdvance = true
+            learner.cancel()
+            learner.unregisterReceiver()
+            transmitter.release()
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun testEmitIsDisabledAndIgnoredWhileSaving() {
+        AppStrings.initialize(app)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val learner = IrLearnerManager(app, scope).apply { setForceMockMode(true) }
+        val transmitter = IrTransmitterManager(app, scope).apply {
+            setForceMockMode(true)
+            mockTransmitter.simulateDelayMs = 20
+        }
+        try {
+            compose.setContent {
+                IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                    SingleButtonLearningDialog(
+                        button = button,
+                        learnerManager = learner,
+                        transmitterManager = transmitter,
+                        onDismissRequest = {},
+                        onSaveLearnedButton = { _, _ -> },
+                        isSaving = true,
+                        initialCapturedSignal = originalSignal
+                    )
+                }
+            }
+            val testButtonText = app.getString(R.string.screen_test_transmit)
+            compose.onNodeWithText(testButtonText).assertIsDisplayed().assertIsNotEnabled()
+            compose.onNodeWithText(testButtonText).performTouchInput { click() }
+            compose.waitForIdle()
+
+            assertEquals(0, transmitter.mockTransmitter.transmitCount.value)
+            compose.onNodeWithText(app.getString(R.string.screen_testing_transmit)).assertDoesNotExist()
+            compose.onNodeWithText(app.getString(R.string.screen_simulated_send)).assertDoesNotExist()
+        } finally {
+            learner.cancel()
+            learner.unregisterReceiver()
+            transmitter.release()
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun stopDuringTestEmitCancelsInFlightEpochAndAllowsCleanRetry() {
+        AppStrings.initialize(app)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val learner = IrLearnerManager(app, scope).apply { setForceMockMode(true) }
+        val transmitter = IrTransmitterManager(app, scope).apply {
+            setForceMockMode(true)
+            mockTransmitter.simulateDelayMs = 5_000
+        }
+        val owner = object : LifecycleOwner {
+            val registry = LifecycleRegistry(this)
+            override val lifecycle: Lifecycle get() = registry
+        }
+        owner.registry.currentState = Lifecycle.State.RESUMED
+        try {
+            compose.setContent {
+                CompositionLocalProvider(LocalLifecycleOwner provides owner) {
+                    IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                        SingleButtonLearningDialog(
+                            button = button,
+                            learnerManager = learner,
+                            transmitterManager = transmitter,
+                            onDismissRequest = {},
+                            onSaveLearnedButton = { _, _ -> },
+                            initialCapturedSignal = originalSignal
+                        )
+                    }
+                }
+            }
+            val testButtonText = app.getString(R.string.screen_test_transmit)
+            val testingText = app.getString(R.string.screen_testing_transmit)
+            val simulatedText = app.getString(R.string.screen_simulated_send)
+
+            compose.onNodeWithText(testButtonText).performClick()
+            compose.waitUntil(3_000) {
+                compose.onAllNodesWithText(testingText).fetchSemanticsNodes().isNotEmpty()
+            }
+
+            compose.runOnUiThread {
+                owner.registry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
+                owner.registry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
+            }
+            compose.waitForIdle()
+
+            compose.onNodeWithText(testingText).assertDoesNotExist()
+            compose.onNodeWithText(simulatedText).assertDoesNotExist()
+            compose.onNodeWithText(testButtonText).assertIsDisplayed().assertIsEnabled()
+            assertEquals(0, transmitter.mockTransmitter.transmitCount.value)
+
+            compose.runOnUiThread {
+                owner.registry.handleLifecycleEvent(Lifecycle.Event.ON_START)
+                owner.registry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
+            }
+            transmitter.mockTransmitter.simulateDelayMs = 20
+            compose.onNodeWithText(testButtonText).performClick()
+            compose.waitUntil(5_000) {
+                compose.onAllNodesWithText(simulatedText).fetchSemanticsNodes().isNotEmpty() &&
+                    compose.onAllNodesWithText(testButtonText).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText(simulatedText).assertIsDisplayed()
+            compose.onNodeWithText(testButtonText).assertIsEnabled()
+            assertEquals(1, transmitter.mockTransmitter.transmitCount.value)
+        } finally {
+            learner.cancel()
+            learner.unregisterReceiver()
+            transmitter.release()
+            scope.cancel()
+        }
+    }
 }
