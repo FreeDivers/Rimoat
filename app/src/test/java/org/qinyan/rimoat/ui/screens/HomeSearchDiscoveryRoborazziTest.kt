@@ -8,6 +8,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -424,5 +426,61 @@ class HomeSearchDiscoveryRoborazziTest {
             learnerManager.cancel()
             store.clear()
         }
+    }
+
+    @Test
+    fun darkSearchFilterChipsToggleAndKeepContrast() {
+        AppStrings.initialize(app)
+        val remotesDir = app.filesDir.resolve("remotes").apply {
+            deleteRecursively()
+            mkdirs()
+        }
+        val tv = RemoteProfile("tv_1", "客厅电视", brand = "索尼", brandIdx = 59, room = "客厅", category = DeviceCategory.TV)
+        val ac = RemoteProfile("ac_1", "客厅格力空调", brand = "格力", brandIdx = 25, room = "客厅", category = DeviceCategory.AC)
+        listOf(tv, ac).forEachIndexed { index, profile ->
+            remotesDir.resolve("${profile.id}.json").writeText(
+                Json.encodeToString(RemoteProfile.serializer(), profile.copy(updatedAt = index.toLong()))
+            )
+        }
+        val repository = RemoteRepository(app, scope)
+        runBlocking {
+            repository.awaitLoaded()
+            repository.editRoom(null, "书房")
+        }
+        val manager = IrTransmitterManager(app, scope).also { managers += it }
+        val homeVm = RemoteListViewModel(
+            repository = repository,
+            transmitterManager = manager,
+            brandSearchDebounceMs = 0L
+        )
+        val backupVm = BackupViewModel(repository, BackupFileStore(app), ThemePreferences(app).isDynamicColorSupported)
+
+        compose.setContent {
+            IrRemoteTheme(darkTheme = true, dynamicColor = false) {
+                RemoteListScreen(
+                    viewModel = homeVm,
+                    onRemoteClick = {},
+                    onAddRemoteClick = {},
+                    backupViewModel = backupVm
+                )
+            }
+        }
+
+        compose.waitUntil(5_000) { homeVm.filteredRemotes.value.size == 2 }
+        compose.onNode(hasSetTextAction()).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("home_search_chip_remotes").assertIsNotSelected()
+        compose.onNodeWithTag("home_search_chip_rooms").assertIsNotSelected()
+        compose.onNodeWithTag("home_search_chip_brands").assertIsNotSelected()
+
+        compose.onNodeWithTag("home_search_chip_rooms").performClick()
+        compose.waitUntil(5_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            homeVm.roomSearchResults.value.size == 2
+        }
+        compose.onNodeWithTag("home_search_chip_rooms").assertIsSelected()
+        compose.onNodeWithTag("home_search_chip_remotes").assertIsNotSelected()
+        compose.onNodeWithTag("home_search_chip_brands").assertIsNotSelected()
+        capture("dark_chips")
     }
 }

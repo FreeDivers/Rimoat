@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -345,11 +346,15 @@ internal fun HomeSearchFilterChipsRow(
                 } else {
                     null
                 },
+                shape = CircleShape,
+                border = null,
                 colors = FilterChipDefaults.filterChipColors(
                     containerColor = ExpressiveSurface.card,
-                    selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                    selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                    selectedLeadingIconColor = MaterialTheme.colorScheme.onSecondaryContainer
+                    labelColor = MaterialTheme.colorScheme.onSurface,
+                    iconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    selectedContainerColor = ExpressiveSurface.selectedCard,
+                    selectedLabelColor = ExpressiveSurface.onSelectedCard,
+                    selectedLeadingIconColor = ExpressiveSurface.onSelectedCard
                 ),
                 modifier = Modifier.testTag(tag)
             )
