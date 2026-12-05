@@ -64,7 +64,7 @@ class BackupViewModel(
         val document = _pendingImport.value ?: return@transfer
         val applicablePreferences = preferences?.let {
             if (isDynamicColorSupported) it else it.copy(dynamicColors = null)
-        }?.takeIf { it.dynamicColors != null || it.pureBlack != null }
+        }?.takeIf { it.hasAny() }
         val count = repository.importBackup(document.backup, choices, applicablePreferences)
         _pendingImport.value = null
         _transferMessage.value = UiText.plural(R.plurals.msg_import_finished, count, count)
@@ -76,10 +76,17 @@ class BackupViewModel(
         return true
     }
 
-    fun export(uri: android.net.Uri, id: String?, preferences: PortablePreferences? = null, onSaved: () -> Unit) {
-        lastExportAction = { export(uri, id, preferences, onSaved) }
+    fun export(
+        uri: android.net.Uri,
+        id: String?,
+        preferences: PortablePreferences? = null,
+        includePreferences: Boolean = id == null,
+        onSaved: () -> Unit
+    ) {
+        lastExportAction = { export(uri, id, preferences, includePreferences, onSaved) }
         transfer(defaultAction = ErrorAction.Retry) {
-            val text = repository.exportRemotes(id, preferences)
+            val exportedPreferences = preferences ?: if (includePreferences) repository.portablePreferences() else null
+            val text = repository.exportRemotes(id, exportedPreferences)
             checkNotNull(backupFiles).write(uri, text)
             lastExportAction = null
             onSaved()

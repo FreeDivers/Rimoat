@@ -48,9 +48,11 @@ fun MigrationImportDialog(document: ImportDocument, existingIds: Set<String>, bu
     var choices by rememberSaveable(document, stateSaver = choicesSaver) { mutableStateOf(emptyMap()) }
     var dynamic by rememberSaveable(document) { mutableStateOf(false) }
     var black by rememberSaveable(document) { mutableStateOf(false) }
+    var volumeKeyMapping by rememberSaveable(document) { mutableStateOf(false) }
     val summary = importSummary(document.backup, existingIds, choices)
     val showDynamic = document.backup.preferences?.dynamicColors != null && dynamicColorSupported
     val showBlack = document.backup.preferences?.pureBlack != null
+    val showVolumeKeyMapping = document.backup.preferences?.volumeKeyMapping != null
     MotionBasicAlertDialog(onDismissRequest = { if (!busy) onDismiss() }, animateSize = false) {
         Surface(shape = AlertDialogDefaults.shape, color = AlertDialogDefaults.containerColor) {
             Column(Modifier.fillMaxWidth().heightIn(max = 640.dp)) {
@@ -158,7 +160,7 @@ fun MigrationImportDialog(document: ImportDocument, existingIds: Set<String>, bu
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    if (showDynamic || showBlack) {
+                    if (showDynamic || showBlack || showVolumeKeyMapping) {
                         item {
                             SectionHeader(stringResource(R.string.migration_preferences_title))
                         }
@@ -181,6 +183,16 @@ fun MigrationImportDialog(document: ImportDocument, existingIds: Set<String>, bu
                                 black,
                                 !busy
                             ) { black = it }
+                        }
+                        if (showVolumeKeyMapping) item {
+                            MigrationToggle(
+                                stringResource(
+                                    R.string.migration_volume_key_mapping,
+                                    stringResource(if (document.backup.preferences?.volumeKeyMapping == true) R.string.control_on else R.string.control_off)
+                                ),
+                                volumeKeyMapping,
+                                !busy
+                            ) { volumeKeyMapping = it }
                         }
                     }
                     item {
@@ -211,15 +223,22 @@ fun MigrationImportDialog(document: ImportDocument, existingIds: Set<String>, bu
                             shapes = ButtonDefaults.shapes()
                         ) { Text(stringResource(R.string.cancel)) }
                         Button(
-                            enabled = !busy && (summary.added + summary.overwritten > 0 || document.backup.rooms.isNotEmpty() || (showDynamic && dynamic) || (showBlack && black)),
+                            enabled = !busy && (
+                                summary.added + summary.overwritten > 0 ||
+                                    document.backup.rooms.isNotEmpty() ||
+                                    (showDynamic && dynamic) ||
+                                    (showBlack && black) ||
+                                    (showVolumeKeyMapping && volumeKeyMapping)
+                                ),
                             modifier = Modifier.heightIn(min = 48.dp),
                             onClick = {
                                 val prefs = document.backup.preferences?.let {
                                     PortablePreferences(
-                                        it.dynamicColors.takeIf { showDynamic && dynamic },
-                                        it.pureBlack.takeIf { showBlack && black }
+                                        dynamicColors = it.dynamicColors.takeIf { showDynamic && dynamic },
+                                        pureBlack = it.pureBlack.takeIf { showBlack && black },
+                                        volumeKeyMapping = it.volumeKeyMapping.takeIf { showVolumeKeyMapping && volumeKeyMapping }
                                     )
-                                }?.takeIf { it.dynamicColors != null || it.pureBlack != null }
+                                }?.takeIf { it.hasAny() }
                                 onImport(choices, prefs)
                             },
                             shapes = ButtonDefaults.shapes()

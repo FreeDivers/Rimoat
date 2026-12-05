@@ -14,6 +14,7 @@
     <string name="migration_preferences_failed">Unable to save the selected preferences.</string>
     <string name="migration_dynamic_colors">Color theme: %1$s</string>
     <string name="migration_pure_black">Pure black background: %1$s</string>
+    <string name="migration_volume_key_mapping">Volume button control: %1$s</string>
     <string name="migration_import_title">Review import</string>
     <plurals name="migration_added_count">
         <item quantity="one">New: %1$d</item>

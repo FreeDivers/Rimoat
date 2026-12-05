@@ -250,6 +250,10 @@ class SettingsBackupRoborazziTest {
 
             val decoded = RemoteBackupCodec.decodeBackup(outputFile.readText(Charsets.UTF_8))
             assertEquals(listOf(sampleRemote.id), decoded.remotes.map { it.id })
+            assertEquals(
+                PortablePreferences(dynamicColors = false, pureBlack = false, volumeKeyMapping = false),
+                decoded.preferences
+            )
         } finally {
             outputFile.delete()
             runBlocking { scope.coroutineContext[Job]!!.cancelAndJoin() }
@@ -335,6 +339,10 @@ class SettingsBackupRoborazziTest {
             }
             assertTrue(outputFile.length() > bytesBeforeFailure)
             assertNull(viewModel.backup.errorMessage.value)
+            assertEquals(
+                PortablePreferences(dynamicColors = false, pureBlack = false, volumeKeyMapping = false),
+                RemoteBackupCodec.decodeBackup(outputFile.readText(Charsets.UTF_8)).preferences
+            )
         } finally {
             outputFile.delete()
             runBlocking { scope.coroutineContext[Job]!!.cancelAndJoin() }
@@ -579,6 +587,205 @@ class SettingsBackupRoborazziTest {
         captureImport("statistics_overwrite")
         composeRule.onNodeWithText(app.getString(R.string.migration_import_confirm)).assertIsDisplayed().performClick()
         assertEquals(mapOf("existing" to ConflictChoice.OVERWRITE), choices)
+    }
+
+    @Test
+    fun fullBackupExportsPortablePreferencesAndImportRestoresAllThree() {
+        val app = RuntimeEnvironment.getApplication()
+        AppStrings.initialize(app)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val outputFile = File(app.cacheDir, "settings-full-prefs-backup.json").apply { delete() }
+        val singleFile = File(app.cacheDir, "single-remote-export.json").apply { delete() }
+        try {
+            val repository = RemoteRepository(app, scope)
+            val sampleRemote = RemoteProfile(
+                id = "full_prefs_remote",
+                name = "客厅电视",
+                category = DeviceCategory.TV,
+                buttons = listOf(RemoteButton("power", "电源", rawPattern = listOf(9000, 4500, 560)))
+            )
+            runBlocking {
+                repository.awaitLoaded()
+                repository.saveRemote(sampleRemote)
+            }
+            val themePreferences = ThemePreferences(app)
+            themePreferences.setUseDynamicColor(true)
+            themePreferences.setPureBlackBackground(true)
+            themePreferences.setVolumeKeyMapping(true)
+            val viewModel = PageViewModelFixture(
+                repository = repository,
+                transmitterManager = IrTransmitterManager(app, scope),
+                themePreferences = themePreferences,
+                backupFiles = BackupFileStore(app)
+            )
+            val picker = TestDocumentPicker()
+            showSettings(viewModel, picker)
+
+            val backupAllLabel = app.getString(R.string.settings_backup_all)
+            composeRule.onNode(hasScrollAction()).performScrollToNode(hasText(backupAllLabel))
+            composeRule.onNodeWithText(backupAllLabel).performScrollTo().assertIsDisplayed().performClick()
+            assertTrue(picker.launchedContract is ActivityResultContracts.CreateDocument)
+            composeRule.runOnIdle { picker.select(Uri.fromFile(outputFile)) }
+            composeRule.waitUntil(timeoutMillis = 15_000) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                !viewModel.backup.transferBusy.value && outputFile.length() > 0
+            }
+            assertNull(viewModel.backup.errorMessage.value)
+            val decoded = RemoteBackupCodec.decodeBackup(outputFile.readText(Charsets.UTF_8))
+            assertEquals(listOf(sampleRemote.id), decoded.remotes.map { it.id })
+            assertEquals(
+                PortablePreferences(dynamicColors = true, pureBlack = true, volumeKeyMapping = true),
+                decoded.preferences
+            )
+
+            // Single-remote export must keep preferences null so app-wide settings are not leaked.
+            var singleSaved = false
+            composeRule.runOnIdle {
+                viewModel.backup.export(Uri.fromFile(singleFile), sampleRemote.id) { singleSaved = true }
+            }
+            composeRule.waitUntil(timeoutMillis = 15_000) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                singleSaved && !viewModel.backup.transferBusy.value
+            }
+            assertNull(RemoteBackupCodec.decodeBackup(singleFile.readText(Charsets.UTF_8)).preferences)
+
+            composeRule.onNodeWithText(app.getString(R.string.screen_done)).assertIsDisplayed().performClick()
+            composeRule.waitForIdle()
+
+            themePreferences.setUseDynamicColor(false)
+            themePreferences.setPureBlackBackground(false)
+            themePreferences.setVolumeKeyMapping(false)
+            runBlocking { repository.deleteRemote(sampleRemote.id) }
+            assertFalse(themePreferences.useDynamicColor.value)
+            assertFalse(themePreferences.pureBlackBackground.value)
+            assertFalse(themePreferences.volumeKeyMapping.value)
+
+            val inputUri = Uri.Builder().scheme("content").authority("org.qinyan.rimoat.test.backups")
+                .appendPath(outputFile.name).build()
+            Shadows.shadowOf(app.contentResolver).registerInputStreamSupplier(inputUri) { outputFile.inputStream() }
+
+            val importAction = app.getString(R.string.settings_import_backup)
+            composeRule.onNode(hasScrollAction()).performScrollToNode(hasText(importAction))
+            composeRule.onNodeWithText(importAction).performScrollTo().assertIsDisplayed().performClick()
+            composeRule.runOnIdle { picker.select(inputUri) }
+            composeRule.waitUntil(timeoutMillis = 15_000) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                !viewModel.backup.transferBusy.value && viewModel.backup.pendingImport.value != null
+            }
+
+            val dynamicLabel = app.getString(R.string.migration_dynamic_colors, app.getString(R.string.theme_dynamic))
+            val blackLabel = app.getString(R.string.migration_pure_black, app.getString(R.string.control_on))
+            val volumeLabel = app.getString(R.string.migration_volume_key_mapping, app.getString(R.string.control_on))
+            composeRule.onNodeWithText(dynamicLabel).performScrollTo().assertIsDisplayed().assertIsOff()
+            composeRule.onNodeWithText(blackLabel).performScrollTo().assertIsDisplayed().assertIsOff()
+            composeRule.onNodeWithText(volumeLabel).performScrollTo().assertIsDisplayed().assertIsOff()
+
+            composeRule.onNodeWithText(dynamicLabel).performScrollTo().performClick()
+            composeRule.onNodeWithText(blackLabel).performScrollTo().performClick()
+            composeRule.onNodeWithText(volumeLabel).performScrollTo().performClick()
+            composeRule.onNodeWithText(dynamicLabel).assertIsOn()
+            composeRule.onNodeWithText(blackLabel).assertIsOn()
+            composeRule.onNodeWithText(volumeLabel).assertIsOn()
+
+            composeRule.onNodeWithText(app.getString(R.string.migration_import_confirm)).assertIsEnabled().performClick()
+            composeRule.waitUntil(timeoutMillis = 15_000) {
+                repeat(10) { Shadows.shadowOf(Looper.getMainLooper()).runOneTask() }
+                !viewModel.backup.transferBusy.value &&
+                    (viewModel.backup.pendingImport.value == null || viewModel.backup.errorMessage.value != null)
+            }
+            // Let ExpandSection collapse and unmount LinearWavyProgressIndicator before teardown waitForIdleSync().
+            composeRule.mainClock.advanceTimeBy(5_000)
+            composeRule.waitForIdle()
+            assertNull("Unexpected import error: ${viewModel.backup.errorMessage.value}", viewModel.backup.errorMessage.value)
+            assertNull(viewModel.backup.pendingImport.value)
+
+            assertNull(viewModel.backup.errorMessage.value)
+            assertTrue(themePreferences.useDynamicColor.value)
+            assertTrue(themePreferences.pureBlackBackground.value)
+            assertTrue(themePreferences.volumeKeyMapping.value)
+            assertEquals(
+                PortablePreferences(dynamicColors = true, pureBlack = true, volumeKeyMapping = true),
+                repository.portablePreferences()
+            )
+            assertEquals(listOf(sampleRemote.id), repository.remotes.value.map { it.id })
+        } finally {
+            outputFile.delete()
+            singleFile.delete()
+            runBlocking { scope.coroutineContext[Job]!!.cancelAndJoin() }
+        }
+    }
+
+    @Test
+    @Config(sdk = [30])
+    fun importDialogAppliesVolumeKeyMappingOnlyBackupWhenDynamicColorUnsupported() {
+        val app = RuntimeEnvironment.getApplication()
+        AppStrings.initialize(app)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val backupFile = File(app.cacheDir, "volume-only-prefs-backup.json")
+        try {
+            val repository = RemoteRepository(app, scope)
+            runBlocking { repository.awaitLoaded() }
+            val backup = RemoteBackup(
+                remotes = emptyList(),
+                preferences = PortablePreferences(dynamicColors = true, pureBlack = null, volumeKeyMapping = true)
+            )
+            backupFile.writeText(RemoteBackupCodec.encode(backup))
+
+            val themePreferences = ThemePreferences(app)
+            assertFalse(themePreferences.isDynamicColorSupported)
+            assertFalse(themePreferences.volumeKeyMapping.value)
+
+            val viewModel = PageViewModelFixture(
+                repository = repository,
+                transmitterManager = IrTransmitterManager(app, scope),
+                themePreferences = themePreferences,
+                backupFiles = BackupFileStore(app)
+            )
+            val picker = TestDocumentPicker()
+            showSettings(viewModel, picker)
+
+            val inputUri = Uri.Builder().scheme("content").authority("org.qinyan.rimoat.test.backups")
+                .appendPath(backupFile.name).build()
+            Shadows.shadowOf(app.contentResolver).registerInputStreamSupplier(inputUri) { backupFile.inputStream() }
+
+            val importAction = app.getString(R.string.settings_import_backup)
+            composeRule.onNode(hasScrollAction()).performScrollToNode(hasText(importAction))
+            composeRule.onNodeWithText(importAction).performScrollTo().performClick()
+            composeRule.runOnIdle { picker.select(inputUri) }
+            composeRule.waitUntil(timeoutMillis = 15_000) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                !viewModel.backup.transferBusy.value && viewModel.backup.pendingImport.value != null
+            }
+
+            val volumeLabel = app.getString(R.string.migration_volume_key_mapping, app.getString(R.string.control_on))
+            composeRule.onNodeWithText(app.getString(R.string.migration_preferences_title)).assertIsDisplayed()
+            composeRule.onNodeWithText(app.getString(R.string.migration_dynamic_colors, app.getString(R.string.theme_dynamic))).assertDoesNotExist()
+            composeRule.onNodeWithText(volumeLabel).assertIsDisplayed().assertIsOff()
+            composeRule.onNodeWithText(app.getString(R.string.migration_import_confirm)).assertIsNotEnabled()
+
+            composeRule.onNodeWithText(volumeLabel).performClick()
+            composeRule.onNodeWithText(volumeLabel).assertIsOn()
+            composeRule.onNodeWithText(app.getString(R.string.migration_import_confirm)).assertIsEnabled().performClick()
+
+            val success = app.resources.getQuantityString(R.plurals.msg_import_finished, 0, 0)
+            composeRule.waitUntil(timeoutMillis = 15_000) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                !viewModel.backup.transferBusy.value &&
+                    composeRule.onAllNodesWithText(success).fetchSemanticsNodes().isNotEmpty()
+            }
+
+            assertNull(viewModel.backup.errorMessage.value)
+            assertFalse(themePreferences.useDynamicColor.value)
+            assertFalse(themePreferences.pureBlackBackground.value)
+            assertTrue(themePreferences.volumeKeyMapping.value)
+            assertEquals(
+                PortablePreferences(dynamicColors = false, pureBlack = false, volumeKeyMapping = true),
+                repository.portablePreferences()
+            )
+        } finally {
+            backupFile.delete()
+            runBlocking { scope.coroutineContext[Job]!!.cancelAndJoin() }
+        }
     }
 
     private fun captureImport(name: String) {

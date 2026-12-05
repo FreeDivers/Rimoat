@@ -24,7 +24,9 @@ data class PortablePreferences(
     val dynamicColors: Boolean? = null,
     val pureBlack: Boolean? = null,
     val volumeKeyMapping: Boolean? = null
-)
+) {
+    fun hasAny(): Boolean = dynamicColors != null || pureBlack != null || volumeKeyMapping != null
+}
 
 enum class ImportMode { MERGE, COPIES }
 enum class ConflictChoice { KEEP, OVERWRITE, COPY }

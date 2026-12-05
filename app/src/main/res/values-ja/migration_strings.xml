@@ -14,6 +14,7 @@
     <string name="migration_preferences_failed">選択した設定を保存できません。</string>
     <string name="migration_dynamic_colors">カラーテーマ：%1$s</string>
     <string name="migration_pure_black">完全な黒の背景：%1$s</string>
+    <string name="migration_volume_key_mapping">音量ボタン操作：%1$s</string>
     <string name="migration_import_title">読み込み内容を確認</string>
     <plurals name="migration_added_count">
         <item quantity="other">新規：%1$d</item>

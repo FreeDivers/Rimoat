@@ -14,6 +14,7 @@
     <string name="migration_preferences_failed">無法儲存所選偏好。</string>
     <string name="migration_dynamic_colors">配色主題：%1$s</string>
     <string name="migration_pure_black">純黑背景：%1$s</string>
+    <string name="migration_volume_key_mapping">實體音量鍵控制：%1$s</string>
     <string name="migration_import_title">確認匯入內容</string>
     <plurals name="migration_added_count">
         <item quantity="other">新增：%1$d</item>

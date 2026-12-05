@@ -127,7 +127,7 @@ internal fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, on
     val snackbar = remember { SnackbarHostState() }
     var exportedUri by rememberSaveable { mutableStateOf<String?>(null) }
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
-        if (uri != null) backupViewModel.export(uri, null) { exportedUri = uri.toString() }
+        if (uri != null) backupViewModel.export(uri, id = null, includePreferences = true) { exportedUri = uri.toString() }
     }
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) backupViewModel.readImport(uri)
