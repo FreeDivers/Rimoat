@@ -116,7 +116,10 @@ fun TransmitterSelectionBottomSheet(
                 Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     ChannelChoice(stringResource(R.string.control_auto_select), Icons.Rounded.AutoMode, automatic, onClick = { select(ChannelChoice.Auto) })
                     if (usable.isNotEmpty()) {
-                        ChannelSectionTitle(stringResource(R.string.control_available_devices))
+                        SectionHeader(
+                            text = stringResource(R.string.control_available_devices),
+                            modifier = Modifier.padding(start = 4.dp, top = 8.dp)
+                        )
                         Column(verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap)) {
                             usable.forEachIndexed { index, channel ->
                                 HardwareChannelItem(channel, usbDevices.any { it.pending },
@@ -126,11 +129,17 @@ fun TransmitterSelectionBottomSheet(
                             }
                         }
                     }
-                    ChannelSectionTitle(stringResource(R.string.control_demo_heading))
+                    SectionHeader(
+                        text = stringResource(R.string.control_demo_heading),
+                        modifier = Modifier.padding(start = 4.dp, top = 8.dp)
+                    )
                     ChannelChoice(stringResource(TransmitterType.MOCK.titleRes()), Icons.Rounded.SensorsOff, demoSelected,
                         onClick = { select(ChannelChoice.Demo) })
                     if (attention.isNotEmpty()) {
-                        ChannelSectionTitle(stringResource(R.string.control_pending_devices))
+                        SectionHeader(
+                            text = stringResource(R.string.control_pending_devices),
+                            modifier = Modifier.padding(start = 4.dp, top = 8.dp)
+                        )
                         Column(verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap)) {
                             attention.forEachIndexed { index, channel ->
                                 HardwareChannelItem(channel, usbDevices.any { it.pending },
@@ -292,13 +301,6 @@ private fun ActiveChannelSummary(active: TransmitterType, ready: Boolean, automa
             }
         }
     }
-}
-
-@Composable
-private fun ChannelSectionTitle(title: String) {
-    Text(title, style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(start = 4.dp, top = 8.dp).semantics { heading() })
 }
 
 @Composable

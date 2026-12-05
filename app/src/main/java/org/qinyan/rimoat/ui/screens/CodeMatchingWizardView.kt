@@ -164,12 +164,7 @@ fun CodeMatchingWizardView(
                                     verticalArrangement = Arrangement.spacedBy(Spacing.medium)
                                 ) {
                                     if (name.isNotBlank()) {
-                                        Text(
-                                            name,
-                                            style = MaterialTheme.typography.titleSmall,
-                                            color = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.semantics { heading() }
-                                        )
+                                        SectionHeader(name)
                                     }
                                     buttons.chunked(columns).forEach { row ->
                                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.medium)) {

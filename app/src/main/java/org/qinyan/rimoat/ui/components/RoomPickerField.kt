@@ -38,7 +38,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -83,12 +82,7 @@ fun RoomPickerField(
 
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (showLabel) {
-            Text(
-                text = stringResource(R.string.screen_room_optional),
-                style = MaterialTheme.typography.labelLarge,
-                color = colorScheme.onSurfaceVariant,
-                modifier = Modifier.semantics { heading() }
-            )
+            SectionHeader(text = stringResource(R.string.screen_room_optional))
         }
         FlowRow(
             modifier = Modifier
