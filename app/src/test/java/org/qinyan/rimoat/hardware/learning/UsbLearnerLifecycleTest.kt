@@ -257,12 +257,16 @@ class UsbLearnerLifecycleTest {
                 isAccessible = true
             }
             val usbFlow = usbLearnerField.get(manager) as MutableStateFlow<IrLearner?>
+            val testThread = Thread.currentThread()
             val racingLearner = object : IrLearner {
                 override val type = LearnerType.USB_TIQIAA
                 override val isAvailable: StateFlow<Boolean>
                     get() {
-                        // Simulate scanUsbDevices() clearing _usbLearner concurrently right after availability check.
-                        usbFlow.value = null
+                        // Simulate scanUsbDevices() clearing _usbLearner concurrently right after availability check
+                        // when resolveLearner() runs on the test thread (ignore eager Flow subscriptions on scope).
+                        if (Thread.currentThread() === testThread) {
+                            usbFlow.value = null
+                        }
                         return MutableStateFlow(true)
                     }
                 override val state: StateFlow<LearningState> = MutableStateFlow(LearningState.Idle)

@@ -22,6 +22,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -214,8 +216,10 @@ class IrLearnerManager(
      */
     val activeLearner: StateFlow<IrLearner> = combine(
         _forceMockMode,
-        _usbLearner
-    ) { _, _ ->
+        _usbLearner.flatMapLatest { usb -> usb?.isAvailable ?: flowOf(false) },
+        flow { emit(withContext(Dispatchers.IO) { huaweiLearner }) }
+            .flatMapLatest { learner -> learner?.isAvailable ?: flowOf(false) }
+    ) { _, _, _ ->
         withContext(Dispatchers.IO) { resolveLearner() }
     }.stateIn(scope, SharingStarted.Eagerly, if (isEmulatorOrTestEnvironment()) mockLearner else noHardwareLearner)
 

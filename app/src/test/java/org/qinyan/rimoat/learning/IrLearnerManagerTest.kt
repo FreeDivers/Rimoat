@@ -3,6 +3,8 @@ package org.qinyan.rimoat.learning
 import org.qinyan.rimoat.testing.AppStringsResourceRule
 import android.content.Context
 import org.qinyan.rimoat.hardware.HardwareEnvironment
+import org.qinyan.rimoat.hardware.IrSignal
+import org.qinyan.rimoat.hardware.learning.IrLearner
 import org.qinyan.rimoat.hardware.learning.IrLearnerManager
 import org.qinyan.rimoat.hardware.learning.LearnerType
 import org.qinyan.rimoat.hardware.learning.LearningState
@@ -11,8 +13,13 @@ import org.qinyan.rimoat.hardware.learning.NoHardwareLearner
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -111,6 +118,49 @@ class IrLearnerManagerTest {
         assertTrue(result.isFailure)
         assertTrue(result.exceptionOrNull() is IllegalStateException)
         assertTrue(result.exceptionOrNull()?.message?.contains("未检测到红外接收硬件") == true)
+    }
+
+    @Test
+    fun activeLearnerReactsWhenUsbLearnerAvailabilityChanges() = runBlocking<Unit> {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val manager = IrLearnerManager(context = null, scope = scope)
+        try {
+            val usbAvailable = MutableStateFlow(true)
+            val usbLearner = object : IrLearner {
+                override val type = LearnerType.USB_TIQIAA
+                override val isAvailable: StateFlow<Boolean> = usbAvailable.asStateFlow()
+                override val state: StateFlow<LearningState> = MutableStateFlow(LearningState.Idle)
+                override suspend fun startLearning(timeoutSeconds: Int): Result<IrSignal.Raw> =
+                    Result.failure(UnsupportedOperationException("unused"))
+                override fun cancel() {}
+            }
+
+            @Suppress("UNCHECKED_CAST")
+            val usbLearnerField = IrLearnerManager::class.java.getDeclaredField("_usbLearner").apply {
+                isAccessible = true
+            }
+            val usbFlow = usbLearnerField.get(manager) as MutableStateFlow<IrLearner?>
+
+            withTimeout(5_000) {
+                usbFlow.value = usbLearner
+                assertSame(usbLearner, manager.activeLearner.first { it === usbLearner })
+                assertEquals(LearnerType.USB_TIQIAA, manager.learnerType.first { it == LearnerType.USB_TIQIAA })
+
+                // Flip availability to false without replacing _usbLearner; activeLearner must fall back.
+                usbAvailable.value = false
+                assertSame(manager.mockLearner, manager.activeLearner.first { it === manager.mockLearner })
+                assertEquals(LearnerType.MOCK, manager.learnerType.first { it == LearnerType.MOCK })
+
+                // Flip availability back to true; activeLearner must switch back to the USB learner.
+                usbAvailable.value = true
+                assertSame(usbLearner, manager.activeLearner.first { it === usbLearner })
+                assertEquals(LearnerType.USB_TIQIAA, manager.learnerType.first { it == LearnerType.USB_TIQIAA })
+            }
+        } finally {
+            manager.cancel()
+            manager.unregisterReceiver()
+            scope.cancel()
+        }
     }
 
     @Test
