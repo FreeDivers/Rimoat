@@ -25,7 +25,7 @@ object LircIrImporter {
     private val END_RAW_CODES_REGEX = Regex("(?i)^end\\s+raw_codes$")
 
     private val UNSUPPORTED_MODULATION_FLAGS = setOf(
-        "RC5", "RC6", "RCMM", "SHIFT_ENC", "XMP", "SERIAL", "BO", "GRUNDIG", "GOLDSTAR"
+        "RC5", "RC6", "RCMM", "SHIFT_ENC", "SPACE_FIRST", "XMP", "SERIAL", "BO", "GRUNDIG", "GOLDSTAR"
     )
 
     private enum class Section { TOP, REMOTE, CODES, RAW_CODES }
@@ -250,10 +250,12 @@ object LircIrImporter {
 
             if (remote.codes.isNotEmpty()) {
                 val unsupportedFlag = remote.flags.firstOrNull { it in UNSUPPORTED_MODULATION_FLAGS }
+                val hasUnsupportedPlead = (remote.plead ?: 0) > 0
                 val one = remote.one
                 val zero = remote.zero
                 val bits = remote.bits
                 val canEncodeSpaceEnc = unsupportedFlag == null &&
+                    !hasUnsupportedPlead &&
                     one != null && one.first > 0 && one.second > 0 &&
                     zero != null && zero.first > 0 && zero.second > 0 &&
                     bits != null && bits in 1..64 &&
@@ -261,7 +263,7 @@ object LircIrImporter {
                     (remote.postDataBits == 0 || remote.postData != null)
 
                 if (!canEncodeSpaceEnc) {
-                    val reason = unsupportedFlag ?: "LIRC"
+                    val reason = unsupportedFlag ?: if (hasUnsupportedPlead) "LIRC (plead)" else "LIRC"
                     remote.codes.forEach { (label, _) ->
                         skipped += SkippedIrSignal(label, reason)
                     }
@@ -314,15 +316,15 @@ object LircIrImporter {
         zero: Pair<Int, Int>,
         reverse: Boolean
     ): List<Int> {
+        // plead > 0 is filtered out in decode() because a standalone leading mark without a
+        // companion space would shift every subsequent (mark, space) pair and invert polarity.
+        require((remote.plead ?: 0) <= 0) { "plead > 0 is unsupported in SPACE_ENC encoding" }
         val out = ArrayList<Int>(128)
         remote.header?.let { (mark, space) ->
             if (mark > 0 && space > 0) {
                 out.add(mark)
                 out.add(space)
             }
-        }
-        remote.plead?.let { plead ->
-            if (plead > 0) out.add(plead)
         }
         if (remote.preDataBits > 0) {
             appendBits(out, remote.preData ?: 0uL, remote.preDataBits, one, zero, reverse)

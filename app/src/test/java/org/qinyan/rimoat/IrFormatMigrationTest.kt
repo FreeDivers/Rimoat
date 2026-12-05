@@ -375,6 +375,93 @@ class IrFormatMigrationTest {
     }
 
     @Test
+    fun lircImporterSkipsPleadAndSpaceFirstAndPreservesSpaceEncPulseParity() {
+        val conf = """
+            begin remote
+              name  Plead_Remote
+              bits  4
+              flags SPACE_ENC
+              header 9000 4500
+              plead  600
+              one    560 1690
+              zero   560  560
+              ptrail 560
+              begin codes
+                KEY_POWER 0xA
+              end codes
+            end remote
+
+            begin remote
+              name  SpaceFirst_Remote
+              bits  4
+              flags SPACE_FIRST|REVERSE
+              header 400 300
+              plead  700
+              one    700 300
+              zero   300 700
+              begin codes
+                KEY_LIGHT 0x5
+              end codes
+            end remote
+
+            begin remote
+              name  ZeroPlead_WithPtrail
+              bits  2
+              flags SPACE_ENC
+              header 9000 4500
+              plead  0
+              one    560 1690
+              zero   560  560
+              ptrail 560
+              begin codes
+                KEY_OK 0x2
+              end codes
+            end remote
+
+            begin remote
+              name  NoPtrail_EvenParity
+              bits  2
+              flags SPACE_ENC
+              header 9000 4500
+              one    560 1690
+              zero   560  560
+              begin codes
+                KEY_MENU 0x1
+              end codes
+            end remote
+        """.trimIndent()
+
+        val doc = LircIrImporter.decode(conf, "plead_parity.conf")
+        RemoteBackupCodec.validateBackup(doc.backup)
+
+        assertEquals(
+            listOf(
+                SkippedIrSignal("KEY_POWER", "LIRC (plead)"),
+                SkippedIrSignal("KEY_LIGHT", "SPACE_FIRST")
+            ),
+            doc.skippedSignals
+        )
+        assertEquals(
+            listOf("ZeroPlead_WithPtrail", "NoPtrail_EvenParity"),
+            doc.backup.remotes.map { it.name }
+        )
+
+        // With ptrail: odd pulse count, starts with header mark (9000) and ends with ptrail mark (560)
+        val withPtrail = doc.backup.remotes[0].buttons.single().rawPattern
+        assertEquals(listOf(9000, 4500, 560, 1690, 560, 560, 560), withPtrail)
+        assertEquals(1, withPtrail.size % 2)
+        assertEquals(9000, withPtrail.first())
+        assertEquals(560, withPtrail.last())
+
+        // Without ptrail: even pulse count, starts with header mark (9000) and ends with last bit space (1690)
+        val withoutPtrail = doc.backup.remotes[1].buttons.single().rawPattern
+        assertEquals(listOf(9000, 4500, 560, 560, 560, 1690), withoutPtrail)
+        assertEquals(0, withoutPtrail.size % 2)
+        assertEquals(9000, withoutPtrail.first())
+        assertEquals(1690, withoutPtrail.last())
+    }
+
+    @Test
     fun irFileImporterAutoDetectsAllFormatsAndRejectsInvalidInput() {
         val flipper = "Filetype: IR signals file\nVersion: 1\nname: Power\ntype: raw\nfrequency: 38000\nduty_cycle: 0.33\ndata: 9000 4500 560"
         val pronto = "0000 006D 0002 0000 0155 00AA 0015 0015"
