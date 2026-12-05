@@ -4,6 +4,7 @@ import org.qinyan.rimoat.R
 import org.qinyan.rimoat.i18n.AppStrings
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
 import android.media.AudioFocusRequest
 import android.media.AudioFormat
 import android.media.AudioManager
@@ -46,14 +47,20 @@ class AudioIrTransmitter(
         _isReady.value = plugged
     }
 
-    @Suppress("DEPRECATION")
     fun refreshState() {
         val am = audioManager
         if (am == null) {
             _isReady.value = false
             return
         }
-        val isPlugged = am.isWiredHeadsetOn
+        val isPlugged = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any { device ->
+            when (device.type) {
+                AudioDeviceInfo.TYPE_WIRED_HEADSET,
+                AudioDeviceInfo.TYPE_WIRED_HEADPHONES -> true
+                else -> Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                    device.type == AudioDeviceInfo.TYPE_USB_HEADSET
+            }
+        }
         _isReady.value = isPlugged
     }
 

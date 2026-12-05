@@ -26,6 +26,7 @@ import org.qinyan.rimoat.ui.viewmodel.UpdatePhase
 import android.app.Application
 import android.content.Context
 import android.hardware.ConsumerIrManager
+import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -78,10 +79,12 @@ import org.qinyan.rimoat.ui.theme.IrRemoteTheme
 import org.qinyan.rimoat.PageViewModelFixture
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
 import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.AudioDeviceInfoBuilder
 
 @RunWith(RobolectricTestRunner::class)
 @Config(
@@ -107,14 +110,15 @@ class SettingsTransmitterRoborazziTest {
 
     @Test
     @OptIn(ExperimentalMaterial3Api::class)
-    @Suppress("DEPRECATION")
     fun automaticChannelPrefersBuiltInWithHeadsetAndPreservesManualAudioSelection() {
         val app = RuntimeEnvironment.getApplication()
         AppStrings.initialize(app)
         val consumerIr = app.getSystemService(Context.CONSUMER_IR_SERVICE) as ConsumerIrManager
         Shadow.extract<FakeConsumerIrManager>(consumerIr).hasEmitter = true
         val audioManager = app.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-        audioManager.isWiredHeadsetOn = true
+        shadowOf(audioManager).setOutputDevices(
+            listOf(AudioDeviceInfoBuilder.newBuilder().setType(AudioDeviceInfo.TYPE_WIRED_HEADSET).build())
+        )
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val manager = IrTransmitterManager(app, scope)
         manager.setForceMockMode(false)
@@ -166,12 +170,11 @@ class SettingsTransmitterRoborazziTest {
     }
 
     @Test
-    @Suppress("DEPRECATION")
     fun settingsShowsTransmitterChannelPickerInsteadOfMockModeSwitch() {
         val app = RuntimeEnvironment.getApplication()
         AppStrings.initialize(app)
         val audioManager = app.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-        val wasWiredHeadsetOn = audioManager.isWiredHeadsetOn
+        val previousOutputDevices = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).toList()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val repository = RemoteRepository(app, scope)
         runBlocking { repository.awaitLoaded() }
@@ -238,7 +241,9 @@ class SettingsTransmitterRoborazziTest {
             capture("settings_transmitter_after", dialog = false)
 
             // Switch to an available physical channel and verify Settings updates its displayed value.
-            audioManager.isWiredHeadsetOn = true
+            shadowOf(audioManager).setOutputDevices(
+                listOf(AudioDeviceInfoBuilder.newBuilder().setType(AudioDeviceInfo.TYPE_WIRED_HEADSET).build())
+            )
             runBlocking { transmitterManager.refreshHardware() }
             composeRule.waitUntil(10_000) {
                 transmitterManager.availableTransmitters.value.any { it.type == TransmitterType.AUDIO }
@@ -269,7 +274,7 @@ class SettingsTransmitterRoborazziTest {
             composeRule.waitForIdle()
             composeRule.onNodeWithText(app.getString(R.string.control_audio_ir)).assertIsDisplayed()
         } finally {
-            audioManager.isWiredHeadsetOn = wasWiredHeadsetOn
+            shadowOf(audioManager).setOutputDevices(previousOutputDevices)
             transmitterManager.release()
             runBlocking { scope.coroutineContext[Job]!!.cancelAndJoin() }
         }

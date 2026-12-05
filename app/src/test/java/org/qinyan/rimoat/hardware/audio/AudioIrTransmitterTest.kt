@@ -2,6 +2,7 @@ package org.qinyan.rimoat.hardware.audio
 
 import android.app.Application
 import android.content.Context
+import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.media.AudioTrack
 import android.os.Build
@@ -37,6 +38,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
+import org.robolectric.shadows.AudioDeviceInfoBuilder
 import org.robolectric.shadows.ShadowAudioTrack
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
@@ -83,14 +85,20 @@ class AudioIrTransmitterTest {
     private lateinit var audioManager: AudioManager
     private lateinit var tempDir: File
 
-    @Suppress("DEPRECATION")
+    private fun setOutputDeviceTypes(vararg types: Int) {
+        val devices = types.map { type ->
+            AudioDeviceInfoBuilder.newBuilder().setType(type).build()
+        }
+        shadowOf(audioManager).setOutputDevices(devices)
+    }
+
     @Before
     fun setup() {
         FakeAudioTrackShadow.resetCounts()
         app = RuntimeEnvironment.getApplication()
         AppStrings.initialize(app)
         audioManager = app.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-        audioManager.isWiredHeadsetOn = true
+        setOutputDeviceTypes(AudioDeviceInfo.TYPE_WIRED_HEADSET)
         shadowOf(audioManager).setStreamMaxVolume(15)
         audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, 10, 0)
         shadowOf(audioManager).setIsStreamMute(AudioManager.STREAM_MUSIC, false)
@@ -105,6 +113,31 @@ class AudioIrTransmitterTest {
     }
 
     private fun sampleSignal() = IrSignal.Raw(38000, intArrayOf(1000, 1000))
+
+    @Test
+    fun detectsWiredAndUsbHeadsetOutputDevices() {
+        val transmitter = AudioIrTransmitter(app, refreshImmediately = false)
+
+        setOutputDeviceTypes(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, AudioDeviceInfo.TYPE_BLUETOOTH_A2DP)
+        transmitter.refreshState()
+        assertFalse("Speaker and Bluetooth should not mark audio IR ready", transmitter.isReady.value)
+
+        setOutputDeviceTypes(AudioDeviceInfo.TYPE_WIRED_HEADSET)
+        transmitter.refreshState()
+        assertTrue("TYPE_WIRED_HEADSET should mark audio IR ready", transmitter.isReady.value)
+
+        setOutputDeviceTypes(AudioDeviceInfo.TYPE_WIRED_HEADPHONES)
+        transmitter.refreshState()
+        assertTrue("TYPE_WIRED_HEADPHONES should mark audio IR ready", transmitter.isReady.value)
+
+        setOutputDeviceTypes(AudioDeviceInfo.TYPE_USB_HEADSET)
+        transmitter.refreshState()
+        assertTrue("TYPE_USB_HEADSET should mark audio IR ready", transmitter.isReady.value)
+
+        setOutputDeviceTypes()
+        transmitter.refreshState()
+        assertFalse("Empty output device list should mark audio IR not ready", transmitter.isReady.value)
+    }
 
     @Test
     fun rejectsTransmissionWhenMediaVolumeIsZero() = runBlocking {

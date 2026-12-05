@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import android.content.ContextWrapper
 import android.hardware.ConsumerIrManager
+import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -28,8 +29,10 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.AudioDeviceInfoBuilder
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class, shadows = [FakeConsumerIrManager::class])
@@ -81,13 +84,14 @@ class IrTransmitterManagerMultiSourceTest {
         }
     }
 
-    @Suppress("DEPRECATION")
     private fun configureWiredAudio(hasEmitter: Boolean): Application {
         val app = RuntimeEnvironment.getApplication()
         val irManager = app.getSystemService(Context.CONSUMER_IR_SERVICE) as ConsumerIrManager
         Shadow.extract<FakeConsumerIrManager>(irManager).hasEmitter = hasEmitter
         val audioManager = app.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-        audioManager.isWiredHeadsetOn = true
+        shadowOf(audioManager).setOutputDevices(
+            listOf(AudioDeviceInfoBuilder.newBuilder().setType(AudioDeviceInfo.TYPE_WIRED_HEADSET).build())
+        )
         return app
     }
 
