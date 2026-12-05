@@ -271,7 +271,7 @@ class ManagementLandscapeRoborazziTest {
         }
         assertEquals(2f, app.resources.configuration.fontScale, 0f)
         composeRule.onNodeWithText("Study").performClick()
-        composeRule.onNode(hasText(app.getString(R.string.screen_remote)) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+        composeRule.onNode(hasText(app.getString(R.string.screen_remote_count, 1)) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
             .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
         composeRule.onNodeWithText(app.getString(R.string.screen_assign_remotes)).performClick()
         composeRule.onNode(hasText("Study") and SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)).assertExists()

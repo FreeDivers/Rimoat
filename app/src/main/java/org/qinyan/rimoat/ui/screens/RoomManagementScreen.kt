@@ -14,7 +14,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.toggleable
@@ -22,20 +21,18 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -43,12 +40,13 @@ import org.qinyan.rimoat.ui.components.*
 import org.qinyan.rimoat.ui.motion.*
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 import org.qinyan.rimoat.ui.theme.ProvideExpressiveCanvas
+import org.qinyan.rimoat.ui.theme.Spacing
 import org.qinyan.rimoat.ui.viewmodel.RoomViewModel
 import org.qinyan.rimoat.ui.motion.MotionAlertDialog
 
 private data class RoomPage(val room: String?, val assigning: Boolean = false)
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RoomManagementScreen(viewModel: RoomViewModel, onBack: () -> Unit) {
     val rooms by viewModel.rooms.collectAsStateWithLifecycle()
@@ -108,8 +106,13 @@ fun RoomManagementScreen(viewModel: RoomViewModel, onBack: () -> Unit) {
         val narrowMemberListState = rememberLazyListState()
         val room = destination.room
         val members = remotesByRoom[room].orEmpty()
-        val isRoomListRoot = !wide && room == null
-        val scrollBehavior = rememberContentTopAppBarScrollBehavior(roomListState, enabled = isRoomListRoot)
+        val isPortraitBrowsing = !wide && !destination.assigning
+        val canCollapseTopBar = isPortraitBrowsing && (room == null || members.isNotEmpty())
+        val activeScrollState = if (room == null) roomListState else narrowMemberListState
+        val scrollBehavior = rememberContentTopAppBarScrollBehavior(activeScrollState, enabled = canCollapseTopBar)
+        val isDetailEmpty = room != null && (if (destination.assigning) remotes.isEmpty() else members.isEmpty())
+        val showPortraitBottomBar = !wide && room != null && room.isNotBlank() && (destination.assigning || members.isNotEmpty())
+        val showRoomActions = !destination.assigning && !room.isNullOrBlank()
         Scaffold(
             modifier = if (scrollBehavior != null) Modifier.nestedScroll(scrollBehavior.nestedScrollConnection) else Modifier,
             containerColor = ExpressiveSurface.canvas,
@@ -119,7 +122,7 @@ fun RoomManagementScreen(viewModel: RoomViewModel, onBack: () -> Unit) {
                     ?: stringResource(R.string.screen_manage_rooms)
                 ExpressivePageTopBar(
                     title = titleText,
-                    wide = !isRoomListRoot,
+                    wide = !isPortraitBrowsing,
                     scrollBehavior = scrollBehavior,
                     navigationIcon = {
                         ActionIconButton(stringResource(R.string.screen_back), ::back) {
@@ -128,17 +131,40 @@ fun RoomManagementScreen(viewModel: RoomViewModel, onBack: () -> Unit) {
                     },
                     actions = {
                         if (!wide && room == null) ActionIconButton(stringResource(R.string.screen_new_room), { oldName = null; name = ""; edit = true }) {
-                            Icon(Icons.Rounded.Add, stringResource(R.string.screen_new_room))
+                            Icon(Icons.Rounded.Add, null)
+                        }
+                        FadeVisibility(visible = showRoomActions) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                val actionRoom = room.orEmpty()
+                                ActionIconButton(
+                                    label = stringResource(R.string.screen_rename),
+                                    onClick = { if (actionRoom.isNotBlank()) { oldName = actionRoom; name = actionRoom; edit = true } },
+                                    enabled = showRoomActions
+                                ) {
+                                    Icon(Icons.Rounded.Edit, null)
+                                }
+                                ActionIconButton(
+                                    label = stringResource(R.string.screen_remove_room),
+                                    onClick = { if (actionRoom.isNotBlank()) removing = actionRoom },
+                                    enabled = showRoomActions
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.DeleteOutline,
+                                        null,
+                                        tint = if (showRoomActions) MaterialTheme.colorScheme.error else LocalContentColor.current
+                                    )
+                                }
+                            }
                         }
                     }
                 )
             },
             bottomBar = {
-                if (!wide && room != null && room.isNotBlank()) Surface(
-                    color = ExpressiveSurface.canvas
-                ) {
-                    Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 12.dp)) {
-                        RoomAssignmentButton(destination.assigning, { assigning = !destination.assigning })
+                ExpandSection(visible = showPortraitBottomBar) {
+                    Surface(color = ExpressiveSurface.canvas) {
+                        Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 12.dp)) {
+                            RoomAssignmentButton(destination.assigning, { assigning = !destination.assigning })
+                        }
                     }
                 }
             },
@@ -209,11 +235,7 @@ fun RoomManagementScreen(viewModel: RoomViewModel, onBack: () -> Unit) {
                 val shownMembers = remotesByRoom[shownRoom].orEmpty()
                 if (shownRoom != null && isAssigning) {
                     item {
-                        SectionHeader(shownRoom, modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp))
-                    }
-                    if (remotes.isEmpty()) item(key = "assign_empty") {
-                        Text(stringResource(R.string.screen_no_remotes), color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.animateItem(fadeInSpec = motion.defaultEffectsSpec(), placementSpec = null, fadeOutSpec = motion.fastEffectsSpec()))
+                        SectionHeader(shownRoom, modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 6.dp))
                     }
                     itemsIndexed(remotes, key = { _, remote -> remote.id }) { index, remote ->
                         val interactionSource = remember { MutableInteractionSource() }
@@ -253,30 +275,11 @@ fun RoomManagementScreen(viewModel: RoomViewModel, onBack: () -> Unit) {
                         }
                     }
                 } else if (shownRoom != null) {
-                    if (shownRoom.isNotBlank()) item {
-                        FlowRow(
-                            Modifier.fillMaxWidth().padding(bottom = 10.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            FilledTonalButton(onClick = { oldName = shownRoom; name = shownRoom; edit = true }, shapes = ButtonDefaults.shapes()) {
-                                Icon(Icons.Rounded.Edit, null, Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.screen_rename))
-                            }
-                            TextButton(onClick = { removing = shownRoom }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), shapes = ButtonDefaults.shapes()) {
-                                Icon(Icons.Rounded.DeleteOutline, null, Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.screen_remove_room))
-                            }
-                        }
-                    }
                     item {
                         SectionHeader(
-                            stringResource(R.string.screen_remote),
-                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
+                            stringResource(R.string.screen_remote_count, shownMembers.size),
+                            modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 6.dp)
                         )
-                    }
-                    if (shownMembers.isEmpty()) item(key = "room_empty") {
-                        Text(stringResource(R.string.screen_no_remotes),
-                            modifier = Modifier.animateItem(fadeInSpec = motion.defaultEffectsSpec(), placementSpec = null, fadeOutSpec = motion.fastEffectsSpec()).padding(vertical = 20.dp),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     itemsIndexed(shownMembers, key = { _, remote -> remote.id }) { index, remote ->
                         ExpressiveSegmentedSurface(
@@ -335,23 +338,73 @@ fun RoomManagementScreen(viewModel: RoomViewModel, onBack: () -> Unit) {
                         exitSpec = fadeSpec
                     ) { (shownRoom, shownAssigning) ->
                         val detailListState = rememberLazyListState()
+                        val shownMembers = remotesByRoom[shownRoom].orEmpty()
+                        val isPaneEmpty = shownRoom != null && (if (shownAssigning) remotes.isEmpty() else shownMembers.isEmpty())
+                        val showPaneBottomAction = !shownRoom.isNullOrBlank() && (shownAssigning || shownMembers.isNotEmpty())
                         Column(Modifier.fillMaxSize()) {
-                            LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = detailListState, verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap)) {
-                                detailItems(shownRoom, shownAssigning)
+                            StateFade(
+                                target = isPaneEmpty,
+                                modifier = Modifier.weight(1f).fillMaxWidth(),
+                                enterSpec = fadeSpec,
+                                exitSpec = fadeSpec
+                            ) { empty ->
+                                if (empty) {
+                                    RoomEmptyState(
+                                        showAssignAction = !shownAssigning && !shownRoom.isNullOrBlank(),
+                                        onAssign = { assigning = true },
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                } else {
+                                    LazyColumn(Modifier.fillMaxSize(), state = detailListState, verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap)) {
+                                        detailItems(shownRoom, shownAssigning)
+                                    }
+                                }
                             }
-                            if (!shownRoom.isNullOrBlank()) Surface(color = ExpressiveSurface.canvas) {
-                                RoomAssignmentButton(
-                                    shownAssigning,
-                                    { assigning = !destination.assigning },
-                                    Modifier.navigationBarsPadding().padding(top = 12.dp, bottom = 8.dp)
-                                )
+                            ExpandSection(visible = showPaneBottomAction) {
+                                Surface(color = ExpressiveSurface.canvas) {
+                                    RoomAssignmentButton(
+                                        shownAssigning,
+                                        { assigning = !shownAssigning },
+                                        Modifier.navigationBarsPadding().padding(top = 12.dp, bottom = 8.dp)
+                                    )
+                                }
                             }
                         }
                     }
                 })
-            else LazyColumn(Modifier.padding(padding).contentWidth().fillMaxHeight(), state = if (room == null) roomListState else narrowMemberListState,
-                contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap)) {
-                if (room == null) roomItems() else detailItems(room, destination.assigning)
+            else if (room == null) {
+                LazyColumn(
+                    Modifier.padding(padding).contentWidth().fillMaxHeight(),
+                    state = roomListState,
+                    contentPadding = PaddingValues(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap),
+                    content = roomItems
+                )
+            } else {
+                val fadeSpec = motion.slowEffectsSpec<Float>()
+                StateFade(
+                    target = isDetailEmpty,
+                    modifier = Modifier.padding(padding).fillMaxSize(),
+                    enterSpec = fadeSpec,
+                    exitSpec = fadeSpec
+                ) { empty ->
+                    if (empty) {
+                        RoomEmptyState(
+                            showAssignAction = !destination.assigning && room.isNotBlank(),
+                            onAssign = { assigning = true },
+                            modifier = Modifier.contentWidth().fillMaxHeight()
+                        )
+                    } else {
+                        LazyColumn(
+                            Modifier.contentWidth().fillMaxHeight(),
+                            state = narrowMemberListState,
+                            contentPadding = PaddingValues(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap)
+                        ) {
+                            detailItems(room, destination.assigning)
+                        }
+                    }
+                }
             }
         }
     }
@@ -392,6 +445,53 @@ fun RoomManagementScreen(viewModel: RoomViewModel, onBack: () -> Unit) {
             },
             confirmButton = { TextButton(onClick = { movingRemote = null }, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.screen_cancel)) } }
         )
+    }
+}
+
+@Composable
+private fun RoomEmptyState(
+    showAssignAction: Boolean,
+    onAssign: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 24.dp, vertical = 20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Surface(
+            shape = MaterialTheme.shapes.extraLarge,
+            color = MaterialTheme.colorScheme.primaryContainer,
+            modifier = Modifier.size(72.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Rounded.DevicesOther,
+                    contentDescription = null,
+                    modifier = Modifier.size(34.dp),
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(Spacing.medium))
+        Text(
+            text = stringResource(R.string.screen_no_remotes),
+            style = MaterialTheme.typography.titleLarge,
+            textAlign = TextAlign.Center,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        if (showAssignAction) {
+            Spacer(modifier = Modifier.height(Spacing.large))
+            Button(
+                onClick = onAssign,
+                modifier = Modifier.heightIn(min = 48.dp),
+                shapes = ButtonDefaults.shapes()
+            ) {
+                Text(stringResource(R.string.screen_assign_remotes), textAlign = TextAlign.Center)
+            }
+        }
     }
 }
 

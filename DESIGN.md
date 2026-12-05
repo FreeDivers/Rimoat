@@ -236,7 +236,7 @@
 
 - **设置页：** 通过 `SettingsSectionScope` 按可见项自动生成 `ExpressiveSegmentedSurface` 分段卡片，不使用外层硬边描边；自动旋转子选项内嵌于同一展开卡片内并以细分割线区隔，每行最小高 `64dp`。取值右对齐并保留锚点菜单；开关使用 `Switch`，多项备份导入使用圆角 `Checkbox`。
 - **发射通道与串口：** 通道与串口模块类型使用 `ExpressiveSingleChoiceRow` 分段单选列表，分别呈现可用、待授权、未连接（置灰并保持对比）与演示状态；串口配置读取使用波浪加载指示器。
-- **房间管理与回收站：** 统一采用 `ExpressivePageTopBar`、`ProvideExpressiveCanvas` 与 `ExpressiveSegmentedSurface`（卡片内徽章使用 `surfaceContainer` 保持浅/深色可辨）；房间管理底部在锚定表面内直接承载 `52dp` 胶囊主按钮；回收站横屏详情置于 `24dp` 卡片。
+- **房间管理与回收站：** 统一采用 `ExpressivePageTopBar`、`ProvideExpressiveCanvas` 与 `ExpressiveSegmentedSurface`（卡片内徽章使用 `surfaceContainer` 保持浅/深色可辨）；具体房间页在竖屏使用无副标题的可折叠 `MediumFlexibleTopAppBar`，横屏双栏保持紧凑顶栏，普通房间（非分配态）顶栏右侧平铺「重命名」编辑图标与错误红「移除房间」删除图标（左栏保留「+ 新建房间」）；空房间及分配态空库居中呈现 `72dp` `primaryContainer` 图标徽章与「暂无遥控器」（普通空房间直接内嵌居中「分配遥控器」主按钮并隐藏底部栏），有遥控器时以计数 `SectionHeader`（复用 `screen_remote_count`）承接单行分段卡片并在底部锚定 `52dp` 胶囊主按钮；回收站横屏详情置于 `24dp` 卡片。
 - **关于、开源许可与弹窗：** 关于、开源库列表及详情均采用 `ProvideExpressiveCanvas`、`ExpressivePageTopBar`、`ExpressiveSegmentedSurface` 与 `20–28dp` 内容卡片（关于页以全出血品牌横幅与底部版本徽章组成身份卡片，横屏大字号下自适应缩紧卡片与版本徽章圆角以防裁剪）；备份导入与更新弹窗保留真实进度与错误状态。
 
 ### 8.6 UI 验证与预览
