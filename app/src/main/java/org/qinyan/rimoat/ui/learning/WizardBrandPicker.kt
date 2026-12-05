@@ -38,6 +38,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.CancellationException
 import org.qinyan.rimoat.data.db.IrBrand
+import org.qinyan.rimoat.data.expandSearchQueries
+import org.qinyan.rimoat.data.matchesAnyQuery
+import org.qinyan.rimoat.data.matchingJapaneseBrandIds
 import org.qinyan.rimoat.ui.HapticHelper
 import org.qinyan.rimoat.ui.components.*
 import org.qinyan.rimoat.ui.motion.*
@@ -78,8 +81,18 @@ internal fun WizardBrandPicker(
         finally { loading = false }
     }
     val filteredBrands = remember(brands, query) {
-        brands.filter { query.isBlank() || it.nameCn.contains(query, true) ||
-            it.nameEn.contains(query, true) || it.pinyin.contains(query, true) }
+        val expandedQueries = expandSearchQueries(query)
+        if (expandedQueries.isEmpty()) {
+            brands
+        } else {
+            val matchedJpIds = matchingJapaneseBrandIds(query)
+            brands.filter {
+                matchesAnyQuery(it.nameCn, expandedQueries) ||
+                    matchesAnyQuery(it.nameEn, expandedQueries) ||
+                    matchesAnyQuery(it.pinyin, expandedQueries) ||
+                    it.brandIdx in matchedJpIds
+            }
+        }
     }
     val type = state.selectedApplianceType
     val label = type.label()

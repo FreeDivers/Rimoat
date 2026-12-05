@@ -10,6 +10,8 @@ import org.qinyan.rimoat.data.RemoteProfile
 import org.qinyan.rimoat.data.SignalType
 import org.qinyan.rimoat.data.CatalogUpgrade
 import org.qinyan.rimoat.data.LegacyRemoteMigration
+import org.qinyan.rimoat.data.expandSearchQueries
+import org.qinyan.rimoat.data.matchingJapaneseBrandIds
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -130,14 +132,37 @@ class IrDatabaseRepository(
         }
     }
 
+    private fun buildBrandSearchClause(searchQuery: String): Pair<String, List<String>>? {
+        val queries = expandSearchQueries(searchQuery)
+        if (queries.isEmpty()) return null
+        val jpBrandIds = matchingJapaneseBrandIds(searchQuery)
+        val clauses = mutableListOf<String>()
+        val args = mutableListOf<String>()
+        for (q in queries) {
+            val escaped = q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            val likeArg = "%$escaped%"
+            clauses.add("(r.brand_cn LIKE ? ESCAPE '\\' OR r.brand_en LIKE ? ESCAPE '\\' OR b.pinyin LIKE ? ESCAPE '\\')")
+            args.add(likeArg)
+            args.add(likeArg)
+            args.add(likeArg)
+        }
+        if (jpBrandIds.isNotEmpty()) {
+            val placeholders = jpBrandIds.joinToString(",") { "?" }
+            clauses.add("r.brand_idx IN ($placeholders)")
+            jpBrandIds.forEach { args.add(it.toString()) }
+        }
+        return clauses.joinToString(" OR ") to args
+    }
+
     override suspend fun getBrandsForCategory(
         categoryId: Int,
         searchQuery: String
     ): List<IrBrand> = withContext(Dispatchers.IO) {
         val db = getDb()
         val list = mutableListOf<IrBrand>()
+        val searchClause = buildBrandSearchClause(searchQuery)
 
-        val sql = if (searchQuery.isBlank()) {
+        val sql = if (searchClause == null) {
             """
             SELECT g.brand_idx, g.brand_cn, g.brand_en, b.pinyin, g.cnt
             FROM (
@@ -157,22 +182,16 @@ class IrDatabaseRepository(
             SELECT r.brand_idx, r.brand_cn, r.brand_en, b.pinyin, COUNT(r.remote_id) as cnt
             FROM remotes r
             LEFT JOIN brands b ON r.brand_idx = b.brand_idx
-            WHERE r.category_id = ? AND (
-                r.brand_cn LIKE ? ESCAPE '\' OR
-                r.brand_en LIKE ? ESCAPE '\' OR
-                b.pinyin LIKE ? ESCAPE '\'
-            )
+            WHERE r.category_id = ? AND (${searchClause.first})
             GROUP BY r.brand_idx, r.brand_cn, r.brand_en
             ORDER BY cnt DESC, r.brand_cn ASC
             """.trimIndent()
         }
 
-        val args = if (searchQuery.isBlank()) {
+        val args = if (searchClause == null) {
             arrayOf(categoryId.toString())
         } else {
-            val escaped = searchQuery.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-            val q = "%$escaped%"
-            arrayOf(categoryId.toString(), q, q, q)
+            (listOf(categoryId.toString()) + searchClause.second).toTypedArray()
         }
 
         val cursor = db.rawQuery(sql, args)
@@ -196,28 +215,10 @@ class IrDatabaseRepository(
         searchQuery: String,
         limit: Int
     ): List<IrBrand> = withContext(Dispatchers.IO) {
-        val queries = org.qinyan.rimoat.data.expandSearchQueries(searchQuery)
-        if (queries.isEmpty() || limit <= 0) return@withContext emptyList()
-        val jpBrandIds = org.qinyan.rimoat.data.matchingJapaneseBrandIds(searchQuery)
+        if (limit <= 0) return@withContext emptyList()
+        val searchClause = buildBrandSearchClause(searchQuery) ?: return@withContext emptyList()
         val db = getDb()
 
-        val clauses = mutableListOf<String>()
-        val args = mutableListOf<String>()
-        for (q in queries) {
-            val escaped = q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-            val likeArg = "%$escaped%"
-            clauses.add("(r.brand_cn LIKE ? ESCAPE '\\' OR r.brand_en LIKE ? ESCAPE '\\' OR b.pinyin LIKE ? ESCAPE '\\')")
-            args.add(likeArg)
-            args.add(likeArg)
-            args.add(likeArg)
-        }
-        if (jpBrandIds.isNotEmpty()) {
-            val placeholders = jpBrandIds.joinToString(",") { "?" }
-            clauses.add("r.brand_idx IN ($placeholders)")
-            jpBrandIds.forEach { args.add(it.toString()) }
-        }
-
-        val whereClause = clauses.joinToString(" OR ")
         val sql = """
             SELECT r.brand_idx,
                    COALESCE(NULLIF(b.name_cn, ''), MAX(r.brand_cn)) AS name_cn,
@@ -226,15 +227,15 @@ class IrDatabaseRepository(
                    COUNT(r.remote_id) AS cnt
             FROM remotes r
             LEFT JOIN brands b ON r.brand_idx = b.brand_idx
-            WHERE r.brand_idx NOT IN (0, 1745) AND ($whereClause)
+            WHERE r.brand_idx NOT IN (0, 1745) AND (${searchClause.first})
             GROUP BY r.brand_idx
             ORDER BY cnt DESC, name_cn ASC
             LIMIT ?
         """.trimIndent()
-        args.add(limit.toString())
+        val args = (searchClause.second + limit.toString()).toTypedArray()
 
         val list = mutableListOf<IrBrand>()
-        db.rawQuery(sql, args.toTypedArray()).use { cursor ->
+        db.rawQuery(sql, args).use { cursor ->
             while (cursor.moveToNext()) {
                 list.add(
                     IrBrand(
