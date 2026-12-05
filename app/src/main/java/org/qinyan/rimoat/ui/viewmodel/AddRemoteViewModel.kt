@@ -64,7 +64,6 @@ data class AddRemoteUiState(
     val room: String = "",
     val defaultRemoteName: UiText? = null,
     val isLoading: Boolean = false,
-    val loadingBrandId: Int? = null,
     val isSaving: Boolean = false,
     val error: UiText? = null,
     val errorAction: ErrorAction? = null,
@@ -387,7 +386,7 @@ class AddRemoteViewModel(
         val categoryId = state.selectedCategory?.id ?: return
         restoring = false
         val epoch = cancelLoad()
-        _uiState.update { it.copy(brandSearchQuery = query, isLoading = true, loadingBrandId = null, error = null, errorAction = null) }
+        _uiState.update { it.copy(brandSearchQuery = query, isLoading = true, error = null, errorAction = null) }
         loadJob = viewModelScope.launch { loadBrands(categoryId, query, epoch) }
     }
 
@@ -439,7 +438,6 @@ class AddRemoteViewModel(
                     selectedBrand = brand, remotes = emptyList(),
                     verifiedFunctions = emptySet(), observations = emptyMap(), distinguishingKeys = emptySet(), testedButton = null, canConfirmTest = false,
                     isLoading = true,
-                    loadingBrandId = brand.brandIdx,
                     error = null,
                     errorAction = null
                 )
@@ -452,7 +450,6 @@ class AddRemoteViewModel(
                         it.copy(
                             isLoading = false,
                             error = UiText.resource(R.string.msg_brand_no_codes, brand.displayText),
-                            loadingBrandId = null,
                             errorAction = null
                         )
                     }
@@ -486,8 +483,7 @@ class AddRemoteViewModel(
                         verifiedFunctions = verifiedFor(firstRemote.remoteId, previewKeys + listOfNotNull(primaryKey, secondaryKey)),
                         observations = observationsFor(firstRemote.remoteId, previewKeys + listOfNotNull(primaryKey, secondaryKey)),
                         distinguishingKeys = distinctions,
-                        isLoading = false,
-                        loadingBrandId = null
+                        isLoading = false
                     )
                 }
             } catch (e: CancellationException) { throw e }
@@ -499,7 +495,6 @@ class AddRemoteViewModel(
                     _uiState.update {
                         it.copy(
                             isLoading = false,
-                            loadingBrandId = null,
                             error = mapped.message,
                             errorAction = mapped.action
                         )
@@ -786,7 +781,7 @@ class AddRemoteViewModel(
         if (saving || _uiState.value.isSendingTest) return true
         restoring = false
         cancelLoad()
-        _uiState.update { it.copy(isLoading = false, loadingBrandId = null, error = null) }
+        _uiState.update { it.copy(isLoading = false, error = null) }
         clearFeedback()
         checkpoint()
         val current = _uiState.value.step

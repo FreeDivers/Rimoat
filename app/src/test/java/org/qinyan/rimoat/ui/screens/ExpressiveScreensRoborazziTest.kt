@@ -93,7 +93,7 @@ class ExpressiveScreensRoborazziTest {
             IrBrand(10002, "Middle", "Middle", "middle", 1), IrBrand(10003, "Zulu", "Zulu", "zulu", 1))
         var brands by mutableStateOf(allBrands)
         var query by mutableStateOf("")
-        var loadingBrand by mutableStateOf<Int?>(null)
+        var loadingCodes by mutableStateOf(false)
         var searching by mutableStateOf(false)
         var clicks = 0
         var actualFontScale = 0f
@@ -103,10 +103,9 @@ class ExpressiveScreensRoborazziTest {
                 ProvideExpressiveCanvas {
                     Surface(Modifier.fillMaxSize(), color = ExpressiveSurface.canvas) {
                         BrandSelectionView(brands, rememberLazyListState(), query, IrCategory(1, "TV", "TV", "tv"),
-                            isLoading = searching || loadingBrand != null,
+                            isLoading = searching || loadingCodes,
                             onSearchChange = { query = it },
-                            onBrandClick = { clicks++; loadingBrand = it.brandIdx },
-                            loadingBrandId = loadingBrand)
+                            onBrandClick = { clicks++; loadingCodes = true })
                     }
                 }
             }
@@ -125,16 +124,15 @@ class ExpressiveScreensRoborazziTest {
         alpha.performTouchInput { up() }
         compose.waitForIdle()
         assertEquals(1, clicks)
-        assertEquals(allBrands.first().brandIdx, loadingBrand)
+        assertTrue(loadingCodes)
         alpha.assertIsNotEnabled()
         rail.assertIsDisplayed().assertIsNotEnabled()
         rail.performSemanticsAction(SemanticsActions.SetProgress) { assertEquals(false, it(25f)) }
-        compose.onNodeWithTag("brand_code_loading").assertIsDisplayed().assert(SemanticsMatcher.expectValue(
-            androidx.compose.ui.semantics.SemanticsProperties.LiveRegion, androidx.compose.ui.semantics.LiveRegionMode.Polite))
+        compose.onNodeWithTag("brand_code_loading").assertDoesNotExist()
         alpha.performTouchInput { click() }
         assertEquals(1, clicks)
         capture("brands_${name}_busy")
-        compose.runOnIdle { loadingBrand = null; searching = true; query = "a" }
+        compose.runOnIdle { loadingCodes = false; searching = true; query = "a" }
         rail.assertIsDisplayed().assertIsNotEnabled()
         compose.onNodeWithTag("brand_code_loading").assertDoesNotExist()
         compose.runOnIdle { searching = false; query = "" }

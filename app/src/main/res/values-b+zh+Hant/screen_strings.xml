@@ -205,7 +205,6 @@
     <string name="screen_leave_learning_message">現在跳轉將會捨棄尚未儲存的學習進度。</string>
     <string name="screen_discard_and_switch">放棄並跳轉</string>
     <string name="add_brand_empty_category">此電器類型暫無品牌。</string>
-    <string name="add_brand_loading_codes">正在載入%1$s的遙控方案</string>
     <string name="screen_search_short">搜尋</string>
     <string name="search_filter_remotes">遙控器</string>
     <string name="search_filter_rooms">房間</string>

@@ -279,7 +279,6 @@ fun AddRemoteScreen(
                             searchQuery = stepState.brandSearchQuery,
                             category = stepState.selectedCategory,
                             isLoading = stepState.isLoading,
-                            loadingBrandId = stepState.loadingBrandId,
                             onSearchChange = { viewModel.searchBrand(it) },
                             onBrandClick = { brand ->
                                 HapticHelper.performRemoteClick(haptic, context)

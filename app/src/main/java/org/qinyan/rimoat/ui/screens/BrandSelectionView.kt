@@ -83,7 +83,6 @@ fun BrandSelectionView(
     containerColor: androidx.compose.ui.graphics.Color = ExpressiveSurface.canvas,
     precomputedGroupsCn: List<BrandIndexGroup>? = null,
     precomputedGroupsEn: List<BrandIndexGroup>? = null,
-    loadingBrandId: Int? = null,
     searchAccessory: (@Composable () -> Unit)? = null
 ) {
     val motion = AppMotion.current
@@ -169,25 +168,6 @@ fun BrandSelectionView(
     }
     val results: @Composable ColumnScope.() -> Unit = {
         key(category?.id) {
-            val showBrandCodeLoading = isLoading && loadingBrandId != null
-            var lastLoadingBrandId by remember { mutableStateOf(loadingBrandId) }
-            if (showBrandCodeLoading) lastLoadingBrandId = loadingBrandId
-            ExpandSection(visible = showBrandCodeLoading) {
-                val activeBrandId = if (showBrandCodeLoading) loadingBrandId else lastLoadingBrandId
-                val brandName = brands.firstOrNull { it.brandIdx == activeBrandId }?.displayName(brandContext)
-                val loadingLabel = if (brandName != null) stringResource(R.string.add_brand_loading_codes, brandName)
-                    else stringResource(R.string.screen_loading)
-                Column(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
-                        .testTag("brand_code_loading")
-                        .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Text(loadingLabel, style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
-                }
-            }
             val activeLetter by remember(positions, listState) {
                 derivedStateOf {
                     positions.entries.lastOrNull { it.value <= listState.firstVisibleItemIndex }?.key
@@ -202,7 +182,7 @@ fun BrandSelectionView(
             Box(Modifier.fillMaxWidth().weight(1f)) {
                 val listStateKind = when {
                     brands.isNotEmpty() -> BrandListStateKind.CONTENT
-                    isLoading && loadingBrandId == null -> BrandListStateKind.LOADING
+                    isLoading -> BrandListStateKind.LOADING
                     else -> BrandListStateKind.EMPTY
                 }
                 val fadeSpec = motion.slowEffectsSpec<Float>()
