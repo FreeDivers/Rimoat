@@ -73,7 +73,6 @@ import androidx.compose.ui.unit.dp
 import org.qinyan.rimoat.data.RemoteButton
 import org.qinyan.rimoat.data.RemoteProfile
 import org.qinyan.rimoat.ui.components.DpadController
-import org.qinyan.rimoat.ui.components.HoldTooltip
 import org.qinyan.rimoat.ui.components.RemoteButtonView
 import org.qinyan.rimoat.ui.components.interpolatedShape
 import org.qinyan.rimoat.ui.components.remoteKeyPressProgress
@@ -390,52 +389,50 @@ private fun TvRockerHalf(
     } else {
         RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp, bottomStart = 32.dp, bottomEnd = 32.dp)
     }
-    HoldTooltip(spokenLabel, pressed) {
-        Surface(
-            onClick = controller.click,
-            enabled = acceptsClick,
-            interactionSource = interactionSource,
-            shape = interpolatedShape(shape, RoundedCornerShape(20.dp), pressProgress.value),
-            color = Color.Transparent,
-            border = if (isLearningMode) BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)) else null,
-            modifier = controller.hapticModifier
-                .fillMaxWidth()
-                .then(if (isLearningMode) Modifier.padding(6.dp) else Modifier)
-                .remoteKeyPressScale(pressProgress)
-                .clearAndSetSemantics {
-                    role = Role.Button
-                    if (!enabled && onUnavailable == null) disabled()
-                    contentDescription = spokenLabel
-                    if (enabled) {
-                        onClick(action = controller.semanticsClick)
-                        if (!isLearningMode && onRepeatButton != null) {
-                            customActions = listOf(CustomAccessibilityAction(repeatActionLabel) { controller.accessibleRepeat() })
-                        }
-                    } else if (onUnavailable != null) {
-                        onClick(unavailableActionLabel, controller.diagnose)
-                        customActions = listOf(CustomAccessibilityAction(reasonActionLabel, controller.showReason))
+    Surface(
+        onClick = controller.click,
+        enabled = acceptsClick,
+        interactionSource = interactionSource,
+        shape = interpolatedShape(shape, RoundedCornerShape(20.dp), pressProgress.value),
+        color = Color.Transparent,
+        border = if (isLearningMode) BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)) else null,
+        modifier = controller.hapticModifier
+            .fillMaxWidth()
+            .then(if (isLearningMode) Modifier.padding(6.dp) else Modifier)
+            .remoteKeyPressScale(pressProgress)
+            .clearAndSetSemantics {
+                role = Role.Button
+                if (!enabled && onUnavailable == null) disabled()
+                contentDescription = spokenLabel
+                if (enabled) {
+                    onClick(action = controller.semanticsClick)
+                    if (!isLearningMode && onRepeatButton != null) {
+                        customActions = listOf(CustomAccessibilityAction(repeatActionLabel) { controller.accessibleRepeat() })
                     }
+                } else if (onUnavailable != null) {
+                    onClick(unavailableActionLabel, controller.diagnose)
+                    customActions = listOf(CustomAccessibilityAction(reasonActionLabel, controller.showReason))
                 }
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 64.dp)
-                    .padding(horizontal = 12.dp, vertical = 14.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically)
-            ) {
-                Icon(icon, contentDescription = null, tint = contentColor, modifier = Modifier.size(26.dp))
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = contentColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.clearAndSetSemantics {}
-                )
             }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 64.dp)
+                .padding(horizontal = 12.dp, vertical = 14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically)
+        ) {
+            Icon(icon, contentDescription = null, tint = contentColor, modifier = Modifier.size(26.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                color = contentColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.clearAndSetSemantics {}
+            )
         }
     }
 }

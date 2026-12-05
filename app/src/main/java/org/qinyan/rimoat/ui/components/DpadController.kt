@@ -160,41 +160,41 @@ private fun DpadKey(
             }
         }
     Box(modifier) {
-    HoldTooltip(spokenLabel, pressed) {
-    if (direction == DpadDirection.OK) {
-        val okLabel = stringResource(R.string.control_ok)
-        val content: @Composable () -> Unit = {
-            Text(
-                text = okLabel,
-                style = MaterialTheme.typography.titleMedium.copy(lineHeight = TextUnit.Unspecified),
-                maxLines = 1,
-                softWrap = false,
-                autoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = 16.sp, stepSize = 1.sp),
-                modifier = Modifier.padding(horizontal = 4.dp).clearAndSetSemantics {}
-            )
+        if (direction == DpadDirection.OK) {
+            val okLabel = stringResource(R.string.control_ok)
+            val content: @Composable () -> Unit = {
+                Text(
+                    text = okLabel,
+                    style = MaterialTheme.typography.titleMedium.copy(lineHeight = TextUnit.Unspecified),
+                    maxLines = 1,
+                    softWrap = false,
+                    autoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = 16.sp, stepSize = 1.sp),
+                    modifier = Modifier.padding(horizontal = 4.dp).clearAndSetSemantics {}
+                )
+            }
+            if (isLearningMode) OutlinedButton(
+                onClick = click, enabled = acceptsClick, modifier = keyModifier,
+                shape = pressShape, contentPadding = PaddingValues(0.dp), interactionSource = interactionSource
+            ) { content() }
+            else Button(
+                colors = if (enabled) ButtonDefaults.buttonColors() else ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
+                    contentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)),
+                onClick = click, enabled = acceptsClick, modifier = keyModifier,
+                shape = pressShape, contentPadding = PaddingValues(0.dp), interactionSource = interactionSource
+            ) { content() }
+        } else {
+            HoldTooltip(spokenLabel, pressed) {
+                val content: @Composable () -> Unit = {
+                    Icon(requireNotNull(direction.key.icon), contentDescription = null, modifier = Modifier.size(28.dp))
+                }
+                if (isLearningMode) OutlinedIconButton(
+                    onClick = click, enabled = acceptsClick, modifier = keyModifier,
+                    interactionSource = interactionSource, shape = pressShape, content = content
+                )
+                else IconButton(onClick = click, enabled = acceptsClick, modifier = keyModifier, interactionSource = interactionSource, shape = pressShape,
+                    colors = if (enabled) IconButtonDefaults.iconButtonColors() else IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)), content = content)
+            }
         }
-        if (isLearningMode) OutlinedButton(
-            onClick = click, enabled = acceptsClick, modifier = keyModifier,
-            shape = pressShape, contentPadding = PaddingValues(0.dp), interactionSource = interactionSource
-        ) { content() }
-        else Button(
-            colors = if (enabled) ButtonDefaults.buttonColors() else ButtonDefaults.buttonColors(
-                containerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
-                contentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)),
-            onClick = click, enabled = acceptsClick, modifier = keyModifier,
-            shape = pressShape, contentPadding = PaddingValues(0.dp), interactionSource = interactionSource
-        ) { content() }
-    } else {
-        val content: @Composable () -> Unit = {
-            Icon(requireNotNull(direction.key.icon), contentDescription = null, modifier = Modifier.size(28.dp))
-        }
-        if (isLearningMode) OutlinedIconButton(
-            onClick = click, enabled = acceptsClick, modifier = keyModifier,
-            interactionSource = interactionSource, shape = pressShape, content = content
-        )
-        else IconButton(onClick = click, enabled = acceptsClick, modifier = keyModifier, interactionSource = interactionSource, shape = pressShape,
-            colors = if (enabled) IconButtonDefaults.iconButtonColors() else IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)), content = content)
-    }
-    }
     }
 }
