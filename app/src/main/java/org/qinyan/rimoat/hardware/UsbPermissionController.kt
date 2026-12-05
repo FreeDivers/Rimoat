@@ -9,6 +9,9 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.hardware.usb.UsbManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import org.qinyan.rimoat.hardware.learning.UsbDeviceFilter
 import org.qinyan.rimoat.hardware.serial.UsbUartProtocol
@@ -26,23 +29,39 @@ data class UsbAccessState(
 )
 
 /** Permission discovery never opens or claims a USB interface. */
-class UsbPermissionController(private val context: Context, private val onChanged: () -> Unit) {
-    companion object { const val ACTION = "org.qinyan.rimoat.USB_PERMISSION" }
+class UsbPermissionController internal constructor(
+    private val context: Context,
+    private val uptimeMillis: () -> Long = { SystemClock.uptimeMillis() },
+    private val pendingTimeoutMs: Long = PENDING_TIMEOUT_MS,
+    private val resumePendingTimeoutMs: Long = RESUME_PENDING_TIMEOUT_MS,
+    private val onChanged: () -> Unit
+) {
+    constructor(context: Context, onChanged: () -> Unit) : this(
+        context = context,
+        uptimeMillis = { SystemClock.uptimeMillis() },
+        pendingTimeoutMs = PENDING_TIMEOUT_MS,
+        resumePendingTimeoutMs = RESUME_PENDING_TIMEOUT_MS,
+        onChanged = onChanged
+    )
+    companion object {
+        const val ACTION = "org.qinyan.rimoat.USB_PERMISSION"
+        const val PENDING_TIMEOUT_MS = 30_000L
+        const val RESUME_PENDING_TIMEOUT_MS = 2_000L
+    }
+
     private val manager = context.getSystemService(Context.USB_SERVICE) as? UsbManager
     private val _devices = MutableStateFlow<List<UsbAccessState>>(emptyList())
     val devices = _devices.asStateFlow()
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val pendingExpiryCheck = Runnable { refresh() }
     private var pendingName: String? = null
+    private var pendingSinceUptimeMs: Long = 0L
+    private var foregroundResumeSinceUptimeMs: Long = 0L
+    private var closed = false
     private val deniedNames = mutableSetOf<String>()
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            if (intent?.action == ACTION) {
-                pendingName?.let { name ->
-                    val device = manager?.deviceList?.get(name)
-                    if (device != null && manager?.hasPermission(device) != true) deniedNames.add(name)
-                }
-                pendingName = null
-            }
-            refresh()
+            onPermissionResult(intent)
             onChanged()
         }
     }
@@ -57,15 +76,77 @@ class UsbPermissionController(private val context: Context, private val onChange
     }
 
     @Synchronized
-    fun refresh() {
+    private fun clearPendingLocked() {
+        pendingName = null
+        pendingSinceUptimeMs = 0L
+        foregroundResumeSinceUptimeMs = 0L
+        mainHandler.removeCallbacks(pendingExpiryCheck)
+    }
+
+    @Synchronized
+    private fun schedulePendingCheckLocked(delayMs: Long) {
+        if (closed) return
+        mainHandler.removeCallbacks(pendingExpiryCheck)
+        mainHandler.postDelayed(pendingExpiryCheck, delayMs.coerceAtLeast(0L))
+    }
+
+    @Synchronized
+    private fun clearExpiredPendingLocked(nowUptimeMs: Long, fromForegroundResume: Boolean) {
+        if (pendingName == null) return
+        val pendingElapsed = nowUptimeMs - pendingSinceUptimeMs
+        if (pendingElapsed < 0L || pendingElapsed >= pendingTimeoutMs) {
+            clearPendingLocked()
+            return
+        }
+        if (fromForegroundResume && foregroundResumeSinceUptimeMs == 0L) {
+            foregroundResumeSinceUptimeMs = nowUptimeMs
+            val remainingTimeoutMs = (pendingTimeoutMs - pendingElapsed).coerceAtLeast(0L)
+            schedulePendingCheckLocked(minOf(resumePendingTimeoutMs, remainingTimeoutMs))
+            return
+        }
+        if (foregroundResumeSinceUptimeMs != 0L) {
+            val resumeElapsed = nowUptimeMs - foregroundResumeSinceUptimeMs
+            if (resumeElapsed < 0L || resumeElapsed >= resumePendingTimeoutMs) {
+                clearPendingLocked()
+            }
+        }
+    }
+
+    @Synchronized
+    private fun onPermissionResult(intent: Intent?) {
+        if (intent?.action == ACTION) {
+            pendingName?.let { name ->
+                val device = manager?.deviceList?.get(name)
+                if (device != null && manager?.hasPermission(device) != true) {
+                    deniedNames.add(name)
+                } else {
+                    deniedNames.remove(name)
+                }
+            }
+            clearPendingLocked()
+        }
+        refresh()
+    }
+
+    @Synchronized
+    fun refresh(fromForegroundResume: Boolean = false) {
+        val nowUptimeMs = uptimeMillis()
+        clearExpiredPendingLocked(nowUptimeMs, fromForegroundResume)
         val connected = manager?.deviceList?.values.orEmpty()
             .filter { UsbDeviceFilter.isSupported(it) || UsbUartProtocol.isSerialDevice(it) }
             .sortedBy { it.deviceName }
         val names = connected.map { it.deviceName }.toSet()
         deniedNames.retainAll(names)
-        if (pendingName !in names) pendingName = null
+        val activePending = pendingName
+        if (activePending != null) {
+            val pendingDevice = connected.firstOrNull { it.deviceName == activePending }
+            if (pendingDevice == null || manager?.hasPermission(pendingDevice) == true) {
+                clearPendingLocked()
+            }
+        }
         _devices.value = connected.map { device ->
             val granted = manager?.hasPermission(device) == true
+            if (granted) deniedNames.remove(device.deviceName)
             val rawProductName = try {
                 device.productName?.trim()?.takeIf { it.isNotEmpty() }
             } catch (_: Throwable) {
@@ -87,26 +168,49 @@ class UsbPermissionController(private val context: Context, private val onChange
         }
     }
 
-    @Synchronized
     fun request(deviceName: String) {
-        val usb = manager ?: return
-        if (pendingName != null) return
-        val device = usb.deviceList[deviceName] ?: run { refresh(); return }
-        if (usb.hasPermission(device)) { refresh(); onChanged(); return }
-        val mutable = if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
-        val reply = PendingIntent.getBroadcast(context, device.deviceId,
-            Intent(ACTION).setPackage(context.packageName), PendingIntent.FLAG_UPDATE_CURRENT or mutable)
-        pendingName = deviceName
-        deniedNames.remove(deviceName)
-        refresh()
-        try {
-            usb.requestPermission(device, reply)
-        } catch (_: Exception) {
-            pendingName = null
-            deniedNames.add(deviceName)
-            refresh()
+        val alreadyGranted = synchronized(this) {
+            val usb = manager ?: return
+            val nowUptimeMs = uptimeMillis()
+            clearExpiredPendingLocked(nowUptimeMs, fromForegroundResume = false)
+            if (pendingName != null) return
+            val device = usb.deviceList[deviceName] ?: run { refresh(); return }
+            if (usb.hasPermission(device)) {
+                deniedNames.remove(deviceName)
+                refresh()
+                true
+            } else {
+                val mutable = if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
+                val reply = PendingIntent.getBroadcast(
+                    context,
+                    device.deviceId,
+                    Intent(ACTION).setPackage(context.packageName),
+                    PendingIntent.FLAG_UPDATE_CURRENT or mutable
+                )
+                pendingName = deviceName
+                pendingSinceUptimeMs = nowUptimeMs
+                foregroundResumeSinceUptimeMs = 0L
+                deniedNames.remove(deviceName)
+                schedulePendingCheckLocked(pendingTimeoutMs)
+                refresh()
+                try {
+                    usb.requestPermission(device, reply)
+                } catch (_: Exception) {
+                    clearPendingLocked()
+                    deniedNames.add(deviceName)
+                    refresh()
+                }
+                false
+            }
         }
+        if (alreadyGranted) onChanged()
     }
 
-    fun close() { context.unregisterReceiver(receiver) }
+    fun close() {
+        synchronized(this) {
+            closed = true
+            mainHandler.removeCallbacks(pendingExpiryCheck)
+        }
+        context.unregisterReceiver(receiver)
+    }
 }

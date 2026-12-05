@@ -172,13 +172,13 @@ class IrTransmitterManager(
         }
     }
 
-    suspend fun refreshHardware() = withContext(Dispatchers.IO) {
+    suspend fun refreshHardware(fromForegroundResume: Boolean = false) = withContext(Dispatchers.IO) {
         hardwareRefreshMutex.withLock {
-            refreshHardwareLocked()
+            refreshHardwareLocked(fromForegroundResume)
         }
     }
 
-    private fun refreshHardwareLocked() {
+    private fun refreshHardwareLocked(fromForegroundResume: Boolean = false) {
         val sharedUsbDevices = try {
             (appContext.getSystemService(Context.USB_SERVICE) as? UsbManager)?.deviceList?.values
         } catch (_: Throwable) {
@@ -188,7 +188,9 @@ class IrTransmitterManager(
         try { elkSmartTransmitter.refreshState(sharedUsbDevices) } catch (_: Throwable) {}
         try { usbSerialTransmitter.refreshState() } catch (_: Throwable) {}
         try {
-            if (usbPermissionsLazy.isInitialized()) usbPermissionsLazy.value.refresh()
+            if (usbPermissionsLazy.isInitialized()) {
+                usbPermissionsLazy.value.refresh(fromForegroundResume = fromForegroundResume)
+            }
         } catch (_: Throwable) {}
         try { audioTransmitter.refreshState() } catch (_: Throwable) {}
         try { builtInTransmitter.checkHardwareAvailability() } catch (_: Throwable) {}

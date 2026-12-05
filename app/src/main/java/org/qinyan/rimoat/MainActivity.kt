@@ -78,7 +78,7 @@ class MainActivity : AppCompatActivity() {
             app.applicationScope.launch { app.widgets.configurationChanged() }
             if (!justCreatedProcess) {
                 app.applicationScope.launch(Dispatchers.IO) {
-                    app.transmitterManager.refreshHardware()
+                    app.transmitterManager.refreshHardware(fromForegroundResume = true)
                 }
                 app.refreshShortcuts()
             }
