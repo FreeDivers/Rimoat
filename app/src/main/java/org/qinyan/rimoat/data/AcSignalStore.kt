@@ -92,7 +92,7 @@ class AcSignalStore(private val context: Context) : AcSignalEncoder {
         val keys = featureKeysByProtocol[protocol] ?: emptySet()
         val computed = AcAction.entries.filterTo(LinkedHashSet()) {
             it.keyType in keys &&
-                (NativeAcEncoder.available || it.ordinal <= AcAction.MODE.ordinal) &&
+                (NativeAcEncoder.available || it.ordinal <= LEGACY_MAX_ACTION_ORDINAL) &&
                 (it != AcAction.TIMER || AcTimerOptions.forProtocol(protocol).isNotEmpty())
         }
         synchronized(availableActionsCache) {
@@ -108,7 +108,7 @@ class AcSignalStore(private val context: Context) : AcSignalEncoder {
         if (action.keyType !in keys) return AcUnavailableReason.MISSING_SIGNAL
         if (action == AcAction.TIMER && AcTimerOptions.forProtocol(protocol, settings.powerOn).isEmpty())
             return AcUnavailableReason.STATE_RESTRICTED
-        if (!NativeAcEncoder.available && (action.ordinal > AcAction.MODE.ordinal || !settings.isLegacyState()))
+        if (!NativeAcEncoder.available && (action.ordinal > LEGACY_MAX_ACTION_ORDINAL || !settings.isLegacyState()))
             return AcUnavailableReason.ENCODER_UNAVAILABLE
         return super.unavailableReason(protocol, settings, action)
     }
@@ -291,7 +291,7 @@ class AcSignalStore(private val context: Context) : AcSignalEncoder {
             synchronized(encodedFramesCache) { encodedFramesCache[cacheKey] = frames }
             return frames.isNotEmpty()
         }
-        if (!settings.isLegacyState() || action.ordinal > AcAction.SWING.ordinal) return false
+        if (!settings.isLegacyState() || action.ordinal > LEGACY_MAX_ACTION_ORDINAL) return false
         val bits = stateBitsFor(protocol)
         if (!bits.get(settings.stateKey(action))) return false
         if (action == AcAction.POWER_ON) {
@@ -316,7 +316,7 @@ class AcSignalStore(private val context: Context) : AcSignalEncoder {
                 synchronized(encodedFramesCache) { encodedFramesCache[cacheKey] = frames }
                 return@withContext cloneFrames(frames)
             }
-            check(settings.isLegacyState() && action.ordinal <= AcAction.SWING.ordinal) { AppStrings.get(R.string.msg_ac_full_encoder_required) }
+            check(settings.isLegacyState() && action.ordinal <= LEGACY_MAX_ACTION_ORDINAL) { AppStrings.get(R.string.msg_ac_full_encoder_required) }
             val database = db()
             fun frame(key: Int): IrSignal.Raw = database.rawQuery(
                 "SELECT frequency, pattern FROM states JOIN frames ON frames.id=frame_id WHERE protocol_id=? AND state_key=?",
@@ -353,6 +353,7 @@ class AcSignalStore(private val context: Context) : AcSignalEncoder {
     }
 
     companion object {
+        private val LEGACY_MAX_ACTION_ORDINAL = AcAction.SWING.ordinal
         internal const val DB_FILE_NAME = "ac_states_v2.db"
         private const val ASSET_DB_NAME = "ac_states.db"
         internal const val META_PREFS_NAME = "ir_db_meta"

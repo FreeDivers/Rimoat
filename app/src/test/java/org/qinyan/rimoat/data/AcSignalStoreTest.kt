@@ -7,6 +7,8 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -186,5 +188,37 @@ class AcSignalStoreTest {
 
         assertEquals(1, encoded.size)
         assertTrue(encoded.first().patternMicros.contentEquals(intArrayOf(markerPulse, markerPulse)))
+    }
+
+    @Test
+    fun fallbackOfflineBoundaryIncludesFanAndSwingAndRejectsBeyondSwing() = runBlocking {
+        val swingProtocolId = 628
+        val store = newStore()
+
+        val actions = store.availableActions(swingProtocolId)
+        assertTrue("Fallback offline store should expose FAN", AcAction.FAN in actions)
+        assertTrue("Fallback offline store should expose SWING", AcAction.SWING in actions)
+        assertFalse(
+            "Fallback offline store should not expose actions beyond SWING",
+            AcAction.HORIZONTAL_SWING in actions
+        )
+
+        assertNotEquals(
+            AcUnavailableReason.ENCODER_UNAVAILABLE,
+            store.unavailableReason(swingProtocolId, sampleSettings, AcAction.FAN)
+        )
+        assertNotEquals(
+            AcUnavailableReason.ENCODER_UNAVAILABLE,
+            store.unavailableReason(swingProtocolId, sampleSettings, AcAction.SWING)
+        )
+        assertEquals(
+            AcUnavailableReason.ENCODER_UNAVAILABLE,
+            store.unavailableReason(swingProtocolId, sampleSettings, AcAction.HORIZONTAL_SWING)
+        )
+        assertFalse(store.supportsAction(swingProtocolId, sampleSettings, AcAction.HORIZONTAL_SWING))
+
+        assertTrue(store.supportsAction(protocolId, sampleSettings, AcAction.FAN))
+        assertNull(store.unavailableReason(protocolId, sampleSettings, AcAction.FAN))
+        assertTrue(store.encode(protocolId, sampleSettings, AcAction.FAN).isNotEmpty())
     }
 }
