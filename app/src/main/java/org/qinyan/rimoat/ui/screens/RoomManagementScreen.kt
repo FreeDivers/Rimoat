@@ -64,6 +64,8 @@ fun RoomManagementScreen(viewModel: RoomViewModel, onBack: () -> Unit) {
     var oldName by rememberSaveable { mutableStateOf<String?>(null) }
     var name by rememberSaveable { mutableStateOf("") }
     var removing by rememberSaveable { mutableStateOf<String?>(null) }
+    var removingBusy by remember(removing) { mutableStateOf(false) }
+    var removingError by remember(removing) { mutableStateOf<org.qinyan.rimoat.i18n.UiText?>(null) }
     var movingRemote by rememberSaveable { mutableStateOf<String?>(null) }
     val wide = rememberWideLayout()
     val roomsScroll = rememberLazyListState()
@@ -420,16 +422,34 @@ fun RoomManagementScreen(viewModel: RoomViewModel, onBack: () -> Unit) {
         },
         confirmButton = { TextButton(onClick = { editingBusy = true; editingError = null; viewModel.editRoom(oldName, name, onError = { editingError = it; editingBusy = false }) { if (selected == oldName && oldName != null) selected = name.trim(); edit = false } }, enabled = !editingBusy && name.isNotBlank(), shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.screen_save)) } },
         dismissButton = { TextButton(onClick = { edit = false }, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.screen_cancel)) } })
-    if (active) removing?.let { room -> MotionAlertDialog(onDismissRequest = { removing = null }, title = { Text(stringResource(R.string.screen_remove_room_question, room)) },
-        text = { Text(stringResource(R.string.screen_keep_unassigned)) },
-        confirmButton = { TextButton(onClick = {
-            val remaining = rooms.filterNot { it == room }
-            val next = remaining.getOrNull(rooms.indexOf(room).coerceAtMost((remaining.size - 1).coerceAtLeast(0))).orEmpty()
-            viewModel.editRoom(room, null) { removing = null; selected = if (wide) next else null; assigning = false }
+    if (active) removing?.let { room -> MotionAlertDialog(
+        onDismissRequest = { if (!removingBusy) removing = null },
+        title = { Text(stringResource(R.string.screen_remove_room_question, room)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(stringResource(R.string.screen_keep_unassigned))
+                InlineNotice(removingError) {
+                    Text(it.asString(), Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                }
+            }
         },
+        confirmButton = { TextButton(
+            onClick = {
+                if (removingBusy) return@TextButton
+                removingBusy = true
+                removingError = null
+                val remaining = rooms.filterNot { it == room }
+                val next = remaining.getOrNull(rooms.indexOf(room).coerceAtMost((remaining.size - 1).coerceAtLeast(0))).orEmpty()
+                viewModel.editRoom(room, null, onError = { removingError = it; removingBusy = false }) {
+                    removing = null; selected = if (wide) next else null; assigning = false
+                }
+            },
+            enabled = !removingBusy,
+            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
             shapes = ButtonDefaults.shapes()
-        ) { Text(stringResource(R.string.screen_remove), color = MaterialTheme.colorScheme.error) } },
-        dismissButton = { TextButton(onClick = { removing = null }, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.screen_cancel)) } }) }
+        ) { Text(stringResource(R.string.screen_remove)) } },
+        dismissButton = { TextButton(onClick = { removing = null }, enabled = !removingBusy, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.screen_cancel)) } }
+    ) }
     if (active) remotes.firstOrNull { it.id == movingRemote }?.let { remote ->
         MotionAlertDialog(onDismissRequest = { movingRemote = null }, title = { Text(stringResource(R.string.screen_move_to_room)) },
             text = {
