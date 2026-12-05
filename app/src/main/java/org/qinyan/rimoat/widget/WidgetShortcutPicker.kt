@@ -90,7 +90,8 @@ internal fun WidgetShortcutPicker(
                     itemsIndexed(snapshot.profiles, key = { _, profile -> profile.id }) { index, profile ->
                         ExpressiveSingleChoiceRow(
                             title = profile.name, description = profile.room.takeIf(String::isNotBlank),
-                            icon = getCategoryIcon(profile), index = index, count = snapshot.profiles.size,
+                            icon = getCategoryIcon(profile), iconShape = MaterialTheme.shapes.medium,
+                            index = index, count = snapshot.profiles.size,
                             selected = profile.id == currentDraft.remoteId,
                             onClick = {
                                 when {
@@ -134,7 +135,7 @@ internal fun WidgetShortcutPicker(
                         itemsIndexed(snapshot.profiles, key = { _, profile -> profile.id }) { index, profile ->
                             ExpressiveSingleChoiceRow(
                                 title = profile.name, description = profile.room.takeIf(String::isNotBlank),
-                                icon = getCategoryIcon(profile),
+                                icon = getCategoryIcon(profile), iconShape = MaterialTheme.shapes.medium,
                                 index = index, count = snapshot.profiles.size,
                                 selected = profile.id == selectedProfile?.id,
                                 onClick = { onChooseRemote(profile.id) }

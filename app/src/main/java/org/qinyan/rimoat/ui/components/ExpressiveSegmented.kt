@@ -118,6 +118,7 @@ fun ExpressiveSingleChoiceRow(
     description: String? = null,
     enabled: Boolean = true,
     icon: ImageVector? = null,
+    iconShape: Shape = CircleShape,
     footer: (@Composable ColumnScope.() -> Unit)? = null
 ) {
     val motion = AppMotion.current
@@ -173,7 +174,7 @@ fun ExpressiveSingleChoiceRow(
                 leadingContent = icon?.let {
                     {
                         Surface(
-                            shape = CircleShape,
+                            shape = iconShape,
                             color = iconContainer,
                             contentColor = iconTint,
                             modifier = Modifier.size(36.dp)
