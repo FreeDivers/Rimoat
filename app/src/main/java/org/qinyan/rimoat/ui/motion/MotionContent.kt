@@ -17,6 +17,8 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -103,6 +105,8 @@ fun <T : Any> MotionContent(
     onBack: () -> Unit = {},
     retain: (T) -> Boolean = { false },
     discardSavedStateOnExit: (T) -> Boolean = { false },
+    discardSavedStateOnBack: Boolean = true,
+    retainedSavedStateKeys: ((T) -> Set<String>)? = null,
     transitionStyle: (T, T) -> MotionTransitionStyle = { _, _ -> MotionTransitionStyle.SLIDE },
     content: @Composable (T) -> Unit
 ) {
@@ -114,7 +118,19 @@ fun <T : Any> MotionContent(
     val latestTarget by rememberUpdatedState(targetState)
     val latestBack by rememberUpdatedState(backTarget)
     val latestOnBack by rememberUpdatedState(onBack)
+    val latestContentKey by rememberUpdatedState(contentKey)
+    val latestIsBack by rememberUpdatedState(isBack)
+    val latestRetain by rememberUpdatedState(retain)
+    val latestDiscardOnExit by rememberUpdatedState(discardSavedStateOnExit)
+    val latestDiscardOnBack by rememberUpdatedState(discardSavedStateOnBack)
+    val latestRetainedKeys by rememberUpdatedState(retainedSavedStateKeys)
     val savedState = rememberSaveableStateHolder()
+    val savedKeys = rememberSaveable(
+        saver = listSaver<MutableSet<String>, String>(
+            save = { it.toList() },
+            restore = { it.toMutableSet() }
+        )
+    ) { mutableSetOf() }
     var settled by remember { mutableStateOf(targetState) }
     var scene by remember { mutableStateOf<Scene<T>?>(null) }
     var pendingBack by remember { mutableStateOf<Scene<T>?>(null) }
@@ -258,15 +274,30 @@ fun <T : Any> MotionContent(
     }
 
     val currentScene = scene
+    val isSettled = currentScene == null && contentKey(settled) == targetKey
+    LaunchedEffect(targetKey, isSettled, active) {
+        if (!active || !isSettled) return@LaunchedEffect
+        val allowedKeys = latestRetainedKeys?.invoke(latestTarget) ?: return@LaunchedEffect
+        val activePageKeys = retained.map(latestContentKey).toSet() + targetKey
+        savedKeys.toList().forEach { key ->
+            if (key !in allowedKeys && key !in activePageKeys) {
+                savedState.removeState(key)
+                savedKeys.remove(key)
+            }
+        }
+    }
     val visiblePages = if (currentScene == null) listOf(settled) else listOf(currentScene.from, currentScene.to)
     val pages = (retained + visiblePages).distinctBy(contentKey)
     Box(modifier.fillMaxSize().clipToBounds()) {
         for (page in pages) {
             val pageKey = contentKey(page)
+            val currentPage = if (pageKey == targetKey) targetState else page
             val visible = visiblePages.any { contentKey(it) == pageKey }
             val outgoing = currentScene != null && pageKey == contentKey(currentScene.from)
             val interactive = active && visible && currentScene == null && pageKey == targetKey
             key(pageKey) {
+                val latestPage by rememberUpdatedState(currentPage)
+                SideEffect { savedKeys.add(pageKey) }
                 var pageHasFocus by remember { mutableStateOf(false) }
                 val isPageTarget = pageKey == targetKey
                 LaunchedEffect(isPageTarget, pageHasFocus) {
@@ -275,10 +306,22 @@ fun <T : Any> MotionContent(
                         focusManager.clearFocus(force = true)
                     }
                 }
-                if (discardSavedStateOnExit(page)) {
-                    DisposableEffect(pageKey) {
-                        onDispose {
-                            if (contentKey(latestTarget) != pageKey) savedState.removeState(pageKey)
+                DisposableEffect(pageKey) {
+                    onDispose {
+                        val destination = latestTarget
+                        val destinationKey = latestContentKey(destination)
+                        if (destinationKey != pageKey) {
+                            val exitingPage = latestPage
+                            val allowedKeys = latestRetainedKeys?.invoke(destination)
+                            val shouldDiscard = !latestRetain(exitingPage) && (
+                                latestDiscardOnExit(exitingPage) ||
+                                (latestDiscardOnBack && latestIsBack(exitingPage, destination)) ||
+                                (allowedKeys != null && pageKey !in allowedKeys)
+                            )
+                            if (shouldDiscard) {
+                                savedState.removeState(pageKey)
+                                savedKeys.remove(pageKey)
+                            }
                         }
                     }
                 }
@@ -289,7 +332,7 @@ fun <T : Any> MotionContent(
                 ) {
                     savedState.SaveableStateProvider(pageKey) {
                         CompositionLocalProvider(LocalMotionActive provides interactive) {
-                            content(if (pageKey == targetKey) targetState else page)
+                            content(currentPage)
                         }
                     }
                 }

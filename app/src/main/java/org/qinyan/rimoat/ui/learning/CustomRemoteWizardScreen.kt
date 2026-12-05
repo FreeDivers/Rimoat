@@ -149,15 +149,27 @@ fun CustomRemoteWizardScreen(viewModel: CustomRemoteWizardViewModel, onBack: () 
         onDismiss = { pickReceiver = false }
     )
     BackHandler(enabled = active && (state.isSaving || state.isRestoring)) { }
-    MotionContent(targetState = pickBrand, contentKey = { if (it) "brand" else "wizard" },
-        isBack = { from, to -> from && !to }, backTarget = if (pickBrand) false else null,
-        onBack = { pickBrand = false }) { brandPage ->
+    MotionContent(
+        targetState = pickBrand,
+        contentKey = { if (it) "brand" else "wizard" },
+        isBack = { from, to -> from && !to },
+        backTarget = if (pickBrand) false else null,
+        onBack = { pickBrand = false },
+        retainedSavedStateKeys = { if (it) setOf("wizard", "brand") else setOf("wizard") }
+    ) { brandPage ->
     if (brandPage) {
         WizardBrandPicker(viewModel, state, wide, onBack = { pickBrand = false })
     } else {
-    MotionContent(targetState = state, contentKey = { it.motionKey },
+    MotionContent(
+        targetState = state,
+        contentKey = { it.motionKey },
         isBack = { from, to -> to.step.ordinal < from.step.ordinal },
-        backTarget = state.backPreview(), onBack = { viewModel.handleBack() }) { page ->
+        backTarget = state.backPreview(),
+        onBack = { viewModel.handleBack() },
+        retainedSavedStateKeys = { current ->
+            WizardStep.entries.filter { it.ordinal <= current.step.ordinal }.map { it.name }.toSet()
+        }
+    ) { page ->
         val portraitScroll = rememberLazyListState()
         val scrollBehavior = rememberContentTopAppBarScrollBehavior(
             portraitScroll, enabled = !wide && !page.isRestoring && page.step != WizardStep.LEARNING

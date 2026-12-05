@@ -142,13 +142,6 @@ fun AddRemoteScreen(
     var saveCompleted by remember(uiState.sessionRevision) { mutableStateOf(false) }
     var previewCardBounds by remember { mutableStateOf<Rect?>(null) }
     val blocked = uiState.isSaving || uiState.isSendingTest || saveCompleted
-    // Keep the brand position outside the animated step so returning from matching restores it.
-    val brandListState = rememberSaveable(
-        uiState.sessionRevision,
-        uiState.selectedCategory?.id,
-        uiState.brandSearchQuery,
-        saver = LazyListState.Saver
-    ) { LazyListState() }
     BackHandler(enabled = screenActive && blocked) { }
     MotionContent(
         targetState = uiState,
@@ -156,7 +149,10 @@ fun AddRemoteScreen(
         isBack = { from, to -> to.step.ordinal < from.step.ordinal },
         backTarget = if (blocked) null else uiState.backPreview(),
         onBack = { viewModel.handleBack() },
-        discardSavedStateOnExit = { it.step == AddRemoteStep.CONFIRM }
+        discardSavedStateOnExit = { it.step == AddRemoteStep.CONFIRM },
+        retainedSavedStateKeys = { state ->
+            AddRemoteStep.entries.filter { it.ordinal <= state.step.ordinal }.map { it.name }.toSet()
+        }
     ) { stepState ->
         val title = when (stepState.step) {
             AddRemoteStep.CATEGORY -> chooseCategoryTitle(stepState.lockedBrand)
@@ -172,6 +168,12 @@ fun AddRemoteScreen(
         }
 
         val categoryGridState = rememberLazyGridState()
+        val brandListState = rememberSaveable(
+            stepState.sessionRevision,
+            stepState.selectedCategory?.id,
+            stepState.brandSearchQuery,
+            saver = LazyListState.Saver
+        ) { LazyListState() }
         val scrollContent = when (stepState.step) {
             AddRemoteStep.CATEGORY -> categoryGridState.takeUnless {
                 stepState.isLoading && stepState.categories.isEmpty()

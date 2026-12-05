@@ -399,6 +399,7 @@ internal fun AppNavHost(
         discardSavedStateOnExit = {
             it is AppScreen.RemoteControl || it is AppScreen.CustomRemoteWizard || it is AppScreen.AddRemote
         },
+        retainedSavedStateKeys = { it.ancestorMotionKeys(wide) },
         transitionStyle = { from, to ->
             if (from == AppScreen.AddRemote && to == AppScreen.RemoteList &&
                 pendingCardFlight?.let { it.animationsEnabled && it.startBoundsInRoot != null } == true

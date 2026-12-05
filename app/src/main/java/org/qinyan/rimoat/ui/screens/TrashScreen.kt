@@ -62,7 +62,6 @@ fun TrashScreen(viewModel: TrashViewModel, onBack: () -> Unit) {
     var selectedIndex by rememberSaveable { mutableIntStateOf(0) }
     val wide = rememberWideLayout()
     val listState = rememberLazyListState()
-    val detailScroll = rememberScrollState()
     val entries = trash.orEmpty()
     val selectedEntry = entries.firstOrNull { it.entryId == selectedEntryId } ?: entries.getOrNull(selectedIndex.coerceAtMost((entries.size - 1).coerceAtLeast(0)))
     LaunchedEffect(entries) { selectedEntryId = selectedEntry?.entryId }
@@ -168,6 +167,7 @@ fun TrashScreen(viewModel: TrashViewModel, onBack: () -> Unit) {
                     exitSpec = fadeSpec
                 ) { entry ->
                     if (entry != null) {
+                        val detailScroll = rememberScrollState()
                         Column(Modifier.fillMaxSize().verticalScroll(detailScroll)) {
                             Surface(
                                 shape = ExpressiveShapeTokens.Card24,

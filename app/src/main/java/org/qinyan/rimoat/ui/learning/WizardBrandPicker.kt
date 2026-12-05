@@ -66,7 +66,7 @@ internal fun WizardBrandPicker(
     val category = remember(type, label) {
         org.qinyan.rimoat.data.db.IrCategory(0, label, "", type.catalogCode)
     }
-    val brandListState = rememberLazyListState()
+    val brandListState = rememberSaveable(query, saver = LazyListState.Saver) { LazyListState() }
     val brandScrollBehavior = rememberContentTopAppBarScrollBehavior(
         brandListState, enabled = !wide && filteredBrands.isNotEmpty()
     )

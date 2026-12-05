@@ -106,6 +106,26 @@ class MotionNavigationTest {
         assertEquals(AppScreen.OpenSourceLicenses, AppScreen.LibraryLicense("library").backDestination(wide = false))
     }
 
+    @Test fun ancestorMotionKeysIncludeFullBackChainAcrossNarrowAndWideLayouts() {
+        assertEquals(setOf("list"), AppScreen.RemoteList.ancestorMotionKeys())
+        assertEquals(setOf("settings", "list"), AppScreen.Settings.ancestorMotionKeys())
+        assertEquals(setOf("about", "settings", "list"), AppScreen.About.ancestorMotionKeys())
+        assertEquals(setOf("licenses", "about", "settings", "list"), AppScreen.OpenSourceLicenses.ancestorMotionKeys())
+        assertEquals(
+            setOf("licenses", "about", "settings", "list"),
+            AppScreen.LibraryLicense("androidx.core:core").ancestorMotionKeys(wide = false)
+        )
+        assertEquals(
+            setOf("licenses", "about", "settings", "list"),
+            AppScreen.LibraryLicense("androidx.core:core").ancestorMotionKeys(wide = true)
+        )
+        assertEquals(setOf("rooms", "settings", "list"), AppScreen.Rooms.ancestorMotionKeys())
+        assertEquals(setOf("rooms", "list"), AppScreen.SearchRooms.ancestorMotionKeys())
+        assertEquals(setOf("trash", "settings", "list"), AppScreen.Trash.ancestorMotionKeys())
+        assertEquals(setOf("add", "list"), AppScreen.AddRemote.ancestorMotionKeys())
+        assertEquals(setOf("control:tv", "list"), AppScreen.RemoteControl("tv").ancestorMotionKeys())
+    }
+
     @Test fun reviewBackPreviewsTheActualLastLearningIndex() {
         val review = CustomRemoteWizardUiState(step = WizardStep.REVIEW,
             keyQueue = List(4) { WizardKeyItem(label = "$it") }, currentIndex = 2)

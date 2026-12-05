@@ -17,7 +17,6 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -105,7 +104,6 @@ private fun OpenSourceLicensesContent(
     val wide = rememberWideLayout()
     val listState = rememberLazyListState()
     val listTopBarState = rememberTopAppBarState()
-    val detailStates = rememberSaveableStateHolder()
     val catalog = result?.getOrNull()
     val libraries = remember(catalog, isDebug) { catalog?.libraries.orEmpty().filter { isDebug || !it.debugOnly } }
     var selectedId by rememberSaveable { mutableStateOf(libraryId) }
@@ -272,7 +270,7 @@ private fun OpenSourceLicensesContent(
                                             textAlign = TextAlign.Center,
                                             modifier = Modifier.padding(24.dp)
                                         )
-                                    } else detailStates.SaveableStateProvider(shownLibrary.id) {
+                                    } else key(shownLibrary.id) {
                                         val detailState = rememberLazyListState()
                                         LazyColumn(Modifier.fillMaxSize(), state = detailState, contentPadding = paneContentPadding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                             item {

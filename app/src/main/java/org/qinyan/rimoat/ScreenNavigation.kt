@@ -21,3 +21,12 @@ internal fun AppScreen.backDestination(wide: Boolean = false): AppScreen? = when
     AppScreen.RemoteList -> null // Leave root back to Android's back-to-home animation.
     else -> AppScreen.RemoteList
 }
+
+internal fun AppScreen.ancestorMotionKeys(wide: Boolean = false): Set<String> = buildSet {
+    val visited = mutableSetOf<AppScreen>()
+    var cursor: AppScreen? = this@ancestorMotionKeys
+    while (cursor != null && visited.add(cursor)) {
+        add(cursor.motionKey())
+        cursor = cursor.backDestination(wide)
+    }
+}

@@ -70,8 +70,6 @@ fun RoomManagementScreen(viewModel: RoomViewModel, onBack: () -> Unit) {
     val wide = rememberWideLayout()
     val roomsScroll = rememberLazyListState()
     val assigningRoomsScroll = rememberLazyListState()
-    val membersScroll = rememberLazyListState()
-    val assignmentScroll = rememberLazyListState()
     var previousAssigning by remember { mutableStateOf(assigning) }
     val currentRoom = if (wide) selected?.takeIf { it.isBlank() || it in rooms } ?: rooms.firstOrNull().orEmpty() else selected
     LaunchedEffect(wide, rooms) {
@@ -90,12 +88,24 @@ fun RoomManagementScreen(viewModel: RoomViewModel, onBack: () -> Unit) {
     fun back() { if (assigning) assigning = false else if (wide) onBack() else if (selected != null) selected = null else onBack() }
     val allRooms = rooms + ""
     ProvideExpressiveCanvas {
-    MotionContent(page, contentKey = { if (wide) "wide:${it.assigning}" else "${it.room != null}:${it.assigning}" },
+    MotionContent(
+        page,
+        contentKey = { if (wide) "wide:${it.assigning}" else "${it.room != null}:${it.assigning}" },
         isBack = { from, to -> to.room == null || (from.assigning && !to.assigning) },
         backTarget = if (assigning) RoomPage(currentRoom) else if (!wide && selected != null) RoomPage(null) else null,
-        onBack = ::back) { destination ->
+        onBack = ::back,
+        retainedSavedStateKeys = { dest ->
+            if (wide) {
+                if (dest.assigning) setOf("wide:false", "wide:true") else setOf("wide:false")
+            } else when {
+                dest.room == null -> setOf("false:false")
+                dest.assigning -> setOf("false:false", "true:false", "true:true")
+                else -> setOf("false:false", "true:false")
+            }
+        }
+    ) { destination ->
         val roomListState = if (destination.assigning) assigningRoomsScroll else roomsScroll
-        val memberListState = if (destination.assigning) assignmentScroll else membersScroll
+        val narrowMemberListState = rememberLazyListState()
         val room = destination.room
         val members = remotesByRoom[room].orEmpty()
         val isRoomListRoot = !wide && room == null
@@ -324,8 +334,9 @@ fun RoomManagementScreen(viewModel: RoomViewModel, onBack: () -> Unit) {
                         enterSpec = fadeSpec,
                         exitSpec = fadeSpec
                     ) { (shownRoom, shownAssigning) ->
+                        val detailListState = rememberLazyListState()
                         Column(Modifier.fillMaxSize()) {
-                            LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = memberListState, verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap)) {
+                            LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = detailListState, verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap)) {
                                 detailItems(shownRoom, shownAssigning)
                             }
                             if (!shownRoom.isNullOrBlank()) Surface(color = ExpressiveSurface.canvas) {
@@ -338,7 +349,7 @@ fun RoomManagementScreen(viewModel: RoomViewModel, onBack: () -> Unit) {
                         }
                     }
                 })
-            else LazyColumn(Modifier.padding(padding).contentWidth().fillMaxHeight(), state = if (room == null) roomListState else memberListState,
+            else LazyColumn(Modifier.padding(padding).contentWidth().fillMaxHeight(), state = if (room == null) roomListState else narrowMemberListState,
                 contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap)) {
                 if (room == null) roomItems() else detailItems(room, destination.assigning)
             }
