@@ -794,14 +794,18 @@ class CustomRemoteWizardViewModel(
         _uiState.update { it.copy(step = WizardStep.LEARNING) }
     }
 
-    fun saveRemote(onSaved: (RemoteProfile) -> Unit = {}) {
+    fun saveRemote(
+        fallbackName: String? = null,
+        onSaved: (RemoteProfile) -> Unit = {}
+    ) {
         val state = _uiState.value
         if (state.isSaving || state.isRestoring || completed) return
         if (state.learnedCount == 0) {
             _uiState.update { it.copy(errorMessage = UiText.Resource(R.string.screen_need_learned_key)) }
             return
         }
-        if (state.remoteName.isBlank()) {
+        val resolvedName = state.remoteName.trim().ifBlank { fallbackName?.trim().orEmpty() }.take(100)
+        if (resolvedName.isBlank()) {
             _uiState.update { it.copy(errorMessage = UiText.Resource(R.string.screen_enter_name)) }
             return
         }
@@ -829,7 +833,7 @@ class CustomRemoteWizardViewModel(
 
         val profile = RemoteProfile(
             id = UUID.randomUUID().toString(),
-            name = state.remoteName.trim(),
+            name = resolvedName,
             room = org.qinyan.rimoat.data.resolveRoomName(state.room, rooms.value),
             brand = state.brand.trim(),
             brandIdx = state.catalogBrand?.brandIdx,

@@ -493,17 +493,14 @@ class ManagementLandscapeRoborazziTest {
             }
         }
         assertEquals(2f, app.resources.configuration.fontScale, 0f)
-        val picker = composeRule.onNodeWithContentDescription(app.getString(R.string.screen_choose_catalog_brand))
-        val brandField = composeRule.onNode(hasSetTextAction() and hasText(app.getString(R.string.screen_brand_optional)))
-        brandField.performScrollTo()
-        picker.assertIsDisplayed()
+        val editBrand = composeRule.onNodeWithText(app.getString(R.string.screen_edit_brand_optional))
+        editBrand.performScrollTo().assertIsDisplayed()
         capture("learning_brand_${name}_before")
-        picker.performClick()
+        editBrand.performClick()
         assertEquals(1, clicks)
         composeRule.onNodeWithText("Example").performScrollTo().performClick()
-        brandField.performScrollTo()
-        picker.assertIsDisplayed()
-        composeRule.onNodeWithText("Example").assertIsDisplayed()
+        editBrand.performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Example").assertIsDisplayed()
         assertEquals("Example", page.brand)
         capture("learning_brand_${name}_after")
     }

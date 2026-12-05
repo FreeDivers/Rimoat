@@ -368,6 +368,26 @@ internal fun AppNavHost(
     var rotationPromptVisible by remember { mutableStateOf(false) }
     val leaveDraftPromptVisible = pendingExternalDestination != null && currentScreen is AppScreen.CustomRemoteWizard
 
+    fun launchRemoteCreatedFlight(profile: RemoteProfile, startBounds: Rect?, brandLabel: String?) {
+        listViewModel.ensureVisibleForCreatedRemote(profile)
+        val systemScale = runCatching {
+            Settings.Global.getFloat(
+                app.contentResolver,
+                Settings.Global.ANIMATOR_DURATION_SCALE,
+                1f
+            )
+        }.getOrDefault(1f)
+        highlightedRemoteId = null
+        pendingCardFlight = CardFlightSession(
+            id = ++flightSeq,
+            profile = profile,
+            brandLabel = brandLabel,
+            startBoundsInRoot = startBounds,
+            animationsEnabled = systemScale != 0f
+        )
+        navigate(AppScreen.RemoteList, true)
+    }
+
     Box(Modifier.fillMaxSize().onGloballyPositioned { overlayCoords = it }) {
     ExternalUsbPermissionHost(
         themePreferences = themePreferences,
@@ -402,7 +422,8 @@ internal fun AppNavHost(
         },
         retainedSavedStateKeys = { it.ancestorMotionKeys(wide) },
         transitionStyle = { from, to ->
-            if (from == AppScreen.AddRemote && to == AppScreen.RemoteList &&
+            if ((from == AppScreen.AddRemote || from is AppScreen.CustomRemoteWizard) &&
+                to == AppScreen.RemoteList &&
                 pendingCardFlight?.let { it.animationsEnabled && it.startBoundsInRoot != null } == true
             ) {
                 MotionTransitionStyle.CROSSFADE
@@ -488,24 +509,8 @@ internal fun AppNavHost(
                         navigate(AppScreen.RemoteList, true)
                     },
                     onRemoteCreatedWithBounds = { profile, startBounds, brandLabel ->
-                        listViewModel.ensureVisibleForCreatedRemote(profile)
-                        val systemScale = runCatching {
-                            Settings.Global.getFloat(
-                                app.contentResolver,
-                                Settings.Global.ANIMATOR_DURATION_SCALE,
-                                1f
-                            )
-                        }.getOrDefault(1f)
-                        highlightedRemoteId = null
-                        pendingCardFlight = CardFlightSession(
-                            id = ++flightSeq,
-                            profile = profile,
-                            brandLabel = brandLabel,
-                            startBoundsInRoot = startBounds,
-                            animationsEnabled = systemScale != 0f
-                        )
                         resolvedAddVm.reset()
-                        navigate(AppScreen.RemoteList, true)
+                        launchRemoteCreatedFlight(profile, startBounds, brandLabel)
                     },
                     hideConfirmPreviewCard = pendingCardFlight?.let {
                         it.animationsEnabled && it.startBoundsInRoot != null
@@ -520,8 +525,19 @@ internal fun AppNavHost(
                     viewModel = wizardViewModel,
                     onBack = { navigate(AppScreen.RemoteList, true) },
                     onRemoteCreated = { profile ->
-                        if (currentScreen == screen) navigate(AppScreen.RemoteControl(profile.id), true)
-                    }
+                        if (currentScreen == screen) {
+                            listViewModel.ensureVisibleForCreatedRemote(profile)
+                            navigate(AppScreen.RemoteList, true)
+                        }
+                    },
+                    onRemoteCreatedWithBounds = { profile, startBounds, brandLabel ->
+                        if (currentScreen == screen) {
+                            launchRemoteCreatedFlight(profile, startBounds, brandLabel)
+                        }
+                    },
+                    hideReviewPreviewCard = pendingCardFlight?.let {
+                        it.animationsEnabled && it.startBoundsInRoot != null
+                    } == true
                 )
             }
             is AppScreen.RemoteControl -> {

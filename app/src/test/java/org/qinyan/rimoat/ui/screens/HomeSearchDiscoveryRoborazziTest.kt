@@ -13,6 +13,7 @@ import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -307,7 +308,8 @@ class HomeSearchDiscoveryRoborazziTest {
                 Shadows.shadowOf(Looper.getMainLooper()).idle()
                 normalVm.uiState.value.step == WizardStep.REVIEW
             }
-            compose.onNodeWithText("索尼").assertIsDisplayed()
+            compose.onNodeWithText("索尼 电视").assertIsDisplayed()
+            compose.onNodeWithContentDescription("索尼").assertIsDisplayed()
             normalVm.setRemoteName("客厅索尼电视")
             var saved: RemoteProfile? = null
             normalVm.saveRemote { saved = it }

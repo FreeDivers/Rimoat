@@ -672,4 +672,121 @@ class ConfirmAndFlyInNavRoborazziTest {
             capture("second_add_confirm_menu_visible")
         }
     }
+
+    @Test
+    fun learningSaveFliesPreviewCardDirectlyBackToHomeList() {
+        app.themePreferences.setColorMode(AppColorMode.LIGHT)
+        app.learnerManager.setForceMockMode(true)
+        val existing = RemoteProfile(
+            id = "seed_tv_learning_flight",
+            name = "书房电视",
+            category = DeviceCategory.TV,
+            room = "书房"
+        )
+        runBlocking {
+            app.repository.awaitLoaded()
+            app.repository.saveRemote(existing)
+        }
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            compose.waitUntil(10_000) {
+                Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                compose.onAllNodesWithText(existing.name).fetchSemanticsNodes().isNotEmpty()
+            }
+            lateinit var homeVm: RemoteListViewModel
+            scenario.onActivity { activity ->
+                homeVm = ViewModelProvider(activity)[RemoteListViewModel::class.java]
+            }
+            compose.runOnIdle {
+                homeVm.selectCategory(DeviceCategory.TV)
+                homeVm.selectRoom("书房")
+            }
+            compose.waitForIdle()
+
+            // Open learning wizard from Home FAB menu.
+            compose.onNodeWithContentDescription(app.getString(R.string.screen_add_remote)).performClick()
+            compose.waitForIdle()
+            compose.onNodeWithText(app.getString(R.string.screen_learn_remote)).performClick()
+            compose.waitUntil(10_000) {
+                Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                compose.onAllNodesWithText(app.getString(R.string.screen_category_fan)).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText(app.getString(R.string.screen_category_fan)).performClick()
+            compose.waitUntil(10_000) {
+                Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                compose.onAllNodesWithText(app.getString(R.string.screen_record_signal)).fetchSemanticsNodes().isNotEmpty()
+            }
+
+            // Record one key and finish early into REVIEW.
+            compose.onNodeWithText(app.getString(R.string.screen_record_signal)).performClick()
+            compose.waitForIdle()
+            app.learnerManager.mockLearner.triggerManualSignal(
+                org.qinyan.rimoat.hardware.IrSignal.Raw(38000, intArrayOf(9000, 4500, 560, 560))
+            )
+            compose.waitUntil(10_000) {
+                Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                compose.onAllNodesWithText(app.getString(R.string.screen_confirm_continue)).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText(app.getString(R.string.screen_confirm_continue)).performClick()
+            compose.waitForIdle()
+            compose.onNodeWithContentDescription(app.getString(R.string.control_more_options)).performClick()
+            compose.waitForIdle()
+            compose.onNodeWithText(app.getString(R.string.learning_skip_remaining)).performClick()
+            compose.waitUntil(10_000) {
+                Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                compose.onAllNodesWithText(app.getString(R.string.screen_edit_name)).fetchSemanticsNodes().isNotEmpty()
+            }
+
+            // Edit name inline and save; card should fly directly onto Home list (not RemoteControl).
+            compose.onNodeWithText(app.getString(R.string.screen_edit_name)).performClick()
+            compose.onNode(hasSetTextAction()).performTextReplacement("学习落地风扇")
+            compose.onNodeWithContentDescription(app.getString(R.string.screen_confirm_name)).performClick()
+            compose.waitForIdle()
+
+            compose.mainClock.autoAdvance = false
+            try {
+                compose.onNodeWithText(app.getString(R.string.screen_save)).performClick()
+                val ioDeadline = System.currentTimeMillis() + 10_000L
+                while (
+                    app.repository.remotes.value.none { it.name == "学习落地风扇" } ||
+                    homeVm.filteredRemotes.value.none { it.name == "学习落地风扇" }
+                ) {
+                    if (System.currentTimeMillis() > ioDeadline) {
+                        throw AssertionError("Timed out waiting for learned remote to enter filteredRemotes")
+                    }
+                    Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                    compose.waitForIdle()
+                    Thread.sleep(10)
+                }
+                val overlayDeadline = System.currentTimeMillis() + 5_000L
+                while (compose.onAllNodesWithTag("shared_flight_card_overlay").fetchSemanticsNodes().isEmpty()) {
+                    if (System.currentTimeMillis() > overlayDeadline) {
+                        throw AssertionError("Expected shared_flight_card_overlay to appear after learning save")
+                    }
+                    compose.mainClock.advanceTimeByFrame()
+                    compose.waitForIdle()
+                }
+                compose.mainClock.advanceTimeBy(80)
+                compose.waitForIdle()
+                assertEquals(null, homeVm.selectedCategory.value)
+                assertEquals(null, homeVm.selectedRoom.value)
+                compose.onNodeWithTag("shared_flight_card_overlay").assertIsDisplayed()
+                capture("learning_midflight")
+
+                val landingDeadline = System.currentTimeMillis() + 5_000L
+                while (compose.onAllNodesWithTag("shared_flight_card_overlay").fetchSemanticsNodes().isNotEmpty()) {
+                    if (System.currentTimeMillis() > landingDeadline) {
+                        throw AssertionError("Expected shared_flight_card_overlay to complete learning flight")
+                    }
+                    compose.mainClock.advanceTimeByFrame()
+                    compose.waitForIdle()
+                }
+                compose.onAllNodesWithTag("shared_flight_card_overlay").assertCountEquals(0)
+                compose.onNodeWithTag("home_results").assertIsDisplayed()
+                compose.onNodeWithText("学习落地风扇").assertIsDisplayed()
+                capture("learning_landed_highlight")
+            } finally {
+                compose.mainClock.autoAdvance = true
+            }
+        }
+    }
 }

@@ -11,6 +11,7 @@ import org.qinyan.rimoat.i18n.defaultLearningLabelRes
 import org.qinyan.rimoat.i18n.labelRes
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.rememberScrollState
@@ -63,13 +64,26 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.shape.RoundedCornerShape
 import org.qinyan.rimoat.ui.components.rememberContentTopAppBarScrollBehavior
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.window.DialogProperties
 import org.qinyan.rimoat.ui.theme.Spacing
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 import org.qinyan.rimoat.ui.theme.ProvideExpressiveCanvas
 import org.qinyan.rimoat.ui.motion.MotionAlertDialog
+import org.qinyan.rimoat.ui.screens.RemoteCardContent
 import org.qinyan.rimoat.ui.screens.chooseCategoryTitle
 
 @Composable
@@ -90,7 +104,13 @@ internal fun ApplianceType.label(): String = stringResource(when (this) {
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun CustomRemoteWizardScreen(viewModel: CustomRemoteWizardViewModel, onBack: () -> Unit, onRemoteCreated: (RemoteProfile) -> Unit) {
+fun CustomRemoteWizardScreen(
+    viewModel: CustomRemoteWizardViewModel,
+    onBack: () -> Unit,
+    onRemoteCreated: (RemoteProfile) -> Unit,
+    onRemoteCreatedWithBounds: ((RemoteProfile, Rect?, String?) -> Unit)? = null,
+    hideReviewPreviewCard: Boolean = false
+) {
     StandaloneScreenRotationScope(
         isTargetRotationScreen = true,
         targetScreenKey = "wizard",
@@ -133,10 +153,27 @@ fun CustomRemoteWizardScreen(viewModel: CustomRemoteWizardViewModel, onBack: () 
     }
     val savedRemote by viewModel.savedRemote.collectAsStateWithLifecycle()
     val onCreated by rememberUpdatedState(onRemoteCreated)
+    val onCreatedWithBounds by rememberUpdatedState(onRemoteCreatedWithBounds)
+    val latestActive by rememberUpdatedState(active)
+    var previewCardBounds by remember { mutableStateOf<Rect?>(null) }
+    var saveCompleted by remember { mutableStateOf(false) }
+    val latestBrandLabel by rememberUpdatedState(
+        state.catalogBrand?.displayText?.asString() ?: state.brand.trim().takeIf { it.isNotBlank() }
+    )
+    fun dispatchRemoteCreated(profile: RemoteProfile, capturedBounds: Rect?) {
+        if (!latestActive || saveCompleted) return
+        saveCompleted = true
+        HapticHelper.performSaveSuccess(haptic, context)
+        val withBounds = onCreatedWithBounds
+        if (withBounds != null) {
+            withBounds(profile, capturedBounds ?: previewCardBounds, latestBrandLabel)
+        } else {
+            onCreated(profile)
+        }
+    }
     LaunchedEffect(active, savedRemote) {
-        if (active) savedRemote?.let {
-            HapticHelper.performSaveSuccess(haptic, context)
-            onCreated(it)
+        if (active) savedRemote?.let { profile ->
+            dispatchRemoteCreated(profile, previewCardBounds)
         }
     }
     DisposableEffect(viewModel) { onDispose { viewModel.onScreenStopped() } }
@@ -302,6 +339,7 @@ fun CustomRemoteWizardScreen(viewModel: CustomRemoteWizardViewModel, onBack: () 
                     )
                     WizardStep.REVIEW -> {
                         val layoutDirection = LocalLayoutDirection.current
+                        val reviewFallbackName = learningDefaultRemoteName(page)
                         val reviewModifier = if (wide) {
                             Modifier.fillMaxSize().padding(padding)
                         } else {
@@ -317,14 +355,22 @@ fun CustomRemoteWizardScreen(viewModel: CustomRemoteWizardViewModel, onBack: () 
                         LearningReviewContent(
                             page = page,
                             onContinue = viewModel::returnToLearning,
-                            onSave = { viewModel.saveRemote() },
+                            onSave = {
+                                val capturedBounds = previewCardBounds
+                                viewModel.saveRemote(fallbackName = reviewFallbackName) { profile ->
+                                    dispatchRemoteCreated(profile, capturedBounds)
+                                }
+                            },
                             modifier = reviewModifier,
                             rooms = rooms,
                             onRoomChange = viewModel::setRoom,
                             portraitScroll = portraitScroll,
                             onNameChange = viewModel::setRemoteName,
                             onBrandChange = viewModel::setBrand,
-                            onPickBrand = { pickBrand = true }
+                            onPickBrand = { pickBrand = true },
+                            onPreviewBoundsCaptured = { previewCardBounds = it },
+                            hidePreviewCard = hideReviewPreviewCard,
+                            isSavingOverride = saveCompleted
                         )
                     }
                 }
@@ -489,7 +535,20 @@ internal fun LearningSetupContent(
     }
 }
 
-/** Review keeps metadata form and saving beside the complete learned-key list. */
+@Composable
+internal fun learningDefaultRemoteName(page: CustomRemoteWizardUiState): String {
+    val visibleBrand = page.catalogBrand?.displayText?.asString()
+        ?: page.brand.trim().takeIf { it.isNotBlank() }
+    val applianceLabel = page.selectedApplianceType.label()
+    return if (visibleBrand != null) {
+        stringResource(R.string.screen_default_remote_name, visibleBrand, applianceLabel)
+    } else {
+        applianceLabel
+    }
+}
+
+/** Review aligns with ConfirmRemoteView: live preview card, segmented edit rows, learned keys, and adaptive bottom actions. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun LearningReviewContent(
     page: CustomRemoteWizardUiState,
@@ -500,123 +559,429 @@ internal fun LearningReviewContent(
     onRoomChange: (String) -> Unit = {},
     portraitScroll: LazyListState = rememberLazyListState(),
     onNameChange: (String) -> Unit = {},
-    onBrandChange: (String) -> Unit = {},
-    onPickBrand: () -> Unit = {}
+    @Suppress("UNUSED_PARAMETER") onBrandChange: (String) -> Unit = {},
+    onPickBrand: () -> Unit = {},
+    onPreviewBoundsCaptured: (Rect) -> Unit = {},
+    hidePreviewCard: Boolean = false,
+    isSavingOverride: Boolean = false
 ) {
     val haptic = LocalHapticFeedback.current
     val context = LocalContext.current
     val wide = rememberWideLayout()
+    val screenActive = LocalMotionActive.current
     val nameFocusRequester = remember { FocusRequester() }
-    val brandFocusRequester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
-    val nameError = if (page.errorMessage != null && page.remoteName.isBlank()) page.errorMessage.asString() else null
 
-    val summary: @Composable () -> Unit = {
-        Surface(
-            shape = ExpressiveShapeTokens.Card24,
-            color = ExpressiveSurface.card,
-            modifier = Modifier.fillMaxWidth()
+    val visibleBrand = page.catalogBrand?.displayText?.asString()
+        ?: page.brand.trim().takeIf { it.isNotBlank() }
+    val defaultName = learningDefaultRemoteName(page)
+    val committedName = page.remoteName.trim().ifBlank { defaultName }.take(100)
+    val categoryIcon = getCategoryIcon(page.selectedApplianceType.catalogCode)
+
+    var isEditingName by rememberSaveable { mutableStateOf(false) }
+    var nameDraft by rememberSaveable(stateSaver = TextFieldValue.Saver) {
+        mutableStateOf(TextFieldValue(committedName, TextRange(committedName.length)))
+    }
+    var showRoomDialog by rememberSaveable { mutableStateOf(false) }
+    var roomDraft by rememberSaveable { mutableStateOf(page.room) }
+    var latestCardBounds by remember { mutableStateOf<Rect?>(null) }
+    val effectiveSaving = page.isSaving || isSavingOverride
+
+    LaunchedEffect(isEditingName, screenActive) {
+        if (isEditingName && screenActive) {
+            nameFocusRequester.requestFocus()
+            keyboard?.show()
+        }
+    }
+
+    BackHandler(enabled = screenActive && isEditingName && !effectiveSaving) {
+        keyboard?.hide()
+        focusManager.clearFocus(force = true)
+        isEditingName = false
+    }
+
+    val activeName = if (isEditingName) nameDraft.text else committedName
+    val isNameValid = activeName.isNotBlank()
+    val canSave = page.learnedCount > 0 && isNameValid && !effectiveSaving
+
+    fun commitNameEdit() {
+        val trimmed = nameDraft.text.trim().take(100)
+        if (trimmed.isBlank()) return
+        keyboard?.hide()
+        focusManager.clearFocus(force = true)
+        if (trimmed != committedName || page.remoteName.isNotBlank()) {
+            onNameChange(trimmed)
+        }
+        isEditingName = false
+    }
+
+    fun finishInlineEditBeforeAction() {
+        if (!isEditingName) return
+        val trimmed = nameDraft.text.trim().take(100)
+        if (trimmed.isNotBlank() && (trimmed != committedName || page.remoteName.isNotBlank())) {
+            onNameChange(trimmed)
+        }
+        keyboard?.hide()
+        focusManager.clearFocus(force = true)
+        isEditingName = false
+    }
+
+    fun triggerSave() {
+        if (!canSave) return
+        HapticHelper.performSelection(haptic, context)
+        if (isEditingName) {
+            val trimmed = nameDraft.text.trim().take(100)
+            if (trimmed.isBlank()) return
+            keyboard?.hide()
+            focusManager.clearFocus(force = true)
+            if (trimmed != committedName || page.remoteName.isNotBlank()) {
+                onNameChange(trimmed)
+            }
+            isEditingName = false
+        } else {
+            keyboard?.hide()
+        }
+        latestCardBounds?.let(onPreviewBoundsCaptured)
+        onSave()
+    }
+
+    val previewAndEditRows: @Composable () -> Unit = {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(Spacing.medium)
         ) {
-            Column(
-                Modifier.fillMaxWidth().padding(Spacing.large),
-                verticalArrangement = Arrangement.spacedBy(Spacing.medium)
-            ) {
-                Text(
-                    page.selectedApplianceType.label(),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                ExpressiveTextField(
-                    value = page.remoteName,
-                    onValueChange = onNameChange,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .focusRequester(nameFocusRequester)
-                        .semantics { nameError?.let { error(it) } },
-                    label = { Text(stringResource(R.string.screen_remote_name)) },
-                    singleLine = true,
-                    enabled = !page.isSaving,
-                    isError = nameError != null,
-                    supportingText = nameError?.let { msg ->
-                        {
-                            Text(
-                                msg,
-                                color = MaterialTheme.colorScheme.error,
-                                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
-                            )
+            Surface(
+                shape = RoundedCornerShape(ExpressiveShapeTokens.SegmentedOuterRadius),
+                color = ExpressiveSurface.card,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer { alpha = if (hidePreviewCard) 0f else 1f }
+                    .onGloballyPositioned { coords ->
+                        if (coords.isAttached) {
+                            val bounds = coords.boundsInRoot()
+                            latestCardBounds = bounds
+                            onPreviewBoundsCaptured(bounds)
                         }
-                    },
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                    keyboardActions = KeyboardActions(onNext = { brandFocusRequester.requestFocus() })
-                )
-                ExpressiveTextField(
-                    value = page.catalogBrand?.displayText?.asString() ?: page.brand,
-                    onValueChange = onBrandChange,
-                    modifier = Modifier.fillMaxWidth().focusRequester(brandFocusRequester),
-                    label = { Text(stringResource(R.string.screen_brand_optional)) },
-                    singleLine = true,
-                    enabled = !page.isSaving,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = {
-                        keyboard?.hide()
-                        focusManager.clearFocus()
-                    }),
-                    trailingIcon = {
-                        ActionIconButton(
-                            stringResource(R.string.screen_choose_catalog_brand),
-                            onClick = {
-                                keyboard?.hide()
-                                onPickBrand()
-                            },
-                            enabled = !page.isSaving
-                        ) { Icon(Icons.Rounded.Sell, contentDescription = null) }
                     }
-                )
-                org.qinyan.rimoat.ui.components.RoomPickerField(
-                    page.room,
-                    rooms,
-                    onRoomChange,
-                    enabled = !page.isSaving
-                )
+            ) {
+                RemoteCardContent(
+                    name = committedName,
+                    icon = categoryIcon,
+                    room = page.room,
+                    visibleBrand = visibleBrand,
+                    isFavorite = false,
+                    reserveFavoriteSpace = !isEditingName,
+                    titleContent = {
+                        StateSwap(isEditingName) { editing ->
+                            if (editing) {
+                                ExpressiveTextField(
+                                    value = nameDraft,
+                                    onValueChange = { updated ->
+                                        val clamped = updated.text.take(100)
+                                        nameDraft = if (clamped.length == updated.text.length) {
+                                            updated
+                                        } else {
+                                            updated.copy(
+                                                text = clamped,
+                                                selection = TextRange(
+                                                    updated.selection.start.coerceAtMost(clamped.length),
+                                                    updated.selection.end.coerceAtMost(clamped.length)
+                                                )
+                                            )
+                                        }
+                                    },
+                                    enabled = !effectiveSaving,
+                                    label = { Text(stringResource(R.string.screen_remote_name)) },
+                                    singleLine = false,
+                                    maxLines = 3,
+                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                                    keyboardActions = KeyboardActions(onDone = {
+                                        if (isNameValid && !effectiveSaving) commitNameEdit()
+                                    }),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(bottom = Spacing.compact)
+                                        .focusRequester(nameFocusRequester)
+                                        .onPreviewKeyEvent { event ->
+                                            if (event.key == Key.Enter || event.key == Key.NumPadEnter) {
+                                                if (event.type == KeyEventType.KeyUp && isNameValid && !effectiveSaving) {
+                                                    commitNameEdit()
+                                                }
+                                                true
+                                            } else {
+                                                false
+                                            }
+                                        }
+                                )
+                            } else {
+                                Text(
+                                    text = committedName,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Medium,
+                                    softWrap = true
+                                )
+                            }
+                        }
+                    }
+                ) {
+                    val fadeSpec = AppMotion.current.fastEffectsSpec<Float>()
+                    StateFade(isEditingName, enterSpec = fadeSpec, exitSpec = fadeSpec) { editing ->
+                        if (editing) {
+                            FilledIconButton(
+                                onClick = ::commitNameEdit,
+                                shapes = IconButtonDefaults.shapes(),
+                                modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                                enabled = isNameValid && !effectiveSaving,
+                                colors = IconButtonDefaults.filledIconButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.primary,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary
+                                )
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = stringResource(R.string.screen_confirm_name)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            val actionEnabled = !effectiveSaving
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap)
+            ) {
+                val editNameInteraction = remember { MutableInteractionSource() }
+                val editNameEnabled = actionEnabled && !isEditingName
+                ExpressiveSegmentedSurface(
+                    index = 0,
+                    count = 3,
+                    interactionSource = editNameInteraction,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    ListItem(
+                        modifier = Modifier
+                            .clickable(
+                                interactionSource = editNameInteraction,
+                                indication = ripple(),
+                                enabled = editNameEnabled,
+                                role = Role.Button,
+                                onClick = {
+                                    nameDraft = TextFieldValue(
+                                        text = committedName,
+                                        selection = TextRange(committedName.length)
+                                    )
+                                    isEditingName = true
+                                }
+                            )
+                            .heightIn(min = 56.dp),
+                        headlineContent = { Text(stringResource(R.string.screen_edit_name)) },
+                        leadingContent = { Icon(Icons.Rounded.Edit, contentDescription = null) },
+                        trailingContent = { Icon(Icons.Rounded.ChevronRight, contentDescription = null) },
+                        colors = ListItemDefaults.colors(
+                            containerColor = Color.Transparent,
+                            headlineColor = MaterialTheme.colorScheme.onSurface.let {
+                                if (editNameEnabled) it else it.copy(alpha = 0.38f)
+                            },
+                            leadingIconColor = MaterialTheme.colorScheme.onSurfaceVariant.let {
+                                if (editNameEnabled) it else it.copy(alpha = 0.38f)
+                            },
+                            trailingIconColor = MaterialTheme.colorScheme.onSurfaceVariant.let {
+                                if (editNameEnabled) it else it.copy(alpha = 0.38f)
+                            }
+                        )
+                    )
+                }
+
+                val editBrandInteraction = remember { MutableInteractionSource() }
+                ExpressiveSegmentedSurface(
+                    index = 1,
+                    count = 3,
+                    interactionSource = editBrandInteraction,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    ListItem(
+                        modifier = Modifier
+                            .clickable(
+                                interactionSource = editBrandInteraction,
+                                indication = ripple(),
+                                enabled = actionEnabled,
+                                role = Role.Button,
+                                onClick = {
+                                    finishInlineEditBeforeAction()
+                                    keyboard?.hide()
+                                    onPickBrand()
+                                }
+                            )
+                            .heightIn(min = 56.dp),
+                        headlineContent = { Text(stringResource(R.string.screen_edit_brand_optional)) },
+                        leadingContent = { Icon(Icons.Rounded.Label, contentDescription = null) },
+                        trailingContent = { Icon(Icons.Rounded.ChevronRight, contentDescription = null) },
+                        colors = ListItemDefaults.colors(
+                            containerColor = Color.Transparent,
+                            headlineColor = MaterialTheme.colorScheme.onSurface.let {
+                                if (actionEnabled) it else it.copy(alpha = 0.38f)
+                            },
+                            leadingIconColor = MaterialTheme.colorScheme.onSurfaceVariant.let {
+                                if (actionEnabled) it else it.copy(alpha = 0.38f)
+                            },
+                            trailingIconColor = MaterialTheme.colorScheme.onSurfaceVariant.let {
+                                if (actionEnabled) it else it.copy(alpha = 0.38f)
+                            }
+                        )
+                    )
+                }
+
+                val editRoomInteraction = remember { MutableInteractionSource() }
+                ExpressiveSegmentedSurface(
+                    index = 2,
+                    count = 3,
+                    interactionSource = editRoomInteraction,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    ListItem(
+                        modifier = Modifier
+                            .clickable(
+                                interactionSource = editRoomInteraction,
+                                indication = ripple(),
+                                enabled = actionEnabled,
+                                role = Role.Button,
+                                onClick = {
+                                    finishInlineEditBeforeAction()
+                                    roomDraft = page.room
+                                    showRoomDialog = true
+                                }
+                            )
+                            .heightIn(min = 56.dp),
+                        headlineContent = { Text(stringResource(R.string.screen_edit_room_optional)) },
+                        leadingContent = { Icon(Icons.Rounded.MeetingRoom, contentDescription = null) },
+                        trailingContent = { Icon(Icons.Rounded.ChevronRight, contentDescription = null) },
+                        colors = ListItemDefaults.colors(
+                            containerColor = Color.Transparent,
+                            headlineColor = MaterialTheme.colorScheme.onSurface.let {
+                                if (actionEnabled) it else it.copy(alpha = 0.38f)
+                            },
+                            leadingIconColor = MaterialTheme.colorScheme.onSurfaceVariant.let {
+                                if (actionEnabled) it else it.copy(alpha = 0.38f)
+                            },
+                            trailingIconColor = MaterialTheme.colorScheme.onSurfaceVariant.let {
+                                if (actionEnabled) it else it.copy(alpha = 0.38f)
+                            }
+                        )
+                    )
+                }
             }
         }
     }
+
+    val continueLabel = stringResource(R.string.screen_continue_learning)
+    val saveLabel = stringResource(R.string.screen_save)
+    val savingLabel = stringResource(R.string.screen_saving)
+    val measurer = rememberTextMeasurer()
+    val buttonLabelStyle = MaterialTheme.typography.labelLarge
+    val density = LocalDensity.current
+    val (continueMinWidth, saveMinWidth) = remember(
+        continueLabel,
+        saveLabel,
+        savingLabel,
+        buttonLabelStyle,
+        density,
+        measurer
+    ) {
+        val continuePx = measurer.measure(continueLabel, buttonLabelStyle, softWrap = false).size.width
+        val savePx = maxOf(
+            measurer.measure(saveLabel, buttonLabelStyle, softWrap = false).size.width,
+            measurer.measure(savingLabel, buttonLabelStyle, softWrap = false).size.width
+        )
+        with(density) {
+            (continuePx.toDp() + 48.dp) to (savePx.toDp() + 26.dp + 48.dp)
+        }
+    }
+
     val actions: @Composable () -> Unit = {
-        val generalError = page.errorMessage?.takeUnless { page.remoteName.isBlank() }
-        generalError?.let { error ->
+        InlineNotice(page.errorMessage) { error ->
             Text(
                 error.asString(),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .semantics { liveRegion = LiveRegionMode.Polite }
             )
         }
-        FilledTonalButton(
-            onClick = {
-                keyboard?.hide()
-                HapticHelper.performSelection(haptic, context)
-                onContinue()
-            },
-            shapes = ButtonDefaults.shapes(),
-            enabled = !page.isSaving,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
-        ) { Text(stringResource(R.string.screen_continue_learning)) }
-        Button(
-            onClick = {
-                HapticHelper.performSelection(haptic, context)
-                if (page.remoteName.isBlank()) {
-                    nameFocusRequester.requestFocus()
-                } else {
+        val continueButton: @Composable (Modifier) -> Unit = { btnModifier ->
+            FilledTonalButton(
+                onClick = {
+                    finishInlineEditBeforeAction()
                     keyboard?.hide()
+                    HapticHelper.performSelection(haptic, context)
+                    onContinue()
+                },
+                shapes = ButtonDefaults.shapes(),
+                enabled = !effectiveSaving,
+                modifier = btnModifier.heightIn(min = 52.dp)
+            ) {
+                Text(continueLabel, style = MaterialTheme.typography.labelLarge)
+            }
+        }
+        val saveButton: @Composable (Modifier) -> Unit = { btnModifier ->
+            Button(
+                onClick = ::triggerSave,
+                shapes = ButtonDefaults.shapes(),
+                enabled = canSave,
+                modifier = btnModifier.heightIn(min = 52.dp)
+            ) {
+                val fadeSpec = AppMotion.current.fastEffectsSpec<Float>()
+                StateFade(effectiveSaving, enterSpec = fadeSpec, exitSpec = fadeSpec) { saving ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (saving) {
+                            LoadingIndicator(
+                                modifier = Modifier.size(18.dp),
+                                color = LocalContentColor.current
+                            )
+                            Spacer(modifier = Modifier.width(Spacing.small))
+                            Text(savingLabel, style = MaterialTheme.typography.labelLarge)
+                        } else {
+                            Icon(Icons.Rounded.Check, contentDescription = null)
+                            Spacer(modifier = Modifier.width(Spacing.small))
+                            Text(saveLabel, style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
                 }
-                onSave()
-            },
-            shapes = ButtonDefaults.shapes(),
-            enabled = page.learnedCount > 0 && !page.isSaving,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
-        ) { Text(if (page.isSaving) stringResource(R.string.screen_saving) else stringResource(R.string.screen_save)) }
+            }
+        }
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val availableWidth = maxWidth
+            val sideBySideMin = continueMinWidth + saveMinWidth + Spacing.small
+            val equalSplitMin = maxOf(continueMinWidth, saveMinWidth) * 2 + Spacing.small
+            if (availableWidth >= sideBySideMin) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.small),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (availableWidth >= equalSplitMin) {
+                        continueButton(Modifier.weight(1f))
+                        saveButton(Modifier.weight(1f))
+                    } else {
+                        continueButton(Modifier)
+                        saveButton(Modifier.weight(1f))
+                    }
+                }
+            } else {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.small)
+                ) {
+                    continueButton(Modifier.fillMaxWidth())
+                    saveButton(Modifier.fillMaxWidth())
+                }
+            }
+        }
     }
+
     val learnedItems = remember(page.keyQueue) { page.keyQueue.filter { it.status == KeyLearnStatus.LEARNED } }
     val learnedHeader: LazyListScope.() -> Unit = {
         item(key = "learned_count_header") {
@@ -651,16 +1016,17 @@ internal fun LearningReviewContent(
             }
         }
     }
+
     if (wide) {
         TwoPaneLayout(
             modifier.fillMaxSize().imePadding(),
-            primaryFraction = .4f,
+            primaryFraction = .44f,
             primary = {
                 Column(
                     Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Spacing.small),
                     verticalArrangement = Arrangement.spacedBy(Spacing.medium)
                 ) {
-                    summary()
+                    previewAndEditRows()
                     actions()
                 }
             },
@@ -684,7 +1050,7 @@ internal fun LearningReviewContent(
                 verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap)
             ) {
                 item(key = "review_metadata_card") {
-                    Box(Modifier.padding(bottom = Spacing.large)) { summary() }
+                    Box(Modifier.padding(bottom = Spacing.large)) { previewAndEditRows() }
                 }
                 learnedHeader()
                 learned()
@@ -708,6 +1074,48 @@ internal fun LearningReviewContent(
                 }
             }
         }
+    }
+
+    if (showRoomDialog && screenActive) {
+        MotionAlertDialog(
+            onDismissRequest = { showRoomDialog = false },
+            modifier = Modifier.safeDrawingPadding(),
+            properties = DialogProperties(decorFitsSystemWindows = false),
+            title = { Text(stringResource(R.string.screen_edit_room)) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    RoomPickerField(
+                        room = roomDraft,
+                        rooms = rooms,
+                        onRoomChange = { roomDraft = it },
+                        enabled = !effectiveSaving,
+                        showLabel = false
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onRoomChange(roomDraft)
+                        showRoomDialog = false
+                    },
+                    enabled = !effectiveSaving,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    shapes = ButtonDefaults.shapes()
+                ) {
+                    Text(stringResource(R.string.screen_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showRoomDialog = false },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    shapes = ButtonDefaults.shapes()
+                ) {
+                    Text(stringResource(R.string.screen_cancel))
+                }
+            }
+        )
     }
 }
 

@@ -1004,11 +1004,23 @@ class ExpressiveLearningRoborazziTest {
         try {
             compose.setContent { IrRemoteTheme(dynamicColor = false, darkTheme = false) { CustomRemoteWizardScreen(vm, {}, {}) } }
             compose.waitForIdle()
-            // Clicking save with blank name shows validation error and keeps step on REVIEW
-            compose.onNodeWithText(app.getString(R.string.screen_save)).assertIsEnabled().performClick()
+            // Default name from appliance type is shown immediately and Save is enabled.
+            compose.onNodeWithText(app.getString(R.string.screen_category_tv)).assertIsDisplayed()
+            compose.onNodeWithText(app.getString(R.string.screen_save)).assertIsEnabled()
+
+            // Inline editing a blank name disables Confirm and Save until non-blank.
+            compose.onNodeWithText(app.getString(R.string.screen_edit_name)).performScrollTo().performClick()
             compose.waitForIdle()
-            compose.onNodeWithText(app.getString(R.string.screen_enter_name)).assertIsDisplayed()
-            assertEquals(WizardStep.REVIEW, vm.uiState.value.step)
+            compose.onNode(hasSetTextAction()).performTextClearance()
+            compose.waitForIdle()
+            compose.onNodeWithContentDescription(app.getString(R.string.screen_confirm_name)).assertIsNotEnabled()
+            compose.onNodeWithText(app.getString(R.string.screen_save)).assertIsNotEnabled()
+            compose.onNode(hasSetTextAction()).performTextInput("Study TV")
+            compose.waitForIdle()
+            compose.onNodeWithContentDescription(app.getString(R.string.screen_confirm_name)).assertIsEnabled().performClick()
+            compose.waitForIdle()
+            compose.onNodeWithText("Study TV").assertIsDisplayed()
+            compose.onNodeWithText(app.getString(R.string.screen_save)).assertIsEnabled()
 
             // Verify learned count header appears above the learned button item
             val learnedCountText = app.getString(R.string.screen_learned_count, 1)
@@ -1019,9 +1031,121 @@ class ExpressiveLearningRoborazziTest {
             val keyNode = compose.onNodeWithText("Power")
                 .assertIsDisplayed().fetchSemanticsNode()
             assertTrue(headerNode.boundsInRoot.bottom <= keyNode.boundsInRoot.top + 4f)
+            capture("review_narrow_large")
         } finally {
             compose.runOnIdle { store.clear() }
             RuntimeEnvironment.setFontScale(1f)
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "zh-rCN-w411dp-h891dp-port-mdpi")
+    fun reviewAlignsWithConfirmCardSupportsCustomBrandInlineNameAndSideBySideActions() {
+        AppStrings.initialize(app)
+        val folder = java.nio.file.Files.createTempDirectory("learning-review-flow").toFile()
+        val context = object : android.content.ContextWrapper(app) { override fun getFilesDir() = folder }
+        val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
+        val repository = org.qinyan.rimoat.data.RemoteRepository(context, scope)
+        runBlocking { repository.awaitLoaded(); repository.editRoom(null, "客厅") }
+        val library = object : org.qinyan.rimoat.data.db.IrCatalog by org.qinyan.rimoat.data.db.IrDatabaseRepository(app) {
+            override suspend fun getCategories() = listOf(org.qinyan.rimoat.data.db.IrCategory(1, "风扇", "Fan", "fan"))
+            override suspend fun getBrandsForCategory(categoryId: Int, searchQuery: String) =
+                listOf(org.qinyan.rimoat.data.db.IrBrand(1, "格力", "Gree", "geli", 1))
+        }
+        val page = CustomRemoteWizardUiState(
+            step = WizardStep.REVIEW,
+            category = org.qinyan.rimoat.data.DeviceCategory.FAN,
+            applianceType = org.qinyan.rimoat.data.ApplianceType.FAN,
+            keyQueue = listOf(
+                WizardKeyItem("power", "Power", builtinLabel = "POWER", key = org.qinyan.rimoat.data.ButtonKey.POWER,
+                    status = KeyLearnStatus.LEARNED, capturedSignal = signal)
+            )
+        )
+        val vm = CustomRemoteWizardViewModel(
+            repository = repository,
+            brandLibrary = library,
+            savedStateHandle = androidx.lifecycle.SavedStateHandle(
+                mapOf("wizard_state" to kotlinx.serialization.json.Json.encodeToString(page))
+            ),
+            draftFile = java.io.File(folder, "draft.json")
+        )
+        val store = androidx.lifecycle.ViewModelStore().apply { put("review_flow", vm) }
+        var created: org.qinyan.rimoat.data.RemoteProfile? = null
+        try {
+            compose.setContent {
+                IrRemoteTheme(dynamicColor = false, darkTheme = false) {
+                    CustomRemoteWizardScreen(vm, {}, { created = it })
+                }
+            }
+            compose.waitForIdle()
+
+            // Default name from appliance type and adaptive side-by-side bottom bar.
+            compose.onNodeWithText(app.getString(R.string.screen_category_fan)).assertIsDisplayed()
+            val continueBounds = compose.onNodeWithText(app.getString(R.string.screen_continue_learning))
+                .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            val saveBounds = compose.onNodeWithText(app.getString(R.string.screen_save))
+                .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            assertTrue("Expected side-by-side bottom actions", kotlin.math.abs(continueBounds.top - saveBounds.top) <= 4f)
+            assertTrue("Expected Continue on left of Save", continueBounds.right <= saveBounds.left)
+            capture("review_portrait_light_before")
+
+            // Choose custom brand directly from brand picker search.
+            compose.onNodeWithText(app.getString(R.string.screen_edit_brand_optional)).performClick()
+            compose.waitForIdle()
+            compose.onNodeWithText(app.getString(R.string.screen_custom_brand)).assertIsDisplayed()
+            compose.onNode(hasSetTextAction()).performTextInput("戴森")
+            compose.waitForIdle()
+            compose.onNodeWithText(app.getString(R.string.screen_use_custom_brand, "戴森")).assertIsDisplayed().performClick()
+            compose.waitForIdle()
+
+            // Unedited default name updates automatically to "<brand> <appliance>".
+            compose.onNodeWithText(
+                app.getString(R.string.screen_default_remote_name, "戴森", app.getString(R.string.screen_category_fan))
+            ).assertIsDisplayed()
+            compose.onNodeWithContentDescription("戴森").assertIsDisplayed()
+
+            // Inline name edit inside preview card.
+            compose.onNodeWithText(app.getString(R.string.screen_edit_name)).performClick()
+            compose.waitForIdle()
+            capture("review_portrait_light_inline_edit")
+            compose.onNode(hasSetTextAction()).performTextClearance()
+            compose.onNode(hasSetTextAction()).performTextInput("卧室风扇")
+            compose.onNodeWithContentDescription(app.getString(R.string.screen_confirm_name)).performClick()
+            compose.waitForIdle()
+            compose.onNodeWithText("卧室风扇").assertIsDisplayed()
+
+            // Pick room via dialog (matches ConfirmRemoteView).
+            compose.onNodeWithText(app.getString(R.string.screen_edit_room_optional)).performClick()
+            compose.waitForIdle()
+            compose.onNodeWithText("客厅").performClick()
+            compose.onNodeWithText(app.getString(R.string.screen_confirm)).performClick()
+            compose.waitForIdle()
+            compose.onNodeWithContentDescription(
+                app.getString(R.string.screen_remote_room_brand, "客厅", "戴森")
+            ).assertIsDisplayed()
+            capture("review_portrait_light_after")
+
+            // Clear brand via brand picker keeps custom name untouched.
+            compose.onNodeWithText(app.getString(R.string.screen_edit_brand_optional)).performClick()
+            compose.waitForIdle()
+            compose.onNodeWithText(app.getString(R.string.screen_clear_brand)).assertIsDisplayed().performClick()
+            compose.waitForIdle()
+            compose.onNodeWithText("卧室风扇").assertIsDisplayed()
+            assertEquals("", vm.uiState.value.brand)
+
+            // Save remote and verify persisted fields.
+            compose.onNodeWithText(app.getString(R.string.screen_save)).performClick()
+            compose.waitUntil(5000) {
+                org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                created != null
+            }
+            assertEquals("卧室风扇", created?.name)
+            assertEquals("客厅", created?.room)
+            assertEquals("", created?.brand)
+        } finally {
+            compose.runOnIdle { store.clear() }
+            scope.cancel()
+            folder.deleteRecursively()
         }
     }
 }

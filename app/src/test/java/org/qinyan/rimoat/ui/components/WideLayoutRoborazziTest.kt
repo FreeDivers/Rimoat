@@ -132,8 +132,10 @@ class WideLayoutRoborazziTest {
         dispatchInsets()
         assertTrue(observedWide)
         compose.onNodeWithTag("two_pane_secondary").assertExists()
-        compose.onNode(hasSetTextAction() and hasText(app.getString(R.string.screen_remote_name)))
-            .performTextInput("Study television")
+        compose.onNodeWithText(app.getString(R.string.screen_edit_name)).performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNode(hasSetTextAction()).performTextClearance()
+        compose.onNode(hasSetTextAction()).performTextInput("Study television")
         capture("${screenshot}_before")
 
         dispatchInsets(imeBottom = 180)
@@ -177,7 +179,7 @@ class WideLayoutRoborazziTest {
         dispatchInsets(rightBar = 1)
         assertFalse("Safe horizontal space below 480dp must use one pane", observedWide)
         compose.onNodeWithTag("two_pane_primary").assertDoesNotExist()
-        compose.onNode(hasSetTextAction() and hasText(app.getString(R.string.screen_remote_name)))
+        compose.onNodeWithText(app.getString(R.string.screen_edit_name))
             .performScrollTo().assertIsDisplayed()
         capture("api35_479_after")
 
