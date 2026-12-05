@@ -53,7 +53,7 @@ import org.qinyan.rimoat.ui.motion.expandScrollViewport
 import org.qinyan.rimoat.ui.motion.rememberExpandScrollAnchor
 import org.qinyan.rimoat.ui.motion.rememberExpandScrollHost
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
-import org.qinyan.rimoat.ui.theme.ProvideExpressiveCanvas
+import org.qinyan.rimoat.ui.theme.ProvideExpressiveSheetSurface
 import org.qinyan.rimoat.ui.theme.SilenceWindowClickSounds
 import kotlinx.coroutines.launch
 
@@ -102,7 +102,7 @@ fun TransmitterSelectionBottomSheet(
         sheetState = sheetState,
         containerColor = ExpressiveSurface.sheetContainer
     ) {
-        ProvideExpressiveCanvas {
+        ProvideExpressiveSheetSurface {
         SilenceWindowClickSounds()
         SoundEffectOnInteraction(enabled = false) {
             Row(
@@ -252,7 +252,7 @@ private fun ActiveChannelSummary(active: TransmitterType, ready: Boolean, automa
     Card(
         shape = RoundedCornerShape(24.dp),
         colors = CardDefaults.cardColors(
-            containerColor = if (unavailable) colors.errorContainer else ExpressiveSurface.card,
+            containerColor = if (unavailable) colors.errorContainer else ExpressiveSurface.sheetCard,
             contentColor = if (unavailable) colors.onErrorContainer else colors.onSurface
         ),
         modifier = Modifier.fillMaxWidth().animateLayoutChange().semantics { liveRegion = LiveRegionMode.Polite }
@@ -388,7 +388,7 @@ private fun UnavailableChannel(
     val statusText = stringResource(channel.status.labelRes)
     val unavailableStateText = stringResource(if (channel.selected) R.string.control_selected_unavailable else R.string.control_unavailable)
     val containerColor = if (ExpressiveSurface.isDark) {
-        colors.surfaceContainerLowest
+        ExpressiveSurface.sheetCard.copy(alpha = 0.55f)
     } else {
         colors.surfaceContainerLow
     }

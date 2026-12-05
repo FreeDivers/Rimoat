@@ -153,6 +153,9 @@ fun IrRemoteTheme(
 /** True inside full-page expressive scaffolds so cards use crisp surfaceContainerLowest on light canvas. */
 val LocalExpressiveCanvas = compositionLocalOf { false }
 
+/** True inside modal bottom sheets so inner cards use [ExpressiveSurface.sheetCard] above [ExpressiveSurface.sheetContainer]. */
+val LocalExpressiveSheetSurface = compositionLocalOf { false }
+
 /**
  * Semantic surface hierarchy shared across all Compose screens and standalone components:
  * - Light full screen: tinted `surfaceContainer` canvas with pure white `surfaceContainerLowest` cards.
@@ -184,6 +187,13 @@ object ExpressiveSurface {
             MaterialTheme.colorScheme.surfaceContainer
         }
 
+    val sheetCard: Color
+        @Composable @ReadOnlyComposable get() = if (isDark) {
+            MaterialTheme.colorScheme.surfaceContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLowest
+        }
+
     val dialogCard: Color
         @Composable @ReadOnlyComposable get() = if (isDark) {
             MaterialTheme.colorScheme.surfaceContainerHighest
@@ -208,4 +218,9 @@ object ExpressiveSurface {
 @Composable
 fun ProvideExpressiveCanvas(content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalExpressiveCanvas provides true, content = content)
+}
+
+@Composable
+fun ProvideExpressiveSheetSurface(content: @Composable () -> Unit) {
+    CompositionLocalProvider(LocalExpressiveSheetSurface provides true, content = content)
 }

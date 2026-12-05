@@ -47,7 +47,7 @@ import org.qinyan.rimoat.ui.HapticHelper
 import org.qinyan.rimoat.ui.motion.ExpandSection
 import org.qinyan.rimoat.ui.motion.animateLayoutChange
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
-import org.qinyan.rimoat.ui.theme.ProvideExpressiveCanvas
+import org.qinyan.rimoat.ui.theme.ProvideExpressiveSheetSurface
 import org.qinyan.rimoat.ui.theme.SilenceWindowClickSounds
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.CoroutineScope
@@ -130,13 +130,10 @@ fun AcTimerBottomSheet(options: List<Int>, currentMinutes: Int, powerOn: Boolean
         scope.hideTimerSheet(hide = { sheet.hide() }, onDismiss = onDismiss)
     }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, containerColor = ExpressiveSurface.sheetContainer) {
+    ProvideExpressiveSheetSurface {
     SilenceWindowClickSounds()
     SoundEffectOnInteraction(enabled = false) {
-        val cardColor = if (ExpressiveSurface.isDark) {
-            MaterialTheme.colorScheme.surfaceContainer
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerLowest
-        }
+        val cardColor = ExpressiveSurface.sheetCard
         Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Text(if (powerOn) stringResource(R.string.control_timer_off) else stringResource(R.string.control_timer_on),
@@ -285,6 +282,7 @@ fun AcTimerBottomSheet(options: List<Int>, currentMinutes: Int, powerOn: Boolean
                 confirmAction(Modifier.weight(1f))
             }
         }
+    }
     }
     }
 }

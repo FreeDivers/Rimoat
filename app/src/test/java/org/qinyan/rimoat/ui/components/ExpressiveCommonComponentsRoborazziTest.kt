@@ -88,6 +88,7 @@ class ExpressiveCommonComponentsRoborazziTest {
         var dark by mutableStateOf(false)
         var pureBlack by mutableStateOf(false)
         var sheet = Color.Unspecified
+        var sheetCard = Color.Unspecified
         var dialogCard = Color.Unspecified
         var selectedCard = Color.Unspecified
         var onSelectedCard = Color.Unspecified
@@ -95,6 +96,7 @@ class ExpressiveCommonComponentsRoborazziTest {
         compose.setContent {
             IrRemoteTheme(darkTheme = dark, dynamicColor = false, pureBlackBackground = pureBlack) {
                 sheet = ExpressiveSurface.sheetContainer
+                sheetCard = ExpressiveSurface.sheetCard
                 dialogCard = ExpressiveSurface.dialogCard
                 selectedCard = ExpressiveSurface.selectedCard
                 onSelectedCard = ExpressiveSurface.onSelectedCard
@@ -102,6 +104,7 @@ class ExpressiveCommonComponentsRoborazziTest {
         }
         compose.runOnIdle {
             assertEquals(LightColorScheme.surfaceContainer, sheet)
+            assertEquals(LightColorScheme.surfaceContainerLowest, sheetCard)
             assertEquals(LightColorScheme.surfaceContainerLowest, dialogCard)
             assertEquals(LightColorScheme.primaryContainer, selectedCard)
             assertEquals(LightColorScheme.onPrimaryContainer, onSelectedCard)
@@ -109,6 +112,7 @@ class ExpressiveCommonComponentsRoborazziTest {
         }
         compose.runOnIdle {
             assertEquals(DarkColorScheme.surfaceContainerLow, sheet)
+            assertEquals(DarkColorScheme.surfaceContainer, sheetCard)
             assertEquals(DarkColorScheme.surfaceContainerHighest, dialogCard)
             assertEquals(DarkColorScheme.primaryContainer, selectedCard)
             assertEquals(DarkColorScheme.onPrimaryContainer, onSelectedCard)
@@ -116,6 +120,7 @@ class ExpressiveCommonComponentsRoborazziTest {
         }
         compose.runOnIdle {
             assertEquals(DarkColorScheme.surfaceContainerLow, sheet)
+            assertEquals(DarkColorScheme.surfaceContainer, sheetCard)
             assertEquals(DarkColorScheme.surfaceContainerHighest, dialogCard)
         }
     }

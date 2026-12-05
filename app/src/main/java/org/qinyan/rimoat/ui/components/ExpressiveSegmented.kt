@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import org.qinyan.rimoat.ui.motion.AppMotion
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
+import org.qinyan.rimoat.ui.theme.LocalExpressiveSheetSurface
 
 /** Consistent segmented card wrapper used across list, settings, room, and trash rows. */
 @Composable
@@ -126,7 +127,12 @@ fun ExpressiveSingleChoiceRow(
     val shape = rememberSegmentedExpressiveShape(interactionSource, index, count)
     val colors = MaterialTheme.colorScheme
     val inDialog = LocalExpressiveDialogSurface.current
-    val unselectedContainer = if (inDialog) ExpressiveSurface.dialogCard else ExpressiveSurface.card
+    val inSheet = LocalExpressiveSheetSurface.current
+    val unselectedContainer = when {
+        inDialog -> ExpressiveSurface.dialogCard
+        inSheet -> ExpressiveSurface.sheetCard
+        else -> ExpressiveSurface.card
+    }
     val containerColor by animateColorAsState(
         targetValue = if (selected) ExpressiveSurface.selectedCard else unselectedContainer,
         animationSpec = motion.fastEffectsSpec(),

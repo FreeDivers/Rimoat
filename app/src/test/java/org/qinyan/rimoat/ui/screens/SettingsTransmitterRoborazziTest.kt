@@ -551,4 +551,41 @@ class SettingsTransmitterRoborazziTest {
             runBlocking { scope.coroutineContext[Job]!!.cancelAndJoin() }
         }
     }
+
+    @Test
+    @OptIn(ExperimentalMaterial3Api::class)
+    fun darkTransmitterSheetShowsCardAndUnavailableHierarchy() {
+        val app = RuntimeEnvironment.getApplication()
+        AppStrings.initialize(app)
+        val consumerIr = app.getSystemService(Context.CONSUMER_IR_SERVICE) as ConsumerIrManager
+        Shadow.extract<FakeConsumerIrManager>(consumerIr).hasEmitter = true
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val manager = IrTransmitterManager(app, scope)
+        manager.setChannelChoice(ChannelChoice.Auto)
+        try {
+            runBlocking { manager.refreshHardware() }
+            composeRule.waitUntil(10_000) {
+                manager.transmitterType.value == TransmitterType.BUILT_IN
+            }
+            composeRule.setContent {
+                IrRemoteTheme(darkTheme = true, dynamicColor = false) {
+                    TransmitterSelectionBottomSheet(
+                        transmitterManager = manager,
+                        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                        onDismissRequest = {}
+                    )
+                }
+            }
+            composeRule.waitForIdle()
+            composeRule.onNode(hasText(app.getString(R.string.control_auto_select)) and hasClickAction()).assertIsSelected()
+            val unavailableToggle = composeRule.onNodeWithText(app.getString(R.string.control_unavailable_count, 4))
+            unavailableToggle.performScrollTo().performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText(app.getString(R.string.control_elksmart)).performScrollTo().assertIsDisplayed()
+            capture("transmitter_dark_expanded", dialog = true)
+        } finally {
+            manager.release()
+            runBlocking { scope.coroutineContext[Job]!!.cancelAndJoin() }
+        }
+    }
 }
