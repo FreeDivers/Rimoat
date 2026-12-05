@@ -204,7 +204,9 @@ internal fun AppNavHost(
         mutableStateOf<AppScreen>(AppScreen.RemoteList)
     }
     var addFlowInitialized by rememberSaveable { mutableStateOf(false) }
-    var pendingAddBrand by remember { mutableStateOf<IrBrand?>(null) }
+    val pendingAddBrand = remember { object { var value: IrBrand? = null } }
+    val searchHandoffArmed = remember { object { var value = false } }
+    var searchHandoffTargetKey by remember { mutableStateOf<String?>(null) }
     var pendingExternalDestination by rememberSaveable(stateSaver = NullableScreenSaver) {
         mutableStateOf<AppScreen?>(null)
     }
@@ -214,6 +216,10 @@ internal fun AppNavHost(
 
     val navigate = remember(pageViewModels, factories) {
         { destination: AppScreen, discardWizardDraft: Boolean ->
+            val fromSearch = searchHandoffArmed.value &&
+                currentScreen == AppScreen.RemoteList &&
+                destination != AppScreen.RemoteList
+            searchHandoffArmed.value = false
             if (destination != currentScreen) {
                 val wizard = currentScreen as? AppScreen.CustomRemoteWizard
                 if (wizard != null) {
@@ -222,8 +228,11 @@ internal fun AppNavHost(
                         if (discardWizardDraft) vm.discardDraft() else vm.onScreenStopped()
                     }
                 }
+                searchHandoffTargetKey = if (fromSearch) destination.motionKey() else null
                 pendingExternalDestination = null
                 currentScreen = destination
+            } else {
+                searchHandoffTargetKey = null
             }
         }
     }
@@ -238,12 +247,12 @@ internal fun AppNavHost(
         )
     } else null
 
-    LaunchedEffect(currentScreen, addViewModel, pendingAddBrand) {
-        val brand = pendingAddBrand ?: return@LaunchedEffect
-        val vm = addViewModel ?: return@LaunchedEffect
-        if (currentScreen == AppScreen.AddRemote) {
-            pendingAddBrand = null
-            vm.startFromBrand(brand)
+    // Synchronously apply a cold-created AddRemoteViewModel's initial brand on the very first frame
+    // so AddRemoteScreen never flashes the generic CATEGORY screen before LaunchedEffect runs.
+    if (addViewModel != null && currentScreen == AppScreen.AddRemote) {
+        pendingAddBrand.value?.let { brand ->
+            pendingAddBrand.value = null
+            addViewModel.startFromBrand(brand)
         }
     }
 
@@ -426,13 +435,18 @@ internal fun AppNavHost(
         },
         retainedSavedStateKeys = { it.ancestorMotionKeys(wide) },
         transitionStyle = { from, to ->
-            if ((from == AppScreen.AddRemote || from is AppScreen.CustomRemoteWizard) &&
-                to == AppScreen.RemoteList &&
-                pendingCardFlight?.let { it.animationsEnabled && it.startBoundsInRoot != null } == true
-            ) {
-                MotionTransitionStyle.CROSSFADE
-            } else {
-                MotionTransitionStyle.SLIDE
+            when {
+                (from == AppScreen.AddRemote || from is AppScreen.CustomRemoteWizard) &&
+                    to == AppScreen.RemoteList &&
+                    pendingCardFlight?.let { it.animationsEnabled && it.startBoundsInRoot != null } == true -> {
+                    MotionTransitionStyle.CROSSFADE
+                }
+                from == AppScreen.RemoteList &&
+                    to != AppScreen.RemoteList &&
+                    to.motionKey() == searchHandoffTargetKey -> {
+                    MotionTransitionStyle.SHARED_AXIS_ENTER
+                }
+                else -> MotionTransitionStyle.SLIDE
             }
         }
     ) { screen ->
@@ -444,13 +458,18 @@ internal fun AppNavHost(
                     onSettingsClick = { navigate(AppScreen.Settings, true) },
                     onRemoteClick = { id -> navigate(AppScreen.RemoteControl(id), true) },
                     onAddRemoteClick = {
-                        pendingAddBrand = null
+                        pendingAddBrand.value = null
                         addViewModel?.reset()
                         addFlowInitialized = true
                         navigate(AppScreen.AddRemote, true)
                     },
                     onBrandClick = { brand ->
-                        pendingAddBrand = brand
+                        if (addViewModel != null) {
+                            pendingAddBrand.value = null
+                            addViewModel.startFromBrand(brand)
+                        } else {
+                            pendingAddBrand.value = brand
+                        }
                         addFlowInitialized = true
                         navigate(AppScreen.AddRemote, true)
                     },
@@ -459,6 +478,9 @@ internal fun AppNavHost(
                     },
                     onManageRoomsClick = {
                         navigate(AppScreen.SearchRooms, true)
+                    },
+                    onSearchNavigationStarting = {
+                        searchHandoffArmed.value = true
                     },
                     onLearnRemoteClick = {
                         navigate(AppScreen.CustomRemoteWizard(), true)

@@ -8,6 +8,7 @@ import android.content.ContextWrapper
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -117,10 +118,13 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isUnspecified
 import androidx.compose.ui.util.lerp
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlin.math.roundToInt
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.qinyan.rimoat.R
 import org.qinyan.rimoat.data.DeviceCategory
 import org.qinyan.rimoat.data.RemoteProfile
@@ -171,6 +175,7 @@ fun RemoteListScreen(
     onBrandClick: (IrBrand) -> Unit = {},
     onLearnBrandClick: (IrBrand) -> Unit = {},
     onManageRoomsClick: () -> Unit = {},
+    onSearchNavigationStarting: () -> Unit = {},
     backupViewModel: BackupViewModel,
     flightRemoteId: String? = null,
     hideFlightTarget: Boolean = false,
@@ -291,6 +296,40 @@ fun RemoteListScreen(
         derivedStateOf { searchBarState.currentValue == SearchBarValue.Expanded }
     }
     var wasSearchVisible by remember { mutableStateOf(isSearchDialogVisible) }
+    var isExitingSearchForNavigation by remember { mutableStateOf(false) }
+    val searchExitProgress = remember { Animatable(0f) }
+
+    fun navigateFromSearch(action: () -> Unit) {
+        if (isExitingSearchForNavigation) return
+        isExitingSearchForNavigation = true
+        keyboard?.hide()
+        hostFocusManager.clearFocus(force = true)
+        onSearchNavigationStarting()
+        action()
+        scope.launch {
+            try {
+                // Let the destination compose and lay out its first frame behind the search overlay
+                // before fading the search overlay out, avoiding both cold-frame flashes and
+                // Material 3's collapse-to-pill window competition.
+                withFrameNanos { }
+                searchExitProgress.snapTo(0f)
+                searchExitProgress.animateTo(1f, motion.fastEffectsSpec())
+                searchBarState.snapTo(0f)
+            } finally {
+                clearSearchSession()
+                isExitingSearchForNavigation = false
+                withContext(NonCancellable) {
+                    searchExitProgress.snapTo(0f)
+                }
+            }
+            if (searchBarState.currentValue == SearchBarValue.Collapsed &&
+                searchBarState.targetValue == SearchBarValue.Collapsed
+            ) {
+                searchBarState.animateToCollapsed()
+            }
+        }
+    }
+
     LaunchedEffect(isSearchDialogVisible) {
         if (wasSearchVisible && !isSearchDialogVisible) {
             clearSearchSession()
@@ -316,20 +355,29 @@ fun RemoteListScreen(
             // the expanded dialog never flashes a caret during Material 3's 100ms delay.
             hostFocusManager.clearFocus(force = true)
         }
-        if (!screenActive && (wasSearchVisible || isSearchDialogVisible || searchBarState.targetValue == SearchBarValue.Expanded)) {
+    }
+    LaunchedEffect(screenActive) {
+        if (!screenActive && !isExitingSearchForNavigation &&
+            (wasSearchVisible || isSearchDialogVisible || searchBarState.targetValue == SearchBarValue.Expanded)
+        ) {
             try {
-                if (searchBarState.currentValue != SearchBarValue.Collapsed || searchBarState.targetValue != SearchBarValue.Collapsed) {
-                    searchBarState.animateToCollapsed()
-                }
+                searchBarState.snapTo(0f)
             } finally {
                 clearSearchSession()
             }
-        }
-        if (searchBarState.targetValue == SearchBarValue.Collapsed && activeSearchRoom != null) {
-            viewModel.closeSearchRoom()
+            if (searchBarState.currentValue == SearchBarValue.Collapsed &&
+                searchBarState.targetValue == SearchBarValue.Collapsed
+            ) {
+                searchBarState.animateToCollapsed()
+            }
         }
     }
-    BackHandler(enabled = screenActive && searchBarState.currentValue == SearchBarValue.Expanded && activeSearchRoom != null) {
+    BackHandler(
+        enabled = screenActive &&
+            !isExitingSearchForNavigation &&
+            searchBarState.currentValue == SearchBarValue.Expanded &&
+            activeSearchRoom != null
+    ) {
         viewModel.closeSearchRoom()
     }
     BackHandler(enabled = screenActive && !trulyEmpty && fabMenuExpanded) {
@@ -550,6 +598,7 @@ fun RemoteListScreen(
             val showCursor by remember(expandedHost, searchBarState) {
                 derivedStateOf {
                     expandedHost &&
+                        !isExitingSearchForNavigation &&
                         searchBarState.targetValue == SearchBarValue.Expanded &&
                         searchBarState.progress >= 0.85f
                 }
@@ -1048,8 +1097,30 @@ fun RemoteListScreen(
             }
         }
 
+        val searchExitDirection = if (layoutDirection == LayoutDirection.Ltr) 1f else -1f
         ExpandedFullScreenContainedSearchBar(
             state = searchBarState,
+            modifier = if (isExitingSearchForNavigation) {
+                Modifier
+                    .graphicsLayer {
+                        val p = searchExitProgress.value.coerceIn(0f, 1f)
+                        alpha = 1f - p
+                        translationX = -searchExitDirection * p * SEARCH_EXIT_OFFSET_FRACTION * size.width
+                    }
+                    .pointerInput(Unit) {
+                        awaitPointerEventScope {
+                            while (true) {
+                                awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+                            }
+                        }
+                    }
+            } else {
+                Modifier
+            },
+            properties = DialogProperties(
+                dismissOnBackPress = !isExitingSearchForNavigation,
+                dismissOnClickOutside = !isExitingSearchForNavigation
+            ),
             inputField = {
                 SilenceWindowClickSounds()
                 SoundEffectOnInteraction(enabled = false) {
@@ -1062,64 +1133,64 @@ fun RemoteListScreen(
             )
         ) {
             SilenceWindowClickSounds()
+            val dialogFocusManager = LocalFocusManager.current
+            LaunchedEffect(isExitingSearchForNavigation) {
+                if (isExitingSearchForNavigation) {
+                    dialogFocusManager.clearFocus(force = true)
+                    keyboard?.hide()
+                }
+            }
             ProvideExpressiveCanvas {
                 SoundEffectOnInteraction(enabled = false) {
-                    Box(Modifier.fillMaxSize()) {
-                        HomeSearchBody(
-                            searchQuery = searchQuery,
-                            trulyEmpty = trulyEmpty,
-                            selectedFilters = selectedSearchFilters,
-                            activeSearchRoom = activeSearchRoom,
-                            remoteResults = searchResults,
-                            roomResults = roomSearchResults,
-                            brandResults = brandSearchResults,
-                            activeRoomRemotes = activeRoomRemotes,
-                            catalogBrands = catalogBrands,
-                            onToggleFilter = viewModel::toggleSearchFilter,
-                            onResetSearch = {
-                                textFieldState.clearText()
-                                viewModel.clearSearchFilters()
-                            },
-                            onRemoteClick = { id ->
-                                keyboard?.hide()
-                                scope.launch { searchBarState.animateToCollapsed() }
-                                onRemoteClick(id)
-                            },
-                            onToggleFavorite = viewModel::toggleFavorite,
-                            onDeleteRemote = { id -> viewModel.deleteRemote(id) },
-                            onEditRemote = { id -> editingId = id },
-                            onExportRemote = { remote ->
-                                pendingExportRemoteId = remote.id
-                            },
-                            onRoomClick = { room ->
-                                keyboard?.hide()
-                                viewModel.openSearchRoom(room)
-                            },
-                            onCloseRoom = viewModel::closeSearchRoom,
-                            onManageRoomsClick = {
-                                keyboard?.hide()
-                                scope.launch { searchBarState.animateToCollapsed() }
-                                onManageRoomsClick()
-                            },
-                            onBrandClick = { brand ->
-                                keyboard?.hide()
-                                scope.launch { searchBarState.animateToCollapsed() }
-                                onBrandClick(brand)
-                            },
-                            onLearnBrandClick = { brand ->
-                                keyboard?.hide()
-                                scope.launch { searchBarState.animateToCollapsed() }
-                                onLearnBrandClick(brand)
-                            },
-                            onMatchRemote = {
-                                scope.launch { searchBarState.animateToCollapsed() }
-                                onAddRemoteClick()
-                            },
-                            onLearnRemote = {
-                                scope.launch { searchBarState.animateToCollapsed() }
-                                onLearnRemoteClick()
-                            }
-                        )
+                    CompositionLocalProvider(LocalMotionActive provides (screenActive && !isExitingSearchForNavigation)) {
+                        Box(Modifier.fillMaxSize()) {
+                            HomeSearchBody(
+                                searchQuery = searchQuery,
+                                trulyEmpty = trulyEmpty,
+                                selectedFilters = selectedSearchFilters,
+                                activeSearchRoom = activeSearchRoom,
+                                remoteResults = searchResults,
+                                roomResults = roomSearchResults,
+                                brandResults = brandSearchResults,
+                                activeRoomRemotes = activeRoomRemotes,
+                                catalogBrands = catalogBrands,
+                                onToggleFilter = viewModel::toggleSearchFilter,
+                                onResetSearch = {
+                                    textFieldState.clearText()
+                                    viewModel.clearSearchFilters()
+                                },
+                                onRemoteClick = { id ->
+                                    navigateFromSearch { onRemoteClick(id) }
+                                },
+                                onToggleFavorite = viewModel::toggleFavorite,
+                                onDeleteRemote = { id -> viewModel.deleteRemote(id) },
+                                onEditRemote = { id -> editingId = id },
+                                onExportRemote = { remote ->
+                                    pendingExportRemoteId = remote.id
+                                },
+                                onRoomClick = { room ->
+                                    keyboard?.hide()
+                                    dialogFocusManager.clearFocus(force = true)
+                                    viewModel.openSearchRoom(room)
+                                },
+                                onCloseRoom = viewModel::closeSearchRoom,
+                                onManageRoomsClick = {
+                                    navigateFromSearch(onManageRoomsClick)
+                                },
+                                onBrandClick = { brand ->
+                                    navigateFromSearch { onBrandClick(brand) }
+                                },
+                                onLearnBrandClick = { brand ->
+                                    navigateFromSearch { onLearnBrandClick(brand) }
+                                },
+                                onMatchRemote = {
+                                    navigateFromSearch(onAddRemoteClick)
+                                },
+                                onLearnRemote = {
+                                    navigateFromSearch(onLearnRemoteClick)
+                                }
+                            )
+                        }
                     }
                 }
             }
@@ -1181,6 +1252,7 @@ fun RemoteListScreen(
 }
 
 private const val SEARCH_BAR_EXPANDED_THRESHOLD = 0.02f
+private const val SEARCH_EXIT_OFFSET_FRACTION = 0.05f
 
 private fun searchBarExpandedFraction(progress: Float): Float =
     ((progress - SEARCH_BAR_EXPANDED_THRESHOLD) / (1f - SEARCH_BAR_EXPANDED_THRESHOLD)).coerceIn(0f, 1f)

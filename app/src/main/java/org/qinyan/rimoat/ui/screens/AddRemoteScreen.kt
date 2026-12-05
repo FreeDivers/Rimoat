@@ -79,7 +79,7 @@ fun AddRemoteScreen(
     val settledUiState = remember { object { var value = liveUiState } }
     val previousState = settledUiState.value
     val uiState = if (screenActive ||
-        (previousState.step == liveUiState.step && previousState.isLoading && !liveUiState.isLoading)) {
+        (previousState.sessionRevision == liveUiState.sessionRevision && previousState.isLoading)) {
         liveUiState
     } else {
         previousState
