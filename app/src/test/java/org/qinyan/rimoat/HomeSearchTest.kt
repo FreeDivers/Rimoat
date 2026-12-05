@@ -3,6 +3,7 @@ package org.qinyan.rimoat
 import android.content.Context
 import android.content.ContextWrapper
 import androidx.lifecycle.ViewModelStore
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
@@ -37,6 +38,7 @@ import org.qinyan.rimoat.ui.viewmodel.AddRemoteStep
 import org.qinyan.rimoat.ui.viewmodel.AddRemoteViewModel
 import org.qinyan.rimoat.ui.viewmodel.HomeSearchFilter
 import org.qinyan.rimoat.ui.viewmodel.RemoteListViewModel
+import org.qinyan.rimoat.ui.viewmodel.RoomViewModel
 import java.nio.file.Files
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -173,10 +175,91 @@ class HomeSearchTest {
             assertNull(vm.activeSearchRoom.value)
 
             collectors.forEach { it.cancel() }
-            store.clear()
             runCurrent()
         } finally {
-            store.clear()
+            clearViewModelsAndAwait(store, dispatcher)
+            Dispatchers.resetMain()
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun onRoomEditedSyncsActiveSearchRoomOnRenameAndDelete() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        val dir = Files.createTempDirectory("home-search-room-edit-test-").toFile()
+        val store = ViewModelStore()
+        fun awaitDeferred(deferred: CompletableDeferred<Unit>, label: String) {
+            val deadline = System.nanoTime() + 5_000_000_000L
+            while (!deferred.isCompleted) {
+                dispatcher.scheduler.advanceUntilIdle()
+                if (deferred.isCompleted) return
+                check(System.nanoTime() < deadline) { "$label did not complete" }
+                Thread.sleep(5)
+            }
+        }
+        try {
+            val context = object : ContextWrapper(null) {
+                override fun getFilesDir() = dir
+                override fun getApplicationContext(): Context = this
+            }
+            val repo = RemoteRepository(context)
+            repo.awaitLoaded()
+            repo.editRoom(null, "Living Room")
+            repo.editRoom(null, "Study")
+            repo.saveRemote(
+                RemoteProfile(
+                    id = "r1",
+                    name = "Living AC",
+                    brand = "松下",
+                    brandIdx = 48,
+                    category = DeviceCategory.AC,
+                    room = "Living Room"
+                )
+            )
+            val vm = RemoteListViewModel(
+                repository = repo,
+                transmitterManager = IrTransmitterManager(context)
+            ).also { store.put("home", it) }
+            val roomVm = RoomViewModel(repo, vm::onRoomEdited).also { store.put("rooms", it) }
+
+            val activeCollector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                vm.activeRoomRemotes.collect {}
+            }
+            runCurrent()
+
+            vm.selectRoom("Living Room")
+            vm.openSearchRoom("Living Room")
+            runCurrent()
+            assertEquals("Living Room", vm.activeSearchRoom.value)
+            assertEquals(listOf("r1"), vm.activeRoomRemotes.first { it.size == 1 }.map { it.id })
+
+            // Creating a new room or editing an unrelated room keeps activeSearchRoom untouched.
+            vm.onRoomEdited(null, "Kitchen")
+            vm.onRoomEdited("Study", "Office")
+            assertEquals("Living Room", vm.activeSearchRoom.value)
+            assertEquals("Living Room", vm.selectedRoom.value)
+
+            // Renaming the active search room switches activeSearchRoom and keeps its remotes visible.
+            val renamed = CompletableDeferred<Unit>()
+            roomVm.editRoom("Living Room", "Lounge") { renamed.complete(Unit) }
+            awaitDeferred(renamed, "Room rename")
+            assertEquals("Lounge", vm.selectedRoom.value)
+            assertEquals("Lounge", vm.activeSearchRoom.value)
+            assertEquals(listOf("r1"), vm.activeRoomRemotes.first { it.size == 1 && it.single().room == "Lounge" }.map { it.id })
+
+            // Deleting the active search room clears activeSearchRoom back to the search results page.
+            val deleted = CompletableDeferred<Unit>()
+            roomVm.editRoom("Lounge", null) { deleted.complete(Unit) }
+            awaitDeferred(deleted, "Room delete")
+            assertNull(vm.selectedRoom.value)
+            assertNull(vm.activeSearchRoom.value)
+            assertTrue(vm.activeRoomRemotes.first { it.isEmpty() }.isEmpty())
+
+            activeCollector.cancel()
+            runCurrent()
+        } finally {
+            clearViewModelsAndAwait(store, dispatcher)
             Dispatchers.resetMain()
             dir.deleteRecursively()
         }

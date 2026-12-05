@@ -80,7 +80,10 @@ class RemoteListViewModel(
     val recentFirst = _recentFirst.asStateFlow()
     fun selectRoom(room: String?) { _selectedRoom.value = room }
     fun onRoomEdited(oldName: String?, newName: String?) {
-        if (oldName != null) _selectedRoom.compareAndSet(oldName, newName)
+        if (oldName != null) {
+            _selectedRoom.compareAndSet(oldName, newName)
+            _activeSearchRoom.compareAndSet(oldName, newName)
+        }
     }
     fun setRecentFirst(value: Boolean) { _recentFirst.value = value }
 

@@ -8,7 +8,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -58,6 +61,7 @@ import org.qinyan.rimoat.ui.learning.WizardStep
 import org.qinyan.rimoat.ui.theme.IrRemoteTheme
 import org.qinyan.rimoat.ui.viewmodel.BackupViewModel
 import org.qinyan.rimoat.ui.viewmodel.RemoteListViewModel
+import org.qinyan.rimoat.ui.viewmodel.RoomViewModel
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows
@@ -254,6 +258,95 @@ class HomeSearchDiscoveryRoborazziTest {
         compose.waitForIdle()
         assertEquals(483, clickedBrand?.brandIdx)
         assertEquals(0, manageRoomsClicks)
+    }
+
+    @Test
+    fun roomSubViewSyncsWhenRoomRenamedOrDeleted() {
+        AppStrings.initialize(app)
+        val remotesDir = app.filesDir.resolve("remotes").apply {
+            deleteRecursively()
+            mkdirs()
+        }
+        val tv = RemoteProfile("tv_1", "客厅电视", brand = "索尼", brandIdx = 59, room = "客厅", category = DeviceCategory.TV)
+        val ac = RemoteProfile("ac_1", "客厅格力空调", brand = "格力", brandIdx = 25, room = "客厅", category = DeviceCategory.AC)
+        listOf(tv, ac).forEachIndexed { index, profile ->
+            remotesDir.resolve("${profile.id}.json").writeText(
+                Json.encodeToString(RemoteProfile.serializer(), profile.copy(updatedAt = index.toLong()))
+            )
+        }
+        val repository = RemoteRepository(app, scope)
+        runBlocking {
+            repository.awaitLoaded()
+            repository.editRoom(null, "书房")
+        }
+        val manager = IrTransmitterManager(app, scope).also { managers += it }
+        val homeVm = RemoteListViewModel(
+            repository = repository,
+            transmitterManager = manager,
+            brandSearchDebounceMs = 0L
+        )
+        val roomVm = RoomViewModel(repository, homeVm::onRoomEdited)
+        val backupVm = BackupViewModel(repository, BackupFileStore(app), ThemePreferences(app).isDynamicColorSupported)
+
+        compose.setContent {
+            IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                RemoteListScreen(
+                    viewModel = homeVm,
+                    onRemoteClick = {},
+                    onAddRemoteClick = {},
+                    backupViewModel = backupVm
+                )
+            }
+        }
+
+        compose.waitUntil(5_000) { homeVm.filteredRemotes.value.size == 2 }
+
+        // Expand search, switch to Rooms chip, and open "客厅" room sub-view.
+        compose.onNode(hasSetTextAction()).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("home_search_chip_rooms").performClick()
+        compose.waitUntil(5_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            homeVm.roomSearchResults.value.size == 2
+        }
+        compose.onNodeWithText("客厅").performClick()
+        compose.waitUntil(5_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            homeVm.activeSearchRoom.value == "客厅" && homeVm.activeRoomRemotes.value.size == 2
+        }
+        compose.onNode(hasText("客厅") and hasAnyAncestor(isDialog())).assertIsDisplayed()
+        compose.onNode(hasText("客厅电视") and hasAnyAncestor(isDialog())).assertIsDisplayed()
+        compose.onNodeWithTag("home_search_manage_rooms").assertIsDisplayed()
+        capture("room_subview_before_edit")
+
+        // Rename "客厅" -> "起居室" via RoomViewModel callback; sub-view updates to new room name and keeps remotes.
+        var renamed = false
+        roomVm.editRoom("客厅", "起居室") { renamed = true }
+        compose.waitUntil(5_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            renamed && homeVm.activeSearchRoom.value == "起居室" &&
+                homeVm.activeRoomRemotes.value.size == 2 &&
+                homeVm.activeRoomRemotes.value.all { it.room == "起居室" }
+        }
+        compose.waitForIdle()
+        compose.onNode(hasText("起居室") and hasAnyAncestor(isDialog())).assertIsDisplayed()
+        compose.onNode(hasText("客厅电视") and hasAnyAncestor(isDialog())).assertIsDisplayed()
+        compose.onNodeWithTag("home_search_manage_rooms").assertIsDisplayed()
+        capture("room_subview_after_rename")
+
+        // Delete "起居室" via RoomViewModel callback; activeSearchRoom resets to null and exits to search results.
+        var deleted = false
+        roomVm.editRoom("起居室", null) { deleted = true }
+        compose.waitUntil(5_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            deleted && homeVm.activeSearchRoom.value == null &&
+                homeVm.roomSearchResults.value.map { it.name } == listOf("书房")
+        }
+        compose.waitForIdle()
+        compose.onNodeWithTag("home_search_filter_chips").assertIsDisplayed()
+        compose.onNode(hasText("书房") and hasAnyAncestor(isDialog())).assertIsDisplayed()
+        compose.onAllNodes(hasText("起居室") and hasAnyAncestor(isDialog())).assertCountEquals(0)
+        capture("room_subview_after_delete")
     }
 
     @Test
