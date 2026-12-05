@@ -48,7 +48,8 @@ object ElkSmartProtocolFormatter {
     fun compressValueUs(valueUs: Int, out: ByteArrayOutputStream) {
         val us = valueUs.coerceAtLeast(0)
         if (us <= 2032) {
-            val q = if (us <= 1) us else ((us / 16.0) + 0.5).toInt()
+            // 0x00 and 0x01 are reserved as dictionary pair indices (P1/P2)
+            val q = ((us / 16.0) + 0.5).toInt().coerceAtLeast(2)
             out.write(q and 0xFF)
             return
         }

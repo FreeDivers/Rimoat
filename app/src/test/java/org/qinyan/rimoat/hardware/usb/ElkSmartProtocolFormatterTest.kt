@@ -35,6 +35,64 @@ class ElkSmartProtocolFormatterTest {
     }
 
     @Test
+    fun testCompressValueUsClampsShortPulsesToAvoidDictionaryIndices() {
+        for (us in intArrayOf(-5, 0, 1, 7, 8, 16, 23, 24)) {
+            val out = ByteArrayOutputStream()
+            ElkSmartProtocolFormatter.compressValueUs(us, out)
+            assertEquals("Single byte expected for ${us}us", 1, out.size())
+            assertEquals("Value ${us}us must clamp to 0x02", 0x02.toByte(), out.toByteArray()[0])
+        }
+
+        val out40 = ByteArrayOutputStream()
+        ElkSmartProtocolFormatter.compressValueUs(40, out40)
+        assertEquals(1, out40.size())
+        assertEquals(0x03.toByte(), out40.toByteArray()[0])
+
+        val outMax = ByteArrayOutputStream()
+        ElkSmartProtocolFormatter.compressValueUs(2032, outMax)
+        assertEquals(1, outMax.size())
+        assertEquals(0x7F.toByte(), outMax.toByteArray()[0])
+    }
+
+    @Test
+    fun testCompressPulsePairsShortNonDictionaryPulseNeverOutputsReservedIndices() {
+        // Frequent pairs: P1 = (560, 560) x3, P2 = (560, 1690) x2
+        // Non-dictionary pair with very short pulses: (10, 23) x1
+        val pattern = intArrayOf(
+            560, 560,
+            560, 560,
+            560, 560,
+            560, 1690,
+            560, 1690,
+            10, 23
+        )
+
+        val compressed = ElkSmartProtocolFormatter.compressPulsePairs(pattern)
+        var delimiterIndex = -1
+        for (i in 0 until compressed.size - 2) {
+            if ((compressed[i].toInt() and 0xFF) == 0xFF &&
+                (compressed[i + 1].toInt() and 0xFF) == 0xFF &&
+                (compressed[i + 2].toInt() and 0xFF) == 0xFF
+            ) {
+                delimiterIndex = i
+                break
+            }
+        }
+        assertTrue("Dictionary delimiter 0xFF,0xFF,0xFF must be present", delimiterIndex > 0)
+
+        val body = compressed.copyOfRange(delimiterIndex + 3, compressed.size)
+        // Expected body: P1(0x00) x3, P2(0x01) x2, then non-dictionary (10us -> 0x02, 23us -> 0x02)
+        assertEquals(7, body.size)
+        assertEquals(0x00.toByte(), body[0])
+        assertEquals(0x00.toByte(), body[1])
+        assertEquals(0x00.toByte(), body[2])
+        assertEquals(0x01.toByte(), body[3])
+        assertEquals(0x01.toByte(), body[4])
+        assertEquals(0x02.toByte(), body[5])
+        assertEquals(0x02.toByte(), body[6])
+    }
+
+    @Test
     fun testCompressPulsePairsDictionaryHeaderAndBody() {
         // Create NEC-like sequence:
         // Leader: 9000, 4500
