@@ -592,12 +592,18 @@ internal fun AppNavHost(
         val density = LocalDensity.current
         val context = LocalContext.current
         val catalogBrands by listViewModel.catalogBrands.collectAsStateWithLifecycle()
-        val destination = flightDestination
+        val settledDestination = flightDestination
+        val destination = if (settledDestination != null && flight.targetBoundsInRoot != null) {
+            flight
+        } else {
+            settledDestination
+        }
         val overlayOrigin = overlayCoords?.positionInRoot() ?: Offset.Zero
         val startRect = flight.startBoundsInRoot.translate(-overlayOrigin)
+        val measuredTargetRect = (settledDestination?.targetBoundsInRoot ?: flight.startBoundsInRoot).translate(-overlayOrigin)
         val targetRect = (destination?.targetBoundsInRoot ?: flight.startBoundsInRoot).translate(-overlayOrigin)
-        val contentWidth = targetRect.width.coerceAtLeast(1f)
-        val contentHeight = targetRect.height.coerceAtLeast(1f)
+        val contentWidth = measuredTargetRect.width.coerceAtLeast(1f)
+        val contentHeight = measuredTargetRect.height.coerceAtLeast(1f)
         val targetTopRadius = if (destination == null || destination.targetCount <= 1 || destination.targetIndex == 0) {
             ExpressiveShapeTokens.SegmentedOuterRadius
         } else {
@@ -619,7 +625,9 @@ internal fun AppNavHost(
                         targetBottomRadius = targetBottomRadius,
                         progress = { flightProgress.value },
                         shadow = { flightShadowProgress.value },
-                        opacity = { flightOverlayAlpha.value }
+                        opacity = { flightOverlayAlpha.value },
+                        baseWidth = contentWidth,
+                        baseHeight = contentHeight
                     )
                     .size(
                         width = with(density) { contentWidth.toDp() },
@@ -668,13 +676,15 @@ internal fun Modifier.cardFlightLayer(
     targetBottomRadius: Dp,
     progress: () -> Float,
     shadow: () -> Float,
-    opacity: () -> Float
+    opacity: () -> Float,
+    baseWidth: Float = target.width,
+    baseHeight: Float = target.height
 ): Modifier = graphicsLayer {
     val fraction = progress()
     translationX = lerp(start.left, target.left, fraction)
     translationY = lerp(start.top, target.top, fraction)
-    scaleX = lerp(start.width, target.width, fraction).coerceAtLeast(1f) / target.width.coerceAtLeast(1f)
-    scaleY = lerp(start.height, target.height, fraction).coerceAtLeast(1f) / target.height.coerceAtLeast(1f)
+    scaleX = lerp(start.width, target.width, fraction).coerceAtLeast(1f) / baseWidth.coerceAtLeast(1f)
+    scaleY = lerp(start.height, target.height, fraction).coerceAtLeast(1f) / baseHeight.coerceAtLeast(1f)
     transformOrigin = TransformOrigin(0f, 0f)
     val outerRadius = ExpressiveShapeTokens.SegmentedOuterRadius
     val topRadius = lerpDp(outerRadius, targetTopRadius, fraction).coerceAtLeast(0.dp)

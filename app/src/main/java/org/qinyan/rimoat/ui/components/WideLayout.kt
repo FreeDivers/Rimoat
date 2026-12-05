@@ -33,6 +33,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
@@ -95,6 +96,7 @@ fun TwoPaneLayout(
     contentPadding: PaddingValues? = null,
     showPrimary: Boolean = true,
     collapsePaddingWhenPrimaryHidden: Boolean = false,
+    snapPrimaryTransitionKey: Any? = null,
     primary: @Composable () -> Unit,
     secondary: @Composable () -> Unit,
 ) {
@@ -113,24 +115,24 @@ fun TwoPaneLayout(
         val primaryWidth = (available * primaryFraction.coerceIn(.3f, .7f))
             .coerceAtLeast(primaryMinWidth).coerceAtMost(primaryMaxWidth).coerceAtMost(available)
         val keepPadding = showPrimary || !collapsePaddingWhenPrimaryHidden
-        val startPadding by animateDpAsState(
+        val startPadding = rememberAnimatedPanePadding(
             targetValue = if (keepPadding) baseStart else 0.dp,
-            animationSpec = AppMotion.layoutSpatialSpec(),
+            resetKey = snapPrimaryTransitionKey,
             label = "TwoPaneStartPadding"
         )
-        val endPadding by animateDpAsState(
+        val endPadding = rememberAnimatedPanePadding(
             targetValue = if (keepPadding) baseEnd else 0.dp,
-            animationSpec = AppMotion.layoutSpatialSpec(),
+            resetKey = snapPrimaryTransitionKey,
             label = "TwoPaneEndPadding"
         )
-        val topPadding by animateDpAsState(
+        val topPadding = rememberAnimatedPanePadding(
             targetValue = if (keepPadding) baseTop else 0.dp,
-            animationSpec = AppMotion.layoutSpatialSpec(),
+            resetKey = snapPrimaryTransitionKey,
             label = "TwoPaneTopPadding"
         )
-        val bottomPadding by animateDpAsState(
+        val bottomPadding = rememberAnimatedPanePadding(
             targetValue = if (keepPadding) baseBottom else 0.dp,
-            animationSpec = AppMotion.layoutSpatialSpec(),
+            resetKey = snapPrimaryTransitionKey,
             label = "TwoPaneBottomPadding"
         )
         Row(
@@ -138,37 +140,39 @@ fun TwoPaneLayout(
                 .fillMaxSize()
                 .padding(start = startPadding, top = topPadding, end = endPadding, bottom = bottomPadding)
         ) {
-            AnimatedVisibility(
-                visible = showPrimary,
-                enter = expandHorizontally(AppMotion.layoutSpatialSpec(), expandFrom = Alignment.End) +
-                    fadeIn(motion.fastEffectsSpec()),
-                exit = shrinkHorizontally(AppMotion.layoutSpatialSpec(), shrinkTowards = Alignment.End) +
-                    fadeOut(motion.fastEffectsSpec())
-            ) {
-                val primaryActive = parentActive && showPrimary
-                Row(Modifier.fillMaxHeight()) {
-                    Box(
-                        Modifier
-                            .width(primaryWidth)
-                            .fillMaxHeight()
-                            .testTag("two_pane_primary")
-                            .focusProperties { canFocus = primaryActive }
-                            .semantics { isTraversalGroup = true }
-                            .then(
-                                if (primaryActive) Modifier else Modifier.pointerInput(Unit) {
-                                    awaitPointerEventScope {
-                                        while (true) {
-                                            awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+            key(snapPrimaryTransitionKey) {
+                AnimatedVisibility(
+                    visible = showPrimary,
+                    enter = expandHorizontally(AppMotion.layoutSpatialSpec(), expandFrom = Alignment.End) +
+                        fadeIn(motion.fastEffectsSpec()),
+                    exit = shrinkHorizontally(AppMotion.layoutSpatialSpec(), shrinkTowards = Alignment.End) +
+                        fadeOut(motion.fastEffectsSpec())
+                ) {
+                    val primaryActive = parentActive && showPrimary
+                    Row(Modifier.fillMaxHeight()) {
+                        Box(
+                            Modifier
+                                .width(primaryWidth)
+                                .fillMaxHeight()
+                                .testTag("two_pane_primary")
+                                .focusProperties { canFocus = primaryActive }
+                                .semantics { isTraversalGroup = true }
+                                .then(
+                                    if (primaryActive) Modifier else Modifier.pointerInput(Unit) {
+                                        awaitPointerEventScope {
+                                            while (true) {
+                                                awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+                                            }
                                         }
                                     }
-                                }
-                            )
-                    ) {
-                        CompositionLocalProvider(LocalMotionActive provides primaryActive) {
-                            primary()
+                                )
+                        ) {
+                            CompositionLocalProvider(LocalMotionActive provides primaryActive) {
+                                primary()
+                            }
                         }
+                        Spacer(Modifier.width(spacing))
                     }
-                    Spacer(Modifier.width(spacing))
                 }
             }
             Box(
@@ -183,6 +187,20 @@ fun TwoPaneLayout(
 }
 
 /** Caps this element's width and centers it; the surrounding container keeps its full size. */
+@Composable
+private fun rememberAnimatedPanePadding(
+    targetValue: Dp,
+    resetKey: Any?,
+    label: String
+): Dp = key(resetKey) {
+    val padding by animateDpAsState(
+        targetValue = targetValue,
+        animationSpec = AppMotion.layoutSpatialSpec(),
+        label = label
+    )
+    padding
+}
+
 fun Modifier.contentWidth(max: Dp = ContentMaxWidth): Modifier =
     fillMaxWidth().wrapContentWidth(Alignment.CenterHorizontally).widthIn(max = max).fillMaxWidth()
 

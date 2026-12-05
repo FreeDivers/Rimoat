@@ -76,6 +76,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -231,6 +232,15 @@ fun RemoteListScreen(
 
     val allRemotes by viewModel.allRemotes.collectAsStateWithLifecycle()
     val trulyEmpty = allRemotes.isEmpty()
+    val snapEmptyTransition = !screenActive || flightRemoteId != null
+    var lastObservedTrulyEmpty by remember { mutableStateOf(trulyEmpty) }
+    var emptyStateSnapKey by remember { mutableIntStateOf(0) }
+    if (lastObservedTrulyEmpty != trulyEmpty) {
+        lastObservedTrulyEmpty = trulyEmpty
+        if (snapEmptyTransition) {
+            emptyStateSnapKey++
+        }
+    }
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val selectedCategory by viewModel.selectedCategory.collectAsStateWithLifecycle()
     val categories = remoteCategoryFilters
@@ -728,11 +738,14 @@ fun RemoteListScreen(
             }
         }
 
-        val snackbarBottomPadding by animateDpAsState(
-            targetValue = if (trulyEmpty) 0.dp else effectiveFabDp + 24.dp,
-            animationSpec = AppMotion.layoutSpatialSpec(),
-            label = "HomeSnackbarBottomPadding"
-        )
+        val snackbarBottomPadding = key(emptyStateSnapKey) {
+            val paddingDp by animateDpAsState(
+                targetValue = if (trulyEmpty) 0.dp else effectiveFabDp + 24.dp,
+                animationSpec = AppMotion.layoutSpatialSpec(),
+                label = "HomeSnackbarBottomPadding"
+            )
+            paddingDp
+        }
 
         Box(Modifier.fillMaxSize()) {
             Scaffold(
@@ -854,36 +867,46 @@ fun RemoteListScreen(
                             (selectedRoom == null || remote.room == selectedRoom)
                     }
                     val showEmptyState = trulyEmpty || isFilterEmpty
+                    var lastObservedShowEmptyState by remember { mutableStateOf(showEmptyState) }
+                    var emptyOverlaySnapKey by remember { mutableIntStateOf(0) }
+                    if (lastObservedShowEmptyState != showEmptyState) {
+                        lastObservedShowEmptyState = showEmptyState
+                        if (snapEmptyTransition) {
+                            emptyOverlaySnapKey++
+                        }
+                    }
                     var displayedEmptyIsSearch by remember { mutableStateOf(isFilterEmpty) }
                     if (showEmptyState) {
                         displayedEmptyIsSearch = isFilterEmpty
                     }
                     val emptyState: @Composable () -> Unit = {
-                        FadeVisibility(
-                            visible = showEmptyState,
-                            enterSpec = motion.slowEffectsSpec(),
-                            exitSpec = motion.fastEffectsSpec()
-                        ) {
-                            Box(
-                                Modifier
-                                    .fillMaxSize()
-                                    .focusProperties { canFocus = showEmptyState }
-                                    .then(if (showEmptyState) Modifier else Modifier.clearAndSetSemantics {})
+                        key(emptyOverlaySnapKey) {
+                            FadeVisibility(
+                                visible = showEmptyState,
+                                enterSpec = motion.slowEffectsSpec(),
+                                exitSpec = motion.fastEffectsSpec()
                             ) {
-                                EmptyStateView(
-                                    isSearch = displayedEmptyIsSearch,
-                                    hasSearchQuery = false,
-                                    showAddAction = true,
-                                    actionsEnabled = true,
-                                    onResetSearch = {
-                                        if (showEmptyState) {
-                                            viewModel.selectCategory(null)
-                                            viewModel.selectRoom(null)
-                                        }
-                                    },
-                                    onMatchRemote = { if (showEmptyState) onAddRemoteClick() },
-                                    onLearnRemote = { if (showEmptyState) onLearnRemoteClick() }
-                                )
+                                Box(
+                                    Modifier
+                                        .fillMaxSize()
+                                        .focusProperties { canFocus = showEmptyState }
+                                        .then(if (showEmptyState) Modifier else Modifier.clearAndSetSemantics {})
+                                ) {
+                                    EmptyStateView(
+                                        isSearch = displayedEmptyIsSearch,
+                                        hasSearchQuery = false,
+                                        showAddAction = true,
+                                        actionsEnabled = true,
+                                        onResetSearch = {
+                                            if (showEmptyState) {
+                                                viewModel.selectCategory(null)
+                                                viewModel.selectRoom(null)
+                                            }
+                                        },
+                                        onMatchRemote = { if (showEmptyState) onAddRemoteClick() },
+                                        onLearnRemote = { if (showEmptyState) onLearnRemoteClick() }
+                                    )
+                                }
                             }
                         }
                     }
@@ -895,6 +918,7 @@ fun RemoteListScreen(
                             primaryMinWidth = 200.dp,
                             showPrimary = !trulyEmpty,
                             collapsePaddingWhenPrimaryHidden = true,
+                            snapPrimaryTransitionKey = emptyStateSnapKey,
                             primary = {
                                 Column(
                                     Modifier
@@ -925,12 +949,13 @@ fun RemoteListScreen(
                                             verticalArrangement = Arrangement.spacedBy(Spacing.small)
                                         ) {
                                             gridItems(remotes, key = { it.id }) { remote ->
+                                                val isFlightTarget = flightRemoteId == remote.id
                                                 remoteRow(
                                                     remote,
                                                     0,
                                                     1,
                                                     Modifier.animateItem(
-                                                        fadeInSpec = motion.defaultEffectsSpec(),
+                                                        fadeInSpec = if (isFlightTarget) null else motion.defaultEffectsSpec(),
                                                         placementSpec = motion.defaultSpatialSpec(),
                                                         fadeOutSpec = motion.fastEffectsSpec()
                                                     )
@@ -944,36 +969,38 @@ fun RemoteListScreen(
                         )
                     } else {
                         Column(Modifier.fillMaxSize()) {
-                            ExpandSection(
-                                visible = !trulyEmpty,
-                                modifier = Modifier.testTag("home_filters"),
-                                expandFrom = Alignment.Bottom
-                            ) {
-                                val filtersActive = screenActive && !trulyEmpty
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .focusProperties { canFocus = filtersActive }
-                                        .then(
-                                            if (filtersActive) Modifier else Modifier.pointerInput(Unit) {
-                                                awaitPointerEventScope {
-                                                    while (true) {
-                                                        awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+                            key(emptyStateSnapKey) {
+                                ExpandSection(
+                                    visible = !trulyEmpty,
+                                    modifier = Modifier.testTag("home_filters"),
+                                    expandFrom = Alignment.Bottom
+                                ) {
+                                    val filtersActive = screenActive && !trulyEmpty
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .focusProperties { canFocus = filtersActive }
+                                            .then(
+                                                if (filtersActive) Modifier else Modifier.pointerInput(Unit) {
+                                                    awaitPointerEventScope {
+                                                        while (true) {
+                                                            awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+                                                        }
                                                     }
                                                 }
-                                            }
-                                        )
-                                ) {
-                                    CompositionLocalProvider(LocalMotionActive provides filtersActive) {
-                                        Column(
-                                            modifier = Modifier.padding(top = 4.dp, bottom = 4.dp),
-                                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                                        ) {
-                                            CategoryFilterBar(
-                                                selectedCategory = selectedCategory,
-                                                onSelectCategory = { viewModel.selectCategory(it) }
                                             )
-                                            roomAndSortBar()
+                                    ) {
+                                        CompositionLocalProvider(LocalMotionActive provides filtersActive) {
+                                            Column(
+                                                modifier = Modifier.padding(top = 4.dp, bottom = 4.dp),
+                                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                CategoryFilterBar(
+                                                    selectedCategory = selectedCategory,
+                                                    onSelectCategory = { viewModel.selectCategory(it) }
+                                                )
+                                                roomAndSortBar()
+                                            }
                                         }
                                     }
                                 }
@@ -994,12 +1021,13 @@ fun RemoteListScreen(
                                     verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap)
                                 ) {
                                     itemsIndexed(remotes, key = { _, item -> item.id }) { index, remote ->
+                                        val isFlightTarget = flightRemoteId == remote.id
                                         remoteRow(
                                             remote,
                                             index,
                                             remotes.size,
                                             Modifier.animateItem(
-                                                fadeInSpec = motion.defaultEffectsSpec(),
+                                                fadeInSpec = if (isFlightTarget) null else motion.defaultEffectsSpec(),
                                                 placementSpec = motion.defaultSpatialSpec(),
                                                 fadeOutSpec = motion.fastEffectsSpec()
                                             )
@@ -1035,7 +1063,8 @@ fun RemoteListScreen(
                     .windowInsetsPadding(WindowInsets.navigationBars)
                     .padding(bottom = 16.dp)
             ) {
-                FadeVisibility(visible = !trulyEmpty) {
+                key(emptyStateSnapKey) {
+                    FadeVisibility(visible = !trulyEmpty) {
                     FloatingActionButtonMenu(
                         expanded = fabMenuExpanded,
                         modifier = Modifier.testTag("home_fab_menu"),
@@ -1093,6 +1122,7 @@ fun RemoteListScreen(
                             modifier = Modifier.testTag("home_fab_learn_remote")
                         )
                     }
+                }
                 }
             }
         }
