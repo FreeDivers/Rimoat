@@ -62,10 +62,16 @@ import org.qinyan.rimoat.ui.components.SectionHeader
 import org.qinyan.rimoat.ui.components.scrollEdgeFade
 import org.qinyan.rimoat.ui.motion.AppMotion
 import org.qinyan.rimoat.ui.motion.LocalMotionActive
+import org.qinyan.rimoat.ui.motion.MotionContent
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 import org.qinyan.rimoat.ui.theme.Spacing
 import org.qinyan.rimoat.ui.viewmodel.HomeSearchFilter
 import org.qinyan.rimoat.ui.viewmodel.RoomSearchResult
+
+private sealed interface HomeSearchPage {
+    data object Results : HomeSearchPage
+    data class Room(val name: String) : HomeSearchPage
+}
 
 @Composable
 internal fun HomeSearchBody(
@@ -93,22 +99,93 @@ internal fun HomeSearchBody(
     onMatchRemote: () -> Unit,
     onLearnRemote: () -> Unit
 ) {
-    if (activeSearchRoom != null) {
-        HomeSearchRoomSubView(
-            roomName = activeSearchRoom,
-            remotes = activeRoomRemotes,
-            catalogBrands = catalogBrands,
-            onBack = onCloseRoom,
-            onManageRoomsClick = onManageRoomsClick,
-            onRemoteClick = onRemoteClick,
-            onToggleFavorite = onToggleFavorite,
-            onDeleteRemote = onDeleteRemote,
-            onEditRemote = onEditRemote,
-            onExportRemote = onExportRemote
-        )
-        return
+    val targetPage: HomeSearchPage = if (activeSearchRoom != null) {
+        HomeSearchPage.Room(activeSearchRoom)
+    } else {
+        HomeSearchPage.Results
     }
+    MotionContent(
+        targetState = targetPage,
+        contentKey = { page ->
+            when (page) {
+                HomeSearchPage.Results -> "results"
+                is HomeSearchPage.Room -> "room:${page.name}"
+            }
+        },
+        isBack = { from, to -> from is HomeSearchPage.Room && to == HomeSearchPage.Results },
+        backTarget = if (targetPage is HomeSearchPage.Room) HomeSearchPage.Results else null,
+        onBack = onCloseRoom,
+        retain = { it == HomeSearchPage.Results },
+        discardSavedStateOnExit = { it is HomeSearchPage.Room },
+        opaqueWhenSettled = false
+    ) { page ->
+        when (page) {
+            is HomeSearchPage.Room -> {
+                HomeSearchRoomSubView(
+                    roomName = page.name,
+                    isCurrentRoom = activeSearchRoom == page.name,
+                    remotes = activeRoomRemotes,
+                    catalogBrands = catalogBrands,
+                    onBack = onCloseRoom,
+                    onManageRoomsClick = onManageRoomsClick,
+                    onRemoteClick = onRemoteClick,
+                    onToggleFavorite = onToggleFavorite,
+                    onDeleteRemote = onDeleteRemote,
+                    onEditRemote = onEditRemote,
+                    onExportRemote = onExportRemote
+                )
+            }
+            HomeSearchPage.Results -> {
+                HomeSearchResultsPage(
+                    searchQuery = searchQuery,
+                    trulyEmpty = trulyEmpty,
+                    selectedFilters = selectedFilters,
+                    remoteResults = remoteResults,
+                    roomResults = roomResults,
+                    brandResults = brandResults,
+                    catalogBrands = catalogBrands,
+                    onToggleFilter = onToggleFilter,
+                    onResetSearch = onResetSearch,
+                    onRemoteClick = onRemoteClick,
+                    onToggleFavorite = onToggleFavorite,
+                    onDeleteRemote = onDeleteRemote,
+                    onEditRemote = onEditRemote,
+                    onExportRemote = onExportRemote,
+                    onRoomClick = onRoomClick,
+                    onManageRoomsClick = onManageRoomsClick,
+                    onBrandClick = onBrandClick,
+                    onLearnBrandClick = onLearnBrandClick,
+                    onMatchRemote = onMatchRemote,
+                    onLearnRemote = onLearnRemote
+                )
+            }
+        }
+    }
+}
 
+@Composable
+private fun HomeSearchResultsPage(
+    searchQuery: String,
+    trulyEmpty: Boolean,
+    selectedFilters: Set<HomeSearchFilter>,
+    remoteResults: List<RemoteProfile>,
+    roomResults: List<RoomSearchResult>,
+    brandResults: List<IrBrand>,
+    catalogBrands: Map<Int, IrBrand>,
+    onToggleFilter: (HomeSearchFilter) -> Unit,
+    onResetSearch: () -> Unit,
+    onRemoteClick: (String) -> Unit,
+    onToggleFavorite: (String) -> Unit,
+    onDeleteRemote: (String) -> Unit,
+    onEditRemote: (String) -> Unit,
+    onExportRemote: (RemoteProfile) -> Unit,
+    onRoomClick: (String) -> Unit,
+    onManageRoomsClick: () -> Unit,
+    onBrandClick: (IrBrand) -> Unit,
+    onLearnBrandClick: (IrBrand) -> Unit,
+    onMatchRemote: () -> Unit,
+    onLearnRemote: () -> Unit
+) {
     val motion = AppMotion.current
     val hasQuery = searchQuery.isNotBlank()
     val hasFilters = selectedFilters.isNotEmpty()
@@ -414,6 +491,7 @@ private fun HomeSearchBrandRow(
 @Composable
 private fun HomeSearchRoomSubView(
     roomName: String,
+    isCurrentRoom: Boolean,
     remotes: List<RemoteProfile>,
     catalogBrands: Map<Int, IrBrand>,
     onBack: () -> Unit,
@@ -425,6 +503,10 @@ private fun HomeSearchRoomSubView(
     onExportRemote: (RemoteProfile) -> Unit
 ) {
     val motion = AppMotion.current
+    var displayedRemotes by remember(roomName) { mutableStateOf(remotes) }
+    if (isCurrentRoom) {
+        displayedRemotes = remotes
+    }
     Column(Modifier.fillMaxSize()) {
         Row(
             modifier = Modifier
@@ -454,7 +536,7 @@ private fun HomeSearchRoomSubView(
             }
         }
 
-        if (remotes.isEmpty()) {
+        if (displayedRemotes.isEmpty()) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -482,7 +564,7 @@ private fun HomeSearchRoomSubView(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap)
             ) {
-                itemsIndexed(remotes, key = { _, item -> item.id }) { index, remote ->
+                itemsIndexed(displayedRemotes, key = { _, item -> item.id }) { index, remote ->
                     RemoteCard(
                         remote = remote,
                         onClick = { onRemoteClick(remote.id) },
@@ -491,7 +573,7 @@ private fun HomeSearchRoomSubView(
                         onEdit = { onEditRemote(remote.id) },
                         onExport = { onExportRemote(remote) },
                         index = index,
-                        count = remotes.size,
+                        count = displayedRemotes.size,
                         catalogBrand = catalogBrands[remote.brandIdx],
                         modifier = Modifier.animateItem(
                             fadeInSpec = motion.defaultEffectsSpec(),
