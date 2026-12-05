@@ -10,8 +10,10 @@ import org.qinyan.rimoat.hardware.learning.IrLearnerManager
 import org.qinyan.rimoat.ui.ComposeCompatibility
 import org.qinyan.rimoat.ui.learning.WizardDrafts
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import org.qinyan.rimoat.data.ShortcutSelectionMode
 
 class IrRemoteApplication : Application() {
 
@@ -41,17 +43,41 @@ class IrRemoteApplication : Application() {
         private set
     @Volatile internal var coldLaunchTimestampUptimeMs: Long = 0L
         private set
+    private data class ShortcutEntrySignature(
+        val id: String,
+        val name: String,
+        val isFavorite: Boolean,
+        val iconKey: String
+    )
+
+    private data class ShortcutSyncSignature(
+        val entries: List<ShortcutEntrySignature>,
+        val mode: ShortcutSelectionMode,
+        val manualIds: Set<String>
+    )
+
     private val shortcutMutex = Mutex()
-    private var lastSyncedShortcutSignature: List<Triple<String, String, Boolean>>? = null
+    private var lastSyncedShortcutSignature: ShortcutSyncSignature? = null
     private suspend fun syncCurrentShortcuts(forcePlatformCheck: Boolean = false) {
         repository.awaitLoaded()
         val profiles = repository.remotes.value
-        val signature = profiles
+        val mode = themePreferences.shortcutMode.value
+        val manualIds = themePreferences.manualShortcutIds.value
+        val effectiveManualIds = if (mode == ShortcutSelectionMode.MANUAL) manualIds else null
+        val entries = profiles
             .sortedWith(compareByDescending<org.qinyan.rimoat.data.RemoteProfile> { it.isFavorite }.thenByDescending { it.lastUsedAt })
-            .map { Triple(it.id, it.name, it.isFavorite) }
+            .map {
+                ShortcutEntrySignature(
+                    id = it.id,
+                    name = it.name,
+                    isFavorite = it.isFavorite,
+                    iconKey = org.qinyan.rimoat.data.shortcutIconKey(it)
+                )
+            }
+        val signature = ShortcutSyncSignature(entries, mode, if (mode == ShortcutSelectionMode.MANUAL) manualIds else emptySet())
         shortcutMutex.withLock {
             if (!forcePlatformCheck && signature == lastSyncedShortcutSignature) return@withLock
-            shortcuts.sync(profiles)
+            shortcuts.sync(profiles, effectiveManualIds)
                 .onSuccess { lastSyncedShortcutSignature = signature }
                 .onFailure { android.util.Log.w("RimoatShortcuts", "Shortcut sync deferred", it) }
         }
@@ -97,7 +123,11 @@ class IrRemoteApplication : Application() {
         applicationScope.launch { WizardDrafts.pruneExpired(filesDir) }
         applicationScope.launch {
             repository.awaitLoaded()
-            repository.remotes.collect { syncCurrentShortcuts() }
+            combine(
+                repository.remotes,
+                themePreferences.shortcutMode,
+                themePreferences.manualShortcutIds
+            ) { _, _, _ -> Unit }.collect { syncCurrentShortcuts() }
         }
         widgets = org.qinyan.rimoat.widget.WidgetRuntime(this)
         widgets.start()

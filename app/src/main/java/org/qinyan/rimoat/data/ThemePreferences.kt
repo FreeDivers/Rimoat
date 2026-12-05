@@ -12,6 +12,16 @@ enum class ExternalUsbPermissionMode {
     NEVER_ASK
 }
 
+enum class ShortcutSelectionMode {
+    AUTO,
+    MANUAL;
+
+    companion object {
+        fun fromPreference(value: String?): ShortcutSelectionMode =
+            entries.firstOrNull { it.name == value } ?: AUTO
+    }
+}
+
 /**
  * Manages theme preferences: choosing between the app's custom built-in
  * green palette or Android's system dynamic colors (Material You).
@@ -56,6 +66,19 @@ class ThemePreferences(context: Context) {
     private val _volumeKeyMapping = MutableStateFlow(prefs.getBoolean(KEY_VOLUME_KEY_MAPPING, false))
     val volumeKeyMapping: StateFlow<Boolean> = _volumeKeyMapping.asStateFlow()
 
+    private val _shortcutMode = MutableStateFlow(
+        ShortcutSelectionMode.fromPreference(prefs.getString(KEY_SHORTCUT_MODE, null))
+    )
+    val shortcutMode: StateFlow<ShortcutSelectionMode> = _shortcutMode.asStateFlow()
+
+    private val _hasManualShortcutSelection = MutableStateFlow(
+        prefs.getBoolean(KEY_SHORTCUT_MANUAL_CONFIGURED, false)
+    )
+    val hasManualShortcutSelection: StateFlow<Boolean> = _hasManualShortcutSelection.asStateFlow()
+
+    private val _manualShortcutIds = MutableStateFlow(readManualShortcutIds())
+    val manualShortcutIds: StateFlow<Set<String>> = _manualShortcutIds.asStateFlow()
+
     private val preferenceListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         when (key) {
             KEY_USE_DYNAMIC_COLOR -> _useDynamicColor.value = prefs.getBoolean(KEY_USE_DYNAMIC_COLOR, false)
@@ -73,6 +96,11 @@ class ThemePreferences(context: Context) {
             KEY_AUTO_REQUEST_USB_PERMISSION, KEY_SUPPRESS_USB_PERMISSION_PROMPT ->
                 _externalUsbPermissionMode.value = readExternalUsbPermissionMode()
             KEY_VOLUME_KEY_MAPPING -> _volumeKeyMapping.value = prefs.getBoolean(KEY_VOLUME_KEY_MAPPING, false)
+            KEY_SHORTCUT_MODE -> _shortcutMode.value =
+                ShortcutSelectionMode.fromPreference(prefs.getString(KEY_SHORTCUT_MODE, null))
+            KEY_SHORTCUT_MANUAL_CONFIGURED -> _hasManualShortcutSelection.value =
+                prefs.getBoolean(KEY_SHORTCUT_MANUAL_CONFIGURED, false)
+            KEY_SHORTCUT_MANUAL_IDS -> _manualShortcutIds.value = readManualShortcutIds()
         }
     }
     init { prefs.registerOnSharedPreferenceChangeListener(preferenceListener) }
@@ -101,6 +129,9 @@ class ThemePreferences(context: Context) {
         private const val KEY_AUTO_REQUEST_USB_PERMISSION = "auto_request_usb_permission"
         private const val KEY_SUPPRESS_USB_PERMISSION_PROMPT = "suppress_usb_permission_prompt"
         private const val KEY_VOLUME_KEY_MAPPING = "volume_key_mapping"
+        private const val KEY_SHORTCUT_MODE = "launcher_shortcut_mode"
+        private const val KEY_SHORTCUT_MANUAL_CONFIGURED = "launcher_shortcut_manual_configured"
+        private const val KEY_SHORTCUT_MANUAL_IDS = "launcher_shortcut_manual_ids"
     }
 
     fun setPureBlackBackground(enabled: Boolean) {
@@ -145,6 +176,39 @@ class ThemePreferences(context: Context) {
         prefs.edit().putBoolean(KEY_VOLUME_KEY_MAPPING, enabled).apply()
         _volumeKeyMapping.value = enabled
     }
+
+    fun setShortcutMode(mode: ShortcutSelectionMode) {
+        prefs.edit().putString(KEY_SHORTCUT_MODE, mode.name).apply()
+        _shortcutMode.value = mode
+    }
+
+    fun setManualShortcutIds(ids: Set<String>) {
+        val cleaned = ids.filterTo(linkedSetOf()) { it.isNotBlank() }
+        prefs.edit()
+            .putBoolean(KEY_SHORTCUT_MANUAL_CONFIGURED, true)
+            .putStringSet(KEY_SHORTCUT_MANUAL_IDS, LinkedHashSet(cleaned))
+            .apply()
+        _hasManualShortcutSelection.value = true
+        _manualShortcutIds.value = cleaned.toSet()
+    }
+
+    fun enableManualShortcuts(initialIds: Set<String>) {
+        val cleaned = initialIds.filterTo(linkedSetOf()) { it.isNotBlank() }
+        prefs.edit()
+            .putString(KEY_SHORTCUT_MODE, ShortcutSelectionMode.MANUAL.name)
+            .putBoolean(KEY_SHORTCUT_MANUAL_CONFIGURED, true)
+            .putStringSet(KEY_SHORTCUT_MANUAL_IDS, LinkedHashSet(cleaned))
+            .apply()
+        _hasManualShortcutSelection.value = true
+        _manualShortcutIds.value = cleaned.toSet()
+        _shortcutMode.value = ShortcutSelectionMode.MANUAL
+    }
+
+    private fun readManualShortcutIds(): Set<String> =
+        prefs.getStringSet(KEY_SHORTCUT_MANUAL_IDS, null)
+            ?.filterTo(linkedSetOf()) { it.isNotBlank() }
+            ?.toSet()
+            ?: emptySet()
 
     private fun readExternalUsbPermissionMode(): ExternalUsbPermissionMode {
         val stored = prefs.all

@@ -35,7 +35,7 @@ fun getCategoryIcon(profile: RemoteProfile): ImageVector {
     return getCategoryIcon(profile.category)
 }
 
-private fun catalogCategoryIcon(code: String): ImageVector? = when (code.lowercase()) {
+internal fun catalogCategoryIcon(code: String): ImageVector? = when (code.lowercase()) {
     "tv" -> Icons.Rounded.Tv
     "air" -> Icons.Rounded.AcUnit
     "fan" -> Icons.Rounded.WindPower

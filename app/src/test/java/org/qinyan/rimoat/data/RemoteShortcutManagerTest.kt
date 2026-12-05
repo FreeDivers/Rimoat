@@ -44,4 +44,57 @@ class RemoteShortcutManagerTest {
         val profiles = listOf(remote(""), remote("a"), remote("a"), remote("b"))
         assertEquals(listOf("a", "b"), planRemoteShortcuts(profiles, emptyList(), 4).dynamic.map { it.id })
     }
+
+    @Test fun manualSelection_filtersPreservesOrderAndRespectsCapacity() {
+        val profiles = listOf(
+            remote("a", used = 10),
+            remote("b", used = 90),
+            remote("c", favorite = true, used = 5),
+            remote("d", used = 200)
+        )
+        val states = listOf(
+            RemoteShortcutState("remote:a", dynamic = true, pinned = true),
+            RemoteShortcutState("remote:d", dynamic = true)
+        )
+        val plan = planRemoteShortcuts(
+            profiles = profiles,
+            existing = states,
+            capacity = 2,
+            manualRemoteIds = setOf("b", "c", "d", "missing")
+        )
+        assertEquals(listOf("c", "d"), plan.dynamic.map { it.id })
+        assertEquals(listOf("remote:a"), plan.removeDynamic)
+        assertEquals(listOf("a"), plan.pinned.map { it.id })
+        assertTrue(plan.disable.isEmpty())
+    }
+
+    @Test fun manualSelection_emptySet_clearsDynamicButKeepsPinsEnabled() {
+        val profiles = listOf(remote("a", favorite = true), remote("b", used = 50))
+        val states = listOf(
+            RemoteShortcutState("remote:a", dynamic = true, pinned = true),
+            RemoteShortcutState("remote:b", dynamic = true)
+        )
+        val plan = planRemoteShortcuts(profiles, states, 4, manualRemoteIds = emptySet())
+        assertTrue(plan.dynamic.isEmpty())
+        assertEquals(listOf("remote:a", "remote:b"), plan.removeDynamic)
+        assertEquals(listOf("a"), plan.pinned.map { it.id })
+        assertTrue(plan.disable.isEmpty())
+    }
+
+    @Test fun shortcutIconKey_mapsApplianceTypesAndFallsBackToCategoryOrCustom() {
+        assertEquals("tv", shortcutIconKey(remote("1").copy(category = DeviceCategory.TV)))
+        assertEquals("air", shortcutIconKey(remote("2").copy(category = DeviceCategory.AC)))
+        assertEquals("fan", shortcutIconKey(remote("3").copy(category = DeviceCategory.FAN)))
+        assertEquals("pjt", shortcutIconKey(remote("4").copy(category = DeviceCategory.PROJECTOR)))
+        assertEquals("amp", shortcutIconKey(remote("5").copy(category = DeviceCategory.AUDIO)))
+        assertEquals("custom", shortcutIconKey(remote("6").copy(category = DeviceCategory.CUSTOM)))
+
+        assertEquals("stb", shortcutIconKey(remote("7").copy(category = DeviceCategory.TV, applianceType = ApplianceType.SET_TOP_BOX)))
+        assertEquals("dvd", shortcutIconKey(remote("8").copy(category = DeviceCategory.AUDIO, applianceType = ApplianceType.DVD)))
+        assertEquals("ipt", shortcutIconKey(remote("9").copy(category = DeviceCategory.TV, applianceType = ApplianceType.IPTV)))
+        assertEquals("box", shortcutIconKey(remote("10").copy(category = DeviceCategory.TV, applianceType = ApplianceType.STREAMING_BOX)))
+        assertEquals("light", shortcutIconKey(remote("11").copy(category = DeviceCategory.CUSTOM, applianceType = ApplianceType.LIGHT)))
+        assertEquals("cam", shortcutIconKey(remote("12").copy(category = DeviceCategory.CUSTOM, applianceType = ApplianceType.CAMERA)))
+        assertEquals("custom", shortcutIconKey(remote("13").copy(category = DeviceCategory.TV, applianceType = ApplianceType.CUSTOM)))
+    }
 }
