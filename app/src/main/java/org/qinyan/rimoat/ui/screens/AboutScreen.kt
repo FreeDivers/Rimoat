@@ -28,9 +28,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -56,6 +56,8 @@ import org.qinyan.rimoat.ui.theme.IrRemoteTheme
 import org.qinyan.rimoat.ui.theme.ProvideExpressiveCanvas
 import kotlinx.coroutines.launch
 
+private const val ABOUT_BANNER_ASPECT_RATIO = 840f / 380f
+
 @Composable
 fun AboutScreen(onBack: () -> Unit, onLicensesClick: () -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
@@ -77,11 +79,7 @@ private fun AboutContent(versionName: String, onBack: () -> Unit, onLicensesClic
     val scope = rememberCoroutineScope()
     val wide = rememberWideLayout()
     val compactCorners = wide && LocalDensity.current.fontScale >= 1.5f
-    val iconShape = when {
-        compactCorners -> MaterialTheme.shapes.medium
-        wide -> MaterialTheme.shapes.large
-        else -> MaterialTheme.shapes.extraLarge
-    }
+    val identityCardShape = RoundedCornerShape(if (compactCorners) 20.dp else 28.dp)
     val versionShape = if (compactCorners) MaterialTheme.shapes.small else MaterialTheme.shapes.medium
     val identityScroll = rememberScrollState()
     val linksScroll = rememberScrollState()
@@ -108,7 +106,7 @@ private fun AboutContent(versionName: String, onBack: () -> Unit, onLicensesClic
     ) { padding ->
         val identity: @Composable () -> Unit = {
             Surface(
-                shape = RoundedCornerShape(28.dp),
+                shape = identityCardShape,
                 color = ExpressiveSurface.card,
                 modifier = Modifier
                     .widthIn(max = 600.dp)
@@ -116,36 +114,43 @@ private fun AboutContent(versionName: String, onBack: () -> Unit, onLicensesClic
                     .let { if (wide) it else it.padding(horizontal = 16.dp) }
             ) {
                 Column(
-                    Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = if (wide) 12.dp else 28.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(if (wide) 6.dp else 8.dp)
+                    Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Image(
-                        painterResource(R.drawable.ic_launcher), contentDescription = null,
-                        modifier = Modifier.size(if (wide) 68.dp else 88.dp).clip(iconShape)
+                        painter = painterResource(R.drawable.about_banner),
+                        contentDescription = stringResource(R.string.app_name),
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(ABOUT_BANNER_ASPECT_RATIO)
                     )
-                    if (!wide) Spacer(Modifier.height(6.dp))
-                    Text(
-                        stringResource(R.string.app_name),
-                        style = MaterialTheme.typography.headlineSmall,
-                        textAlign = TextAlign.Center
-                    )
-                    Surface(
-                        shape = versionShape,
-                        color = if (ExpressiveSurface.isDark) {
-                            MaterialTheme.colorScheme.surfaceContainerHigh
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainer
-                        },
-                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(
+                                horizontal = if (wide) 12.dp else 20.dp,
+                                vertical = if (wide) 12.dp else 16.dp
+                            ),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Text(
-                            stringResource(R.string.about_version, versionName),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-                        )
+                        Surface(
+                            shape = versionShape,
+                            color = if (ExpressiveSurface.isDark) {
+                                MaterialTheme.colorScheme.surfaceContainerHigh
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainer
+                            },
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                        ) {
+                            Text(
+                                stringResource(R.string.about_version, versionName),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                            )
+                        }
                     }
                 }
             }

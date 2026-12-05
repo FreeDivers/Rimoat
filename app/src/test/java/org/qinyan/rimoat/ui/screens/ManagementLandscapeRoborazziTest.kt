@@ -393,6 +393,8 @@ class ManagementLandscapeRoborazziTest {
         var opened = 0
         composeRule.setContent { IrRemoteTheme(darkTheme = true, dynamicColor = false) { AboutScreen({}, { opened++ }) } }
         assertPanes()
+        composeRule.onNodeWithContentDescription(app.getString(R.string.app_name)).assertIsDisplayed()
+        composeRule.onAllNodesWithText(app.getString(R.string.app_name)).assertCountEquals(0)
         val repository = composeRule.onNodeWithContentDescription(app.getString(R.string.about_repository_url))
         repository.assertHeightIsAtLeast(64.dp)
         capture("about_large_before")
@@ -425,6 +427,8 @@ class ManagementLandscapeRoborazziTest {
             }
         }
         assertEquals(2f, app.resources.configuration.fontScale, 0f)
+        composeRule.onNodeWithContentDescription(app.getString(R.string.app_name)).assertIsDisplayed()
+        composeRule.onAllNodesWithText(app.getString(R.string.app_name)).assertCountEquals(0)
         capture("about_narrow_${name}_before")
         val repository = composeRule.onNodeWithContentDescription(app.getString(R.string.about_repository_url))
         repository.performScrollTo().assertHeightIsAtLeast(64.dp).performTouchInput { longClick() }

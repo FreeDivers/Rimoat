@@ -35,9 +35,11 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -91,6 +93,10 @@ class ContentScrollRoborazziTest {
     @Test
     fun aboutStaysStillWhenItsLinksFit() {
         show { AboutScreen(onBack = {}, onLicensesClick = {}) }
+        val versionName = app.packageManager.getPackageInfo(app.packageName, 0).versionName.orEmpty()
+        compose.onNodeWithContentDescription(app.getString(R.string.app_name)).assertIsDisplayed()
+        compose.onAllNodesWithText(app.getString(R.string.app_name)).assertCountEquals(0)
+        compose.onNodeWithText(app.getString(R.string.about_version, versionName)).assertIsDisplayed()
         val body = compose.onNode(hasScrollAction())
         val title = compose.onNodeWithText(app.getString(R.string.about_title))
         val bodyBounds = body.fetchSemanticsNode().boundsInRoot
