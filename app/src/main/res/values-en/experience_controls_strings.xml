@@ -6,6 +6,9 @@
     <string name="control_learning_help">You can record a signal from your original remote in learning mode. A compatible receiver is required. Learned AC signals represent the recorded setting, not every temperature or mode.</string>
     <string name="control_reason_missing_signal_details">This code set does not include a signal for this function. You can learn a signal from your original remote to add this control; a compatible IR receiver is required.</string>
     <string name="control_enter_learning">Learning mode</string>
+    <string name="control_enter_touchpad">Touchpad mode</string>
+    <string name="control_leave_touchpad">Exit touchpad mode</string>
+    <string name="control_touchpad_area">Gesture touchpad</string>
     <string name="screen_learning_mode_banner">Learning mode: tap any button to record</string>
     <string name="control_reason_temperature_minimum">Already at the 16 °C minimum.</string>
     <string name="control_reason_temperature_maximum">Already at the 30 °C maximum.</string>

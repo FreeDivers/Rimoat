@@ -47,6 +47,7 @@ import org.qinyan.rimoat.ui.motion.expandScrollViewport
 import org.qinyan.rimoat.ui.motion.rememberExpandScrollHost
 import org.qinyan.rimoat.ui.motion.LocalMotionActive
 import org.qinyan.rimoat.ui.motion.MotionContent
+import org.qinyan.rimoat.ui.motion.StateFade
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.res.stringResource
@@ -76,6 +77,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Done
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import org.qinyan.rimoat.ui.components.ActionIconButton
@@ -103,6 +105,7 @@ import org.qinyan.rimoat.data.AcAction
 import org.qinyan.rimoat.data.DeviceCategory
 import org.qinyan.rimoat.data.RemoteButton
 import org.qinyan.rimoat.data.RemoteProfile
+import org.qinyan.rimoat.data.RemoteTouchpadPreferences
 import org.qinyan.rimoat.ui.HapticHelper
 import org.qinyan.rimoat.ui.components.AcTempStepResult
 import org.qinyan.rimoat.ui.components.HardwareVolumeKeyController
@@ -114,6 +117,7 @@ import org.qinyan.rimoat.ui.components.canInterceptHardwareVolumeKeys
 import androidx.compose.material3.rememberModalBottomSheetState
 import org.qinyan.rimoat.ui.components.TransmitFeedbackBanner
 import org.qinyan.rimoat.ui.components.ExpressiveCompactTopBar
+import org.qinyan.rimoat.ui.components.touchpadKeys
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 import org.qinyan.rimoat.ui.theme.ProvideExpressiveCanvas
 import org.qinyan.rimoat.ui.viewmodel.RemoteControlViewModel
@@ -379,11 +383,27 @@ private fun RemoteControlContent(
             viewModel.onScreenStopped()
         }
     }
+    val presentationKey = remember(remote) {
+        remote?.copy(updatedAt = 0L, lastUsedAt = 0L, lastSentAt = 0L)
+    }
+    val profile = remember(presentationKey, isLearningMode) {
+        remote?.let { if (isLearningMode) it else it.withPanelPresentation() }
+    }
+    val touchpadPrefs = remember(context) { RemoteTouchpadPreferences.get(context) }
+    val enabledTouchpadIds by touchpadPrefs.enabledRemoteIds.collectAsStateWithLifecycle()
+    val resolvedTouchpadKeys = remember(presentationKey, profile) {
+        val raw = remote ?: return@remember null
+        touchpadKeys(raw, profile ?: raw)
+    }
+    val isTouchpadPreferred = remote?.id?.let { it in enabledTouchpadIds } == true
+    val isTouchpadActive = resolvedTouchpadKeys != null && isTouchpadPreferred && !isLearningMode && !isEditing
+
     if (screenActive) unavailableDetail?.let { detail ->
         RemoteUnavailableDialog(
             detail = detail,
             onDismiss = { unavailableDetail = null },
             onLearn = { button ->
+                remote?.id?.let { touchpadPrefs.setEnabled(it, false) }
                 viewModel.setLearningMode(true)
                 viewModel.startLearningButton(button)
             }
@@ -441,6 +461,34 @@ private fun RemoteControlContent(
                     }
                 },
                 actions = {
+                    if (resolvedTouchpadKeys != null) {
+                        val touchpadLabel = stringResource(
+                            if (isTouchpadActive) R.string.control_leave_touchpad else R.string.control_enter_touchpad
+                        )
+                        val touchpadState = stringResource(
+                            if (isTouchpadActive) R.string.control_toggle_on else R.string.control_toggle_off
+                        )
+                        ActionTooltip(touchpadLabel) {
+                            FilledTonalIconToggleButton(
+                                checked = isTouchpadActive,
+                                onCheckedChange = { enabled ->
+                                    if (enabled) viewModel.setLearningMode(false)
+                                    remote?.id?.let { touchpadPrefs.setEnabled(it, enabled) }
+                                },
+                                modifier = Modifier.semantics { stateDescription = touchpadState },
+                                shapes = IconButtonDefaults.toggleableShapes(),
+                                colors = IconButtonDefaults.filledTonalIconToggleButtonColors(
+                                    containerColor = Color.Transparent,
+                                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    checkedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    checkedContentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                            ) {
+                                Icon(Icons.Rounded.TouchApp, contentDescription = touchpadLabel)
+                            }
+                        }
+                        Spacer(Modifier.width(4.dp))
+                    }
                     val learningLabel = stringResource(
                         if (isLearningMode) R.string.screen_leave_learning else R.string.control_enter_learning
                     )
@@ -448,7 +496,10 @@ private fun RemoteControlContent(
                     ActionTooltip(learningLabel) {
                         FilledTonalIconToggleButton(
                             checked = isLearningMode,
-                            onCheckedChange = { viewModel.setLearningMode(it) },
+                            onCheckedChange = { enabled ->
+                                if (enabled) remote?.id?.let { touchpadPrefs.setEnabled(it, false) }
+                                viewModel.setLearningMode(enabled)
+                            },
                             modifier = Modifier.semantics { stateDescription = learningState },
                             shapes = IconButtonDefaults.toggleableShapes(),
                             colors = IconButtonDefaults.filledTonalIconToggleButtonColors(
@@ -558,12 +609,6 @@ private fun RemoteControlContent(
                 }
             }
 
-            val presentationKey = remember(remote) {
-                remote?.copy(updatedAt = 0L, lastUsedAt = 0L, lastSentAt = 0L)
-            }
-            val profile = remember(presentationKey, isLearningMode) {
-                remote?.let { if (isLearningMode) it else it.withPanelPresentation() }
-            }
             if (profile == null) {
                 Box(
                     modifier = Modifier.fillMaxSize(),
@@ -618,7 +663,22 @@ private fun RemoteControlContent(
                     leadingItems = leadingItems
                 )
                 val hasMore = if (acPanel) (acExtraItems.isNotEmpty() || acPresetItems.isNotEmpty()) || dynamicAc && isLearningMode else extras.isNotEmpty()
-                if (wide) {
+                StateFade(
+                    target = isTouchpadActive,
+                    modifier = Modifier.fillMaxSize()
+                ) { touchpadMode ->
+                val modeActive = screenActive && touchpadMode == isTouchpadActive
+                CompositionLocalProvider(LocalMotionActive provides modeActive) {
+                if (touchpadMode && resolvedTouchpadKeys != null) {
+                    TouchpadRemotePanel(
+                        keys = resolvedTouchpadKeys,
+                        wide = wide,
+                        onSend = viewModel::sendButton,
+                        onRepeat = viewModel::repeatButton,
+                        onUnavailable = { explainUnavailable(it, AcUnavailableReason.MISSING_SIGNAL) },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else if (wide) {
                     LandscapeRemotePanel(
                         profile = profile, acState = acState, isDemonstrating = isDemonstrating,
                         availableAcActions = availableAcActions, unavailableReasons = unavailableReasons,
@@ -735,6 +795,8 @@ private fun RemoteControlContent(
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) { panelItems() }
                     }
+                }
+                }
                 }
                 }
                 }

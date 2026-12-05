@@ -6,6 +6,9 @@
     <string name="control_learning_help">学習モードで元のリモコンの信号を登録できます。対応する赤外線受信機が必要です。エアコンの学習信号は記録時の設定を表し、すべての温度やモードには対応しません。</string>
     <string name="control_reason_missing_signal_details">このコードセットにはこの機能の信号がありません。元のリモコンの信号を学習してこのボタンを追加できます。対応する赤外線受信機が必要です。</string>
     <string name="control_enter_learning">学習モード</string>
+    <string name="control_enter_touchpad">タッチパッドモード</string>
+    <string name="control_leave_touchpad">タッチパッドモードを終了</string>
+    <string name="control_touchpad_area">ジェスチャータッチパッド</string>
     <string name="screen_learning_mode_banner">学習モード：任意のボタンをタップして学習</string>
     <string name="control_reason_temperature_minimum">すでに下限の 16 °C です。</string>
     <string name="control_reason_temperature_maximum">すでに上限の 30 °C です。</string>
