@@ -10,6 +10,7 @@ import org.qinyan.rimoat.ui.learning.CustomRemoteWizardViewModel
 import org.qinyan.rimoat.ui.learning.WizardDrafts
 import org.qinyan.rimoat.ui.viewmodel.AddRemoteViewModel
 import org.qinyan.rimoat.ui.viewmodel.BackupViewModel
+import org.qinyan.rimoat.ui.viewmodel.LauncherShortcutsViewModel
 import org.qinyan.rimoat.ui.viewmodel.RemoteControlViewModel
 import org.qinyan.rimoat.ui.viewmodel.RemoteListViewModel
 import org.qinyan.rimoat.ui.viewmodel.RoomViewModel
@@ -36,6 +37,11 @@ internal class AppViewModelFactories(private val app: IrRemoteApplication) {
     }
     val trash by lazy { viewModelFactory { initializer { TrashViewModel(app.repository) } } }
     val settings by lazy { viewModelFactory { initializer { SettingsViewModel(app.themePreferences, app.transmitterManager) } } }
+    val launcherShortcuts by lazy {
+        viewModelFactory {
+            initializer { LauncherShortcutsViewModel(app.repository, app.themePreferences, app.shortcuts) }
+        }
+    }
     val backup by lazy {
         viewModelFactory { initializer { BackupViewModel(app.repository, BackupFileStore(app), app.themePreferences.isDynamicColorSupported) } }
     }

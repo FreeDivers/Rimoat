@@ -36,4 +36,19 @@
     <string name="usb_permission_prompt_confirm">Authorize</string>
     <string name="usb_permission_prompt_cancel">Not now</string>
     <string name="settings_volume_key_mapping">Volume button control</string>
+    <string name="settings_launcher_shortcuts">App shortcuts</string>
+    <string name="settings_launcher_shortcuts_none">None</string>
+    <plurals name="settings_launcher_shortcuts_selected_count">
+        <item quantity="one">%1$d selected</item>
+        <item quantity="other">%1$d selected</item>
+    </plurals>
+    <string name="settings_launcher_shortcuts_mode_section">Display mode</string>
+    <string name="settings_launcher_shortcuts_mode_auto">Automatic</string>
+    <string name="settings_launcher_shortcuts_mode_manual">Manual</string>
+    <string name="settings_launcher_shortcuts_select_title">Select remotes</string>
+    <string name="settings_launcher_shortcuts_auto_preview_title">Currently shown</string>
+    <string name="settings_launcher_shortcuts_count_ratio">%1$d / %2$d</string>
+    <string name="settings_launcher_shortcuts_empty">No remotes available</string>
+    <string name="settings_launcher_shortcuts_room_favorite">%1$s (Favorite)</string>
+    <string name="settings_launcher_shortcuts_favorite_cd">Favorite</string>
 </resources>

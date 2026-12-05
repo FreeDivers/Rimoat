@@ -18,6 +18,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import org.qinyan.rimoat.ui.viewmodel.UpdatePhase
 import org.qinyan.rimoat.R
@@ -68,6 +69,7 @@ import org.qinyan.rimoat.data.ExternalUsbPermissionMode
 import org.qinyan.rimoat.data.ScreenRotationCondition
 import org.qinyan.rimoat.data.ScreenRotationDirection
 import org.qinyan.rimoat.data.ScreenRotationScope
+import org.qinyan.rimoat.data.ShortcutSelectionMode
 import org.qinyan.rimoat.ui.components.TransmitterSelectionBottomSheet
 import org.qinyan.rimoat.ui.motion.ExpandSection
 import org.qinyan.rimoat.ui.motion.LocalMotionActive
@@ -81,7 +83,7 @@ import org.qinyan.rimoat.ui.motion.MotionAlertDialog
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-internal fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, onRoomsClick: () -> Unit = {}, onTrashClick: () -> Unit = {}, onAboutClick: () -> Unit = {},
+internal fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, onLauncherShortcutsClick: () -> Unit = {}, onRoomsClick: () -> Unit = {}, onTrashClick: () -> Unit = {}, onAboutClick: () -> Unit = {},
     backupViewModel: org.qinyan.rimoat.ui.viewmodel.BackupViewModel,
     updateViewModel: org.qinyan.rimoat.ui.viewmodel.AppUpdateViewModel = appUpdateViewModel()) {
     val twoColumn = rememberWideLayout()
@@ -110,6 +112,8 @@ internal fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, on
     val suppressRotationPrompt by viewModel.suppressRotationPrompt.collectAsStateWithLifecycle()
     val externalUsbPermissionMode by viewModel.externalUsbPermissionMode.collectAsStateWithLifecycle()
     val volumeKeyMapping by viewModel.volumeKeyMapping.collectAsStateWithLifecycle()
+    val shortcutMode by viewModel.shortcutMode.collectAsStateWithLifecycle()
+    val manualShortcutIds by viewModel.manualShortcutIds.collectAsStateWithLifecycle()
     val errorMessage by backupViewModel.errorMessage.collectAsStateWithLifecycle()
     val errorAppMessage by backupViewModel.errorAppMessage.collectAsStateWithLifecycle()
     val transferMessage by backupViewModel.transferMessage.collectAsStateWithLifecycle()
@@ -340,6 +344,35 @@ internal fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, on
                                 trailingContent = { Switch(checked = volumeKeyMapping, onCheckedChange = null) }
                             )
                         }
+                    }
+                    item { index, count ->
+                        val activeRemoteIds = remember(allRemotes) { allRemotes.mapTo(mutableSetOf()) { it.id } }
+                        val selectedShortcutCount = remember(manualShortcutIds, activeRemoteIds) {
+                            manualShortcutIds.count { it in activeRemoteIds }
+                        }
+                        val shortcutSummary = when (shortcutMode) {
+                            ShortcutSelectionMode.AUTO -> stringResource(R.string.settings_launcher_shortcuts_mode_auto)
+                            ShortcutSelectionMode.MANUAL -> if (selectedShortcutCount == 0) {
+                                stringResource(R.string.settings_launcher_shortcuts_none)
+                            } else {
+                                pluralStringResource(
+                                    R.plurals.settings_launcher_shortcuts_selected_count,
+                                    selectedShortcutCount,
+                                    selectedShortcutCount
+                                )
+                            }
+                        }
+                        SettingsValueRow(
+                            title = stringResource(R.string.settings_launcher_shortcuts),
+                            icon = Icons.Rounded.AppShortcut,
+                            value = shortcutSummary,
+                            trailingIcon = Icons.Rounded.ChevronRight,
+                            trailingIconSize = 24.dp,
+                            enabled = screenActive,
+                            onClick = onLauncherShortcutsClick,
+                            index = index,
+                            count = count
+                        )
                     }
                     item { index, count ->
                         SettingsAction(stringResource(R.string.settings_rooms), Icons.Rounded.MeetingRoom, index = index, count = count, onClick = onRoomsClick)

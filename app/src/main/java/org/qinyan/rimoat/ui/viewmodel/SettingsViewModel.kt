@@ -19,6 +19,8 @@ class SettingsViewModel(
     val suppressRotationPrompt: StateFlow<Boolean> = themePreferences.suppressRotationPrompt
     val externalUsbPermissionMode: StateFlow<ExternalUsbPermissionMode> = themePreferences.externalUsbPermissionMode
     val volumeKeyMapping: StateFlow<Boolean> = themePreferences.volumeKeyMapping
+    val shortcutMode: StateFlow<ShortcutSelectionMode> = themePreferences.shortcutMode
+    val manualShortcutIds: StateFlow<Set<String>> = themePreferences.manualShortcutIds
 
     fun setUseDynamicColor(useDynamic: Boolean) {
         themePreferences.setUseDynamicColor(useDynamic)

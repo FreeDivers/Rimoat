@@ -59,6 +59,7 @@ import org.qinyan.rimoat.ui.components.rememberWideLayout
 import org.qinyan.rimoat.ui.learning.CustomRemoteWizardScreen
 import org.qinyan.rimoat.ui.learning.LeaveLearningDraftDialog
 import org.qinyan.rimoat.ui.screens.AddRemoteScreen
+import org.qinyan.rimoat.ui.screens.LauncherShortcutsScreen
 import org.qinyan.rimoat.ui.screens.RemoteCardContent
 import org.qinyan.rimoat.ui.screens.RemoteControlScreen
 import org.qinyan.rimoat.ui.screens.SettingsScreen
@@ -95,6 +96,7 @@ sealed interface AppScreen {
     object SearchRooms : AppScreen
     object Trash : AppScreen
     object Settings : AppScreen
+    object LauncherShortcuts : AppScreen
     object About : AppScreen
     object OpenSourceLicenses : AppScreen
     data class LibraryLicense(val libraryId: String) : AppScreen
@@ -115,6 +117,7 @@ internal fun encodeScreen(screen: AppScreen): List<String> = when (screen) {
     AppScreen.SearchRooms -> listOf("search_rooms")
     AppScreen.Trash -> listOf("trash")
     AppScreen.Settings -> listOf("settings")
+    AppScreen.LauncherShortcuts -> listOf("launcher_shortcuts")
     AppScreen.About -> listOf("about")
     AppScreen.OpenSourceLicenses -> listOf("licenses")
     is AppScreen.LibraryLicense -> listOf("license", screen.libraryId)
@@ -135,6 +138,7 @@ internal fun decodeScreen(values: List<String>): AppScreen = when (values.firstO
     "search_rooms" -> AppScreen.SearchRooms
     "trash" -> AppScreen.Trash
     "settings" -> AppScreen.Settings
+    "launcher_shortcuts" -> AppScreen.LauncherShortcuts
     "about" -> AppScreen.About
     "licenses" -> AppScreen.OpenSourceLicenses
     "license" -> AppScreen.LibraryLicense(values[1])
@@ -484,9 +488,14 @@ internal fun AppNavHost(
             AppScreen.Settings -> {
                 SettingsScreen(viewModel(factory = factories.settings),
                     backupViewModel = viewModel(factory = factories.backup, key = "settings_backup"), onBack = { navigate(AppScreen.RemoteList, true) },
+                    onLauncherShortcutsClick = { navigate(AppScreen.LauncherShortcuts, true) },
                     onRoomsClick = { navigate(AppScreen.Rooms, true) }, onTrashClick = { navigate(AppScreen.Trash, true) },
                     onAboutClick = { navigate(AppScreen.About, true) })
             }
+            AppScreen.LauncherShortcuts -> LauncherShortcutsScreen(
+                viewModel = viewModel(factory = factories.launcherShortcuts),
+                onBack = { navigate(AppScreen.Settings, true) }
+            )
             AppScreen.About -> AboutScreen(onBack = { navigate(AppScreen.Settings, true) },
                 onLicensesClick = { navigate(AppScreen.OpenSourceLicenses, true) })
             AppScreen.OpenSourceLicenses, is AppScreen.LibraryLicense -> OpenSourceLicensesScreen(

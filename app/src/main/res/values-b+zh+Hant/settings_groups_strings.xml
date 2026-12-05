@@ -36,4 +36,18 @@
     <string name="usb_permission_prompt_confirm">授權</string>
     <string name="usb_permission_prompt_cancel">暫不授權</string>
     <string name="settings_volume_key_mapping">實體音量鍵控制</string>
+    <string name="settings_launcher_shortcuts">桌面捷徑</string>
+    <string name="settings_launcher_shortcuts_none">未選擇</string>
+    <plurals name="settings_launcher_shortcuts_selected_count">
+        <item quantity="other">已選 %1$d 個</item>
+    </plurals>
+    <string name="settings_launcher_shortcuts_mode_section">顯示方式</string>
+    <string name="settings_launcher_shortcuts_mode_auto">自動推薦</string>
+    <string name="settings_launcher_shortcuts_mode_manual">手動選擇</string>
+    <string name="settings_launcher_shortcuts_select_title">選擇顯示的遙控器</string>
+    <string name="settings_launcher_shortcuts_auto_preview_title">目前將顯示</string>
+    <string name="settings_launcher_shortcuts_count_ratio">%1$d / %2$d</string>
+    <string name="settings_launcher_shortcuts_empty">暫無可用遙控器</string>
+    <string name="settings_launcher_shortcuts_room_favorite">%1$s（已收藏）</string>
+    <string name="settings_launcher_shortcuts_favorite_cd">已收藏</string>
 </resources>
