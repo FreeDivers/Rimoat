@@ -2,40 +2,76 @@
 
 package org.qinyan.rimoat.ui.screens
 
+import android.content.res.Configuration
 import android.os.Build
-import androidx.compose.foundation.layout.*
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.draw.clip
-import org.qinyan.rimoat.ui.components.rememberExpressiveShape
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.MeetingRoom
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.mapSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import org.qinyan.rimoat.R
 import org.qinyan.rimoat.data.*
 import org.qinyan.rimoat.ui.components.ExpressiveDropdownMenu
+import org.qinyan.rimoat.ui.components.ExpressiveSegmentedSurface
 import org.qinyan.rimoat.ui.components.ExpressiveSelectableMenuItem
+import org.qinyan.rimoat.ui.components.ExpressiveShapeTokens
 import org.qinyan.rimoat.ui.components.SectionHeader
+import org.qinyan.rimoat.ui.components.getCategoryIcon
+import org.qinyan.rimoat.ui.components.rememberSegmentedExpressiveShape
+import org.qinyan.rimoat.ui.motion.AppMotion
 import org.qinyan.rimoat.ui.motion.ExpandSection
 import org.qinyan.rimoat.ui.motion.MotionBasicAlertDialog
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
+import org.qinyan.rimoat.ui.theme.IrRemoteTheme
+
+private data class ImportStatPill(
+    val text: String,
+    val containerColor: Color,
+    val contentColor: Color,
+    val icon: ImageVector? = null
+)
+
+private data class ImportPreferenceOption(
+    val key: String,
+    val label: String,
+    val valueText: String,
+    val checked: Boolean,
+    val onChange: (Boolean) -> Unit
+)
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -53,158 +89,253 @@ fun MigrationImportDialog(document: ImportDocument, existingIds: Set<String>, bu
     val showDynamic = document.backup.preferences?.dynamicColors != null && dynamicColorSupported
     val showBlack = document.backup.preferences?.pureBlack != null
     val showVolumeKeyMapping = document.backup.preferences?.volumeKeyMapping != null
+
+    val colors = MaterialTheme.colorScheme
+    val mutedContainer = if (ExpressiveSurface.isDark) colors.surfaceContainer else colors.surfaceContainerLow
+    val bodySmallLineHeight = MaterialTheme.typography.bodySmall.lineHeight
+    val smallIconTopPadding = with(LocalDensity.current) {
+        ((bodySmallLineHeight.toDp() - 16.dp) / 2f).coerceAtLeast(0.dp)
+    }
+
+    val statPills = buildList {
+        if (summary.added > 0) {
+            add(
+                ImportStatPill(
+                    text = pluralStringResource(R.plurals.migration_added_count, summary.added, summary.added),
+                    containerColor = colors.primaryContainer,
+                    contentColor = colors.onPrimaryContainer
+                )
+            )
+        }
+        if (summary.conflicts > 0) {
+            add(
+                ImportStatPill(
+                    text = pluralStringResource(R.plurals.migration_conflict_count, summary.conflicts, summary.conflicts),
+                    containerColor = colors.errorContainer,
+                    contentColor = colors.onErrorContainer
+                )
+            )
+        }
+        if (summary.overwritten > 0) {
+            add(
+                ImportStatPill(
+                    text = pluralStringResource(R.plurals.migration_overwritten_count, summary.overwritten, summary.overwritten),
+                    containerColor = colors.tertiaryContainer,
+                    contentColor = colors.onTertiaryContainer
+                )
+            )
+        }
+        val skippedTotal = summary.skipped + document.skippedSignals.size
+        if (skippedTotal > 0) {
+            add(
+                ImportStatPill(
+                    text = pluralStringResource(R.plurals.migration_skipped_count, skippedTotal, skippedTotal),
+                    containerColor = mutedContainer,
+                    contentColor = colors.onSurfaceVariant
+                )
+            )
+        }
+        if (document.backup.rooms.isNotEmpty()) {
+            add(
+                ImportStatPill(
+                    text = stringResource(R.string.migration_rooms, document.backup.rooms.size),
+                    containerColor = mutedContainer,
+                    contentColor = colors.onSurfaceVariant,
+                    icon = Icons.Rounded.MeetingRoom
+                )
+            )
+        }
+    }
+
+    val preferenceOptions = buildList {
+        if (showDynamic) {
+            val valueText = stringResource(
+                if (document.backup.preferences?.dynamicColors == true) R.string.theme_dynamic else R.string.theme_default_green
+            )
+            add(
+                ImportPreferenceOption(
+                    key = "pref_dynamic",
+                    label = stringResource(R.string.migration_dynamic_colors, valueText),
+                    valueText = valueText,
+                    checked = dynamic,
+                    onChange = { dynamic = it }
+                )
+            )
+        }
+        if (showBlack) {
+            val valueText = stringResource(
+                if (document.backup.preferences?.pureBlack == true) R.string.control_on else R.string.control_off
+            )
+            add(
+                ImportPreferenceOption(
+                    key = "pref_black",
+                    label = stringResource(R.string.migration_pure_black, valueText),
+                    valueText = valueText,
+                    checked = black,
+                    onChange = { black = it }
+                )
+            )
+        }
+        if (showVolumeKeyMapping) {
+            val valueText = stringResource(
+                if (document.backup.preferences?.volumeKeyMapping == true) R.string.control_on else R.string.control_off
+            )
+            add(
+                ImportPreferenceOption(
+                    key = "pref_volume",
+                    label = stringResource(R.string.migration_volume_key_mapping, valueText),
+                    valueText = valueText,
+                    checked = volumeKeyMapping,
+                    onChange = { volumeKeyMapping = it }
+                )
+            )
+        }
+    }
+
+    val listState = rememberLazyListState()
+
     MotionBasicAlertDialog(onDismissRequest = { if (!busy) onDismiss() }, animateSize = false) {
         Surface(shape = AlertDialogDefaults.shape, color = AlertDialogDefaults.containerColor) {
             Column(Modifier.fillMaxWidth().heightIn(max = 640.dp)) {
-                LazyColumn(
-                    Modifier.fillMaxWidth().weight(1f, fill = false),
-                    contentPadding = PaddingValues(start = 24.dp, top = 24.dp, end = 24.dp, bottom = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 24.dp, top = 24.dp, end = 24.dp, bottom = 12.dp)
                 ) {
-                    item {
-                        Text(
-                            stringResource(R.string.migration_import_title),
-                            style = MaterialTheme.typography.headlineSmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.semantics { heading() }
-                        )
+                    Text(
+                        stringResource(R.string.migration_import_title),
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = colors.onSurface,
+                        modifier = Modifier.semantics { heading() }
+                    )
+                }
+                ScrollBoundaryDivider(visible = { listState.canScrollBackward })
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
+                    contentPadding = PaddingValues(start = 24.dp, top = 4.dp, end = 24.dp, bottom = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(0.dp)
+                ) {
+                    var hasPreviousSection = false
+
+                    if (statPills.isNotEmpty()) {
+                        item(key = "import_summary") {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                statPills.forEach { pill ->
+                                    ImportStatBadge(pill)
+                                }
+                            }
+                        }
+                        hasPreviousSection = true
                     }
-                    item {
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            listOf(
-                                R.plurals.migration_added_count to summary.added,
-                                R.plurals.migration_conflict_count to summary.conflicts,
-                                R.plurals.migration_skipped_count to summary.skipped + document.skippedSignals.size,
-                                R.plurals.migration_overwritten_count to summary.overwritten
-                            ).filter { it.second > 0 }.forEach { (resource, count) ->
-                                Text(
-                                    pluralStringResource(resource, count, count),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.onSurface
+
+                    if (document.backup.remotes.isNotEmpty()) {
+                        val sectionTop = if (hasPreviousSection) 16.dp else 0.dp
+                        item(key = "section_remotes") {
+                            SectionHeader(
+                                stringResource(R.string.search_filter_remotes),
+                                modifier = Modifier.padding(start = 4.dp, top = sectionTop, bottom = 8.dp)
+                            )
+                        }
+                        itemsIndexed(document.backup.remotes, key = { _, it -> it.id }) { index, profile ->
+                            val itemTop = if (index == 0) 0.dp else ExpressiveShapeTokens.SegmentedGap
+                            if (profile.id in existingIds) {
+                                val current = choices[profile.id] ?: ConflictChoice.KEEP
+                                ImportConflictRemoteCard(
+                                    profile = profile,
+                                    current = current,
+                                    enabled = !busy,
+                                    index = index,
+                                    count = document.backup.remotes.size,
+                                    onSelect = { choice -> choices = choices + (profile.id to choice) },
+                                    modifier = Modifier.padding(top = itemTop)
+                                )
+                            } else {
+                                ImportRemoteCard(
+                                    profile = profile,
+                                    index = index,
+                                    count = document.backup.remotes.size,
+                                    modifier = Modifier.padding(top = itemTop)
                                 )
                             }
                         }
+                        hasPreviousSection = true
                     }
-                    if (document.backup.rooms.isNotEmpty()) item {
-                        Text(
-                            stringResource(R.string.migration_rooms, document.backup.rooms.size),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    items(document.backup.remotes, key = { it.id }) { profile ->
-                        if (profile.id in existingIds) {
-                            var expanded by remember { mutableStateOf(false) }
-                            val current = choices[profile.id] ?: ConflictChoice.KEEP
-                            val currentLabel = stringResource(conflictLabel(current))
-                            val description = stringResource(R.string.migration_conflict_action, profile.name, currentLabel)
+
+                    if (document.skippedSignals.isNotEmpty()) {
+                        val sectionTop = if (hasPreviousSection) 16.dp else 0.dp
+                        item(key = "section_skipped_signals") {
                             Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = ExpressiveSurface.dialogCard,
-                                modifier = Modifier.fillMaxWidth()
+                                shape = RoundedCornerShape(16.dp),
+                                color = mutedContainer,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = sectionTop)
                             ) {
                                 Column(
-                                    Modifier.fillMaxWidth().padding(12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    Text(
-                                        profile.name,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Box {
-                                        FilledTonalButton(
-                                            onClick = { expanded = true },
-                                            enabled = !busy,
-                                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                                                .semantics { contentDescription = description },
-                                            shapes = ButtonDefaults.shapes()
+                                    document.skippedSignals.forEach { signal ->
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.Top,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
-                                            Text(currentLabel, Modifier.weight(1f))
-                                            Icon(Icons.Rounded.ExpandMore, null)
-                                        }
-                                        val conflictEntries = ConflictChoice.entries
-                                        ExpressiveDropdownMenu(
-                                            expanded = expanded,
-                                            onDismissRequest = { expanded = false },
-                                            selectable = true
-                                        ) {
-                                            conflictEntries.forEachIndexed { index, choice ->
-                                                ExpressiveSelectableMenuItem(
-                                                    selected = choice == current,
-                                                    onClick = { choices = choices + (profile.id to choice); expanded = false },
-                                                    text = { Text(stringResource(conflictLabel(choice))) },
-                                                    index = index,
-                                                    count = conflictEntries.size
-                                                )
-                                            }
+                                            Icon(
+                                                imageVector = Icons.Rounded.WarningAmber,
+                                                contentDescription = null,
+                                                tint = colors.error,
+                                                modifier = Modifier.padding(top = smallIconTopPadding).size(16.dp)
+                                            )
+                                            Text(
+                                                stringResource(R.string.migration_skipped_signal, signal.name, signal.protocol),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = colors.onSurfaceVariant,
+                                                modifier = Modifier.weight(1f)
+                                            )
                                         }
                                     }
                                 }
                             }
-                        } else {
-                            Text(
-                                profile.name,
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onSurface
+                        }
+                        hasPreviousSection = true
+                    }
+
+                    if (preferenceOptions.isNotEmpty()) {
+                        val sectionTop = if (hasPreviousSection) 16.dp else 0.dp
+                        item(key = "section_preferences") {
+                            SectionHeader(
+                                stringResource(R.string.migration_preferences_title),
+                                modifier = Modifier.padding(start = 4.dp, top = sectionTop, bottom = 8.dp)
                             )
                         }
-                    }
-                    items(document.skippedSignals) { signal ->
-                        Text(
-                            stringResource(R.string.migration_skipped_signal, signal.name, signal.protocol),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    if (showDynamic || showBlack || showVolumeKeyMapping) {
-                        item {
-                            SectionHeader(stringResource(R.string.migration_preferences_title))
+                        preferenceOptions.forEachIndexed { index, option ->
+                            val itemTop = if (index == 0) 0.dp else ExpressiveShapeTokens.SegmentedGap
+                            item(key = option.key) {
+                                MigrationToggle(
+                                    label = option.label,
+                                    valueText = option.valueText,
+                                    checked = option.checked,
+                                    enabled = !busy,
+                                    index = index,
+                                    count = preferenceOptions.size,
+                                    modifier = Modifier.padding(top = itemTop),
+                                    onChange = option.onChange
+                                )
+                            }
                         }
-                        if (showDynamic) item {
-                            MigrationToggle(
-                                stringResource(
-                                    R.string.migration_dynamic_colors,
-                                    stringResource(if (document.backup.preferences?.dynamicColors == true) R.string.theme_dynamic else R.string.theme_default_green)
-                                ),
-                                dynamic,
-                                !busy
-                            ) { dynamic = it }
-                        }
-                        if (showBlack) item {
-                            MigrationToggle(
-                                stringResource(
-                                    R.string.migration_pure_black,
-                                    stringResource(if (document.backup.preferences?.pureBlack == true) R.string.control_on else R.string.control_off)
-                                ),
-                                black,
-                                !busy
-                            ) { black = it }
-                        }
-                        if (showVolumeKeyMapping) item {
-                            MigrationToggle(
-                                stringResource(
-                                    R.string.migration_volume_key_mapping,
-                                    stringResource(if (document.backup.preferences?.volumeKeyMapping == true) R.string.control_on else R.string.control_off)
-                                ),
-                                volumeKeyMapping,
-                                !busy
-                            ) { volumeKeyMapping = it }
-                        }
-                    }
-                    item {
-                        Text(
-                            stringResource(R.string.migration_snapshot_note),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        hasPreviousSection = true
                     }
                 }
+                ScrollBoundaryDivider(visible = { listState.canScrollForward })
                 Column(
-                    Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 20.dp)
+                    Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 20.dp)
                 ) {
                     ExpandSection(visible = busy) {
                         Box(Modifier.fillMaxWidth().padding(bottom = 12.dp), contentAlignment = Alignment.Center) {
@@ -255,6 +386,236 @@ fun MigrationImportDialog(document: ImportDocument, existingIds: Set<String>, bu
     }
 }
 
+@Composable
+private fun ScrollBoundaryDivider(visible: () -> Boolean) {
+    val motion = AppMotion.current
+    val shown by remember { derivedStateOf(visible) }
+    val alpha by animateFloatAsState(
+        targetValue = if (shown) 1f else 0f,
+        animationSpec = motion.fastEffectsSpec(),
+        label = "ImportDialogScrollDivider"
+    )
+    HorizontalDivider(
+        thickness = 1.dp,
+        color = MaterialTheme.colorScheme.outlineVariant,
+        modifier = Modifier.graphicsLayer { this.alpha = alpha }
+    )
+}
+
+@Composable
+private fun ImportStatBadge(pill: ImportStatPill) {
+    Surface(
+        shape = CircleShape,
+        color = pill.containerColor,
+        contentColor = pill.contentColor
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            pill.icon?.let { icon ->
+                Icon(icon, contentDescription = null, modifier = Modifier.size(14.dp))
+            }
+            Text(pill.text, style = MaterialTheme.typography.labelMedium)
+        }
+    }
+}
+
+@Composable
+private fun ImportRemoteCard(
+    profile: RemoteProfile,
+    index: Int,
+    count: Int,
+    modifier: Modifier = Modifier
+) {
+    val colors = MaterialTheme.colorScheme
+    ExpressiveSegmentedSurface(
+        index = index,
+        count = count,
+        containerColor = ExpressiveSurface.dialogCard,
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = colors.surfaceContainer,
+                contentColor = colors.onSurfaceVariant,
+                modifier = Modifier.size(36.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = getCategoryIcon(profile),
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    profile.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (profile.room.isNotBlank()) {
+                    Text(
+                        profile.room,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ImportConflictRemoteCard(
+    profile: RemoteProfile,
+    current: ConflictChoice,
+    enabled: Boolean,
+    index: Int,
+    count: Int,
+    onSelect: (ConflictChoice) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = MaterialTheme.colorScheme
+    val motion = AppMotion.current
+    var expanded by remember { mutableStateOf(false) }
+    val currentLabel = stringResource(conflictLabel(current))
+    val description = stringResource(R.string.migration_conflict_action, profile.name, currentLabel)
+    val badgeContainer by animateColorAsState(
+        targetValue = when (current) {
+            ConflictChoice.KEEP -> colors.errorContainer
+            ConflictChoice.OVERWRITE -> colors.tertiaryContainer
+            ConflictChoice.COPY -> colors.primaryContainer
+        },
+        animationSpec = motion.fastEffectsSpec(),
+        label = "ConflictBadgeContainer"
+    )
+    val badgeContent by animateColorAsState(
+        targetValue = when (current) {
+            ConflictChoice.KEEP -> colors.onErrorContainer
+            ConflictChoice.OVERWRITE -> colors.onTertiaryContainer
+            ConflictChoice.COPY -> colors.onPrimaryContainer
+        },
+        animationSpec = motion.fastEffectsSpec(),
+        label = "ConflictBadgeContent"
+    )
+    val arrowRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = AppMotion.compactLayoutSpatialSpec(),
+        label = "ConflictDropdownArrow"
+    )
+
+    ExpressiveSegmentedSurface(
+        index = index,
+        count = count,
+        containerColor = ExpressiveSurface.dialogCard,
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = badgeContainer,
+                    contentColor = badgeContent,
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = getCategoryIcon(profile),
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        profile.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = colors.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (profile.room.isNotBlank()) {
+                        Text(
+                            profile.room,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+            Box {
+                FilledTonalButton(
+                    onClick = { expanded = true },
+                    enabled = enabled,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .semantics { contentDescription = description },
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = colors.surfaceContainer,
+                        contentColor = colors.onSurface
+                    ),
+                    shapes = ButtonDefaults.shapes()
+                ) {
+                    Text(currentLabel, Modifier.weight(1f))
+                    Icon(
+                        imageVector = Icons.Rounded.ExpandMore,
+                        contentDescription = null,
+                        modifier = Modifier.graphicsLayer { rotationZ = arrowRotation }
+                    )
+                }
+                val conflictEntries = ConflictChoice.entries
+                ExpressiveDropdownMenu(
+                    expanded = expanded,
+                    onDismissRequest = { expanded = false },
+                    selectable = true
+                ) {
+                    conflictEntries.forEachIndexed { choiceIndex, choice ->
+                        ExpressiveSelectableMenuItem(
+                            selected = choice == current,
+                            onClick = { onSelect(choice); expanded = false },
+                            text = { Text(stringResource(conflictLabel(choice))) },
+                            index = choiceIndex,
+                            count = conflictEntries.size
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 private fun conflictLabel(choice: ConflictChoice): Int = when (choice) {
     ConflictChoice.KEEP -> R.string.migration_keep
     ConflictChoice.OVERWRITE -> R.string.migration_overwrite
@@ -262,29 +623,114 @@ private fun conflictLabel(choice: ConflictChoice): Int = when (choice) {
 }
 
 @Composable
-internal fun MigrationToggle(label: String, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
+internal fun MigrationToggle(
+    label: String,
+    checked: Boolean,
+    enabled: Boolean = true,
+    valueText: String? = null,
+    index: Int = 0,
+    count: Int = 1,
+    modifier: Modifier = Modifier,
+    onChange: (Boolean) -> Unit
+) {
+    val motion = AppMotion.current
+    val colors = MaterialTheme.colorScheme
     val interactionSource = remember { MutableInteractionSource() }
-    val shape = rememberExpressiveShape(interactionSource, RoundedCornerShape(14.dp))
+    val shape = rememberSegmentedExpressiveShape(interactionSource, index, count)
+    val containerColor by animateColorAsState(
+        targetValue = if (checked) ExpressiveSurface.selectedCard else ExpressiveSurface.dialogCard,
+        animationSpec = motion.fastEffectsSpec(),
+        label = "MigrationToggleContainer"
+    )
+    val basePrimaryColor = if (checked) ExpressiveSurface.onSelectedCard else colors.onSurface
+    val baseSecondaryColor = if (checked) ExpressiveSurface.onSelectedCard.copy(alpha = 0.8f) else colors.onSurfaceVariant
+    val primaryTextColor = if (enabled) basePrimaryColor else basePrimaryColor.copy(alpha = 0.38f)
+    val secondaryTextColor = if (enabled) baseSecondaryColor else baseSecondaryColor.copy(alpha = 0.38f)
+
+    val styledLabel = remember(label, valueText, primaryTextColor, secondaryTextColor) {
+        val valueStart = valueText?.takeIf { it.isNotEmpty() }?.let { label.lastIndexOf(it) } ?: -1
+        buildAnnotatedString {
+            append(label)
+            if (valueStart > 0) {
+                addStyle(
+                    SpanStyle(fontWeight = FontWeight.Medium, color = primaryTextColor),
+                    start = 0,
+                    end = valueStart
+                )
+                addStyle(
+                    SpanStyle(fontWeight = FontWeight.Normal, color = secondaryTextColor),
+                    start = valueStart,
+                    end = label.length
+                )
+            } else {
+                addStyle(
+                    SpanStyle(fontWeight = FontWeight.Medium, color = primaryTextColor),
+                    start = 0,
+                    end = label.length
+                )
+            }
+        }
+    }
+
     Surface(
         shape = shape,
-        color = ExpressiveSurface.dialogCard,
-        modifier = Modifier.fillMaxWidth()
+        color = containerColor,
+        contentColor = primaryTextColor,
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
     ) {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                .toggleable(value = checked, interactionSource = interactionSource, indication = ripple(),
-                    enabled = enabled, role = Role.Checkbox, onValueChange = onChange)
-                .padding(horizontal = 12.dp, vertical = 4.dp),
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = 52.dp)
+                .toggleable(
+                    value = checked,
+                    interactionSource = interactionSource,
+                    indication = ripple(),
+                    enabled = enabled,
+                    role = Role.Checkbox,
+                    onValueChange = onChange
+                )
+                .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Checkbox(checked = checked, onCheckedChange = null, enabled = enabled)
             Text(
-                label,
+                styledLabel,
                 Modifier.weight(1f),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface
+                style = MaterialTheme.typography.bodyMedium
             )
         }
+    }
+}
+
+@Preview(showBackground = true)
+@Preview(showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun MigrationImportDialogPreview() {
+    IrRemoteTheme(dynamicColor = false) {
+        MigrationImportDialog(
+            document = ImportDocument(
+                backup = RemoteBackup(
+                    remotes = listOf(
+                        RemoteProfile(id = "tv_1", name = "Living Room TV", category = DeviceCategory.TV, room = "Living Room"),
+                        RemoteProfile(id = "ac_1", name = "Bedroom AC", category = DeviceCategory.AC)
+                    ),
+                    rooms = listOf("Living Room"),
+                    preferences = PortablePreferences(
+                        dynamicColors = true,
+                        pureBlack = true,
+                        volumeKeyMapping = true
+                    )
+                )
+            ),
+            existingIds = setOf("ac_1"),
+            busy = false,
+            onDismiss = {},
+            onImport = { _, _ -> },
+            dynamicColorSupported = true
+        )
     }
 }

@@ -33,7 +33,6 @@
         <item quantity="other">Replaced: %1$d</item>
     </plurals>
     <string name="migration_rooms">Rooms in file: %1$d</string>
-    <string name="migration_snapshot_note">A local snapshot is saved before import. System widget IDs, USB permissions and device connections are not transferred.</string>
     <string name="migration_keep">Keep existing</string>
     <string name="migration_overwrite">Replace existing</string>
     <string name="migration_copy">Import a copy</string>

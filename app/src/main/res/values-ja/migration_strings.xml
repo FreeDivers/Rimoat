@@ -29,7 +29,6 @@
         <item quantity="other">置換：%1$d</item>
     </plurals>
     <string name="migration_rooms">ファイル内の部屋：%1$d</string>
-    <string name="migration_snapshot_note">読み込み前にローカルスナップショットを保存します。システムウィジェット ID、USB の許可、機器の接続情報は移行しません。</string>
     <string name="migration_keep">既存を保持</string>
     <string name="migration_overwrite">既存を置換</string>
     <string name="migration_copy">コピーを読み込む</string>

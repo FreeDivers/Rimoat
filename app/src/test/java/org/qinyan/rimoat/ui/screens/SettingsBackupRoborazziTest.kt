@@ -161,10 +161,13 @@ class SettingsBackupRoborazziTest {
                 composeRule.onNodeWithText(app.getString(R.string.migration_import_confirm)).performClick()
                 val success = app.resources.getQuantityString(R.plurals.msg_import_finished, 1, 1)
                 composeRule.waitUntil(timeoutMillis = 30_000) {
-                    Shadows.shadowOf(Looper.getMainLooper()).idle()
+                    repeat(10) { Shadows.shadowOf(Looper.getMainLooper()).runOneTask() }
                     !viewModel.backup.transferBusy.value &&
-                        composeRule.onAllNodesWithText(success).fetchSemanticsNodes().isNotEmpty()
+                        (viewModel.backup.pendingImport.value == null || viewModel.backup.errorMessage.value != null)
                 }
+                composeRule.mainClock.advanceTimeBy(1_000)
+                composeRule.waitForIdle()
+                composeRule.onNodeWithText(success).assertIsDisplayed()
                 assertNull(viewModel.backup.errorMessage.value)
                 assertNull(viewModel.backup.pendingImport.value)
                 assertEquals(before.size + 1, repository.remotes.value.size)
@@ -406,10 +409,13 @@ class SettingsBackupRoborazziTest {
             composeRule.onNodeWithText(app.getString(R.string.migration_import_confirm)).performClick()
             val success = app.resources.getQuantityString(R.plurals.msg_import_finished, 1, 1)
             composeRule.waitUntil(timeoutMillis = 15_000) {
-                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                repeat(10) { Shadows.shadowOf(Looper.getMainLooper()).runOneTask() }
                 !viewModel.backup.transferBusy.value &&
-                    composeRule.onAllNodesWithText(success).fetchSemanticsNodes().isNotEmpty()
+                    (viewModel.backup.pendingImport.value == null || viewModel.backup.errorMessage.value != null)
             }
+            composeRule.mainClock.advanceTimeBy(1_000)
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText(success).assertIsDisplayed()
 
             assertFalse(themePreferences.useDynamicColor.value)
             assertTrue(themePreferences.pureBlackBackground.value)
@@ -585,6 +591,50 @@ class SettingsBackupRoborazziTest {
         composeRule.onNodeWithText(count(R.plurals.migration_skipped_count, 1)).assertIsDisplayed()
         composeRule.onNodeWithText(count(R.plurals.migration_overwritten_count, 1)).assertIsDisplayed()
         captureImport("statistics_overwrite")
+        composeRule.onNodeWithText(app.getString(R.string.migration_import_confirm)).assertIsDisplayed().performClick()
+        assertEquals(mapOf("existing" to ConflictChoice.OVERWRITE), choices)
+    }
+
+    @Test
+    fun conflictSelectionAndSkippedSignalsInNormalSize() {
+        val app = RuntimeEnvironment.getApplication()
+        AppStrings.initialize(app)
+        val document = ImportDocument(
+            backup = RemoteBackup(
+                remotes = listOf(
+                    RemoteProfile(id = "existing", name = "客厅电视", category = DeviceCategory.TV, room = "客厅"),
+                    RemoteProfile(id = "new", name = "卧室空调", category = DeviceCategory.AC, room = "卧室")
+                ),
+                rooms = listOf("客厅", "卧室")
+            ),
+            skippedSignals = listOf(SkippedIrSignal("风扇电源", "unknown"))
+        )
+        var choices: Map<String, ConflictChoice>? = null
+        composeRule.setContent {
+            IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                MigrationImportDialog(
+                    document = document,
+                    existingIds = setOf("existing"),
+                    busy = false,
+                    onDismiss = {},
+                    onImport = { selected, _ -> choices = selected }
+                )
+            }
+        }
+        fun count(resource: Int, value: Int) = app.resources.getQuantityString(resource, value, value)
+        composeRule.onNodeWithText(count(R.plurals.migration_added_count, 1)).assertIsDisplayed()
+        composeRule.onNodeWithText(count(R.plurals.migration_conflict_count, 1)).assertIsDisplayed()
+        composeRule.onNodeWithText(count(R.plurals.migration_skipped_count, 2)).assertIsDisplayed()
+        composeRule.onNodeWithText(app.getString(R.string.migration_rooms, 2)).assertIsDisplayed()
+        composeRule.onNodeWithText(app.getString(R.string.migration_skipped_signal, "风扇电源", "unknown")).assertIsDisplayed()
+        captureImport("conflict_normal_before")
+
+        composeRule.onNodeWithText(app.getString(R.string.migration_keep)).performClick()
+        composeRule.onNodeWithText(app.getString(R.string.migration_overwrite)).performClick()
+        composeRule.onNodeWithText(count(R.plurals.migration_overwritten_count, 1)).assertIsDisplayed()
+        composeRule.onNodeWithText(count(R.plurals.migration_skipped_count, 1)).assertIsDisplayed()
+        captureImport("conflict_normal_overwrite")
+
         composeRule.onNodeWithText(app.getString(R.string.migration_import_confirm)).assertIsDisplayed().performClick()
         assertEquals(mapOf("existing" to ConflictChoice.OVERWRITE), choices)
     }
@@ -769,10 +819,13 @@ class SettingsBackupRoborazziTest {
 
             val success = app.resources.getQuantityString(R.plurals.msg_import_finished, 0, 0)
             composeRule.waitUntil(timeoutMillis = 15_000) {
-                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                repeat(10) { Shadows.shadowOf(Looper.getMainLooper()).runOneTask() }
                 !viewModel.backup.transferBusy.value &&
-                    composeRule.onAllNodesWithText(success).fetchSemanticsNodes().isNotEmpty()
+                    (viewModel.backup.pendingImport.value == null || viewModel.backup.errorMessage.value != null)
             }
+            composeRule.mainClock.advanceTimeBy(1_000)
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText(success).assertIsDisplayed()
 
             assertNull(viewModel.backup.errorMessage.value)
             assertFalse(themePreferences.useDynamicColor.value)
