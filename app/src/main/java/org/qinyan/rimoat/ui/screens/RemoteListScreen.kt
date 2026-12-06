@@ -596,11 +596,12 @@ fun RemoteListScreen(
         }
         val searchInputField: @Composable (Boolean) -> Unit = { expandedHost ->
             val backLabel = stringResource(R.string.screen_back)
-            val fieldFocusManager = LocalFocusManager.current
             if (expandedHost) {
                 LaunchedEffect(searchBarState.targetValue) {
                     if (searchBarState.targetValue == SearchBarValue.Collapsed) {
-                        fieldFocusManager.clearFocus(force = true)
+                        // Hide IME while keeping the dialog field's text input session intact;
+                        // clearing focus early tears down InputConnection (TYPE_NULL) mid-hide
+                        // and causes the IME to flicker to a password/bare layout before closing.
                         keyboard?.hide()
                     }
                 }
@@ -674,7 +675,6 @@ fun RemoteListScreen(
                                     alpha = searchBarExpandedFraction(searchBarState.progress)
                                 },
                                 onClick = {
-                                    fieldFocusManager.clearFocus(force = true)
                                     keyboard?.hide()
                                     scope.launch { searchBarState.animateToCollapsed() }
                                 }

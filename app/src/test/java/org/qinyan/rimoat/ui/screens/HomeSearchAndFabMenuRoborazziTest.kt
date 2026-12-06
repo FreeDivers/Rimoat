@@ -4,8 +4,12 @@ import android.app.Application
 import android.content.Intent
 import androidx.activity.ComponentActivity
 import androidx.activity.ComponentDialog
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
@@ -551,6 +555,70 @@ class HomeSearchAndFabMenuRoborazziTest {
                 }
             }
             assertTrue("Expected expanded search dialog to dismiss during collapse", sawDismissed)
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test
+    fun collapsingSearchViaBackHidesImeWithoutClearingDialogFocusMidAnimation() {
+        val tv = RemoteProfile("tv_1", "客厅电视", room = "客厅", category = DeviceCategory.TV)
+        val vm = fixture(listOf(tv))
+        var hideCount = 0
+        val keyboard = object : SoftwareKeyboardController {
+            override fun show() {}
+            override fun hide() { hideCount++ }
+        }
+
+        compose.setContent {
+            CompositionLocalProvider(LocalSoftwareKeyboardController provides keyboard) {
+                IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                    RemoteListScreen(
+                        viewModel = vm.home,
+                        onRemoteClick = {},
+                        onAddRemoteClick = {},
+                        onLearnRemoteClick = {},
+                        backupViewModel = vm.homeBackup
+                    )
+                }
+            }
+        }
+
+        compose.waitUntil(5_000) { vm.home.filteredRemotes.value.size == 1 }
+        compose.onNodeWithTag("home_search_collapsed_input").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("home_search_expanded_input").assertIsFocused()
+
+        val hidesBeforeBack = hideCount
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.onNodeWithContentDescription(app.getString(R.string.screen_back)).performClick()
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+            assertTrue("Expected keyboard hide to be requested on back click", hideCount > hidesBeforeBack)
+
+            var sawExpandedFrame = false
+            var sawDismissed = false
+            repeat(40) {
+                compose.mainClock.advanceTimeByFrame()
+                compose.waitForIdle()
+                val expandedNodes = compose.onAllNodesWithTag("home_search_expanded_input").fetchSemanticsNodes()
+                if (expandedNodes.isNotEmpty()) {
+                    sawExpandedFrame = true
+                    compose.onNodeWithTag("home_search_expanded_input").assertIsFocused()
+                } else {
+                    sawDismissed = true
+                }
+            }
+            assertTrue("Expected expanded search input to animate out across frames", sawExpandedFrame)
+            assertTrue("Expected expanded search dialog to dismiss after collapse", sawDismissed)
+            compose.onNodeWithTag("home_search_collapsed_input").assertIsNotFocused()
+            screenshotDifferences.collectScreenshotDifference {
+                compose.onRoot().captureRoboImage(
+                    "src/test/screenshots/home_search_collapsed_after_back.webp",
+                    roborazziOptions = options
+                )
+            }
         } finally {
             compose.mainClock.autoAdvance = true
         }
