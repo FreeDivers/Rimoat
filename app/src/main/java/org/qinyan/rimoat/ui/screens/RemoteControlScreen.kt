@@ -746,7 +746,7 @@ private fun RemoteControlContent(
                             )
                             if (dynamicAc && (morePage || inline) && !isLearningMode) {
                                 Spacer(Modifier.height(Spacing.large))
-                                AcPresetCard(profile, isTransmitting,
+                                AcPresetCard(profile,
                                     onResend = viewModel::resendAcSettings, onPreset = viewModel::applyAcPreset)
                             }
                             }

@@ -67,7 +67,8 @@ fun RemoteButtonView(
     labelMinHeight: Dp = RemoteControlSizes.LabelMinHeight,
     containerColor: Color? = null,
     contentColor: Color? = null,
-    badge: (@Composable BoxScope.() -> Unit)? = null
+    badge: (@Composable BoxScope.() -> Unit)? = null,
+    throttleRepeat: Boolean = false
 ) {
     SoundEffectOnInteraction(enabled = false) {
     MaterialTheme(motionScheme = MotionScheme.standard()) {
@@ -78,7 +79,8 @@ fun RemoteButtonView(
     val controller = rememberRemoteKeyController(
         interactionSource, enabled, isLearningMode,
         onClick = if (isLearningMode && onLongClick != null) onLongClick else onClick,
-        onRepeat = onRepeat, onSelectState = onSelectState, onUnavailable = onUnavailable
+        onRepeat = onRepeat, onSelectState = onSelectState, onUnavailable = onUnavailable,
+        throttleRepeat = throttleRepeat
     )
     val click = controller.click
     val spokenLabel = if (isLearningMode) stringResource(R.string.control_learn, accessibilityLabel) else accessibilityLabel
@@ -236,7 +238,7 @@ fun RemoteIconButton(
     onRepeat: (() -> Unit)? = null,
     onUnavailable: (() -> Unit)? = null,
     unavailableDescription: String? = null,
-    isBusy: Boolean = false,
+    throttleRepeat: Boolean = false,
     subdued: Boolean = false
 ) {
     SoundEffectOnInteraction(enabled = false) {
@@ -247,7 +249,7 @@ fun RemoteIconButton(
     val controller = rememberRemoteKeyController(
         interactionSource, keyEnabled, isLearningMode,
         onClick = if (isLearningMode) onLearn ?: {} else onClick,
-        onRepeat = onRepeat, onUnavailable = diagnostic, busy = isBusy
+        onRepeat = onRepeat, onUnavailable = diagnostic, throttleRepeat = throttleRepeat
     )
     val pressed by interactionSource.collectIsPressedAsState()
     val pressProgress = remoteKeyPressProgress(pressed && keyEnabled)
@@ -259,8 +261,7 @@ fun RemoteIconButton(
     val accessibleModifier = modifier.then(controller.hapticModifier).size(56.dp).clearAndSetSemantics {
         contentDescription = spokenLabel
         role = Role.Button
-        if (isBusy) disabled()
-        else if (keyEnabled) {
+        if (keyEnabled) {
             onClick(action = controller.semanticsClick)
             if (!isLearningMode && onRepeat != null) {
                 customActions = listOf(CustomAccessibilityAction(repeatActionLabel, controller.accessibleRepeat))
@@ -273,25 +274,20 @@ fun RemoteIconButton(
     }
     val content: @Composable () -> Unit = {
         Box(accessibleModifier, contentAlignment = Alignment.Center) {
-            // Keep an existing hold alive while I/O is busy; the controller skips busy ticks.
-            val acceptsPress = keyEnabled && (!isBusy || pressed)
             val keyModifier = Modifier.size(56.dp).remoteKeyPressScale(pressProgress)
             val pressShape = interpolatedShape(CircleShape, RoundedCornerShape(40), pressProgress.value)
-            if (isLearningMode) OutlinedIconButton(onClick = controller.click, enabled = acceptsPress,
+            if (isLearningMode) OutlinedIconButton(onClick = controller.click, enabled = keyEnabled,
                 modifier = keyModifier, shape = pressShape, interactionSource = interactionSource) {
                 Icon(icon, contentDescription = null)
-            } else FilledTonalIconButton(onClick = controller.click, enabled = acceptsPress,
+            } else FilledTonalIconButton(onClick = controller.click, enabled = keyEnabled,
                 colors = IconButtonDefaults.filledTonalIconButtonColors(
                     containerColor = if (subdued) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.secondaryContainer,
                     contentColor = if (subdued) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSecondaryContainer
-                ).let { colors ->
-                    if (isBusy) colors.copy(containerColor = colors.disabledContainerColor,
-                        contentColor = colors.disabledContentColor) else colors
-                },
+                ),
                 modifier = keyModifier, shape = pressShape, interactionSource = interactionSource) {
                 Icon(icon, contentDescription = null)
             }
-            if (!keyEnabled && !isBusy && diagnostic != null) {
+            if (!keyEnabled && diagnostic != null) {
                 Box(Modifier.matchParentSize().clip(CircleShape).clickable(
                     interactionSource = interactionSource, indication = null, onClick = controller.click))
             }

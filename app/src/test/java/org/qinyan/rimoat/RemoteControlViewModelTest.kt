@@ -138,20 +138,33 @@ class RemoteControlViewModelTest {
         assertEquals(30, vm.acState.value.temperature)
     }
 
-    @Test fun temperatureBoundsKeepTheirReasonWithoutActionsOrTransmission() {
-        for ((temperature, action, message) in listOf(
-            Triple(16, AcAction.TEMP_DOWN, R.string.control_reason_temperature_minimum),
-            Triple(30, AcAction.TEMP_UP, R.string.control_reason_temperature_maximum)
+    @Test fun temperatureBoundsStopSilentlyWithoutErrorOrTransmission() {
+        for ((temperature, action) in listOf(
+            16 to AcAction.TEMP_DOWN,
+            30 to AcAction.TEMP_UP
         )) {
             val encoder = RecordingEncoder()
             val vm = tracked(RemoteControlViewModel("ac", initialProfile = profile(AcSettings(temperature = temperature)), acSignalEncoder = encoder))
             if (action == AcAction.TEMP_UP) vm.increaseTemp() else vm.decreaseTemp()
             dispatcher.scheduler.advanceUntilIdle()
-            assertEquals(UiText.resource(R.string.msg_send_incomplete, UiText.Resource(message)), vm.operationError.value)
-            assertNull(vm.operationAppError.value?.action)
+            assertNull(vm.operationError.value)
+            assertNull(vm.operationAppError.value)
             assertEquals(temperature, vm.acState.value.temperature)
             assertTrue(encoder.requests.isEmpty())
         }
+    }
+
+    @Test fun rapidQueuedTemperatureAndModeTapsExecuteInOrderAndStopQuietlyAtBoundary() {
+        val encoder = RecordingEncoder()
+        val vm = tracked(RemoteControlViewModel("ac", initialProfile = profile(AcSettings(temperature = 29, mode = AcMode.COOL)), acSignalEncoder = encoder))
+        vm.increaseTemp()
+        vm.increaseTemp()
+        vm.cycleAcMode()
+        dispatcher.scheduler.advanceUntilIdle()
+        assertEquals(listOf(AcAction.TEMP_UP, AcAction.MODE), encoder.requests.map { it.second })
+        assertEquals(30, vm.acState.value.temperature)
+        assertEquals(AcMode.HEAT, vm.acState.value.mode)
+        assertNull(vm.operationError.value)
     }
 
     @Test fun powerUsesExplicitOnOffActionsAndKeepsPreviousSettings() {

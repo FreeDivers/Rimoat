@@ -178,9 +178,9 @@ internal fun AcRemoteLayout(
                             label = stringResource(if (button.key == org.qinyan.rimoat.data.ButtonKey.POWER || powers.size == 1)
                                 R.string.control_power else checkNotNull(button.acAction).labelRes),
                             iconName = "power", onClick = { click(button) {} },
-                            modifier = Modifier.weight(1f), enabled = !isTransmitting && (isLearningMode || button.hasSignal),
+                            modifier = Modifier.weight(1f), enabled = isLearningMode || button.hasSignal,
                             currentState = if (!isLearningMode && !button.hasSignal) stringResource(R.string.control_reason_missing_signal) else null,
-                            onUnavailable = if (isTransmitting) null else ({ onUnavailable(button, AcUnavailableReason.MISSING_SIGNAL) }),
+                            onUnavailable = { onUnavailable(button, AcUnavailableReason.MISSING_SIGNAL) },
                             onLongClick = onLearnButton?.let { { it(button) } },
                             isLearningMode = isLearningMode, variant = RemoteButtonVariant.POWER, diameter = 72.dp
                         )
@@ -191,11 +191,12 @@ internal fun AcRemoteLayout(
                         val action = checkNotNull(button.acAction)
                         RemoteButtonView(stringResource(action.labelRes), icon = acState.controlAppearance(action, context).icon,
                             onClick = { click(button) {} }, modifier = Modifier.weight(1f),
-                            enabled = !isTransmitting && (isLearningMode || button.hasSignal),
+                            enabled = isLearningMode || button.hasSignal,
                             currentState = if (!isLearningMode && !button.hasSignal) stringResource(R.string.control_reason_missing_signal) else null,
-                            onUnavailable = if (isTransmitting) null else ({ onUnavailable(button, AcUnavailableReason.MISSING_SIGNAL) }),
+                            onUnavailable = { onUnavailable(button, AcUnavailableReason.MISSING_SIGNAL) },
                             onLongClick = onLearnButton?.let { { it(button) } },
-                            onRepeat = onRepeatButton?.let { { it(button) } }, isLearningMode = isLearningMode)
+                            onRepeat = onRepeatButton?.let { { it(button) } }, isLearningMode = isLearningMode,
+                            throttleRepeat = isTransmitting)
                     }
                 }
             }
@@ -208,13 +209,13 @@ internal fun AcRemoteLayout(
         canDecrease = isLearningMode || AcAction.TEMP_DOWN !in headerReasons,
         canIncrease = isLearningMode || AcAction.TEMP_UP !in headerReasons,
         isTransmitting = isTransmitting,
-        canTogglePower = !isTransmitting && (isLearningMode || powerAction !in headerReasons),
+        canTogglePower = isLearningMode || powerAction !in headerReasons,
         isLearningMode = isLearningMode,
         onDecrease = { click(tempDownBtn, onTempDown) },
         onIncrease = { click(tempUpBtn, onTempUp) },
         onTogglePower = { click(powerBtn, onTogglePower) },
         unavailableDescriptions = headerReasons.mapValues { stringResource(it.value.messageResource()) },
-        onUnavailable = if (isTransmitting) null else ({ action -> headerReasons[action]?.let { onUnavailable(key(action), it) } }),
+        onUnavailable = { action -> headerReasons[action]?.let { onUnavailable(key(action), it) } },
         statusLabels = statusLabels,
         statusSummary = stringResource(R.string.control_ac_status,
             stringResource(if (isDemonstrating) R.string.control_simulation_setting else R.string.control_target_temp),
@@ -233,7 +234,7 @@ internal fun AcRemoteLayout(
                 val scope = rememberCoroutineScope()
                 val showChoices = openChoiceAction == action
                 var choices by remember(action) { mutableStateOf(emptyList<org.qinyan.rimoat.data.AcStateChoice>()) }
-                val canSelect = !isTransmitting && !recorded && !isLearningMode && available && org.qinyan.rimoat.data.AcStateChoice.forAction(action).isNotEmpty()
+                val canSelect = !recorded && !isLearningMode && available && org.qinyan.rimoat.data.AcStateChoice.forAction(action).isNotEmpty()
                 Box(Modifier.weight(1f), contentAlignment = Alignment.TopCenter) {
                 RemoteButtonView(
                     label = if (recorded || isLearningMode || !available) stringResource(action.labelRes) else appearance.label,
@@ -263,9 +264,9 @@ internal fun AcRemoteLayout(
                         openChoiceAction = if (choices.isNotEmpty()) action else openChoiceAction.takeUnless { it == action }
                     } }) else null,
                     isLearningMode = isLearningMode,
-                    enabled = !isTransmitting && (isLearningMode || available),
+                    enabled = isLearningMode || available,
                     showSelectionEntry = !recorded && org.qinyan.rimoat.data.AcStateChoice.forAction(action).isNotEmpty(),
-                    onUnavailable = if (!isTransmitting && !available && !isLearningMode) ({
+                    onUnavailable = if (!available && !isLearningMode) ({
                         onUnavailable(button, if (recorded) AcUnavailableReason.MISSING_SIGNAL else
                             unavailableReasons[action] ?: AcUnavailableReason.CAPABILITY_UNAVAILABLE)
                     }) else null
@@ -296,11 +297,12 @@ internal fun AcRemoteLayout(
         val action = button.acAction
         if (action != null && action in actions) renderAction(action)
         else RemoteButtonView(localizedAcRawButtonLabel(button), button.iconName, { onSendButton(button) },
-            modifier = Modifier.weight(1f), enabled = !isTransmitting && (isLearningMode || button.hasSignal),
-            onUnavailable = if (isTransmitting) null else ({ onUnavailable(button, AcUnavailableReason.MISSING_SIGNAL) }),
+            modifier = Modifier.weight(1f), enabled = isLearningMode || button.hasSignal,
+            onUnavailable = { onUnavailable(button, AcUnavailableReason.MISSING_SIGNAL) },
             onRepeat = onRepeatButton?.let { { it(button) } },
             onLongClick = onLearnButton?.let { { it(button) } }, isLearningMode = isLearningMode,
-            buttonId = button.id, builtinLabel = button.builtinLabel, buttonKey = button.key)
+            buttonId = button.id, builtinLabel = button.builtinLabel, buttonKey = button.key,
+            throttleRepeat = isTransmitting)
     }
     if (part == AcLayoutPart.TEMPERATURE) {
         temperatureCard()

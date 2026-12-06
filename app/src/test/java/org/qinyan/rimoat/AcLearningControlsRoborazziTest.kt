@@ -291,7 +291,7 @@ class AcLearningControlsRoborazziTest {
             compose.onNodeWithContentDescription(app.getString(R.string.screen_leave_learning)).performClick()
             compose.onNodeWithContentDescription(increase).performScrollTo().assertIsEnabled().performClick()
             awaitUi { vm.isTransmitting.value && sent.size == 1 }
-            compose.onNodeWithContentDescription(increase).assertIsNotEnabled()
+            compose.onNodeWithContentDescription(increase).assertIsEnabled()
             capture("${prefix}_busy")
             transmissionFinished.complete(Unit)
             awaitUi { !vm.isTransmitting.value }

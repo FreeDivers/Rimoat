@@ -335,11 +335,10 @@ class LandscapeRemotePanelRoborazziTest {
 
     @Test
     @Config(qualifiers = "en-rUS-w891dp-h411dp-land-mdpi")
-    fun acPresetsShareLabelsOrderAndBusyStateAcrossColumns() {
+    fun acPresetsShareLabelsOrderAndStayEnabledAcrossColumns() {
         val app = RuntimeEnvironment.getApplication()
         AppStrings.initialize(app)
         var profile by mutableStateOf(RemoteProfile("presets", "AC", category = DeviceCategory.AC, acProtocolId = 670))
-        var busy by mutableStateOf(false)
         var columns by mutableStateOf(3)
         var settings: AcSettings? = null
         var resent = 0
@@ -347,7 +346,7 @@ class LandscapeRemotePanelRoborazziTest {
             IrRemoteTheme(dynamicColor = false) {
                 Surface(Modifier.fillMaxSize()) {
                     Column(Modifier.padding(16.dp).verticalScroll(rememberScrollState())) {
-                        org.qinyan.rimoat.ui.components.AcPresetCard(profile, busy,
+                        org.qinyan.rimoat.ui.components.AcPresetCard(profile,
                             onResend = { resent++ }, onPreset = { settings = it }, columns = columns)
                     }
                 }
@@ -367,8 +366,8 @@ class LandscapeRemotePanelRoborazziTest {
         assertTrue(heatBounds.bottom < resend.fetchSemanticsNode().boundsInRoot.top)
         resend.performScrollTo().performClick()
         composeRule.onNodeWithText(app.getString(R.string.screen_heat_preset)).performClick()
-        composeRule.runOnIdle { assertEquals(2, resent); assertEquals(AcSettings(temperature = 24, mode = AcMode.HEAT), settings); busy = true }
-        resend.assertIsNotEnabled()
+        composeRule.runOnIdle { assertEquals(2, resent); assertEquals(AcSettings(temperature = 24, mode = AcMode.HEAT), settings) }
+        resend.assertIsEnabled()
         capture("landscape_ac_presets_after")
     }
 

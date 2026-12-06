@@ -173,7 +173,7 @@ internal fun LandscapeRemotePanel(
             TwoPaneLayout(primary = {
                 PanelScroll("remote_primary", primaryScroll) {
                     acContent(AcLayoutPart.TEMPERATURE)
-                    if (dynamicAc && !isLearningMode) AcPresetCard(profile, isTransmitting, onResend, onPreset)
+                    if (dynamicAc && !isLearningMode) AcPresetCard(profile, onResend, onPreset)
                 }
             }, secondary = {
                 BoxWithConstraints(Modifier.fillMaxSize()) {

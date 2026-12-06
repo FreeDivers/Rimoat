@@ -605,12 +605,7 @@ class RemoteControlViewModel(
     }
 
     private fun changeTemperature(action: AcAction) = changeAc { state, _ ->
-        state.temperatureBoundaryReason(action)?.let { reason ->
-            throw UiTextException(UiText.Resource(when (reason) {
-                org.qinyan.rimoat.data.AcUnavailableReason.TEMPERATURE_MINIMUM -> R.string.control_reason_temperature_minimum
-                else -> R.string.control_reason_temperature_maximum
-            }))
-        }
+        if (state.temperatureBoundaryReason(action) != null) return@changeAc null
         state.apply(action) to action
     }
 

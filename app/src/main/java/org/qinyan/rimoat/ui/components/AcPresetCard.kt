@@ -40,7 +40,6 @@ internal val AcPreset.icon: ImageVector get() = when (this) {
 @Composable
 internal fun AcPresetCard(
     profile: RemoteProfile,
-    transmitting: Boolean,
     onResend: () -> Unit,
     onPreset: (AcSettings) -> Unit,
     columns: Int? = null
@@ -67,7 +66,6 @@ internal fun AcPresetCard(
                                     preset.settings?.let(onPreset) ?: onResend()
                                 },
                                 modifier = Modifier.weight(1f).heightIn(min = 48.dp).semantics { contentDescription = accessibleLabel },
-                                enabled = !transmitting,
                                 shapes = ButtonDefaults.shapes(),
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
                             ) {

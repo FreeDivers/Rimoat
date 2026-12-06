@@ -163,14 +163,14 @@ fun AcTemperatureCard(
                 val stacked = maxWidth < readoutWidth + 56.dp * 2 + 8.dp * 2
                 val decrease: @Composable () -> Unit = {
                     RemoteIconButton(decreaseLabel, Icons.Rounded.Remove, onDecrease, enabled = canDecrease,
-                        isLearningMode = isLearningMode, onLearn = onDecrease, isBusy = isTransmitting, subdued = !powerOn,
+                        isLearningMode = isLearningMode, onLearn = onDecrease, throttleRepeat = isTransmitting, subdued = !powerOn,
                         onRepeat = { if (canDecrease) onDecrease() },
                         onUnavailable = onUnavailable?.let { { it(AcAction.TEMP_DOWN) } },
                         unavailableDescription = unavailableDescriptions[AcAction.TEMP_DOWN])
                 }
                 val increase: @Composable () -> Unit = {
                     RemoteIconButton(increaseLabel, Icons.Rounded.Add, onIncrease, enabled = canIncrease,
-                        isLearningMode = isLearningMode, onLearn = onIncrease, isBusy = isTransmitting, subdued = !powerOn,
+                        isLearningMode = isLearningMode, onLearn = onIncrease, throttleRepeat = isTransmitting, subdued = !powerOn,
                         onRepeat = { if (canIncrease) onIncrease() },
                         onUnavailable = onUnavailable?.let { { it(AcAction.TEMP_UP) } },
                         unavailableDescription = unavailableDescriptions[AcAction.TEMP_UP])

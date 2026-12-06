@@ -9,6 +9,9 @@ import androidx.activity.OnBackPressedDispatcher
 import androidx.activity.BackEventCompat
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.dp
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -32,6 +35,7 @@ import org.qinyan.rimoat.data.db.*
 import org.qinyan.rimoat.hardware.*
 import org.qinyan.rimoat.hardware.learning.IrLearnerManager
 import org.qinyan.rimoat.i18n.AppStrings
+import org.qinyan.rimoat.i18n.labelRes
 import org.qinyan.rimoat.testing.collectScreenshotDifference
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -988,17 +992,135 @@ class BugFixInteractionRoborazziTest {
         key.performTouchInput { down(center) }
         compose.mainClock.advanceTimeBy(480)
         compose.runOnIdle { assertEquals(1, sends); assertTrue(busy) }
-        key.assertIsNotEnabled().assertHasNoClickAction()
+        key.assertIsEnabled()
         compose.mainClock.advanceTimeBy(1_600)
         compose.runOnIdle {
             assertEquals(3, sends)
             assertEquals(30, settings.temperature)
             assertFalse(busy)
         }
+        key.assert(SemanticsMatcher.expectValue(
+            androidx.compose.ui.semantics.SemanticsProperties.StateDescription,
+            app.getString(R.string.control_reason_temperature_maximum)
+        ))
         key.performTouchInput { up() }
         compose.mainClock.advanceTimeBy(1_000)
         compose.runOnIdle { assertEquals(3, sends); assertEquals(30, settings.temperature) }
         compose.mainClock.autoAdvance = true
+    }
+
+    @Test fun acControlsStayEnabledWithoutFlickerDuringContinuousTemperatureAdjustment() {
+        AppStrings.initialize(app)
+        var settings by mutableStateOf(AcSettings(temperature = 28, powerOn = true, mode = AcMode.COOL, fanSpeed = AcFanSpeed.AUTO))
+        var transmitting by mutableStateOf(false)
+        var tempClicks = 0
+        var modeClicks = 0
+        var presetClicks = 0
+        val profile = RemoteProfile("ac_smooth", "客厅空调", category = DeviceCategory.AC, acProtocolId = 670)
+        val actions = setOf(
+            AcAction.POWER_ON, AcAction.POWER_OFF, AcAction.TEMP_UP, AcAction.TEMP_DOWN,
+            AcAction.MODE, AcAction.FAN, AcAction.SWING
+        )
+        compose.setContent {
+            IrRemoteTheme(dynamicColor = false) {
+                org.qinyan.rimoat.ui.theme.ProvideExpressiveCanvas {
+                    androidx.compose.material3.Surface(
+                        modifier = androidx.compose.ui.Modifier.fillMaxSize(),
+                        color = org.qinyan.rimoat.ui.theme.ExpressiveSurface.canvas
+                    ) {
+                        Column(
+                            modifier = androidx.compose.ui.Modifier.padding(16.dp),
+                            verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(16.dp)
+                        ) {
+                            AcRemoteLayout(
+                                profile = profile,
+                                acState = settings,
+                                isDemonstrating = false,
+                                isTransmitting = transmitting,
+                                onTogglePower = { settings = settings.copy(powerOn = !settings.powerOn) },
+                                onTempUp = {
+                                    tempClicks++
+                                    transmitting = true
+                                    settings = settings.apply(AcAction.TEMP_UP)
+                                },
+                                onTempDown = { settings = settings.apply(AcAction.TEMP_DOWN) },
+                                onCycleMode = { modeClicks++ },
+                                onCycleWind = {},
+                                availableActions = actions,
+                                onAction = { _, _ -> },
+                                onSendButton = {}
+                            )
+                            AcPresetCard(
+                                profile = profile,
+                                onResend = { presetClicks++ },
+                                onPreset = { presetClicks++ }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        val increase = compose.onNodeWithContentDescription(app.getString(R.string.control_temp_up))
+        val decrease = compose.onNodeWithContentDescription(app.getString(R.string.control_temp_down))
+        val power = compose.onNodeWithContentDescription(app.getString(R.string.control_power_off))
+        val mode = compose.onNodeWithContentDescription(app.getString(AcAction.MODE.labelRes))
+        val fan = compose.onNodeWithContentDescription(app.getString(AcAction.FAN.labelRes))
+        val swing = compose.onNodeWithContentDescription(app.getString(AcAction.SWING.labelRes))
+        val modeDropdown = compose.onNodeWithContentDescription(
+            app.getString(R.string.control_select_current, app.getString(AcMode.COOL.labelRes), app.getString(AcAction.MODE.labelRes))
+        )
+        val coolPreset = compose.onNodeWithText(app.getString(R.string.screen_cool_preset))
+
+        increase.assertIsEnabled()
+        decrease.assertIsEnabled()
+        power.assertIsEnabled()
+        mode.assertIsEnabled()
+        fan.assertIsEnabled()
+        swing.assertIsEnabled()
+        modeDropdown.assertIsEnabled()
+        coolPreset.assertIsEnabled()
+        capture("ac_temp_adjust_before")
+
+        increase.performClick()
+        compose.runOnIdle {
+            assertTrue(transmitting)
+            assertEquals(1, tempClicks)
+            assertEquals(29, settings.temperature)
+        }
+        // While transmitting, every AC control and dropdown entry stays enabled without graying out.
+        increase.assertIsEnabled()
+        decrease.assertIsEnabled()
+        power.assertIsEnabled()
+        mode.assertIsEnabled()
+        fan.assertIsEnabled()
+        swing.assertIsEnabled()
+        modeDropdown.assertIsEnabled()
+        coolPreset.assertIsEnabled()
+        capture("ac_temp_adjust_transmitting")
+
+        // Manual taps during transmission remain responsive rather than being dropped.
+        mode.performClick()
+        coolPreset.performClick()
+        increase.performClick()
+        compose.runOnIdle {
+            assertEquals(1, modeClicks)
+            assertEquals(1, presetClicks)
+            assertEquals(2, tempClicks)
+            assertEquals(30, settings.temperature)
+            transmitting = false
+        }
+        // Reaching the real 30°C boundary exposes the boundary diagnostic state and ignores send taps.
+        increase.assert(SemanticsMatcher.expectValue(
+            androidx.compose.ui.semantics.SemanticsProperties.StateDescription,
+            app.getString(R.string.control_reason_temperature_maximum)
+        ))
+        increase.performClick()
+        compose.runOnIdle { assertEquals(2, tempClicks); assertEquals(30, settings.temperature) }
+        decrease.assertIsEnabled()
+        power.assertIsEnabled()
+        mode.assertIsEnabled()
+        coolPreset.assertIsEnabled()
+        capture("ac_temp_adjust_boundary")
     }
 
 }
