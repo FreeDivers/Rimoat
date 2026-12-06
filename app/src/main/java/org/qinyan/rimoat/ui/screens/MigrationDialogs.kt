@@ -6,12 +6,10 @@ import android.content.res.Configuration
 import android.os.Build
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -24,7 +22,6 @@ import androidx.compose.runtime.saveable.mapSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -32,7 +29,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -45,13 +41,13 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import org.qinyan.rimoat.R
 import org.qinyan.rimoat.data.*
+import org.qinyan.rimoat.ui.components.ExpressiveCheckboxRow
 import org.qinyan.rimoat.ui.components.ExpressiveDropdownMenu
 import org.qinyan.rimoat.ui.components.ExpressiveSegmentedSurface
 import org.qinyan.rimoat.ui.components.ExpressiveSelectableMenuItem
 import org.qinyan.rimoat.ui.components.ExpressiveShapeTokens
 import org.qinyan.rimoat.ui.components.SectionHeader
 import org.qinyan.rimoat.ui.components.getCategoryIcon
-import org.qinyan.rimoat.ui.components.rememberSegmentedExpressiveShape
 import org.qinyan.rimoat.ui.motion.AppMotion
 import org.qinyan.rimoat.ui.motion.ExpandSection
 import org.qinyan.rimoat.ui.motion.MotionBasicAlertDialog
@@ -633,77 +629,41 @@ internal fun MigrationToggle(
     modifier: Modifier = Modifier,
     onChange: (Boolean) -> Unit
 ) {
-    val motion = AppMotion.current
-    val colors = MaterialTheme.colorScheme
-    val interactionSource = remember { MutableInteractionSource() }
-    val shape = rememberSegmentedExpressiveShape(interactionSource, index, count)
-    val containerColor by animateColorAsState(
-        targetValue = if (checked) ExpressiveSurface.selectedCard else ExpressiveSurface.dialogCard,
-        animationSpec = motion.fastEffectsSpec(),
-        label = "MigrationToggleContainer"
-    )
-    val basePrimaryColor = if (checked) ExpressiveSurface.onSelectedCard else colors.onSurface
-    val baseSecondaryColor = if (checked) ExpressiveSurface.onSelectedCard.copy(alpha = 0.8f) else colors.onSurfaceVariant
-    val primaryTextColor = if (enabled) basePrimaryColor else basePrimaryColor.copy(alpha = 0.38f)
-    val secondaryTextColor = if (enabled) baseSecondaryColor else baseSecondaryColor.copy(alpha = 0.38f)
-
-    val styledLabel = remember(label, valueText, primaryTextColor, secondaryTextColor) {
-        val valueStart = valueText?.takeIf { it.isNotEmpty() }?.let { label.lastIndexOf(it) } ?: -1
-        buildAnnotatedString {
-            append(label)
-            if (valueStart > 0) {
-                addStyle(
-                    SpanStyle(fontWeight = FontWeight.Medium, color = primaryTextColor),
-                    start = 0,
-                    end = valueStart
-                )
-                addStyle(
-                    SpanStyle(fontWeight = FontWeight.Normal, color = secondaryTextColor),
-                    start = valueStart,
-                    end = label.length
-                )
-            } else {
-                addStyle(
-                    SpanStyle(fontWeight = FontWeight.Medium, color = primaryTextColor),
-                    start = 0,
-                    end = label.length
-                )
+    ExpressiveCheckboxRow(
+        styledTitle = { primaryTextColor, secondaryTextColor ->
+            remember(label, valueText, primaryTextColor, secondaryTextColor) {
+                val valueStart = valueText?.takeIf { it.isNotEmpty() }?.let { label.lastIndexOf(it) } ?: -1
+                buildAnnotatedString {
+                    append(label)
+                    if (valueStart > 0) {
+                        addStyle(
+                            SpanStyle(fontWeight = FontWeight.Medium, color = primaryTextColor),
+                            start = 0,
+                            end = valueStart
+                        )
+                        addStyle(
+                            SpanStyle(fontWeight = FontWeight.Normal, color = secondaryTextColor),
+                            start = valueStart,
+                            end = label.length
+                        )
+                    } else {
+                        addStyle(
+                            SpanStyle(fontWeight = FontWeight.Medium, color = primaryTextColor),
+                            start = 0,
+                            end = label.length
+                        )
+                    }
+                }
             }
-        }
-    }
-
-    Surface(
-        shape = shape,
-        color = containerColor,
-        contentColor = primaryTextColor,
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(shape)
-    ) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .heightIn(min = 52.dp)
-                .toggleable(
-                    value = checked,
-                    interactionSource = interactionSource,
-                    indication = ripple(),
-                    enabled = enabled,
-                    role = Role.Checkbox,
-                    onValueChange = onChange
-                )
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Checkbox(checked = checked, onCheckedChange = null, enabled = enabled)
-            Text(
-                styledLabel,
-                Modifier.weight(1f),
-                style = MaterialTheme.typography.bodyMedium
-            )
-        }
-    }
+        },
+        checked = checked,
+        onCheckedChange = onChange,
+        modifier = modifier,
+        index = index,
+        count = count,
+        enabled = enabled,
+        titleStyle = MaterialTheme.typography.bodyMedium
+    )
 }
 
 @Preview(showBackground = true)

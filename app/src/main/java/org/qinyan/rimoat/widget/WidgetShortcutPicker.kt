@@ -7,7 +7,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -26,8 +25,8 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.qinyan.rimoat.R
 import org.qinyan.rimoat.data.RemoteProfile
+import org.qinyan.rimoat.ui.components.ExpressiveCheckboxRow
 import org.qinyan.rimoat.ui.components.ExpressiveSegmentedListItem
-import org.qinyan.rimoat.ui.components.ExpressiveSegmentedSurface
 import org.qinyan.rimoat.ui.components.ExpressiveShapeTokens
 import org.qinyan.rimoat.ui.components.ExpressiveSingleChoiceRow
 import org.qinyan.rimoat.ui.components.TwoPaneLayout
@@ -167,31 +166,23 @@ internal fun WidgetShortcutPicker(
                     val enabled = checked || selection.shortcuts.size < WidgetConfiguration.MAX_SHORTCUTS
                     val clickLabel = stringResource(R.string.widget_select_shortcut)
                     if (multiple) {
-                        ExpressiveSegmentedSurface(
+                        ExpressiveCheckboxRow(
+                            title = command.displayLabel(profile, context),
+                            checked = checked,
+                            onCheckedChange = {
+                                val keys = if (checked) selection.shortcuts - shortcut else
+                                    (if (kind == WidgetKind.STATUS) selection.shortcuts.filter { it.remoteId == profile.id }
+                                        else selection.shortcuts) + shortcut
+                                selection = selection.copy(
+                                    shortcuts = keys,
+                                    remoteId = if (kind == WidgetKind.PANEL) selection.remoteId else profile.id
+                                )
+                            },
                             index = index,
                             count = count,
-                            containerColor = ExpressiveSurface.dialogCard
-                        ) {
-                            ListItem(
-                                headlineContent = { Text(command.displayLabel(profile, context)) },
-                                trailingContent = { Checkbox(checked, onCheckedChange = null, enabled = enabled) },
-                                colors = ListItemDefaults.colors(
-                                    containerColor = Color.Transparent,
-                                    headlineColor = if (enabled) {
-                                        MaterialTheme.colorScheme.onSurface
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-                                    }
-                                ),
-                                modifier = Modifier.toggleable(checked, enabled = enabled, role = Role.Checkbox) {
-                                    val keys = if (checked) selection.shortcuts - shortcut else
-                                        (if (kind == WidgetKind.STATUS) selection.shortcuts.filter { it.remoteId == profile.id }
-                                            else selection.shortcuts) + shortcut
-                                    selection = selection.copy(shortcuts = keys,
-                                        remoteId = if (kind == WidgetKind.PANEL) selection.remoteId else profile.id)
-                                }
-                            )
-                        }
+                            enabled = enabled,
+                            titleStyle = MaterialTheme.typography.bodyLarge
+                        )
                     } else {
                         ExpressiveSegmentedListItem(
                             index = index,

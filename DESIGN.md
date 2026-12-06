@@ -39,7 +39,7 @@
   1. **全屏画布（`ExpressiveSurface.canvas`）：** 由 `ProvideExpressiveCanvas` 与 `Scaffold(containerColor = ExpressiveSurface.canvas)`、`MotionContent` 共同维护——浅色使用鼠尾草绿调 `surfaceContainer`（`#eef2e8`），深色使用 `#121412`（或 AMOLED `#000000`）。
   2. **主卡片（`ExpressiveSurface.card`）：** 浅色使用纯白 `surfaceContainerLowest`（`#ffffff`），深色使用 `surfaceContainerLow`（`#1b1f19`），依靠色调对比区分层级，不在分组外再套硬边 `1dp` 边框。
   3. **模态层：** `ModalBottomSheet` 浅色使用 `surfaceContainer`、深色使用 `surfaceContainerLow`（`ExpressiveSurface.sheetContainer`），内容通过 `ProvideExpressiveSheetSurface`（`LocalExpressiveSheetSurface`）声明 Sheet 表面作用域；`AlertDialog` 统一使用 `surfaceContainerHigh` 并提供 `LocalExpressiveDialogSurface`。禁止在 Sheet 或 Dialog 中直接套用 `ProvideExpressiveCanvas` 或深色 `ExpressiveSurface.canvas`，避免与底层背景同色或产生下凹感。
-  4. **弹窗与 BottomSheet 内子卡片和输入框：** BottomSheet 内部卡片统一使用 `ExpressiveSurface.sheetCard`（浅色 `surfaceContainerLowest`，深色 `surfaceContainer`），不可用状态行保持比 `sheetCard` 低一档且仍与 `sheetContainer` 可区分的柔和层次（浅色 `surfaceContainerLow`，深色 `sheetCard.copy(alpha = 0.55f)`，避免深色/AMOLED 出现下凹黑块）；Dialog 内部卡片与输入框使用 `ExpressiveSurface.dialogCard`（浅色 `surfaceContainerLowest`，深色 `surfaceContainerHighest`）。`ExpressiveSingleChoiceRow` 自动识别 Dialog / Sheet / Canvas 三种宿主选取对应的未选中底色，确保深浅色模式下的层次升起方向一致。
+  4. **弹窗与 BottomSheet 内子卡片和输入框：** BottomSheet 内部卡片统一使用 `ExpressiveSurface.sheetCard`（浅色 `surfaceContainerLowest`，深色 `surfaceContainer`），不可用状态行保持比 `sheetCard` 低一档且仍与 `sheetContainer` 可区分的柔和层次（浅色 `surfaceContainerLow`，深色 `sheetCard.copy(alpha = 0.55f)`，避免深色/AMOLED 出现下凹黑块）；Dialog 内部卡片与输入框使用 `ExpressiveSurface.dialogCard`（浅色 `surfaceContainerLowest`，深色 `surfaceContainerHighest`）。`ExpressiveSingleChoiceRow` 与 `ExpressiveCheckboxRow` 自动识别 Dialog / Sheet / Canvas 三种宿主选取对应的未选中底色，确保深浅色模式下的层次升起方向一致。
 - **选中态与内容色联动：** 浅色模式下**禁止使用 `secondaryContainer`** 作为画布上的选中态卡片或筛选按钮激活底色（因 `#e8ebe5` 与画布 `#eef2e8` 近乎同色），激活/选中态统一使用 `primaryContainer` + `onPrimaryContainer`（`ExpressiveSurface.selectedCard` / `onSelectedCard`）；所有自定义容器默认通过 `contentColorFor(containerColor)` 自动联动文字与图标颜色。**功能语义特例：** 遥控面板纯白卡片（`ExpressiveSurface.card`）内部的普通未激活圆形按键继续使用 `FilledTonalButton` 默认 `secondaryContainer`（在 `#ffffff` 白卡上 `#e8ebe5` 具清晰对比），以区分遥控实体键与画布筛选控件。
 - **卡片内部徽章与独立宿主回退：** 白色卡片内部的功能图标底徽使用 `surfaceContainer` 保持可见对比；脱离 `ProvideExpressiveCanvas` 的独立组件或测试容器自动回退为 `surfaceContainerLow` 卡片底色，防止白底上出现白卡。
 
@@ -75,8 +75,9 @@
 | 场景 | 首选组件与使用规则 |
 |---|---|
 | 短筛选、定时预设、开关切换 | `ToggleButton`（统一使用 `expressiveToggleButtonColors()`：未选底色按 Canvas / Sheet / Dialog 宿主自适应，选中统一 `primary` / `onPrimary`；形状统一使用官方默认 `ToggleButtonDefaults.shapes()`，即未选胶囊、选中翻圆角方，增强无色觉依赖辨识）；首页全屏搜索多选筛选芯片使用无边框 `CircleShape` `FilterChip`（未选 `ExpressiveSurface.card` + `onSurface`，激活 `primaryContainer` + `onPrimaryContainer` 配勾选图标）；选中状态由页面状态驱动，重复点选不产生第二份状态。 |
-| 搜索框、表单与弹窗输入框 | 首页使用 Search App Bar（`AppBarWithSearch`）配全屏搜索（`ExpandedFullScreenSearchBar`，浅色胶囊用 `ExpressiveSurface.card`、深色用 `surfaceContainerHigh`）；品牌页与开源许可列表的原地过滤使用 `RemoteSearchBar`（基于非废弃 `SearchBarDefaults.InputField(textFieldState, searchBarState)`，避免 `SearchBar(state)` 内置 `DisableSoftKeyboard` 拦截原地输入）；表单与弹窗输入统一使用 `ExpressiveTextField`（`TextFieldDefaults.roundedShape` 与 `tonalColors()`，无底边线并按卡片/弹窗层级自适应填充色）。 |
+| 搜索框、表单与弹窗输入框 | 首页使用 Search App Bar（`AppBarWithSearch`）配全屏搜索（`ExpandedFullScreenContainedSearchBar`，浅色胶囊用 `ExpressiveSurface.card`、深色用 `surfaceContainerHigh`）；品牌页与开源许可列表的原地过滤使用 `RemoteSearchBar`（基于非废弃 `SearchBarDefaults.InputField(textFieldState, searchBarState)`，避免 `SearchBar(state)` 内置 `DisableSoftKeyboard` 拦截原地输入）；表单与弹窗输入统一使用 `ExpressiveTextField`（`TextFieldDefaults.roundedShape` 与 `tonalColors()`，无底边线并按卡片/弹窗层级自适应填充色）。 |
 | 全宽单选列表（通道、串口模块等） | `ExpressiveSingleChoiceRow`（无 `footer` 时直用官方 `SegmentedListItem(selected = ...)`，含 `40dp` 圆形图标底徽与右侧选中标志；已移除旧别名 `SingleChoiceListItem`）；保留 `Role.RadioButton` 与 `selected` 合并语义，避免全宽条目按胶囊翻方导致比例失调。 |
+| 全宽多选列表与弹窗单行复选（快捷方式、房间分配、小组件按键、备份导入、弹窗“记住选择”） | `ExpressiveCheckboxRow` + `ExpressiveCheckbox`（`22dp`、`6dp` 圆润圆角方形复选框，未选为透明底 `2dp` `onSurfaceVariant` 描边，选中为 `primary` 实底与 `onPrimary` 圆润对勾并带 `fastSpatialSpec` 微弹、退场零回弹）。复选框统一居右；整行选中平滑过渡至 `primaryContainer` / `onPrimaryContainer` 且左侧图标徽章同步切换 `primary` / `onPrimary`，与 `ExpressiveSingleChoiceRow` 视觉同源；带图标或副标题的列表行最小 `64dp`，弹窗内纯单行紧凑为 `52–56dp`（保证 `>= 48dp` 热区），保留 `Role.Checkbox` 语义与无声点击。 |
 | 同一任务的并列确认动作 | 在容器内依据实测译文宽度切换横向并排 `Row` 或纵向堆叠 `Column`（如对码确认“无响应 / 有响应”通过 `BoxWithConstraints` 自适应），不使用溢出菜单折叠隐藏。 |
 | 页面底部单一或简单动作栏 | 竖屏锚定底栏统一使用 `ExpressiveDockedActionBar`（顶部 `28dp` 圆角 `ExpressiveSurface.card` + `navigationBarsPadding()` + `52dp` 主按钮），内部直接放置无边框 `Button`、`FilledTonalButton` 或 `TextButton`，不为单个主按钮或窄屏操作额外嵌套外层 `HorizontalFloatingToolbar`；`ModalBottomSheet` 标题栏统一使用 `ExpressiveSheetHeader`。 |
 | 多个相关悬浮快捷操作 | 首页有数据时，竖屏与横屏统一在右下角使用 `FloatingActionButtonMenu`（标准 `ToggleFloatingActionButton`，不搭配 `ExtendedFloatingActionButton`），展开“匹配遥控器”与“学习遥控器”两项平级入口，配半透明点击遮罩与返回键收起；空库时隐藏 FAB Menu，改在中央空状态提供双按钮。 |
@@ -157,7 +158,7 @@
 - **底部提示条（`AppSnackbarHost`）：** 使用 `defaultEffectsSpec` 淡入 + `fastEffectsSpec` 淡出（如叠加位移，进场用 `0.85f / 800f`，退场用 `compactLayoutSpatialSpec`）。
 
 **C. 列表、卡片、切换器与编辑器**
-- **全宽分段卡片按压形变（`ExpressiveSegmentedSurface` / `RemoteCard` / `ExpressiveSingleChoiceRow`）：** 使用 Standard `defaultSpatialSpec`（`0.9f / 700f`），圆角插值仅做 `coerceAtLeast(0f)` 防负值，不截断上限，保持温润稳重；形变只改变轮廓和视觉反馈，不改变布局占位、焦点顺序或点击区域。
+- **全宽分段卡片按压形变（`ExpressiveSegmentedSurface` / `RemoteCard` / `ExpressiveSingleChoiceRow` / `ExpressiveCheckboxRow`）：** 使用 Standard `defaultSpatialSpec`（`0.9f / 700f`），圆角插值仅做 `coerceAtLeast(0f)` 防负值，不截断上限，保持温润稳重；形变只改变轮廓和视觉反馈，不改变布局占位、焦点顺序或点击区域。
 - **卡片滑动操作（`SwipeRemoteCard`）**使用 `layoutSpatialSpec` 左滑移出。未达阈值时使用 `cardReturnSpatialSpec` 承接松手速度并轻弹归位。
 - **落地卡片高亮渐隐（`RemoteCard`）：** 使用 `highlightEffectsSpec`（`1.0f / 350f`）。
 - **双页切换器（`ExpressivePageSwitcher`）**在图层更新胶囊位置。独立切换时使用 `pageSpatialSpec`，连接 Pager 时跟随页位置。文字颜色使用 `defaultEffectsSpec`。
@@ -236,7 +237,7 @@
 
 ### 8.5 设置、发射通道与管理页面
 
-- **设置页：** 通过 `SettingsSectionScope` 按可见项自动生成 `ExpressiveSegmentedSurface` 分段卡片，不使用外层硬边描边；自动旋转子选项内嵌于同一展开卡片内并以细分割线区隔，每行最小高 `64dp`。取值右对齐并保留锚点菜单；开关使用 `Switch`，多项备份导入使用圆角 `Checkbox`。
+- **设置页：** 通过 `SettingsSectionScope` 按可见项自动生成 `ExpressiveSegmentedSurface` 分段卡片，不使用外层硬边描边；自动旋转子选项内嵌于同一展开卡片内并以细分割线区隔，每行最小高 `64dp`。取值右对齐并保留锚点菜单；开关使用 `Switch`，多项备份导入及全应用复选场景统一使用 `ExpressiveCheckboxRow` / `ExpressiveCheckbox`。
 - **发射通道与串口：** 通道与串口模块类型使用 `ExpressiveSingleChoiceRow` 分段单选列表，分别呈现可用、待授权、未连接（置灰并保持对比）与演示状态；串口配置读取使用波浪加载指示器。
 - **房间管理与回收站：** 统一采用 `ExpressivePageTopBar`、`ProvideExpressiveCanvas` 与 `ExpressiveSegmentedSurface`（卡片内徽章使用 `surfaceContainer` 保持浅/深色可辨）；具体房间页在竖屏使用无副标题的可折叠 `MediumFlexibleTopAppBar`，横屏双栏保持紧凑顶栏，普通房间（非分配态）顶栏右侧平铺「重命名」编辑图标与错误红「移除房间」删除图标（左栏保留「+ 新建房间」）；空房间及分配态空库居中呈现 `72dp` `primaryContainer` 图标徽章与「暂无遥控器」（普通空房间直接内嵌居中「分配遥控器」主按钮并隐藏底部栏），有遥控器时以计数 `SectionHeader`（复用 `screen_remote_count`）承接单行分段卡片并在底部锚定 `52dp` 胶囊主按钮；回收站横屏详情置于 `24dp` 卡片。
 - **关于、开源许可与弹窗：** 关于、开源库列表及详情均采用 `ProvideExpressiveCanvas`、`ExpressivePageTopBar`、`ExpressiveSegmentedSurface` 与 `20–28dp` 内容卡片（关于页以全出血品牌横幅与底部版本徽章组成身份卡片，横屏大字号下自适应缩紧卡片与版本徽章圆角以防裁剪）；备份导入与更新弹窗保留真实进度与错误状态。

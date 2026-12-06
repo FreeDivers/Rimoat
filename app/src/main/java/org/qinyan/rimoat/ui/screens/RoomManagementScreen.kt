@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -229,41 +228,18 @@ fun RoomManagementScreen(viewModel: RoomViewModel, onBack: () -> Unit) {
                         SectionHeader(shownRoom, modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 6.dp))
                     }
                     itemsIndexed(remotes, key = { _, remote -> remote.id }) { index, remote ->
-                        val interactionSource = remember { MutableInteractionSource() }
                         val checked = remote.room == shownRoom
-                        val rowColor = if (checked) MaterialTheme.colorScheme.primaryContainer else ExpressiveSurface.card
-                        val contentColor = if (checked) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
-                        val supportingColor = if (checked) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
-                        ExpressiveSegmentedSurface(
+                        ExpressiveCheckboxRow(
+                            title = remote.name,
+                            description = remote.room.ifBlank { stringResource(R.string.screen_unassigned) },
+                            checked = checked,
+                            onCheckedChange = { viewModel.moveToRoom(remote.id, if (it) shownRoom else "") },
                             index = index,
                             count = remotes.size,
-                            interactionSource = interactionSource,
-                            containerColor = rowColor,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            ListItem(
-                                headlineContent = {
-                                    Text(
-                                        remote.name,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                },
-                                supportingContent = { Text(remote.room.ifBlank { stringResource(R.string.screen_unassigned) }) },
-                                leadingContent = {
-                                    CategoryIconBadge(icon = getCategoryIcon(remote), size = 40.dp)
-                                },
-                                trailingContent = { Checkbox(checked, null) },
-                                colors = ListItemDefaults.colors(
-                                    containerColor = Color.Transparent,
-                                    headlineColor = contentColor,
-                                    supportingColor = supportingColor
-                                ),
-                                modifier = Modifier.toggleable(checked, interactionSource = interactionSource,
-                                    indication = ripple(), role = Role.Checkbox) { viewModel.moveToRoom(remote.id, if (it) shownRoom else "") }
-                            )
-                        }
+                            icon = getCategoryIcon(remote),
+                            titleMaxLines = 1,
+                            descriptionMaxLines = 1
+                        )
                     }
                 } else if (shownRoom != null) {
                     item {

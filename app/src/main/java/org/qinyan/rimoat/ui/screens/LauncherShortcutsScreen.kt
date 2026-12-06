@@ -2,8 +2,6 @@
 
 package org.qinyan.rimoat.ui.screens
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,14 +18,12 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.SettingsRemote
 import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
@@ -35,17 +31,14 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -55,6 +48,7 @@ import org.qinyan.rimoat.data.RemoteProfile
 import org.qinyan.rimoat.data.ShortcutSelectionMode
 import org.qinyan.rimoat.ui.components.ActionIconButton
 import org.qinyan.rimoat.ui.components.CategoryIconBadge
+import org.qinyan.rimoat.ui.components.ExpressiveCheckboxRow
 import org.qinyan.rimoat.ui.components.ExpressivePageTopBar
 import org.qinyan.rimoat.ui.components.ExpressiveSegmentedListItem
 import org.qinyan.rimoat.ui.components.ExpressiveSegmentedSurface
@@ -324,78 +318,19 @@ private fun ManualShortcutRemoteRow(
     onToggle: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val motion = AppMotion.current
-    val interactionSource = remember { MutableInteractionSource() }
-    val rowColor by animateColorAsState(
-        targetValue = if (checked) ExpressiveSurface.selectedCard else ExpressiveSurface.card,
-        animationSpec = motion.fastEffectsSpec(),
-        label = "shortcutRowColor"
-    )
-    val headlineColor = when {
-        checked -> MaterialTheme.colorScheme.onPrimaryContainer
-        !enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-        else -> MaterialTheme.colorScheme.onSurface
-    }
-    val supportingColor = when {
-        checked -> MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
-        !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
-        else -> MaterialTheme.colorScheme.onSurfaceVariant
-    }
-
-    ExpressiveSegmentedSurface(
+    ExpressiveCheckboxRow(
+        title = remote.name,
+        description = remoteSupportingLabel(remote),
+        checked = checked,
+        onCheckedChange = { onToggle() },
+        modifier = modifier,
         index = index,
         count = count,
-        interactionSource = interactionSource,
-        containerColor = rowColor,
-        modifier = modifier.fillMaxWidth()
-    ) {
-        ListItem(
-            headlineContent = {
-                Text(
-                    text = remote.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-            },
-            supportingContent = {
-                Text(
-                    text = remoteSupportingLabel(remote),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            },
-            leadingContent = {
-                CategoryIconBadge(
-                    icon = getCategoryIcon(remote),
-                    size = 40.dp,
-                    modifier = Modifier.alpha(if (enabled) 1f else 0.38f)
-                )
-            },
-            trailingContent = {
-                Checkbox(
-                    checked = checked,
-                    onCheckedChange = null,
-                    enabled = enabled
-                )
-            },
-            colors = ListItemDefaults.colors(
-                containerColor = Color.Transparent,
-                headlineColor = headlineColor,
-                supportingColor = supportingColor
-            ),
-            modifier = Modifier
-                .toggleable(
-                    value = checked,
-                    interactionSource = interactionSource,
-                    indication = ripple(),
-                    enabled = enabled,
-                    role = Role.Checkbox,
-                    onValueChange = { onToggle() }
-                )
-                .padding(vertical = 4.dp)
-        )
-    }
+        enabled = enabled,
+        icon = getCategoryIcon(remote),
+        titleMaxLines = 2,
+        descriptionMaxLines = 1
+    )
 }
 
 @Composable
