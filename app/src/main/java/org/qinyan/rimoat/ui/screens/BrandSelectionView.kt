@@ -246,7 +246,7 @@ fun BrandSelectionView(
                                 )
                             }
                             BrandListStateKind.LOADING -> {
-                                LoadingIndicator(Modifier.align(Alignment.Center))
+                                ContainedLoadingIndicator(Modifier.align(Alignment.Center))
                             }
                             BrandListStateKind.EMPTY -> {
                                 ExpressiveEmptyState(

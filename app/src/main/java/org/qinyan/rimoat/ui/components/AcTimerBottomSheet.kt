@@ -134,10 +134,12 @@ fun AcTimerBottomSheet(options: List<Int>, currentMinutes: Int, powerOn: Boolean
     SilenceWindowClickSounds()
     SoundEffectOnInteraction(enabled = false) {
         val cardColor = ExpressiveSurface.sheetCard
+        ExpressiveSheetHeader(
+            title = if (powerOn) stringResource(R.string.control_timer_off) else stringResource(R.string.control_timer_on),
+            modifier = Modifier.padding(bottom = 8.dp)
+        )
         Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Text(if (powerOn) stringResource(R.string.control_timer_off) else stringResource(R.string.control_timer_on),
-                style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
             Surface(
                 shape = RoundedCornerShape(24.dp),
                 color = cardColor,

@@ -2,6 +2,7 @@
 
 package org.qinyan.rimoat.ui.screens
 
+import org.qinyan.rimoat.ui.components.ExpressiveDockedActionBar
 import org.qinyan.rimoat.ui.components.isPowerKey
 
 import android.content.Context
@@ -295,15 +296,9 @@ fun CodeMatchingActions(state: AddRemoteUiState, onMatched: () -> Unit, onConfir
     var lastQuestion by remember { mutableStateOf<String?>(null) }
     if (currentQuestion != null) lastQuestion = currentQuestion
     val visible = currentQuestion != null
-    Surface(
-        shape = if (wide) RoundedCornerShape(ExpressiveShapeTokens.ContentCardRadius) else RoundedCornerShape(topStart = ExpressiveShapeTokens.LargeContainerRadius, topEnd = ExpressiveShapeTokens.LargeContainerRadius),
-        color = ExpressiveSurface.card
-    ) {
+    val actionContent: @Composable () -> Unit = {
         Column(
-            Modifier
-                .fillMaxWidth()
-                .then(if (wide) Modifier else Modifier.navigationBarsPadding())
-                .padding(horizontal = Spacing.page, vertical = Spacing.large),
+            Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(Spacing.medium)
         ) {
             AnimatedVisibility(
@@ -401,6 +396,20 @@ fun CodeMatchingActions(state: AddRemoteUiState, onMatched: () -> Unit, onConfir
                     shapes = ButtonDefaults.shapes()
                 ) { Text(stringResource(R.string.screen_use_code)) }
             }
+        }
+    }
+    if (wide) {
+        Surface(
+            shape = RoundedCornerShape(ExpressiveShapeTokens.ContentCardRadius),
+            color = ExpressiveSurface.card
+        ) {
+            Box(Modifier.fillMaxWidth().padding(horizontal = Spacing.page, vertical = Spacing.large)) {
+                actionContent()
+            }
+        }
+    } else {
+        ExpressiveDockedActionBar {
+            actionContent()
         }
     }
 }

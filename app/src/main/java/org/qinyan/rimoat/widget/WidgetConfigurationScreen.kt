@@ -63,6 +63,8 @@ import org.qinyan.rimoat.ui.components.rememberWideLayout
 import org.qinyan.rimoat.ui.components.recordItems
 import org.qinyan.rimoat.ui.components.RecordedItem
 import org.qinyan.rimoat.ui.components.ExpressiveCompactTopBar
+import org.qinyan.rimoat.ui.components.ExpressiveDockedActionBar
+import org.qinyan.rimoat.ui.components.ExpressiveEmptyState
 import org.qinyan.rimoat.ui.components.ExpressiveSegmentedSurface
 import org.qinyan.rimoat.ui.components.ExpressiveShapeTokens
 import org.qinyan.rimoat.ui.components.SectionHeader
@@ -171,13 +173,18 @@ internal fun WidgetConfigurationContent(
     val showActions = pageState == WidgetConfigurationPageState.CONTENT
     val title = when (kind) { WidgetKind.SINGLE -> stringResource(R.string.widget_single_name); WidgetKind.PANEL -> stringResource(R.string.widget_panel_name); WidgetKind.STATUS -> stringResource(R.string.widget_status_name) }
     val actions: @Composable RowScope.() -> Unit = {
-        TextButton(onClick = onCancel, shapes = ButtonDefaults.shapes(), enabled = !saving) {
+        TextButton(
+            onClick = onCancel,
+            shapes = ButtonDefaults.shapes(),
+            enabled = !saving,
+            modifier = Modifier.heightIn(min = 48.dp)
+        ) {
             Text(stringResource(R.string.widget_cancel))
         }
         Spacer(Modifier.width(8.dp))
         Button(onClick = onSave, shapes = ButtonDefaults.shapes(),
             enabled = !saving && currentDraft?.shortcuts?.isNotEmpty() == true,
-            modifier = (if (wide) Modifier else Modifier.weight(1f)).heightIn(min = 48.dp)) {
+            modifier = if (wide) Modifier.heightIn(min = 48.dp) else Modifier.weight(1f).heightIn(min = 52.dp)) {
             Text(if (saving) stringResource(R.string.widget_saving) else stringResource(R.string.widget_done))
         }
     }
@@ -191,15 +198,9 @@ internal fun WidgetConfigurationContent(
         }, actions = { if (wide && showActions) actions() }) },
         bottomBar = {
             ExpandSection(visible = !wide && showActions) {
-                Surface(
-                    color = ExpressiveSurface.card,
-                    shape = RoundedCornerShape(
-                        topStart = ExpressiveShapeTokens.LargeContainerRadius,
-                        topEnd = ExpressiveShapeTokens.LargeContainerRadius
-                    )
-                ) {
+                ExpressiveDockedActionBar {
                     Row(
-                        Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp),
+                        Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         content = actions
                     )
@@ -220,28 +221,40 @@ internal fun WidgetConfigurationContent(
                         modifier = Modifier.fillMaxSize(),
                         contentAlignment = Alignment.Center
                     ) {
-                        LoadingIndicator(modifier = Modifier.size(48.dp))
+                        ContainedLoadingIndicator()
                     }
                 }
                 WidgetConfigurationPageState.ERROR -> {
-                    WidgetConfigurationStatusPage(
+                    ExpressiveEmptyState(
+                        message = snapshot.error?.asString() ?: stringResource(R.string.widget_config_read_failed),
                         icon = Icons.Rounded.ErrorOutline,
                         iconContainerColor = MaterialTheme.colorScheme.errorContainer,
                         iconTint = MaterialTheme.colorScheme.onErrorContainer,
-                        title = snapshot.error?.asString() ?: stringResource(R.string.widget_config_read_failed),
-                        actionLabel = stringResource(R.string.widget_reload),
-                        onAction = onRetry,
-                        isError = true
+                        liveRegionPolite = true,
+                        actions = {
+                            Button(
+                                onClick = onRetry,
+                                modifier = Modifier.heightIn(min = 48.dp),
+                                shapes = ButtonDefaults.shapes()
+                            ) {
+                                Text(stringResource(R.string.widget_reload), textAlign = TextAlign.Center)
+                            }
+                        }
                     )
                 }
                 WidgetConfigurationPageState.EMPTY -> {
-                    WidgetConfigurationStatusPage(
+                    ExpressiveEmptyState(
+                        message = stringResource(R.string.widget_no_remotes),
                         icon = Icons.Rounded.DevicesOther,
-                        iconContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                        iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        title = stringResource(R.string.widget_no_remotes),
-                        actionLabel = stringResource(R.string.widget_add_remote),
-                        onAction = onAddRemote
+                        actions = {
+                            Button(
+                                onClick = onAddRemote,
+                                modifier = Modifier.heightIn(min = 48.dp),
+                                shapes = ButtonDefaults.shapes()
+                            ) {
+                                Text(stringResource(R.string.widget_add_remote), textAlign = TextAlign.Center)
+                            }
+                        }
                     )
                 }
                 WidgetConfigurationPageState.CONTENT -> {
@@ -376,62 +389,6 @@ internal fun WidgetConfigurationContent(
             change = ::change, onChooseRemote = { chooseRemoteId = it },
             onDismissRemote = { choosingRemote = false }, onDismissShortcut = { choosing = false })
     }
-    }
-}
-
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun WidgetConfigurationStatusPage(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    iconContainerColor: androidx.compose.ui.graphics.Color,
-    iconTint: androidx.compose.ui.graphics.Color,
-    title: String,
-    actionLabel: String,
-    onAction: () -> Unit,
-    isError: Boolean = false
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(32.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        Surface(
-            shape = MaterialTheme.shapes.extraLarge,
-            color = iconContainerColor,
-            modifier = Modifier.size(88.dp)
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    modifier = Modifier.size(40.dp),
-                    tint = iconTint
-                )
-            }
-        }
-        Spacer(modifier = Modifier.height(Spacing.large))
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleLarge,
-            textAlign = TextAlign.Center,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = if (isError) {
-                Modifier.semantics { liveRegion = LiveRegionMode.Polite }
-            } else {
-                Modifier
-            }
-        )
-        Spacer(modifier = Modifier.height(Spacing.large))
-        Button(
-            onClick = onAction,
-            modifier = Modifier.heightIn(min = 48.dp),
-            shapes = ButtonDefaults.shapes()
-        ) {
-            Text(actionLabel, textAlign = TextAlign.Center)
-        }
     }
 }
 
@@ -687,7 +644,7 @@ internal fun ConfigurationPreview(widgetId: Int, preview: WidgetPreview, kind: W
                                     Modifier.size(preview.displaySize.width * scale, preview.displaySize.height * scale),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    LoadingIndicator(Modifier.size(40.dp))
+                                    ContainedLoadingIndicator()
                                 }
                             }
                         }

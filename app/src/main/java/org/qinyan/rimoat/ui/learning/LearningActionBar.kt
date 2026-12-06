@@ -3,13 +3,13 @@ package org.qinyan.rimoat.ui.learning
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
+import org.qinyan.rimoat.ui.components.ExpressiveDockedActionBar
 import org.qinyan.rimoat.ui.components.ExpressiveShapeTokens
 import org.qinyan.rimoat.ui.theme.Spacing
 import androidx.compose.material3.MaterialTheme
@@ -45,27 +45,8 @@ internal fun LearningActionBar(
     val minimumWidth = with(LocalDensity.current) {
         primaryWidth.toDp() + (secondaryWidth?.toDp()?.plus(64.dp) ?: 56.dp) + 64.dp
     }
-    val horizontalPadding = if (docked) Spacing.page else if (containerColor == Color.Transparent) 0.dp else Spacing.medium
-    val verticalPadding = if (docked) Spacing.large else if (containerColor == Color.Transparent) 0.dp else Spacing.medium
-    val shape = if (docked) {
-        RoundedCornerShape(
-            topStart = ExpressiveShapeTokens.LargeContainerRadius,
-            topEnd = ExpressiveShapeTokens.LargeContainerRadius
-        )
-    } else {
-        ExpressiveShapeTokens.Card24
-    }
-    Surface(
-        modifier = modifier,
-        shape = shape,
-        color = containerColor
-    ) {
-        BoxWithConstraints(
-            Modifier
-                .fillMaxWidth()
-                .then(if (docked) Modifier.navigationBarsPadding() else Modifier)
-                .padding(horizontal = horizontalPadding, vertical = verticalPadding)
-        ) {
+    val body: @Composable () -> Unit = {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
             if (secondary == null) {
                 primary(Modifier.fillMaxWidth())
             } else if (maxWidth >= minimumWidth) {
@@ -82,6 +63,25 @@ internal fun LearningActionBar(
                     secondary(Modifier.fillMaxWidth())
                     primary(Modifier.fillMaxWidth())
                 }
+            }
+        }
+    }
+    if (docked) {
+        ExpressiveDockedActionBar(
+            modifier = modifier,
+            containerColor = containerColor,
+            contentPadding = PaddingValues(horizontal = Spacing.page, vertical = Spacing.large),
+            content = body
+        )
+    } else {
+        val padding = if (containerColor == Color.Transparent) 0.dp else Spacing.medium
+        Surface(
+            modifier = modifier,
+            shape = ExpressiveShapeTokens.Card24,
+            color = containerColor
+        ) {
+            androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().padding(padding)) {
+                body()
             }
         }
     }

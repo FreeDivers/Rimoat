@@ -14,6 +14,8 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -47,6 +49,7 @@ import org.qinyan.rimoat.ui.theme.IrRemoteTheme
 import org.qinyan.rimoat.ui.theme.ProvideExpressiveCanvas
 import org.qinyan.rimoat.ui.components.ActionIconButton
 import org.qinyan.rimoat.ui.components.ContentMaxWidth
+import org.qinyan.rimoat.ui.components.ExpressiveEmptyState
 import org.qinyan.rimoat.ui.components.ExpressivePageTopBar
 import org.qinyan.rimoat.ui.components.ExpressiveSegmentedSurface
 import org.qinyan.rimoat.ui.components.ExpressiveShapeTokens
@@ -173,15 +176,13 @@ private fun OpenSourceLicensesContent(
                             0 -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                 ContainedLoadingIndicator(Modifier.padding(24.dp))
                             }
-                            1 -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Text(
-                                    stringResource(R.string.licenses_unavailable),
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    textAlign = TextAlign.Center,
-                                    modifier = Modifier.padding(24.dp)
-                                )
-                            }
+                            1 -> ExpressiveEmptyState(
+                                message = stringResource(R.string.licenses_unavailable),
+                                icon = Icons.Rounded.ErrorOutline,
+                                iconContainerColor = MaterialTheme.colorScheme.errorContainer,
+                                iconTint = MaterialTheme.colorScheme.onErrorContainer,
+                                liveRegionPolite = true
+                            )
                             else -> {
                                 val activeCatalog = checkNotNull(catalog)
                                 val paneContentPadding = PaddingValues(horizontal = if (wide) 0.dp else 16.dp, vertical = 12.dp)
@@ -202,13 +203,14 @@ private fun OpenSourceLicensesContent(
                                             )
                                         }
                                         if (filtered.isEmpty()) item {
-                                            Text(
-                                                stringResource(R.string.licenses_empty),
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                textAlign = TextAlign.Center,
-                                                modifier = Modifier.fillMaxWidth().padding(24.dp)
-                                                    .semantics { liveRegion = LiveRegionMode.Polite }
+                                            ExpressiveEmptyState(
+                                                message = stringResource(R.string.licenses_empty),
+                                                icon = Icons.Rounded.SearchOff,
+                                                badgeSize = 72.dp,
+                                                fillMaxSize = false,
+                                                scrollable = false,
+                                                liveRegionPolite = true,
+                                                modifier = Modifier.fillParentMaxWidth().padding(top = 24.dp)
                                             )
                                         }
                                         itemsIndexed(filtered, key = { _, entry -> entry.id }) { index, entry ->

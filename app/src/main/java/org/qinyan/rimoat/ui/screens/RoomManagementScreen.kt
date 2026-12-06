@@ -163,10 +163,8 @@ fun RoomManagementScreen(viewModel: RoomViewModel, onBack: () -> Unit) {
             },
             bottomBar = {
                 ExpandSection(visible = showPortraitBottomBar) {
-                    Surface(color = ExpressiveSurface.canvas) {
-                        Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 12.dp)) {
-                            RoomAssignmentButton(destination.assigning, { assigning = !destination.assigning })
-                        }
+                    ExpressiveDockedActionBar {
+                        RoomAssignmentButton(destination.assigning, { assigning = !destination.assigning })
                     }
                 }
             },
@@ -475,45 +473,25 @@ private fun RoomEmptyState(
     onAssign: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Column(
-        modifier = modifier
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp, vertical = 20.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        Surface(
-            shape = MaterialTheme.shapes.extraLarge,
-            color = MaterialTheme.colorScheme.primaryContainer,
-            modifier = Modifier.size(72.dp)
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = Icons.Rounded.DevicesOther,
-                    contentDescription = null,
-                    modifier = Modifier.size(34.dp),
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer
-                )
+    ExpressiveEmptyState(
+        message = stringResource(R.string.screen_no_remotes),
+        modifier = modifier,
+        badgeSize = 72.dp,
+        fillMaxSize = false,
+        actions = if (showAssignAction) {
+            {
+                Button(
+                    onClick = onAssign,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    shapes = ButtonDefaults.shapes()
+                ) {
+                    Text(stringResource(R.string.screen_assign_remotes), textAlign = TextAlign.Center)
+                }
             }
+        } else {
+            null
         }
-        Spacer(modifier = Modifier.height(Spacing.medium))
-        Text(
-            text = stringResource(R.string.screen_no_remotes),
-            style = MaterialTheme.typography.titleLarge,
-            textAlign = TextAlign.Center,
-            color = MaterialTheme.colorScheme.onSurface
-        )
-        if (showAssignAction) {
-            Spacer(modifier = Modifier.height(Spacing.large))
-            Button(
-                onClick = onAssign,
-                modifier = Modifier.heightIn(min = 48.dp),
-                shapes = ButtonDefaults.shapes()
-            ) {
-                Text(stringResource(R.string.screen_assign_remotes), textAlign = TextAlign.Center)
-            }
-        }
-    }
+    )
 }
 
 @Composable

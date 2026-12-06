@@ -245,17 +245,23 @@ fun TrashScreen(viewModel: TrashViewModel, onBack: () -> Unit) {
             else -> null
         }
         StateFade(status, Modifier.align(Alignment.Center), enterSpec = fadeSpec, exitSpec = fadeSpec) { message ->
-            if (message != null) Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.padding(horizontal = 24.dp)
-            ) {
-                if (message == R.string.screen_loading) ContainedLoadingIndicator()
-                Text(
-                    stringResource(message),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center
+            when (message) {
+                R.string.screen_loading -> Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(horizontal = 24.dp)
+                ) {
+                    ContainedLoadingIndicator()
+                    Text(
+                        stringResource(message),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+                }
+                R.string.screen_trash_empty -> ExpressiveEmptyState(
+                    message = stringResource(message),
+                    icon = Icons.Rounded.DeleteOutline
                 )
             }
         }

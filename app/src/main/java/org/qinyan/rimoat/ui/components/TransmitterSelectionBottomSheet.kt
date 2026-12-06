@@ -105,13 +105,16 @@ fun TransmitterSelectionBottomSheet(
         ProvideExpressiveSheetSurface {
         SilenceWindowClickSounds()
         SoundEffectOnInteraction(enabled = false) {
-            Row(
-                Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, bottom = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(stringResource(R.string.control_ir_channel), Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
-                TextButton(onClick = { scope.launch { sheetState.hide(); onDismissRequest() } }, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.control_done)) }
-            }
+            ExpressiveSheetHeader(
+                title = stringResource(R.string.control_ir_channel),
+                trailingAction = {
+                    TextButton(
+                        onClick = { scope.launch { sheetState.hide(); onDismissRequest() } },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                        shapes = ButtonDefaults.shapes()
+                    ) { Text(stringResource(R.string.control_done)) }
+                }
+            )
             val choices: @Composable () -> Unit = {
                 Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     ChannelChoice(stringResource(R.string.control_auto_select), Icons.Rounded.AutoMode, automatic, onClick = { select(ChannelChoice.Auto) })

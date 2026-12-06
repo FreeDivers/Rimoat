@@ -54,8 +54,8 @@ fun ExpressiveEmptyState(
     Column(
         modifier = modifier
             .then(if (fillMaxSize) Modifier.fillMaxSize() else Modifier)
-            .padding(contentPadding)
-            .then(if (scrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier),
+            .then(if (scrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+            .padding(contentPadding),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {

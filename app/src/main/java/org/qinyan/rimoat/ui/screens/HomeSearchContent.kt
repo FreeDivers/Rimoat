@@ -56,6 +56,7 @@ import org.qinyan.rimoat.i18n.displayText
 import org.qinyan.rimoat.ui.components.ActionIconButton
 import org.qinyan.rimoat.ui.components.CategoryIconBadge
 import org.qinyan.rimoat.ui.components.ExpressiveDropdownMenu
+import org.qinyan.rimoat.ui.components.ExpressiveEmptyState
 import org.qinyan.rimoat.ui.components.ExpressiveMenuItem
 import org.qinyan.rimoat.ui.components.ExpressiveSegmentedSurface
 import org.qinyan.rimoat.ui.components.ExpressiveShapeTokens
@@ -542,27 +543,11 @@ private fun HomeSearchRoomSubView(
         }
 
         if (displayedRemotes.isEmpty()) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(32.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.MeetingRoom,
-                    contentDescription = null,
-                    modifier = Modifier.size(40.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.height(Spacing.medium))
-                Text(
-                    text = stringResource(R.string.search_room_empty),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center
-                )
-            }
+            ExpressiveEmptyState(
+                message = stringResource(R.string.search_room_empty),
+                icon = Icons.Rounded.MeetingRoom,
+                badgeSize = 72.dp
+            )
         } else {
             LazyColumn(
                 modifier = Modifier.fillMaxSize().testTag("home_search_room_results"),
@@ -596,33 +581,18 @@ private fun HomeSearchRoomSubView(
 private fun HomeSearchEmptyRoomsState(
     onManageRoomsClick: () -> Unit
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(32.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        Icon(
-            imageVector = Icons.Rounded.MeetingRoom,
-            contentDescription = null,
-            modifier = Modifier.size(40.dp),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(Modifier.height(Spacing.medium))
-        Text(
-            text = stringResource(R.string.search_no_rooms),
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-            textAlign = TextAlign.Center
-        )
-        Spacer(Modifier.height(Spacing.large))
-        FilledTonalButton(
-            onClick = onManageRoomsClick,
-            modifier = Modifier.heightIn(min = 48.dp).testTag("home_search_manage_rooms"),
-            shapes = ButtonDefaults.shapes()
-        ) {
-            Text(stringResource(R.string.search_manage_rooms))
+    ExpressiveEmptyState(
+        message = stringResource(R.string.search_no_rooms),
+        icon = Icons.Rounded.MeetingRoom,
+        badgeSize = 72.dp,
+        actions = {
+            FilledTonalButton(
+                onClick = onManageRoomsClick,
+                modifier = Modifier.heightIn(min = 48.dp).testTag("home_search_manage_rooms"),
+                shapes = ButtonDefaults.shapes()
+            ) {
+                Text(stringResource(R.string.search_manage_rooms))
+            }
         }
-    }
+    )
 }
