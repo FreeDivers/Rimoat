@@ -51,7 +51,7 @@ import org.qinyan.rimoat.ui.components.ActionIconButton
 import org.qinyan.rimoat.ui.components.ContentMaxWidth
 import org.qinyan.rimoat.ui.components.ExpressiveEmptyState
 import org.qinyan.rimoat.ui.components.ExpressivePageTopBar
-import org.qinyan.rimoat.ui.components.ExpressiveSegmentedSurface
+import org.qinyan.rimoat.ui.components.ExpressiveSegmentedListItem
 import org.qinyan.rimoat.ui.components.ExpressiveShapeTokens
 import org.qinyan.rimoat.ui.components.RemoteSearchBar
 import org.qinyan.rimoat.ui.components.TwoPaneLayout
@@ -214,51 +214,39 @@ private fun OpenSourceLicensesContent(
                                             )
                                         }
                                         itemsIndexed(filtered, key = { _, entry -> entry.id }) { index, entry ->
-                                            val interactionSource = remember { MutableInteractionSource() }
                                             val isSelected = wide && entry.id == wideSelection?.id
                                             val containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer else ExpressiveSurface.card
                                             val contentColor = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
                                             val supportingColor = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
-                                            ExpressiveSegmentedSurface(
+                                            ExpressiveSegmentedListItem(
                                                 index = index,
                                                 count = filtered.size,
-                                                interactionSource = interactionSource,
+                                                onClick = {
+                                                    selectedId = entry.id
+                                                    onLibraryClick(entry.id)
+                                                },
+                                                enabled = pageActive,
+                                                minHeight = 64.dp,
                                                 containerColor = containerColor,
-                                                modifier = Modifier.fillMaxWidth().animateItem(
-                                                    fadeInSpec = motion.defaultEffectsSpec(),
-                                                    placementSpec = motion.defaultSpatialSpec(),
-                                                    fadeOutSpec = motion.fastEffectsSpec()
-                                                )
-                                            ) {
-                                                ListItem(
-                                                    modifier = Modifier
-                                                        .semantics { if (wide) selected = isSelected }
-                                                        .clickable(
-                                                            interactionSource = interactionSource,
-                                                            indication = ripple(),
-                                                            enabled = pageActive,
-                                                            role = Role.Button
-                                                        ) {
-                                                            selectedId = entry.id
-                                                            onLibraryClick(entry.id)
-                                                        }
-                                                        .heightIn(min = 64.dp),
-                                                    headlineContent = { Text(entry.name) },
-                                                    supportingContent = {
-                                                        Column {
-                                                            Text(stringResource(R.string.licenses_version_license, entry.version, entry.license))
-                                                            if (entry.debugOnly) Text(stringResource(R.string.licenses_debug_only))
-                                                        }
-                                                    },
-                                                    colors = ListItemDefaults.colors(
-                                                        containerColor = Color.Transparent,
-                                                        headlineColor = contentColor,
-                                                        supportingColor = supportingColor,
-                                                        trailingIconColor = supportingColor
-                                                    ),
-                                                    trailingContent = { Icon(Icons.Rounded.ChevronRight, contentDescription = null) }
-                                                )
-                                            }
+                                                contentColor = contentColor,
+                                                supportingContentColor = supportingColor,
+                                                trailingContentColor = supportingColor,
+                                                modifier = Modifier
+                                                    .animateItem(
+                                                        fadeInSpec = motion.defaultEffectsSpec(),
+                                                        placementSpec = motion.defaultSpatialSpec(),
+                                                        fadeOutSpec = motion.fastEffectsSpec()
+                                                    )
+                                                    .semantics { if (wide) selected = isSelected },
+                                                headlineContent = { Text(entry.name) },
+                                                supportingContent = {
+                                                    Column {
+                                                        Text(stringResource(R.string.licenses_version_license, entry.version, entry.license))
+                                                        if (entry.debugOnly) Text(stringResource(R.string.licenses_debug_only))
+                                                    }
+                                                },
+                                                trailingContent = { Icon(Icons.Rounded.ChevronRight, contentDescription = null) }
+                                            )
                                         }
                                     }
                                 }

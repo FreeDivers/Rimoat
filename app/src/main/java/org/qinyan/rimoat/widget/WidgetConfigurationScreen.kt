@@ -65,6 +65,7 @@ import org.qinyan.rimoat.ui.components.RecordedItem
 import org.qinyan.rimoat.ui.components.ExpressiveCompactTopBar
 import org.qinyan.rimoat.ui.components.ExpressiveDockedActionBar
 import org.qinyan.rimoat.ui.components.ExpressiveEmptyState
+import org.qinyan.rimoat.ui.components.ExpressiveSegmentedListItem
 import org.qinyan.rimoat.ui.components.ExpressiveSegmentedSurface
 import org.qinyan.rimoat.ui.components.ExpressiveShapeTokens
 import org.qinyan.rimoat.ui.components.SectionHeader
@@ -276,16 +277,18 @@ internal fun WidgetConfigurationContent(
                             item(key = "selected_remote") {
                                 val profile = snapshot.profiles.firstOrNull { it.id == draft.remoteId }
                                 val selectLabel = stringResource(R.string.widget_select_remote)
-                                val interaction = remember { MutableInteractionSource() }
-                                ExpressiveSegmentedSurface(index = 0, count = 1, interactionSource = interaction) {
-                                    ListItem(headlineContent = { Text(profile?.name ?: stringResource(R.string.widget_select_remote)) },
-                                        supportingContent = profile?.room?.takeIf(String::isNotBlank)?.let { { Text(it) } },
-                                        leadingContent = { Icon(profile?.let { org.qinyan.rimoat.ui.components.getCategoryIcon(it) } ?: Icons.Rounded.SettingsRemote, null) },
-                                        trailingContent = { Icon(Icons.Rounded.ChevronRight, null) },
-                                        colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
-                                        modifier = Modifier.clickable(interactionSource = interaction, indication = ripple(),
-                                            enabled = !saving, role = Role.Button, onClickLabel = selectLabel) { choosingRemote = true })
-                                }
+                                ExpressiveSegmentedListItem(
+                                    index = 0,
+                                    count = 1,
+                                    onClick = { choosingRemote = true },
+                                    enabled = !saving,
+                                    onClickLabel = selectLabel,
+                                    minHeight = 64.dp,
+                                    headlineContent = { Text(profile?.name ?: selectLabel) },
+                                    supportingContent = profile?.room?.takeIf(String::isNotBlank)?.let { { Text(it) } },
+                                    leadingContent = { Icon(profile?.let { org.qinyan.rimoat.ui.components.getCategoryIcon(it) } ?: Icons.Rounded.SettingsRemote, null) },
+                                    trailingContent = { Icon(Icons.Rounded.ChevronRight, null) }
+                                )
                             }
                         }
                         item(key = "heading_shortcuts") { ConfigurationHeading(R.string.widget_shortcuts) }
@@ -320,19 +323,31 @@ internal fun WidgetConfigurationContent(
                                         } else ActionIconButton(stringResource(R.string.widget_change_button), enabled = !saving, onClick = { chooseRemoteId = draft.remoteId; choosing = true }) { Icon(Icons.Rounded.Edit, contentDescription = null) }
                                     }
                                 }
-                                ExpressiveSegmentedSurface(index = index, count = draft.shortcuts.size) {
-                                    Column {
-                                        ListItem(
-                                            headlineContent = { Text(label) },
-                                            supportingContent = if (kind == WidgetKind.PANEL) ({ Text(profile?.name.orEmpty()) }) else null,
-                                            leadingContent = { Icon(command?.let { widgetCommandVector(profile, it, snapshot, context) } ?: Icons.Rounded.Edit, null) },
-                                            trailingContent = if (stacked) null else controls,
-                                            colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent)
-                                        )
-                                        if (stacked) Box(
-                                            Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 8.dp),
-                                            contentAlignment = Alignment.CenterEnd
-                                        ) { controls() }
+                                if (!stacked) {
+                                    ExpressiveSegmentedListItem(
+                                        index = index,
+                                        count = draft.shortcuts.size,
+                                        minHeight = 64.dp,
+                                        headlineContent = { Text(label) },
+                                        supportingContent = if (kind == WidgetKind.PANEL) ({ Text(profile?.name.orEmpty()) }) else null,
+                                        leadingContent = { Icon(command?.let { widgetCommandVector(profile, it, snapshot, context) } ?: Icons.Rounded.Edit, null) },
+                                        trailingContent = controls
+                                    )
+                                } else {
+                                    ExpressiveSegmentedSurface(index = index, count = draft.shortcuts.size) {
+                                        Column {
+                                            ListItem(
+                                                modifier = Modifier.heightIn(min = 64.dp),
+                                                headlineContent = { Text(label) },
+                                                supportingContent = if (kind == WidgetKind.PANEL) ({ Text(profile?.name.orEmpty()) }) else null,
+                                                leadingContent = { Icon(command?.let { widgetCommandVector(profile, it, snapshot, context) } ?: Icons.Rounded.Edit, null) },
+                                                colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent)
+                                            )
+                                            Box(
+                                                Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 8.dp),
+                                                contentAlignment = Alignment.CenterEnd
+                                            ) { controls() }
+                                        }
                                     }
                                 }
                             }

@@ -4,20 +4,24 @@ import org.qinyan.rimoat.R
 import org.qinyan.rimoat.ui.components.ActionIconButton
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
@@ -29,6 +33,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
+import kotlinx.coroutines.flow.distinctUntilChanged
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 
 @Stable
@@ -96,7 +101,32 @@ fun RemoteSearchBar(
             }
         }
     }
-    SearchBar(
+    // Keep in-place filtering using the non-deprecated MD3E InputField API without
+    // SearchBar(state)'s DisableSoftKeyboard wrapper (which is meant only for detached expanded sheets).
+    val searchBarState = rememberSearchBarState(initialValue = SearchBarValue.Collapsed)
+    val textFieldState = rememberTextFieldState(initialText = query)
+    val latestQuery by rememberUpdatedState(query)
+    val latestOnQueryChange by rememberUpdatedState(onQueryChange)
+    LaunchedEffect(query) {
+        if (textFieldState.text.toString() != query) {
+            textFieldState.setTextAndPlaceCursorAtEnd(query)
+        }
+    }
+    LaunchedEffect(textFieldState) {
+        snapshotFlow { textFieldState.text.toString() }
+            .distinctUntilChanged()
+            .collect { current ->
+                if (current != latestQuery) {
+                    latestOnQueryChange(current)
+                }
+            }
+    }
+    val inputFieldColors = SearchBarDefaults.inputFieldColors(
+        focusedContainerColor = containerColor,
+        unfocusedContainerColor = containerColor,
+        disabledContainerColor = containerColor
+    )
+    Surface(
         modifier = modifier
             .fillMaxWidth()
             .then(
@@ -108,25 +138,37 @@ fun RemoteSearchBar(
                     Modifier
                 }
             ),
-        inputField = {
-            SearchBarDefaults.InputField(
-                query = query,
-                onQueryChange = onQueryChange,
-                onSearch = { keyboard?.hide(); focus.clearFocus() },
-                expanded = false,
-                onExpandedChange = {},
-                placeholder = { Text(placeholder, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
-                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                trailingIcon = {
-                    if (query.isNotEmpty()) ActionIconButton(clearSearchLabel, onClick = { onQueryChange("") }) {
+        shape = SearchBarDefaults.inputFieldShape,
+        color = containerColor
+    ) {
+        SearchBarDefaults.InputField(
+            textFieldState = textFieldState,
+            searchBarState = searchBarState,
+            onSearch = { keyboard?.hide(); focus.clearFocus() },
+            modifier = Modifier.fillMaxWidth(),
+            shape = SearchBarDefaults.inputFieldShape,
+            colors = inputFieldColors,
+            placeholder = {
+                Text(
+                    placeholder,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                )
+            },
+            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+            trailingIcon = {
+                if (textFieldState.text.isNotEmpty() || query.isNotEmpty()) {
+                    ActionIconButton(
+                        clearSearchLabel,
+                        onClick = {
+                            textFieldState.clearText()
+                            onQueryChange("")
+                        }
+                    ) {
                         Icon(Icons.Rounded.Clear, contentDescription = null)
                     }
                 }
-            )
-        },
-        expanded = false,
-        onExpandedChange = {},
-        colors = SearchBarDefaults.colors(containerColor = containerColor),
-        windowInsets = WindowInsets(0)
-    ) {}
+            }
+        )
+    }
 }

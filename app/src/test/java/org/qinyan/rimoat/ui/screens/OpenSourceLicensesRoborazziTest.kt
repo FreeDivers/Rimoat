@@ -139,7 +139,7 @@ class OpenSourceLicensesRoborazziTest {
         composeRule.waitUntil(10_000) {
             composeRule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty()
         }
-        val list = composeRule.onNode(hasScrollAction())
+        val list = composeRule.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange))
         val expandedTop = list.fetchSemanticsNode().boundsInRoot.top
         list.performTouchInput { swipeUp(startY = bottom - 80f, endY = bottom - 490f, durationMillis = 500) }
 

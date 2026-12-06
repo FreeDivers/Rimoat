@@ -384,23 +384,14 @@ internal fun SettingsAction(
     onClick: () -> Unit,
 ) {
     val actionEnabled = enabled && LocalMotionActive.current
-    val interactionSource = remember { MutableInteractionSource() }
-    val contentColor = MaterialTheme.colorScheme.onSurface.let { if (enabled) it else it.copy(alpha = 0.38f) }
-    val iconColor = MaterialTheme.colorScheme.onSurfaceVariant.let { if (enabled) it else it.copy(alpha = 0.38f) }
-    ExpressiveSegmentedSurface(
+    ExpressiveSegmentedListItem(
         index = index,
         count = count,
-        interactionSource = interactionSource,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        ListItem(
-            modifier = Modifier
-                .clickable(interactionSource = interactionSource, indication = ripple(), enabled = actionEnabled, role = Role.Button, onClick = onClick)
-                .heightIn(min = 64.dp),
-            headlineContent = { Text(title) },
-            leadingContent = { Icon(icon, null, Modifier.size(24.dp)) },
-            trailingContent = { Icon(Icons.Rounded.ChevronRight, null, Modifier.size(24.dp)) },
-            colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent, headlineColor = contentColor, leadingIconColor = iconColor, trailingIconColor = iconColor)
-        )
-    }
+        onClick = onClick,
+        enabled = actionEnabled,
+        minHeight = 64.dp,
+        headlineContent = { Text(title) },
+        leadingContent = { Icon(icon, null, Modifier.size(24.dp)) },
+        trailingContent = { Icon(Icons.Rounded.ChevronRight, null, Modifier.size(24.dp)) }
+    )
 }

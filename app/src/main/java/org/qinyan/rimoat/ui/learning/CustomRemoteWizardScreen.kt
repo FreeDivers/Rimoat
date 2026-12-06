@@ -1,6 +1,8 @@
 package org.qinyan.rimoat.ui.learning
 
+import org.qinyan.rimoat.ui.components.CategoryIconBadge
 import org.qinyan.rimoat.ui.components.ExpressiveButtonLoadingIndicator
+import org.qinyan.rimoat.ui.components.ExpressiveSegmentedListItem
 import org.qinyan.rimoat.ui.components.expressiveDestructiveButtonColors
 import org.qinyan.rimoat.ui.components.contentWidth
 
@@ -708,125 +710,53 @@ internal fun LearningReviewContent(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap)
             ) {
-                val editNameInteraction = remember { MutableInteractionSource() }
                 val editNameEnabled = actionEnabled && !isEditingName
-                ExpressiveSegmentedSurface(
+                ExpressiveSegmentedListItem(
                     index = 0,
                     count = 3,
-                    interactionSource = editNameInteraction,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    ListItem(
-                        modifier = Modifier
-                            .clickable(
-                                interactionSource = editNameInteraction,
-                                indication = ripple(),
-                                enabled = editNameEnabled,
-                                role = Role.Button,
-                                onClick = {
-                                    nameDraft = TextFieldValue(
-                                        text = committedName,
-                                        selection = TextRange(committedName.length)
-                                    )
-                                    isEditingName = true
-                                }
-                            )
-                            .heightIn(min = 56.dp),
-                        headlineContent = { Text(stringResource(R.string.screen_edit_name)) },
-                        leadingContent = { Icon(Icons.Rounded.Edit, contentDescription = null) },
-                        trailingContent = { Icon(Icons.Rounded.ChevronRight, contentDescription = null) },
-                        colors = ListItemDefaults.colors(
-                            containerColor = Color.Transparent,
-                            headlineColor = MaterialTheme.colorScheme.onSurface.let {
-                                if (editNameEnabled) it else it.copy(alpha = 0.38f)
-                            },
-                            leadingIconColor = MaterialTheme.colorScheme.onSurfaceVariant.let {
-                                if (editNameEnabled) it else it.copy(alpha = 0.38f)
-                            },
-                            trailingIconColor = MaterialTheme.colorScheme.onSurfaceVariant.let {
-                                if (editNameEnabled) it else it.copy(alpha = 0.38f)
-                            }
+                    enabled = editNameEnabled,
+                    minHeight = 56.dp,
+                    onClick = {
+                        nameDraft = TextFieldValue(
+                            text = committedName,
+                            selection = TextRange(committedName.length)
                         )
-                    )
-                }
+                        isEditingName = true
+                    },
+                    headlineContent = { Text(stringResource(R.string.screen_edit_name)) },
+                    leadingContent = { Icon(Icons.Rounded.Edit, contentDescription = null) },
+                    trailingContent = { Icon(Icons.Rounded.ChevronRight, contentDescription = null) }
+                )
 
-                val editBrandInteraction = remember { MutableInteractionSource() }
-                ExpressiveSegmentedSurface(
+                ExpressiveSegmentedListItem(
                     index = 1,
                     count = 3,
-                    interactionSource = editBrandInteraction,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    ListItem(
-                        modifier = Modifier
-                            .clickable(
-                                interactionSource = editBrandInteraction,
-                                indication = ripple(),
-                                enabled = actionEnabled,
-                                role = Role.Button,
-                                onClick = {
-                                    finishInlineEditBeforeAction()
-                                    keyboard?.hide()
-                                    onPickBrand()
-                                }
-                            )
-                            .heightIn(min = 56.dp),
-                        headlineContent = { Text(stringResource(R.string.screen_edit_brand_optional)) },
-                        leadingContent = { Icon(Icons.Rounded.Label, contentDescription = null) },
-                        trailingContent = { Icon(Icons.Rounded.ChevronRight, contentDescription = null) },
-                        colors = ListItemDefaults.colors(
-                            containerColor = Color.Transparent,
-                            headlineColor = MaterialTheme.colorScheme.onSurface.let {
-                                if (actionEnabled) it else it.copy(alpha = 0.38f)
-                            },
-                            leadingIconColor = MaterialTheme.colorScheme.onSurfaceVariant.let {
-                                if (actionEnabled) it else it.copy(alpha = 0.38f)
-                            },
-                            trailingIconColor = MaterialTheme.colorScheme.onSurfaceVariant.let {
-                                if (actionEnabled) it else it.copy(alpha = 0.38f)
-                            }
-                        )
-                    )
-                }
+                    enabled = actionEnabled,
+                    minHeight = 56.dp,
+                    onClick = {
+                        finishInlineEditBeforeAction()
+                        keyboard?.hide()
+                        onPickBrand()
+                    },
+                    headlineContent = { Text(stringResource(R.string.screen_edit_brand_optional)) },
+                    leadingContent = { Icon(Icons.Rounded.Label, contentDescription = null) },
+                    trailingContent = { Icon(Icons.Rounded.ChevronRight, contentDescription = null) }
+                )
 
-                val editRoomInteraction = remember { MutableInteractionSource() }
-                ExpressiveSegmentedSurface(
+                ExpressiveSegmentedListItem(
                     index = 2,
                     count = 3,
-                    interactionSource = editRoomInteraction,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    ListItem(
-                        modifier = Modifier
-                            .clickable(
-                                interactionSource = editRoomInteraction,
-                                indication = ripple(),
-                                enabled = actionEnabled,
-                                role = Role.Button,
-                                onClick = {
-                                    finishInlineEditBeforeAction()
-                                    roomDraft = page.room
-                                    showRoomDialog = true
-                                }
-                            )
-                            .heightIn(min = 56.dp),
-                        headlineContent = { Text(stringResource(R.string.screen_edit_room_optional)) },
-                        leadingContent = { Icon(Icons.Rounded.MeetingRoom, contentDescription = null) },
-                        trailingContent = { Icon(Icons.Rounded.ChevronRight, contentDescription = null) },
-                        colors = ListItemDefaults.colors(
-                            containerColor = Color.Transparent,
-                            headlineColor = MaterialTheme.colorScheme.onSurface.let {
-                                if (actionEnabled) it else it.copy(alpha = 0.38f)
-                            },
-                            leadingIconColor = MaterialTheme.colorScheme.onSurfaceVariant.let {
-                                if (actionEnabled) it else it.copy(alpha = 0.38f)
-                            },
-                            trailingIconColor = MaterialTheme.colorScheme.onSurfaceVariant.let {
-                                if (actionEnabled) it else it.copy(alpha = 0.38f)
-                            }
-                        )
-                    )
-                }
+                    enabled = actionEnabled,
+                    minHeight = 56.dp,
+                    onClick = {
+                        finishInlineEditBeforeAction()
+                        roomDraft = page.room
+                        showRoomDialog = true
+                    },
+                    headlineContent = { Text(stringResource(R.string.screen_edit_room_optional)) },
+                    leadingContent = { Icon(Icons.Rounded.MeetingRoom, contentDescription = null) },
+                    trailingContent = { Icon(Icons.Rounded.ChevronRight, contentDescription = null) }
+                )
             }
         }
     }
@@ -948,24 +878,16 @@ internal fun LearningReviewContent(
     val learned: LazyListScope.() -> Unit = {
         itemsIndexed(learnedItems, key = { _, key -> key.id }) { index, key ->
             val icon = resolveButtonIcon(key.key, key.iconName) ?: Icons.Rounded.Tune
-            ExpressiveSegmentedSurface(index = index, count = learnedItems.size) {
-                ListItem(
-                    headlineContent = { Text(key.displayLabel()) },
-                    leadingContent = {
-                        Surface(
-                            shape = MaterialTheme.shapes.medium,
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                            modifier = Modifier.size(36.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(icon, null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(20.dp))
-                            }
-                        }
-                    },
-                    trailingContent = { Icon(Icons.Rounded.Check, null, tint = MaterialTheme.colorScheme.primary) },
-                    colors = ListItemDefaults.colors(containerColor = Color.Transparent)
-                )
-            }
+            ExpressiveSegmentedListItem(
+                index = index,
+                count = learnedItems.size,
+                minHeight = 64.dp,
+                headlineContent = { Text(key.displayLabel()) },
+                leadingContent = {
+                    CategoryIconBadge(icon = icon, size = 40.dp, highlighted = true)
+                },
+                trailingContent = { Icon(Icons.Rounded.Check, null, tint = MaterialTheme.colorScheme.primary) }
+            )
         }
     }
 

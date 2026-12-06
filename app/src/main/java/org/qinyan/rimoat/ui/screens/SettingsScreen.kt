@@ -28,7 +28,11 @@ import org.qinyan.rimoat.i18n.asString
 import kotlinx.coroutines.launch
 import org.qinyan.rimoat.ui.components.ActionIconButton
 import androidx.compose.material3.LinearWavyProgressIndicator
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import org.qinyan.rimoat.ui.components.AppSnackbarHost
+import org.qinyan.rimoat.ui.components.ExpressiveSegmentedListItem
 import org.qinyan.rimoat.ui.components.openStorageSettings
 import org.qinyan.rimoat.ui.components.showAppError
 import org.qinyan.rimoat.ui.components.shortLabelRes
@@ -225,31 +229,22 @@ internal fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, on
                         )
                     }
                     item { index, count ->
-                        val blackInteraction = remember { MutableInteractionSource() }
-                        ExpressiveSegmentedSurface(
+                        ExpressiveSegmentedListItem(
                             index = index,
                             count = count,
-                            interactionSource = blackInteraction,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            ListItem(
-                                modifier = Modifier.toggleable(
-                                    value = pureBlackBackground,
-                                    interactionSource = blackInteraction,
-                                    indication = ripple(),
-                                    enabled = screenActive,
-                                    role = Role.Switch,
-                                    onValueChange = viewModel::setPureBlackBackground
-                                ).heightIn(min = 64.dp),
-                                colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
-                                headlineContent = { Text(stringResource(R.string.settings_switch_pure_black)) },
-                                leadingContent = {
-                                    Icon(Icons.Rounded.DarkMode, null, Modifier.size(24.dp),
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                                },
-                                trailingContent = { Switch(checked = pureBlackBackground, onCheckedChange = null) }
-                            )
-                        }
+                            onClick = { viewModel.setPureBlackBackground(!pureBlackBackground) },
+                            enabled = screenActive,
+                            role = Role.Switch,
+                            minHeight = 64.dp,
+                            modifier = Modifier.semantics {
+                                toggleableState = ToggleableState(pureBlackBackground)
+                            },
+                            headlineContent = { Text(stringResource(R.string.settings_switch_pure_black)) },
+                            leadingContent = {
+                                Icon(Icons.Rounded.DarkMode, null, Modifier.size(24.dp))
+                            },
+                            trailingContent = { Switch(checked = pureBlackBackground, onCheckedChange = null) }
+                        )
                     }
                     item { index, count ->
                         val languageChoices = listOf(
@@ -319,31 +314,22 @@ internal fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, on
                         )
                     }
                     item { index, count ->
-                        val volumeKeyInteraction = remember { MutableInteractionSource() }
-                        ExpressiveSegmentedSurface(
+                        ExpressiveSegmentedListItem(
                             index = index,
                             count = count,
-                            interactionSource = volumeKeyInteraction,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            ListItem(
-                                modifier = Modifier.toggleable(
-                                    value = volumeKeyMapping,
-                                    interactionSource = volumeKeyInteraction,
-                                    indication = ripple(),
-                                    enabled = screenActive,
-                                    role = Role.Switch,
-                                    onValueChange = viewModel::setVolumeKeyMapping
-                                ).heightIn(min = 64.dp),
-                                colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
-                                headlineContent = { Text(stringResource(R.string.settings_volume_key_mapping)) },
-                                leadingContent = {
-                                    Icon(Icons.AutoMirrored.Rounded.VolumeUp, null, Modifier.size(24.dp),
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                                },
-                                trailingContent = { Switch(checked = volumeKeyMapping, onCheckedChange = null) }
-                            )
-                        }
+                            onClick = { viewModel.setVolumeKeyMapping(!volumeKeyMapping) },
+                            enabled = screenActive,
+                            role = Role.Switch,
+                            minHeight = 64.dp,
+                            modifier = Modifier.semantics {
+                                toggleableState = ToggleableState(volumeKeyMapping)
+                            },
+                            headlineContent = { Text(stringResource(R.string.settings_volume_key_mapping)) },
+                            leadingContent = {
+                                Icon(Icons.AutoMirrored.Rounded.VolumeUp, null, Modifier.size(24.dp))
+                            },
+                            trailingContent = { Switch(checked = volumeKeyMapping, onCheckedChange = null) }
+                        )
                     }
                     item { index, count ->
                         val activeRemoteIds = remember(allRemotes) { allRemotes.mapTo(mutableSetOf()) { it.id } }

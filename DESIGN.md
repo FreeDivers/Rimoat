@@ -60,7 +60,7 @@
   - `titleLarge` / `titleMedium`：页面顶栏与遥控器卡片标题
   - `labelLarge` + `primary`（统一通过 `SectionHeader` 渲染）：全应用分组标题（设置页、品牌页、对码页、发射源弹窗、遥控分组、房间选择、小组件配置页等）统一采用同一角色并固定左侧对齐基准，避免同一应用内出现多套分组标题样式
   - `bodyLarge` / `bodyMedium`：主界面标签与设置行；表单错误提示与辅助说明统一使用 `bodySmall` / `bodyMedium` + 对应语义色（`error`、`onSurfaceVariant`）；字号、字重与行高沿用 `Typography()` 对应角色
-  - `labelLarge` / `labelMedium`：按钮、分类与选项组标签；弹窗按钮明确主次（主确认操作用 `Button` 或 `FilledTonalButton`，取消/关闭用 `TextButton`，不在 `dismissButton` 槽位嵌套 `FlowRow`）
+  - `labelLarge` / `labelMedium`：按钮、分类与选项组标签；弹窗按钮明确主次（普通主确认用 `Button`，危险/不可逆操作用 `Button(colors = expressiveDestructiveButtonColors())` 即 `error` / `onError`，取消/关闭用 `TextButton`，均保持 `shapes = ButtonDefaults.shapes()` 与 `heightIn(min = 48.dp)`，不在 `dismissButton` 槽位嵌套 `FlowRow`）
 - **字号缩放与单位：** 布局尺寸使用 `dp`，字号使用 `sp`。所有页面必须通过文本自然换行或滚动适配最高 `200%` 系统字体缩放与 `320dp` 窄屏视口，严禁缩小触控热区或截断核心数值与单位。
 
 ## 4. MD3E 组件与形状规范
@@ -69,19 +69,20 @@
 - **无边框色调分层原则：** 全应用在分段卡片、表单选择、搜索筛选芯片、弹窗操作区和底部操作栏中，避免混用带 `1dp`/`2dp` 硬边 `BorderStroke` 的 `OutlinedButton` 或选中描边，统一用无边框 `FilledTonalButton` 与容器色阶表达状态与层级。**功能语义特例：** 遥控面板单键学习态（`isLearningMode` 下 `OutlinedButton` / `OutlinedIconButton` 与电视双联摇杆 `1dp` 描边）及面板布局编辑器隐藏态磁贴（`1dp` 描边）保留描边视觉，用于明确区分待录码与已隐藏键位。
 - **形状令牌：** 保留 `Shapes()` 的组件默认角色：`extraSmall`（4dp）、`small`（8dp）、`medium`（12dp）、`large`（16dp）、`extraLarge`（28dp）。这些是静止状态的通用令牌，不能据此覆盖所有官方组件为同一圆角。按钮组、切换按钮和浮动工具栏使用各自的官方形状与按压行为。
 - **标准按钮形变：** `Button`、`FilledTonalButton`、`TextButton` 等使用 `ButtonDefaults.shapes()`；图标按钮使用 `IconButtonDefaults.shapes()`，图标切换按钮使用 `toggleableShapes()`。新增代码优先选择 `shapes` 重载，并用命名参数传入 `modifier`，避免仍落入静态 `shape` 重载。
-- **自定义可点击容器与分段列表（`ExpressiveContainers`）：** 遥控器卡片、品牌行、设置行、房间、回收站、关于链接与开源库列表通过 `ExpressiveSegmentedSurface` 与 `rememberSegmentedExpressiveShape` 统一管理圆角（组首尾外侧 `20dp`、相邻内侧 `4dp`、条目间距 `2dp`）与按压形变；形变只改变轮廓和视觉反馈，不改变布局占位、焦点顺序或点击区域。不可点击容器保持静态。
+- **官方分段列表与复合容器（`ExpressiveSegmented`）：** 标准分段列表行统一使用基于官方 Material 3 `SegmentedListItem` 封装的 `ExpressiveSegmentedListItem`（单选行 `ExpressiveSingleChoiceRow` 在无 `footer` 时亦直接使用 `SegmentedListItem(selected = ...)`），通过 `expressiveSegmentedListItemShapes` 将官方 `ListItemDefaults.segmentedShapes` 对齐为组首尾外侧 `20dp`、相邻内侧 `4dp`、按压 `14dp`，条目间距直接引用 `ListItemDefaults.SegmentedGap`（`2dp`）；标准带图标/副标题行 `heightIn(min = 64.dp)`，单行无副标题紧凑编辑行 `56dp`，常规与单选行左侧图标底徽统一 `40dp`（遥控主卡保留 `44dp`）。复合布局容器（如遥控器卡片、品牌行、内嵌展开子项的设置卡、带 `footer` 的单选行）保留 `ExpressiveSegmentedSurface` 与 `rememberSegmentedExpressiveShape`。形变只改变轮廓和视觉反馈，不改变布局占位、焦点顺序或点击区域；不可点击容器保持静态。
 - **顶栏与双页切换角色：** 首页采用 MD3E Search App Bar（`AppBarWithSearch` + `ExpandedFullScreenSearchBar`，左外侧发射源按钮、中间搜索胶囊、右外侧设置入口），不设置底部 Navigation Bar；其余浏览与管理类页面（分类、设置、房间管理、回收站、关于、开源许可列表）在竖屏使用可折叠 `MediumFlexibleTopAppBar`（`ExpressivePageTopBar`），横屏双栏窗口自动切换为紧凑 `TopAppBar` 以节省纵向空间；遥控面板、布局编辑、品牌筛选、对码与学习工作区使用单行紧凑 `ExpressiveCompactTopBar`。双页内容切换采用居中次级轻量切换器 `ExpressivePageSwitcher`（高度 `44–48dp`，轨道 `surfaceContainerHigh`，滑块 `primaryContainer` / `onPrimaryContainer`，单行省略），不以满饱和 `primary` 抢夺主内容焦点。
 
 | 场景 | 首选组件与使用规则 |
 |---|---|
-| 短筛选、定时预设 | `ToggleButton`（首页分类、定时预设使用统一胶囊形状与 `selected` 语义）；首页全屏搜索多选筛选芯片使用无边框 `CircleShape` `FilterChip`（未选 `ExpressiveSurface.card` + `onSurface`，激活 `primaryContainer` + `onPrimaryContainer` 配勾选图标）；选中状态由页面状态驱动，重复点选不产生第二份状态。 |
-| 搜索框、表单与弹窗输入框 | 首页使用 Search App Bar（`AppBarWithSearch`）配全屏搜索（`ExpandedFullScreenSearchBar`，浅色胶囊用 `ExpressiveSurface.card`、深色用 `surfaceContainerHigh`）；品牌页与开源许可列表的原地过滤继续使用胶囊 `RemoteSearchBar`（`SearchBar`）；表单与弹窗输入统一使用 `ExpressiveTextField`（`TextFieldDefaults.roundedShape` 与 `tonalColors()`，无底边线并按卡片/弹窗层级自适应填充色）。 |
-| 全宽单选列表（通道、串口模块等） | `ExpressiveSingleChoiceRow`（分段卡片、圆形图标底徽与右侧选中标志）；保留 `Role.RadioButton` 与 `selected` 合并语义，避免全宽条目按胶囊翻方导致比例失调。 |
+| 短筛选、定时预设、开关切换 | `ToggleButton`（统一使用 `expressiveToggleButtonColors()`：未选底色按 Canvas / Sheet / Dialog 宿主自适应，选中统一 `primary` / `onPrimary`；形状统一使用官方默认 `ToggleButtonDefaults.shapes()`，即未选胶囊、选中翻圆角方，增强无色觉依赖辨识）；首页全屏搜索多选筛选芯片使用无边框 `CircleShape` `FilterChip`（未选 `ExpressiveSurface.card` + `onSurface`，激活 `primaryContainer` + `onPrimaryContainer` 配勾选图标）；选中状态由页面状态驱动，重复点选不产生第二份状态。 |
+| 搜索框、表单与弹窗输入框 | 首页使用 Search App Bar（`AppBarWithSearch`）配全屏搜索（`ExpandedFullScreenSearchBar`，浅色胶囊用 `ExpressiveSurface.card`、深色用 `surfaceContainerHigh`）；品牌页与开源许可列表的原地过滤使用 `RemoteSearchBar`（基于非废弃 `SearchBarDefaults.InputField(textFieldState, searchBarState)`，避免 `SearchBar(state)` 内置 `DisableSoftKeyboard` 拦截原地输入）；表单与弹窗输入统一使用 `ExpressiveTextField`（`TextFieldDefaults.roundedShape` 与 `tonalColors()`，无底边线并按卡片/弹窗层级自适应填充色）。 |
+| 全宽单选列表（通道、串口模块等） | `ExpressiveSingleChoiceRow`（无 `footer` 时直用官方 `SegmentedListItem(selected = ...)`，含 `40dp` 圆形图标底徽与右侧选中标志；已移除旧别名 `SingleChoiceListItem`）；保留 `Role.RadioButton` 与 `selected` 合并语义，避免全宽条目按胶囊翻方导致比例失调。 |
 | 同一任务的并列确认动作 | 在容器内依据实测译文宽度切换横向并排 `Row` 或纵向堆叠 `Column`（如对码确认“无响应 / 有响应”通过 `BoxWithConstraints` 自适应），不使用溢出菜单折叠隐藏。 |
-| 页面底部单一或简单动作栏 | 在锚定底部表面、卡片或弹窗底部内直接放置无边框 `Button` 或 `FilledTonalButton`（避免混用带硬边描边的 `OutlinedButton`），不为单个主按钮或窄屏操作额外嵌套外层 `HorizontalFloatingToolbar`。 |
+| 页面底部单一或简单动作栏 | 竖屏锚定底栏统一使用 `ExpressiveDockedActionBar`（顶部 `28dp` 圆角 `ExpressiveSurface.card` + `navigationBarsPadding()` + `52dp` 主按钮），内部直接放置无边框 `Button`、`FilledTonalButton` 或 `TextButton`，不为单个主按钮或窄屏操作额外嵌套外层 `HorizontalFloatingToolbar`；`ModalBottomSheet` 标题栏统一使用 `ExpressiveSheetHeader`。 |
 | 多个相关悬浮快捷操作 | 首页有数据时，竖屏与横屏统一在右下角使用 `FloatingActionButtonMenu`（标准 `ToggleFloatingActionButton`，不搭配 `ExtendedFloatingActionButton`），展开“匹配遥控器”与“学习遥控器”两项平级入口，配半透明点击遮罩与返回键收起；空库时隐藏 FAB Menu，改在中央空状态提供双按钮。 |
 | 一个主动作及其同一任务的替代操作 | 评估 `SplitButtonLayout`；前提是主次关系明确。测试发射与保存、恢复与永久删除等含义不同的操作继续独立呈现。 |
-| 不确定耗时的加载、恢复或发送等待 | `LoadingIndicator`；需要独立容器强调时使用 `ContainedLoadingIndicator`。仅在真实忙碌状态显示，结束即移除。 |
+| 不确定耗时的加载、恢复或发送等待 | 整页/区域居中加载统一使用 `ContainedLoadingIndicator`；按钮内嵌忙碌态统一使用 `ExpressiveButtonLoadingIndicator`（`18dp` + 继承 `LocalContentColor.current`）。仅在真实忙碌状态显示，结束即移除。 |
+| 空状态与错误状态页 | 全应用统一收口到公共 `ExpressiveEmptyState`（常规整页 `88dp` 徽章，房间/搜索/列表内局部空态 `72dp` 徽章，错误态支持 `errorContainer` / `onErrorContainer`），不使用纯文字或无底徽裸图标空态。 |
 | 下载进度、已学习数量或外设配置加载 | `LinearWavyProgressIndicator`；已知进度绑定真实数值，未知进度使用不确定模式。静态完成比例关闭波浪平移，不模拟任务前进。 |
 | 红外接收等待 | `ContainedLoadingIndicator` 配合真实剩余秒数；可以使用确定进度形变表示剩余比例，不能把它描述为电器自身倒计时。 |
 

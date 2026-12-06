@@ -45,8 +45,9 @@ import androidx.compose.ui.unit.dp
 import org.qinyan.rimoat.R
 import org.qinyan.rimoat.ui.components.ActionIconButton
 import org.qinyan.rimoat.ui.components.AppSnackbarHost
+import org.qinyan.rimoat.ui.components.CategoryIconBadge
 import org.qinyan.rimoat.ui.components.ExpressivePageTopBar
-import org.qinyan.rimoat.ui.components.ExpressiveSegmentedSurface
+import org.qinyan.rimoat.ui.components.ExpressiveSegmentedListItem
 import org.qinyan.rimoat.ui.components.ExpressiveShapeTokens
 import org.qinyan.rimoat.ui.components.TwoPaneLayout
 import org.qinyan.rimoat.ui.components.rememberContentTopAppBarScrollBehavior
@@ -156,8 +157,6 @@ private fun AboutContent(versionName: String, onBack: () -> Unit, onLicensesClic
             }
         }
         val links: @Composable () -> Unit = {
-            val repositoryInteraction = remember { MutableInteractionSource() }
-            val licensesInteraction = remember { MutableInteractionSource() }
             Column(
                 Modifier
                     .widthIn(max = 600.dp)
@@ -165,74 +164,39 @@ private fun AboutContent(versionName: String, onBack: () -> Unit, onLicensesClic
                     .let { if (wide) it else it.padding(horizontal = 16.dp) },
                 verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap)
             ) {
-                ExpressiveSegmentedSurface(
+                ExpressiveSegmentedListItem(
                     index = 0,
                     count = 2,
-                    interactionSource = repositoryInteraction,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    ListItem(
-                        modifier = Modifier.combinedClickable(
-                            interactionSource = repositoryInteraction, indication = ripple(), role = Role.Button,
-                            onLongClickLabel = copyLabel,
-                            onLongClick = {
-                                context.getSystemService(ClipboardManager::class.java)
-                                    .setPrimaryClip(ClipData.newPlainText(repositoryLabel, repositoryUrl))
-                            },
-                            onClick = {
-                                try {
-                                    context.startActivity(Intent(Intent.ACTION_VIEW, repositoryUrl.toUri()))
-                                } catch (_: ActivityNotFoundException) {
-                                    scope.launch { snackbar.showSnackbar(unavailableMessage, duration = SnackbarDuration.Short) }
-                                }
-                            }
-                        ).heightIn(min = 64.dp),
-                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                        headlineContent = { Text(stringResource(R.string.about_repository)) },
-                        supportingContent = {
-                            Text(repositoryUrl.removePrefix("https://"), maxLines = 2, overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.clearAndSetSemantics { contentDescription = repositoryUrl })
-                        },
-                        leadingContent = {
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainer,
-                                modifier = Modifier.size(40.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(Icons.Rounded.Code, contentDescription = null)
-                                }
-                            }
-                        },
-                        trailingContent = { Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null) }
-                    )
-                }
-                ExpressiveSegmentedSurface(
+                    onLongClickLabel = copyLabel,
+                    onLongClick = {
+                        context.getSystemService(ClipboardManager::class.java)
+                            .setPrimaryClip(ClipData.newPlainText(repositoryLabel, repositoryUrl))
+                    },
+                    onClick = {
+                        try {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, repositoryUrl.toUri()))
+                        } catch (_: ActivityNotFoundException) {
+                            scope.launch { snackbar.showSnackbar(unavailableMessage, duration = SnackbarDuration.Short) }
+                        }
+                    },
+                    minHeight = 64.dp,
+                    headlineContent = { Text(stringResource(R.string.about_repository)) },
+                    supportingContent = {
+                        Text(repositoryUrl.removePrefix("https://"), maxLines = 2, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.clearAndSetSemantics { contentDescription = repositoryUrl })
+                    },
+                    leadingContent = { CategoryIconBadge(icon = Icons.Rounded.Code, size = 40.dp) },
+                    trailingContent = { Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null) }
+                )
+                ExpressiveSegmentedListItem(
                     index = 1,
                     count = 2,
-                    interactionSource = licensesInteraction,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    ListItem(
-                        modifier = Modifier
-                            .clickable(interactionSource = licensesInteraction, indication = ripple(), role = Role.Button, onClick = onLicensesClick)
-                            .heightIn(min = 64.dp),
-                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                        headlineContent = { Text(stringResource(R.string.about_license)) },
-                        leadingContent = {
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainer,
-                                modifier = Modifier.size(40.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(Icons.Rounded.Description, contentDescription = null)
-                                }
-                            }
-                        },
-                        trailingContent = { Icon(Icons.Rounded.ChevronRight, contentDescription = null) }
-                    )
-                }
+                    onClick = onLicensesClick,
+                    minHeight = 64.dp,
+                    headlineContent = { Text(stringResource(R.string.about_license)) },
+                    leadingContent = { CategoryIconBadge(icon = Icons.Rounded.Description, size = 40.dp) },
+                    trailingContent = { Icon(Icons.Rounded.ChevronRight, contentDescription = null) }
+                )
             }
         }
         if (wide) TwoPaneLayout(Modifier.fillMaxSize().padding(padding), primaryFraction = .4f,

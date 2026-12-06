@@ -404,10 +404,12 @@ private fun UnavailableChannel(
     ) {
         Column(Modifier.fillMaxWidth()) {
             ListItem(
-                modifier = Modifier.semantics(mergeDescendants = true) {
-                    disabled()
-                    stateDescription = unavailableStateText
-                },
+                modifier = Modifier
+                    .heightIn(min = 64.dp)
+                    .semantics(mergeDescendants = true) {
+                        disabled()
+                        stateDescription = unavailableStateText
+                    },
                 headlineContent = { Text(stringResource(channel.type.titleRes())) },
                 supportingContent = { Text(if (channel.selected) stringResource(R.string.control_selected_status, statusText) else statusText) },
                 leadingContent = { Icon(channelIcon(channel.type), null, Modifier.size(24.dp)) },

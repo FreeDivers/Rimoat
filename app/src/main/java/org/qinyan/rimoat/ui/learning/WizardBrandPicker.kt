@@ -126,100 +126,47 @@ internal fun WizardBrandPicker(
                 verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap)
             ) {
                 if (hasQuery) {
-                    val useInteraction = remember { MutableInteractionSource() }
-                    ExpressiveSegmentedSurface(
+                    ExpressiveSegmentedListItem(
                         index = 0,
                         count = 1,
-                        interactionSource = useInteraction,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        ListItem(
-                            modifier = Modifier
-                                .clickable(
-                                    interactionSource = useInteraction,
-                                    indication = ripple(),
-                                    role = Role.Button,
-                                    onClick = { applyCustomBrand(trimmedQuery) }
-                                )
-                                .heightIn(min = 56.dp),
-                            headlineContent = {
-                                Text(
-                                    text = stringResource(R.string.screen_use_custom_brand, trimmedQuery),
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            },
-                            leadingContent = {
-                                Icon(Icons.Rounded.Edit, contentDescription = null)
-                            },
-                            trailingContent = {
-                                Icon(Icons.Rounded.ChevronRight, contentDescription = null)
-                            },
-                            colors = ListItemDefaults.colors(
-                                containerColor = Color.Transparent,
-                                headlineColor = MaterialTheme.colorScheme.primary,
-                                leadingIconColor = MaterialTheme.colorScheme.primary,
-                                trailingIconColor = MaterialTheme.colorScheme.onSurfaceVariant
+                        minHeight = 56.dp,
+                        onClick = { applyCustomBrand(trimmedQuery) },
+                        contentColor = MaterialTheme.colorScheme.primary,
+                        leadingContentColor = MaterialTheme.colorScheme.primary,
+                        headlineContent = {
+                            Text(
+                                text = stringResource(R.string.screen_use_custom_brand, trimmedQuery),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
                             )
-                        )
-                    }
+                        },
+                        leadingContent = { Icon(Icons.Rounded.Edit, contentDescription = null) },
+                        trailingContent = { Icon(Icons.Rounded.ChevronRight, contentDescription = null) }
+                    )
                 } else {
                     val rowCount = if (canClear) 2 else 1
-                    val customInteraction = remember { MutableInteractionSource() }
-                    ExpressiveSegmentedSurface(
+                    ExpressiveSegmentedListItem(
                         index = 0,
                         count = rowCount,
-                        interactionSource = customInteraction,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        ListItem(
-                            modifier = Modifier
-                                .clickable(
-                                    interactionSource = customInteraction,
-                                    indication = ripple(),
-                                    role = Role.Button,
-                                    onClick = {
-                                        keyboard?.hide()
-                                        customDraft = currentBrandText
-                                        showCustomDialog = true
-                                    }
-                                )
-                                .heightIn(min = 56.dp),
-                            headlineContent = { Text(stringResource(R.string.screen_custom_brand)) },
-                            leadingContent = { Icon(Icons.Rounded.Edit, contentDescription = null) },
-                            trailingContent = { Icon(Icons.Rounded.ChevronRight, contentDescription = null) },
-                            colors = ListItemDefaults.colors(
-                                containerColor = Color.Transparent,
-                                leadingIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                trailingIconColor = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        )
-                    }
+                        minHeight = 56.dp,
+                        onClick = {
+                            keyboard?.hide()
+                            customDraft = currentBrandText
+                            showCustomDialog = true
+                        },
+                        headlineContent = { Text(stringResource(R.string.screen_custom_brand)) },
+                        leadingContent = { Icon(Icons.Rounded.Edit, contentDescription = null) },
+                        trailingContent = { Icon(Icons.Rounded.ChevronRight, contentDescription = null) }
+                    )
                     if (canClear) {
-                        val clearInteraction = remember { MutableInteractionSource() }
-                        ExpressiveSegmentedSurface(
+                        ExpressiveSegmentedListItem(
                             index = 1,
                             count = rowCount,
-                            interactionSource = clearInteraction,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            ListItem(
-                                modifier = Modifier
-                                    .clickable(
-                                        interactionSource = clearInteraction,
-                                        indication = ripple(),
-                                        role = Role.Button,
-                                        onClick = { applyCustomBrand("") }
-                                    )
-                                    .heightIn(min = 56.dp),
-                                headlineContent = { Text(stringResource(R.string.screen_clear_brand)) },
-                                leadingContent = { Icon(Icons.Rounded.Close, contentDescription = null) },
-                                colors = ListItemDefaults.colors(
-                                    containerColor = Color.Transparent,
-                                    leadingIconColor = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            )
-                        }
+                            minHeight = 56.dp,
+                            onClick = { applyCustomBrand("") },
+                            headlineContent = { Text(stringResource(R.string.screen_clear_brand)) },
+                            leadingContent = { Icon(Icons.Rounded.Close, contentDescription = null) }
+                        )
                     }
                 }
             }

@@ -127,14 +127,16 @@ fun TrashScreen(viewModel: TrashViewModel, onBack: () -> Unit) {
                         }
                         Column {
                             ListItem(
-                                modifier = if (wide) {
-                                    Modifier.selectable(selected = isSelected, role = Role.Tab, interactionSource = interactionSource, indication = ripple()) {
-                                        selectedEntryId = entry.entryId
-                                        selectedIndex = entries.indexOf(entry)
+                                modifier = Modifier.heightIn(min = 64.dp).then(
+                                    if (wide) {
+                                        Modifier.selectable(selected = isSelected, role = Role.Tab, interactionSource = interactionSource, indication = ripple()) {
+                                            selectedEntryId = entry.entryId
+                                            selectedIndex = entries.indexOf(entry)
+                                        }
+                                    } else {
+                                        Modifier
                                     }
-                                } else {
-                                    Modifier
-                                },
+                                ),
                                 headlineContent = { Text(entry.profile.name) },
                                 supportingContent = { Text(date.format(Date(entry.deletedAt))) },
                                 leadingContent = {

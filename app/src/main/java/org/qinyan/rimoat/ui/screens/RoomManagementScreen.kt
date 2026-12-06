@@ -189,46 +189,37 @@ fun RoomManagementScreen(viewModel: RoomViewModel, onBack: () -> Unit) {
                         val color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else ExpressiveSurface.card
                         val contentColor = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
                         val supportingColor = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
-                        ExpressiveSegmentedSurface(
+                        ExpressiveSegmentedListItem(
                             index = index,
                             count = allRooms.size,
-                            interactionSource = interactionSource,
+                            onClick = { selected = item; assigning = false },
+                            minHeight = 64.dp,
                             containerColor = color,
-                            modifier = Modifier.fillMaxWidth().animateItem(
-                                fadeInSpec = motion.defaultEffectsSpec(), placementSpec = motion.defaultSpatialSpec(), fadeOutSpec = motion.fastEffectsSpec()
-                            )
-                        ) {
-                            ListItem(
-                                headlineContent = {
-                                    Text(
-                                        item.ifBlank { stringResource(R.string.screen_unassigned) },
-                                        style = MaterialTheme.typography.titleMedium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                },
-                                supportingContent = { Text(stringResource(R.string.screen_remote_count, count)) },
-                                leadingContent = {
-                                    CategoryIconBadge(
-                                        icon = if (item.isBlank()) Icons.Rounded.DevicesOther else Icons.Rounded.MeetingRoom,
-                                        size = 40.dp
-                                    )
-                                },
-                                trailingContent = { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null) },
-                                colors = ListItemDefaults.colors(
-                                    containerColor = Color.Transparent,
-                                    headlineColor = contentColor,
-                                    supportingColor = supportingColor,
-                                    trailingIconColor = supportingColor
-                                ),
-                                modifier = Modifier
-                                    .semantics { this.selected = isSelected }
-                                    .clickable(interactionSource = interactionSource, indication = ripple(), role = Role.Button) {
-                                        selected = item; assigning = false
-                                    }
-                                    .padding(vertical = 6.dp)
-                            )
-                        }
+                            contentColor = contentColor,
+                            supportingContentColor = supportingColor,
+                            trailingContentColor = supportingColor,
+                            modifier = Modifier
+                                .animateItem(
+                                    fadeInSpec = motion.defaultEffectsSpec(), placementSpec = motion.defaultSpatialSpec(), fadeOutSpec = motion.fastEffectsSpec()
+                                )
+                                .semantics { this.selected = isSelected },
+                            headlineContent = {
+                                Text(
+                                    item.ifBlank { stringResource(R.string.screen_unassigned) },
+                                    style = MaterialTheme.typography.titleMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            supportingContent = { Text(stringResource(R.string.screen_remote_count, count)) },
+                            leadingContent = {
+                                CategoryIconBadge(
+                                    icon = if (item.isBlank()) Icons.Rounded.DevicesOther else Icons.Rounded.MeetingRoom,
+                                    size = 40.dp
+                                )
+                            },
+                            trailingContent = { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null) }
+                        )
                     }
             }
             val detailItems: androidx.compose.foundation.lazy.LazyListScope.(String?, Boolean) -> Unit = { shownRoom, isAssigning ->
@@ -282,47 +273,44 @@ fun RoomManagementScreen(viewModel: RoomViewModel, onBack: () -> Unit) {
                         )
                     }
                     itemsIndexed(shownMembers, key = { _, remote -> remote.id }) { index, remote ->
-                        ExpressiveSegmentedSurface(
+                        ExpressiveSegmentedListItem(
                             index = index,
                             count = shownMembers.size,
-                            modifier = Modifier.fillMaxWidth().animateItem(
+                            minHeight = 64.dp,
+                            modifier = Modifier.animateItem(
                                 fadeInSpec = motion.defaultEffectsSpec(), placementSpec = motion.defaultSpatialSpec(), fadeOutSpec = motion.fastEffectsSpec()
-                            )
-                        ) {
-                            ListItem(
-                                headlineContent = {
-                                    Text(
-                                        remote.name,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                },
-                                leadingContent = {
-                                    CategoryIconBadge(icon = getCategoryIcon(remote), size = 40.dp)
-                                },
-                                trailingContent = {
-                                    var expanded by remember { mutableStateOf(false) }
-                                    Box {
-                                        ActionIconButton(stringResource(R.string.screen_manage_name, remote.name), { expanded = true }) {
-                                            Icon(Icons.Rounded.MoreVert, null)
-                                        }
-                                        ExpressiveDropdownMenu(expanded, { expanded = false }) {
-                                            ExpressiveMenuItem(
-                                                onClick = { expanded = false; movingRemote = remote.id },
-                                                text = { Text(stringResource(R.string.room_action_move)) }, index = 0, count = 2
-                                            )
-                                            ExpressiveMenuItem(
-                                                onClick = { expanded = false; viewModel.moveToRoom(remote.id, "") },
-                                                text = { Text(stringResource(R.string.room_action_remove)) }, index = 1, count = 2,
-                                                enabled = remote.room.isNotBlank()
-                                            )
-                                        }
+                            ),
+                            headlineContent = {
+                                Text(
+                                    remote.name,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            leadingContent = {
+                                CategoryIconBadge(icon = getCategoryIcon(remote), size = 40.dp)
+                            },
+                            trailingContent = {
+                                var expanded by remember { mutableStateOf(false) }
+                                Box {
+                                    ActionIconButton(stringResource(R.string.screen_manage_name, remote.name), { expanded = true }) {
+                                        Icon(Icons.Rounded.MoreVert, null)
                                     }
-                                },
-                                colors = ListItemDefaults.colors(containerColor = Color.Transparent)
-                            )
-                        }
+                                    ExpressiveDropdownMenu(expanded, { expanded = false }) {
+                                        ExpressiveMenuItem(
+                                            onClick = { expanded = false; movingRemote = remote.id },
+                                            text = { Text(stringResource(R.string.room_action_move)) }, index = 0, count = 2
+                                        )
+                                        ExpressiveMenuItem(
+                                            onClick = { expanded = false; viewModel.moveToRoom(remote.id, "") },
+                                            text = { Text(stringResource(R.string.room_action_remove)) }, index = 1, count = 2,
+                                            enabled = remote.room.isNotBlank()
+                                        )
+                                    }
+                                }
+                            }
+                        )
                     }
                 }
             }

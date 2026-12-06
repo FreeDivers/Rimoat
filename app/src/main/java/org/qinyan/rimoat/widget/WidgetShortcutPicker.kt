@@ -26,6 +26,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.qinyan.rimoat.R
 import org.qinyan.rimoat.data.RemoteProfile
+import org.qinyan.rimoat.ui.components.ExpressiveSegmentedListItem
 import org.qinyan.rimoat.ui.components.ExpressiveSegmentedSurface
 import org.qinyan.rimoat.ui.components.ExpressiveShapeTokens
 import org.qinyan.rimoat.ui.components.ExpressiveSingleChoiceRow
@@ -165,32 +166,49 @@ internal fun WidgetShortcutPicker(
                     val checked = shortcut in selection.shortcuts
                     val enabled = checked || selection.shortcuts.size < WidgetConfiguration.MAX_SHORTCUTS
                     val clickLabel = stringResource(R.string.widget_select_shortcut)
-                    ExpressiveSegmentedSurface(
-                        index = index,
-                        count = count,
-                        containerColor = ExpressiveSurface.dialogCard
-                    ) {
-                        ListItem(
-                            headlineContent = { Text(command.displayLabel(profile, context)) },
-                            trailingContent = if (multiple) ({ Checkbox(checked, onCheckedChange = null, enabled = enabled) }) else null,
-                            colors = ListItemDefaults.colors(
-                                containerColor = Color.Transparent,
-                                headlineColor = if (enabled) {
-                                    MaterialTheme.colorScheme.onSurface
-                                } else {
-                                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                    if (multiple) {
+                        ExpressiveSegmentedSurface(
+                            index = index,
+                            count = count,
+                            containerColor = ExpressiveSurface.dialogCard
+                        ) {
+                            ListItem(
+                                headlineContent = { Text(command.displayLabel(profile, context)) },
+                                trailingContent = { Checkbox(checked, onCheckedChange = null, enabled = enabled) },
+                                colors = ListItemDefaults.colors(
+                                    containerColor = Color.Transparent,
+                                    headlineColor = if (enabled) {
+                                        MaterialTheme.colorScheme.onSurface
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                                    }
+                                ),
+                                modifier = Modifier.toggleable(checked, enabled = enabled, role = Role.Checkbox) {
+                                    val keys = if (checked) selection.shortcuts - shortcut else
+                                        (if (kind == WidgetKind.STATUS) selection.shortcuts.filter { it.remoteId == profile.id }
+                                            else selection.shortcuts) + shortcut
+                                    selection = selection.copy(shortcuts = keys,
+                                        remoteId = if (kind == WidgetKind.PANEL) selection.remoteId else profile.id)
                                 }
-                            ),
-                            modifier = if (multiple) Modifier.toggleable(checked, enabled = enabled, role = Role.Checkbox) {
-                                val keys = if (checked) selection.shortcuts - shortcut else
-                                    (if (kind == WidgetKind.STATUS) selection.shortcuts.filter { it.remoteId == profile.id }
-                                        else selection.shortcuts) + shortcut
-                                selection = selection.copy(shortcuts = keys,
-                                    remoteId = if (kind == WidgetKind.PANEL) selection.remoteId else profile.id)
-                            } else Modifier.clickable(role = Role.Button, onClickLabel = clickLabel) {
+                            )
+                        }
+                    } else {
+                        ExpressiveSegmentedListItem(
+                            index = index,
+                            count = count,
+                            onClick = {
                                 change(currentDraft.copy(remoteId = profile.id, shortcuts = listOf(shortcut)))
                                 onDismissShortcut()
-                            }
+                            },
+                            onClickLabel = clickLabel,
+                            minHeight = 56.dp,
+                            containerColor = ExpressiveSurface.dialogCard,
+                            contentColor = if (enabled) {
+                                MaterialTheme.colorScheme.onSurface
+                            } else {
+                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                            },
+                            headlineContent = { Text(command.displayLabel(profile, context)) }
                         )
                     }
                 }

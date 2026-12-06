@@ -56,6 +56,7 @@ import org.qinyan.rimoat.data.ShortcutSelectionMode
 import org.qinyan.rimoat.ui.components.ActionIconButton
 import org.qinyan.rimoat.ui.components.CategoryIconBadge
 import org.qinyan.rimoat.ui.components.ExpressivePageTopBar
+import org.qinyan.rimoat.ui.components.ExpressiveSegmentedListItem
 import org.qinyan.rimoat.ui.components.ExpressiveSegmentedSurface
 import org.qinyan.rimoat.ui.components.ExpressiveShapeTokens
 import org.qinyan.rimoat.ui.components.ExpressiveSingleChoiceRow
@@ -404,54 +405,46 @@ private fun AutoPreviewShortcutRow(
     count: Int,
     modifier: Modifier = Modifier
 ) {
-    ExpressiveSegmentedSurface(
+    ExpressiveSegmentedListItem(
         index = index,
         count = count,
+        minHeight = 64.dp,
         containerColor = ExpressiveSurface.card,
-        modifier = modifier.fillMaxWidth()
-    ) {
-        ListItem(
-            headlineContent = {
-                Text(
-                    text = remote.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
+        modifier = modifier,
+        headlineContent = {
+            Text(
+                text = remote.name,
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        },
+        supportingContent = {
+            Text(
+                text = remoteSupportingLabel(remote),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        },
+        leadingContent = {
+            CategoryIconBadge(
+                icon = getCategoryIcon(remote),
+                size = 40.dp
+            )
+        },
+        trailingContent = if (remote.isFavorite) {
+            {
+                Icon(
+                    imageVector = Icons.Rounded.Star,
+                    contentDescription = stringResource(R.string.settings_launcher_shortcuts_favorite_cd),
+                    modifier = Modifier.size(20.dp),
+                    tint = MaterialTheme.colorScheme.primary
                 )
-            },
-            supportingContent = {
-                Text(
-                    text = remoteSupportingLabel(remote),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            },
-            leadingContent = {
-                CategoryIconBadge(
-                    icon = getCategoryIcon(remote),
-                    size = 40.dp
-                )
-            },
-            trailingContent = if (remote.isFavorite) {
-                {
-                    Icon(
-                        imageVector = Icons.Rounded.Star,
-                        contentDescription = stringResource(R.string.settings_launcher_shortcuts_favorite_cd),
-                        modifier = Modifier.size(20.dp),
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                }
-            } else {
-                null
-            },
-            colors = ListItemDefaults.colors(
-                containerColor = Color.Transparent,
-                headlineColor = MaterialTheme.colorScheme.onSurface,
-                supportingColor = MaterialTheme.colorScheme.onSurfaceVariant
-            ),
-            modifier = Modifier.padding(vertical = 4.dp)
-        )
-    }
+            }
+        } else {
+            null
+        }
+    )
 }
 
 @Composable

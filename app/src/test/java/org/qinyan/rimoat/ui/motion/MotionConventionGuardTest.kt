@@ -62,6 +62,57 @@ class MotionConventionGuardTest {
         )
     }
 
+    @Test
+    fun uiSourcesAvoidDeprecatedSearchBarLegacyAliasesAndSub48dpButtons() {
+        val packageRoot = locateUiRoot().parentFile
+        val roots = listOf(File(packageRoot, "ui"), File(packageRoot, "widget")).filter { it.isDirectory }
+        val violations = mutableListOf<String>()
+        val deprecatedSearchBar = Regex("""\bSearchBar\s*\([^)]*\bexpanded\s*=""", RegexOption.DOT_MATCHES_ALL)
+        val legacySingleChoiceAlias = Regex("""\bSingleChoiceListItem\s*\(""")
+        val sub48ButtonHeight = Regex(
+            """\b(?:Button|FilledTonalButton|TextButton|OutlinedButton|ToggleButton)\s*\((?:(?!\b(?:Button|FilledTonalButton|TextButton|OutlinedButton|ToggleButton)\s*\().){0,400}?heightIn\s*\(\s*min\s*=\s*(\d+)\.dp\s*\)""",
+            RegexOption.DOT_MATCHES_ALL
+        )
+
+        roots.forEach { dir ->
+            dir.walkTopDown()
+                .filter { it.isFile && it.extension == "kt" }
+                .sortedBy { it.path }
+                .forEach { file ->
+                    val relative = file.relativeTo(packageRoot).invariantSeparatorsPath
+                    val rawLines = file.readLines()
+                    val strippedLines = stripBlockComments(rawLines)
+                    strippedLines.forEachIndexed { index, codeLine ->
+                        if (rawLines[index].contains(ALLOW_MARKER)) return@forEachIndexed
+                        if (legacySingleChoiceAlias.containsMatchIn(codeLine)) {
+                            violations += "$relative:${index + 1} uses removed alias SingleChoiceListItem( instead of ExpressiveSingleChoiceRow"
+                        }
+                    }
+                    val joined = strippedLines.joinToString("\n")
+                    deprecatedSearchBar.findAll(joined).forEach { match ->
+                        val lineIndex = joined.substring(0, match.range.first).count { it == '\n' }
+                        if (!rawLines[lineIndex].contains(ALLOW_MARKER)) {
+                            violations += "$relative:${lineIndex + 1} uses deprecated SearchBar(expanded = ...) instead of SearchBarDefaults.InputField with SearchBarState"
+                        }
+                    }
+                    sub48ButtonHeight.findAll(joined).forEach { match ->
+                        val minDp = match.groupValues[1].toIntOrNull() ?: return@forEach
+                        if (minDp < 48) {
+                            val lineIndex = joined.substring(0, match.range.first).count { it == '\n' }
+                            if (!rawLines[lineIndex].contains(ALLOW_MARKER)) {
+                                violations += "$relative:${lineIndex + 1} sets button heightIn(min = ${minDp}.dp) below 48.dp touch target"
+                            }
+                        }
+                    }
+                }
+        }
+
+        assertTrue(
+            "Found UI convention violations:\n${violations.joinToString("\n")}",
+            violations.isEmpty()
+        )
+    }
+
     private fun locateUiRoot(): File {
         val candidates = listOf(
             File("src/main/java/org/qinyan/rimoat/ui"),

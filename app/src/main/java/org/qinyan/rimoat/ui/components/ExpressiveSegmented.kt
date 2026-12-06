@@ -7,24 +7,27 @@ package org.qinyan.rimoat.ui.components
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.ui.platform.SoundEffectOnInteraction
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemColors
 import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.ListItemShapes
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MotionScheme
+import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.contentColorFor
@@ -38,10 +41,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.SoundEffectOnInteraction
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -50,7 +53,181 @@ import org.qinyan.rimoat.ui.motion.AppMotion
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 import org.qinyan.rimoat.ui.theme.LocalExpressiveSheetSurface
 
-/** Consistent segmented card wrapper used across list, settings, room, and trash rows. */
+/**
+ * Aligns official Material 3 [ListItemDefaults.segmentedShapes] with the app's
+ * 20dp outer / 4dp inner / 14dp pressed corner tokens so [SegmentedListItem] rows
+ * match custom composite cards without corner mismatches.
+ */
+@Composable
+fun expressiveSegmentedListItemShapes(
+    index: Int,
+    count: Int,
+    outerRadius: Dp = ExpressiveShapeTokens.SegmentedOuterRadius,
+    innerRadius: Dp = ExpressiveShapeTokens.SegmentedInnerRadius,
+    pressedRadius: Dp = ExpressiveShapeTokens.SegmentedPressedRadius,
+    selectedShape: Shape? = null
+): ListItemShapes {
+    val resting = segmentedItemShape(index, count, outerRadius, innerRadius)
+    val pressed = RoundedCornerShape(pressedRadius)
+    return ListItemDefaults.segmentedShapes(index = index, count = count).copy(
+        shape = resting,
+        selectedShape = selectedShape ?: resting,
+        pressedShape = pressed,
+        focusedShape = resting,
+        hoveredShape = resting
+    )
+}
+
+/** Shared [ListItemDefaults.segmentedColors] preserving elevated card contrast when disabled. */
+@Composable
+fun expressiveSegmentedListItemColors(
+    containerColor: Color = ExpressiveSurface.card,
+    contentColor: Color = contentColorFor(containerColor),
+    supportingContentColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    leadingContentColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    trailingContentColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    selectedContainerColor: Color = ExpressiveSurface.selectedCard,
+    selectedContentColor: Color = ExpressiveSurface.onSelectedCard,
+    selectedSupportingContentColor: Color = ExpressiveSurface.onSelectedCard.copy(alpha = 0.85f),
+    selectedLeadingContentColor: Color = ExpressiveSurface.onSelectedCard,
+    selectedTrailingContentColor: Color = ExpressiveSurface.onSelectedCard
+): ListItemColors {
+    val disabledInk = contentColor.copy(alpha = 0.38f)
+    return ListItemDefaults.segmentedColors(
+        containerColor = containerColor,
+        contentColor = contentColor,
+        leadingContentColor = leadingContentColor,
+        trailingContentColor = trailingContentColor,
+        supportingContentColor = supportingContentColor,
+        disabledContainerColor = containerColor,
+        disabledContentColor = disabledInk,
+        disabledLeadingContentColor = leadingContentColor.copy(alpha = 0.38f),
+        disabledTrailingContentColor = trailingContentColor.copy(alpha = 0.38f),
+        disabledSupportingContentColor = supportingContentColor.copy(alpha = 0.38f),
+        selectedContainerColor = selectedContainerColor,
+        selectedContentColor = selectedContentColor,
+        selectedLeadingContentColor = selectedLeadingContentColor,
+        selectedTrailingContentColor = selectedTrailingContentColor,
+        selectedSupportingContentColor = selectedSupportingContentColor
+    )
+}
+
+/** Clickable official MD3E [SegmentedListItem] with silent clicks, standard spring morphing, and button role. */
+@Composable
+fun ExpressiveSegmentedListItem(
+    index: Int,
+    count: Int,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    role: Role? = Role.Button,
+    onClickLabel: String? = null,
+    onLongClick: (() -> Unit)? = null,
+    onLongClickLabel: String? = null,
+    minHeight: Dp = 64.dp,
+    containerColor: Color = ExpressiveSurface.card,
+    contentColor: Color = MaterialTheme.colorScheme.onSurface,
+    supportingContentColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    leadingContentColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    trailingContentColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    verticalAlignment: Alignment.Vertical = Alignment.CenterVertically,
+    contentPadding: PaddingValues = ListItemDefaults.ContentPadding,
+    leadingContent: (@Composable () -> Unit)? = null,
+    trailingContent: (@Composable () -> Unit)? = null,
+    overlineContent: (@Composable () -> Unit)? = null,
+    supportingContent: (@Composable () -> Unit)? = null,
+    headlineContent: @Composable () -> Unit
+) {
+    val shapes = expressiveSegmentedListItemShapes(index, count)
+    val colors = expressiveSegmentedListItemColors(
+        containerColor = containerColor,
+        contentColor = contentColor,
+        supportingContentColor = supportingContentColor,
+        leadingContentColor = leadingContentColor,
+        trailingContentColor = trailingContentColor
+    )
+    val semanticsModifier = if (role != null || onClickLabel != null) {
+        Modifier.semantics {
+            if (role != null) this.role = role
+            if (onClickLabel != null && enabled) {
+                onClick(label = onClickLabel, action = null)
+            }
+        }
+    } else {
+        Modifier
+    }
+    SoundEffectOnInteraction(enabled = false) {
+        MaterialTheme(motionScheme = MotionScheme.standard()) {
+            SegmentedListItem(
+                onClick = onClick,
+                shapes = shapes,
+                modifier = modifier
+                    .fillMaxWidth()
+                    .heightIn(min = minHeight)
+                    .then(semanticsModifier),
+                enabled = enabled,
+                leadingContent = leadingContent,
+                trailingContent = trailingContent,
+                overlineContent = overlineContent,
+                supportingContent = supportingContent,
+                verticalAlignment = verticalAlignment,
+                onLongClick = onLongClick,
+                onLongClickLabel = onLongClickLabel,
+                colors = colors,
+                contentPadding = contentPadding,
+                content = headlineContent
+            )
+        }
+    }
+}
+
+/** Non-interactive official MD3E [SegmentedListItem] for read-only rows or rows with inline action buttons. */
+@Composable
+fun ExpressiveSegmentedListItem(
+    index: Int,
+    count: Int,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    minHeight: Dp = 64.dp,
+    containerColor: Color = ExpressiveSurface.card,
+    contentColor: Color = MaterialTheme.colorScheme.onSurface,
+    supportingContentColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    leadingContentColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    trailingContentColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    verticalAlignment: Alignment.Vertical = Alignment.CenterVertically,
+    contentPadding: PaddingValues = ListItemDefaults.ContentPadding,
+    leadingContent: (@Composable () -> Unit)? = null,
+    trailingContent: (@Composable () -> Unit)? = null,
+    overlineContent: (@Composable () -> Unit)? = null,
+    supportingContent: (@Composable () -> Unit)? = null,
+    headlineContent: @Composable () -> Unit
+) {
+    val shapes = expressiveSegmentedListItemShapes(index, count)
+    val colors = expressiveSegmentedListItemColors(
+        containerColor = containerColor,
+        contentColor = contentColor,
+        supportingContentColor = supportingContentColor,
+        leadingContentColor = leadingContentColor,
+        trailingContentColor = trailingContentColor
+    )
+    SegmentedListItem(
+        shapes = shapes,
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = minHeight),
+        enabled = enabled,
+        leadingContent = leadingContent,
+        trailingContent = trailingContent,
+        overlineContent = overlineContent,
+        supportingContent = supportingContent,
+        verticalAlignment = verticalAlignment,
+        colors = colors,
+        contentPadding = contentPadding,
+        content = headlineContent
+    )
+}
+
+/** Consistent segmented card wrapper retained for composite containers (cards, expandable rows, custom grids). */
 @Composable
 fun ExpressiveSegmentedSurface(
     index: Int,
@@ -105,8 +282,8 @@ fun ExpressiveSegmentedSurface(
 }
 
 /**
- * Cohesive segmented single-choice row without ToggleButton's pill-to-square flip.
- * Preserves [Role.RadioButton] and [selected] semantics for accessibility and tests.
+ * Cohesive segmented single-choice row backed by official MD3E [SegmentedListItem] when no
+ * inline [footer] is present, preserving [Role.RadioButton] and `selected` semantics.
  */
 @Composable
 fun ExpressiveSingleChoiceRow(
@@ -123,30 +300,107 @@ fun ExpressiveSingleChoiceRow(
     footer: (@Composable ColumnScope.() -> Unit)? = null
 ) {
     val motion = AppMotion.current
-    val interactionSource = remember { MutableInteractionSource() }
-    val shape = rememberSegmentedExpressiveShape(interactionSource, index, count)
     val colors = MaterialTheme.colorScheme
     val inDialog = LocalExpressiveDialogSurface.current
     val inSheet = LocalExpressiveSheetSurface.current
+    val isDark = ExpressiveSurface.isDark
     val unselectedContainer = when {
         inDialog -> ExpressiveSurface.dialogCard
         inSheet -> ExpressiveSurface.sheetCard
         else -> ExpressiveSurface.card
     }
+    val unselectedIconContainer = when {
+        isDark && inSheet -> colors.surfaceContainerHigh
+        else -> colors.surfaceContainer
+    }
+    val iconContainer by animateColorAsState(
+        targetValue = if (selected) colors.primary else unselectedIconContainer,
+        animationSpec = motion.fastEffectsSpec(),
+        label = "ChoiceIconBadge"
+    )
+    val iconTint = if (selected) colors.onPrimary else colors.onSurfaceVariant
+    val contentColor = if (selected) ExpressiveSurface.onSelectedCard else colors.onSurface
+    val supportingColor = if (selected) ExpressiveSurface.onSelectedCard.copy(alpha = 0.85f) else colors.onSurfaceVariant
+
+    val leading: (@Composable () -> Unit)? = icon?.let {
+        {
+            Surface(
+                shape = iconShape,
+                color = iconContainer,
+                contentColor = iconTint,
+                modifier = Modifier.size(40.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(it, contentDescription = null, modifier = Modifier.size(20.dp))
+                }
+            }
+        }
+    }
+    val trailing: (@Composable () -> Unit)? = if (selected) {
+        {
+            Icon(
+                imageVector = Icons.Rounded.CheckCircle,
+                contentDescription = null,
+                tint = contentColor,
+                modifier = Modifier.size(22.dp)
+            )
+        }
+    } else null
+    val headline: @Composable () -> Unit = {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+        )
+    }
+    val supporting: (@Composable () -> Unit)? = description?.let {
+        { Text(it, style = MaterialTheme.typography.bodyMedium, color = supportingColor) }
+    }
+
+    if (footer == null) {
+        val shapes = expressiveSegmentedListItemShapes(index, count)
+        val itemColors = expressiveSegmentedListItemColors(
+            containerColor = unselectedContainer,
+            contentColor = colors.onSurface,
+            supportingContentColor = colors.onSurfaceVariant,
+            leadingContentColor = colors.onSurface,
+            trailingContentColor = colors.onSurface,
+            selectedContainerColor = ExpressiveSurface.selectedCard,
+            selectedContentColor = ExpressiveSurface.onSelectedCard,
+            selectedSupportingContentColor = ExpressiveSurface.onSelectedCard.copy(alpha = 0.85f),
+            selectedLeadingContentColor = ExpressiveSurface.onSelectedCard,
+            selectedTrailingContentColor = ExpressiveSurface.onSelectedCard
+        )
+        SoundEffectOnInteraction(enabled = false) {
+            MaterialTheme(motionScheme = MotionScheme.standard()) {
+                SegmentedListItem(
+                    selected = selected,
+                    onClick = onClick,
+                    shapes = shapes,
+                    modifier = modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 64.dp),
+                    enabled = enabled,
+                    leadingContent = leading,
+                    trailingContent = trailing,
+                    supportingContent = supporting,
+                    verticalAlignment = Alignment.CenterVertically,
+                    colors = itemColors,
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                    content = headline
+                )
+            }
+        }
+        return
+    }
+
+    val interactionSource = remember { MutableInteractionSource() }
+    val shape = rememberSegmentedExpressiveShape(interactionSource, index, count)
     val containerColor by animateColorAsState(
         targetValue = if (selected) ExpressiveSurface.selectedCard else unselectedContainer,
         animationSpec = motion.fastEffectsSpec(),
         label = "ChoiceContainer"
     )
-    val contentColor = if (selected) ExpressiveSurface.onSelectedCard else colors.onSurface
-    val supportingColor = if (selected) ExpressiveSurface.onSelectedCard.copy(alpha = 0.85f) else colors.onSurfaceVariant
-    val iconContainer by animateColorAsState(
-        targetValue = if (selected) colors.primary else colors.surfaceContainerHigh,
-        animationSpec = motion.fastEffectsSpec(),
-        label = "ChoiceIconBadge"
-    )
-    val iconTint = if (selected) colors.onPrimary else colors.onSurfaceVariant
-
     Surface(
         modifier = modifier
             .fillMaxWidth()
@@ -155,7 +409,7 @@ fun ExpressiveSingleChoiceRow(
         color = containerColor,
         contentColor = contentColor
     ) {
-        val itemContent: @Composable () -> Unit = {
+        Column(Modifier.fillMaxWidth()) {
             ListItem(
                 modifier = Modifier
                     .heightIn(min = 64.dp)
@@ -167,40 +421,10 @@ fun ExpressiveSingleChoiceRow(
                         role = Role.RadioButton,
                         onClick = onClick
                     ),
-                headlineContent = {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
-                    )
-                },
-                supportingContent = description?.let {
-                    { Text(it, style = MaterialTheme.typography.bodyMedium, color = supportingColor) }
-                },
-                leadingContent = icon?.let {
-                    {
-                        Surface(
-                            shape = iconShape,
-                            color = iconContainer,
-                            contentColor = iconTint,
-                            modifier = Modifier.size(36.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(it, contentDescription = null, modifier = Modifier.size(20.dp))
-                            }
-                        }
-                    }
-                },
-                trailingContent = if (selected) {
-                    {
-                        Icon(
-                            imageVector = Icons.Rounded.CheckCircle,
-                            contentDescription = null,
-                            tint = contentColor,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-                } else null,
+                headlineContent = headline,
+                supportingContent = supporting,
+                leadingContent = leading,
+                trailingContent = trailing,
                 colors = ListItemDefaults.colors(
                     containerColor = Color.Transparent,
                     headlineColor = contentColor,
@@ -209,14 +433,7 @@ fun ExpressiveSingleChoiceRow(
                     trailingIconColor = contentColor
                 )
             )
-        }
-        if (footer == null) {
-            itemContent()
-        } else {
-            Column(Modifier.fillMaxWidth()) {
-                itemContent()
-                footer()
-            }
+            footer()
         }
     }
 }

@@ -40,6 +40,7 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LocalContentColor
 import org.qinyan.rimoat.ui.components.ExpressiveButtonLoadingIndicator
+import org.qinyan.rimoat.ui.components.ExpressiveSegmentedListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -314,85 +315,37 @@ fun ConfirmRemoteView(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap)
                 ) {
-                    val editNameInteraction = remember { MutableInteractionSource() }
                     val editNameEnabled = actionEnabled && !isEditingName
-                    ExpressiveSegmentedSurface(
+                    ExpressiveSegmentedListItem(
                         index = 0,
                         count = 2,
-                        interactionSource = editNameInteraction,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        ListItem(
-                            modifier = Modifier
-                                .clickable(
-                                    interactionSource = editNameInteraction,
-                                    indication = ripple(),
-                                    enabled = editNameEnabled,
-                                    role = Role.Button,
-                                    onClick = {
-                                        nameDraft = TextFieldValue(
-                                            text = committedName,
-                                            selection = TextRange(committedName.length)
-                                        )
-                                        isEditingName = true
-                                    }
-                                )
-                                .heightIn(min = 56.dp),
-                            headlineContent = { Text(stringResource(R.string.screen_edit_name)) },
-                            leadingContent = { Icon(Icons.Rounded.Edit, contentDescription = null) },
-                            trailingContent = { Icon(Icons.Rounded.ChevronRight, contentDescription = null) },
-                            colors = ListItemDefaults.colors(
-                                containerColor = Color.Transparent,
-                                headlineColor = MaterialTheme.colorScheme.onSurface.let {
-                                    if (editNameEnabled) it else it.copy(alpha = 0.38f)
-                                },
-                                leadingIconColor = MaterialTheme.colorScheme.onSurfaceVariant.let {
-                                    if (editNameEnabled) it else it.copy(alpha = 0.38f)
-                                },
-                                trailingIconColor = MaterialTheme.colorScheme.onSurfaceVariant.let {
-                                    if (editNameEnabled) it else it.copy(alpha = 0.38f)
-                                }
+                        enabled = editNameEnabled,
+                        minHeight = 56.dp,
+                        onClick = {
+                            nameDraft = TextFieldValue(
+                                text = committedName,
+                                selection = TextRange(committedName.length)
                             )
-                        )
-                    }
+                            isEditingName = true
+                        },
+                        headlineContent = { Text(stringResource(R.string.screen_edit_name)) },
+                        leadingContent = { Icon(Icons.Rounded.Edit, contentDescription = null) },
+                        trailingContent = { Icon(Icons.Rounded.ChevronRight, contentDescription = null) }
+                    )
 
-                    val editRoomInteraction = remember { MutableInteractionSource() }
-                    ExpressiveSegmentedSurface(
+                    ExpressiveSegmentedListItem(
                         index = 1,
                         count = 2,
-                        interactionSource = editRoomInteraction,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        ListItem(
-                            modifier = Modifier
-                                .clickable(
-                                    interactionSource = editRoomInteraction,
-                                    indication = ripple(),
-                                    enabled = actionEnabled,
-                                    role = Role.Button,
-                                    onClick = {
-                                        roomDraft = state.room
-                                        showRoomDialog = true
-                                    }
-                                )
-                                .heightIn(min = 56.dp),
-                            headlineContent = { Text(stringResource(R.string.screen_edit_room_optional)) },
-                            leadingContent = { Icon(Icons.Rounded.MeetingRoom, contentDescription = null) },
-                            trailingContent = { Icon(Icons.Rounded.ChevronRight, contentDescription = null) },
-                            colors = ListItemDefaults.colors(
-                                containerColor = Color.Transparent,
-                                headlineColor = MaterialTheme.colorScheme.onSurface.let {
-                                    if (actionEnabled) it else it.copy(alpha = 0.38f)
-                                },
-                                leadingIconColor = MaterialTheme.colorScheme.onSurfaceVariant.let {
-                                    if (actionEnabled) it else it.copy(alpha = 0.38f)
-                                },
-                                trailingIconColor = MaterialTheme.colorScheme.onSurfaceVariant.let {
-                                    if (actionEnabled) it else it.copy(alpha = 0.38f)
-                                }
-                            )
-                        )
-                    }
+                        enabled = actionEnabled,
+                        minHeight = 56.dp,
+                        onClick = {
+                            roomDraft = state.room
+                            showRoomDialog = true
+                        },
+                        headlineContent = { Text(stringResource(R.string.screen_edit_room_optional)) },
+                        leadingContent = { Icon(Icons.Rounded.MeetingRoom, contentDescription = null) },
+                        trailingContent = { Icon(Icons.Rounded.ChevronRight, contentDescription = null) }
+                    )
                 }
             }
 

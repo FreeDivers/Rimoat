@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+
 package org.qinyan.rimoat.ui.components
 
 import androidx.compose.animation.core.AnimationSpec
@@ -7,6 +9,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MotionScheme
 import androidx.compose.runtime.Composable
@@ -32,7 +35,7 @@ object ExpressiveShapeTokens {
     val SegmentedOuterRadius: Dp = 20.dp
     val SegmentedInnerRadius: Dp = 4.dp
     val SegmentedPressedRadius: Dp = 14.dp
-    val SegmentedGap: Dp = 2.dp
+    val SegmentedGap: Dp = ListItemDefaults.SegmentedGap
 }
 
 /** Computes MD3 Expressive segmented corner radii for an item at [index] within [count] items. */
