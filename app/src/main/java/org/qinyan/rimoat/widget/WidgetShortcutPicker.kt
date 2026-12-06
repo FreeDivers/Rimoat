@@ -5,17 +5,21 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.serialization.encodeToString
@@ -28,6 +32,8 @@ import org.qinyan.rimoat.ui.components.ExpressiveSingleChoiceRow
 import org.qinyan.rimoat.ui.components.TwoPaneLayout
 import org.qinyan.rimoat.ui.components.getCategoryIcon
 import org.qinyan.rimoat.ui.motion.MotionAlertDialog
+import org.qinyan.rimoat.ui.motion.StateFade
+import org.qinyan.rimoat.ui.motion.StateSwap
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -123,42 +129,86 @@ internal fun WidgetShortcutPicker(
         val selectedProfile = if (lockedToRemote) boundProfile else
             snapshot.profiles.firstOrNull { it.id == chooseRemoteId }
                 ?: if (showTwoPane) snapshot.profiles.firstOrNull() else null
+        val configuration = LocalConfiguration.current
+        // Keep the window bounds fixed across the remote-to-button transition so LazyColumn
+        // measures against full available height once instead of resizing the Dialog window per frame.
+        val stableWindowHeight = if (!showTwoPane && !lockedToRemote) {
+            (configuration.screenHeightDp.dp * .9f).coerceAtMost(660.dp)
+        } else {
+            Dp.Unspecified
+        }
         MotionAlertDialog(
             onDismissRequest = onDismissShortcut,
-            title = { Text(selectedProfile?.name ?: stringResource(R.string.widget_select_remote)) },
+            title = {
+                StateFade(
+                    target = selectedProfile?.name ?: stringResource(R.string.widget_select_remote)
+                ) { titleText ->
+                    Text(titleText)
+                }
+            },
             modifier = if (showTwoPane) Modifier.safeDrawingPadding().widthIn(max = 840.dp).fillMaxWidth() else Modifier,
             properties = DialogProperties(usePlatformDefaultWidth = !showTwoPane),
+            animateSize = false,
+            stableWindowHeight = stableWindowHeight,
             text = {
-                val remotes: @Composable () -> Unit = {
-                    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 400.dp).selectableGroup(),
-                        verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap)) {
-                        itemsIndexed(snapshot.profiles, key = { _, profile -> profile.id }) { index, profile ->
-                            ExpressiveSingleChoiceRow(
-                                title = profile.name, description = profile.room.takeIf(String::isNotBlank),
-                                icon = getCategoryIcon(profile), iconShape = MaterialTheme.shapes.medium,
-                                index = index, count = snapshot.profiles.size,
-                                selected = profile.id == selectedProfile?.id,
-                                onClick = { onChooseRemote(profile.id) }
-                            )
-                        }
+                val remoteItem: @Composable (Int, RemoteProfile) -> Unit = { index, profile ->
+                    ExpressiveSingleChoiceRow(
+                        title = profile.name, description = profile.room.takeIf(String::isNotBlank),
+                        icon = getCategoryIcon(profile), iconShape = MaterialTheme.shapes.medium,
+                        index = index, count = snapshot.profiles.size,
+                        selected = profile.id == selectedProfile?.id,
+                        onClick = { onChooseRemote(profile.id) }
+                    )
+                }
+                val buttonItem: @Composable (RemoteProfile, Int, Int, WidgetCommand) -> Unit = { profile, index, count, command ->
+                    val shortcut = WidgetShortcut(profile.id, command.id)
+                    val checked = shortcut in selection.shortcuts
+                    val enabled = checked || selection.shortcuts.size < WidgetConfiguration.MAX_SHORTCUTS
+                    val clickLabel = stringResource(R.string.widget_select_shortcut)
+                    ExpressiveSegmentedSurface(
+                        index = index,
+                        count = count,
+                        containerColor = ExpressiveSurface.dialogCard
+                    ) {
+                        ListItem(
+                            headlineContent = { Text(command.displayLabel(profile, context)) },
+                            trailingContent = if (multiple) ({ Checkbox(checked, onCheckedChange = null, enabled = enabled) }) else null,
+                            colors = ListItemDefaults.colors(
+                                containerColor = Color.Transparent,
+                                headlineColor = if (enabled) {
+                                    MaterialTheme.colorScheme.onSurface
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                                }
+                            ),
+                            modifier = if (multiple) Modifier.toggleable(checked, enabled = enabled, role = Role.Checkbox) {
+                                val keys = if (checked) selection.shortcuts - shortcut else
+                                    (if (kind == WidgetKind.STATUS) selection.shortcuts.filter { it.remoteId == profile.id }
+                                        else selection.shortcuts) + shortcut
+                                selection = selection.copy(shortcuts = keys,
+                                    remoteId = if (kind == WidgetKind.PANEL) selection.remoteId else profile.id)
+                            } else Modifier.clickable(role = Role.Button, onClickLabel = clickLabel) {
+                                change(currentDraft.copy(remoteId = profile.id, shortcuts = listOf(shortcut)))
+                                onDismissShortcut()
+                            }
+                        )
                     }
                 }
-                val buttons: @Composable () -> Unit = {
-                    LazyColumn(
-                        Modifier.fillMaxWidth().heightIn(max = 400.dp),
-                        verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap)
-                    ) {
-                        if (!showTwoPane && !lockedToRemote && selectedProfile != null) item {
-                            TextButton(
-                                onClick = { onChooseRemote("") },
-                                modifier = Modifier.heightIn(min = 48.dp),
-                                shapes = ButtonDefaults.shapes()
-                            ) {
-                                Text(stringResource(R.string.widget_change_remote))
+                if (showTwoPane) {
+                    val remotes: @Composable () -> Unit = {
+                        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 400.dp).selectableGroup(),
+                            verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap)) {
+                            itemsIndexed(snapshot.profiles, key = { _, profile -> profile.id }) { index, profile ->
+                                remoteItem(index, profile)
                             }
                         }
-                        if (selectedProfile != null) {
-                            val commands = snapshot.commands[selectedProfile.id].orEmpty()
+                    }
+                    val buttons: @Composable (RemoteProfile) -> Unit = { profile ->
+                        LazyColumn(
+                            Modifier.fillMaxWidth().heightIn(max = 400.dp),
+                            verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap)
+                        ) {
+                            val commands = snapshot.commands[profile.id].orEmpty()
                             if (commands.isEmpty()) item {
                                 Text(
                                     stringResource(R.string.widget_no_buttons),
@@ -176,45 +226,69 @@ internal fun WidgetShortcutPicker(
                                 )
                             }
                             itemsIndexed(commands, key = { _, it -> it.id }) { index, command ->
-                                val shortcut = WidgetShortcut(selectedProfile.id, command.id)
-                                val checked = shortcut in selection.shortcuts
-                                val enabled = checked || selection.shortcuts.size < WidgetConfiguration.MAX_SHORTCUTS
-                                val clickLabel = stringResource(R.string.widget_select_shortcut)
-                                ExpressiveSegmentedSurface(
-                                    index = index,
-                                    count = commands.size,
-                                    containerColor = ExpressiveSurface.dialogCard
-                                ) {
-                                    ListItem(
-                                        headlineContent = { Text(command.displayLabel(selectedProfile, context)) },
-                                        trailingContent = if (multiple) ({ Checkbox(checked, onCheckedChange = null, enabled = enabled) }) else null,
-                                        colors = ListItemDefaults.colors(
-                                            containerColor = Color.Transparent,
-                                            headlineColor = if (enabled) {
-                                                MaterialTheme.colorScheme.onSurface
-                                            } else {
-                                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-                                            }
-                                        ),
-                                        modifier = if (multiple) Modifier.toggleable(checked, enabled = enabled, role = Role.Checkbox) {
-                                            val keys = if (checked) selection.shortcuts - shortcut else
-                                                (if (kind == WidgetKind.STATUS) selection.shortcuts.filter { it.remoteId == selectedProfile.id }
-                                                    else selection.shortcuts) + shortcut
-                                            selection = selection.copy(shortcuts = keys,
-                                                remoteId = if (kind == WidgetKind.PANEL) selection.remoteId else selectedProfile.id)
-                                        } else Modifier.clickable(role = Role.Button, onClickLabel = clickLabel) {
-                                            change(currentDraft.copy(remoteId = selectedProfile.id, shortcuts = listOf(shortcut)))
-                                            onDismissShortcut()
-                                        }
+                                buttonItem(profile, index, commands.size, command)
+                            }
+                        }
+                    }
+                    BoxWithConstraints(Modifier.fillMaxWidth().heightIn(max = 320.dp)) {
+                        TwoPaneLayout(
+                            Modifier.fillMaxSize(),
+                            primaryFraction = .4f,
+                            primary = remotes,
+                            secondary = {
+                                StateFade(target = selectedProfile, contentKey = { it?.id }) { profile ->
+                                    if (profile != null) buttons(profile)
+                                }
+                            }
+                        )
+                    }
+                } else {
+                    StateSwap(
+                        target = selectedProfile,
+                        modifier = Modifier.fillMaxWidth(),
+                        contentKey = { it?.id },
+                        crossfade = false
+                    ) { profile ->
+                        if (profile == null) {
+                            Column(
+                                Modifier.fillMaxWidth().heightIn(max = 400.dp)
+                                    .verticalScroll(rememberScrollState()).selectableGroup(),
+                                verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap)
+                            ) {
+                                snapshot.profiles.forEachIndexed { index, item ->
+                                    key(item.id) { remoteItem(index, item) }
+                                }
+                            }
+                        } else {
+                            val commands = snapshot.commands[profile.id].orEmpty()
+                            Column(
+                                Modifier.fillMaxWidth().heightIn(max = 400.dp)
+                                    .verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap)
+                            ) {
+                                if (commands.isEmpty()) {
+                                    Text(
+                                        stringResource(R.string.widget_no_buttons),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(bottom = 8.dp)
                                     )
+                                }
+                                if (multiple && selection.shortcuts.size >= WidgetConfiguration.MAX_SHORTCUTS) {
+                                    Text(
+                                        stringResource(R.string.widget_max_shortcuts, WidgetConfiguration.MAX_SHORTCUTS),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(bottom = 8.dp)
+                                    )
+                                }
+                                commands.forEachIndexed { index, command ->
+                                    key(command.id) { buttonItem(profile, index, commands.size, command) }
                                 }
                             }
                         }
                     }
                 }
-                if (showTwoPane) BoxWithConstraints(Modifier.fillMaxWidth().heightIn(max = 320.dp)) {
-                    TwoPaneLayout(Modifier.fillMaxSize(), primaryFraction = .4f, primary = remotes, secondary = buttons)
-                } else if (selectedProfile == null) remotes() else buttons()
             },
             confirmButton = {
                 if (multiple) {
