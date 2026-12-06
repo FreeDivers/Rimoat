@@ -267,26 +267,46 @@ fun TrashScreen(viewModel: TrashViewModel, onBack: () -> Unit) {
         title = { Text(stringResource(R.string.trash_empty_title)) },
         text = { Text(stringResource(R.string.trash_empty_message), Modifier.verticalScroll(rememberScrollState())) },
         confirmButton = {
-            TextButton(onClick = { viewModel.emptyTrash { emptying = false } }, enabled = !busy && entries.isNotEmpty(),
-                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                shapes = ButtonDefaults.shapes()) {
+            Button(
+                onClick = { viewModel.emptyTrash { emptying = false } },
+                enabled = !busy && entries.isNotEmpty(),
+                colors = expressiveDestructiveButtonColors(),
+                modifier = Modifier.heightIn(min = 48.dp),
+                shapes = ButtonDefaults.shapes()
+            ) {
                 Text(stringResource(if (busy) R.string.screen_deleting else R.string.trash_action_empty))
             }
         },
-        dismissButton = { TextButton(onClick = { emptying = false }, enabled = !busy, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.screen_cancel)) } }
+        dismissButton = {
+            TextButton(
+                onClick = { emptying = false },
+                enabled = !busy,
+                modifier = Modifier.heightIn(min = 48.dp),
+                shapes = ButtonDefaults.shapes()
+            ) { Text(stringResource(R.string.screen_cancel)) }
+        }
     )
     if (active) trash?.firstOrNull { it.entryId == deleteEntryId }?.let { entry ->
         MotionAlertDialog(onDismissRequest = { if (!busy) deleteEntryId = null },
             title = { Text(stringResource(R.string.screen_delete_forever_question)) },
             text = { Text(stringResource(R.string.screen_delete_irreversible, entry.profile.name), Modifier.verticalScroll(rememberScrollState())) },
             confirmButton = {
-                TextButton(onClick = { viewModel.permanentlyDelete(entry.entryId) { deleteEntryId = null } },
+                Button(
+                    onClick = { viewModel.permanentlyDelete(entry.entryId) { deleteEntryId = null } },
                     enabled = !busy,
-                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                    colors = expressiveDestructiveButtonColors(),
+                    modifier = Modifier.heightIn(min = 48.dp),
                     shapes = ButtonDefaults.shapes()
                 ) { Text(if (busy) stringResource(R.string.screen_deleting) else stringResource(R.string.screen_delete_forever)) }
             },
-            dismissButton = { TextButton(onClick = { deleteEntryId = null }, enabled = !busy, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.screen_cancel)) } })
+            dismissButton = {
+                TextButton(
+                    onClick = { deleteEntryId = null },
+                    enabled = !busy,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    shapes = ButtonDefaults.shapes()
+                ) { Text(stringResource(R.string.screen_cancel)) }
+            })
     }
 }
 

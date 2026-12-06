@@ -1,6 +1,7 @@
 package org.qinyan.rimoat.ui.learning
 
 import org.qinyan.rimoat.ui.components.ExpressiveButtonLoadingIndicator
+import org.qinyan.rimoat.ui.components.expressiveDestructiveButtonColors
 import org.qinyan.rimoat.ui.components.contentWidth
 
 import org.qinyan.rimoat.R
@@ -1045,7 +1046,7 @@ internal fun LearningReviewContent(
                 }
             },
             confirmButton = {
-                TextButton(
+                Button(
                     onClick = {
                         onRoomChange(roomDraft)
                         showRoomDialog = false
@@ -1150,7 +1151,7 @@ private fun AssignLearningActionDialog(
         text = { Text(stringResource(R.string.wizard_assign_ac_key_message),
             modifier = Modifier.verticalScroll(rememberScrollState())) },
         confirmButton = {
-            TextButton(onClick = onAssign, shapes = ButtonDefaults.shapes(), modifier = Modifier.heightIn(min = 48.dp)) {
+            Button(onClick = onAssign, shapes = ButtonDefaults.shapes(), modifier = Modifier.heightIn(min = 48.dp)) {
                 Text(stringResource(R.string.wizard_assign_ac_key_confirm))
             }
         },
@@ -1186,8 +1187,9 @@ internal fun LeaveLearningDraftDialog(
             }
         },
         confirmButton = {
-            TextButton(
+            Button(
                 shapes = ButtonDefaults.shapes(),
+                colors = expressiveDestructiveButtonColors(),
                 onClick = {
                     HapticHelper.performRemoteClick(haptic, context)
                     onConfirmDiscard()

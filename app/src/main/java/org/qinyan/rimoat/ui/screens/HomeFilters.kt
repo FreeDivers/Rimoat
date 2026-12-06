@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import org.qinyan.rimoat.ui.components.ExpressiveDropdownMenu
 import org.qinyan.rimoat.ui.components.ExpressiveSelectableMenuItem
+import org.qinyan.rimoat.ui.components.expressiveToggleButtonColors
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -103,12 +104,7 @@ internal fun CategoryFilterChips(
             ToggleButton(
                 checked = checked,
                 onCheckedChange = { onSelectCategory(category) },
-                colors = ToggleButtonDefaults.colors(
-                    containerColor = ExpressiveSurface.card,
-                    contentColor = MaterialTheme.colorScheme.onSurface,
-                    checkedContainerColor = MaterialTheme.colorScheme.primary,
-                    checkedContentColor = MaterialTheme.colorScheme.onPrimary
-                ),
+                colors = expressiveToggleButtonColors(),
                 modifier = Modifier.heightIn(min = 48.dp).semantics {
                     selected = checked
                     role = Role.RadioButton
@@ -158,12 +154,7 @@ fun CategoryFilterBar(
                         checked = checked,
                         onCheckedChange = { onSelectCategory(category) },
                         interactionSource = interactionSource,
-                        colors = ToggleButtonDefaults.colors(
-                            containerColor = ExpressiveSurface.card,
-                            contentColor = MaterialTheme.colorScheme.onSurface,
-                            checkedContainerColor = MaterialTheme.colorScheme.primary,
-                            checkedContentColor = MaterialTheme.colorScheme.onPrimary
-                        ),
+                        colors = expressiveToggleButtonColors(),
                         contentPadding = buttonPadding,
                         modifier = Modifier.heightIn(min = 48.dp)
                             .animateWidth(interactionSource, compressionLimit = CategoryButtonCompressionLimit)

@@ -4,6 +4,7 @@ package org.qinyan.rimoat.ui.screens
 
 import org.qinyan.rimoat.i18n.AppError
 import org.qinyan.rimoat.i18n.ErrorAction
+import org.qinyan.rimoat.ui.components.expressiveDestructiveButtonColors
 import org.qinyan.rimoat.ui.components.openStorageSettings
 import org.qinyan.rimoat.ui.components.showAppError
 import androidx.annotation.StringRes
@@ -413,16 +414,14 @@ fun RemotePanelEditor(
     if (LocalMotionActive.current && confirmReset) MotionAlertDialog(onDismissRequest = { confirmReset = false }, title = { Text(stringResource(R.string.panel_restore_default)) },
         text = { Text(stringResource(R.string.panel_restore_confirm)) },
         confirmButton = {
-            FilledTonalButton(
+            Button(
                 onClick = { update(RemotePanelLayout()); confirmReset = false },
-                colors = ButtonDefaults.filledTonalButtonColors(
-                    containerColor = MaterialTheme.colorScheme.errorContainer,
-                    contentColor = MaterialTheme.colorScheme.onErrorContainer
-                ),
+                colors = expressiveDestructiveButtonColors(),
+                modifier = Modifier.heightIn(min = 48.dp),
                 shapes = ButtonDefaults.shapes()
             ) { Text(stringResource(R.string.panel_restore_default)) }
         },
-        dismissButton = { TextButton(onClick = { confirmReset = false }, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.common_cancel)) } })
+        dismissButton = { TextButton(onClick = { confirmReset = false }, modifier = Modifier.heightIn(min = 48.dp), shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.common_cancel)) } })
 }
 
 /** A key preview with the same circle and label as the panel; the corner mark shows whether it is on the panel. */

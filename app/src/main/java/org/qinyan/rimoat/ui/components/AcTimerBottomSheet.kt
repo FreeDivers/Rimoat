@@ -175,17 +175,7 @@ fun AcTimerBottomSheet(options: List<Int>, currentMinutes: Int, powerOn: Boolean
                     }
                 }
             }
-            val presetShapes = ToggleButtonShapes(
-                shape = CircleShape,
-                pressedShape = RoundedCornerShape(14.dp),
-                checkedShape = CircleShape
-            )
-            val presetColors = ToggleButtonDefaults.colors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                contentColor = MaterialTheme.colorScheme.onSurface,
-                checkedContainerColor = MaterialTheme.colorScheme.primary,
-                checkedContentColor = MaterialTheme.colorScheme.onPrimary
-            )
+            val presetColors = expressiveToggleButtonColors()
             val presetScroll = rememberScrollState()
             val presetPadding = PaddingValues(
                 horizontal = TimerPresetRigidHorizontalPadding,
@@ -215,7 +205,6 @@ fun AcTimerBottomSheet(options: List<Int>, currentMinutes: Int, powerOn: Boolean
                                 onCheckedChange = { select(options.indexOf(preset)) },
                                 enabled = !sending,
                                 interactionSource = interactionSource,
-                                shapes = presetShapes,
                                 colors = presetColors,
                                 contentPadding = presetPadding,
                                 modifier = Modifier.heightIn(min = 48.dp)

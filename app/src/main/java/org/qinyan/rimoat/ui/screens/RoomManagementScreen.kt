@@ -420,8 +420,8 @@ fun RoomManagementScreen(viewModel: RoomViewModel, onBack: () -> Unit) {
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { editingBusy = true; editingError = null; viewModel.editRoom(oldName, name, onError = { editingError = it; editingBusy = false }) { if (selected == oldName && oldName != null) selected = name.trim(); edit = false } }, enabled = !editingBusy && name.isNotBlank(), shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.screen_save)) } },
-        dismissButton = { TextButton(onClick = { edit = false }, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.screen_cancel)) } })
+        confirmButton = { Button(onClick = { editingBusy = true; editingError = null; viewModel.editRoom(oldName, name, onError = { editingError = it; editingBusy = false }) { if (selected == oldName && oldName != null) selected = name.trim(); edit = false } }, enabled = !editingBusy && name.isNotBlank(), modifier = Modifier.heightIn(min = 48.dp), shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.screen_save)) } },
+        dismissButton = { TextButton(onClick = { edit = false }, modifier = Modifier.heightIn(min = 48.dp), shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.screen_cancel)) } })
     if (active) removing?.let { room -> MotionAlertDialog(
         onDismissRequest = { if (!removingBusy) removing = null },
         title = { Text(stringResource(R.string.screen_remove_room_question, room)) },
@@ -433,9 +433,9 @@ fun RoomManagementScreen(viewModel: RoomViewModel, onBack: () -> Unit) {
                 }
             }
         },
-        confirmButton = { TextButton(
+        confirmButton = { Button(
             onClick = {
-                if (removingBusy) return@TextButton
+                if (removingBusy) return@Button
                 removingBusy = true
                 removingError = null
                 val remaining = rooms.filterNot { it == room }
@@ -445,10 +445,11 @@ fun RoomManagementScreen(viewModel: RoomViewModel, onBack: () -> Unit) {
                 }
             },
             enabled = !removingBusy,
-            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+            colors = expressiveDestructiveButtonColors(),
+            modifier = Modifier.heightIn(min = 48.dp),
             shapes = ButtonDefaults.shapes()
         ) { Text(stringResource(R.string.screen_remove)) } },
-        dismissButton = { TextButton(onClick = { removing = null }, enabled = !removingBusy, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.screen_cancel)) } }
+        dismissButton = { TextButton(onClick = { removing = null }, enabled = !removingBusy, modifier = Modifier.heightIn(min = 48.dp), shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.screen_cancel)) } }
     ) }
     if (active) remotes.firstOrNull { it.id == movingRemote }?.let { remote ->
         MotionAlertDialog(onDismissRequest = { movingRemote = null }, title = { Text(stringResource(R.string.screen_move_to_room)) },

@@ -56,7 +56,7 @@ internal fun WizardAddKeyDialog(
             )
         },
         confirmButton = {
-            TextButton(
+            Button(
                 shapes = ButtonDefaults.shapes(),
                 onClick = {
                     dialogKeyboard?.hide()
@@ -65,7 +65,6 @@ internal fun WizardAddKeyDialog(
                     onDismiss()
                 },
                 enabled = keyName.isNotBlank(),
-
                 modifier = Modifier.heightIn(min = 48.dp)
             ) { Text(stringResource(R.string.screen_add)) }
         },

@@ -465,7 +465,7 @@ fun ConfirmRemoteView(
                 }
             },
             confirmButton = {
-                TextButton(
+                Button(
                     onClick = {
                         onRoomChange(roomDraft)
                         showRoomDialog = false

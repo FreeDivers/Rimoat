@@ -38,6 +38,7 @@ import org.qinyan.rimoat.data.update.AppUpdateRepository
 import org.qinyan.rimoat.data.update.ReleaseAsset
 import org.qinyan.rimoat.data.update.UpdateFailure
 import org.qinyan.rimoat.data.update.UpdateInstaller
+import org.qinyan.rimoat.ui.components.expressiveDestructiveButtonColors
 import org.qinyan.rimoat.ui.motion.AppMotion
 import org.qinyan.rimoat.ui.motion.ExpandSection
 import org.qinyan.rimoat.ui.motion.InlineNotice
@@ -164,14 +165,14 @@ internal fun AppUpdateDialog(
             val fadeSpec = AppMotion.current.fastEffectsSpec<Float>()
             StateFade(action, contentKey = { it?.first }, enterSpec = fadeSpec, exitSpec = fadeSpec) { currentAction ->
                 currentAction?.let { (label, callback) ->
-                    Button(onClick = callback, shapes = ButtonDefaults.shapes()) {
+                    Button(onClick = callback, modifier = Modifier.heightIn(min = 48.dp), shapes = ButtonDefaults.shapes()) {
                         Text(stringResource(label))
                     }
                 }
             }
         },
         dismissButton = {
-            TextButton(onClick = onCancel, shapes = ButtonDefaults.shapes()) {
+            TextButton(onClick = onCancel, modifier = Modifier.heightIn(min = 48.dp), shapes = ButtonDefaults.shapes()) {
                 Text(stringResource(R.string.cancel))
             }
         },
@@ -199,10 +200,7 @@ internal fun AppUpdateDialog(
                         confirmCancel = false
                         onCancel()
                     },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError,
-                    ),
+                    colors = expressiveDestructiveButtonColors(),
                     modifier = Modifier.heightIn(min = 48.dp),
                     shapes = ButtonDefaults.shapes(),
                 ) { Text(stringResource(R.string.update_cancel_confirm_action)) }

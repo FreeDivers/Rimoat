@@ -19,6 +19,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -26,7 +27,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ToggleButton
-import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -65,18 +65,9 @@ fun RoomPickerField(
     val choices = remember(rooms, room, createdRooms) {
         listOf("") + (rooms + createdRooms + room).filter { it.isNotBlank() }.distinct()
     }
-    val colorScheme = MaterialTheme.colorScheme
     val inDialog = LocalExpressiveDialogSurface.current
-    val uncheckedContainerColor = if (inDialog) {
-        ExpressiveSurface.dialogCard
-    } else {
-        colorScheme.surfaceContainerHigh
-    }
-    val chipColors = ToggleButtonDefaults.colors(
-        containerColor = uncheckedContainerColor,
-        contentColor = colorScheme.onSurface,
-        checkedContainerColor = colorScheme.primary,
-        checkedContentColor = colorScheme.onPrimary
+    val chipColors = expressiveToggleButtonColors(
+        containerColor = if (inDialog) null else MaterialTheme.colorScheme.surfaceContainerHigh
     )
     val scrollState = rememberScrollState()
 
@@ -160,7 +151,7 @@ fun RoomPickerField(
                 }
             },
             confirmButton = {
-                TextButton(
+                Button(
                     onClick = {
                         val resolved = resolveRoomName(name, choices)
                         if (resolved.isNotBlank()) {
@@ -170,6 +161,7 @@ fun RoomPickerField(
                         creating = false
                     },
                     enabled = name.isNotBlank(),
+                    modifier = Modifier.heightIn(min = 48.dp),
                     shapes = ButtonDefaults.shapes()
                 ) {
                     Text(stringResource(R.string.screen_save))
@@ -178,6 +170,7 @@ fun RoomPickerField(
             dismissButton = {
                 TextButton(
                     onClick = { creating = false },
+                    modifier = Modifier.heightIn(min = 48.dp),
                     shapes = ButtonDefaults.shapes()
                 ) {
                     Text(stringResource(R.string.screen_cancel))

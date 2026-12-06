@@ -48,17 +48,7 @@ internal fun NumpadToggle(checked: Boolean, modifier: Modifier = Modifier, onChe
     ToggleButton(
         checked = checked,
         onCheckedChange = onCheckedChange,
-        shapes = ToggleButtonShapes(
-            shape = CircleShape,
-            pressedShape = RoundedCornerShape(14.dp),
-            checkedShape = CircleShape
-        ),
-        colors = ToggleButtonDefaults.colors(
-            containerColor = ExpressiveSurface.card,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            checkedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-            checkedContentColor = MaterialTheme.colorScheme.onPrimaryContainer
-        ),
+        colors = expressiveToggleButtonColors(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
         modifier = modifier.heightIn(min = 48.dp).semantics { contentDescription = label }
     ) {

@@ -56,6 +56,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.unit.DpSize
 import androidx.glance.appwidget.compose
 import androidx.compose.foundation.shape.RoundedCornerShape
+import org.qinyan.rimoat.ui.components.expressiveToggleButtonColors
 import org.qinyan.rimoat.ui.components.ActionIconButton
 import org.qinyan.rimoat.ui.components.TwoPaneLayout
 import org.qinyan.rimoat.ui.components.rememberWideLayout
@@ -339,14 +340,17 @@ internal fun WidgetConfigurationContent(
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 ConfigurationHeading(R.string.widget_button_layout)
                                 FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    val layoutToggleColors = expressiveToggleButtonColors()
                                     ToggleButton(checked = draft.arrangement == WidgetArrangement.GRID,
                                         enabled = !saving,
+                                        colors = layoutToggleColors,
                                         onCheckedChange = { change(draft.copy(arrangement = WidgetArrangement.GRID)) },
                                         modifier = Modifier.heightIn(min = 48.dp).semantics {
                                             selected = draft.arrangement == WidgetArrangement.GRID; role = Role.RadioButton
                                         }) { Text(stringResource(R.string.widget_grid)) }
                                     ToggleButton(checked = draft.arrangement == WidgetArrangement.LIST,
                                         enabled = !saving,
+                                        colors = layoutToggleColors,
                                         onCheckedChange = { change(draft.copy(arrangement = WidgetArrangement.LIST)) },
                                         modifier = Modifier.heightIn(min = 48.dp).semantics {
                                             selected = draft.arrangement == WidgetArrangement.LIST; role = Role.RadioButton

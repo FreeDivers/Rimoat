@@ -2,7 +2,9 @@
 
 package org.qinyan.rimoat.ui.screens
 
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import org.qinyan.rimoat.ui.components.expressiveDestructiveButtonColors
 import org.qinyan.rimoat.ui.components.rememberWideLayout
 import org.qinyan.rimoat.R
 import org.qinyan.rimoat.i18n.AppError
@@ -118,13 +120,13 @@ fun AddRemoteScreen(
         title = { Text(stringResource(R.string.pairing_restart)) },
         text = { Text(stringResource(R.string.pairing_restart_message)) },
         confirmButton = {
-            androidx.compose.material3.TextButton(
-
+            Button(
                 onClick = {
                     HapticHelper.performRemoteClick(haptic, context)
                     showRestart = false
                     viewModel.restartMatching()
                 },
+                colors = expressiveDestructiveButtonColors(),
                 modifier = Modifier.heightIn(min = 48.dp),
                 shapes = ButtonDefaults.shapes()
             ) { Text(stringResource(R.string.pairing_restart)) }
