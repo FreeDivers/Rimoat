@@ -534,7 +534,7 @@ private fun HomeSearchRoomSubView(
             Spacer(Modifier.width(8.dp))
             FilledTonalButton(
                 onClick = onManageRoomsClick,
-                modifier = Modifier.heightIn(min = 40.dp).testTag("home_search_manage_rooms"),
+                modifier = Modifier.heightIn(min = 48.dp).testTag("home_search_manage_rooms"),
                 shapes = ButtonDefaults.shapes()
             ) {
                 Text(stringResource(R.string.search_manage_rooms))

@@ -431,7 +431,7 @@ private fun ChannelChoice(
     onClick: () -> Unit,
     footer: (@Composable ColumnScope.() -> Unit)? = null
 ) {
-    SingleChoiceListItem(
+    ExpressiveSingleChoiceRow(
         title = title,
         selected = selected,
         onClick = onClick,

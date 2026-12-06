@@ -119,7 +119,7 @@ internal fun SerialIrSettingsForm(
                                 verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap)
                             ) {
                                 moduleEntries.forEachIndexed { index, option ->
-                                    SingleChoiceListItem(
+                                    ExpressiveSingleChoiceRow(
                                         title = option.label,
                                         selected = module == option,
                                         enabled = !saving,

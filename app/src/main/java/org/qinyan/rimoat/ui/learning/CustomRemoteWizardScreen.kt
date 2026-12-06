@@ -1,5 +1,6 @@
 package org.qinyan.rimoat.ui.learning
 
+import org.qinyan.rimoat.ui.components.ExpressiveButtonLoadingIndicator
 import org.qinyan.rimoat.ui.components.contentWidth
 
 import org.qinyan.rimoat.R
@@ -890,10 +891,7 @@ internal fun LearningReviewContent(
                 StateFade(effectiveSaving, enterSpec = fadeSpec, exitSpec = fadeSpec) { saving ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (saving) {
-                            LoadingIndicator(
-                                modifier = Modifier.size(18.dp),
-                                color = LocalContentColor.current
-                            )
+                            ExpressiveButtonLoadingIndicator()
                             Spacer(modifier = Modifier.width(Spacing.small))
                             Text(savingLabel, style = MaterialTheme.typography.labelLarge)
                         } else {

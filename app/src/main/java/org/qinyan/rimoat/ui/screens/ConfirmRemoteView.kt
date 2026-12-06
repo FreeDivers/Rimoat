@@ -38,8 +38,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
-import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.LocalContentColor
+import org.qinyan.rimoat.ui.components.ExpressiveButtonLoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -426,10 +426,7 @@ fun ConfirmRemoteView(
                     StateFade(effectiveSaving, enterSpec = fadeSpec, exitSpec = fadeSpec) { saving ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             if (saving) {
-                                LoadingIndicator(
-                                    modifier = Modifier.size(18.dp),
-                                    color = LocalContentColor.current
-                                )
+                                ExpressiveButtonLoadingIndicator()
                                 Spacer(modifier = Modifier.width(Spacing.small))
                                 Text(
                                     text = stringResource(R.string.screen_saving),

@@ -56,6 +56,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.unit.DpSize
 import androidx.glance.appwidget.compose
 import androidx.compose.foundation.shape.RoundedCornerShape
+import org.qinyan.rimoat.ui.components.ActionIconButton
 import org.qinyan.rimoat.ui.components.TwoPaneLayout
 import org.qinyan.rimoat.ui.components.rememberWideLayout
 import org.qinyan.rimoat.ui.components.recordItems
@@ -183,7 +184,9 @@ internal fun WidgetConfigurationContent(
     Scaffold(
         containerColor = ExpressiveSurface.canvas,
         topBar = { ExpressiveCompactTopBar(title = title, navigationIcon = {
-            IconButton(onClick = onCancel, shapes = IconButtonDefaults.shapes(), enabled = !saving) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.widget_cancel_config)) }
+            ActionIconButton(stringResource(R.string.widget_cancel_config), onClick = onCancel, enabled = !saving) {
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null)
+            }
         }, actions = { if (wide && showActions) actions() }) },
         bottomBar = {
             ExpandSection(visible = !wide && showActions) {
@@ -293,14 +296,14 @@ internal fun WidgetConfigurationContent(
                                 val controls: @Composable () -> Unit = {
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         if (kind != WidgetKind.SINGLE) {
-                                            IconButton(shapes = IconButtonDefaults.shapes(), enabled = index > 0 && !saving, onClick = {
+                                            ActionIconButton(stringResource(R.string.widget_move_up, label), enabled = index > 0 && !saving, onClick = {
                                                 val next = draft.shortcuts.toMutableList(); java.util.Collections.swap(next, index, index - 1); change(draft.copy(shortcuts = next))
-                                            }) { Icon(Icons.Rounded.ArrowUpward, stringResource(R.string.widget_move_up, label)) }
-                                            IconButton(shapes = IconButtonDefaults.shapes(), enabled = index < draft.shortcuts.lastIndex && !saving, onClick = {
+                                            }) { Icon(Icons.Rounded.ArrowUpward, contentDescription = null) }
+                                            ActionIconButton(stringResource(R.string.widget_move_down, label), enabled = index < draft.shortcuts.lastIndex && !saving, onClick = {
                                                 val next = draft.shortcuts.toMutableList(); java.util.Collections.swap(next, index, index + 1); change(draft.copy(shortcuts = next))
-                                            }) { Icon(Icons.Rounded.ArrowDownward, stringResource(R.string.widget_move_down, label)) }
-                                            IconButton(shapes = IconButtonDefaults.shapes(), enabled = !saving, onClick = { change(draft.copy(shortcuts = draft.shortcuts - shortcut)) }) { Icon(Icons.Rounded.Close, stringResource(R.string.widget_remove_button, label)) }
-                                        } else IconButton(shapes = IconButtonDefaults.shapes(), enabled = !saving, onClick = { chooseRemoteId = draft.remoteId; choosing = true }) { Icon(Icons.Rounded.Edit, stringResource(R.string.widget_change_button)) }
+                                            }) { Icon(Icons.Rounded.ArrowDownward, contentDescription = null) }
+                                            ActionIconButton(stringResource(R.string.widget_remove_button, label), enabled = !saving, onClick = { change(draft.copy(shortcuts = draft.shortcuts - shortcut)) }) { Icon(Icons.Rounded.Close, contentDescription = null) }
+                                        } else ActionIconButton(stringResource(R.string.widget_change_button), enabled = !saving, onClick = { chooseRemoteId = draft.remoteId; choosing = true }) { Icon(Icons.Rounded.Edit, contentDescription = null) }
                                     }
                                 }
                                 ExpressiveSegmentedSurface(index = index, count = draft.shortcuts.size) {

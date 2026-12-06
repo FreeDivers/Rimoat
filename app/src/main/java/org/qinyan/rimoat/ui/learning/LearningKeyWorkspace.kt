@@ -9,6 +9,7 @@ import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.animateColorAsState
 import org.qinyan.rimoat.ui.HapticHelper
+import org.qinyan.rimoat.ui.components.ExpressiveButtonLoadingIndicator
 import org.qinyan.rimoat.ui.motion.AppMotion
 import org.qinyan.rimoat.ui.motion.ExpandSection
 import org.qinyan.rimoat.ui.motion.InlineNotice
@@ -390,7 +391,7 @@ internal fun LearningKeyActions(
                                 }
                                 StateFade(page.isTestingTransmit) { testing ->
                                     Row(verticalAlignment = Alignment.CenterVertically) {
-                                        if (testing) LoadingIndicator(Modifier.size(20.dp))
+                                        if (testing) ExpressiveButtonLoadingIndicator()
                                         else Icon(Icons.Rounded.PlayArrow, null, Modifier.size(20.dp))
                                         Spacer(Modifier.width(Spacing.small))
                                         Text(if (testing) sendingLabel else testLabel)

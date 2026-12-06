@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.window.DialogProperties
+import org.qinyan.rimoat.ui.components.ExpressiveButtonLoadingIndicator
 import org.qinyan.rimoat.ui.components.TwoPaneLayout
 import org.qinyan.rimoat.ui.components.isWideLayout
 import androidx.compose.foundation.layout.Column
@@ -43,7 +44,6 @@ import androidx.compose.material3.AlertDialogDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -464,7 +464,7 @@ fun SingleButtonLearningDialogContent(
                         is LearningState.Captured -> {
                             FilledTonalButton(onClick = { onTestEmit(state.signal) }, shapes = ButtonDefaults.shapes(),
                                 enabled = actionsEnabled, modifier = Modifier.heightIn(min = 48.dp)) {
-                                if (isTesting) LoadingIndicator(Modifier.size(20.dp))
+                                if (isTesting) ExpressiveButtonLoadingIndicator()
                                 else Icon(Icons.Rounded.PlayArrow, null, Modifier.size(20.dp))
                                 Spacer(Modifier.width(8.dp))
                                 Text(stringResource(if (isTesting) R.string.screen_testing_transmit else R.string.screen_test_transmit))
@@ -472,7 +472,7 @@ fun SingleButtonLearningDialogContent(
                             Button(onClick = { onSave(state.signal) }, shapes = ButtonDefaults.shapes(),
                                 enabled = actionsEnabled, modifier = Modifier.heightIn(min = 48.dp)) {
                                 if (isSaving) {
-                                    LoadingIndicator(Modifier.size(20.dp))
+                                    ExpressiveButtonLoadingIndicator()
                                     Spacer(Modifier.width(8.dp))
                                 }
                                 Text(stringResource(if (isSaving) R.string.screen_saving_progress else R.string.screen_save_button))
