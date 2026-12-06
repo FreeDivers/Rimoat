@@ -135,7 +135,12 @@ fun BrandSelectionView(
                                                         modifier = Modifier
                                                             .weight(1f)
                                                             .semantics(mergeDescendants = true) { role = Role.Button },
-                                                        colors = CardDefaults.cardColors(containerColor = ExpressiveSurface.card)
+                                                        colors = CardDefaults.cardColors(
+                                                            containerColor = ExpressiveSurface.card,
+                                                            contentColor = MaterialTheme.colorScheme.onSurface,
+                                                            disabledContainerColor = ExpressiveSurface.card,
+                                                            disabledContentColor = MaterialTheme.colorScheme.onSurface
+                                                        )
                                                     ) {
                                                         Column(Modifier.fillMaxWidth().heightIn(min = 92.dp).padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally,
                                                             verticalArrangement = Arrangement.Center) {

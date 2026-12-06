@@ -121,9 +121,13 @@ class AddRemoteViewModel(
         persistProgress()
     }
     private fun persistProgress() = progressStore.persistProgress()
-    private fun observationsFor(remoteId: String, buttons: List<RemoteButton>): Map<String, PairingObservation> {
+    private fun observationsFor(
+        remoteId: String,
+        buttons: List<RemoteButton>,
+        brandIdx: Int? = _uiState.value.selectedBrand?.brandIdx
+    ): Map<String, PairingObservation> {
         val state = _uiState.value
-        val key = brandKey(state.selectedCategory?.id ?: return emptyMap(), state.selectedBrand?.brandIdx ?: return emptyMap())
+        val key = brandKey(state.selectedCategory?.id ?: return emptyMap(), brandIdx ?: return emptyMap())
         val brand = progress.brands[key] ?: return emptyMap()
         val legacy = brand.verified[remoteId].orEmpty().mapValues { PairingObservation(it.value, PairingResult.VALID, sent = true) }
         val records = legacy + brand.observations[remoteId].orEmpty()
@@ -131,8 +135,12 @@ class AddRemoteViewModel(
             records[button.id]?.takeIf { it.fingerprint == pairingFingerprint(button) }?.let { button.id to it }
         }.toMap()
     }
-    private fun verifiedFor(remoteId: String, buttons: List<RemoteButton>): Set<String> {
-        val records = observationsFor(remoteId, buttons)
+    private fun verifiedFor(
+        remoteId: String,
+        buttons: List<RemoteButton>,
+        brandIdx: Int? = _uiState.value.selectedBrand?.brandIdx
+    ): Set<String> {
+        val records = observationsFor(remoteId, buttons, brandIdx)
         return buttons.filter { records[it.id]?.result == PairingResult.VALID }.map { it.id }.toSet()
     }
     private fun recordObservation(button: RemoteButton, observation: PairingObservation) {
@@ -157,6 +165,7 @@ class AddRemoteViewModel(
     private val preparedModels = mutableMapOf<String, PreparedModelData>()
     private val profileButtonsCache = mutableMapOf<String, List<RemoteButton>>()
     private var pendingModelIndex: Int? = null
+    private var pendingBrandKey: String? = null
     private var loadingIndicatorJob: Job? = null
 
     private fun clearModelCaches() {
@@ -186,12 +195,14 @@ class AddRemoteViewModel(
     private var retryAction: (() -> Unit)? = null
     private val saving: Boolean get() = _uiState.value.isSaving
     private val isSwitchingModel: Boolean get() = pendingModelIndex != null
+    private val isSelectingBrand: Boolean get() = pendingBrandKey != null
     private fun cancelLoad(): Int {
         loadJob?.cancel()
         loadJob = null
         loadingIndicatorJob?.cancel()
         loadingIndicatorJob = null
         pendingModelIndex = null
+        pendingBrandKey = null
         return ++loadEpoch
     }
     private var testJob: Job? = null
@@ -426,26 +437,35 @@ class AddRemoteViewModel(
     fun selectBrand(brand: IrBrand, restoredStep: AddRemoteStep = AddRemoteStep.WIZARD) {
         val category = _uiState.value.selectedCategory ?: return
         if (saving) return
+        val targetKey = brandKey(category.id, brand.brandIdx)
+        if (pendingBrandKey == targetKey && _uiState.value.step != AddRemoteStep.WIZARD) return
         restoring = false
         checkpoint()
         onScreenStopped()
         clearModelCaches()
-        val saved = progress.brands[brandKey(category.id, brand.brandIdx)]
+        val saved = progress.brands[targetKey]
         val epoch = cancelLoad()
-        loadJob = viewModelScope.launch {
-            _uiState.update {
-                it.copy(
-                    selectedBrand = brand, remotes = emptyList(),
-                    verifiedFunctions = emptySet(), observations = emptyMap(), distinguishingKeys = emptySet(), testedButton = null, canConfirmTest = false,
-                    isLoading = true,
-                    error = null,
-                    errorAction = null
-                )
+        pendingBrandKey = targetKey
+        val currentState = _uiState.value
+        if (currentState.error != null || currentState.errorAction != null) {
+            _uiState.update { it.copy(error = null, errorAction = null) }
+        }
+        if (!currentState.isLoading) {
+            loadingIndicatorJob = viewModelScope.launch {
+                kotlinx.coroutines.delay(LOADING_INDICATOR_DELAY_MS)
+                if (epoch == loadEpoch && pendingBrandKey == targetKey) {
+                    _uiState.update { it.copy(isLoading = true) }
+                }
             }
+        }
+        loadJob = viewModelScope.launch {
             try {
                 val remotes = irDbRepository.getRemotesForBrand(category.id, brand.brandIdx)
                 if (epoch != loadEpoch) return@launch
                 if (remotes.isEmpty()) {
+                    pendingBrandKey = null
+                    loadingIndicatorJob?.cancel()
+                    loadingIndicatorJob = null
                     _uiState.update {
                         it.copy(
                             isLoading = false,
@@ -470,9 +490,14 @@ class AddRemoteViewModel(
                     allPreviewButtons = previewKeys,
                     distinguishingKeys = distinctions
                 )
+                val allKeys = previewKeys + listOfNotNull(primaryKey, secondaryKey)
+                pendingBrandKey = null
+                loadingIndicatorJob?.cancel()
+                loadingIndicatorJob = null
                 _uiState.update {
                     it.copy(
                         step = restoredStep,
+                        selectedBrand = brand,
                         remotes = remotes,
                         currentRemoteIndex = restoredIndex,
                         primaryTestKey = primaryKey,
@@ -480,15 +505,22 @@ class AddRemoteViewModel(
                         allPreviewButtons = previewKeys,
                         customRemoteName = saved?.name.orEmpty(),
                         defaultRemoteName = defaultName.takeIf { saved?.name.isNullOrBlank() },
-                        verifiedFunctions = verifiedFor(firstRemote.remoteId, previewKeys + listOfNotNull(primaryKey, secondaryKey)),
-                        observations = observationsFor(firstRemote.remoteId, previewKeys + listOfNotNull(primaryKey, secondaryKey)),
+                        verifiedFunctions = verifiedFor(firstRemote.remoteId, allKeys, brand.brandIdx),
+                        observations = observationsFor(firstRemote.remoteId, allKeys, brand.brandIdx),
                         distinguishingKeys = distinctions,
-                        isLoading = false
+                        testedButton = null,
+                        canConfirmTest = false,
+                        isLoading = false,
+                        error = null,
+                        errorAction = null
                     )
                 }
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
                 if (epoch == loadEpoch) {
+                    pendingBrandKey = null
+                    loadingIndicatorJob?.cancel()
+                    loadingIndicatorJob = null
                     retryAction = { selectBrand(brand, restoredStep) }
                     val mapped = e.toAppError(R.string.control_unknown_error, ErrorAction.Retry)
                         .wrapped(R.string.msg_codes_load_failed, ErrorAction.Retry)
@@ -506,7 +538,7 @@ class AddRemoteViewModel(
 
     private val testPressCounts = mutableMapOf<String, Int>()
     fun testSignal(button: RemoteButton) {
-        if (_uiState.value.isSendingTest || _uiState.value.isLoading || isSwitchingModel || _uiState.value.step != AddRemoteStep.WIZARD) return
+        if (_uiState.value.isSendingTest || _uiState.value.isLoading || isSwitchingModel || isSelectingBrand || _uiState.value.step != AddRemoteStep.WIZARD) return
         val modelId = _uiState.value.currentRemote?.remoteId ?: return
         val epoch = ++testEpoch
         val logBefore = _feedback.value
@@ -616,7 +648,7 @@ class AddRemoteViewModel(
 
     private fun updateModelIndex(newIndex: Int) {
         val state = _uiState.value
-        if (state.isSendingTest || state.isSaving || (state.isLoading && !isSwitchingModel)) return
+        if (state.isSendingTest || state.isSaving || isSelectingBrand || (state.isLoading && !isSwitchingModel)) return
         val remotes = state.remotes
         val model = remotes.getOrNull(newIndex) ?: return
         if (newIndex == state.currentRemoteIndex && !isSwitchingModel) return
@@ -634,7 +666,7 @@ class AddRemoteViewModel(
             _uiState.update { it.copy(error = null, errorAction = null) }
         }
         loadingIndicatorJob = viewModelScope.launch {
-            kotlinx.coroutines.delay(MODEL_SWITCH_LOADING_DELAY_MS)
+            kotlinx.coroutines.delay(LOADING_INDICATOR_DELAY_MS)
             if (epoch == loadEpoch && pendingModelIndex == newIndex) {
                 _uiState.update { it.copy(isLoading = true) }
             }
@@ -673,7 +705,7 @@ class AddRemoteViewModel(
     }
 
     fun proceedToConfirm() {
-        if (_uiState.value.isSendingTest || _uiState.value.isLoading || isSwitchingModel) return
+        if (_uiState.value.isSendingTest || _uiState.value.isLoading || isSwitchingModel || isSelectingBrand) return
         _uiState.update { it.copy(step = AddRemoteStep.CONFIRM, error = null, errorAction = null) }
     }
 
@@ -691,7 +723,7 @@ class AddRemoteViewModel(
     fun saveRemote(displayedName: String? = null, onSaved: (RemoteProfile) -> Unit) {
         val state = _uiState.value
         val model = state.currentRemote ?: return
-        if (state.isSaving || state.isLoading || isSwitchingModel) return
+        if (state.isSaving || state.isLoading || isSwitchingModel || isSelectingBrand) return
         val epoch = ++saveEpoch
         _uiState.update { it.copy(isLoading = true, isSaving = true, error = null, errorAction = null) }
         saveJob = viewModelScope.launch {
@@ -821,7 +853,7 @@ class AddRemoteViewModel(
     }
 
     companion object {
-        private const val MODEL_SWITCH_LOADING_DELAY_MS = 180L
+        private const val LOADING_INDICATOR_DELAY_MS = 180L
     }
 
 }
