@@ -137,6 +137,7 @@ internal fun compactExtensionsFit(
     extensionCount: Int = rowGroups.sumOf { it.size },
     leadingItems: List<ExtensionLayoutItem> = emptyList()
 ): Boolean {
+    if (extensionCount !in 1..6 || width.value < 280f) return false
     val density = LocalDensity.current
     val measurer = rememberTextMeasurer()
     val style = MaterialTheme.typography.labelLarge

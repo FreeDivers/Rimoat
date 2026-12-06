@@ -74,11 +74,13 @@ import org.qinyan.rimoat.data.RemoteButton
 import org.qinyan.rimoat.data.RemoteProfile
 import org.qinyan.rimoat.ui.components.DpadController
 import org.qinyan.rimoat.ui.components.RemoteButtonView
-import org.qinyan.rimoat.ui.components.interpolatedShape
+import org.qinyan.rimoat.ui.components.rememberInterpolatedShape
 import org.qinyan.rimoat.ui.components.remoteKeyPressProgress
 import org.qinyan.rimoat.ui.components.remoteKeyPressScale
 import org.qinyan.rimoat.ui.components.rememberRemoteKeyController
+import org.qinyan.rimoat.ui.theme.EnsureSilentInteraction
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
+import org.qinyan.rimoat.ui.theme.ProvideStandardMotionScheme
 
 /**
  * TV Appliance Layout: Power/Source/Mute -> D-Pad -> Back/Home/Menu -> Vol & Ch -> Number Pad
@@ -304,8 +306,8 @@ private fun TvRockerCard(
     onRepeatButton: ((RemoteButton) -> Unit)?,
     onUnavailable: ((RemoteButton) -> Unit)?
 ) {
-    SoundEffectOnInteraction(enabled = false) {
-        MaterialTheme(motionScheme = MotionScheme.standard()) {
+    EnsureSilentInteraction {
+        ProvideStandardMotionScheme {
             Surface(
                 shape = ExpressiveShapeTokens.Rocker,
                 color = ExpressiveSurface.card,
@@ -350,6 +352,9 @@ private fun TvRockerCard(
     }
 }
 
+private val TvRockerTopShape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp, bottomStart = 12.dp, bottomEnd = 12.dp)
+private val TvRockerBottomShape = RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp, bottomStart = 32.dp, bottomEnd = 32.dp)
+
 @Composable
 private fun TvRockerHalf(
     label: String,
@@ -384,16 +389,13 @@ private fun TvRockerHalf(
         enabled -> MaterialTheme.colorScheme.onSurface
         else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
     }
-    val shape = if (isTop) {
-        RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp, bottomStart = 12.dp, bottomEnd = 12.dp)
-    } else {
-        RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp, bottomStart = 32.dp, bottomEnd = 32.dp)
-    }
+    val restingShape = if (isTop) TvRockerTopShape else TvRockerBottomShape
+    val pressShape = rememberInterpolatedShape(restingShape, ExpressiveShapeTokens.Tile20, pressProgress)
     Surface(
         onClick = controller.click,
         enabled = acceptsClick,
         interactionSource = interactionSource,
-        shape = interpolatedShape(shape, RoundedCornerShape(20.dp), pressProgress.value),
+        shape = pressShape,
         color = Color.Transparent,
         border = if (isLearningMode) BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)) else null,
         modifier = controller.hapticModifier

@@ -82,6 +82,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -99,6 +100,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -165,6 +167,16 @@ private data class FlightTargetMeasurement(
     val count: Int
 )
 
+private class HomeScrollAnchor(
+    var remoteId: String? = null,
+    var offset: Int = 0
+)
+
+private val HomeScrollAnchorSaver = listSaver<HomeScrollAnchor, Any?>(
+    save = { listOf(it.remoteId, it.offset) },
+    restore = { HomeScrollAnchor(it.getOrNull(0) as? String, (it.getOrNull(1) as? Int) ?: 0) }
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RemoteListScreen(
@@ -193,26 +205,19 @@ fun RemoteListScreen(
     val gridState = rememberLazyGridState()
     val filtersScroll = rememberScrollState()
     var previousWide by rememberSaveable { mutableStateOf(wide) }
-    var anchorRemoteId by rememberSaveable { mutableStateOf<String?>(null) }
-    var anchorOffset by rememberSaveable { mutableIntStateOf(0) }
+    val scrollAnchor = rememberSaveable(saver = HomeScrollAnchorSaver) { HomeScrollAnchor() }
     val screenActive = LocalMotionActive.current
     val remotes by viewModel.filteredRemotes.collectAsStateWithLifecycle()
-    val searchResults by viewModel.searchResults.collectAsStateWithLifecycle()
-    val roomSearchResults by viewModel.roomSearchResults.collectAsStateWithLifecycle()
-    val brandSearchResults by viewModel.brandSearchResults.collectAsStateWithLifecycle()
-    val selectedSearchFilters by viewModel.selectedSearchFilters.collectAsStateWithLifecycle()
-    val activeSearchRoom by viewModel.activeSearchRoom.collectAsStateWithLifecycle()
-    val activeRoomRemotes by viewModel.activeRoomRemotes.collectAsStateWithLifecycle()
     val currentRemotes by rememberUpdatedState(remotes)
 
     LaunchedEffect(wide) {
         if (previousWide != wide) {
-            homeAnchorIndex(currentRemotes, anchorRemoteId)?.let { index ->
-                if (wide) gridState.scrollToItem(index, anchorOffset) else listState.scrollToItem(index, anchorOffset)
+            homeAnchorIndex(currentRemotes, scrollAnchor.remoteId)?.let { index ->
+                if (wide) gridState.scrollToItem(index, scrollAnchor.offset) else listState.scrollToItem(index, scrollAnchor.offset)
             }
             if (currentRemotes.isEmpty()) {
-                anchorRemoteId = null
-                anchorOffset = 0
+                scrollAnchor.remoteId = null
+                scrollAnchor.offset = 0
             }
             previousWide = wide
         }
@@ -221,16 +226,16 @@ fun RemoteListScreen(
             else listState.layoutInfo.visibleItemsInfo.firstOrNull()?.let { it.key to listState.firstVisibleItemScrollOffset }
         }.collect { position ->
             if (position?.first is String) {
-                anchorRemoteId = position.first as String
-                anchorOffset = position.second
+                scrollAnchor.remoteId = position.first as String
+                scrollAnchor.offset = position.second
             } else if (currentRemotes.isEmpty()) {
-                anchorRemoteId = null
-                anchorOffset = 0
+                scrollAnchor.remoteId = null
+                scrollAnchor.offset = 0
             }
         }
     }
 
-    val allRemotes by viewModel.allRemotes.collectAsStateWithLifecycle()
+    val allRemotes by viewModel.visibleAllRemotes.collectAsStateWithLifecycle()
     val trulyEmpty = allRemotes.isEmpty()
     val snapEmptyTransition = !screenActive || flightRemoteId != null
     var lastObservedTrulyEmpty by remember { mutableStateOf(trulyEmpty) }
@@ -241,10 +246,13 @@ fun RemoteListScreen(
             emptyStateSnapKey++
         }
     }
-    val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val selectedCategory by viewModel.selectedCategory.collectAsStateWithLifecycle()
     val categories = remoteCategoryFilters
-    val categoryLabels = DeviceCategory.entries.associateWith { stringResource(it.homeLabelRes) }
+    val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    val categoryLabels = remember(configuration, context) {
+        DeviceCategory.entries.associateWith { context.getString(it.homeLabelRes) }
+    }
     LaunchedEffect(categoryLabels) { viewModel.setCategoryLabels(categoryLabels) }
     val catalogBrands by viewModel.catalogBrands.collectAsStateWithLifecycle()
     val layoutDirection = LocalLayoutDirection.current
@@ -259,9 +267,8 @@ fun RemoteListScreen(
         animationSpecForContentFadeIn = motion.defaultEffectsSpec(),
         animationSpecForContentFadeOut = motion.fastEffectsSpec()
     )
-    val context = LocalContext.current
     val hostFocusManager = LocalFocusManager.current
-    val textFieldState = rememberTextFieldState(initialText = searchQuery)
+    val textFieldState = rememberTextFieldState(initialText = viewModel.searchQuery.value)
     val collapsedTextFieldState = rememberTextFieldState()
     LaunchedEffect(collapsedTextFieldState) {
         snapshotFlow { collapsedTextFieldState.text.toString() }.collect { typed ->
@@ -278,9 +285,11 @@ fun RemoteListScreen(
             }
         }
     }
-    LaunchedEffect(searchQuery) {
-        if (textFieldState.text.toString() != searchQuery) {
-            textFieldState.setTextAndPlaceCursorAtEnd(searchQuery)
+    LaunchedEffect(viewModel, textFieldState) {
+        viewModel.searchQuery.collect { query ->
+            if (textFieldState.text.toString() != query) {
+                textFieldState.setTextAndPlaceCursorAtEnd(query)
+            }
         }
     }
 
@@ -381,14 +390,6 @@ fun RemoteListScreen(
                 searchBarState.animateToCollapsed()
             }
         }
-    }
-    BackHandler(
-        enabled = screenActive &&
-            !isExitingSearchForNavigation &&
-            searchBarState.currentValue == SearchBarValue.Expanded &&
-            activeSearchRoom != null
-    ) {
-        viewModel.closeSearchRoom()
     }
     BackHandler(enabled = screenActive && !trulyEmpty && fabMenuExpanded) {
         fabMenuExpanded = false
@@ -786,7 +787,7 @@ fun RemoteListScreen(
                     )
                 }
             ) { padding ->
-                BoxWithConstraints(
+                Box(
                     Modifier
                         .fillMaxSize()
                         .padding(padding)
@@ -1173,6 +1174,21 @@ fun RemoteListScreen(
             ProvideExpressiveCanvas {
                 SoundEffectOnInteraction(enabled = false) {
                     CompositionLocalProvider(LocalMotionActive provides (screenActive && !isExitingSearchForNavigation)) {
+                        val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
+                        val searchResults by viewModel.searchResults.collectAsStateWithLifecycle()
+                        val roomSearchResults by viewModel.roomSearchResults.collectAsStateWithLifecycle()
+                        val brandSearchResults by viewModel.brandSearchResults.collectAsStateWithLifecycle()
+                        val selectedSearchFilters by viewModel.selectedSearchFilters.collectAsStateWithLifecycle()
+                        val activeSearchRoom by viewModel.activeSearchRoom.collectAsStateWithLifecycle()
+                        val activeRoomRemotes by viewModel.activeRoomRemotes.collectAsStateWithLifecycle()
+                        BackHandler(
+                            enabled = screenActive &&
+                                !isExitingSearchForNavigation &&
+                                searchBarState.currentValue == SearchBarValue.Expanded &&
+                                activeSearchRoom != null
+                        ) {
+                            viewModel.closeSearchRoom()
+                        }
                         Box(Modifier.fillMaxSize()) {
                             HomeSearchBody(
                                 searchQuery = searchQuery,

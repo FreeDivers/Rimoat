@@ -2,10 +2,12 @@
 
 package org.qinyan.rimoat.ui.screens
 
+import org.qinyan.rimoat.ui.components.LocalSettingsRowMaxWidth
 import org.qinyan.rimoat.ui.components.SettingsChoiceAction
 import org.qinyan.rimoat.ui.components.UpdateSettingsRow
 import org.qinyan.rimoat.ui.components.SettingsValueRow
 import org.qinyan.rimoat.ui.components.SettingsAction
+import org.qinyan.rimoat.ui.components.ContentMaxWidth
 import androidx.compose.material3.ripple
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -13,6 +15,7 @@ import org.qinyan.rimoat.ui.components.ExpressivePageTopBar
 import org.qinyan.rimoat.ui.components.ExpressiveSegmentedSurface
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 import org.qinyan.rimoat.ui.theme.ProvideExpressiveCanvas
+import org.qinyan.rimoat.ui.theme.ProvideStandardMotionScheme
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -189,15 +192,13 @@ internal fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, on
             ExpandSection(visible = transferBusy) {
                 LinearWavyProgressIndicator(Modifier.fillMaxWidth())
             }
+            ProvideStandardMotionScheme {
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                val portraitRowWidth = (minOf(maxWidth, ContentMaxWidth) - 32.dp).coerceAtLeast(0.dp)
                 val settingsItems: androidx.compose.foundation.lazy.LazyListScope.() -> Unit = {
                 item("appearance") { SettingsSection(stringResource(R.string.settings_group_appearance)) {
                     item { index, count ->
-                        val colorModeChoices = listOf(
-                            AppColorMode.SYSTEM to R.string.color_mode_system,
-                            AppColorMode.LIGHT to R.string.color_mode_light,
-                            AppColorMode.DARK to R.string.color_mode_dark
-                        )
+                        val colorModeChoices = SettingsColorModeChoices
                         val selectedColorMode = colorModeChoices.indexOfFirst { it.first == colorMode }.coerceAtLeast(0)
                         SettingsChoiceAction(
                             title = stringResource(R.string.settings_color_mode),
@@ -247,13 +248,7 @@ internal fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, on
                         )
                     }
                     item { index, count ->
-                        val languageChoices = listOf(
-                            "" to R.string.language_system,
-                            "zh-CN" to R.string.language_chinese,
-                            "zh-Hant" to R.string.settings_language_traditional_chinese,
-                            "en" to R.string.language_english,
-                            "ja" to R.string.language_japanese
-                        )
+                        val languageChoices = SettingsLanguageChoices
                         SettingsChoiceAction(
                             title = stringResource(R.string.settings_language),
                             icon = Icons.Rounded.Language,
@@ -386,12 +381,7 @@ internal fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, on
                 } }
                 item("rotation") { SettingsSection(stringResource(R.string.settings_group_rotation)) {
                     item { index, count ->
-                        val directionChoices = listOf(
-                            ScreenRotationDirection.REVERSE_PORTRAIT to R.string.rotation_direction_reverse_portrait,
-                            ScreenRotationDirection.SENSOR_PORTRAIT to R.string.rotation_direction_sensor_portrait,
-                            ScreenRotationDirection.LANDSCAPE to R.string.rotation_direction_landscape,
-                            ScreenRotationDirection.REVERSE_LANDSCAPE to R.string.rotation_direction_reverse_landscape
-                        )
+                        val directionChoices = SettingsDirectionChoices
                         val selectedDirection = directionChoices.indexOfFirst { it.first == rotationDirection }.coerceAtLeast(0)
                         SettingsChoiceAction(
                             title = stringResource(R.string.settings_rotation_direction),
@@ -451,11 +441,13 @@ internal fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, on
                                                 .fillMaxWidth()
                                                 .padding(start = 16.dp, end = 12.dp)
                                         ) {
+                                            val parentRowWidth = LocalSettingsRowMaxWidth.current
+                                            val nestedRowWidth = if (parentRowWidth != androidx.compose.ui.unit.Dp.Unspecified) {
+                                                (parentRowWidth - 28.dp).coerceAtLeast(0.dp)
+                                            } else androidx.compose.ui.unit.Dp.Unspecified
+                                            CompositionLocalProvider(LocalSettingsRowMaxWidth provides nestedRowWidth) {
                                             Column(Modifier.fillMaxWidth()) {
-                                                val conditionChoices = listOf(
-                                                    ScreenRotationCondition.EXTERNAL_ONLY to R.string.rotation_condition_external_only,
-                                                    ScreenRotationCondition.ALWAYS to R.string.rotation_condition_always
-                                                )
+                                                val conditionChoices = SettingsConditionChoices
                                                 val selectedCondition = conditionChoices.indexOfFirst { it.first == rotationCondition }.coerceAtLeast(0)
                                                 SettingsChoiceAction(
                                                     title = stringResource(R.string.settings_rotation_condition),
@@ -471,10 +463,7 @@ internal fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, on
                                                     modifier = Modifier.padding(horizontal = 16.dp),
                                                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f)
                                                 )
-                                                val scopeChoices = listOf(
-                                                    ScreenRotationScope.REMOTE_AND_MATCHING to R.string.rotation_scope_remote_and_matching,
-                                                    ScreenRotationScope.ALL_SCREENS to R.string.rotation_scope_all_screens
-                                                )
+                                                val scopeChoices = SettingsScopeChoices
                                                 val selectedScope = scopeChoices.indexOfFirst { it.first == rotationScope }.coerceAtLeast(0)
                                                 SettingsChoiceAction(
                                                     title = stringResource(R.string.settings_rotation_scope),
@@ -486,6 +475,7 @@ internal fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, on
                                                     segmented = false,
                                                     titleStyle = MaterialTheme.typography.bodyMedium
                                                 )
+                                            }
                                             }
                                         }
                                     }
@@ -584,16 +574,19 @@ internal fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, on
                     })
                 } else {
                     val portraitHost = rememberExpandScrollHost(portraitScroll, topMargin = 8.dp, bottomMargin = 24.dp)
-                    ProvideExpandScrollHost(portraitHost) {
-                        LazyColumn(
-                            Modifier.contentWidth().expandScrollViewport(portraitHost),
-                            state = portraitScroll,
-                            contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 24.dp),
-                            verticalArrangement = Arrangement.spacedBy(20.dp),
-                            content = settingsItems
-                        )
+                    CompositionLocalProvider(LocalSettingsRowMaxWidth provides portraitRowWidth) {
+                        ProvideExpandScrollHost(portraitHost) {
+                            LazyColumn(
+                                Modifier.contentWidth().expandScrollViewport(portraitHost),
+                                state = portraitScroll,
+                                contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 24.dp),
+                                verticalArrangement = Arrangement.spacedBy(20.dp),
+                                content = settingsItems
+                            )
+                        }
                     }
                 }
+            }
             }
         }
     }
@@ -642,6 +635,37 @@ internal fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, on
     }
     }
 }
+
+private val SettingsColorModeChoices = listOf(
+    AppColorMode.SYSTEM to R.string.color_mode_system,
+    AppColorMode.LIGHT to R.string.color_mode_light,
+    AppColorMode.DARK to R.string.color_mode_dark
+)
+
+private val SettingsLanguageChoices = listOf(
+    "" to R.string.language_system,
+    "zh-CN" to R.string.language_chinese,
+    "zh-Hant" to R.string.settings_language_traditional_chinese,
+    "en" to R.string.language_english,
+    "ja" to R.string.language_japanese
+)
+
+private val SettingsDirectionChoices = listOf(
+    ScreenRotationDirection.REVERSE_PORTRAIT to R.string.rotation_direction_reverse_portrait,
+    ScreenRotationDirection.SENSOR_PORTRAIT to R.string.rotation_direction_sensor_portrait,
+    ScreenRotationDirection.LANDSCAPE to R.string.rotation_direction_landscape,
+    ScreenRotationDirection.REVERSE_LANDSCAPE to R.string.rotation_direction_reverse_landscape
+)
+
+private val SettingsConditionChoices = listOf(
+    ScreenRotationCondition.EXTERNAL_ONLY to R.string.rotation_condition_external_only,
+    ScreenRotationCondition.ALWAYS to R.string.rotation_condition_always
+)
+
+private val SettingsScopeChoices = listOf(
+    ScreenRotationScope.REMOTE_AND_MATCHING to R.string.rotation_scope_remote_and_matching,
+    ScreenRotationScope.ALL_SCREENS to R.string.rotation_scope_all_screens
+)
 
 @Composable
 private fun currentTransmitterLabel(choice: ChannelChoice): String = stringResource(when (choice) {

@@ -185,7 +185,7 @@ fun AcTimerBottomSheet(options: List<Int>, currentMinutes: Int, powerOn: Boolean
             )
             ButtonGroup(
                 overflowIndicator = {},
-                modifier = Modifier.fillMaxWidth().scrollEdgeFade(presetScroll)
+                modifier = Modifier.fillMaxWidth().scrollEdgeFade(presetScroll, fadeColor = ExpressiveSurface.sheetContainer)
                     .horizontalScroll(presetScroll).selectableGroup(),
                 expandedRatio = 0.08f,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)

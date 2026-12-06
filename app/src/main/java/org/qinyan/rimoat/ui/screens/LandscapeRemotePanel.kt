@@ -402,7 +402,7 @@ private fun PanelScroll(tag: String, state: ScrollState, content: @Composable Co
     val expandScrollHost = rememberExpandScrollHost(state, topMargin = 8.dp, bottomMargin = 12.dp)
     Column(
         Modifier.fillMaxSize().testTag(tag).expandScrollViewport(expandScrollHost)
-            .then(if (tag == "remote_secondary") Modifier.scrollEdgeFade(state, vertical = true) else Modifier).verticalScroll(state).padding(vertical = 8.dp),
+            .then(if (tag == "remote_secondary") Modifier.scrollEdgeFade(state, vertical = true, fadeColor = ExpressiveSurface.canvas) else Modifier).verticalScroll(state).padding(vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {

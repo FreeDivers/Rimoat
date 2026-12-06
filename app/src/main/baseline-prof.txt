@@ -1,0 +1,66 @@
+# Rimoat Baseline Profile (Human-Readable Format)
+# Derived from real-device ART profile dumps on Snapdragon 8 Gen 3 (Android 16, 120Hz).
+# Precompiles hot startup, navigation, Compose, Material 3 Expressive, and screen paths
+# so sideloaded / release installs avoid interpreter/JIT jank on first visit.
+
+# App entry, navigation, and persistence hot paths
+Lorg/qinyan/rimoat/*;
+HSPLorg/qinyan/rimoat/*;->**(**)**
+Lorg/qinyan/rimoat/data/*;
+HSPLorg/qinyan/rimoat/data/*;->**(**)**
+Lorg/qinyan/rimoat/data/db/**;
+HSPLorg/qinyan/rimoat/data/db/**;->**(**)**
+Lorg/qinyan/rimoat/i18n/**;
+HSPLorg/qinyan/rimoat/i18n/**;->**(**)**
+Lorg/qinyan/rimoat/hardware/*;
+HSPLorg/qinyan/rimoat/hardware/*;->**(**)**
+
+# App UI: theme, motion primitives, shared components, screens, ViewModels
+Lorg/qinyan/rimoat/ui/*;
+HSPLorg/qinyan/rimoat/ui/*;->**(**)**
+Lorg/qinyan/rimoat/ui/theme/**;
+HSPLorg/qinyan/rimoat/ui/theme/**;->**(**)**
+Lorg/qinyan/rimoat/ui/motion/**;
+HSPLorg/qinyan/rimoat/ui/motion/**;->**(**)**
+Lorg/qinyan/rimoat/ui/components/**;
+HSPLorg/qinyan/rimoat/ui/components/**;->**(**)**
+Lorg/qinyan/rimoat/ui/screens/**;
+HSPLorg/qinyan/rimoat/ui/screens/**;->**(**)**
+Lorg/qinyan/rimoat/ui/viewmodel/**;
+HSPLorg/qinyan/rimoat/ui/viewmodel/**;->**(**)**
+Lorg/qinyan/rimoat/ui/learning/**;
+HSPLorg/qinyan/rimoat/ui/learning/**;->**(**)**
+
+# Material 3 Expressive & Compose hot rendering/layout/animation subpackages
+Landroidx/compose/material3/**;
+HSPLandroidx/compose/material3/**;->**(**)**
+Landroidx/compose/runtime/**;
+HSPLandroidx/compose/runtime/**;->**(**)**
+Landroidx/compose/animation/**;
+HSPLandroidx/compose/animation/**;->**(**)**
+Landroidx/compose/foundation/layout/**;
+HSPLandroidx/compose/foundation/layout/**;->**(**)**
+Landroidx/compose/foundation/lazy/**;
+HSPLandroidx/compose/foundation/lazy/**;->**(**)**
+Landroidx/compose/foundation/gestures/**;
+HSPLandroidx/compose/foundation/gestures/**;->**(**)**
+Landroidx/compose/foundation/text/**;
+HSPLandroidx/compose/foundation/text/**;->**(**)**
+Landroidx/compose/ui/node/**;
+HSPLandroidx/compose/ui/node/**;->**(**)**
+Landroidx/compose/ui/layout/**;
+HSPLandroidx/compose/ui/layout/**;->**(**)**
+Landroidx/compose/ui/graphics/**;
+HSPLandroidx/compose/ui/graphics/**;->**(**)**
+Landroidx/compose/ui/draw/**;
+HSPLandroidx/compose/ui/draw/**;->**(**)**
+Landroidx/compose/ui/platform/**;
+HSPLandroidx/compose/ui/platform/**;->**(**)**
+Landroidx/compose/ui/input/**;
+HSPLandroidx/compose/ui/input/**;->**(**)**
+Landroidx/compose/ui/text/**;
+HSPLandroidx/compose/ui/text/**;->**(**)**
+Landroidx/compose/ui/semantics/**;
+HSPLandroidx/compose/ui/semantics/**;->**(**)**
+Landroidx/compose/ui/focus/**;
+HSPLandroidx/compose/ui/focus/**;->**(**)**

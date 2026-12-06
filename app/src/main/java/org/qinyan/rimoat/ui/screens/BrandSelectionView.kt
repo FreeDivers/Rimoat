@@ -201,54 +201,59 @@ fun BrandSelectionView(
                     Box(Modifier.fillMaxSize()) {
                         when (kind) {
                             BrandListStateKind.CONTENT -> {
-                                LazyColumn(
-                                    state = listState,
-                                    modifier = Modifier.fillMaxSize().padding(end = 56.dp),
-                                    verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap),
-                                    contentPadding = PaddingValues(start = if (wide) 8.dp else 16.dp, end = 12.dp, bottom = 16.dp)
-                                ) {
-                                    if (showPopular && !wide) item(key = "popular", contentType = "popular") { popularContent() }
-                                    groups.forEach { group ->
-                                        stickyHeader(key = "header_${group.letter}", contentType = "header") {
-                                            Surface(color = containerColor) {
-                                                SectionHeader(
-                                                    group.letter.toString(),
-                                                    modifier = Modifier.fillMaxWidth().heightIn(min = 36.dp)
-                                                        .padding(horizontal = 4.dp, vertical = 8.dp)
+                                val startPadding = if (wide) 8.dp else 16.dp
+                                BoxWithConstraints(Modifier.fillMaxSize()) {
+                                    val compactItem = (maxWidth - 56.dp - startPadding - 12.dp) < 280.dp
+                                    LazyColumn(
+                                        state = listState,
+                                        modifier = Modifier.fillMaxSize().padding(end = 56.dp),
+                                        verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap),
+                                        contentPadding = PaddingValues(start = startPadding, end = 12.dp, bottom = 16.dp)
+                                    ) {
+                                        if (showPopular && !wide) item(key = "popular", contentType = "popular") { popularContent() }
+                                        groups.forEach { group ->
+                                            stickyHeader(key = "header_${group.letter}", contentType = "header") {
+                                                Surface(color = containerColor) {
+                                                    SectionHeader(
+                                                        group.letter.toString(),
+                                                        modifier = Modifier.fillMaxWidth().heightIn(min = 36.dp)
+                                                            .padding(horizontal = 4.dp, vertical = 8.dp)
+                                                    )
+                                                }
+                                            }
+                                            itemsIndexed(group.brands, key = { _, it -> "brand_${it.brandIdx}" },
+                                                contentType = { _, _ -> "brand" }) { index, brand ->
+                                                BrandListItem(
+                                                    brand = brand,
+                                                    displayName = brand.displayName(preferEnglish, otherBrandLabel),
+                                                    enabled = !isLoading,
+                                                    compact = compactItem,
+                                                    index = index,
+                                                    count = group.brands.size,
+                                                    modifier = Modifier.animateItem(
+                                                        fadeInSpec = motion.defaultEffectsSpec(), placementSpec = motion.defaultSpatialSpec(),
+                                                        fadeOutSpec = motion.fastEffectsSpec()
+                                                    ),
+                                                    onClick = {
+                                                        keyboard?.hide()
+                                                        onBrandClick(brand)
+                                                    }
                                                 )
                                             }
                                         }
-                                        itemsIndexed(group.brands, key = { _, it -> "brand_${it.brandIdx}" },
-                                            contentType = { _, _ -> "brand" }) { index, brand ->
-                                            BrandListItem(
-                                                brand = brand,
-                                                displayName = brand.displayName(preferEnglish, otherBrandLabel),
-                                                enabled = !isLoading,
-                                                index = index,
-                                                count = group.brands.size,
-                                                modifier = Modifier.animateItem(
-                                                    fadeInSpec = motion.defaultEffectsSpec(), placementSpec = motion.defaultSpatialSpec(),
-                                                    fadeOutSpec = motion.fastEffectsSpec()
-                                                ),
-                                                onClick = {
-                                                    keyboard?.hide()
-                                                    onBrandClick(brand)
-                                                }
-                                            )
-                                        }
                                     }
+                                    BrandAlphabetIndexRail(
+                                        letters, positions.keys, indexedLetter ?: activeLetter,
+                                        onSelect = { letter ->
+                                            positions[letter]?.let {
+                                                indexedLetter = letter
+                                                listState.requestScrollToItem(it)
+                                            }
+                                        },
+                                        enabled = !isLoading,
+                                        modifier = Modifier.align(Alignment.CenterEnd).padding(end = 4.dp, top = 8.dp, bottom = 8.dp)
+                                    )
                                 }
-                                BrandAlphabetIndexRail(
-                                    letters, positions.keys, indexedLetter ?: activeLetter,
-                                    onSelect = { letter ->
-                                        positions[letter]?.let {
-                                            indexedLetter = letter
-                                            listState.requestScrollToItem(it)
-                                        }
-                                    },
-                                    enabled = !isLoading,
-                                    modifier = Modifier.align(Alignment.CenterEnd).padding(end = 4.dp, top = 8.dp, bottom = 8.dp)
-                                )
                             }
                             BrandListStateKind.LOADING -> {
                                 ContainedLoadingIndicator(Modifier.align(Alignment.Center))
@@ -314,46 +319,43 @@ private fun BrandListItem(
     enabled: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
     index: Int = 0,
     count: Int = 1
 ) {
-    BoxWithConstraints(modifier.fillMaxWidth()) {
-        val compact = maxWidth < 280.dp
-        ExpressiveSegmentedSurface(
-            index = index,
-            count = count,
-            onClick = onClick,
-            enabled = enabled,
+    ExpressiveSegmentedSurface(
+        index = index,
+        count = count,
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 64.dp)
+    ) {
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 64.dp)
+                .padding(horizontal = if (compact) 12.dp else 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 64.dp)
-                    .padding(horizontal = if (compact) 12.dp else 16.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                BrandMark(brand)
-                Spacer(Modifier.width(if (compact) 10.dp else 16.dp))
-                Text(
-                    text = displayName,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(1f)
-                )
-                Spacer(Modifier.width(if (compact) 8.dp else 12.dp))
-                if (!compact) Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(24.dp)
-                )
-            }
+            BrandMark(brand)
+            Spacer(Modifier.width(if (compact) 10.dp else 16.dp))
+            Text(
+                text = displayName,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f)
+            )
+            Spacer(Modifier.width(if (compact) 8.dp else 12.dp))
+            if (!compact) Icon(
+                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(24.dp)
+            )
         }
     }
-
 }
 
 /** Typographic brand identifiers; no invented logo assets or decorative category badges. */

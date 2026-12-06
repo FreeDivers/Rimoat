@@ -32,8 +32,10 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
@@ -65,25 +67,41 @@ fun isWideLayout(width: Dp, height: Dp): Boolean = width >= 480.dp && width.valu
 @Composable
 fun rememberWideLayout(): Boolean {
     val configuration = LocalConfiguration.current
-    if (LocalInspectionMode.current) return isWideLayout(configuration.screenWidthDp.dp, configuration.screenHeightDp.dp)
-    val context = LocalContext.current
-    val density = LocalDensity.current
-    val direction = LocalLayoutDirection.current
-    val safeInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout)
-    val bounds = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-        context.getSystemService(WindowManager::class.java)?.currentWindowMetrics?.bounds
-    } else null
-    return with(density) {
-        if (bounds != null && bounds.width() > 0 && bounds.height() > 0) {
-            isWideLayout(
-                (bounds.width() - safeInsets.getLeft(this, direction) - safeInsets.getRight(this, direction)).toDp(),
-                (bounds.height() - safeInsets.getTop(this) - safeInsets.getBottom(this)).toDp()
-            )
-        } else {
-            // Legacy configuration dimensions already exclude stable decor and do not shrink for IME.
+    if (LocalInspectionMode.current) {
+        return remember(configuration.screenWidthDp, configuration.screenHeightDp) {
             isWideLayout(configuration.screenWidthDp.dp, configuration.screenHeightDp.dp)
         }
     }
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val direction = LocalLayoutDirection.current
+    val windowManager = remember(context) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            context.getSystemService(WindowManager::class.java)
+        } else null
+    }
+    val bounds = remember(windowManager, configuration) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            windowManager?.currentWindowMetrics?.bounds
+        } else null
+    }
+    if (bounds == null || bounds.width() <= 0 || bounds.height() <= 0) {
+        return remember(configuration.screenWidthDp, configuration.screenHeightDp) {
+            isWideLayout(configuration.screenWidthDp.dp, configuration.screenHeightDp.dp)
+        }
+    }
+    val safeInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout)
+    val wide by remember(bounds, density, direction, safeInsets) {
+        derivedStateOf {
+            with(density) {
+                isWideLayout(
+                    (bounds.width() - safeInsets.getLeft(this, direction) - safeInsets.getRight(this, direction)).toDp(),
+                    (bounds.height() - safeInsets.getTop(this) - safeInsets.getBottom(this)).toDp()
+                )
+            }
+        }
+    }
+    return wide
 }
 
 /** Each bounded pane owns its scrolling and task actions. */

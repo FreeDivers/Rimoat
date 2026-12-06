@@ -120,6 +120,7 @@ import org.qinyan.rimoat.ui.components.ExpressiveCompactTopBar
 import org.qinyan.rimoat.ui.components.touchpadKeys
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 import org.qinyan.rimoat.ui.theme.ProvideExpressiveCanvas
+import org.qinyan.rimoat.ui.theme.ProvideStandardMotionScheme
 import org.qinyan.rimoat.ui.viewmodel.RemoteControlViewModel
 
 @Composable
@@ -619,12 +620,12 @@ private fun RemoteControlContent(
                     }
                 }
             } else {
+                ProvideStandardMotionScheme {
                 androidx.compose.runtime.key(profile.id) {
                 BoxWithConstraints(Modifier.fillMaxSize()) {
                 val acPanel = profile.hasAcControlPanel()
                 val dynamicAc = acPanel && !profile.useStaticAcButtons && profile.acProtocolId != null
-                val mainAc = setOf(AcAction.POWER_ON, AcAction.POWER_OFF, AcAction.TEMP_UP, AcAction.TEMP_DOWN,
-                    AcAction.MODE, AcAction.FAN, AcAction.SWING, AcAction.HORIZONTAL_SWING, AcAction.WIND_DIRECTION)
+                val mainAc = MainAcActions
                 val controls = rememberAcPanelControls(profile, availableAcActions, isLearningMode)
                 val extras = remember(profile, acPanel) { if (acPanel) profile.buttons.filter { it.acAction !in mainAc } else remoteExtraButtons(profile) }
                 val configuration = androidx.compose.ui.platform.LocalConfiguration.current
@@ -803,6 +804,7 @@ private fun RemoteControlContent(
                 }
                 }
                 }
+                }
             }
         }
     }
@@ -816,6 +818,11 @@ private fun RemoteControlContent(
         )
     }
 }
+
+private val MainAcActions = setOf(
+    AcAction.POWER_ON, AcAction.POWER_OFF, AcAction.TEMP_UP, AcAction.TEMP_DOWN,
+    AcAction.MODE, AcAction.FAN, AcAction.SWING, AcAction.HORIZONTAL_SWING, AcAction.WIND_DIRECTION
+)
 
 private fun resolveAcActionButton(profile: RemoteProfile, action: AcAction): RemoteButton {
     val bound = acButtonForAction(profile, action)

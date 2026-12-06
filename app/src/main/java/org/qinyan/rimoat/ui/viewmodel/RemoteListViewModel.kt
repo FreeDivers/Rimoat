@@ -72,6 +72,13 @@ class RemoteListViewModel(
     val selectedRoom = _selectedRoom.asStateFlow()
     val rooms = repository.rooms
     val allRemotes = repository.remotes
+    val visibleAllRemotes: StateFlow<List<RemoteProfile>> = repository.remotes
+        .distinctUntilChanged { old, new ->
+            old.size == new.size && old.indices.all { i ->
+                old[i].copy(lastUsedAt = 0L, lastSentAt = 0L) == new[i].copy(lastUsedAt = 0L, lastSentAt = 0L)
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), repository.remotes.value)
     val storageError = repository.errorAppMessage
     fun clearStorageError() = repository.clearError()
     fun reportError(message: UiText) = setOperationError(AppError.Resource(message))

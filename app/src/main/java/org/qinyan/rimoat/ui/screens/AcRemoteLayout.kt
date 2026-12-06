@@ -58,6 +58,13 @@ import org.qinyan.rimoat.ui.viewmodel.AcControlState
  */
 enum class AcLayoutPart { ALL, TEMPERATURE, FUNCTIONS, EXTENSIONS }
 
+private val AcMainActionSet = setOf(
+    AcAction.MODE, AcAction.FAN, AcAction.SWING, AcAction.HORIZONTAL_SWING, AcAction.WIND_DIRECTION
+)
+private val AcStatusChipActions = listOf(
+    AcAction.TIMER, AcAction.SWING, AcAction.HORIZONTAL_SWING, AcAction.SLEEP
+)
+
 internal data class AcPanelControls(
     val actions: List<AcAction>,
     val buttons: Map<AcAction, RemoteButton>
@@ -156,12 +163,12 @@ internal fun AcRemoteLayout(
     }
 
     val actions = controls.actions
-    val mainActions = remember(actions) { actions.filter { it in setOf(AcAction.MODE, AcAction.FAN, AcAction.SWING, AcAction.HORIZONTAL_SWING, AcAction.WIND_DIRECTION) } }
+    val mainActions = remember(actions) { actions.filter { it in AcMainActionSet } }
     val visibleActions = if (inlineExtensions) actions else mainActions
-    val statusLabels = if (isLearningMode) emptyList() else listOf(
-        AcAction.TIMER, AcAction.SWING, AcAction.HORIZONTAL_SWING, AcAction.SLEEP
-    ).filter { it !in visibleActions }.mapNotNull { action ->
-        acState.controlAppearance(action, context).takeIf { it.active == true }?.label
+    val statusLabels = remember(isLearningMode, visibleActions, acState, context) {
+        if (isLearningMode) emptyList() else AcStatusChipActions.filter { it !in visibleActions }.mapNotNull { action ->
+            acState.controlAppearance(action, context).takeIf { it.active == true }?.label
+        }
     }
     val temperatureCard: @Composable () -> Unit = {
     if (staticAc) {
@@ -292,7 +299,9 @@ internal fun AcRemoteLayout(
                 }
                 }
     }
-    val extensionGroups = listOf(actions.filter { it !in mainActions }.map { actionButtons.getValue(it) }, acRawExtensionButtons(profile))
+    val extensionGroups = remember(actions, mainActions, actionButtons, profile) {
+        listOf(actions.filter { it !in mainActions }.map { actionButtons.getValue(it) }, acRawExtensionButtons(profile))
+    }
     val renderExtensionButton: @Composable androidx.compose.foundation.layout.RowScope.(RemoteButton) -> Unit = { button ->
         val action = button.acAction
         if (action != null && action in actions) renderAction(action)

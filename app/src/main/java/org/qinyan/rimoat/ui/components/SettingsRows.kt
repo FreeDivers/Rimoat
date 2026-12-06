@@ -113,6 +113,8 @@ internal fun SettingsChoiceAction(
     }
 }
 
+internal val LocalSettingsRowMaxWidth = compositionLocalOf { Dp.Unspecified }
+
 @Composable
 internal fun SettingsValueRow(
     title: String,
@@ -144,14 +146,9 @@ internal fun SettingsValueRow(
     }
     val trailingContainerSize = maxOf(24.dp, trailingIconSize)
     val trailingWidth = 4.dp + trailingContainerSize
+    val knownMaxWidth = LocalSettingsRowMaxWidth.current
 
-    val rowContent: @Composable () -> Unit = {
-    BoxWithConstraints(
-        modifier = modifier.fillMaxWidth()
-            .clickable(interactionSource = interactionSource, indication = ripple(), enabled = enabled, role = Role.Button, onClick = onClick)
-            .heightIn(min = 64.dp),
-        contentAlignment = Alignment.CenterStart,
-    ) {
+    val rowBody: @Composable (Dp) -> Unit = { maxWidth ->
         if (maxWidth < 300.dp || titleMinimum + valueMinimum > maxWidth - 84.dp - trailingWidth) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically) {
@@ -171,51 +168,66 @@ internal fun SettingsValueRow(
                     }
                 }
             }
-            return@BoxWithConstraints
-        }
-        // Recover inert space before splitting a word at large font scales. The
-        // whole row remains the touch target; neither text column moves below the other.
-        val minimumTextWidth = titleMinimum + valueMinimum
-        val compact = minimumTextWidth > maxWidth - (84.dp + trailingWidth)
-        val horizontalPadding = when {
-            !compact -> 16.dp
-            minimumTextWidth <= maxWidth - (56.dp + trailingWidth) -> 8.dp
-            else -> 4.dp
-        }
-        val iconGap = 16.dp
-        val textGap = if (compact) 8.dp else 12.dp
-        val textWidth = (maxWidth - horizontalPadding * 2 - 24.dp - iconGap - textGap - trailingWidth)
-            .coerceAtLeast(2.dp)
-        val preferredTitleWidth = textWidth / 2.15f
-        val titleWidth = if (titleMinimum + valueMinimum <= textWidth) {
-            preferredTitleWidth.coerceIn(titleMinimum, textWidth - valueMinimum)
         } else {
-            // At extreme widths where both words cannot fit, share the available
-            // width in proportion to their needs while keeping all text visible.
-            textWidth * (titleMinimum.value / (titleMinimum + valueMinimum).value.coerceAtLeast(1f))
-        }
-        val valueWidth = textWidth - titleWidth + trailingWidth
+            // Recover inert space before splitting a word at large font scales. The
+            // whole row remains the touch target; neither text column moves below the other.
+            val minimumTextWidth = titleMinimum + valueMinimum
+            val compact = minimumTextWidth > maxWidth - (84.dp + trailingWidth)
+            val horizontalPadding = when {
+                !compact -> 16.dp
+                minimumTextWidth <= maxWidth - (56.dp + trailingWidth) -> 8.dp
+                else -> 4.dp
+            }
+            val iconGap = 16.dp
+            val textGap = if (compact) 8.dp else 12.dp
+            val textWidth = (maxWidth - horizontalPadding * 2 - 24.dp - iconGap - textGap - trailingWidth)
+                .coerceAtLeast(2.dp)
+            val preferredTitleWidth = textWidth / 2.15f
+            val titleWidth = if (titleMinimum + valueMinimum <= textWidth) {
+                preferredTitleWidth.coerceIn(titleMinimum, textWidth - valueMinimum)
+            } else {
+                // At extreme widths where both words cannot fit, share the available
+                // width in proportion to their needs while keeping all text visible.
+                textWidth * (titleMinimum.value / (titleMinimum + valueMinimum).value.coerceAtLeast(1f))
+            }
+            val valueWidth = textWidth - titleWidth + trailingWidth
 
-        Row(Modifier.fillMaxWidth().padding(horizontal = horizontalPadding, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Icon(icon, null, Modifier.size(24.dp), tint = secondaryColor)
-            Spacer(Modifier.width(iconGap))
-            Text(title, Modifier.width(titleWidth), style = titleStyle)
-            Spacer(Modifier.width(textGap))
-            // This box anchors an optional trailing overlay (such as a dropdown menu).
-            Box(Modifier.width(valueWidth), contentAlignment = Alignment.CenterEnd) {
-                Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(value, Modifier.weight(1f, fill = false), color = secondaryColor,
-                        textAlign = TextAlign.End, style = valueStyle)
-                    Spacer(Modifier.width(4.dp))
-                    Box(Modifier.size(trailingContainerSize), contentAlignment = Alignment.Center) {
-                        Icon(trailingIcon, null, Modifier.size(trailingIconSize), tint = secondaryColor)
+            Row(Modifier.fillMaxWidth().padding(horizontal = horizontalPadding, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Icon(icon, null, Modifier.size(24.dp), tint = secondaryColor)
+                Spacer(Modifier.width(iconGap))
+                Text(title, Modifier.width(titleWidth), style = titleStyle)
+                Spacer(Modifier.width(textGap))
+                // This box anchors an optional trailing overlay (such as a dropdown menu).
+                Box(Modifier.width(valueWidth), contentAlignment = Alignment.CenterEnd) {
+                    Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(value, Modifier.weight(1f, fill = false), color = secondaryColor,
+                            textAlign = TextAlign.End, style = valueStyle)
+                        Spacer(Modifier.width(4.dp))
+                        Box(Modifier.size(trailingContainerSize), contentAlignment = Alignment.Center) {
+                            Icon(trailingIcon, null, Modifier.size(trailingIconSize), tint = secondaryColor)
+                        }
                     }
+                    trailingOverlay()
                 }
-                trailingOverlay()
             }
         }
     }
+
+    val rowModifier = modifier.fillMaxWidth()
+        .clickable(interactionSource = interactionSource, indication = ripple(), enabled = enabled, role = Role.Button, onClick = onClick)
+        .heightIn(min = 64.dp)
+
+    val rowContent: @Composable () -> Unit = {
+        if (knownMaxWidth != Dp.Unspecified) {
+            Box(modifier = rowModifier, contentAlignment = Alignment.CenterStart) {
+                rowBody(knownMaxWidth)
+            }
+        } else {
+            BoxWithConstraints(modifier = rowModifier, contentAlignment = Alignment.CenterStart) {
+                rowBody(maxWidth)
+            }
+        }
     }
     if (segmented) {
         ExpressiveSegmentedSurface(
@@ -272,11 +284,15 @@ internal fun UpdateSettingsRow(
     } else {
         MaterialTheme.colorScheme.primary
     }
-    val titleMinimum = with(density) {
-        measurer.measure(title, titleStyle).multiParagraph.minIntrinsicWidth.toDp() + 1.dp
+    val titleMinimum = remember(title, titleStyle, density, measurer) {
+        with(density) {
+            measurer.measure(title, titleStyle).multiParagraph.minIntrinsicWidth.toDp() + 1.dp
+        }
     }
-    val statusMinimum = with(density) {
-        measurer.measure(statusText, statusStyle).multiParagraph.minIntrinsicWidth.toDp() + 1.dp
+    val statusMinimum = remember(statusText, statusStyle, density, measurer) {
+        with(density) {
+            measurer.measure(statusText, statusStyle).multiParagraph.minIntrinsicWidth.toDp() + 1.dp
+        }
     }
     val progressWidth = if (updateState.phase == UpdatePhase.DOWNLOADING) 56.dp + Spacing.small else 0.dp
     val trailingControlWidth = progressWidth + 24.dp + Spacing.small

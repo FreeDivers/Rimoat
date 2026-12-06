@@ -318,7 +318,7 @@ internal fun HomeSearchFilterChipsRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .scrollEdgeFade(scroll)
+            .scrollEdgeFade(scroll, fadeColor = ExpressiveSurface.canvas)
             .horizontalScroll(scroll)
             .padding(horizontal = 16.dp, vertical = 6.dp)
             .testTag("home_search_filter_chips"),

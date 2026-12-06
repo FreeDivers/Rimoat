@@ -433,9 +433,13 @@ private fun motionPageModifier(
     onFocusChanged: (Boolean) -> Unit
 ): Modifier = Modifier.fillMaxSize()
     .layout { measurable, constraints ->
-        val placeable = measurable.measure(constraints)
-        layout(placeable.width, placeable.height) {
-            if (visible) placeable.place(0, 0)
+        if (!visible && constraints.hasBoundedWidth && constraints.hasBoundedHeight) {
+            layout(constraints.maxWidth, constraints.maxHeight) {}
+        } else {
+            val placeable = measurable.measure(constraints)
+            layout(placeable.width, placeable.height) {
+                if (visible) placeable.place(0, 0)
+            }
         }
     }
     .zIndex(
@@ -451,31 +455,33 @@ private fun motionPageModifier(
             else -> 1f
         }
     )
-    .graphicsLayer {
-        when {
-            scene == null -> {
-                translationX = 0f
-                alpha = 1f
+    .then(
+        if (scene != null) {
+            Modifier.graphicsLayer {
+                when {
+                    carried != null -> {
+                        translationX = carried.offset(scene.progress.value) * size.width
+                        alpha = 1f
+                    }
+                    scene.style == MotionTransitionStyle.CROSSFADE -> {
+                        translationX = 0f
+                        val progress = scene.progress.value.coerceIn(0f, 1f)
+                        alpha = if (outgoing) 1f - progress else 1f
+                    }
+                    scene.style == MotionTransitionStyle.SHARED_AXIS_ENTER -> {
+                        translationX = if (outgoing) 0f else scene.offset(outgoing = false) * size.width
+                        alpha = if (outgoing) 0f else 1f
+                    }
+                    else -> {
+                        translationX = scene.offset(outgoing) * size.width
+                        alpha = 1f
+                    }
+                }
             }
-            carried != null -> {
-                translationX = carried.offset(scene.progress.value) * size.width
-                alpha = 1f
-            }
-            scene.style == MotionTransitionStyle.CROSSFADE -> {
-                translationX = 0f
-                val progress = scene.progress.value.coerceIn(0f, 1f)
-                alpha = if (outgoing) 1f - progress else 1f
-            }
-            scene.style == MotionTransitionStyle.SHARED_AXIS_ENTER -> {
-                translationX = if (outgoing) 0f else scene.offset(outgoing = false) * size.width
-                alpha = if (outgoing) 0f else 1f
-            }
-            else -> {
-                translationX = scene.offset(outgoing) * size.width
-                alpha = 1f
-            }
+        } else {
+            Modifier
         }
-    }
+    )
     .then(
         if (paintBackground) {
             Modifier.background(if (LocalExpressiveCanvas.current) ExpressiveSurface.canvas else MaterialTheme.colorScheme.background)

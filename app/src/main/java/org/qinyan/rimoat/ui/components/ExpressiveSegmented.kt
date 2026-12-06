@@ -26,7 +26,6 @@ import androidx.compose.material3.ListItemColors
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.ListItemShapes
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -50,8 +49,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import org.qinyan.rimoat.ui.motion.AppMotion
+import org.qinyan.rimoat.ui.theme.EnsureSilentInteraction
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 import org.qinyan.rimoat.ui.theme.LocalExpressiveSheetSurface
+import org.qinyan.rimoat.ui.theme.ProvideStandardMotionScheme
 
 /**
  * Aligns official Material 3 [ListItemDefaults.segmentedShapes] with the app's
@@ -68,7 +69,11 @@ fun expressiveSegmentedListItemShapes(
     selectedShape: Shape? = null
 ): ListItemShapes {
     val resting = segmentedItemShape(index, count, outerRadius, innerRadius)
-    val pressed = RoundedCornerShape(pressedRadius)
+    val pressed = if (pressedRadius == ExpressiveShapeTokens.SegmentedPressedRadius) {
+        ExpressiveShapeTokens.SegmentedPressed
+    } else {
+        remember(pressedRadius) { RoundedCornerShape(pressedRadius) }
+    }
     return ListItemDefaults.segmentedShapes(index = index, count = count).copy(
         shape = resting,
         selectedShape = selectedShape ?: resting,
@@ -156,8 +161,8 @@ fun ExpressiveSegmentedListItem(
     } else {
         Modifier
     }
-    SoundEffectOnInteraction(enabled = false) {
-        MaterialTheme(motionScheme = MotionScheme.standard()) {
+    EnsureSilentInteraction {
+        ProvideStandardMotionScheme {
             SegmentedListItem(
                 onClick = onClick,
                 shapes = shapes,
@@ -268,7 +273,7 @@ fun ExpressiveSegmentedSurface(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val shape = rememberSegmentedExpressiveShape(interactionSource, index, count)
-    SoundEffectOnInteraction(enabled = false) {
+    EnsureSilentInteraction {
         Surface(
             onClick = onClick,
             enabled = enabled,
@@ -371,8 +376,8 @@ fun ExpressiveSingleChoiceRow(
             selectedLeadingContentColor = ExpressiveSurface.onSelectedCard,
             selectedTrailingContentColor = ExpressiveSurface.onSelectedCard
         )
-        SoundEffectOnInteraction(enabled = false) {
-            MaterialTheme(motionScheme = MotionScheme.standard()) {
+        EnsureSilentInteraction {
+            ProvideStandardMotionScheme {
                 SegmentedListItem(
                     selected = selected,
                     onClick = onClick,

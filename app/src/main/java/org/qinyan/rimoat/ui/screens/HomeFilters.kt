@@ -133,7 +133,7 @@ fun CategoryFilterBar(
     val scroll = rememberScrollState()
     ButtonGroup(
         overflowIndicator = {},
-        modifier = Modifier.fillMaxWidth().scrollEdgeFade(scroll).horizontalScroll(scroll)
+        modifier = Modifier.fillMaxWidth().scrollEdgeFade(scroll, fadeColor = ExpressiveSurface.canvas).horizontalScroll(scroll)
             .padding(horizontal = 16.dp).selectableGroup(),
         expandedRatio = .08f,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -205,8 +205,12 @@ internal fun RoomAndSortBar(
     val density = LocalDensity.current
     val motion = AppMotion.current
     val labelStyle = MaterialTheme.typography.labelLarge
-    val roomTextWidth = textMeasurer.measure(AnnotatedString(selectedRoomLabel), labelStyle, maxLines = 1).size.width
-    val sortTextWidth = textMeasurer.measure(AnnotatedString(sortStateLabel), labelStyle, maxLines = 1).size.width
+    val roomTextWidth = remember(selectedRoomLabel, labelStyle, density, textMeasurer) {
+        textMeasurer.measure(AnnotatedString(selectedRoomLabel), labelStyle, maxLines = 1).size.width
+    }
+    val sortTextWidth = remember(sortStateLabel, labelStyle, density, textMeasurer) {
+        textMeasurer.measure(AnnotatedString(sortStateLabel), labelStyle, maxLines = 1).size.width
+    }
     BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = horizontalPadding)) {
         val rawRoomWidth = with(density) { roomTextWidth.toDp() } + 78.dp
         val wrapsRoomLabel = rawRoomWidth > maxWidth
@@ -266,15 +270,15 @@ internal fun RoomAndSortBar(
                 Spacer(Modifier.width(4.dp))
                 Icon(Icons.Rounded.ArrowDropDown, contentDescription = null, modifier = Modifier.size(18.dp))
             }
-            val roomOptions = buildList {
-                add(null to allRoomsLabel)
-                rooms.forEach { add(it to it) }
-            }
             ExpressiveDropdownMenu(
                 expanded = screenActive && showRooms,
                 onDismissRequest = { showRooms = false },
                 selectable = true
             ) {
+                val roomOptions = buildList(rooms.size + 1) {
+                    add(null to allRoomsLabel)
+                    rooms.forEach { add(it to it) }
+                }
                 roomOptions.forEachIndexed { index, (room, label) ->
                     ExpressiveSelectableMenuItem(
                         selected = selectedRoom == room,
@@ -317,15 +321,15 @@ internal fun RoomAndSortBar(
                     )
                 }
             }
-            val sortOptions = listOf(
-                false to stringResource(R.string.screen_default_sort),
-                true to stringResource(R.string.screen_recent)
-            )
             ExpressiveDropdownMenu(
                 expanded = screenActive && showSort,
                 onDismissRequest = { showSort = false },
                 selectable = true
             ) {
+                val sortOptions = listOf(
+                    false to stringResource(R.string.screen_default_sort),
+                    true to stringResource(R.string.screen_recent)
+                )
                 sortOptions.forEachIndexed { index, (recent, label) ->
                     ExpressiveSelectableMenuItem(
                         selected = recentFirst == recent,

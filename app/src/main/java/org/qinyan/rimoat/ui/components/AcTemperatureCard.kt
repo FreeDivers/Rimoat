@@ -48,7 +48,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import org.qinyan.rimoat.ui.theme.EnsureSilentInteraction
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
+import org.qinyan.rimoat.ui.theme.ProvideStandardMotionScheme
 import org.qinyan.rimoat.ui.theme.RemotePowerColors
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -70,12 +72,12 @@ fun AcTemperatureCard(
     statusLabels: List<String> = emptyList(),
     isTransmitting: Boolean = false
 ) {
-    SoundEffectOnInteraction(enabled = false) {
-    MaterialTheme(motionScheme = MotionScheme.standard()) {
+    EnsureSilentInteraction {
+    ProvideStandardMotionScheme {
     val motion = AppMotion.current
     val powerInteraction = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val powerHaptic = org.qinyan.rimoat.ui.rememberPressHaptic(powerInteraction, canTogglePower, isLearningMode)
-    val powerShape = rememberExpressiveShape(powerInteraction, CircleShape, RoundedCornerShape(40))
+    val powerShape = rememberExpressiveShape(powerInteraction, CircleShape, ExpressiveShapeTokens.KeyPressed40)
     val powerLabel = if (isLearningMode) stringResource(R.string.control_learn_power) else stringResource(if (powerOn) R.string.control_power_off else R.string.control_power_on)
     val powerStateLabel = stringResource(if (powerOn) R.string.control_set_on else R.string.control_set_off)
     val decreaseLabel = stringResource(R.string.control_temp_down)
@@ -88,11 +90,16 @@ fun AcTemperatureCard(
     val digitsStyle = MaterialTheme.typography.displayLarge.copy(fontFeatureSettings = "tnum")
     val unitStyle = MaterialTheme.typography.headlineSmall
     val unitLabel = stringResource(R.string.control_temperature_unit_celsius)
-    val titleWidth = with(density) { measurer.measure(settingLabel, titleStyle, maxLines = 1).size.width.toDp() } + 24.dp
-    val readoutWidth = with(density) {
-        (measurer.measure(temperature.toString(), digitsStyle, maxLines = 1).size.width +
-            measurer.measure(unitLabel, unitStyle, maxLines = 1).size.width).toDp()
-    } + 4.dp
+    val titleWidth = remember(settingLabel, titleStyle, density, measurer) {
+        with(density) { measurer.measure(settingLabel, titleStyle, maxLines = 1).size.width.toDp() } + 24.dp
+    }
+    val temperatureText = temperature.toString()
+    val readoutWidth = remember(temperatureText, unitLabel, digitsStyle, unitStyle, density, measurer) {
+        with(density) {
+            (measurer.measure(temperatureText, digitsStyle, maxLines = 1).size.width +
+                measurer.measure(unitLabel, unitStyle, maxLines = 1).size.width).toDp()
+        } + 4.dp
+    }
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(28.dp),
@@ -100,9 +107,10 @@ fun AcTemperatureCard(
     ) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
         val horizontalPadding = if (maxWidth < readoutWidth + 40.dp) 8.dp else 20.dp
+        val innerWidth = (maxWidth - horizontalPadding * 2).coerceAtLeast(0.dp)
         Column(Modifier.fillMaxWidth().padding(horizontal = horizontalPadding, vertical = 20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            BoxWithConstraints(Modifier.fillMaxWidth()) {
-                val iconTitle = titleWidth + 72.dp + 8.dp > maxWidth
+            run {
+                val iconTitle = titleWidth + 72.dp + 8.dp > innerWidth
                 val title: @Composable () -> Unit = {
                     Surface(
                         modifier = Modifier.clearAndSetSemantics { contentDescription = settingLabel },
@@ -159,8 +167,8 @@ fun AcTemperatureCard(
                     power()
                 }
             }
-            BoxWithConstraints(Modifier.fillMaxWidth()) {
-                val stacked = maxWidth < readoutWidth + 56.dp * 2 + 8.dp * 2
+            run {
+                val stacked = innerWidth < readoutWidth + 56.dp * 2 + 8.dp * 2
                 val decrease: @Composable () -> Unit = {
                     RemoteIconButton(decreaseLabel, Icons.Rounded.Remove, onDecrease, enabled = canDecrease,
                         isLearningMode = isLearningMode, onLearn = onDecrease, throttleRepeat = isTransmitting, subdued = !powerOn,

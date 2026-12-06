@@ -145,9 +145,41 @@ fun IrRemoteTheme(
         ) else colorScheme,
         typography = Typography,
         shapes = Shapes,
-        motionScheme = MotionScheme.expressive(),
-        content = { SoundEffectOnInteraction(enabled = false, content = content) }
+        motionScheme = ExpressiveMotionScheme,
+        content = {
+            CompositionLocalProvider(LocalSilentInteractionApplied provides true) {
+                SoundEffectOnInteraction(enabled = false, content = content)
+            }
+        }
     )
+}
+
+internal val ExpressiveMotionScheme: MotionScheme = MotionScheme.expressive()
+internal val StandardMotionScheme: MotionScheme = MotionScheme.standard()
+
+/** True once an ancestor window host has disabled Compose click sound effects. */
+internal val LocalSilentInteractionApplied = compositionLocalOf { false }
+
+/** Avoids redundant nested SoundEffectOnInteraction wrappers inside the main themed window. */
+@Composable
+internal fun EnsureSilentInteraction(content: @Composable () -> Unit) {
+    if (LocalSilentInteractionApplied.current) {
+        content()
+    } else {
+        CompositionLocalProvider(LocalSilentInteractionApplied provides true) {
+            SoundEffectOnInteraction(enabled = false, content = content)
+        }
+    }
+}
+
+/** Provides [StandardMotionScheme] only when not already active, avoiding nested MaterialTheme overhead per key/row. */
+@Composable
+internal fun ProvideStandardMotionScheme(content: @Composable () -> Unit) {
+    if (MaterialTheme.motionScheme === StandardMotionScheme) {
+        content()
+    } else {
+        MaterialTheme(motionScheme = StandardMotionScheme, content = content)
+    }
 }
 
 /** True inside full-page expressive scaffolds so cards use crisp surfaceContainerLowest on light canvas. */

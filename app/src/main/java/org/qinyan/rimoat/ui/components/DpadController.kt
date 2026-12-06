@@ -24,7 +24,9 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedIconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import org.qinyan.rimoat.ui.theme.EnsureSilentInteraction
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
+import org.qinyan.rimoat.ui.theme.ProvideStandardMotionScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -60,8 +62,8 @@ fun DpadController(
     onUnavailable: ((DpadDirection) -> Unit)? = null,
     visibleKeys: Set<DpadDirection> = DpadDirection.entries.toSet()
 ) {
-    SoundEffectOnInteraction(enabled = false) {
-    MaterialTheme(motionScheme = MotionScheme.standard()) {
+    EnsureSilentInteraction {
+    ProvideStandardMotionScheme {
     val innerRingColor = if (ExpressiveSurface.isDark) {
         MaterialTheme.colorScheme.surfaceContainerHigh
     } else {
@@ -126,10 +128,10 @@ private fun DpadKey(
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val pressProgress = remoteKeyPressProgress(pressed && enabled)
-    val pressShape = interpolatedShape(
+    val pressShape = rememberInterpolatedShape(
         CircleShape,
-        if (direction == DpadDirection.OK) RoundedCornerShape(20.dp) else RoundedCornerShape(40),
-        pressProgress.value
+        if (direction == DpadDirection.OK) ExpressiveShapeTokens.Tile20 else ExpressiveShapeTokens.KeyPressed40,
+        pressProgress
     )
     val controller = rememberRemoteKeyController(
         interactionSource, enabled, isLearningMode,

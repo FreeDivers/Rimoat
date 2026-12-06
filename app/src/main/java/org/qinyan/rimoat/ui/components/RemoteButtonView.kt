@@ -36,6 +36,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import org.qinyan.rimoat.data.ButtonKey
+import org.qinyan.rimoat.ui.theme.EnsureSilentInteraction
+import org.qinyan.rimoat.ui.theme.ProvideStandardMotionScheme
 import org.qinyan.rimoat.ui.theme.RemotePowerColors
 import androidx.compose.ui.draw.clip
 
@@ -70,12 +72,12 @@ fun RemoteButtonView(
     badge: (@Composable BoxScope.() -> Unit)? = null,
     throttleRepeat: Boolean = false
 ) {
-    SoundEffectOnInteraction(enabled = false) {
-    MaterialTheme(motionScheme = MotionScheme.standard()) {
+    EnsureSilentInteraction {
+    ProvideStandardMotionScheme {
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val pressProgress = remoteKeyPressProgress(isPressed && enabled)
-    val pressShape = interpolatedShape(CircleShape, RoundedCornerShape(40), pressProgress.value)
+    val pressShape = rememberInterpolatedShape(CircleShape, ExpressiveShapeTokens.KeyPressed40, pressProgress)
     val controller = rememberRemoteKeyController(
         interactionSource, enabled, isLearningMode,
         onClick = if (isLearningMode && onLongClick != null) onLongClick else onClick,
@@ -241,8 +243,8 @@ fun RemoteIconButton(
     throttleRepeat: Boolean = false,
     subdued: Boolean = false
 ) {
-    SoundEffectOnInteraction(enabled = false) {
-    MaterialTheme(motionScheme = MotionScheme.standard()) {
+    EnsureSilentInteraction {
+    ProvideStandardMotionScheme {
     val interactionSource = remember { MutableInteractionSource() }
     val keyEnabled = enabled && (!isLearningMode || onLearn != null)
     val diagnostic = onUnavailable.takeUnless { isLearningMode && onLearn == null }
@@ -253,6 +255,7 @@ fun RemoteIconButton(
     )
     val pressed by interactionSource.collectIsPressedAsState()
     val pressProgress = remoteKeyPressProgress(pressed && keyEnabled)
+    val pressShape = rememberInterpolatedShape(CircleShape, ExpressiveShapeTokens.KeyPressed40, pressProgress)
     val spokenLabel = if (isLearningMode) stringResource(R.string.control_learn, label) else label
     val unavailableActionLabel = stringResource(R.string.control_unavailable_action, spokenLabel)
     val reasonActionLabel = stringResource(R.string.control_show_reason)
@@ -275,7 +278,6 @@ fun RemoteIconButton(
     val content: @Composable () -> Unit = {
         Box(accessibleModifier, contentAlignment = Alignment.Center) {
             val keyModifier = Modifier.size(56.dp).remoteKeyPressScale(pressProgress)
-            val pressShape = interpolatedShape(CircleShape, RoundedCornerShape(40), pressProgress.value)
             if (isLearningMode) OutlinedIconButton(onClick = controller.click, enabled = keyEnabled,
                 modifier = keyModifier, shape = pressShape, interactionSource = interactionSource) {
                 Icon(icon, contentDescription = null)
