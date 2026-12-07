@@ -130,8 +130,7 @@ class RoomAndSortBarRoborazziTest {
                                 maxAvailableWidth = 311.dp,
                                 wide = false,
                                 dismissMenusSignal = false,
-                                onMenuOpenChange = {},
-                                scrollBehavior = null
+                                onMenuOpenChange = {}
                             )
                         }
                     }
@@ -375,8 +374,7 @@ class RoomAndSortBarRoborazziTest {
                             maxAvailableWidth = 311.dp,
                             wide = false,
                             dismissMenusSignal = false,
-                            onMenuOpenChange = {},
-                            scrollBehavior = null
+                            onMenuOpenChange = {}
                         )
                     }
                 }

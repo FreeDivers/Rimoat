@@ -5,12 +5,15 @@ package org.qinyan.rimoat.ui.screens
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -19,7 +22,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -42,10 +44,9 @@ import androidx.compose.material3.DropdownMenuPopupPositionProvider
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconToggleButton
 import androidx.compose.material3.FloatingToolbarDefaults
-import androidx.compose.material3.FloatingToolbarScrollBehavior
-import androidx.compose.material3.HorizontalFloatingToolbar
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.SearchBar
@@ -55,6 +56,7 @@ import androidx.compose.material3.SearchBarValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -63,10 +65,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
@@ -81,6 +86,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -88,6 +94,8 @@ import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
+import kotlin.math.roundToInt
 import org.qinyan.rimoat.R
 import org.qinyan.rimoat.data.DeviceCategory
 import org.qinyan.rimoat.i18n.homeLabelRes
@@ -124,6 +132,7 @@ private enum class HomeFilterSubmenu {
 }
 
 internal val HomeFloatingToolbarHeight = FloatingToolbarDefaults.ContainerSize
+private val HomeCollapsedToolbarHeight = 44.dp
 private val HomeFloatingToolbarElevation = 6.dp
 private val HomeFloatingToolbarHorizontalPadding = 8.dp
 private val HomeToolbarButtonSize = 48.dp
@@ -171,6 +180,9 @@ internal fun homeTopBarSubtitle(
  * 1. An embedded concentric floating search capsule anchored to [searchBarState].
  * 2. A sort-and-filter single-icon button opening an MD3E cascading menu (`MenuWithCascadingMenus`),
  *    which exposes sort, room (when rooms exist), and appliance type submenus.
+ *
+ * When [expanded] transitions to `false`, the toolbar smoothly collapses horizontally toward the
+ * trailing FAB slot (by [collapseTuckDistance]) while tapering vertically inside the FAB silhouette.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -191,7 +203,9 @@ internal fun HomeBottomFloatingToolbar(
     wide: Boolean,
     dismissMenusSignal: Boolean,
     onMenuOpenChange: (Boolean) -> Unit,
-    scrollBehavior: FloatingToolbarScrollBehavior?,
+    expanded: Boolean = true,
+    fabEndReserve: Dp = 0.dp,
+    collapseTuckDistance: Dp = 0.dp,
     modifier: Modifier = Modifier
 ) {
     val screenActive = LocalMotionActive.current
@@ -199,8 +213,8 @@ internal fun HomeBottomFloatingToolbar(
     var showFilterMenu by remember { mutableStateOf(false) }
     var activeSubmenu by remember { mutableStateOf<HomeFilterSubmenu?>(null) }
 
-    LaunchedEffect(screenActive, dismissMenusSignal) {
-        if (!screenActive || dismissMenusSignal) {
+    LaunchedEffect(screenActive, dismissMenusSignal, expanded) {
+        if (!screenActive || dismissMenusSignal || !expanded) {
             showFilterMenu = false
             activeSubmenu = null
         }
@@ -219,6 +233,11 @@ internal fun HomeBottomFloatingToolbar(
     } else {
         ExpressiveSurface.card
     }
+    val toolbarColors = FloatingToolbarDefaults.standardFloatingToolbarColors(
+        toolbarContainerColor = toolbarContainerColor,
+        toolbarContentColor = MaterialTheme.colorScheme.onSurface
+    )
+    val toolbarShape = FloatingToolbarDefaults.ContainerShape
     val innerMaxWidth = (maxAvailableWidth - HomeFloatingToolbarHorizontalPadding * 2)
         .coerceAtLeast(HomeToolbarButtonSize * 2 + HomeToolbarItemGap)
     val visibleActionSlotsWidth = HomeToolbarButtonSize + HomeToolbarItemGap
@@ -229,6 +248,10 @@ internal fun HomeBottomFloatingToolbar(
     } else {
         availableSearchWidth
     }
+    val fullToolbarWidth = HomeFloatingToolbarHorizontalPadding * 2 +
+        effectiveSearchWidth +
+        HomeToolbarItemGap +
+        HomeToolbarButtonSize
 
     val textMeasurer = rememberTextMeasurer()
     val density = LocalDensity.current
@@ -239,129 +262,192 @@ internal fun HomeBottomFloatingToolbar(
     val minPillWidthForLabel = with(density) { placeholderTextWidth.toDp() } + 52.dp
     val showSearchLabel = effectiveSearchWidth >= minPillWidthForLabel
 
-    val collapsedFraction = scrollBehavior?.state?.let { state ->
-        if (state.offsetLimit < 0f) (state.offset / state.offsetLimit).coerceIn(0f, 1f) else 0f
-    } ?: 0f
-    val dynamicElevation = HomeFloatingToolbarElevation * (1f - collapsedFraction)
-
-    HorizontalFloatingToolbar(
-        expanded = true,
-        modifier = modifier
-            .height(HomeFloatingToolbarHeight)
-            .widthIn(max = maxAvailableWidth)
-            .testTag("home_floating_toolbar"),
-        colors = FloatingToolbarDefaults.standardFloatingToolbarColors(
-            toolbarContainerColor = toolbarContainerColor,
-            toolbarContentColor = MaterialTheme.colorScheme.onSurface
-        ),
-        contentPadding = PaddingValues(horizontal = HomeFloatingToolbarHorizontalPadding),
-        scrollBehavior = scrollBehavior,
-        expandedShadowElevation = dynamicElevation,
-        collapsedShadowElevation = dynamicElevation,
-        leadingContent = {
-            // Placing SearchBar in leadingContent keeps hasVisibleLeadingContent = true so
-            // M3's MinimumInteractiveBalancedPaddingNode skips bogus vertical padding and keeps
-            // the testTag outside parentSemantics merging.
-            val searchInteraction = remember { MutableInteractionSource() }
-            SearchBar(
-                state = searchBarState,
-                modifier = Modifier
-                    .width(effectiveSearchWidth)
-                    .height(HomeToolbarButtonSize)
-                    .graphicsLayer {
-                        val lifted = searchBarState.currentValue == SearchBarValue.Expanded ||
-                            searchBarState.progress > 0.01f
-                        alpha = if (lifted) 0f else 1f
-                    }
-                    .testTag("home_search_bar"),
-                shape = CircleShape,
-                colors = SearchBarDefaults.colors(containerColor = searchCapsuleColor),
-                tonalElevation = 0.dp,
-                shadowElevation = 0.dp,
-                inputField = {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = HomeToolbarButtonSize)
-                            .clip(CircleShape)
-                            .clickable(
-                                interactionSource = searchInteraction,
-                                indication = ripple(),
-                                role = Role.Button,
-                                onClickLabel = searchPlaceholder,
-                                onClick = onSearchClick
-                            )
-                            .padding(horizontal = if (showSearchLabel) 14.dp else 0.dp)
-                            .testTag("home_search_collapsed_input")
-                            .semantics {
-                                contentDescription = searchPlaceholder
-                            },
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = if (showSearchLabel) {
-                            Arrangement.spacedBy(8.dp, Alignment.Start)
-                        } else {
-                            Arrangement.Center
-                        }
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Search,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        if (showSearchLabel) {
-                            Text(
-                                text = searchPlaceholder,
-                                modifier = Modifier.testTag("home_search_collapsed_placeholder"),
-                                style = placeholderStyle,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-            )
-        }
-    ) {
-        Spacer(Modifier.width(HomeToolbarItemGap))
-
-        HomeFilterCascadingMenuButton(
-            rooms = rooms,
-            selectedRoom = selectedRoom,
-            selectedCategory = selectedCategory,
-            recentFirst = recentFirst,
-            expanded = screenActive && showFilterMenu,
-            activeSubmenu = activeSubmenu,
-            onExpandedChange = { open ->
-                showFilterMenu = open
-                if (!open) {
-                    activeSubmenu = null
-                }
-            },
-            onActiveSubmenuChange = { activeSubmenu = it },
-            onSelectRoom = { room ->
-                activeSubmenu = null
-                showFilterMenu = false
-                onSelectRoom(room)
-            },
-            onSelectCategory = { category ->
-                activeSubmenu = null
-                showFilterMenu = false
-                onSelectCategory(category)
-            },
-            onSetRecentFirst = { recent ->
-                activeSubmenu = null
-                showFilterMenu = false
-                onSetRecentFirst(recent)
-            },
-            onResetFilters = {
-                activeSubmenu = null
-                showFilterMenu = false
-                onResetFilters()
+    val motion = AppMotion.current
+    val expandTransition = updateTransition(targetState = expanded, label = "HomeFloatingToolbarExpand")
+    val expandProgress by expandTransition.animateFloat(
+        transitionSpec = {
+            if (targetState) {
+                motion.defaultSpatialSpec()
+            } else {
+                AppMotion.layoutSpatialSpec()
             }
+        },
+        label = "HomeFloatingToolbarExpandProgress"
+    ) { isExpanded -> if (isExpanded) 1f else 0f }
+
+    val toolbarInteractive = expanded && expandProgress >= 0.85f
+    val fullWidthPx = with(density) { fullToolbarWidth.roundToPx() }
+    val fullHeightPx = with(density) { HomeFloatingToolbarHeight.roundToPx() }
+    val collapsedHeightPx = with(density) { HomeCollapsedToolbarHeight.roundToPx() }
+    val fabEndReservePx = with(density) { fabEndReserve.roundToPx() }
+    val tuckShiftPx = with(density) { collapseTuckDistance.toPx() }
+
+    Layout(
+        modifier = modifier,
+        content = {
+            Box(
+                modifier = Modifier
+                    .testTag("home_floating_toolbar")
+                    .graphicsLayer {
+                        val elevationFraction = ((expandProgress - 0.12f) / 0.88f).coerceIn(0f, 1f)
+                        shadowElevation = (HomeFloatingToolbarElevation * elevationFraction).toPx()
+                        shape = toolbarShape
+                        clip = true
+                        alpha = (expandProgress / 0.10f).coerceIn(0f, 1f)
+                    }
+                    .background(color = toolbarColors.toolbarContainerColor, shape = toolbarShape)
+            ) {
+                Layout(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clipToBounds()
+                        .focusProperties { canFocus = toolbarInteractive },
+                    content = {
+                        CompositionLocalProvider(LocalContentColor provides toolbarColors.toolbarContentColor) {
+                            Row(
+                                modifier = Modifier
+                                    .width(fullToolbarWidth)
+                                    .height(HomeFloatingToolbarHeight)
+                                    .padding(horizontal = HomeFloatingToolbarHorizontalPadding),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                val searchInteraction = remember { MutableInteractionSource() }
+                                SearchBar(
+                                    state = searchBarState,
+                                    modifier = Modifier
+                                        .width(effectiveSearchWidth)
+                                        .height(HomeToolbarButtonSize)
+                                        .graphicsLayer {
+                                            val lifted = searchBarState.currentValue == SearchBarValue.Expanded ||
+                                                searchBarState.progress > 0.01f
+                                            alpha = if (lifted) 0f else 1f
+                                        }
+                                        .testTag("home_search_bar"),
+                                    shape = CircleShape,
+                                    colors = SearchBarDefaults.colors(containerColor = searchCapsuleColor),
+                                    tonalElevation = 0.dp,
+                                    shadowElevation = 0.dp,
+                                    inputField = {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .heightIn(min = HomeToolbarButtonSize)
+                                                .clip(CircleShape)
+                                                .clickable(
+                                                    enabled = toolbarInteractive,
+                                                    interactionSource = searchInteraction,
+                                                    indication = ripple(),
+                                                    role = Role.Button,
+                                                    onClickLabel = searchPlaceholder,
+                                                    onClick = onSearchClick
+                                                )
+                                                .padding(horizontal = if (showSearchLabel) 14.dp else 0.dp)
+                                                .testTag("home_search_collapsed_input")
+                                                .semantics {
+                                                    contentDescription = searchPlaceholder
+                                                },
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = if (showSearchLabel) {
+                                                Arrangement.spacedBy(8.dp, Alignment.Start)
+                                            } else {
+                                                Arrangement.Center
+                                            }
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Search,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                            if (showSearchLabel) {
+                                                Text(
+                                                    text = searchPlaceholder,
+                                                    modifier = Modifier.testTag("home_search_collapsed_placeholder"),
+                                                    style = placeholderStyle,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+                                    }
+                                )
+
+                                Spacer(Modifier.width(HomeToolbarItemGap))
+
+                                HomeFilterCascadingMenuButton(
+                                    rooms = rooms,
+                                    selectedRoom = selectedRoom,
+                                    selectedCategory = selectedCategory,
+                                    recentFirst = recentFirst,
+                                    expanded = screenActive && toolbarInteractive && showFilterMenu,
+                                    activeSubmenu = activeSubmenu,
+                                    onExpandedChange = { open ->
+                                        if (!open || toolbarInteractive) {
+                                            showFilterMenu = open
+                                            if (!open) {
+                                                activeSubmenu = null
+                                            }
+                                        }
+                                    },
+                                    onActiveSubmenuChange = { activeSubmenu = it },
+                                    onSelectRoom = { room ->
+                                        activeSubmenu = null
+                                        showFilterMenu = false
+                                        onSelectRoom(room)
+                                    },
+                                    onSelectCategory = { category ->
+                                        activeSubmenu = null
+                                        showFilterMenu = false
+                                        onSelectCategory(category)
+                                    },
+                                    onSetRecentFirst = { recent ->
+                                        activeSubmenu = null
+                                        showFilterMenu = false
+                                        onSetRecentFirst(recent)
+                                    },
+                                    onResetFilters = {
+                                        activeSubmenu = null
+                                        showFilterMenu = false
+                                        onResetFilters()
+                                    }
+                                )
+                            }
+                        }
+                    }
+                ) { innerMeasurables, innerConstraints ->
+                    val contentPlaceable = innerMeasurables[0].measure(
+                        Constraints.fixed(fullWidthPx, fullHeightPx)
+                    )
+                    layout(innerConstraints.maxWidth, innerConstraints.maxHeight) {
+                        if (innerConstraints.maxWidth > 0 && innerConstraints.maxHeight > 0) {
+                            val contentX = ((innerConstraints.maxWidth - fullWidthPx).coerceAtLeast(0)) / 2
+                            val contentY = (innerConstraints.maxHeight - fullHeightPx) / 2
+                            contentPlaceable.placeRelativeWithLayer(x = contentX, y = contentY) {
+                                alpha = ((expandProgress - 0.18f) / 0.42f).coerceIn(0f, 1f)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    ) { measurables, constraints ->
+        val rawProgress = expandProgress
+        val pillWidthPx = (fullWidthPx * rawProgress).roundToInt().coerceAtLeast(0)
+        val pillHeightPx = lerp(collapsedHeightPx.toFloat(), fullHeightPx.toFloat(), rawProgress)
+            .roundToInt()
+            .coerceAtLeast(0)
+        val pillPlaceable = measurables[0].measure(
+            Constraints.fixed(pillWidthPx, pillHeightPx)
         )
+        val outerWidthPx = (fullWidthPx + fabEndReservePx).coerceAtMost(constraints.maxWidth)
+        val pillRightPx = (fullWidthPx + (1f - rawProgress) * tuckShiftPx).roundToInt()
+        val pillLeftPx = pillRightPx - pillWidthPx
+        val pillTopPx = (fullHeightPx - pillHeightPx) / 2
+        layout(outerWidthPx, fullHeightPx) {
+            pillPlaceable.placeRelative(x = pillLeftPx, y = pillTopPx)
+        }
     }
 }
 

@@ -5,12 +5,12 @@ package org.qinyan.rimoat.ui.screens
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.view.accessibility.AccessibilityManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -59,8 +59,7 @@ import androidx.compose.material3.ExpandedFullScreenContainedSearchBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButtonMenu
 import androidx.compose.material3.FloatingActionButtonMenuItem
-import androidx.compose.material3.FloatingToolbarDefaults
-import androidx.compose.material3.FloatingToolbarExitDirection
+import androidx.compose.material3.FloatingToolbarDefaults.floatingToolbarVerticalNestedScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
@@ -78,7 +77,6 @@ import androidx.compose.material3.ToggleFloatingActionButton
 import androidx.compose.material3.ToggleFloatingActionButtonDefaults
 import androidx.compose.material3.ToggleFloatingActionButtonDefaults.animateIcon
 import androidx.compose.material3.rememberContainedSearchBarState
-import androidx.compose.material3.rememberFloatingToolbarState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -507,27 +505,21 @@ fun RemoteListScreen(
         contentState = gridState,
         enabled = !wide && !trulyEmpty
     )
-    val toolbarScrollState = rememberFloatingToolbarState()
+    val touchExplorationEnabled = rememberTouchExplorationEnabled()
+    var toolbarExpanded by rememberSaveable { mutableStateOf(true) }
     val canGridScroll by remember(gridState) {
         derivedStateOf { gridState.canScrollForward || gridState.canScrollBackward }
     }
-    val toolbarScrollEnabled = !trulyEmpty && canGridScroll && !anyToolbarMenuOpen && !fabMenuExpanded && !isSearchDialogVisible
-    val toolbarScrollBehavior = FloatingToolbarDefaults.exitAlwaysScrollBehavior(
-        exitDirection = FloatingToolbarExitDirection.Bottom,
-        state = toolbarScrollState,
-        snapAnimationSpec = AppMotion.layoutSpatialSpec()
-    )
-    LaunchedEffect(trulyEmpty, canGridScroll, anyToolbarMenuOpen, fabMenuExpanded, isSearchDialogVisible) {
-        if ((trulyEmpty || !canGridScroll || anyToolbarMenuOpen || fabMenuExpanded || isSearchDialogVisible) &&
-            toolbarScrollState.offset != 0f
-        ) {
-            animate(
-                initialValue = toolbarScrollState.offset,
-                targetValue = 0f,
-                animationSpec = AppMotion.layoutSpatialSpec()
-            ) { value, _ ->
-                toolbarScrollState.offset = value
-            }
+    val isAtGridTop by remember(gridState) {
+        derivedStateOf { !gridState.canScrollBackward }
+    }
+    val lockToolbarExpanded = trulyEmpty || !canGridScroll ||
+        anyToolbarMenuOpen || isSearchDialogVisible || touchExplorationEnabled
+    val toolbarScrollEnabled = !lockToolbarExpanded && !fabMenuExpanded
+    val effectiveToolbarExpanded = lockToolbarExpanded || isAtGridTop || toolbarExpanded
+    LaunchedEffect(lockToolbarExpanded, isAtGridTop) {
+        if (lockToolbarExpanded || isAtGridTop) {
+            toolbarExpanded = true
         }
     }
 
@@ -781,8 +773,12 @@ fun RemoteListScreen(
 
             Scaffold(
                 modifier = Modifier
-                    .let { if (topAppBarScrollBehavior != null) it.nestedScroll(topAppBarScrollBehavior.nestedScrollConnection) else it }
-                    .let { if (toolbarScrollEnabled) it.nestedScroll(toolbarScrollBehavior) else it },
+                    .floatingToolbarVerticalNestedScroll(
+                        expanded = effectiveToolbarExpanded,
+                        onExpand = { if (toolbarScrollEnabled) toolbarExpanded = true },
+                        onCollapse = { if (toolbarScrollEnabled) toolbarExpanded = false }
+                    )
+                    .let { if (topAppBarScrollBehavior != null) it.nestedScroll(topAppBarScrollBehavior.nestedScrollConnection) else it },
                 containerColor = ExpressiveSurface.canvas,
                 contentWindowInsets = ScaffoldDefaults.contentWindowInsets.exclude(WindowInsets.navigationBars),
                 snackbarHost = {
@@ -942,11 +938,11 @@ fun RemoteListScreen(
             }
 
             // Bottom floating toolbar: portrait spans start-to-FAB; landscape clusters beside the FAB at bottom-end.
+            // On downward scroll, the toolbar collapses horizontally rightward into the compact 56dp FAB.
             key(emptyStateSnapKey) {
                 AnimatedVisibility(
                     visible = !trulyEmpty,
-                    modifier = Modifier
-                        .align(if (wide) Alignment.BottomEnd else Alignment.BottomStart),
+                    modifier = Modifier.align(Alignment.BottomEnd),
                     enter = slideInVertically(AppMotion.layoutSpatialSpec()) { it / 2 } +
                         fadeIn(motion.defaultEffectsSpec()),
                     exit = slideOutVertically(AppMotion.layoutSpatialSpec()) { it / 2 } +
@@ -955,15 +951,16 @@ fun RemoteListScreen(
                     val toolbarActive = screenActive && !trulyEmpty && !fabMenuExpanded
                     val dismissMenus = fabMenuExpanded ||
                         searchBarState.targetValue == SearchBarValue.Expanded ||
-                        toolbarScrollState.offset < -2f
-                    Column(
+                        !effectiveToolbarExpanded
+                    val fabEndReserve = HomeFabToToolbarGap + effectiveFabWidthDp
+                    val collapseTuckDistance = HomeFabToToolbarGap + effectiveFabWidthDp * 0.65f
+                    Box(
                         modifier = Modifier
                             .padding(
-                                start = if (wide) 0.dp else HomeOuterHorizontalPadding,
-                                end = fabReservedEnd
+                                end = HomeOuterHorizontalPadding,
+                                bottom = HomeBottomBarMargin + navBarBottomPadding
                             )
-                            .focusProperties { canFocus = toolbarActive },
-                        horizontalAlignment = if (wide) Alignment.End else Alignment.Start
+                            .focusProperties { canFocus = toolbarActive && effectiveToolbarExpanded }
                     ) {
                         CompositionLocalProvider(LocalMotionActive provides toolbarActive) {
                             HomeBottomFloatingToolbar(
@@ -989,14 +986,11 @@ fun RemoteListScreen(
                                 wide = wide,
                                 dismissMenusSignal = dismissMenus,
                                 onMenuOpenChange = { anyToolbarMenuOpen = it },
-                                scrollBehavior = toolbarScrollBehavior
+                                expanded = effectiveToolbarExpanded,
+                                fabEndReserve = fabEndReserve,
+                                collapseTuckDistance = collapseTuckDistance
                             )
                         }
-                        Spacer(
-                            Modifier
-                                .width(1.dp)
-                                .padding(bottom = HomeBottomBarMargin + navBarBottomPadding)
-                        )
                     }
                 }
             }
@@ -1281,4 +1275,29 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()
     else -> null
+}
+
+@Composable
+private fun rememberTouchExplorationEnabled(): Boolean {
+    val context = LocalContext.current
+    val accessibilityManager = remember(context) {
+        context.getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager
+    }
+    var enabled by remember(accessibilityManager) {
+        mutableStateOf(accessibilityManager?.isTouchExplorationEnabled == true)
+    }
+    DisposableEffect(accessibilityManager) {
+        if (accessibilityManager == null) {
+            return@DisposableEffect onDispose {}
+        }
+        val listener = AccessibilityManager.TouchExplorationStateChangeListener { isEnabled ->
+            enabled = isEnabled
+        }
+        accessibilityManager.addTouchExplorationStateChangeListener(listener)
+        enabled = accessibilityManager.isTouchExplorationEnabled
+        onDispose {
+            accessibilityManager.removeTouchExplorationStateChangeListener(listener)
+        }
+    }
+    return enabled
 }

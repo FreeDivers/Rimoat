@@ -286,37 +286,83 @@ class HomeOneHandedLayoutRoborazziTest {
         compose.waitForIdle()
         capture("portrait_amoled_top")
 
-        val initialToolbarTop = compose.onNodeWithTag("home_filter_menu_button").fetchSemanticsNode().boundsInRoot.top
-        val initialFabTop = compose.onNodeWithTag("home_fab_toggle").fetchSemanticsNode().boundsInRoot.top
+        val initialToolbarBounds = compose.onNodeWithTag("home_floating_toolbar").fetchSemanticsNode().boundsInRoot
+        val initialFabBounds = compose.onNodeWithTag("home_fab_toggle").fetchSemanticsNode().boundsInRoot
         val initialTopBarHeight = compose.onNodeWithTag("home_top_bar").fetchSemanticsNode().boundsInRoot.height
 
-        // Scroll downward -> top bar collapses, floating toolbar slides off bottom, FAB stays anchored.
-        compose.onNodeWithTag("home_results").performTouchInput {
-            swipeUp(startY = height * 0.75f, endY = height * 0.15f, durationMillis = 300)
+        // Scroll downward -> top bar collapses, floating toolbar tucks horizontally rightward into the compact 56dp FAB.
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.onNodeWithTag("home_results").performTouchInput {
+                swipeUp(startY = height * 0.75f, endY = height * 0.15f, durationMillis = 48)
+            }
+            // Capture a mid-collapse frame to verify horizontal tuck into the FAB without downward exit.
+            var capturedMidCollapse = false
+            repeat(30) { step ->
+                if (step > 0) {
+                    compose.mainClock.advanceTimeByFrame()
+                }
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                val midToolbar = compose.onNodeWithTag("home_floating_toolbar").fetchSemanticsNode().boundsInRoot
+                if (!capturedMidCollapse &&
+                    midToolbar.width < initialToolbarBounds.width * 0.82f &&
+                    midToolbar.width > initialToolbarBounds.width * 0.25f
+                ) {
+                    assertTrue(
+                        "Expected mid-collapse toolbar to retract rightward toward FAB (beforeLeft=${initialToolbarBounds.left}, midLeft=${midToolbar.left})",
+                        midToolbar.left > initialToolbarBounds.left + 30f
+                    )
+                    assertTrue(
+                        "Expected mid-collapse toolbar to stay vertically centered with FAB (midCenterY=${midToolbar.center.y}, fabCenterY=${initialFabBounds.center.y})",
+                        abs(midToolbar.center.y - initialFabBounds.center.y) <= 2f
+                    )
+                    capture("portrait_amoled_collapsing_mid")
+                    capturedMidCollapse = true
+                }
+            }
+            assertTrue("Expected to observe intermediate horizontal collapse frame", capturedMidCollapse)
+        } finally {
+            compose.mainClock.autoAdvance = true
         }
         compose.waitForIdle()
-        val scrolledToolbarTop = compose.onNodeWithTag("home_filter_menu_button").fetchSemanticsNode().boundsInRoot.top
-        val scrolledFabTop = compose.onNodeWithTag("home_fab_toggle").fetchSemanticsNode().boundsInRoot.top
+
+        val scrolledToolbarNode = compose.onNodeWithTag("home_floating_toolbar").fetchSemanticsNode()
+        val scrolledFabBounds = compose.onNodeWithTag("home_fab_toggle").fetchSemanticsNode().boundsInRoot
         val scrolledTopBarHeight = compose.onNodeWithTag("home_top_bar").fetchSemanticsNode().boundsInRoot.height
 
         assertTrue(
             "Expected portrait top bar to collapse on scroll down (before=$initialTopBarHeight, after=$scrolledTopBarHeight)",
             scrolledTopBarHeight < initialTopBarHeight - 10f
         )
-        assertTrue(
-            "Expected bottom Floating Toolbar to slide downward out of view (before=$initialToolbarTop, after=$scrolledToolbarTop)",
-            scrolledToolbarTop > initialToolbarTop + 40f
+        assertEquals(
+            "Expected bottom Floating Toolbar to collapse to zero width inside FAB (size=${scrolledToolbarNode.size})",
+            0,
+            scrolledToolbarNode.size.width
         )
-        assertEquals("FAB Menu must stay anchored on scroll", initialFabTop, scrolledFabTop, 1f)
+        assertTrue(
+            "Expected collapsed Floating Toolbar to tuck horizontally inside FAB (pos=${scrolledToolbarNode.positionInRoot}, fab=$scrolledFabBounds)",
+            scrolledToolbarNode.positionInRoot.x >= scrolledFabBounds.left &&
+                scrolledToolbarNode.positionInRoot.x <= scrolledFabBounds.right
+        )
+        val collapsedToolbarCenterY = scrolledToolbarNode.positionInRoot.y + scrolledToolbarNode.size.height / 2f
+        assertTrue(
+            "Expected collapsed Floating Toolbar not to exit downward (toolbarCenterY=$collapsedToolbarCenterY, fabCenterY=${scrolledFabBounds.center.y})",
+            abs(collapsedToolbarCenterY - scrolledFabBounds.center.y) <= 2f
+        )
+        assertEquals("FAB Menu must stay vertically anchored on scroll", initialFabBounds.top, scrolledFabBounds.top, 1f)
+        assertEquals("FAB width must stay compact (56dp) when toolbar collapses", initialFabBounds.width, scrolledFabBounds.width, 1f)
+        assertEquals("FAB height must stay compact (56dp) when toolbar collapses", initialFabBounds.height, scrolledFabBounds.height, 1f)
         capture("portrait_amoled_scrolled_hidden")
 
-        // Scroll upward -> floating toolbar returns cleanly.
+        // Scroll upward -> floating toolbar expands cleanly back out to the left from the FAB.
         compose.onNodeWithTag("home_results").performTouchInput {
             swipeDown(startY = height * 0.25f, endY = height * 0.85f, durationMillis = 300)
         }
         compose.waitForIdle()
-        val restoredToolbarTop = compose.onNodeWithTag("home_filter_menu_button").fetchSemanticsNode().boundsInRoot.top
-        assertEquals("Expected Floating Toolbar to return on scroll up", initialToolbarTop, restoredToolbarTop, 2f)
+        val restoredToolbarBounds = compose.onNodeWithTag("home_floating_toolbar").fetchSemanticsNode().boundsInRoot
+        assertEquals("Expected Floating Toolbar left edge to return on scroll up", initialToolbarBounds.left, restoredToolbarBounds.left, 2f)
+        assertEquals("Expected Floating Toolbar width to return on scroll up", initialToolbarBounds.width, restoredToolbarBounds.width, 2f)
+        assertEquals("Expected Floating Toolbar top to remain aligned on scroll up", initialToolbarBounds.top, restoredToolbarBounds.top, 2f)
     }
 
     @Test
