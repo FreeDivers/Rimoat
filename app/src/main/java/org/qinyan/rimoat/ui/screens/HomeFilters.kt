@@ -3,6 +3,7 @@
 package org.qinyan.rimoat.ui.screens
 
 import androidx.annotation.StringRes
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
@@ -10,8 +11,12 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -21,6 +26,7 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -34,13 +40,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowRight
-import androidx.compose.material.icons.automirrored.rounded.Sort
-import androidx.compose.material.icons.rounded.Apps
-import androidx.compose.material.icons.rounded.Category
+import androidx.compose.material.icons.rounded.FilterAlt
 import androidx.compose.material.icons.rounded.MeetingRoom
-import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.DropdownMenuPopupPositionProvider
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconToggleButton
 import androidx.compose.material3.FloatingToolbarDefaults
@@ -67,9 +70,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -79,8 +87,13 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import org.qinyan.rimoat.R
 import org.qinyan.rimoat.data.DeviceCategory
@@ -91,11 +104,8 @@ import org.qinyan.rimoat.ui.components.ExpressiveDropdownMenuGroup
 import org.qinyan.rimoat.ui.components.ExpressiveDropdownMenuPopup
 import org.qinyan.rimoat.ui.components.ExpressiveMenuItem
 import org.qinyan.rimoat.ui.components.ExpressiveSelectableMenuItem
-import org.qinyan.rimoat.ui.components.getCategoryIcon
 import org.qinyan.rimoat.ui.motion.AppMotion
-import org.qinyan.rimoat.ui.motion.ExpandSection
 import org.qinyan.rimoat.ui.motion.LocalMotionActive
-import org.qinyan.rimoat.ui.motion.StateSwap
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 
 internal data class CategoryOption(
@@ -474,6 +484,63 @@ internal fun HomeRoomFilterButton(
     }
 }
 
+private val HomeFilterMenuVerticalGap = 14.dp
+private val HomeFilterMenuShadowMargin = 8.dp
+private val HomeFilterMenuEdgeMargin = 16.dp
+private val HomeFilterSubmenuGap = 6.dp
+
+/**
+ * Anchors a fixed-size cascading menu canvas above the filter button with its visual trailing edge
+ * aligned to the button's trailing edge, preventing window resizing and horizontal jumps while
+ * submenus open, switch, or collapse.
+ */
+private class EndAlignedAboveMenuPositionProvider(
+    private val density: Density,
+    private val verticalGap: Dp = HomeFilterMenuVerticalGap,
+    private val shadowMargin: Dp = HomeFilterMenuShadowMargin,
+    private val horizontalEdgeMargin: Dp = HomeFilterMenuEdgeMargin,
+    private val verticalEdgeMargin: Dp = HomeFilterMenuEdgeMargin
+) : DropdownMenuPopupPositionProvider {
+    override var transformOrigin by mutableStateOf(TransformOrigin(1f, 1f))
+        private set
+
+    override fun calculatePosition(
+        anchorBounds: IntRect,
+        windowSize: IntSize,
+        layoutDirection: LayoutDirection,
+        popupContentSize: IntSize
+    ): IntOffset {
+        val gapPx = with(density) { verticalGap.roundToPx() }
+        val shadowPx = with(density) { shadowMargin.roundToPx() }
+        val horizontalMarginPx = with(density) { horizontalEdgeMargin.roundToPx() }
+        val verticalMarginPx = with(density) { verticalEdgeMargin.roundToPx() }
+
+        val desiredX = if (layoutDirection == LayoutDirection.Ltr) {
+            anchorBounds.right + shadowPx - popupContentSize.width
+        } else {
+            anchorBounds.left - shadowPx
+        }
+        val minX = (horizontalMarginPx - shadowPx).coerceAtLeast(0)
+        val maxX = (windowSize.width - horizontalMarginPx + shadowPx - popupContentSize.width)
+            .coerceAtLeast(minX)
+        val x = desiredX.coerceIn(minX, maxX)
+
+        val desiredY = anchorBounds.top - gapPx + shadowPx - popupContentSize.height
+        val minY = (verticalMarginPx - shadowPx).coerceAtLeast(0)
+        val maxY = (windowSize.height - verticalMarginPx + shadowPx - popupContentSize.height)
+            .coerceAtLeast(minY)
+        val y = desiredY.coerceIn(minY, maxY)
+
+        val pivotX = if (popupContentSize.width > 0) {
+            ((anchorBounds.center.x - x).toFloat() / popupContentSize.width.toFloat()).coerceIn(0f, 1f)
+        } else {
+            if (layoutDirection == LayoutDirection.Ltr) 1f else 0f
+        }
+        transformOrigin = TransformOrigin(pivotX, 1f)
+        return IntOffset(x, y)
+    }
+}
+
 @Composable
 private fun HomeFilterCascadingMenuButton(
     selectedCategory: DeviceCategory?,
@@ -512,15 +579,48 @@ private fun HomeFilterCascadingMenuButton(
     val motion = AppMotion.current
     val configuration = LocalConfiguration.current
     val density = LocalDensity.current
+    val layoutDirection = LocalLayoutDirection.current
     val stackSubmenuVertically = configuration.screenWidthDp.dp < 350.dp || density.fontScale >= 1.6f
-    val submenuMaxHeight = (configuration.screenHeightDp.dp - 136.dp).coerceAtLeast(160.dp)
+    var anchorBoundsInWindow by remember { mutableStateOf<IntRect?>(null) }
+
+    val screenWidthDp = configuration.screenWidthDp.dp
+    val screenHeightDp = configuration.screenHeightDp.dp
+    val measuredAnchor = anchorBoundsInWindow
+    val availableVisualWidth = remember(measuredAnchor, screenWidthDp, layoutDirection, density) {
+        val rawWidth = if (measuredAnchor != null) {
+            with(density) {
+                if (layoutDirection == LayoutDirection.Ltr) {
+                    measuredAnchor.right.toDp() - HomeFilterMenuEdgeMargin
+                } else {
+                    screenWidthDp - measuredAnchor.left.toDp() - HomeFilterMenuEdgeMargin
+                }
+            }
+        } else {
+            screenWidthDp - HomeFilterMenuEdgeMargin * 2
+        }
+        rawWidth.coerceIn(180.dp, 400.dp)
+    }
+    val availableVisualHeight = remember(measuredAnchor, screenHeightDp, density) {
+        val rawHeight = if (measuredAnchor != null) {
+            with(density) {
+                measuredAnchor.top.toDp() - HomeFilterMenuVerticalGap - 56.dp
+            }
+        } else {
+            screenHeightDp - 136.dp
+        }
+        rawHeight.coerceIn(160.dp, 480.dp)
+    }
+    val submenuMaxHeight = if (stackSubmenuVertically) {
+        (availableVisualHeight - 180.dp).coerceAtLeast(120.dp)
+    } else {
+        availableVisualHeight
+    }
+
     var latchedIsFiltered by remember { mutableStateOf(isFiltered) }
-    var lastSubmenu by remember { mutableStateOf(activeSubmenu) }
+    var displayedSubmenu by remember { mutableStateOf(activeSubmenu) }
     if (expanded) {
         latchedIsFiltered = isFiltered
-        if (activeSubmenu != null) {
-            lastSubmenu = activeSubmenu
-        }
+        displayedSubmenu = activeSubmenu
     }
 
     val submenuContent: @Composable (HomeFilterSubmenu) -> Unit = { submenu ->
@@ -552,18 +652,10 @@ private fun HomeFilterCascadingMenuButton(
                 }
                 HomeFilterSubmenu.CATEGORY -> {
                     homeCategoryOptions.forEachIndexed { index, option ->
-                        val icon = option.category?.let(::getCategoryIcon) ?: Icons.Rounded.Apps
                         ExpressiveSelectableMenuItem(
                             selected = selectedCategory == option.category,
                             onClick = { onSelectCategory(option.category) },
                             text = { Text(stringResource(option.labelRes)) },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = icon,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(MenuDefaults.LeadingIconSize)
-                                )
-                            },
                             index = index,
                             count = homeCategoryOptions.size
                         )
@@ -578,7 +670,9 @@ private fun HomeFilterCascadingMenuButton(
         val groupCount = if (showResetGroup) 2 else 1
         val targetOpenArrowAngle = if (stackSubmenuVertically) -90f else 180f
         Column(
-            modifier = Modifier.width(IntrinsicSize.Max),
+            modifier = Modifier
+                .width(IntrinsicSize.Max)
+                .pointerInput(Unit) { detectTapGestures { } },
             verticalArrangement = Arrangement.spacedBy(MenuDefaults.GroupSpacing)
         ) {
             ExpressiveDropdownMenuGroup(index = 0, count = groupCount) {
@@ -602,20 +696,8 @@ private fun HomeFilterCascadingMenuButton(
                     },
                     text = { Text(sortModeLabel) },
                     supportingText = { Text(sortValueLabel) },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.Sort,
-                            contentDescription = null,
-                            modifier = Modifier.size(MenuDefaults.LeadingIconSize)
-                        )
-                    },
-                    selectedLeadingIcon = {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.Sort,
-                            contentDescription = null,
-                            modifier = Modifier.size(MenuDefaults.LeadingIconSize)
-                        )
-                    },
+                    leadingIcon = null,
+                    selectedLeadingIcon = null,
                     trailingContent = {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.ArrowRight,
@@ -651,20 +733,8 @@ private fun HomeFilterCascadingMenuButton(
                     },
                     text = { Text(applianceTypeLabel) },
                     supportingText = { Text(categoryValueLabel) },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Rounded.Category,
-                            contentDescription = null,
-                            modifier = Modifier.size(MenuDefaults.LeadingIconSize)
-                        )
-                    },
-                    selectedLeadingIcon = {
-                        Icon(
-                            imageVector = Icons.Rounded.Category,
-                            contentDescription = null,
-                            modifier = Modifier.size(MenuDefaults.LeadingIconSize)
-                        )
-                    },
+                    leadingIcon = null,
+                    selectedLeadingIcon = null,
                     trailingContent = {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.ArrowRight,
@@ -686,13 +756,6 @@ private fun HomeFilterCascadingMenuButton(
                     ExpressiveMenuItem(
                         onClick = onResetFilters,
                         text = { Text(stringResource(R.string.screen_reset_filters)) },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Rounded.RestartAlt,
-                                contentDescription = null,
-                                modifier = Modifier.size(MenuDefaults.LeadingIconSize)
-                            )
-                        },
                         index = 0,
                         count = 1,
                         modifier = Modifier.testTag("home_filter_reset_item")
@@ -702,7 +765,24 @@ private fun HomeFilterCascadingMenuButton(
         }
     }
 
-    Box(modifier = modifier) {
+    val popupPositionProvider = remember(density) {
+        EndAlignedAboveMenuPositionProvider(density = density)
+    }
+
+    Box(
+        modifier = modifier.onGloballyPositioned { coordinates ->
+            val bounds = coordinates.boundsInWindow()
+            val intBounds = IntRect(
+                left = bounds.left.toInt(),
+                top = bounds.top.toInt(),
+                right = bounds.right.toInt(),
+                bottom = bounds.bottom.toInt()
+            )
+            if (intBounds.width > 0 && intBounds.height > 0) {
+                anchorBoundsInWindow = intBounds
+            }
+        }
+    ) {
         ActionTooltip(filterLabel) {
             FilledIconToggleButton(
                 checked = isFiltered,
@@ -723,66 +803,89 @@ private fun HomeFilterCascadingMenuButton(
                     }
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Tune,
+                    imageVector = Icons.Rounded.FilterAlt,
                     contentDescription = null,
                     modifier = Modifier.size(22.dp)
                 )
             }
         }
 
-        // Render parent menu and cascading submenu inside a single bottom-anchored popup so
-        // the submenu stays aligned right beside the parent menu in the thumb zone across all APIs.
+        // Fixed-size canvas keeps Popup window bounds invariant while submenus animate so the
+        // parent menu stays locked above the filter button without window relayout flicker.
         ExpressiveDropdownMenuPopup(
             expanded = expanded,
             onDismissRequest = { onExpandedChange(false) },
-            anchorPosition = MenuAnchorPosition.Above,
-            offset = DpOffset(0.dp, (-14).dp)
+            popupPositionProvider = popupPositionProvider
         ) {
-            if (stackSubmenuVertically) {
-                Column(
-                    horizontalAlignment = Alignment.End,
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    ExpandSection(
-                        visible = expanded && activeSubmenu != null,
-                        compact = true,
-                        expandFrom = Alignment.Bottom
-                    ) {
-                        lastSubmenu?.let { target ->
-                            StateSwap(
-                                target = target,
-                                compact = true,
-                                contentAlignment = Alignment.BottomEnd
-                            ) { submenuContent(it) }
-                        }
-                    }
-                    parentMenuColumn()
-                }
+            val popupWidth = availableVisualWidth + HomeFilterMenuShadowMargin * 2
+            val popupHeight = availableVisualHeight + HomeFilterMenuShadowMargin * 2
+            val submenuOrigin = if (stackSubmenuVertically) {
+                TransformOrigin(0.5f, 1f)
             } else {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.Bottom
+                TransformOrigin(1f, 1f)
+            }
+            Box(
+                modifier = Modifier.size(width = popupWidth, height = popupHeight)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .pointerInput(Unit) {
+                            detectTapGestures { onExpandedChange(false) }
+                        }
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(HomeFilterMenuShadowMargin),
+                    contentAlignment = Alignment.BottomEnd
                 ) {
-                    AnimatedVisibility(
-                        visible = expanded && activeSubmenu != null,
-                        enter = expandHorizontally(
-                            animationSpec = AppMotion.menuEnterSpatialSpec(),
-                            expandFrom = Alignment.End
-                        ) + fadeIn(motion.fastEffectsSpec()),
-                        exit = shrinkHorizontally(
-                            animationSpec = AppMotion.compactLayoutSpatialSpec(),
-                            shrinkTowards = Alignment.End
-                        ) + fadeOut(motion.fastEffectsSpec())
-                    ) {
-                        lastSubmenu?.let { target ->
-                            StateSwap(
-                                target = target,
-                                compact = true,
-                                contentAlignment = Alignment.BottomEnd
-                            ) { submenuContent(it) }
+                    val submenuAnimatedHost: @Composable (Modifier) -> Unit = { hostModifier ->
+                        AnimatedContent(
+                            targetState = displayedSubmenu,
+                            modifier = hostModifier,
+                            contentAlignment = Alignment.BottomEnd,
+                            transitionSpec = {
+                                val enter = fadeIn(motion.fastEffectsSpec()) + scaleIn(
+                                    initialScale = 0.92f,
+                                    transformOrigin = submenuOrigin,
+                                    animationSpec = AppMotion.menuEnterSpatialSpec()
+                                )
+                                val exit = fadeOut(motion.fastEffectsSpec()) + scaleOut(
+                                    targetScale = 0.92f,
+                                    transformOrigin = submenuOrigin,
+                                    animationSpec = AppMotion.compactLayoutSpatialSpec()
+                                )
+                                (enter togetherWith exit).using(null)
+                            },
+                            label = "HomeFilterSubmenuTransition"
+                        ) { target ->
+                            if (target != null) {
+                                Box(
+                                    modifier = Modifier
+                                        .padding(
+                                            end = if (stackSubmenuVertically) 0.dp else HomeFilterSubmenuGap,
+                                            bottom = if (stackSubmenuVertically) HomeFilterSubmenuGap else 0.dp
+                                        )
+                                        .pointerInput(Unit) { detectTapGestures { } }
+                                ) {
+                                    submenuContent(target)
+                                }
+                            }
                         }
                     }
-                    parentMenuColumn()
+
+                    if (stackSubmenuVertically) {
+                        Column(horizontalAlignment = Alignment.End) {
+                            submenuAnimatedHost(Modifier)
+                            parentMenuColumn()
+                        }
+                    } else {
+                        Row(verticalAlignment = Alignment.Bottom) {
+                            submenuAnimatedHost(Modifier.weight(1f, fill = false))
+                            parentMenuColumn()
+                        }
+                    }
                 }
             }
         }

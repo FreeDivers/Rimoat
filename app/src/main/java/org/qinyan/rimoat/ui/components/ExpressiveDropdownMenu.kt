@@ -23,7 +23,9 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.DropdownMenuGroup
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.DropdownMenuPopup
+import androidx.compose.material3.DropdownMenuPopupPositionProvider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorPosition
 import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.MenuItemColors
@@ -92,25 +94,34 @@ fun ExpressiveDropdownMenuPopup(
     modifier: Modifier = Modifier,
     anchorPosition: MenuAnchorPosition = MenuAnchorPosition.Below,
     offset: DpOffset = DpOffset.Zero,
+    popupPositionProvider: DropdownMenuPopupPositionProvider? = null,
     properties: PopupProperties = MenuDefaults.DefaultMenuProperties,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    DropdownMenuPopup(
-        expanded = expanded,
-        onDismissRequest = onDismissRequest,
-        modifier = modifier,
-        popupPositionProvider = MenuDefaults.rememberDropdownMenuPopupPositionProvider(
+    val baseMotionScheme = MaterialTheme.motionScheme
+    val popupMotionScheme = AppMotion.menuPopupMotionScheme()
+    val effectivePositionProvider = popupPositionProvider
+        ?: MenuDefaults.rememberDropdownMenuPopupPositionProvider(
             dropdownMenuAnchorPosition = anchorPosition,
             offset = offset
-        ),
-        properties = properties
-    ) {
-        CompositionLocalProvider(LocalMenuInteractive provides expanded) {
-            SoundEffectOnInteraction(enabled = false) {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(MenuDefaults.GroupSpacing),
-                    content = content
-                )
+        )
+    MaterialTheme(motionScheme = popupMotionScheme) {
+        DropdownMenuPopup(
+            expanded = expanded,
+            onDismissRequest = onDismissRequest,
+            modifier = modifier,
+            popupPositionProvider = effectivePositionProvider,
+            properties = properties
+        ) {
+            MaterialTheme(motionScheme = baseMotionScheme) {
+                CompositionLocalProvider(LocalMenuInteractive provides expanded) {
+                    SoundEffectOnInteraction(enabled = false) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(MenuDefaults.GroupSpacing),
+                            content = content
+                        )
+                    }
+                }
             }
         }
     }

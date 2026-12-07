@@ -55,6 +55,25 @@ object AppMotion {
         }
     }
 
+    /**
+     * Critically damped motion scheme for Material 3 `DropdownMenuPopup` hosts so menu open/close
+     * scaling (`FastSpatial`) settles crisply without expressive bounce overshoot.
+     */
+    @Composable
+    fun menuPopupMotionScheme(): MotionScheme {
+        val base = MaterialTheme.motionScheme
+        return remember(base) {
+            object : MotionScheme {
+                override fun <T> defaultSpatialSpec(): FiniteAnimationSpec<T> = base.defaultSpatialSpec()
+                override fun <T> fastSpatialSpec(): FiniteAnimationSpec<T> = menuEnterSpatialSpec()
+                override fun <T> slowSpatialSpec(): FiniteAnimationSpec<T> = base.slowSpatialSpec()
+                override fun <T> defaultEffectsSpec(): FiniteAnimationSpec<T> = base.defaultEffectsSpec()
+                override fun <T> fastEffectsSpec(): FiniteAnimationSpec<T> = base.fastEffectsSpec()
+                override fun <T> slowEffectsSpec(): FiniteAnimationSpec<T> = base.slowEffectsSpec()
+            }
+        }
+    }
+
     internal fun <T> menuEnterSpatialSpec() = spring<T>(dampingRatio = 1.0f, stiffness = 1000f)
     internal fun <T> cardReturnSpatialSpec() = spring<T>(dampingRatio = 0.85f, stiffness = 700f)
     internal fun <T> dialogEnterSpatialSpec() = spring<T>(dampingRatio = 1.0f, stiffness = 1000f)

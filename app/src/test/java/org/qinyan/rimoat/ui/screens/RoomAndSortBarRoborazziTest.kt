@@ -35,6 +35,7 @@ import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import kotlin.math.abs
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -154,20 +155,73 @@ class RoomAndSortBarRoborazziTest {
         compose.onNodeWithTag("home_room_filter_button").assertIsOn()
 
         // Open cascading filter menu: default state has no Reset group.
+        val filterButtonBoundsOnScreen = compose.onNodeWithTag("home_filter_menu_button")
+            .fetchSemanticsNode().let { node ->
+                node.positionOnScreen to node.size
+            }
         compose.onNodeWithTag("home_filter_menu_button").assertIsOff().performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("home_filter_parent_sort").assertIsDisplayed()
         compose.onNodeWithTag("home_filter_parent_category").assertIsDisplayed()
         compose.onAllNodesWithTag("home_filter_reset_item").assertCountEquals(0)
 
+        val initialParentScreenPos = compose.onNodeWithTag("home_filter_parent_category")
+            .fetchSemanticsNode().positionOnScreen
+        val initialParentSize = compose.onNodeWithTag("home_filter_parent_category")
+            .fetchSemanticsNode().size
+        val buttonRight = filterButtonBoundsOnScreen.first.x + filterButtonBoundsOnScreen.second.width
+        val parentRight = initialParentScreenPos.x + initialParentSize.width
+        assertTrue(
+            "Parent menu should stay end-aligned above filter button (parentRight=$parentRight, buttonRight=$buttonRight)",
+            abs(parentRight - buttonRight) <= 12f
+        )
+        assertTrue(
+            "Parent menu should sit cleanly above filter button",
+            initialParentScreenPos.y + initialParentSize.height < filterButtonBoundsOnScreen.first.y
+        )
+
         // Open Category submenu, then switch to Sort submenu in one tap.
         compose.onNodeWithTag("home_filter_parent_category").performClick()
         compose.waitForIdle()
-        compose.onNodeWithText(app.getString(R.string.screen_category_ac)).assertIsDisplayed()
+        val acNode = compose.onNodeWithText(app.getString(R.string.screen_category_ac))
+            .assertIsDisplayed()
+            .fetchSemanticsNode()
+        val parentPosWithCategory = compose.onNodeWithTag("home_filter_parent_category")
+            .fetchSemanticsNode().positionOnScreen
+        assertEquals(
+            "Parent menu X must not shift when opening Category submenu",
+            initialParentScreenPos.x,
+            parentPosWithCategory.x,
+            0.5f
+        )
+        assertEquals(
+            "Parent menu Y must not shift when opening Category submenu",
+            initialParentScreenPos.y,
+            parentPosWithCategory.y,
+            0.5f
+        )
+        assertTrue(
+            "Category submenu should sit to the left of parent menu without overlapping",
+            acNode.positionOnScreen.x + acNode.size.width <= parentPosWithCategory.x + 1f
+        )
         capture("${localeTag}_2_cascading_category")
 
         compose.onNodeWithTag("home_filter_parent_sort").performClick()
         compose.waitForIdle()
+        val parentPosWithSort = compose.onNodeWithTag("home_filter_parent_category")
+            .fetchSemanticsNode().positionOnScreen
+        assertEquals(
+            "Parent menu X must not shift when switching to Sort submenu",
+            initialParentScreenPos.x,
+            parentPosWithSort.x,
+            0.5f
+        )
+        assertEquals(
+            "Parent menu Y must not shift when switching to Sort submenu",
+            initialParentScreenPos.y,
+            parentPosWithSort.y,
+            0.5f
+        )
         compose.onNodeWithText(app.getString(R.string.screen_recent)).assertIsDisplayed().performClick()
         compose.waitForIdle()
 
@@ -188,5 +242,81 @@ class RoomAndSortBarRoborazziTest {
         compose.onNodeWithTag("home_filter_menu_button").assertIsOff()
         compose.onAllNodesWithText(app.getString(R.string.screen_reset_filters)).assertCountEquals(0)
         assertEquals(0, clickSounds)
+    }
+
+    @Test
+    fun cascadingFilterParentMenuStaysLockedDuringSubmenuAnimationFrames() {
+        AppStrings.initialize(app)
+        var selectedCategory by mutableStateOf<DeviceCategory?>(null)
+        var recentFirst by mutableStateOf(false)
+
+        compose.setContent {
+            IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                ProvideExpressiveCanvas {
+                    val searchBarState = rememberContainedSearchBarState()
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(16.dp),
+                        contentAlignment = Alignment.BottomStart
+                    ) {
+                        HomeBottomFloatingToolbar(
+                            searchBarState = searchBarState,
+                            searchPlaceholder = app.getString(R.string.screen_search_short),
+                            searchCapsuleColor = MaterialTheme.colorScheme.surfaceContainer,
+                            onSearchClick = {},
+                            rooms = emptyList(),
+                            selectedRoom = null,
+                            selectedCategory = selectedCategory,
+                            recentFirst = recentFirst,
+                            onSelectRoom = {},
+                            onSelectCategory = { selectedCategory = it },
+                            onSetRecentFirst = { recentFirst = it },
+                            onResetFilters = {
+                                selectedCategory = null
+                                recentFirst = false
+                            },
+                            maxAvailableWidth = 311.dp,
+                            wide = false,
+                            dismissMenusSignal = false,
+                            onMenuOpenChange = {},
+                            scrollBehavior = null
+                        )
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+
+        compose.onNodeWithTag("home_filter_menu_button").performClick()
+        compose.waitForIdle()
+
+        val lockedOrigin = compose.onNodeWithTag("home_filter_parent_category")
+            .fetchSemanticsNode().positionOnScreen
+
+        compose.mainClock.autoAdvance = false
+        try {
+            fun assertLockedAcrossFrames(phase: String) {
+                listOf(16L, 16L, 32L, 48L, 80L, 160L, 250L).forEach { stepMs ->
+                    compose.mainClock.advanceTimeBy(stepMs)
+                    compose.waitForIdle()
+                    val pos = compose.onNodeWithTag("home_filter_parent_category")
+                        .fetchSemanticsNode().positionOnScreen
+                    assertEquals("$phase: parent X shifted at +${stepMs}ms", lockedOrigin.x, pos.x, 0.5f)
+                    assertEquals("$phase: parent Y shifted at +${stepMs}ms", lockedOrigin.y, pos.y, 0.5f)
+                }
+            }
+
+            compose.onNodeWithTag("home_filter_parent_category").performClick()
+            assertLockedAcrossFrames("open category submenu")
+
+            compose.onNodeWithTag("home_filter_parent_sort").performClick()
+            assertLockedAcrossFrames("switch to sort submenu")
+
+            compose.onNodeWithTag("home_filter_parent_sort").performClick()
+            assertLockedAcrossFrames("collapse sort submenu")
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
     }
 }
