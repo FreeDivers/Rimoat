@@ -39,7 +39,11 @@ android {
         versionName = "2.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86") }
+        val requestedAbis = providers.gradleProperty("abiFilters")
+            .map { value -> value.split(',').map(String::trim).filter(String::isNotEmpty) }
+            .orElse(listOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86"))
+            .get()
+        ndk { abiFilters += requestedAbis }
     }
 
     buildFeatures {
