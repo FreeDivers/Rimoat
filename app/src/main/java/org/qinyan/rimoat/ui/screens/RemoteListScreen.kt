@@ -61,7 +61,6 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Sensors
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SettingsRemote
-import androidx.compose.material3.ExpandedFullScreenContainedSearchBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButtonMenu
 import androidx.compose.material3.FloatingActionButtonMenuItem
@@ -117,10 +116,8 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -139,6 +136,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isUnspecified
@@ -337,6 +335,7 @@ fun RemoteListScreen(
     var isCollapsingSearchWithIme by remember { mutableStateOf(false) }
     var isHoldingDialogForIme by remember { mutableStateOf(false) }
     var isSearchDialogDrawn by remember { mutableStateOf(false) }
+    val collapsedSearchBounds = remember { object { var value: IntRect? = null } }
     val searchExitProgress = remember { Animatable(0f) }
     val manualSearchContentAlpha = remember { Animatable(1f) }
 
@@ -377,11 +376,11 @@ fun RemoteListScreen(
     fun collapseSearchFromBack(
         dialogKeyboard: SoftwareKeyboardController?,
         dialogView: View,
-        imeBottomPx: () -> Int
+        isImeOpen: () -> Boolean
     ) {
         if (isExitingSearchForNavigation || isCollapsingSearchWithIme) return
         hideDialogKeyboard(dialogKeyboard, dialogView)
-        if (imeBottomPx() <= 0) {
+        if (!isImeOpen()) {
             scope.launch { searchBarState.animateToCollapsed() }
             return
         }
@@ -413,7 +412,7 @@ fun RemoteListScreen(
                         val playTimeNanos = ((nowNanos - startTimeNanos) / durationScale).toLong().coerceAtLeast(0L)
                         val value = collapseAnim.getValueFromNanos(playTimeNanos)
                         if (value <= SEARCH_BAR_EXPANDED_THRESHOLD || collapseAnim.isFinishedFromNanos(playTimeNanos)) {
-                            if (imeBottomPx() > 0) {
+                            if (isImeOpen()) {
                                 isHoldingDialogForIme = true
                                 searchBarState.snapTo(SEARCH_BAR_HOLD_PROGRESS)
                             } else {
@@ -425,11 +424,11 @@ fun RemoteListScreen(
                     }
                 }
                 fadeJob.join()
-                if (imeBottomPx() > 0) {
+                if (isImeOpen()) {
                     isHoldingDialogForIme = true
                     searchBarState.snapTo(SEARCH_BAR_HOLD_PROGRESS)
                     withTimeoutOrNull(SEARCH_IME_HIDE_TIMEOUT_MS) {
-                        snapshotFlow { imeBottomPx() }.first { it <= 0 }
+                        snapshotFlow { isImeOpen() }.first { !it }
                     }
                 }
                 searchBarState.snapTo(0f)
@@ -505,6 +504,15 @@ fun RemoteListScreen(
     }
     BackHandler(enabled = screenActive && !trulyEmpty && fabMenuExpanded) {
         fabMenuExpanded = false
+    }
+    val activeSearchRoomOutside by viewModel.activeSearchRoom.collectAsStateWithLifecycle()
+    BackHandler(
+        enabled = screenActive &&
+            !isExitingSearchForNavigation &&
+            isSearchDialogVisible &&
+            activeSearchRoomOutside != null
+    ) {
+        viewModel.closeSearchRoom()
     }
 
     val errorAppMessage by viewModel.errorAppMessage.collectAsStateWithLifecycle()
@@ -959,7 +967,8 @@ fun RemoteListScreen(
                                 fabEndReserve = fabEndReserve,
                                 collapseTuckDistance = collapseTuckDistance,
                                 isSearchDialogVisibleOnScreen = { isSearchDialogDrawn },
-                                isSearchDialogHoldingForIme = { isHoldingDialogForIme }
+                                isSearchDialogHoldingForIme = { isHoldingDialogForIme },
+                                onSearchBoundsChanged = { collapsedSearchBounds.value = it }
                             )
                         }
                     }
@@ -1062,8 +1071,31 @@ fun RemoteListScreen(
         }
 
         val searchExitDirection = if (layoutDirection == LayoutDirection.Ltr) 1f else -1f
-        ExpandedFullScreenContainedSearchBar(
+        val searchInputFocused = remember { object { var value = false } }
+        val inlineFilterChipsSlot: (@Composable () -> Unit)? = if (activeSearchRoomOutside == null) {
+            {
+                ProvideExpressiveCanvas {
+                    val selectedSearchFilters by viewModel.selectedSearchFilters.collectAsStateWithLifecycle()
+                    HomeSearchFilterChipsRow(
+                        selectedFilters = selectedSearchFilters,
+                        onToggleFilter = viewModel::toggleSearchFilter,
+                        inline = true
+                    )
+                }
+            }
+        } else {
+            null
+        }
+        BottomExpandedFullScreenSearchBar(
             state = searchBarState,
+            collapsedBoundsProvider = { collapsedSearchBounds.value },
+            onBackDismiss = { dialogKeyboard, dialogView, isImeOpen ->
+                if (viewModel.activeSearchRoom.value != null) {
+                    viewModel.closeSearchRoom()
+                } else {
+                    collapseSearchFromBack(dialogKeyboard, dialogView, isImeOpen)
+                }
+            },
             modifier = Modifier
                 .graphicsLayer {
                     if (isHoldingDialogForIme) {
@@ -1088,34 +1120,35 @@ fun RemoteListScreen(
                         }
                     }
                 },
+            containerColor = ExpressiveSurface.canvas,
+            contentAlphaProvider = { manualSearchContentAlpha.value },
             properties = DialogProperties(
                 dismissOnBackPress = !isExitingSearchForNavigation,
                 dismissOnClickOutside = !isExitingSearchForNavigation
             ),
-            inputField = {
-                SilenceWindowClickSounds()
-                SoundEffectOnInteraction(enabled = false) {
-                    ExpandedHomeSearchInputField(
-                        searchBarState = searchBarState,
-                        textFieldState = textFieldState,
-                        searchPlaceholder = searchPlaceholder,
-                        clearSearchLabel = clearSearchLabel,
-                        collapsedCapsuleColor = collapsedSearchCapsuleColor,
-                        expandedCapsuleColor = expandedSearchCapsuleColor,
-                        expandedStartInset = expandedStartInset,
-                        endTextPadding = endTextPadding,
-                        isExitingSearchForNavigation = isExitingSearchForNavigation,
-                        onBackClick = ::collapseSearchFromBack
-                    )
-                }
-            },
-            colors = SearchBarDefaults.colors(
-                containerColor = ExpressiveSurface.canvas
-            )
-        ) {
-            SilenceWindowClickSounds()
+            onInputFocusChanged = { searchInputFocused.value = it },
+            inlineAccessory = inlineFilterChipsSlot,
+            inputField = { isImeOpen ->
+                ExpandedHomeSearchInputField(
+                    searchBarState = searchBarState,
+                    textFieldState = textFieldState,
+                    searchPlaceholder = searchPlaceholder,
+                    clearSearchLabel = clearSearchLabel,
+                    collapsedCapsuleColor = collapsedSearchCapsuleColor,
+                    expandedCapsuleColor = expandedSearchCapsuleColor,
+                    expandedStartInset = expandedStartInset,
+                    endTextPadding = endTextPadding,
+                    isExitingSearchForNavigation = isExitingSearchForNavigation,
+                    isImeOpen = isImeOpen,
+                    onBackClick = ::collapseSearchFromBack
+                )
+            }
+        ) { topInsetPadding, isInlineAccessoryDocked, isImeOpen ->
             DisposableEffect(Unit) {
-                onDispose { isSearchDialogDrawn = false }
+                onDispose {
+                    isSearchDialogDrawn = false
+                    searchInputFocused.value = false
+                }
             }
             var showSearchBody by remember { mutableStateOf(false) }
             LaunchedEffect(Unit) {
@@ -1133,121 +1166,86 @@ fun RemoteListScreen(
                 }
             }
             ProvideExpressiveCanvas {
-                SoundEffectOnInteraction(enabled = false) {
-                    CompositionLocalProvider(LocalMotionActive provides (screenActive && !isExitingSearchForNavigation)) {
-                        val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
-                        val searchResults by viewModel.searchResults.collectAsStateWithLifecycle()
-                        val roomSearchResults by viewModel.roomSearchResults.collectAsStateWithLifecycle()
-                        val brandSearchResults by viewModel.brandSearchResults.collectAsStateWithLifecycle()
-                        val selectedSearchFilters by viewModel.selectedSearchFilters.collectAsStateWithLifecycle()
-                        val activeSearchRoom by viewModel.activeSearchRoom.collectAsStateWithLifecycle()
-                        val activeRoomRemotes by viewModel.activeRoomRemotes.collectAsStateWithLifecycle()
-                        val defaultSearchRemotes = remember(allRemotes) {
-                            allRemotes.sortedWith(
-                                compareByDescending<RemoteProfile> { it.isFavorite }
-                                    .thenBy(String.CASE_INSENSITIVE_ORDER) { it.name }
-                            )
-                        }
-                        val displayedSearchResults = if (
-                            searchResults.isEmpty() &&
-                            searchQuery.isBlank() &&
-                            selectedSearchFilters.isEmpty() &&
-                            allRemotes.isNotEmpty()
-                        ) {
-                            defaultSearchRemotes
-                        } else {
-                            searchResults
-                        }
-                        BackHandler(
-                            enabled = screenActive &&
-                                !isExitingSearchForNavigation &&
-                                searchBarState.currentValue == SearchBarValue.Expanded &&
-                                activeSearchRoom != null
-                        ) {
-                            viewModel.closeSearchRoom()
-                        }
-                        val stableSizeState = remember { IntArray(2) }
-                        Box(
-                            Modifier
-                                .fillMaxSize()
-                                .graphicsLayer { alpha = manualSearchContentAlpha.value }
-                                .layout { measurable, constraints ->
-                                    val progress = searchBarState.progress
-                                    val isAnimating = progress in 0.025f..0.995f
-                                    val latchedWidth = stableSizeState[0]
-                                    val latchedHeight = stableSizeState[1]
-                                    val measureConstraints = if (
-                                        isAnimating &&
-                                        latchedWidth == constraints.maxWidth &&
-                                        latchedHeight > 0
-                                    ) {
-                                        Constraints(
-                                            minWidth = constraints.minWidth,
-                                            maxWidth = constraints.maxWidth,
-                                            minHeight = 0,
-                                            maxHeight = latchedHeight
-                                        )
-                                    } else {
-                                        if (constraints.maxWidth > 0 && constraints.maxHeight > 0) {
-                                            stableSizeState[0] = constraints.maxWidth
-                                            stableSizeState[1] = constraints.maxHeight
-                                        }
-                                        constraints
-                                    }
-                                    val placeable = measurable.measure(measureConstraints)
-                                    layout(constraints.maxWidth, constraints.maxHeight) {
-                                        placeable.place(0, 0)
-                                    }
-                                }
-                        ) {
-                            if (showSearchBody) {
-                                HomeSearchBody(
-                                    searchQuery = searchQuery,
-                                    trulyEmpty = trulyEmpty,
-                                    selectedFilters = selectedSearchFilters,
-                                    activeSearchRoom = activeSearchRoom,
-                                    remoteResults = displayedSearchResults,
-                                    roomResults = roomSearchResults,
-                                    brandResults = brandSearchResults,
-                                    activeRoomRemotes = activeRoomRemotes,
-                                    catalogBrands = catalogBrands,
-                                    onToggleFilter = viewModel::toggleSearchFilter,
-                                    onResetSearch = {
-                                        textFieldState.clearText()
-                                        viewModel.clearSearchFilters()
-                                    },
-                                    onRemoteClick = { id ->
-                                        navigateFromSearch(dialogKeyboard, dialogView) { onRemoteClick(id) }
-                                    },
-                                    onToggleFavorite = viewModel::toggleFavorite,
-                                    onDeleteRemote = { id -> viewModel.deleteRemote(id) },
-                                    onEditRemote = { id -> editingId = id },
-                                    onExportRemote = { remote ->
-                                        pendingExportRemoteId = remote.id
-                                    },
-                                    onRoomClick = { room ->
+                CompositionLocalProvider(LocalMotionActive provides (screenActive && !isExitingSearchForNavigation)) {
+                    val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
+                    val searchResults by viewModel.searchResults.collectAsStateWithLifecycle()
+                    val roomSearchResults by viewModel.roomSearchResults.collectAsStateWithLifecycle()
+                    val brandSearchResults by viewModel.brandSearchResults.collectAsStateWithLifecycle()
+                    val selectedSearchFilters by viewModel.selectedSearchFilters.collectAsStateWithLifecycle()
+                    val activeSearchRoom by viewModel.activeSearchRoom.collectAsStateWithLifecycle()
+                    val activeRoomRemotes by viewModel.activeRoomRemotes.collectAsStateWithLifecycle()
+                    val defaultSearchRemotes = remember(allRemotes) {
+                        allRemotes.sortedWith(
+                            compareByDescending<RemoteProfile> { it.isFavorite }
+                                .thenBy(String.CASE_INSENSITIVE_ORDER) { it.name }
+                        )
+                    }
+                    val displayedSearchResults = if (
+                        searchResults.isEmpty() &&
+                        searchQuery.isBlank() &&
+                        selectedSearchFilters.isEmpty() &&
+                        allRemotes.isNotEmpty()
+                    ) {
+                        defaultSearchRemotes
+                    } else {
+                        searchResults
+                    }
+                    Box(Modifier.fillMaxSize()) {
+                        if (showSearchBody) {
+                            HomeSearchBody(
+                                searchQuery = searchQuery,
+                                trulyEmpty = trulyEmpty,
+                                selectedFilters = selectedSearchFilters,
+                                activeSearchRoom = activeSearchRoom,
+                                remoteResults = displayedSearchResults,
+                                roomResults = roomSearchResults,
+                                brandResults = brandSearchResults,
+                                activeRoomRemotes = activeRoomRemotes,
+                                catalogBrands = catalogBrands,
+                                onToggleFilter = viewModel::toggleSearchFilter,
+                                onResetSearch = {
+                                    textFieldState.clearText()
+                                    viewModel.clearSearchFilters()
+                                },
+                                onRemoteClick = { id ->
+                                    navigateFromSearch(dialogKeyboard, dialogView) { onRemoteClick(id) }
+                                },
+                                onToggleFavorite = viewModel::toggleFavorite,
+                                onDeleteRemote = { id -> viewModel.deleteRemote(id) },
+                                onEditRemote = { id -> editingId = id },
+                                onExportRemote = { remote ->
+                                    pendingExportRemoteId = remote.id
+                                },
+                                onRoomClick = { room ->
+                                    hideDialogKeyboard(dialogKeyboard, dialogView)
+                                    dialogFocusManager.clearFocus(force = true)
+                                    viewModel.openSearchRoom(room)
+                                },
+                                onCloseRoom = viewModel::closeSearchRoom,
+                                onManageRoomsClick = {
+                                    navigateFromSearch(dialogKeyboard, dialogView, onManageRoomsClick)
+                                },
+                                onBrandClick = { brand ->
+                                    navigateFromSearch(dialogKeyboard, dialogView) { onBrandClick(brand) }
+                                },
+                                onLearnBrandClick = { brand ->
+                                    navigateFromSearch(dialogKeyboard, dialogView) { onLearnBrandClick(brand) }
+                                },
+                                onMatchRemote = {
+                                    navigateFromSearch(dialogKeyboard, dialogView, onAddRemoteClick)
+                                },
+                                onLearnRemote = {
+                                    navigateFromSearch(dialogKeyboard, dialogView, onLearnRemoteClick)
+                                },
+                                topInsetPadding = topInsetPadding,
+                                showFilterChips = !isInlineAccessoryDocked,
+                                onScrollDismissKeyboard = {
+                                    if (searchInputFocused.value || isImeOpen()) {
                                         hideDialogKeyboard(dialogKeyboard, dialogView)
                                         dialogFocusManager.clearFocus(force = true)
-                                        viewModel.openSearchRoom(room)
-                                    },
-                                    onCloseRoom = viewModel::closeSearchRoom,
-                                    onManageRoomsClick = {
-                                        navigateFromSearch(dialogKeyboard, dialogView, onManageRoomsClick)
-                                    },
-                                    onBrandClick = { brand ->
-                                        navigateFromSearch(dialogKeyboard, dialogView) { onBrandClick(brand) }
-                                    },
-                                    onLearnBrandClick = { brand ->
-                                        navigateFromSearch(dialogKeyboard, dialogView) { onLearnBrandClick(brand) }
-                                    },
-                                    onMatchRemote = {
-                                        navigateFromSearch(dialogKeyboard, dialogView, onAddRemoteClick)
-                                    },
-                                    onLearnRemote = {
-                                        navigateFromSearch(dialogKeyboard, dialogView, onLearnRemoteClick)
                                     }
-                                )
-                            }
+                                }
+                            )
                         }
                     }
                 }
@@ -1321,13 +1319,12 @@ private fun ExpandedHomeSearchInputField(
     expandedStartInset: Dp,
     endTextPadding: Dp,
     isExitingSearchForNavigation: Boolean,
-    onBackClick: (SoftwareKeyboardController?, View, () -> Int) -> Unit
+    isImeOpen: () -> Boolean,
+    onBackClick: (SoftwareKeyboardController?, View, () -> Boolean) -> Unit
 ) {
     val backLabel = stringResource(R.string.screen_back)
     val dialogKeyboard = LocalSoftwareKeyboardController.current
     val dialogView = LocalView.current
-    val imeInsets = WindowInsets.ime
-    val density = LocalDensity.current
 
     LaunchedEffect(searchBarState.targetValue) {
         if (searchBarState.targetValue == SearchBarValue.Collapsed) {
@@ -1413,7 +1410,7 @@ private fun ExpandedHomeSearchInputField(
                 ActionIconButton(
                     label = backLabel,
                     onClick = {
-                        onBackClick(dialogKeyboard, dialogView) { imeInsets.getBottom(density) }
+                        onBackClick(dialogKeyboard, dialogView, isImeOpen)
                     }
                 ) {
                     Box(contentAlignment = Alignment.Center) {

@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -17,7 +19,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -42,7 +46,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import kotlin.math.abs
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -99,7 +113,10 @@ internal fun HomeSearchBody(
     onBrandClick: (IrBrand) -> Unit,
     onLearnBrandClick: (IrBrand) -> Unit = {},
     onMatchRemote: () -> Unit,
-    onLearnRemote: () -> Unit
+    onLearnRemote: () -> Unit,
+    topInsetPadding: PaddingValues = PaddingValues(),
+    showFilterChips: Boolean = true,
+    onScrollDismissKeyboard: () -> Unit = {}
 ) {
     val targetPage: HomeSearchPage = if (activeSearchRoom != null) {
         HomeSearchPage.Room(activeSearchRoom)
@@ -134,7 +151,9 @@ internal fun HomeSearchBody(
                     onToggleFavorite = onToggleFavorite,
                     onDeleteRemote = onDeleteRemote,
                     onEditRemote = onEditRemote,
-                    onExportRemote = onExportRemote
+                    onExportRemote = onExportRemote,
+                    topInsetPadding = topInsetPadding,
+                    onScrollDismissKeyboard = onScrollDismissKeyboard
                 )
             }
             HomeSearchPage.Results -> {
@@ -158,7 +177,10 @@ internal fun HomeSearchBody(
                     onBrandClick = onBrandClick,
                     onLearnBrandClick = onLearnBrandClick,
                     onMatchRemote = onMatchRemote,
-                    onLearnRemote = onLearnRemote
+                    onLearnRemote = onLearnRemote,
+                    topInsetPadding = topInsetPadding,
+                    showFilterChips = showFilterChips,
+                    onScrollDismissKeyboard = onScrollDismissKeyboard
                 )
             }
         }
@@ -186,125 +208,163 @@ private fun HomeSearchResultsPage(
     onBrandClick: (IrBrand) -> Unit,
     onLearnBrandClick: (IrBrand) -> Unit,
     onMatchRemote: () -> Unit,
-    onLearnRemote: () -> Unit
+    onLearnRemote: () -> Unit,
+    topInsetPadding: PaddingValues,
+    showFilterChips: Boolean,
+    onScrollDismissKeyboard: () -> Unit
 ) {
     val motion = AppMotion.current
+    val dismissKeyboardOnScroll = rememberDismissKeyboardOnScroll(onScrollDismissKeyboard)
+    val layoutDirection = LocalLayoutDirection.current
+    val startInset = topInsetPadding.calculateStartPadding(layoutDirection)
+    val endInset = topInsetPadding.calculateEndPadding(layoutDirection)
+    val topInset = topInsetPadding.calculateTopPadding()
     val hasQuery = searchQuery.isNotBlank()
     val hasFilters = selectedFilters.isNotEmpty()
     val hasAnyResults = remoteResults.isNotEmpty() || roomResults.isNotEmpty() || brandResults.isNotEmpty()
     val showSectionHeaders = hasQuery || hasFilters
 
     Column(Modifier.fillMaxSize()) {
-        HomeSearchFilterChipsRow(
-            selectedFilters = selectedFilters,
-            onToggleFilter = onToggleFilter
-        )
-
-        if (!hasAnyResults) {
-            if (!hasQuery && selectedFilters == setOf(HomeSearchFilter.ROOMS)) {
-                HomeSearchEmptyRoomsState(onManageRoomsClick = onManageRoomsClick)
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+        ) {
+            if (!hasAnyResults) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(
+                            start = startInset,
+                            top = topInset,
+                            end = endInset
+                        )
+                ) {
+                    if (!hasQuery && selectedFilters == setOf(HomeSearchFilter.ROOMS)) {
+                        HomeSearchEmptyRoomsState(onManageRoomsClick = onManageRoomsClick)
+                    } else {
+                        val showEmptyAsSearch = !trulyEmpty || hasQuery || hasFilters
+                        EmptyStateView(
+                            isSearch = showEmptyAsSearch,
+                            hasSearchQuery = hasQuery,
+                            showAddAction = true,
+                            actionsEnabled = true,
+                            onResetSearch = onResetSearch,
+                            onMatchRemote = onMatchRemote,
+                            onLearnRemote = onLearnRemote
+                        )
+                    }
+                }
             } else {
-                val showEmptyAsSearch = !trulyEmpty || hasQuery || hasFilters
-                EmptyStateView(
-                    isSearch = showEmptyAsSearch,
-                    hasSearchQuery = hasQuery,
-                    showAddAction = true,
-                    actionsEnabled = true,
-                    onResetSearch = onResetSearch,
-                    onMatchRemote = onMatchRemote,
-                    onLearnRemote = onLearnRemote
-                )
-            }
-        } else {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize().testTag("home_search_results"),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap)
-            ) {
-                if (remoteResults.isNotEmpty()) {
-                    if (showSectionHeaders) {
-                        item(key = "header_remotes") {
-                            SectionHeader(
-                                text = stringResource(R.string.search_filter_remotes),
-                                modifier = Modifier.padding(start = 4.dp, top = 4.dp, bottom = 6.dp)
+                val listState = rememberLazyListState()
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .nestedScroll(dismissKeyboardOnScroll)
+                        .lazyListBottomEdgeFade(listState, fadeColor = ExpressiveSurface.canvas)
+                        .testTag("home_search_results"),
+                    contentPadding = PaddingValues(
+                        start = 16.dp + startInset,
+                        end = 16.dp + endInset,
+                        top = 12.dp + topInset,
+                        bottom = 12.dp
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap)
+                ) {
+                    if (remoteResults.isNotEmpty()) {
+                        if (showSectionHeaders) {
+                            item(key = "header_remotes") {
+                                SectionHeader(
+                                    text = stringResource(R.string.search_filter_remotes),
+                                    modifier = Modifier.padding(start = 4.dp, top = 4.dp, bottom = 6.dp)
+                                )
+                            }
+                        }
+                        itemsIndexed(remoteResults, key = { _, item -> item.id }) { index, remote ->
+                            RemoteCard(
+                                remote = remote,
+                                onClick = { onRemoteClick(remote.id) },
+                                onToggleFavorite = { onToggleFavorite(remote.id) },
+                                onDelete = { onDeleteRemote(remote.id) },
+                                onEdit = { onEditRemote(remote.id) },
+                                onExport = { onExportRemote(remote) },
+                                index = index,
+                                count = remoteResults.size,
+                                catalogBrand = catalogBrands[remote.brandIdx],
+                                modifier = Modifier.animateItem(
+                                    fadeInSpec = motion.defaultEffectsSpec(),
+                                    placementSpec = motion.defaultSpatialSpec(),
+                                    fadeOutSpec = motion.fastEffectsSpec()
+                                )
                             )
                         }
                     }
-                    itemsIndexed(remoteResults, key = { _, item -> item.id }) { index, remote ->
-                        RemoteCard(
-                            remote = remote,
-                            onClick = { onRemoteClick(remote.id) },
-                            onToggleFavorite = { onToggleFavorite(remote.id) },
-                            onDelete = { onDeleteRemote(remote.id) },
-                            onEdit = { onEditRemote(remote.id) },
-                            onExport = { onExportRemote(remote) },
-                            index = index,
-                            count = remoteResults.size,
-                            catalogBrand = catalogBrands[remote.brandIdx],
-                            modifier = Modifier.animateItem(
-                                fadeInSpec = motion.defaultEffectsSpec(),
-                                placementSpec = motion.defaultSpatialSpec(),
-                                fadeOutSpec = motion.fastEffectsSpec()
-                            )
-                        )
-                    }
-                }
 
-                if (roomResults.isNotEmpty()) {
-                    item(key = "header_rooms") {
-                        SectionHeader(
-                            text = stringResource(R.string.search_filter_rooms),
-                            modifier = Modifier.padding(
-                                start = 4.dp,
-                                top = if (remoteResults.isNotEmpty()) 16.dp else 4.dp,
-                                bottom = 6.dp
+                    if (roomResults.isNotEmpty()) {
+                        item(key = "header_rooms") {
+                            SectionHeader(
+                                text = stringResource(R.string.search_filter_rooms),
+                                modifier = Modifier.padding(
+                                    start = 4.dp,
+                                    top = if (remoteResults.isNotEmpty()) 16.dp else 4.dp,
+                                    bottom = 6.dp
+                                )
                             )
-                        )
-                    }
-                    itemsIndexed(roomResults, key = { _, room -> "room:${room.name}" }) { index, room ->
-                        HomeSearchRoomRow(
-                            room = room,
-                            index = index,
-                            count = roomResults.size,
-                            onClick = { onRoomClick(room.name) },
-                            modifier = Modifier.animateItem(
-                                fadeInSpec = motion.defaultEffectsSpec(),
-                                placementSpec = motion.defaultSpatialSpec(),
-                                fadeOutSpec = motion.fastEffectsSpec()
+                        }
+                        itemsIndexed(roomResults, key = { _, room -> "room:${room.name}" }) { index, room ->
+                            HomeSearchRoomRow(
+                                room = room,
+                                index = index,
+                                count = roomResults.size,
+                                onClick = { onRoomClick(room.name) },
+                                modifier = Modifier.animateItem(
+                                    fadeInSpec = motion.defaultEffectsSpec(),
+                                    placementSpec = motion.defaultSpatialSpec(),
+                                    fadeOutSpec = motion.fastEffectsSpec()
+                                )
                             )
-                        )
+                        }
                     }
-                }
 
-                if (brandResults.isNotEmpty()) {
-                    item(key = "header_brands") {
-                        SectionHeader(
-                            text = stringResource(
-                                if (!hasQuery) R.string.screen_popular_brands else R.string.search_filter_brands
-                            ),
-                            modifier = Modifier.padding(
-                                start = 4.dp,
-                                top = if (remoteResults.isNotEmpty() || roomResults.isNotEmpty()) 16.dp else 4.dp,
-                                bottom = 6.dp
+                    if (brandResults.isNotEmpty()) {
+                        item(key = "header_brands") {
+                            SectionHeader(
+                                text = stringResource(
+                                    if (!hasQuery) R.string.screen_popular_brands else R.string.search_filter_brands
+                                ),
+                                modifier = Modifier.padding(
+                                    start = 4.dp,
+                                    top = if (remoteResults.isNotEmpty() || roomResults.isNotEmpty()) 16.dp else 4.dp,
+                                    bottom = 6.dp
+                                )
                             )
-                        )
-                    }
-                    itemsIndexed(brandResults, key = { _, brand -> "brand:${brand.brandIdx}" }) { index, brand ->
-                        HomeSearchBrandRow(
-                            brand = brand,
-                            index = index,
-                            count = brandResults.size,
-                            onClick = { onBrandClick(brand) },
-                            onLearnClick = { onLearnBrandClick(brand) },
-                            modifier = Modifier.animateItem(
-                                fadeInSpec = motion.defaultEffectsSpec(),
-                                placementSpec = motion.defaultSpatialSpec(),
-                                fadeOutSpec = motion.fastEffectsSpec()
+                        }
+                        itemsIndexed(brandResults, key = { _, brand -> "brand:${brand.brandIdx}" }) { index, brand ->
+                            HomeSearchBrandRow(
+                                brand = brand,
+                                index = index,
+                                count = brandResults.size,
+                                onClick = { onBrandClick(brand) },
+                                onLearnClick = { onLearnBrandClick(brand) },
+                                modifier = Modifier.animateItem(
+                                    fadeInSpec = motion.defaultEffectsSpec(),
+                                    placementSpec = motion.defaultSpatialSpec(),
+                                    fadeOutSpec = motion.fastEffectsSpec()
+                                )
                             )
-                        )
+                        }
                     }
                 }
             }
+        }
+
+        if (showFilterChips) {
+            HomeSearchFilterChipsRow(
+                selectedFilters = selectedFilters,
+                onToggleFilter = onToggleFilter,
+                horizontalInsetPadding = PaddingValues(start = startInset, end = endInset)
+            )
         }
     }
 }
@@ -312,15 +372,31 @@ private fun HomeSearchResultsPage(
 @Composable
 internal fun HomeSearchFilterChipsRow(
     selectedFilters: Set<HomeSearchFilter>,
-    onToggleFilter: (HomeSearchFilter) -> Unit
+    onToggleFilter: (HomeSearchFilter) -> Unit,
+    horizontalInsetPadding: PaddingValues = PaddingValues(),
+    inline: Boolean = false
 ) {
     val scroll = rememberScrollState()
+    val layoutDirection = LocalLayoutDirection.current
+    val startInset = horizontalInsetPadding.calculateStartPadding(layoutDirection)
+    val endInset = horizontalInsetPadding.calculateEndPadding(layoutDirection)
     Row(
         modifier = Modifier
-            .fillMaxWidth()
+            .then(if (inline) Modifier else Modifier.fillMaxWidth())
             .scrollEdgeFade(scroll, fadeColor = ExpressiveSurface.canvas)
             .horizontalScroll(scroll)
-            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .then(
+                if (inline) {
+                    Modifier
+                } else {
+                    Modifier.padding(
+                        start = 16.dp + startInset,
+                        end = 16.dp + endInset,
+                        top = 4.dp,
+                        bottom = 4.dp
+                    )
+                }
+            )
             .testTag("home_search_filter_chips"),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -506,9 +582,16 @@ private fun HomeSearchRoomSubView(
     onToggleFavorite: (String) -> Unit,
     onDeleteRemote: (String) -> Unit,
     onEditRemote: (String) -> Unit,
-    onExportRemote: (RemoteProfile) -> Unit
+    onExportRemote: (RemoteProfile) -> Unit,
+    topInsetPadding: PaddingValues,
+    onScrollDismissKeyboard: () -> Unit
 ) {
     val motion = AppMotion.current
+    val dismissKeyboardOnScroll = rememberDismissKeyboardOnScroll(onScrollDismissKeyboard)
+    val layoutDirection = LocalLayoutDirection.current
+    val startInset = topInsetPadding.calculateStartPadding(layoutDirection)
+    val endInset = topInsetPadding.calculateEndPadding(layoutDirection)
+    val topInset = topInsetPadding.calculateTopPadding()
     var displayedRemotes by remember(roomName) { mutableStateOf(remotes) }
     if (isCurrentRoom) {
         displayedRemotes = remotes
@@ -517,10 +600,19 @@ private fun HomeSearchRoomSubView(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .padding(
+                    start = 12.dp + startInset,
+                    end = 12.dp + endInset,
+                    top = 8.dp + topInset,
+                    bottom = 8.dp
+                ),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            ActionIconButton(label = stringResource(R.string.screen_back), onClick = onBack) {
+            ActionIconButton(
+                label = stringResource(R.string.screen_back),
+                modifier = Modifier.testTag("home_search_room_back"),
+                onClick = onBack
+            ) {
                 Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null)
             }
             Spacer(Modifier.width(4.dp))
@@ -546,12 +638,25 @@ private fun HomeSearchRoomSubView(
             ExpressiveEmptyState(
                 message = stringResource(R.string.search_room_empty),
                 icon = Icons.Rounded.MeetingRoom,
-                badgeSize = 72.dp
+                badgeSize = 72.dp,
+                modifier = Modifier.weight(1f).fillMaxWidth()
             )
         } else {
+            val roomListState = rememberLazyListState()
             LazyColumn(
-                modifier = Modifier.fillMaxSize().testTag("home_search_room_results"),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                state = roomListState,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .nestedScroll(dismissKeyboardOnScroll)
+                    .lazyListBottomEdgeFade(roomListState, fadeColor = ExpressiveSurface.canvas)
+                    .testTag("home_search_room_results"),
+                contentPadding = PaddingValues(
+                    start = 16.dp + startInset,
+                    end = 16.dp + endInset,
+                    top = 8.dp,
+                    bottom = 12.dp
+                ),
                 verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap)
             ) {
                 itemsIndexed(displayedRemotes, key = { _, item -> item.id }) { index, remote ->
@@ -573,6 +678,43 @@ private fun HomeSearchRoomSubView(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun rememberDismissKeyboardOnScroll(
+    onDismiss: () -> Unit
+): NestedScrollConnection = remember(onDismiss) {
+    object : NestedScrollConnection {
+        override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+            if (source == NestedScrollSource.UserInput && abs(available.y) > 0.5f) {
+                onDismiss()
+            }
+            return Offset.Zero
+        }
+    }
+}
+
+private fun Modifier.lazyListBottomEdgeFade(
+    state: LazyListState,
+    fadeColor: Color
+): Modifier = drawWithCache {
+    val transparent = fadeColor.copy(alpha = 0f)
+    val edge = 16.dp.toPx().coerceAtMost(size.height / 2f)
+    val bottomBrush = Brush.verticalGradient(
+        colors = listOf(transparent, fadeColor),
+        startY = size.height - edge,
+        endY = size.height
+    )
+    onDrawWithContent {
+        drawContent()
+        if (state.canScrollForward && edge > 0f) {
+            drawRect(
+                brush = bottomBrush,
+                topLeft = Offset(0f, size.height - edge),
+                size = Size(size.width, edge)
+            )
         }
     }
 }

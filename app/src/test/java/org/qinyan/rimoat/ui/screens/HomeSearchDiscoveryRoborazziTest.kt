@@ -167,7 +167,7 @@ class HomeSearchDiscoveryRoborazziTest {
         compose.waitUntil(5_000) { homeVm.filteredRemotes.value.size == 2 }
 
         // 1. Expand search bar (empty query -> FilterChips + all remotes).
-        compose.onNode(hasSetTextAction()).performClick()
+        compose.onNodeWithTag("home_search_collapsed_input").performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("home_search_filter_chips").assertIsDisplayed()
         capture("chips_empty_query")
@@ -233,7 +233,7 @@ class HomeSearchDiscoveryRoborazziTest {
         assertEquals(null, clickedBrand)
 
         // Re-open search, re-select Brands chip, open menu for Gree (second brand row, 25), tap "Match remote".
-        compose.onNode(hasSetTextAction()).performClick()
+        compose.onNodeWithTag("home_search_collapsed_input").performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("home_search_chip_brands").performClick()
         compose.waitUntil(5_000) {
@@ -248,7 +248,7 @@ class HomeSearchDiscoveryRoborazziTest {
         assertEquals(25, clickedBrand?.brandIdx)
 
         // Re-open search, re-select Brands chip, tap brand row directly -> invokes onBrandClick.
-        compose.onNode(hasSetTextAction()).performClick()
+        compose.onNodeWithTag("home_search_collapsed_input").performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("home_search_chip_brands").performClick()
         compose.waitUntil(5_000) {
@@ -304,7 +304,7 @@ class HomeSearchDiscoveryRoborazziTest {
         compose.waitUntil(5_000) { homeVm.filteredRemotes.value.size == 2 }
 
         // Expand search, switch to Rooms chip, and open "客厅" room sub-view.
-        compose.onNode(hasSetTextAction()).performClick()
+        compose.onNodeWithTag("home_search_collapsed_input").performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("home_search_chip_rooms").performClick()
         compose.waitUntil(5_000) {
@@ -467,7 +467,7 @@ class HomeSearchDiscoveryRoborazziTest {
         }
 
         compose.waitUntil(5_000) { homeVm.filteredRemotes.value.size == 2 }
-        compose.onNode(hasSetTextAction()).performClick()
+        compose.onNodeWithTag("home_search_collapsed_input").performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("home_search_chip_remotes").assertIsNotSelected()
         compose.onNodeWithTag("home_search_chip_rooms").assertIsNotSelected()

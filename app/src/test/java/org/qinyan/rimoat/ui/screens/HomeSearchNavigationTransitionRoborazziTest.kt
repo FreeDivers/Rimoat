@@ -194,7 +194,7 @@ class HomeSearchNavigationTransitionRoborazziTest {
         }
 
         compose.waitUntil(5_000) { homeVm.filteredRemotes.value.size == 2 }
-        compose.onNode(hasSetTextAction()).performClick()
+        compose.onNodeWithTag("home_search_collapsed_input").performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("home_search_expanded_input").performTextInput("卧室")
         compose.waitUntil(5_000) {
@@ -292,7 +292,7 @@ class HomeSearchNavigationTransitionRoborazziTest {
         }
 
         compose.waitUntil(5_000) { homeVm.filteredRemotes.value.size == 2 }
-        compose.onNode(hasSetTextAction()).performClick()
+        compose.onNodeWithTag("home_search_collapsed_input").performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("home_search_chip_rooms").performClick()
         compose.waitUntil(5_000) {
@@ -343,10 +343,10 @@ class HomeSearchNavigationTransitionRoborazziTest {
 
             // Now navigate back from room sub-view: verify smooth rightward exit without flashing empty room text.
             compose.onAllNodesWithTag("home_search_manage_rooms").assertCountEquals(1)
-            // Click the room sub-view's own back arrow (second back button inside dialog: first is search bar back).
+            // Click the room sub-view's own back arrow (first back button in top-to-bottom layout; bottom search bar back is second).
             compose.onAllNodes(
                 androidx.compose.ui.test.hasContentDescription(app.getString(R.string.screen_back))
-            )[1].performClick()
+            )[0].performClick()
 
             val exitLeftPositions = mutableListOf<Float>()
             val emptyRoomText = app.getString(R.string.search_room_empty)

@@ -40,6 +40,7 @@ import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeUp
 import androidx.test.core.app.ActivityScenario
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.LosslessWebPImageIoFormat
@@ -471,6 +472,7 @@ class HomeSearchAndFabMenuRoborazziTest {
         }
 
         compose.waitUntil(5_000) { vm.home.filteredRemotes.value.size == 2 }
+        val rootHeight = compose.onRoot().fetchSemanticsNode().boundsInRoot.height
         val collapsedBounds = compose.onNodeWithTag(
             "home_search_collapsed_placeholder",
             useUnmergedTree = true
@@ -480,19 +482,24 @@ class HomeSearchAndFabMenuRoborazziTest {
         compose.mainClock.autoAdvance = false
         try {
             compose.onNodeWithTag("home_search_collapsed_input").performClick()
+            val expandWidths = mutableListOf<Float>()
             val expandCentersY = mutableListOf<Float>()
             var capturedExpandMid = false
+            val collapsedBarBounds = compose.onNodeWithTag("home_search_bar").fetchSemanticsNode().boundsInRoot
             repeat(40) {
                 compose.mainClock.advanceTimeByFrame()
                 compose.waitForIdle()
-                val nodes = compose.onAllNodesWithTag(
+                val inputNodes = compose.onAllNodesWithTag("home_search_expanded_input").fetchSemanticsNodes()
+                val placeholderNodes = compose.onAllNodesWithTag(
                     "home_search_expanded_placeholder",
                     useUnmergedTree = true
                 ).fetchSemanticsNodes()
-                if (nodes.isNotEmpty()) {
-                    val b = nodes.first().boundsInRoot
-                    expandCentersY += b.center.y
-                    if (!capturedExpandMid && collapsedBounds.center.y - b.center.y > 120f) {
+                if (inputNodes.isNotEmpty() && placeholderNodes.isNotEmpty()) {
+                    val inputBounds = inputNodes.first().boundsInRoot
+                    val placeholderBounds = placeholderNodes.first().boundsInRoot
+                    expandWidths += inputBounds.width
+                    expandCentersY += placeholderBounds.center.y
+                    if (!capturedExpandMid && inputBounds.width > collapsedBarBounds.width + 24f) {
                         capturedExpandMid = true
                         screenshotDifferences.collectScreenshotDifference {
                             compose.onRoot().captureRoboImage(
@@ -504,48 +511,56 @@ class HomeSearchAndFabMenuRoborazziTest {
                 }
             }
 
-            assertTrue("Expected multiple frames during search expansion, got ${expandCentersY.size}", expandCentersY.size >= 5)
+            assertTrue("Expected multiple frames during search expansion, got ${expandWidths.size}", expandWidths.size >= 5)
             val expandedFinalY = expandCentersY.last()
-            val totalTravel = collapsedBounds.center.y - expandedFinalY
             assertTrue(
-                "Expected placeholder to lift upward from bottom toolbar: collapsedY=${collapsedBounds.center.y}, expandedY=$expandedFinalY",
-                totalTravel > 400f
+                "Expected bottom-anchored search bar to stay in bottom one-handed zone: expandedY=$expandedFinalY, rootHeight=$rootHeight",
+                expandedFinalY > rootHeight * 0.75f
             )
             assertTrue(
-                "First expanded frame jumped too far from bottom pill: collapsedY=${collapsedBounds.center.y}, firstY=${expandCentersY.first()}, totalTravel=$totalTravel",
-                collapsedBounds.center.y - expandCentersY.first() < totalTravel * 0.45f
+                "Expected bottom search bar to stay near collapsed bottom position: collapsedY=${collapsedBounds.center.y}, expandedY=$expandedFinalY",
+                abs(collapsedBounds.center.y - expandedFinalY) < 80f
             )
-            for (i in 1 until expandCentersY.size) {
+            assertTrue(
+                "Expected search bar to widen into full-width bottom pill: collapsedW=${collapsedBarBounds.width}, expandedW=${expandWidths.last()}",
+                expandWidths.last() > collapsedBarBounds.width + 40f
+            )
+            for (i in 1 until expandWidths.size) {
                 assertTrue(
-                    "Expand Y trajectory reversed at frame $i: prev=${expandCentersY[i - 1]}, curr=${expandCentersY[i]}",
-                    expandCentersY[i] <= expandCentersY[i - 1] + 1f
+                    "Expand width trajectory reversed at frame $i: prev=${expandWidths[i - 1]}, curr=${expandWidths[i]}",
+                    expandWidths[i] >= expandWidths[i - 1] - 1f
                 )
             }
 
-            // Now collapse via back button and verify smooth glide back down into bottom pill.
+            val chipsBounds = compose.onNodeWithTag("home_search_filter_chips").fetchSemanticsNode().boundsInRoot
+            val finalInputBounds = compose.onNodeWithTag("home_search_expanded_input").fetchSemanticsNode().boundsInRoot
+            assertTrue(
+                "Expected filter chips directly above bottom search bar: chipsBottom=${chipsBounds.bottom}, inputTop=${finalInputBounds.top}",
+                chipsBounds.bottom <= finalInputBounds.top + 4f &&
+                    finalInputBounds.top - chipsBounds.bottom < 32f
+            )
+
+            // Now collapse via back button and verify smooth shrink back into bottom pill.
             compose.onNodeWithContentDescription(app.getString(R.string.screen_back)).performClick()
-            val collapseCentersY = mutableListOf<Float>()
+            val collapseWidths = mutableListOf<Float>()
             repeat(40) {
                 compose.mainClock.advanceTimeByFrame()
                 compose.waitForIdle()
-                val nodes = compose.onAllNodesWithTag(
-                    "home_search_expanded_placeholder",
-                    useUnmergedTree = true
-                ).fetchSemanticsNodes()
+                val nodes = compose.onAllNodesWithTag("home_search_expanded_input").fetchSemanticsNodes()
                 if (nodes.isNotEmpty()) {
-                    collapseCentersY += nodes.first().boundsInRoot.center.y
+                    collapseWidths += nodes.first().boundsInRoot.width
                 }
             }
 
-            assertTrue("Expected multiple frames during search collapse, got ${collapseCentersY.size}", collapseCentersY.size >= 5)
+            assertTrue("Expected multiple frames during search collapse, got ${collapseWidths.size}", collapseWidths.size >= 5)
             assertTrue(
-                "Final collapse frame jumped before handoff: collapsedY=${collapsedBounds.center.y}, lastY=${collapseCentersY.last()}, totalTravel=$totalTravel",
-                abs(collapsedBounds.center.y - collapseCentersY.last()) < totalTravel * 0.2f
+                "Final collapse frame width jumped before handoff: collapsedW=${collapsedBarBounds.width}, lastW=${collapseWidths.last()}",
+                abs(collapsedBarBounds.width - collapseWidths.last()) < (expandWidths.last() - collapsedBarBounds.width) * 0.25f
             )
-            for (i in 1 until collapseCentersY.size) {
+            for (i in 1 until collapseWidths.size) {
                 assertTrue(
-                    "Collapse Y trajectory reversed at frame $i: prev=${collapseCentersY[i - 1]}, curr=${collapseCentersY[i]}",
-                    collapseCentersY[i] >= collapseCentersY[i - 1] - 1f
+                    "Collapse width trajectory reversed at frame $i: prev=${collapseWidths[i - 1]}, curr=${collapseWidths[i]}",
+                    collapseWidths[i] <= collapseWidths[i - 1] + 1f
                 )
             }
 
@@ -850,5 +865,339 @@ class HomeSearchAndFabMenuRoborazziTest {
             baseline,
             toolbarRecompositions
         )
+    }
+
+    @Test
+    fun bottomSearchBarAndFilterChipsDockDirectlyAboveIme() {
+        val profiles = listOf(
+            RemoteProfile("ac_midea", "美的 空调", brand = "美的", room = "", category = DeviceCategory.AC, isFavorite = true),
+            RemoteProfile("dvd_1", "Acesonic DVD", brand = "Acesonic", room = "", category = DeviceCategory.CUSTOM),
+            RemoteProfile("audio_1", "Acoustic Research 音响", brand = "Acoustic Research", room = "", category = DeviceCategory.AUDIO),
+            RemoteProfile("stb_1", "ADB 网络盒子", brand = "ADB", room = "", category = DeviceCategory.CUSTOM),
+            RemoteProfile("tv_tcl", "TCL 电视", brand = "TCL", room = "", category = DeviceCategory.TV),
+            RemoteProfile("cam_1", "奥林巴斯 相机", brand = "奥林巴斯", room = "", category = DeviceCategory.CUSTOM),
+            RemoteProfile("fan_1", "米家 风扇", brand = "米家", room = "卧室", category = DeviceCategory.FAN)
+        )
+        val vm = fixture(profiles)
+
+        compose.setContent {
+            IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                RemoteListScreen(
+                    viewModel = vm.home,
+                    onRemoteClick = {},
+                    onAddRemoteClick = {},
+                    onLearnRemoteClick = {},
+                    backupViewModel = vm.homeBackup
+                )
+            }
+        }
+
+        compose.waitUntil(5_000) { vm.home.filteredRemotes.value.size == profiles.size }
+        val rootHeight = compose.onRoot().fetchSemanticsNode().boundsInRoot.height
+        compose.onNodeWithTag("home_search_collapsed_input").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("home_search_chip_remotes").performClick()
+        compose.waitForIdle()
+
+        val dialog = ShadowDialog.getLatestDialog() as ComponentDialog
+        val decorView = dialog.window!!.decorView
+        val imeHeightPx = 300
+        val statusBarHeightPx = 28
+        val insetsWithIme = WindowInsetsCompat.Builder()
+            .setInsets(WindowInsetsCompat.Type.statusBars(), CoreInsets.of(0, statusBarHeightPx, 0, 0))
+            .setInsets(WindowInsetsCompat.Type.ime(), CoreInsets.of(0, 0, 0, imeHeightPx))
+            .setVisible(WindowInsetsCompat.Type.ime(), true)
+            .build()
+        compose.runOnUiThread {
+            ViewCompat.dispatchApplyWindowInsets(decorView, insetsWithIme)
+        }
+        compose.waitForIdle()
+
+        val imeTopY = rootHeight - imeHeightPx
+        val inputBounds = compose.onNodeWithTag("home_search_expanded_input").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val chipsBounds = compose.onNodeWithTag("home_search_filter_chips").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val resultsBounds = compose.onNodeWithTag("home_search_results").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+
+        assertTrue(
+            "Search input must sit directly above IME (inputBottom=${inputBounds.bottom}, imeTop=$imeTopY)",
+            inputBounds.bottom <= imeTopY && imeTopY - inputBounds.bottom <= 20f
+        )
+        assertTrue(
+            "Filter chips must sit directly above search input (chipsBottom=${chipsBounds.bottom}, inputTop=${inputBounds.top})",
+            chipsBounds.bottom <= inputBounds.top + 4f && inputBounds.top - chipsBounds.bottom <= 24f
+        )
+        assertTrue(
+            "Search results must sit above filter chips (resultsBottom=${resultsBounds.bottom}, chipsTop=${chipsBounds.top})",
+            resultsBounds.bottom <= chipsBounds.top + 4f
+        )
+        capture("portrait_light_search_above_ime")
+    }
+
+    @Test
+    @Config(qualifiers = "en-w320dp-h568dp-port-mdpi")
+    fun bottomSearchAdaptsToNarrowScreenAnd200FontScaleWithIme() {
+        RuntimeEnvironment.setFontScale(2f)
+        val profiles = listOf(
+            RemoteProfile("tv_1", "Living Room TV", brand = "Sony", room = "Living Room", category = DeviceCategory.TV),
+            RemoteProfile("ac_1", "Bedroom Air Conditioner", brand = "Gree", room = "Bedroom", category = DeviceCategory.AC)
+        )
+        val vm = fixture(profiles)
+
+        compose.setContent {
+            IrRemoteTheme(darkTheme = true, dynamicColor = false) {
+                RemoteListScreen(
+                    viewModel = vm.home,
+                    onRemoteClick = {},
+                    onAddRemoteClick = {},
+                    onLearnRemoteClick = {},
+                    backupViewModel = vm.homeBackup
+                )
+            }
+        }
+
+        compose.waitUntil(5_000) { vm.home.filteredRemotes.value.size == 2 }
+        compose.onNodeWithTag("home_search_collapsed_input").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("home_search_expanded_input").performTextInput("TV")
+        compose.waitUntil(5_000) {
+            Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            vm.home.searchResults.value.map { it.id } == listOf("tv_1")
+        }
+
+        val dialog = ShadowDialog.getLatestDialog() as ComponentDialog
+        val decorView = dialog.window!!.decorView
+        val imeHeightPx = 180
+        val insetsWithIme = WindowInsetsCompat.Builder()
+            .setInsets(WindowInsetsCompat.Type.ime(), CoreInsets.of(0, 0, 0, imeHeightPx))
+            .setVisible(WindowInsetsCompat.Type.ime(), true)
+            .build()
+        compose.runOnUiThread {
+            ViewCompat.dispatchApplyWindowInsets(decorView, insetsWithIme)
+        }
+        compose.waitForIdle()
+
+        val inputBounds = compose.onNodeWithTag("home_search_expanded_input").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val chipsBounds = compose.onNodeWithTag("home_search_filter_chips").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue("Expanded search input must grow cleanly for 200% fontScale (height=${inputBounds.height})", inputBounds.height >= 60f)
+        assertTrue("Chips must remain above search bar on 320dp + 200% fontScale", chipsBounds.bottom <= inputBounds.top + 4f)
+        capture("narrow_320_dark_200_search_ime")
+    }
+
+    @Test
+    @Config(qualifiers = "zh-rCN-w891dp-h411dp-land-mdpi")
+    fun landscapeWithImeUsesInlineChipsDockAndKeepsResultsReadable() {
+        val profiles = listOf(
+            RemoteProfile("ac_1", "美的 空调", brand = "美的", room = "客厅", category = DeviceCategory.AC, isFavorite = true),
+            RemoteProfile("tv_1", "TCL 电视", brand = "TCL", room = "客厅", category = DeviceCategory.TV),
+            RemoteProfile("fan_1", "米家 风扇", brand = "米家", room = "卧室", category = DeviceCategory.FAN)
+        )
+        val vm = fixture(profiles)
+
+        compose.setContent {
+            IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                RemoteListScreen(
+                    viewModel = vm.home,
+                    onRemoteClick = {},
+                    onAddRemoteClick = {},
+                    onLearnRemoteClick = {},
+                    backupViewModel = vm.homeBackup
+                )
+            }
+        }
+
+        compose.waitUntil(5_000) { vm.home.filteredRemotes.value.size == profiles.size }
+        val rootBounds = compose.onRoot().fetchSemanticsNode().boundsInRoot
+        compose.onNodeWithTag("home_search_collapsed_input").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("home_search_chip_remotes").performClick()
+        compose.waitForIdle()
+
+        val dialog = ShadowDialog.getLatestDialog() as ComponentDialog
+        val decorView = dialog.window!!.decorView
+        val insets = WindowInsetsCompat.Builder()
+            .setInsets(WindowInsetsCompat.Type.statusBars(), CoreInsets.of(0, 24, 0, 0))
+            .setInsets(WindowInsetsCompat.Type.navigationBars(), CoreInsets.of(0, 0, 48, 0))
+            .setInsets(WindowInsetsCompat.Type.ime(), CoreInsets.of(0, 0, 0, 210))
+            .setVisible(WindowInsetsCompat.Type.ime(), true)
+            .build()
+        compose.runOnUiThread {
+            ViewCompat.dispatchApplyWindowInsets(decorView, insets)
+        }
+        compose.waitForIdle()
+
+        val inputBounds = compose.onNodeWithTag("home_search_expanded_input").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val chipsBounds = compose.onNodeWithTag("home_search_filter_chips").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val resultsBounds = compose.onNodeWithTag("home_search_results").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+
+        assertTrue(
+            "Expected inline chips to sit to the right of landscape search bar (inputRight=${inputBounds.right}, chipsLeft=${chipsBounds.left})",
+            chipsBounds.left >= inputBounds.right - 2f
+        )
+        assertTrue(
+            "Expected inline chips vertically aligned with search bar (inputY=${inputBounds.center.y}, chipsY=${chipsBounds.center.y})",
+            abs(chipsBounds.center.y - inputBounds.center.y) <= 8f
+        )
+        assertTrue(
+            "Expected inline chips to respect side nav bar inset (chipsRight=${chipsBounds.right}, maxRight=${rootBounds.width - 48f})",
+            chipsBounds.right <= rootBounds.width - 48f + 1f
+        )
+        assertTrue(
+            "Expected readable results height above compact inline dock (resultsHeight=${resultsBounds.height})",
+            resultsBounds.height >= 90f
+        )
+        capture("landscape_light_search_ime_inline")
+    }
+
+    @Test
+    fun ultraTallImeRespectsStatusBarAndScrollingResultsDismissesKeyboard() {
+        val profiles = (1..10).map { i ->
+            RemoteProfile("r_$i", "设备 ${i.toString().padStart(2, '0')}", brand = "格力", room = "客厅", category = DeviceCategory.AC)
+        }
+        val vm = fixture(profiles)
+        var hideCount = 0
+        val keyboard = object : SoftwareKeyboardController {
+            override fun show() {}
+            override fun hide() { hideCount++ }
+        }
+
+        compose.setContent {
+            CompositionLocalProvider(LocalSoftwareKeyboardController provides keyboard) {
+                IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                    RemoteListScreen(
+                        viewModel = vm.home,
+                        onRemoteClick = {},
+                        onAddRemoteClick = {},
+                        onLearnRemoteClick = {},
+                        backupViewModel = vm.homeBackup
+                    )
+                }
+            }
+        }
+
+        compose.waitUntil(5_000) { vm.home.filteredRemotes.value.size == profiles.size }
+        compose.onNodeWithTag("home_search_collapsed_input").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("home_search_expanded_input").assertIsFocused()
+
+        val dialog = ShadowDialog.getLatestDialog() as ComponentDialog
+        val decorView = dialog.window!!.decorView
+        val statusBarPx = 36
+        // Extreme oversized IME inset: search bar must stay below statusBarPx without intruding.
+        val oversizedIme = WindowInsetsCompat.Builder()
+            .setInsets(WindowInsetsCompat.Type.statusBars(), CoreInsets.of(0, statusBarPx, 0, 0))
+            .setInsets(WindowInsetsCompat.Type.ime(), CoreInsets.of(0, 0, 0, 820))
+            .setVisible(WindowInsetsCompat.Type.ime(), true)
+            .build()
+        compose.runOnUiThread {
+            ViewCompat.dispatchApplyWindowInsets(decorView, oversizedIme)
+        }
+        compose.waitForIdle()
+        val clampedInput = compose.onNodeWithTag("home_search_expanded_input").fetchSemanticsNode().boundsInRoot
+        assertTrue(
+            "Search input must never intrude into status bar under oversized IME (top=${clampedInput.top}, statusBar=$statusBarPx)",
+            clampedInput.top >= statusBarPx - 1f
+        )
+
+        // Restore normal IME height and scroll results -> keyboard must auto-dismiss and clear focus.
+        val normalIme = WindowInsetsCompat.Builder()
+            .setInsets(WindowInsetsCompat.Type.statusBars(), CoreInsets.of(0, statusBarPx, 0, 0))
+            .setInsets(WindowInsetsCompat.Type.ime(), CoreInsets.of(0, 0, 0, 300))
+            .setVisible(WindowInsetsCompat.Type.ime(), true)
+            .build()
+        compose.runOnUiThread {
+            ViewCompat.dispatchApplyWindowInsets(decorView, normalIme)
+        }
+        compose.waitForIdle()
+        val hidesBeforeScroll = hideCount
+        compose.onNodeWithTag("home_search_results").performTouchInput {
+            swipeUp(startY = height * 0.8f, endY = height * 0.2f, durationMillis = 150)
+        }
+        compose.waitForIdle()
+        assertTrue("Scrolling results must dismiss soft keyboard", hideCount > hidesBeforeScroll)
+        compose.onNodeWithTag("home_search_expanded_input").assertIsNotFocused()
+    }
+
+    @Test
+    fun floatingImeDocksSearchAboveNavBarAndHoldsDialogUntilFloatingImeHides() {
+        val tv = RemoteProfile("tv_1", "客厅电视", room = "客厅", category = DeviceCategory.TV)
+        val vm = fixture(listOf(tv))
+        var hideCount = 0
+        val keyboard = object : SoftwareKeyboardController {
+            override fun show() {}
+            override fun hide() { hideCount++ }
+        }
+
+        compose.setContent {
+            CompositionLocalProvider(LocalSoftwareKeyboardController provides keyboard) {
+                IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                    RemoteListScreen(
+                        viewModel = vm.home,
+                        onRemoteClick = {},
+                        onAddRemoteClick = {},
+                        onLearnRemoteClick = {},
+                        backupViewModel = vm.homeBackup
+                    )
+                }
+            }
+        }
+
+        compose.waitUntil(5_000) { vm.home.filteredRemotes.value.size == 1 }
+        val rootHeight = compose.onRoot().fetchSemanticsNode().boundsInRoot.height
+        compose.onNodeWithTag("home_search_collapsed_input").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("home_search_expanded_input").assertIsFocused()
+
+        val dialog = ShadowDialog.getLatestDialog() as ComponentDialog
+        val decorView = dialog.window!!.decorView
+        val navBarPx = 24
+        // Floating IME reports zero bottom inset while ime visibility is true.
+        val floatingImeShown = WindowInsetsCompat.Builder()
+            .setInsets(WindowInsetsCompat.Type.navigationBars(), CoreInsets.of(0, 0, 0, navBarPx))
+            .setInsets(WindowInsetsCompat.Type.ime(), CoreInsets.NONE)
+            .setVisible(WindowInsetsCompat.Type.ime(), true)
+            .build()
+        val floatingImeHidden = WindowInsetsCompat.Builder()
+            .setInsets(WindowInsetsCompat.Type.navigationBars(), CoreInsets.of(0, 0, 0, navBarPx))
+            .setInsets(WindowInsetsCompat.Type.ime(), CoreInsets.NONE)
+            .setVisible(WindowInsetsCompat.Type.ime(), false)
+            .build()
+        compose.runOnUiThread {
+            ViewCompat.dispatchApplyWindowInsets(decorView, floatingImeShown)
+        }
+        compose.waitForIdle()
+
+        val inputBounds = compose.onNodeWithTag("home_search_expanded_input").fetchSemanticsNode().boundsInRoot
+        val expectedMaxBottom = rootHeight - navBarPx
+        assertTrue(
+            "Floating IME should leave search bar anchored cleanly above navBar (bottom=${inputBounds.bottom}, navTop=$expectedMaxBottom)",
+            inputBounds.bottom <= expectedMaxBottom && expectedMaxBottom - inputBounds.bottom <= 20f
+        )
+
+        val hidesBeforeBack = hideCount
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.onNodeWithContentDescription(app.getString(R.string.screen_back)).performClick()
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+            assertTrue("Expected floating IME hide request on back click", hideCount > hidesBeforeBack)
+
+            repeat(14) {
+                compose.mainClock.advanceTimeByFrame()
+                compose.waitForIdle()
+            }
+            compose.onNodeWithTag("home_search_expanded_input").assertIsFocused()
+
+            compose.runOnUiThread {
+                ViewCompat.dispatchApplyWindowInsets(decorView, floatingImeHidden)
+            }
+            repeat(10) {
+                compose.mainClock.advanceTimeByFrame()
+                compose.waitForIdle()
+            }
+            compose.onAllNodesWithTag("home_search_expanded_input").assertCountEquals(0)
+            compose.onNodeWithTag("home_search_collapsed_input").assertIsNotFocused()
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
     }
 }
