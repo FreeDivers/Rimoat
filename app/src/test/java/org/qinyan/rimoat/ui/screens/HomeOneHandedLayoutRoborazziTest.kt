@@ -202,8 +202,11 @@ class HomeOneHandedLayoutRoborazziTest {
             vm.home.allRemotes.value.first { it.id == "tv_living" }.isFavorite
         }
 
-        // Open Room filter menu, select "客厅", verify icon highlight & subtitle linkage (no U+00B7).
-        compose.onNodeWithTag("home_room_filter_button").assertIsOff().performClick()
+        // Toolbar does not show a separate room button; Room filter lives inside the cascading filter menu.
+        compose.onAllNodesWithTag("home_room_filter_button").assertCountEquals(0)
+        compose.onNodeWithTag("home_filter_menu_button").assertIsOff().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("home_filter_parent_room").assertIsDisplayed().performClick()
         compose.waitForIdle()
         capture("portrait_light_room_menu")
         compose.onNodeWithText("客厅").performClick()
@@ -211,7 +214,7 @@ class HomeOneHandedLayoutRoborazziTest {
             Shadows.shadowOf(Looper.getMainLooper()).idle()
             vm.home.filteredRemotes.value.size == 3
         }
-        compose.onNodeWithTag("home_room_filter_button").assertIsOn()
+        compose.onNodeWithTag("home_filter_menu_button").assertIsOn()
         val roomSubtitle = app.getString(
             R.string.home_subtitle_filtered,
             "客厅",
@@ -221,7 +224,7 @@ class HomeOneHandedLayoutRoborazziTest {
         compose.onNodeWithText(roomSubtitle).assertIsDisplayed()
 
         // Open Cascading Filter Menu -> Appliance type -> AC.
-        compose.onNodeWithTag("home_filter_menu_button").assertIsOff().performClick()
+        compose.onNodeWithTag("home_filter_menu_button").assertIsOn().performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("home_filter_parent_category").performClick()
         compose.waitForIdle()
@@ -240,13 +243,15 @@ class HomeOneHandedLayoutRoborazziTest {
         compose.onNodeWithText(filteredSubtitle).assertIsDisplayed()
         capture("portrait_light_filtered")
 
-        // Reset via cascading menu second segmented group.
+        // Reset via cascading menu second segmented group resets room, category, and sort.
         compose.onNodeWithTag("home_filter_menu_button").performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("home_filter_reset_item").assertIsDisplayed().performClick()
         compose.waitUntil(5_000) {
             Shadows.shadowOf(Looper.getMainLooper()).idle()
-            vm.home.selectedCategory.value == null && !vm.home.recentFirst.value
+            vm.home.selectedRoom.value == null &&
+                vm.home.selectedCategory.value == null &&
+                !vm.home.recentFirst.value
         }
         compose.onNodeWithTag("home_filter_menu_button").assertIsOff()
         assertEquals(0, clickSounds)
@@ -336,7 +341,11 @@ class HomeOneHandedLayoutRoborazziTest {
         compose.waitUntil(5_000) { vm.home.filteredRemotes.value.size == 2 }
         compose.waitForIdle()
         compose.onAllNodesWithTag("home_room_filter_button").assertCountEquals(0)
-        compose.onNodeWithTag("home_filter_menu_button").assertIsDisplayed()
+        compose.onNodeWithTag("home_filter_menu_button").assertIsDisplayed().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("home_filter_parent_sort").assertIsDisplayed()
+        compose.onAllNodesWithTag("home_filter_parent_room").assertCountEquals(0)
+        compose.onNodeWithTag("home_filter_parent_category").assertIsDisplayed()
         compose.onNodeWithTag("home_search_bar").assertIsDisplayed()
         capture("portrait_light_no_rooms")
     }

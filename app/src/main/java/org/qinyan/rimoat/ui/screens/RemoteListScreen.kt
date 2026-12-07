@@ -981,6 +981,7 @@ fun RemoteListScreen(
                                 onSelectCategory = viewModel::selectCategory,
                                 onSetRecentFirst = viewModel::setRecentFirst,
                                 onResetFilters = {
+                                    viewModel.selectRoom(null)
                                     viewModel.selectCategory(null)
                                     viewModel.setRecentFirst(false)
                                 },

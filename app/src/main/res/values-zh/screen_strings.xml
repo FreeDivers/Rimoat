@@ -232,4 +232,5 @@
     <string name="home_sort_mode">排序方式</string>
     <string name="home_subtitle_filtered">%1$s / %2$s</string>
     <string name="home_filter_state_summary">%1$s，%2$s</string>
+    <string name="home_filter_state_summary_with_room">%1$s，%2$s，%3$s</string>
 </resources>

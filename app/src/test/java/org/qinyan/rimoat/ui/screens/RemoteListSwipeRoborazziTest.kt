@@ -438,8 +438,9 @@ class RemoteListSwipeRoborazziTest {
             compose.onNodeWithText(app.getString(R.string.screen_recent)).performClick()
             compose.waitForIdle()
             val expectedSummary = app.getString(
-                R.string.home_filter_state_summary,
+                R.string.home_filter_state_summary_with_room,
                 app.getString(R.string.screen_recent),
+                app.getString(R.string.screen_all_rooms),
                 app.getString(R.string.screen_category_all)
             )
             compose.onNodeWithTag("home_filter_menu_button")

@@ -4,16 +4,12 @@ package org.qinyan.rimoat.ui.screens
 
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -41,7 +37,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowRight
 import androidx.compose.material.icons.rounded.FilterAlt
-import androidx.compose.material.icons.rounded.MeetingRoom
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.DropdownMenuPopupPositionProvider
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -52,7 +47,6 @@ import androidx.compose.material3.HorizontalFloatingToolbar
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.MenuAnchorPosition
 import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.SearchBar
 import androidx.compose.material3.SearchBarDefaults
@@ -89,7 +83,6 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
@@ -99,7 +92,6 @@ import org.qinyan.rimoat.R
 import org.qinyan.rimoat.data.DeviceCategory
 import org.qinyan.rimoat.i18n.homeLabelRes
 import org.qinyan.rimoat.ui.components.ActionTooltip
-import org.qinyan.rimoat.ui.components.ExpressiveDropdownMenu
 import org.qinyan.rimoat.ui.components.ExpressiveDropdownMenuGroup
 import org.qinyan.rimoat.ui.components.ExpressiveDropdownMenuPopup
 import org.qinyan.rimoat.ui.components.ExpressiveMenuItem
@@ -127,6 +119,7 @@ internal val remoteCategoryFilters = homeCategoryOptions.map { it.category }
 
 private enum class HomeFilterSubmenu {
     SORT,
+    ROOM,
     CATEGORY
 }
 
@@ -176,8 +169,8 @@ internal fun homeTopBarSubtitle(
 /**
  * Standard-surface MD3 Expressive bottom floating toolbar hosting:
  * 1. An embedded concentric floating search capsule anchored to [searchBarState].
- * 2. A room single-icon button that smoothly appears only when rooms exist.
- * 3. A sort-and-category single-icon button opening an MD3E cascading menu (`MenuWithCascadingMenus`).
+ * 2. A sort-and-filter single-icon button opening an MD3E cascading menu (`MenuWithCascadingMenus`),
+ *    which exposes sort, room (when rooms exist), and appliance type submenus.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -201,28 +194,24 @@ internal fun HomeBottomFloatingToolbar(
     scrollBehavior: FloatingToolbarScrollBehavior?,
     modifier: Modifier = Modifier
 ) {
-    val motion = AppMotion.current
     val screenActive = LocalMotionActive.current
     val hasRooms = rooms.isNotEmpty()
-    var showRoomsMenu by remember { mutableStateOf(false) }
     var showFilterMenu by remember { mutableStateOf(false) }
     var activeSubmenu by remember { mutableStateOf<HomeFilterSubmenu?>(null) }
 
     LaunchedEffect(screenActive, dismissMenusSignal) {
         if (!screenActive || dismissMenusSignal) {
-            showRoomsMenu = false
             showFilterMenu = false
             activeSubmenu = null
         }
     }
     LaunchedEffect(hasRooms) {
-        if (!hasRooms) {
-            showRoomsMenu = false
+        if (!hasRooms && activeSubmenu == HomeFilterSubmenu.ROOM) {
+            activeSubmenu = null
         }
     }
-    val anyMenuOpen = showRoomsMenu || showFilterMenu
-    LaunchedEffect(anyMenuOpen) {
-        onMenuOpenChange(anyMenuOpen)
+    LaunchedEffect(showFilterMenu) {
+        onMenuOpenChange(showFilterMenu)
     }
 
     val toolbarContainerColor = if (ExpressiveSurface.isDark) {
@@ -232,8 +221,7 @@ internal fun HomeBottomFloatingToolbar(
     }
     val innerMaxWidth = (maxAvailableWidth - HomeFloatingToolbarHorizontalPadding * 2)
         .coerceAtLeast(HomeToolbarButtonSize * 2 + HomeToolbarItemGap)
-    val visibleActionSlotsWidth = HomeToolbarButtonSize + HomeToolbarItemGap +
-        if (hasRooms) (HomeToolbarButtonSize + HomeToolbarItemGap) else 0.dp
+    val visibleActionSlotsWidth = HomeToolbarButtonSize + HomeToolbarItemGap
     val availableSearchWidth = (innerMaxWidth - visibleActionSlotsWidth)
         .coerceAtLeast(HomeToolbarButtonSize)
     val effectiveSearchWidth = if (wide) {
@@ -250,11 +238,6 @@ internal fun HomeBottomFloatingToolbar(
     }
     val minPillWidthForLabel = with(density) { placeholderTextWidth.toDp() } + 52.dp
     val showSearchLabel = effectiveSearchWidth >= minPillWidthForLabel
-    val animatedSearchWidth by animateDpAsState(
-        targetValue = effectiveSearchWidth,
-        animationSpec = AppMotion.compactLayoutSpatialSpec(),
-        label = "HomeSearchCapsuleWidth"
-    )
 
     val collapsedFraction = scrollBehavior?.state?.let { state ->
         if (state.offsetLimit < 0f) (state.offset / state.offsetLimit).coerceIn(0f, 1f) else 0f
@@ -283,7 +266,7 @@ internal fun HomeBottomFloatingToolbar(
             SearchBar(
                 state = searchBarState,
                 modifier = Modifier
-                    .width(animatedSearchWidth)
+                    .width(effectiveSearchWidth)
                     .height(HomeToolbarButtonSize)
                     .graphicsLayer {
                         val lifted = searchBarState.currentValue == SearchBarValue.Expanded ||
@@ -342,54 +325,27 @@ internal fun HomeBottomFloatingToolbar(
             )
         }
     ) {
-        AnimatedVisibility(
-            visible = hasRooms,
-            enter = expandHorizontally(
-                animationSpec = AppMotion.compactLayoutSpatialSpec(),
-                expandFrom = Alignment.End
-            ) + fadeIn(motion.fastEffectsSpec()),
-            exit = shrinkHorizontally(
-                animationSpec = AppMotion.compactLayoutSpatialSpec(),
-                shrinkTowards = Alignment.End
-            ) + fadeOut(motion.fastEffectsSpec())
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Spacer(Modifier.width(HomeToolbarItemGap))
-                HomeRoomFilterButton(
-                    rooms = rooms,
-                    selectedRoom = selectedRoom,
-                    expanded = screenActive && showRoomsMenu,
-                    onExpandedChange = { open ->
-                        showRoomsMenu = open
-                        if (open) {
-                            showFilterMenu = false
-                            activeSubmenu = null
-                        }
-                    },
-                    onSelectRoom = { room ->
-                        showRoomsMenu = false
-                        onSelectRoom(room)
-                    }
-                )
-            }
-        }
-
         Spacer(Modifier.width(HomeToolbarItemGap))
 
         HomeFilterCascadingMenuButton(
+            rooms = rooms,
+            selectedRoom = selectedRoom,
             selectedCategory = selectedCategory,
             recentFirst = recentFirst,
             expanded = screenActive && showFilterMenu,
             activeSubmenu = activeSubmenu,
             onExpandedChange = { open ->
                 showFilterMenu = open
-                if (open) {
-                    showRoomsMenu = false
-                } else {
+                if (!open) {
                     activeSubmenu = null
                 }
             },
             onActiveSubmenuChange = { activeSubmenu = it },
+            onSelectRoom = { room ->
+                activeSubmenu = null
+                showFilterMenu = false
+                onSelectRoom(room)
+            },
             onSelectCategory = { category ->
                 activeSubmenu = null
                 showFilterMenu = false
@@ -406,87 +362,6 @@ internal fun HomeBottomFloatingToolbar(
                 onResetFilters()
             }
         )
-    }
-}
-
-@Composable
-internal fun HomeRoomFilterButton(
-    rooms: List<String>,
-    selectedRoom: String?,
-    expanded: Boolean,
-    onExpandedChange: (Boolean) -> Unit,
-    onSelectRoom: (String?) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val effectsSpec = AppMotion.current.defaultEffectsSpec<Color>()
-    val roomActive = selectedRoom != null
-    val roomLabel = stringResource(R.string.screen_room)
-    val allRoomsLabel = stringResource(R.string.screen_all_rooms)
-    val selectedRoomLabel = selectedRoom ?: allRoomsLabel
-    val roomExpansionLabel = stringResource(
-        R.string.screen_room_expansion,
-        selectedRoomLabel,
-        stringResource(if (expanded) R.string.screen_expanded else R.string.screen_collapsed)
-    )
-    val containerColor by animateColorAsState(
-        targetValue = if (roomActive) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
-        animationSpec = effectsSpec,
-        label = "HomeRoomButtonContainer"
-    )
-    val contentColor by animateColorAsState(
-        targetValue = if (roomActive) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-        animationSpec = effectsSpec,
-        label = "HomeRoomButtonContent"
-    )
-
-    Box(modifier = modifier) {
-        ActionTooltip(roomLabel) {
-            FilledIconToggleButton(
-                checked = roomActive,
-                onCheckedChange = { onExpandedChange(!expanded) },
-                shapes = homeToolbarFilterButtonShapes(),
-                colors = IconButtonDefaults.filledIconToggleButtonColors(
-                    containerColor = containerColor,
-                    contentColor = contentColor,
-                    checkedContainerColor = containerColor,
-                    checkedContentColor = contentColor
-                ),
-                modifier = Modifier
-                    .size(HomeToolbarButtonSize)
-                    .testTag("home_room_filter_button")
-                    .semantics {
-                        contentDescription = roomLabel
-                        stateDescription = roomExpansionLabel
-                    }
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.MeetingRoom,
-                    contentDescription = null,
-                    modifier = Modifier.size(22.dp)
-                )
-            }
-        }
-        ExpressiveDropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { onExpandedChange(false) },
-            anchorPosition = MenuAnchorPosition.Above,
-            offset = DpOffset(0.dp, (-14).dp),
-            selectable = true
-        ) {
-            val roomOptions = buildList(rooms.size + 1) {
-                add(null to allRoomsLabel)
-                rooms.forEach { add(it to it) }
-            }
-            roomOptions.forEachIndexed { index, (room, label) ->
-                ExpressiveSelectableMenuItem(
-                    selected = selectedRoom == room,
-                    onClick = { onSelectRoom(room) },
-                    text = { Text(label) },
-                    index = index,
-                    count = roomOptions.size
-                )
-            }
-        }
     }
 }
 
@@ -548,29 +423,102 @@ private class EndAlignedAboveMenuPositionProvider(
 }
 
 @Composable
+private fun HomeFilterParentMenuItem(
+    label: String,
+    valueLabel: String,
+    submenu: HomeFilterSubmenu,
+    expanded: Boolean,
+    activeSubmenu: HomeFilterSubmenu?,
+    targetOpenArrowAngle: Float,
+    index: Int,
+    count: Int,
+    testTag: String,
+    onActiveSubmenuChange: (HomeFilterSubmenu?) -> Unit
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    LaunchedEffect(hovered, expanded) {
+        if (expanded && hovered) {
+            onActiveSubmenuChange(submenu)
+        }
+    }
+    val submenuOpen = expanded && activeSubmenu == submenu
+    val arrowRotation by animateFloatAsState(
+        targetValue = if (submenuOpen) targetOpenArrowAngle else 0f,
+        animationSpec = AppMotion.compactLayoutSpatialSpec(),
+        label = "${submenu.name}SubmenuArrow"
+    )
+    ExpressiveSelectableMenuItem(
+        selected = submenuOpen,
+        onClick = {
+            onActiveSubmenuChange(if (submenuOpen) null else submenu)
+        },
+        text = { Text(label) },
+        supportingText = {
+            Text(
+                text = valueLabel,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        },
+        leadingIcon = null,
+        selectedLeadingIcon = null,
+        trailingContent = {
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.ArrowRight,
+                contentDescription = null,
+                modifier = Modifier
+                    .size(MenuDefaults.TrailingIconSize)
+                    .graphicsLayer { rotationZ = arrowRotation }
+            )
+        },
+        index = index,
+        count = count,
+        interactionSource = interaction,
+        modifier = Modifier.testTag(testTag)
+    )
+}
+
+@Composable
 private fun HomeFilterCascadingMenuButton(
+    rooms: List<String>,
+    selectedRoom: String?,
     selectedCategory: DeviceCategory?,
     recentFirst: Boolean,
     expanded: Boolean,
     activeSubmenu: HomeFilterSubmenu?,
     onExpandedChange: (Boolean) -> Unit,
     onActiveSubmenuChange: (HomeFilterSubmenu?) -> Unit,
+    onSelectRoom: (String?) -> Unit,
     onSelectCategory: (DeviceCategory?) -> Unit,
     onSetRecentFirst: (Boolean) -> Unit,
     onResetFilters: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val effectsSpec = AppMotion.current.defaultEffectsSpec<Color>()
-    val isFiltered = recentFirst || selectedCategory != null
+    val hasRooms = rooms.isNotEmpty()
+    val isFiltered = recentFirst || selectedCategory != null || selectedRoom != null
     val filterLabel = stringResource(R.string.home_filter_and_sort)
     val sortModeLabel = stringResource(R.string.home_sort_mode)
+    val roomLabel = stringResource(R.string.screen_room)
+    val allRoomsLabel = stringResource(R.string.screen_all_rooms)
     val applianceTypeLabel = stringResource(R.string.screen_appliance_type)
     val sortValueLabel = stringResource(if (recentFirst) R.string.screen_recent else R.string.screen_default_sort)
+    val roomValueLabel = selectedRoom ?: allRoomsLabel
     val categoryValueLabel = stringResource(
         homeCategoryOptions.firstOrNull { it.category == selectedCategory }?.labelRes
             ?: R.string.screen_category_all
     )
-    val stateSummary = stringResource(R.string.home_filter_state_summary, sortValueLabel, categoryValueLabel)
+    val stateSummary = if (hasRooms) {
+        stringResource(
+            R.string.home_filter_state_summary_with_room,
+            sortValueLabel,
+            roomValueLabel,
+            categoryValueLabel
+        )
+    } else {
+        stringResource(R.string.home_filter_state_summary, sortValueLabel, categoryValueLabel)
+    }
     val containerColor by animateColorAsState(
         targetValue = if (isFiltered) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
         animationSpec = effectsSpec,
@@ -616,16 +564,18 @@ private fun HomeFilterCascadingMenuButton(
         }
         rawHeight.coerceIn(160.dp, 480.dp)
     }
-    val submenuMaxHeight = if (stackSubmenuVertically) {
-        (availableVisualHeight - 180.dp).coerceAtLeast(120.dp)
+    val parentMaxWidth = if (stackSubmenuVertically) {
+        availableVisualWidth
     } else {
-        availableVisualHeight
+        (availableVisualWidth * 0.52f).coerceAtLeast(148.dp)
     }
 
     var latchedIsFiltered by remember { mutableStateOf(isFiltered) }
+    var latchedHasRooms by remember { mutableStateOf(hasRooms) }
     var displayedSubmenu by remember { mutableStateOf(activeSubmenu) }
     if (expanded) {
         latchedIsFiltered = isFiltered
+        latchedHasRooms = hasRooms
         displayedSubmenu = activeSubmenu
     }
 
@@ -636,7 +586,7 @@ private fun HomeFilterCascadingMenuButton(
             count = 1,
             modifier = Modifier.width(IntrinsicSize.Max),
             contentModifier = Modifier
-                .heightIn(max = submenuMaxHeight)
+                .heightIn(max = availableVisualHeight)
                 .verticalScroll(scrollState)
                 .selectableGroup()
         ) {
@@ -653,6 +603,27 @@ private fun HomeFilterCascadingMenuButton(
                             text = { Text(label) },
                             index = index,
                             count = sortOptions.size
+                        )
+                    }
+                }
+                HomeFilterSubmenu.ROOM -> {
+                    val roomOptions = buildList(rooms.size + 1) {
+                        add(null to allRoomsLabel)
+                        rooms.forEach { add(it to it) }
+                    }
+                    roomOptions.forEachIndexed { index, (room, label) ->
+                        ExpressiveSelectableMenuItem(
+                            selected = selectedRoom == room,
+                            onClick = { onSelectRoom(room) },
+                            text = {
+                                Text(
+                                    text = label,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            index = index,
+                            count = roomOptions.size
                         )
                     }
                 }
@@ -673,87 +644,55 @@ private fun HomeFilterCascadingMenuButton(
 
     val parentMenuColumn: @Composable () -> Unit = {
         val showResetGroup = latchedIsFiltered
+        val showRoomEntry = latchedHasRooms
         val groupCount = if (showResetGroup) 2 else 1
+        val parentItemCount = if (showRoomEntry) 3 else 2
         val targetOpenArrowAngle = if (stackSubmenuVertically) -90f else 180f
         Column(
             modifier = Modifier
+                .widthIn(max = parentMaxWidth)
                 .width(IntrinsicSize.Max)
                 .pointerInput(Unit) { detectTapGestures { } },
             verticalArrangement = Arrangement.spacedBy(MenuDefaults.GroupSpacing)
         ) {
             ExpressiveDropdownMenuGroup(index = 0, count = groupCount) {
-                val sortInteraction = remember { MutableInteractionSource() }
-                val sortHovered by sortInteraction.collectIsHoveredAsState()
-                LaunchedEffect(sortHovered, expanded) {
-                    if (expanded && sortHovered) {
-                        onActiveSubmenuChange(HomeFilterSubmenu.SORT)
-                    }
-                }
-                val sortSubmenuOpen = expanded && activeSubmenu == HomeFilterSubmenu.SORT
-                val sortArrowRotation by animateFloatAsState(
-                    targetValue = if (sortSubmenuOpen) targetOpenArrowAngle else 0f,
-                    animationSpec = AppMotion.compactLayoutSpatialSpec(),
-                    label = "SortSubmenuArrow"
-                )
-                ExpressiveSelectableMenuItem(
-                    selected = sortSubmenuOpen,
-                    onClick = {
-                        onActiveSubmenuChange(if (sortSubmenuOpen) null else HomeFilterSubmenu.SORT)
-                    },
-                    text = { Text(sortModeLabel) },
-                    supportingText = { Text(sortValueLabel) },
-                    leadingIcon = null,
-                    selectedLeadingIcon = null,
-                    trailingContent = {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowRight,
-                            contentDescription = null,
-                            modifier = Modifier
-                                .size(MenuDefaults.TrailingIconSize)
-                                .graphicsLayer { rotationZ = sortArrowRotation }
-                        )
-                    },
+                HomeFilterParentMenuItem(
+                    label = sortModeLabel,
+                    valueLabel = sortValueLabel,
+                    submenu = HomeFilterSubmenu.SORT,
+                    expanded = expanded,
+                    activeSubmenu = activeSubmenu,
+                    targetOpenArrowAngle = targetOpenArrowAngle,
                     index = 0,
-                    count = 2,
-                    interactionSource = sortInteraction,
-                    modifier = Modifier.testTag("home_filter_parent_sort")
+                    count = parentItemCount,
+                    testTag = "home_filter_parent_sort",
+                    onActiveSubmenuChange = onActiveSubmenuChange
                 )
-
-                val categoryInteraction = remember { MutableInteractionSource() }
-                val categoryHovered by categoryInteraction.collectIsHoveredAsState()
-                LaunchedEffect(categoryHovered, expanded) {
-                    if (expanded && categoryHovered) {
-                        onActiveSubmenuChange(HomeFilterSubmenu.CATEGORY)
-                    }
+                if (showRoomEntry) {
+                    HomeFilterParentMenuItem(
+                        label = roomLabel,
+                        valueLabel = roomValueLabel,
+                        submenu = HomeFilterSubmenu.ROOM,
+                        expanded = expanded,
+                        activeSubmenu = activeSubmenu,
+                        targetOpenArrowAngle = targetOpenArrowAngle,
+                        index = 1,
+                        count = parentItemCount,
+                        testTag = "home_filter_parent_room",
+                        onActiveSubmenuChange = onActiveSubmenuChange
+                    )
                 }
-                val categorySubmenuOpen = expanded && activeSubmenu == HomeFilterSubmenu.CATEGORY
-                val categoryArrowRotation by animateFloatAsState(
-                    targetValue = if (categorySubmenuOpen) targetOpenArrowAngle else 0f,
-                    animationSpec = AppMotion.compactLayoutSpatialSpec(),
-                    label = "CategorySubmenuArrow"
-                )
-                ExpressiveSelectableMenuItem(
-                    selected = categorySubmenuOpen,
-                    onClick = {
-                        onActiveSubmenuChange(if (categorySubmenuOpen) null else HomeFilterSubmenu.CATEGORY)
-                    },
-                    text = { Text(applianceTypeLabel) },
-                    supportingText = { Text(categoryValueLabel) },
-                    leadingIcon = null,
-                    selectedLeadingIcon = null,
-                    trailingContent = {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowRight,
-                            contentDescription = null,
-                            modifier = Modifier
-                                .size(MenuDefaults.TrailingIconSize)
-                                .graphicsLayer { rotationZ = categoryArrowRotation }
-                        )
-                    },
-                    index = 1,
-                    count = 2,
-                    interactionSource = categoryInteraction,
-                    modifier = Modifier.testTag("home_filter_parent_category")
+                HomeFilterParentMenuItem(
+                    label = applianceTypeLabel,
+                    valueLabel = categoryValueLabel,
+                    submenu = HomeFilterSubmenu.CATEGORY,
+                    expanded = expanded,
+                    activeSubmenu = activeSubmenu,
+                    targetOpenArrowAngle = targetOpenArrowAngle,
+                    index = if (showRoomEntry) 2 else 1,
+                    count = parentItemCount,
+                    testTag = "home_filter_parent_category",
+                    onActiveSubmenuChange = onActiveSubmenuChange
                 )
             }
 
@@ -883,7 +822,7 @@ private fun HomeFilterCascadingMenuButton(
 
                     if (stackSubmenuVertically) {
                         Column(horizontalAlignment = Alignment.End) {
-                            submenuAnimatedHost(Modifier)
+                            submenuAnimatedHost(Modifier.weight(1f, fill = false))
                             parentMenuColumn()
                         }
                     } else {

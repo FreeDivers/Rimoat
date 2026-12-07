@@ -123,6 +123,7 @@ class RoomAndSortBarRoborazziTest {
                                 onSelectCategory = { selectedCategory = it },
                                 onSetRecentFirst = { recentFirst = it },
                                 onResetFilters = {
+                                    selectedRoom = null
                                     selectedCategory = null
                                     recentFirst = false
                                 },
@@ -139,30 +140,35 @@ class RoomAndSortBarRoborazziTest {
         }
         compose.waitForIdle()
 
-        // No rooms -> room button is hidden and search pill takes the extra width.
+        // Toolbar never hosts a standalone room icon button; search pill keeps full width.
         compose.onAllNodesWithTag("home_room_filter_button").assertCountEquals(0)
         val searchWidthWithoutRooms = compose.onNodeWithTag("home_search_bar").fetchSemanticsNode().boundsInRoot.width
-        capture("${localeTag}_1_no_rooms")
 
-        // Add rooms -> room button slides in smoothly and search pill contracts cleanly.
+        // No rooms -> filter menu omits the Room entry while keeping Sort and Appliance type.
+        compose.onNodeWithTag("home_filter_menu_button").assertIsOff().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("home_filter_parent_sort").assertIsDisplayed()
+        compose.onAllNodesWithTag("home_filter_parent_room").assertCountEquals(0)
+        compose.onNodeWithTag("home_filter_parent_category").assertIsDisplayed()
+        compose.onAllNodesWithTag("home_filter_reset_item").assertCountEquals(0)
+        capture("${localeTag}_1_no_rooms")
+        compose.onNodeWithTag("home_filter_menu_button").performClick()
+        compose.waitForIdle()
+
+        // Add rooms -> toolbar stays uncluttered (no room button, search pill width unchanged),
+        // and the Room entry appears inside the cascading filter menu.
         compose.runOnIdle { rooms = listOf(firstRoom, secondRoom) }
         compose.waitForIdle()
-        compose.onNodeWithTag("home_room_filter_button").assertIsDisplayed().assertIsOff()
+        compose.onAllNodesWithTag("home_room_filter_button").assertCountEquals(0)
         val searchWidthWithRooms = compose.onNodeWithTag("home_search_bar").fetchSemanticsNode().boundsInRoot.width
-        assertTrue(
-            "Expected search pill to yield width to room button (without=$searchWidthWithoutRooms, with=$searchWidthWithRooms)",
-            searchWidthWithRooms < searchWidthWithoutRooms - 40f
+        assertEquals(
+            "Search pill width must remain stable when rooms are added",
+            searchWidthWithoutRooms,
+            searchWidthWithRooms,
+            0.5f
         )
 
-        // Select a room -> button lights up (checked = on).
-        compose.onNodeWithTag("home_room_filter_button").performClick()
-        compose.waitForIdle()
-        compose.onNodeWithText(firstRoom).assertIsDisplayed().performClick()
-        compose.waitForIdle()
-        assertEquals(firstRoom, selectedRoom)
-        compose.onNodeWithTag("home_room_filter_button").assertIsOn()
-
-        // Open cascading filter menu: default state has no Reset group.
+        // Open cascading filter menu: default state has Sort, Room, Category, and no Reset group.
         val filterButtonBoundsOnScreen = compose.onNodeWithTag("home_filter_menu_button")
             .fetchSemanticsNode().let { node ->
                 node.positionOnScreen to node.size
@@ -170,6 +176,7 @@ class RoomAndSortBarRoborazziTest {
         compose.onNodeWithTag("home_filter_menu_button").assertIsOff().performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("home_filter_parent_sort").assertIsDisplayed()
+        compose.onNodeWithTag("home_filter_parent_room").assertIsDisplayed()
         compose.onNodeWithTag("home_filter_parent_category").assertIsDisplayed()
         compose.onAllNodesWithTag("home_filter_reset_item").assertCountEquals(0)
 
@@ -188,7 +195,42 @@ class RoomAndSortBarRoborazziTest {
             initialParentScreenPos.y + initialParentSize.height < filterButtonBoundsOnScreen.first.y
         )
 
-        // Open Category submenu, then switch to Sort submenu in one tap.
+        // Open Room submenu, verify no parent shift, and select a room -> filter button lights up.
+        compose.onNodeWithTag("home_filter_parent_room").performClick()
+        compose.waitForIdle()
+        val roomNode = compose.onNodeWithText(firstRoom).assertIsDisplayed().fetchSemanticsNode()
+        val parentPosWithRoom = compose.onNodeWithTag("home_filter_parent_category")
+            .fetchSemanticsNode().positionOnScreen
+        assertEquals(
+            "Parent menu X must not shift when opening Room submenu",
+            initialParentScreenPos.x,
+            parentPosWithRoom.x,
+            0.5f
+        )
+        assertEquals(
+            "Parent menu Y must not shift when opening Room submenu",
+            initialParentScreenPos.y,
+            parentPosWithRoom.y,
+            0.5f
+        )
+        assertTrue(
+            "Room submenu should sit to the left of parent menu without overlapping",
+            roomNode.positionOnScreen.x + roomNode.size.width <= parentPosWithRoom.x + 1f
+        )
+        compose.onNodeWithText(firstRoom).performClick()
+        compose.waitForIdle()
+        assertEquals(firstRoom, selectedRoom)
+        compose.onAllNodesWithTag("home_filter_parent_room").assertCountEquals(0)
+        compose.onNodeWithTag("home_filter_menu_button").assertIsOn()
+        assertCircularActiveBackground("home_filter_menu_button", activeContainerArgb, toolbarContainerArgb)
+
+        // Reopen menu with active room -> Reset group is shown; open Category submenu then switch to Sort.
+        compose.onNodeWithTag("home_filter_menu_button").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("home_filter_reset_item").assertIsDisplayed()
+        val activeParentScreenPos = compose.onNodeWithTag("home_filter_parent_category")
+            .fetchSemanticsNode().positionOnScreen
+
         compose.onNodeWithTag("home_filter_parent_category").performClick()
         compose.waitForIdle()
         val acNode = compose.onNodeWithText(app.getString(R.string.screen_category_ac))
@@ -198,13 +240,13 @@ class RoomAndSortBarRoborazziTest {
             .fetchSemanticsNode().positionOnScreen
         assertEquals(
             "Parent menu X must not shift when opening Category submenu",
-            initialParentScreenPos.x,
+            activeParentScreenPos.x,
             parentPosWithCategory.x,
             0.5f
         )
         assertEquals(
             "Parent menu Y must not shift when opening Category submenu",
-            initialParentScreenPos.y,
+            activeParentScreenPos.y,
             parentPosWithCategory.y,
             0.5f
         )
@@ -220,13 +262,13 @@ class RoomAndSortBarRoborazziTest {
             .fetchSemanticsNode().positionOnScreen
         assertEquals(
             "Parent menu X must not shift when switching to Sort submenu",
-            initialParentScreenPos.x,
+            activeParentScreenPos.x,
             parentPosWithSort.x,
             0.5f
         )
         assertEquals(
             "Parent menu Y must not shift when switching to Sort submenu",
-            initialParentScreenPos.y,
+            activeParentScreenPos.y,
             parentPosWithSort.y,
             0.5f
         )
@@ -237,16 +279,16 @@ class RoomAndSortBarRoborazziTest {
         assertTrue(recentFirst)
         compose.onAllNodesWithTag("home_filter_parent_sort").assertCountEquals(0)
         compose.onNodeWithTag("home_filter_menu_button").assertIsOn()
-        assertCircularActiveBackground("home_room_filter_button", activeContainerArgb, toolbarContainerArgb)
         assertCircularActiveBackground("home_filter_menu_button", activeContainerArgb, toolbarContainerArgb)
 
-        // Reopen menu -> Reset filters segmented group now appears and resets both sort & category.
+        // Reopen menu -> Reset filters segmented group resets room, category, and sort together.
         compose.onNodeWithTag("home_filter_menu_button").performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("home_filter_reset_item").assertIsDisplayed()
         capture("${localeTag}_3_active_with_reset")
         compose.onNodeWithTag("home_filter_reset_item").performClick()
         compose.waitForIdle()
+        assertEquals(null, selectedRoom)
         assertEquals(false, recentFirst)
         assertEquals(null, selectedCategory)
         compose.onNodeWithTag("home_filter_menu_button").assertIsOff()
@@ -313,7 +355,7 @@ class RoomAndSortBarRoborazziTest {
                             searchPlaceholder = app.getString(R.string.screen_search_short),
                             searchCapsuleColor = MaterialTheme.colorScheme.surfaceContainer,
                             onSearchClick = {},
-                            rooms = emptyList(),
+                            rooms = listOf("客厅", "卧室"),
                             selectedRoom = null,
                             selectedCategory = selectedCategory,
                             recentFirst = recentFirst,
@@ -357,6 +399,9 @@ class RoomAndSortBarRoborazziTest {
 
             compose.onNodeWithTag("home_filter_parent_category").performClick()
             assertLockedAcrossFrames("open category submenu")
+
+            compose.onNodeWithTag("home_filter_parent_room").performClick()
+            assertLockedAcrossFrames("switch to room submenu")
 
             compose.onNodeWithTag("home_filter_parent_sort").performClick()
             assertLockedAcrossFrames("switch to sort submenu")
