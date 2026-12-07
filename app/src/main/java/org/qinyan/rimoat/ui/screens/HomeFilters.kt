@@ -425,7 +425,6 @@ private class EndAlignedAboveMenuPositionProvider(
 @Composable
 private fun HomeFilterParentMenuItem(
     label: String,
-    valueLabel: String,
     submenu: HomeFilterSubmenu,
     expanded: Boolean,
     activeSubmenu: HomeFilterSubmenu?,
@@ -454,13 +453,6 @@ private fun HomeFilterParentMenuItem(
             onActiveSubmenuChange(if (submenuOpen) null else submenu)
         },
         text = { Text(label) },
-        supportingText = {
-            Text(
-                text = valueLabel,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        },
         leadingIcon = null,
         selectedLeadingIcon = null,
         trailingContent = {
@@ -658,7 +650,6 @@ private fun HomeFilterCascadingMenuButton(
             ExpressiveDropdownMenuGroup(index = 0, count = groupCount) {
                 HomeFilterParentMenuItem(
                     label = sortModeLabel,
-                    valueLabel = sortValueLabel,
                     submenu = HomeFilterSubmenu.SORT,
                     expanded = expanded,
                     activeSubmenu = activeSubmenu,
@@ -671,7 +662,6 @@ private fun HomeFilterCascadingMenuButton(
                 if (showRoomEntry) {
                     HomeFilterParentMenuItem(
                         label = roomLabel,
-                        valueLabel = roomValueLabel,
                         submenu = HomeFilterSubmenu.ROOM,
                         expanded = expanded,
                         activeSubmenu = activeSubmenu,
@@ -684,7 +674,6 @@ private fun HomeFilterCascadingMenuButton(
                 }
                 HomeFilterParentMenuItem(
                     label = applianceTypeLabel,
-                    valueLabel = categoryValueLabel,
                     submenu = HomeFilterSubmenu.CATEGORY,
                     expanded = expanded,
                     activeSubmenu = activeSubmenu,

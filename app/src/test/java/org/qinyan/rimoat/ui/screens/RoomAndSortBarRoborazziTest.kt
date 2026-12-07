@@ -150,6 +150,8 @@ class RoomAndSortBarRoborazziTest {
         compose.onNodeWithTag("home_filter_parent_sort").assertIsDisplayed()
         compose.onAllNodesWithTag("home_filter_parent_room").assertCountEquals(0)
         compose.onNodeWithTag("home_filter_parent_category").assertIsDisplayed()
+        compose.onAllNodesWithText(app.getString(R.string.screen_default_sort)).assertCountEquals(0)
+        compose.onAllNodesWithText(app.getString(R.string.screen_category_all)).assertCountEquals(0)
         compose.onAllNodesWithTag("home_filter_reset_item").assertCountEquals(0)
         capture("${localeTag}_1_no_rooms")
         compose.onNodeWithTag("home_filter_menu_button").performClick()
@@ -281,10 +283,14 @@ class RoomAndSortBarRoborazziTest {
         compose.onNodeWithTag("home_filter_menu_button").assertIsOn()
         assertCircularActiveBackground("home_filter_menu_button", activeContainerArgb, toolbarContainerArgb)
 
-        // Reopen menu -> Reset filters segmented group resets room, category, and sort together.
+        // Reopen menu -> Reset filters segmented group resets room, category, and sort together,
+        // while parent menu items omit current filter value labels.
         compose.onNodeWithTag("home_filter_menu_button").performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("home_filter_reset_item").assertIsDisplayed()
+        compose.onAllNodesWithText(app.getString(R.string.screen_recent)).assertCountEquals(0)
+        compose.onAllNodesWithText(firstRoom).assertCountEquals(0)
+        compose.onAllNodesWithText(app.getString(R.string.screen_category_all)).assertCountEquals(0)
         capture("${localeTag}_3_active_with_reset")
         compose.onNodeWithTag("home_filter_reset_item").performClick()
         compose.waitForIdle()
