@@ -137,6 +137,12 @@ private val HomeToolbarButtonSize = 48.dp
 private val HomeToolbarItemGap = 4.dp
 private val HomeWideSearchPillWidth = 188.dp
 
+@Composable
+private fun homeToolbarFilterButtonShapes() = IconButtonDefaults.toggleableShapes(
+    shape = CircleShape,
+    checkedShape = CircleShape
+)
+
 /**
  * Computes the home screen top bar subtitle, combining active filters and visible count
  * without `U+00B7` separators. Returns `null` when the library is truly empty.
@@ -438,7 +444,7 @@ internal fun HomeRoomFilterButton(
             FilledIconToggleButton(
                 checked = roomActive,
                 onCheckedChange = { onExpandedChange(!expanded) },
-                shapes = IconButtonDefaults.toggleableShapes(),
+                shapes = homeToolbarFilterButtonShapes(),
                 colors = IconButtonDefaults.filledIconToggleButtonColors(
                     containerColor = containerColor,
                     contentColor = contentColor,
@@ -787,7 +793,7 @@ private fun HomeFilterCascadingMenuButton(
             FilledIconToggleButton(
                 checked = isFiltered,
                 onCheckedChange = { onExpandedChange(!expanded) },
-                shapes = IconButtonDefaults.toggleableShapes(),
+                shapes = homeToolbarFilterButtonShapes(),
                 colors = IconButtonDefaults.filledIconToggleButtonColors(
                     containerColor = containerColor,
                     contentColor = contentColor,

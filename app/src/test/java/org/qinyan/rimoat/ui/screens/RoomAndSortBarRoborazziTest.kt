@@ -15,12 +15,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalSoundEffect
 import androidx.compose.ui.platform.SoundEffect
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -42,6 +45,7 @@ import org.junit.runner.RunWith
 import org.qinyan.rimoat.R
 import org.qinyan.rimoat.data.DeviceCategory
 import org.qinyan.rimoat.i18n.AppStrings
+import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 import org.qinyan.rimoat.ui.theme.IrRemoteTheme
 import org.qinyan.rimoat.ui.theme.ProvideExpressiveCanvas
 import org.robolectric.RobolectricTestRunner
@@ -82,6 +86,8 @@ class RoomAndSortBarRoborazziTest {
         var selectedRoom by mutableStateOf<String?>(null)
         var selectedCategory by mutableStateOf<DeviceCategory?>(null)
         var recentFirst by mutableStateOf(false)
+        var activeContainerArgb = 0
+        var toolbarContainerArgb = 0
         var clickSounds = 0
         val sound = object : SoundEffect {
             override fun playClickSound() {
@@ -95,6 +101,8 @@ class RoomAndSortBarRoborazziTest {
             CompositionLocalProvider(LocalSoundEffect provides sound) {
                 IrRemoteTheme(darkTheme = false, dynamicColor = false) {
                     ProvideExpressiveCanvas {
+                        activeContainerArgb = MaterialTheme.colorScheme.primaryContainer.toArgb()
+                        toolbarContainerArgb = ExpressiveSurface.card.toArgb()
                         val searchBarState = rememberContainedSearchBarState()
                         Box(
                             modifier = Modifier
@@ -229,6 +237,8 @@ class RoomAndSortBarRoborazziTest {
         assertTrue(recentFirst)
         compose.onAllNodesWithTag("home_filter_parent_sort").assertCountEquals(0)
         compose.onNodeWithTag("home_filter_menu_button").assertIsOn()
+        assertCircularActiveBackground("home_room_filter_button", activeContainerArgb, toolbarContainerArgb)
+        assertCircularActiveBackground("home_filter_menu_button", activeContainerArgb, toolbarContainerArgb)
 
         // Reopen menu -> Reset filters segmented group now appears and resets both sort & category.
         compose.onNodeWithTag("home_filter_menu_button").performClick()
@@ -242,6 +252,44 @@ class RoomAndSortBarRoborazziTest {
         compose.onNodeWithTag("home_filter_menu_button").assertIsOff()
         compose.onAllNodesWithText(app.getString(R.string.screen_reset_filters)).assertCountEquals(0)
         assertEquals(0, clickSounds)
+    }
+
+    private fun assertCircularActiveBackground(
+        tag: String,
+        activeContainerArgb: Int,
+        toolbarContainerArgb: Int
+    ) {
+        val bitmap = compose.onNodeWithTag(tag).captureToImage().asAndroidBitmap()
+        val w = bitmap.width
+        val h = bitmap.height
+        assertTrue("Expected non-empty button bitmap for $tag (${w}x${h})", w >= 24 && h >= 24)
+        val inset = (minOf(w, h) * 0.10f).toInt().coerceAtLeast(2)
+        val corners = listOf(
+            inset to inset,
+            (w - 1 - inset) to inset,
+            inset to (h - 1 - inset),
+            (w - 1 - inset) to (h - 1 - inset)
+        )
+        corners.forEach { (x, y) ->
+            assertEquals(
+                "Expected circular clip outside corner ($x,$y) for active $tag instead of rounded rectangle",
+                toolbarContainerArgb,
+                bitmap.getPixel(x, y)
+            )
+        }
+        val edgeMidpoints = listOf(
+            (w / 2) to inset,
+            (w / 2) to (h - 1 - inset),
+            inset to (h / 2),
+            (w - 1 - inset) to (h / 2)
+        )
+        edgeMidpoints.forEach { (x, y) ->
+            assertEquals(
+                "Expected active container fill at circle edge midpoint ($x,$y) for $tag",
+                activeContainerArgb,
+                bitmap.getPixel(x, y)
+            )
+        }
     }
 
     @Test
