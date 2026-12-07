@@ -4,9 +4,19 @@ import android.app.Application
 import android.content.Intent
 import androidx.activity.ComponentActivity
 import androidx.activity.ComponentDialog
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.SearchBarValue
+import androidx.compose.material3.rememberContainedSearchBarState
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.SoftwareKeyboardController
+import androidx.compose.ui.unit.dp
+import androidx.core.graphics.Insets as CoreInsets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import kotlinx.coroutines.launch
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
@@ -620,5 +630,186 @@ class HomeSearchAndFabMenuRoborazziTest {
         } finally {
             compose.mainClock.autoAdvance = true
         }
+    }
+
+    @Test
+    fun gestureBackDismissalKeepsToolbarSearchBarVisible() {
+        val tv = RemoteProfile("tv_1", "客厅电视", room = "客厅", category = DeviceCategory.TV)
+        val ac = RemoteProfile("ac_1", "卧室空调", room = "卧室", category = DeviceCategory.AC)
+        val vm = fixture(listOf(tv, ac))
+
+        compose.setContent {
+            IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                RemoteListScreen(
+                    viewModel = vm.home,
+                    onRemoteClick = {},
+                    onAddRemoteClick = {},
+                    onLearnRemoteClick = {},
+                    backupViewModel = vm.homeBackup
+                )
+            }
+        }
+
+        compose.waitUntil(5_000) { vm.home.filteredRemotes.value.size == 2 }
+        compose.onNodeWithTag("home_search_collapsed_input").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("home_search_expanded_input").assertIsDisplayed()
+
+        // Simulate system / gesture back dismissing the search dialog via BasicEdgeToEdgeDialog's
+        // internal coroutineScope (which cancels as soon as progress <= 0.02f).
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.runOnUiThread {
+                (ShadowDialog.getLatestDialog() as ComponentDialog).onBackPressedDispatcher.onBackPressed()
+            }
+            var sawDismissed = false
+            repeat(50) {
+                compose.mainClock.advanceTimeByFrame()
+                compose.waitForIdle()
+                if (compose.onAllNodesWithTag("home_search_expanded_input").fetchSemanticsNodes().isEmpty()) {
+                    sawDismissed = true
+                }
+            }
+            assertTrue("Expected expanded search dialog to dismiss via gesture/system back", sawDismissed)
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        compose.waitForIdle()
+        compose.onNodeWithTag("home_search_bar").assertIsDisplayed()
+        compose.onNodeWithTag("home_search_collapsed_placeholder", useUnmergedTree = true).assertIsDisplayed()
+        capture("after_gesture_back")
+
+        // Re-opening after gesture back must still work smoothly.
+        compose.onNodeWithTag("home_search_collapsed_input").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("home_search_expanded_input").assertIsDisplayed()
+    }
+
+    @Test
+    fun backCollapseWithVisibleImeHoldsDialogUntilImeFinishesHiding() {
+        val tv = RemoteProfile("tv_1", "客厅电视", room = "客厅", category = DeviceCategory.TV)
+        val vm = fixture(listOf(tv))
+        var hideCount = 0
+        val keyboard = object : SoftwareKeyboardController {
+            override fun show() {}
+            override fun hide() { hideCount++ }
+        }
+
+        compose.setContent {
+            CompositionLocalProvider(LocalSoftwareKeyboardController provides keyboard) {
+                IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                    RemoteListScreen(
+                        viewModel = vm.home,
+                        onRemoteClick = {},
+                        onAddRemoteClick = {},
+                        onLearnRemoteClick = {},
+                        backupViewModel = vm.homeBackup
+                    )
+                }
+            }
+        }
+
+        compose.waitUntil(5_000) { vm.home.filteredRemotes.value.size == 1 }
+        compose.onNodeWithTag("home_search_collapsed_input").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("home_search_expanded_input").assertIsFocused()
+
+        val dialog = ShadowDialog.getLatestDialog() as ComponentDialog
+        val decorView = dialog.window!!.decorView
+        val imeShownInsets = WindowInsetsCompat.Builder()
+            .setInsets(WindowInsetsCompat.Type.ime(), CoreInsets.of(0, 0, 0, 320))
+            .setVisible(WindowInsetsCompat.Type.ime(), true)
+            .build()
+        val imeHiddenInsets = WindowInsetsCompat.Builder()
+            .setInsets(WindowInsetsCompat.Type.ime(), CoreInsets.NONE)
+            .setVisible(WindowInsetsCompat.Type.ime(), false)
+            .build()
+        compose.runOnUiThread {
+            ViewCompat.dispatchApplyWindowInsets(decorView, imeShownInsets)
+        }
+        compose.waitForIdle()
+
+        val hidesBeforeBack = hideCount
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.onNodeWithContentDescription(app.getString(R.string.screen_back)).performClick()
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+            assertTrue("Expected IME hide to be requested immediately on back click", hideCount > hidesBeforeBack)
+
+            // Advance ~224ms (past the ~183ms visual collapse, still before the 350ms safety timeout):
+            // the dialog must remain mounted and focused while IME is still visible so InputConnection
+            // is not torn down mid-hide.
+            repeat(14) {
+                compose.mainClock.advanceTimeByFrame()
+                compose.waitForIdle()
+            }
+            compose.onNodeWithTag("home_search_expanded_input").assertIsFocused()
+
+            // Once IME finishes sliding down (bottom == 0), the dialog must dismiss promptly.
+            compose.runOnUiThread {
+                ViewCompat.dispatchApplyWindowInsets(decorView, imeHiddenInsets)
+            }
+            repeat(10) {
+                compose.mainClock.advanceTimeByFrame()
+                compose.waitForIdle()
+            }
+            compose.onAllNodesWithTag("home_search_expanded_input").assertCountEquals(0)
+            compose.onNodeWithTag("home_search_collapsed_input").assertIsNotFocused()
+            compose.onNodeWithTag("home_search_collapsed_placeholder", useUnmergedTree = true).assertIsDisplayed()
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test
+    fun searchBarProgressUpdatesDoNotRecomposeFloatingToolbar() {
+        var toolbarRecompositions = 0
+        var driveProgress: (suspend (Float) -> Unit)? = null
+
+        compose.setContent {
+            IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                val searchBarState = rememberContainedSearchBarState(initialValue = SearchBarValue.Collapsed)
+                val scope = rememberCoroutineScope()
+                driveProgress = { fraction ->
+                    scope.launch { searchBarState.snapTo(fraction) }
+                }
+                Box {
+                    SideEffect { toolbarRecompositions++ }
+                    HomeBottomFloatingToolbar(
+                        searchBarState = searchBarState,
+                        searchPlaceholder = app.getString(R.string.screen_search_short),
+                        searchCapsuleColor = androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainer,
+                        onSearchClick = {},
+                        rooms = emptyList(),
+                        selectedRoom = null,
+                        selectedCategory = null,
+                        recentFirst = false,
+                        onSelectRoom = {},
+                        onSelectCategory = {},
+                        onSetRecentFirst = {},
+                        onResetFilters = {},
+                        maxAvailableWidth = 320.dp,
+                        wide = false,
+                        dismissMenusSignal = false,
+                        onMenuOpenChange = {}
+                    )
+                }
+            }
+        }
+
+        compose.waitForIdle()
+        val baseline = toolbarRecompositions
+        for (step in listOf(0.15f, 0.35f, 0.55f, 0.75f, 0.95f, 0.65f, 0.35f, 0.015f, 0f)) {
+            compose.runOnIdle {
+                runBlocking { driveProgress?.invoke(step) }
+            }
+            compose.waitForIdle()
+        }
+        assertEquals(
+            "Expected searchBarState.progress updates not to recompose floating toolbar",
+            baseline,
+            toolbarRecompositions
+        )
     }
 }

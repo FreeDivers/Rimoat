@@ -206,6 +206,8 @@ internal fun HomeBottomFloatingToolbar(
     expanded: Boolean = true,
     fabEndReserve: Dp = 0.dp,
     collapseTuckDistance: Dp = 0.dp,
+    isSearchDialogVisibleOnScreen: () -> Boolean = { true },
+    isSearchDialogHoldingForIme: () -> Boolean = { false },
     modifier: Modifier = Modifier
 ) {
     val screenActive = LocalMotionActive.current
@@ -318,8 +320,9 @@ internal fun HomeBottomFloatingToolbar(
                                         .width(effectiveSearchWidth)
                                         .height(HomeToolbarButtonSize)
                                         .graphicsLayer {
-                                            val lifted = searchBarState.currentValue == SearchBarValue.Expanded ||
-                                                searchBarState.progress > 0.01f
+                                            val lifted = searchBarState.currentValue == SearchBarValue.Expanded &&
+                                                isSearchDialogVisibleOnScreen() &&
+                                                !isSearchDialogHoldingForIme()
                                             alpha = if (lifted) 0f else 1f
                                         }
                                         .testTag("home_search_bar"),

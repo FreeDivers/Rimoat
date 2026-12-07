@@ -144,12 +144,14 @@ internal fun RemoteCardContent(
                 )
             }
             if (subtitle.isNotEmpty()) {
-                FlowRow(
-                    modifier = Modifier.clearAndSetSemantics { contentDescription = subtitle },
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    if (room.isNotBlank()) {
+                val hasRoom = room.isNotBlank()
+                val hasBrand = visibleBrand != null
+                if (hasRoom && hasBrand) {
+                    FlowRow(
+                        modifier = Modifier.clearAndSetSemantics { contentDescription = subtitle },
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             Icon(Icons.Rounded.MeetingRoom, null, Modifier.size(14.dp), tint = subtitleColor)
                             Text(
@@ -160,18 +162,36 @@ internal fun RemoteCardContent(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                    }
-                    visibleBrand?.let { brand ->
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             Icon(Icons.Rounded.Label, null, Modifier.size(14.dp), tint = subtitleColor)
                             Text(
-                                brand,
+                                visibleBrand,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = subtitleColor,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.clearAndSetSemantics { contentDescription = subtitle },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            if (hasRoom) Icons.Rounded.MeetingRoom else Icons.Rounded.Label,
+                            null,
+                            Modifier.size(14.dp),
+                            tint = subtitleColor
+                        )
+                        Text(
+                            if (hasRoom) room else visibleBrand.orEmpty(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = subtitleColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }
