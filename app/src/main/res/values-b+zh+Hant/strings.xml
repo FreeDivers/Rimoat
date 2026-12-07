@@ -19,6 +19,7 @@
     <string name="settings_color_mode">顏色模式</string>
     <string name="settings_switch_pure_black">深色模式使用純黑背景</string>
     <string name="settings_language">應用程式語言</string>
+    <string name="settings_home_card_subtitle">主頁卡片副標題</string>
     <string name="settings_about">關於</string>
     <string name="cancel">取消</string>
     <string name="merge">合併</string>
@@ -29,5 +30,9 @@
     <string name="color_mode_system">跟隨系統</string>
     <string name="color_mode_light">淺色</string>
     <string name="color_mode_dark">深色</string>
+    <string name="home_card_subtitle_room_and_brand">房間與品牌</string>
+    <string name="home_card_subtitle_room_only">僅房間</string>
+    <string name="home_card_subtitle_brand_only">僅品牌</string>
+    <string name="home_card_subtitle_none">不顯示</string>
     <string name="language_system">跟隨系統</string>
 </resources>

@@ -73,6 +73,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import org.qinyan.rimoat.data.AppColorMode
 import org.qinyan.rimoat.data.ExternalUsbPermissionMode
+import org.qinyan.rimoat.data.HomeCardSubtitleMode
 import org.qinyan.rimoat.data.ScreenRotationCondition
 import org.qinyan.rimoat.data.ScreenRotationDirection
 import org.qinyan.rimoat.data.ScreenRotationScope
@@ -112,6 +113,7 @@ internal fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, on
     val useDynamicColor by viewModel.useDynamicColor.collectAsStateWithLifecycle()
     val colorMode by viewModel.colorMode.collectAsStateWithLifecycle()
     val pureBlackBackground by viewModel.pureBlackBackground.collectAsStateWithLifecycle()
+    val homeCardSubtitleMode by viewModel.homeCardSubtitleMode.collectAsStateWithLifecycle()
     val rotationDirection by viewModel.rotationDirection.collectAsStateWithLifecycle()
     val autoRotateScreen by viewModel.autoRotateScreen.collectAsStateWithLifecycle()
     val rotationCondition by viewModel.rotationCondition.collectAsStateWithLifecycle()
@@ -266,6 +268,20 @@ internal fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, on
                                     AppLanguage.refreshWidgets(it)
                                 }
                             },
+                            index = index,
+                            count = count
+                        )
+                    }
+                    item { index, count ->
+                        val subtitleChoices = SettingsHomeCardSubtitleChoices
+                        val selectedSubtitle = subtitleChoices.indexOfFirst { it.first == homeCardSubtitleMode }.coerceAtLeast(0)
+                        SettingsChoiceAction(
+                            title = stringResource(R.string.settings_home_card_subtitle),
+                            icon = Icons.Rounded.Subtitles,
+                            value = stringResource(subtitleChoices[selectedSubtitle].second),
+                            options = subtitleChoices.map { (_, label) -> stringResource(label) },
+                            selectedIndex = selectedSubtitle,
+                            onSelected = { selected -> viewModel.setHomeCardSubtitleMode(subtitleChoices[selected].first) },
                             index = index,
                             count = count
                         )
@@ -664,6 +680,21 @@ private val SettingsScopeChoices = listOf(
     ScreenRotationScope.REMOTE_AND_MATCHING to R.string.rotation_scope_remote_and_matching,
     ScreenRotationScope.ALL_SCREENS to R.string.rotation_scope_all_screens
 )
+
+private val SettingsHomeCardSubtitleChoices = listOf(
+    HomeCardSubtitleMode.ROOM_AND_BRAND to R.string.home_card_subtitle_room_and_brand,
+    HomeCardSubtitleMode.ROOM_ONLY to R.string.home_card_subtitle_room_only,
+    HomeCardSubtitleMode.BRAND_ONLY to R.string.home_card_subtitle_brand_only,
+    HomeCardSubtitleMode.NONE to R.string.home_card_subtitle_none
+)
+
+@androidx.annotation.StringRes
+internal fun HomeCardSubtitleMode.labelRes(): Int = when (this) {
+    HomeCardSubtitleMode.ROOM_AND_BRAND -> R.string.home_card_subtitle_room_and_brand
+    HomeCardSubtitleMode.ROOM_ONLY -> R.string.home_card_subtitle_room_only
+    HomeCardSubtitleMode.BRAND_ONLY -> R.string.home_card_subtitle_brand_only
+    HomeCardSubtitleMode.NONE -> R.string.home_card_subtitle_none
+}
 
 @Composable
 private fun currentTransmitterLabel(choice: ChannelChoice): String = stringResource(when (choice) {

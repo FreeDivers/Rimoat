@@ -19,6 +19,7 @@
     <string name="settings_color_mode">カラーモード</string>
     <string name="settings_switch_pure_black">ダークモードの背景を黒にする</string>
     <string name="settings_language">アプリの言語</string>
+    <string name="settings_home_card_subtitle">ホームカードのサブタイトル</string>
     <string name="settings_about">概要</string>
     <string name="cancel">キャンセル</string>
     <string name="merge">統合</string>
@@ -29,5 +30,9 @@
     <string name="color_mode_system">システム設定に従う</string>
     <string name="color_mode_light">ライト</string>
     <string name="color_mode_dark">ダーク</string>
+    <string name="home_card_subtitle_room_and_brand">部屋とブランド</string>
+    <string name="home_card_subtitle_room_only">部屋のみ</string>
+    <string name="home_card_subtitle_brand_only">ブランドのみ</string>
+    <string name="home_card_subtitle_none">表示しない</string>
     <string name="language_system">システムに合わせる</string>
 </resources>

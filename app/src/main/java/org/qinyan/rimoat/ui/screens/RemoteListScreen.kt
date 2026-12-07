@@ -569,6 +569,7 @@ fun RemoteListScreen(
     val rooms by viewModel.rooms.collectAsStateWithLifecycle()
     val selectedRoom by viewModel.selectedRoom.collectAsStateWithLifecycle()
     val recentFirst by viewModel.recentFirst.collectAsStateWithLifecycle()
+    val homeCardSubtitleMode by viewModel.homeCardSubtitleMode.collectAsStateWithLifecycle()
     val deletedIds by viewModel.deletedIds.collectAsStateWithLifecycle()
     val trashedMessage = if (deletedIds.isNotEmpty()) {
         pluralStringResource(R.plurals.screen_trashed_remotes, deletedIds.size, deletedIds.size)
@@ -847,6 +848,8 @@ fun RemoteListScreen(
                                     onEdit = { editingId = remote.id },
                                     onExport = { pendingExportRemoteId = remote.id },
                                     catalogBrand = catalogBrands[remote.brandIdx],
+                                    showRoom = homeCardSubtitleMode.showRoom,
+                                    showBrand = homeCardSubtitleMode.showBrand,
                                     highlightLanding = isHighlighted,
                                     onLandingHighlightFinished = { onHighlightFinished(remote.id) },
                                     modifier = Modifier

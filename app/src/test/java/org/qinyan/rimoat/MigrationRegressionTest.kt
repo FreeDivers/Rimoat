@@ -44,19 +44,21 @@ class MigrationRegressionTest {
     }
 
     private class MemoryPreferences {
-        val values = mutableMapOf<String, Boolean>()
+        val values = mutableMapOf<String, Any?>()
         var failNextCommit = false
         val preferences: SharedPreferences = Proxy.newProxyInstance(SharedPreferences::class.java.classLoader,
             arrayOf(SharedPreferences::class.java)) { _, method, args ->
             when (method.name) {
-                "getBoolean" -> values[args!![0] as String] ?: args[1]
+                "getBoolean" -> values[args!![0] as String] as? Boolean ?: args[1]
+                "getString" -> values[args!![0] as String] as? String ?: args[1]
                 "edit" -> {
-                    val writes = mutableMapOf<String, Boolean>()
+                    val writes = mutableMapOf<String, Any?>()
                     lateinit var editor: SharedPreferences.Editor
                     editor = Proxy.newProxyInstance(SharedPreferences.Editor::class.java.classLoader,
                         arrayOf(SharedPreferences.Editor::class.java)) { _, editMethod, editArgs ->
                         when (editMethod.name) {
                             "putBoolean" -> { writes[editArgs!![0] as String] = editArgs[1] as Boolean; editor }
+                            "putString" -> { writes[editArgs!![0] as String] = editArgs[1] as String?; editor }
                             "commit" -> if (failNextCommit) { failNextCommit = false; false } else { values.putAll(writes); true }
                             else -> error(editMethod.name)
                         }
@@ -102,11 +104,11 @@ class MigrationRegressionTest {
         assertEquals(beforeRemotes.size + 1, repo.remotes.value.size)
         assertEquals(incoming, repo.getRemote(incoming.id))
         assertTrue("Imported room" in repo.rooms.value)
-        assertEquals(PortablePreferences(true, false, false), repo.portablePreferences())
+        assertEquals(PortablePreferences(true, false, false, HomeCardSubtitleMode.ROOM_AND_BRAND), repo.portablePreferences())
         val snapshot = repo.readRecoverySnapshot()
         assertEquals(beforeRemotes, snapshot.remotes)
         assertEquals(beforeRooms, snapshot.rooms)
-        assertEquals(PortablePreferences(false, true, false), snapshot.preferences)
+        assertEquals(PortablePreferences(false, true, false, HomeCardSubtitleMode.ROOM_AND_BRAND), snapshot.preferences)
         assertFalse(File(dir, "migration/before-import.json").readText().contains('\n'))
         assertFalse(File(dir, "migration/pending.json").exists())
         repo.loadAllRemotes()
@@ -129,7 +131,7 @@ class MigrationRegressionTest {
         assertEquals(saved, snapshot.remotes.single())
         assertTrue(snapshot.rooms.contains("Empty original"))
         assertFalse(snapshot.rooms.contains("Empty imported"))
-        assertEquals(PortablePreferences(true, false, false), snapshot.preferences)
+        assertEquals(PortablePreferences(true, false, false, HomeCardSubtitleMode.ROOM_AND_BRAND), snapshot.preferences)
     }
 
     @Test fun preferenceFailureRollsBackProfilesRoomsAndSelectedPreferences() = storage { repo, dir, prefs ->
@@ -146,7 +148,7 @@ class MigrationRegressionTest {
         assertArrayEquals(original, File(dir, "remotes/${remote.id}.json").readBytes())
         assertArrayEquals(oldRooms, File(dir, "rooms.json").readBytes())
         assertFalse(File(dir, "remotes/migration_new.json").exists())
-        assertFalse(prefs.values["use_dynamic_color"]!!)
+        assertEquals(false, prefs.values["use_dynamic_color"])
         assertEquals(saved, repo.getRemote(remote.id))
         assertFalse(File(dir, "migration/pending.json").exists())
     }
@@ -242,7 +244,7 @@ class MigrationRegressionTest {
         val exported = repo.exportRemotes(preferences = repo.portablePreferences())
         assertFalse(exported.contains("usb_permission"))
         assertFalse(exported.contains("widgetId"))
-        assertEquals(PortablePreferences(true, false, false), RemoteBackupCodec.decodeBackup(exported).preferences)
+        assertEquals(PortablePreferences(true, false, false, HomeCardSubtitleMode.ROOM_AND_BRAND), RemoteBackupCodec.decodeBackup(exported).preferences)
     }
 
     @Test fun recoverySnapshotKeepsCurrentPortablePreferencesWhenImportDoesNotChangeThem() = storage { repo, _, prefs ->
@@ -250,8 +252,8 @@ class MigrationRegressionTest {
         prefs.values["pure_black_background"] = false
         repo.importBackup(RemoteBackup(remotes = emptyList(), preferences = PortablePreferences(false, true)), emptyMap())
 
-        assertEquals(PortablePreferences(true, false, false), repo.readRecoverySnapshot().preferences)
-        assertEquals(PortablePreferences(true, false, false), repo.portablePreferences())
+        assertEquals(PortablePreferences(true, false, false, HomeCardSubtitleMode.ROOM_AND_BRAND), repo.readRecoverySnapshot().preferences)
+        assertEquals(PortablePreferences(true, false, false, HomeCardSubtitleMode.ROOM_AND_BRAND), repo.portablePreferences())
     }
 
     @Test fun directBackupImportNormalizesBeforeWritingAndKeepsVersionTwo() = storage { repo, dir, _ ->
@@ -269,7 +271,7 @@ class MigrationRegressionTest {
     }
 
     @Test fun volumeKeyMappingRoundTripsThroughPortablePreferencesAndBackup() = storage { repo, _, prefs ->
-        assertEquals(PortablePreferences(false, false, false), repo.portablePreferences())
+        assertEquals(PortablePreferences(false, false, false, HomeCardSubtitleMode.ROOM_AND_BRAND), repo.portablePreferences())
 
         repo.importBackup(
             RemoteBackup(remotes = emptyList()),
@@ -277,11 +279,11 @@ class MigrationRegressionTest {
             PortablePreferences(dynamicColors = true, pureBlack = false, volumeKeyMapping = true)
         )
         assertEquals(true, prefs.values["volume_key_mapping"])
-        assertEquals(PortablePreferences(true, false, true), repo.portablePreferences())
+        assertEquals(PortablePreferences(true, false, true, HomeCardSubtitleMode.ROOM_AND_BRAND), repo.portablePreferences())
 
         val exported = repo.exportRemotes(preferences = repo.portablePreferences())
         val decoded = RemoteBackupCodec.decodeBackup(exported)
-        assertEquals(PortablePreferences(true, false, true), decoded.preferences)
+        assertEquals(PortablePreferences(true, false, true, HomeCardSubtitleMode.ROOM_AND_BRAND), decoded.preferences)
 
         // Partial update with volumeKeyMapping == null preserves the stored value.
         repo.importBackup(
@@ -289,7 +291,7 @@ class MigrationRegressionTest {
             emptyMap(),
             PortablePreferences(dynamicColors = false, pureBlack = null, volumeKeyMapping = null)
         )
-        assertEquals(PortablePreferences(false, false, true), repo.portablePreferences())
+        assertEquals(PortablePreferences(false, false, true, HomeCardSubtitleMode.ROOM_AND_BRAND), repo.portablePreferences())
 
         // Failed preference commit rolls back volume_key_mapping cleanly.
         prefs.failNextCommit = true
@@ -319,14 +321,45 @@ class MigrationRegressionTest {
             }
         """.trimIndent()
         val decoded = RemoteBackupCodec.decodeBackup(legacyJson)
-        assertEquals(PortablePreferences(dynamicColors = true, pureBlack = false, volumeKeyMapping = null), decoded.preferences)
+        assertEquals(
+            PortablePreferences(dynamicColors = true, pureBlack = false, volumeKeyMapping = null, homeCardSubtitleMode = null),
+            decoded.preferences
+        )
 
         prefs.values["volume_key_mapping"] = true
+        prefs.values["home_card_subtitle_mode"] = HomeCardSubtitleMode.ROOM_ONLY.name
         repo.importBackup(decoded, emptyMap(), decoded.preferences)
         assertEquals(true, prefs.values["use_dynamic_color"])
         assertEquals(false, prefs.values["pure_black_background"])
         assertEquals(true, prefs.values["volume_key_mapping"])
-        assertEquals(PortablePreferences(true, false, true), repo.portablePreferences())
+        assertEquals(HomeCardSubtitleMode.ROOM_ONLY.name, prefs.values["home_card_subtitle_mode"])
+        assertEquals(PortablePreferences(true, false, true, HomeCardSubtitleMode.ROOM_ONLY), repo.portablePreferences())
+    }
+
+    @Test fun homeCardSubtitleModeRoundTripsAndRollsBackOnPreferenceFailure() = storage { repo, _, prefs ->
+        repo.importBackup(
+            RemoteBackup(remotes = emptyList()),
+            emptyMap(),
+            PortablePreferences(homeCardSubtitleMode = HomeCardSubtitleMode.BRAND_ONLY)
+        )
+        assertEquals(HomeCardSubtitleMode.BRAND_ONLY.name, prefs.values["home_card_subtitle_mode"])
+        assertEquals(PortablePreferences(false, false, false, HomeCardSubtitleMode.BRAND_ONLY), repo.portablePreferences())
+
+        val exported = repo.exportRemotes(preferences = repo.portablePreferences())
+        val decoded = RemoteBackupCodec.decodeBackup(exported)
+        assertEquals(HomeCardSubtitleMode.BRAND_ONLY, decoded.preferences?.homeCardSubtitleMode)
+
+        prefs.failNextCommit = true
+        assertTrue(
+            runCatching {
+                repo.importBackup(
+                    RemoteBackup(remotes = emptyList()),
+                    emptyMap(),
+                    PortablePreferences(homeCardSubtitleMode = HomeCardSubtitleMode.NONE)
+                )
+            }.isFailure
+        )
+        assertEquals(HomeCardSubtitleMode.BRAND_ONLY.name, prefs.values["home_card_subtitle_mode"])
     }
 
 }

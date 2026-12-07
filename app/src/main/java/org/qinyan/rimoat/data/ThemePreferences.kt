@@ -38,6 +38,11 @@ class ThemePreferences(context: Context) {
     private val _pureBlackBackground = MutableStateFlow(prefs.getBoolean(KEY_PURE_BLACK_BACKGROUND, false))
     val pureBlackBackground: StateFlow<Boolean> = _pureBlackBackground.asStateFlow()
 
+    private val _homeCardSubtitleMode = MutableStateFlow(
+        HomeCardSubtitleMode.fromPreference(prefs.getString(KEY_HOME_CARD_SUBTITLE_MODE, null))
+    )
+    val homeCardSubtitleMode: StateFlow<HomeCardSubtitleMode> = _homeCardSubtitleMode.asStateFlow()
+
     private val _rotationDirection = MutableStateFlow(
         ScreenRotationDirection.fromPreference(prefs.getString(KEY_ROTATION_DIRECTION, null))
     )
@@ -84,6 +89,8 @@ class ThemePreferences(context: Context) {
             KEY_USE_DYNAMIC_COLOR -> _useDynamicColor.value = prefs.getBoolean(KEY_USE_DYNAMIC_COLOR, false)
             KEY_COLOR_MODE -> _colorMode.value = AppColorMode.fromPreference(prefs.getString(KEY_COLOR_MODE, null))
             KEY_PURE_BLACK_BACKGROUND -> _pureBlackBackground.value = prefs.getBoolean(KEY_PURE_BLACK_BACKGROUND, false)
+            KEY_HOME_CARD_SUBTITLE_MODE -> _homeCardSubtitleMode.value =
+                HomeCardSubtitleMode.fromPreference(prefs.getString(KEY_HOME_CARD_SUBTITLE_MODE, null))
             KEY_ROTATION_DIRECTION -> _rotationDirection.value =
                 ScreenRotationDirection.fromPreference(prefs.getString(KEY_ROTATION_DIRECTION, null))
             KEY_AUTO_ROTATE_SCREEN -> _autoRotateScreen.value = prefs.getBoolean(KEY_AUTO_ROTATE_SCREEN, false)
@@ -121,6 +128,7 @@ class ThemePreferences(context: Context) {
         private const val KEY_USE_DYNAMIC_COLOR = "use_dynamic_color"
         private const val KEY_COLOR_MODE = "app_color_mode"
         private const val KEY_PURE_BLACK_BACKGROUND = "pure_black_background"
+        private const val KEY_HOME_CARD_SUBTITLE_MODE = "home_card_subtitle_mode"
         private const val KEY_ROTATION_DIRECTION = "screen_rotation_direction"
         private const val KEY_AUTO_ROTATE_SCREEN = "auto_rotate_screen"
         private const val KEY_ROTATION_CONDITION = "screen_rotation_condition"
@@ -137,6 +145,11 @@ class ThemePreferences(context: Context) {
     fun setPureBlackBackground(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_PURE_BLACK_BACKGROUND, enabled).apply()
         _pureBlackBackground.value = enabled
+    }
+
+    fun setHomeCardSubtitleMode(mode: HomeCardSubtitleMode) {
+        prefs.edit().putString(KEY_HOME_CARD_SUBTITLE_MODE, mode.name).apply()
+        _homeCardSubtitleMode.value = mode
     }
 
     fun setRotationDirection(direction: ScreenRotationDirection) {

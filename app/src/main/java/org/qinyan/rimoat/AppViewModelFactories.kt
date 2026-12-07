@@ -26,7 +26,8 @@ internal class AppViewModelFactories(private val app: IrRemoteApplication) {
                     transmitterManager = app.transmitterManager,
                     loadBrands = app.irDatabaseRepository::getBrandsById,
                     searchCatalogBrands = app.irDatabaseRepository::searchBrands,
-                    loadPopularBrands = app.irDatabaseRepository::getPopularBrands
+                    loadPopularBrands = app.irDatabaseRepository::getPopularBrands,
+                    homeCardSubtitleMode = app.themePreferences.homeCardSubtitleMode
                 )
             }
         }

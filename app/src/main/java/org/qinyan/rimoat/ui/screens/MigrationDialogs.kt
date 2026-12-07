@@ -81,10 +81,12 @@ fun MigrationImportDialog(document: ImportDocument, existingIds: Set<String>, bu
     var dynamic by rememberSaveable(document) { mutableStateOf(false) }
     var black by rememberSaveable(document) { mutableStateOf(false) }
     var volumeKeyMapping by rememberSaveable(document) { mutableStateOf(false) }
+    var homeCardSubtitle by rememberSaveable(document) { mutableStateOf(false) }
     val summary = importSummary(document.backup, existingIds, choices)
     val showDynamic = document.backup.preferences?.dynamicColors != null && dynamicColorSupported
     val showBlack = document.backup.preferences?.pureBlack != null
     val showVolumeKeyMapping = document.backup.preferences?.volumeKeyMapping != null
+    val showHomeCardSubtitle = document.backup.preferences?.homeCardSubtitleMode != null
 
     val colors = MaterialTheme.colorScheme
     val mutedContainer = if (ExpressiveSurface.isDark) colors.surfaceContainer else colors.surfaceContainerLow
@@ -183,6 +185,19 @@ fun MigrationImportDialog(document: ImportDocument, existingIds: Set<String>, bu
                     valueText = valueText,
                     checked = volumeKeyMapping,
                     onChange = { volumeKeyMapping = it }
+                )
+            )
+        }
+        if (showHomeCardSubtitle) {
+            val mode = checkNotNull(document.backup.preferences?.homeCardSubtitleMode)
+            val valueText = stringResource(mode.labelRes())
+            add(
+                ImportPreferenceOption(
+                    key = "pref_home_card_subtitle",
+                    label = stringResource(R.string.migration_home_card_subtitle, valueText),
+                    valueText = valueText,
+                    checked = homeCardSubtitle,
+                    onChange = { homeCardSubtitle = it }
                 )
             )
         }
@@ -355,7 +370,8 @@ fun MigrationImportDialog(document: ImportDocument, existingIds: Set<String>, bu
                                     document.backup.rooms.isNotEmpty() ||
                                     (showDynamic && dynamic) ||
                                     (showBlack && black) ||
-                                    (showVolumeKeyMapping && volumeKeyMapping)
+                                    (showVolumeKeyMapping && volumeKeyMapping) ||
+                                    (showHomeCardSubtitle && homeCardSubtitle)
                                 ),
                             modifier = Modifier.heightIn(min = 48.dp),
                             onClick = {
@@ -363,7 +379,8 @@ fun MigrationImportDialog(document: ImportDocument, existingIds: Set<String>, bu
                                     PortablePreferences(
                                         dynamicColors = it.dynamicColors.takeIf { showDynamic && dynamic },
                                         pureBlack = it.pureBlack.takeIf { showBlack && black },
-                                        volumeKeyMapping = it.volumeKeyMapping.takeIf { showVolumeKeyMapping && volumeKeyMapping }
+                                        volumeKeyMapping = it.volumeKeyMapping.takeIf { showVolumeKeyMapping && volumeKeyMapping },
+                                        homeCardSubtitleMode = it.homeCardSubtitleMode.takeIf { showHomeCardSubtitle && homeCardSubtitle }
                                     )
                                 }?.takeIf { it.hasAny() }
                                 onImport(choices, prefs)

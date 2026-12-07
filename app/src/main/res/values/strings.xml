@@ -21,6 +21,7 @@
     <string name="settings_color_mode">Color mode</string>
     <string name="settings_switch_pure_black">Pure black in dark mode</string>
     <string name="settings_language">App language</string>
+    <string name="settings_home_card_subtitle">Home card subtitle</string>
     <string name="settings_about">About</string>
     <string name="cancel">Cancel</string>
     <string name="merge">Merge</string>
@@ -31,6 +32,10 @@
     <string name="color_mode_system">Follow system</string>
     <string name="color_mode_light">Light</string>
     <string name="color_mode_dark">Dark</string>
+    <string name="home_card_subtitle_room_and_brand">Room and brand</string>
+    <string name="home_card_subtitle_room_only">Room only</string>
+    <string name="home_card_subtitle_brand_only">Brand only</string>
+    <string name="home_card_subtitle_none">None</string>
     <string name="language_system">Follow system</string>
     <string name="language_chinese" translatable="false">简体中文</string>
     <string name="language_english" translatable="false">English</string>

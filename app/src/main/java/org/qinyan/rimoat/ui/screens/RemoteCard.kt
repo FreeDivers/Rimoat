@@ -285,15 +285,20 @@ internal fun RemoteGridCardContent(
     visibleBrand: String?,
     isFavorite: Boolean,
     modifier: Modifier = Modifier,
+    showRoom: Boolean = true,
+    showBrand: Boolean = true,
     titleColor: Color = MaterialTheme.colorScheme.onSurface,
     subtitleColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     trailingAction: @Composable () -> Unit
 ) {
     val motion = AppMotion.current
+    val displayedRoom = room.takeIf { showRoom && it.isNotBlank() }.orEmpty()
+    val displayedBrand = visibleBrand?.takeIf { showBrand }
     val subtitle = when {
-        room.isNotBlank() && visibleBrand != null -> stringResource(R.string.screen_remote_room_brand, room, visibleBrand)
-        room.isNotBlank() -> room
-        else -> visibleBrand.orEmpty()
+        displayedRoom.isNotEmpty() && displayedBrand != null ->
+            stringResource(R.string.screen_remote_room_brand, displayedRoom, displayedBrand)
+        displayedRoom.isNotEmpty() -> displayedRoom
+        else -> displayedBrand.orEmpty()
     }
     Column(
         modifier = modifier
@@ -358,14 +363,14 @@ internal fun RemoteGridCardContent(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    if (room.isNotBlank()) {
+                    if (displayedRoom.isNotEmpty()) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Icon(Icons.Rounded.MeetingRoom, null, Modifier.size(14.dp), tint = subtitleColor)
                             Text(
-                                text = room,
+                                text = displayedRoom,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = subtitleColor,
                                 maxLines = 1,
@@ -373,7 +378,7 @@ internal fun RemoteGridCardContent(
                             )
                         }
                     }
-                    visibleBrand?.let { brand ->
+                    displayedBrand?.let { brand ->
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -404,6 +409,8 @@ fun RemoteGridCard(
     onEdit: () -> Unit = {},
     onExport: () -> Unit = {},
     catalogBrand: IrBrand? = null,
+    showRoom: Boolean = true,
+    showBrand: Boolean = true,
     modifier: Modifier = Modifier,
     highlightLanding: Boolean = false,
     onLandingHighlightFinished: () -> Unit = {}
@@ -466,6 +473,8 @@ fun RemoteGridCard(
             room = remote.room,
             visibleBrand = visibleBrand,
             isFavorite = remote.isFavorite,
+            showRoom = showRoom,
+            showBrand = showBrand,
             titleColor = titleColor,
             subtitleColor = subtitleColor
         ) {

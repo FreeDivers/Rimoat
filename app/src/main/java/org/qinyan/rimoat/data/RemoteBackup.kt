@@ -23,9 +23,11 @@ data class RemoteBackup(
 data class PortablePreferences(
     val dynamicColors: Boolean? = null,
     val pureBlack: Boolean? = null,
-    val volumeKeyMapping: Boolean? = null
+    val volumeKeyMapping: Boolean? = null,
+    val homeCardSubtitleMode: HomeCardSubtitleMode? = null
 ) {
-    fun hasAny(): Boolean = dynamicColors != null || pureBlack != null || volumeKeyMapping != null
+    fun hasAny(): Boolean =
+        dynamicColors != null || pureBlack != null || volumeKeyMapping != null || homeCardSubtitleMode != null
 }
 
 enum class ImportMode { MERGE, COPIES }

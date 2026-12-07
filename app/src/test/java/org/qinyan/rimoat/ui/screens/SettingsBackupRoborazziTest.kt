@@ -42,6 +42,7 @@ import org.qinyan.rimoat.testing.collectScreenshotDifference
 import org.qinyan.rimoat.data.BackupFileStore
 import org.qinyan.rimoat.data.DeviceCategory
 import org.qinyan.rimoat.data.FlipperIrImporter
+import org.qinyan.rimoat.data.HomeCardSubtitleMode
 import org.qinyan.rimoat.data.ImportDocument
 import org.qinyan.rimoat.data.PortablePreferences
 import org.qinyan.rimoat.data.RemoteBackup
@@ -254,7 +255,12 @@ class SettingsBackupRoborazziTest {
             val decoded = RemoteBackupCodec.decodeBackup(outputFile.readText(Charsets.UTF_8))
             assertEquals(listOf(sampleRemote.id), decoded.remotes.map { it.id })
             assertEquals(
-                PortablePreferences(dynamicColors = false, pureBlack = false, volumeKeyMapping = false),
+                PortablePreferences(
+                    dynamicColors = false,
+                    pureBlack = false,
+                    volumeKeyMapping = false,
+                    homeCardSubtitleMode = HomeCardSubtitleMode.ROOM_AND_BRAND
+                ),
                 decoded.preferences
             )
         } finally {
@@ -343,7 +349,12 @@ class SettingsBackupRoborazziTest {
             assertTrue(outputFile.length() > bytesBeforeFailure)
             assertNull(viewModel.backup.errorMessage.value)
             assertEquals(
-                PortablePreferences(dynamicColors = false, pureBlack = false, volumeKeyMapping = false),
+                PortablePreferences(
+                    dynamicColors = false,
+                    pureBlack = false,
+                    volumeKeyMapping = false,
+                    homeCardSubtitleMode = HomeCardSubtitleMode.ROOM_AND_BRAND
+                ),
                 RemoteBackupCodec.decodeBackup(outputFile.readText(Charsets.UTF_8)).preferences
             )
         } finally {
@@ -662,6 +673,7 @@ class SettingsBackupRoborazziTest {
             themePreferences.setUseDynamicColor(true)
             themePreferences.setPureBlackBackground(true)
             themePreferences.setVolumeKeyMapping(true)
+            themePreferences.setHomeCardSubtitleMode(HomeCardSubtitleMode.ROOM_ONLY)
             val viewModel = PageViewModelFixture(
                 repository = repository,
                 transmitterManager = IrTransmitterManager(app, scope),
@@ -684,7 +696,12 @@ class SettingsBackupRoborazziTest {
             val decoded = RemoteBackupCodec.decodeBackup(outputFile.readText(Charsets.UTF_8))
             assertEquals(listOf(sampleRemote.id), decoded.remotes.map { it.id })
             assertEquals(
-                PortablePreferences(dynamicColors = true, pureBlack = true, volumeKeyMapping = true),
+                PortablePreferences(
+                    dynamicColors = true,
+                    pureBlack = true,
+                    volumeKeyMapping = true,
+                    homeCardSubtitleMode = HomeCardSubtitleMode.ROOM_ONLY
+                ),
                 decoded.preferences
             )
 
@@ -705,10 +722,12 @@ class SettingsBackupRoborazziTest {
             themePreferences.setUseDynamicColor(false)
             themePreferences.setPureBlackBackground(false)
             themePreferences.setVolumeKeyMapping(false)
+            themePreferences.setHomeCardSubtitleMode(HomeCardSubtitleMode.ROOM_AND_BRAND)
             runBlocking { repository.deleteRemote(sampleRemote.id) }
             assertFalse(themePreferences.useDynamicColor.value)
             assertFalse(themePreferences.pureBlackBackground.value)
             assertFalse(themePreferences.volumeKeyMapping.value)
+            assertEquals(HomeCardSubtitleMode.ROOM_AND_BRAND, themePreferences.homeCardSubtitleMode.value)
 
             val inputUri = Uri.Builder().scheme("content").authority("org.qinyan.rimoat.test.backups")
                 .appendPath(outputFile.name).build()
@@ -726,16 +745,23 @@ class SettingsBackupRoborazziTest {
             val dynamicLabel = app.getString(R.string.migration_dynamic_colors, app.getString(R.string.theme_dynamic))
             val blackLabel = app.getString(R.string.migration_pure_black, app.getString(R.string.control_on))
             val volumeLabel = app.getString(R.string.migration_volume_key_mapping, app.getString(R.string.control_on))
+            val subtitleLabel = app.getString(
+                R.string.migration_home_card_subtitle,
+                app.getString(R.string.home_card_subtitle_room_only)
+            )
             composeRule.onNodeWithText(dynamicLabel).performScrollTo().assertIsDisplayed().assertIsOff()
             composeRule.onNodeWithText(blackLabel).performScrollTo().assertIsDisplayed().assertIsOff()
             composeRule.onNodeWithText(volumeLabel).performScrollTo().assertIsDisplayed().assertIsOff()
+            composeRule.onNodeWithText(subtitleLabel).performScrollTo().assertIsDisplayed().assertIsOff()
 
             composeRule.onNodeWithText(dynamicLabel).performScrollTo().performClick()
             composeRule.onNodeWithText(blackLabel).performScrollTo().performClick()
             composeRule.onNodeWithText(volumeLabel).performScrollTo().performClick()
+            composeRule.onNodeWithText(subtitleLabel).performScrollTo().performClick()
             composeRule.onNodeWithText(dynamicLabel).assertIsOn()
             composeRule.onNodeWithText(blackLabel).assertIsOn()
             composeRule.onNodeWithText(volumeLabel).assertIsOn()
+            composeRule.onNodeWithText(subtitleLabel).assertIsOn()
 
             composeRule.onNodeWithText(app.getString(R.string.migration_import_confirm)).assertIsEnabled().performClick()
             composeRule.waitUntil(timeoutMillis = 15_000) {
@@ -753,8 +779,14 @@ class SettingsBackupRoborazziTest {
             assertTrue(themePreferences.useDynamicColor.value)
             assertTrue(themePreferences.pureBlackBackground.value)
             assertTrue(themePreferences.volumeKeyMapping.value)
+            assertEquals(HomeCardSubtitleMode.ROOM_ONLY, themePreferences.homeCardSubtitleMode.value)
             assertEquals(
-                PortablePreferences(dynamicColors = true, pureBlack = true, volumeKeyMapping = true),
+                PortablePreferences(
+                    dynamicColors = true,
+                    pureBlack = true,
+                    volumeKeyMapping = true,
+                    homeCardSubtitleMode = HomeCardSubtitleMode.ROOM_ONLY
+                ),
                 repository.portablePreferences()
             )
             assertEquals(listOf(sampleRemote.id), repository.remotes.value.map { it.id })
@@ -832,7 +864,12 @@ class SettingsBackupRoborazziTest {
             assertFalse(themePreferences.pureBlackBackground.value)
             assertTrue(themePreferences.volumeKeyMapping.value)
             assertEquals(
-                PortablePreferences(dynamicColors = false, pureBlack = false, volumeKeyMapping = true),
+                PortablePreferences(
+                    dynamicColors = false,
+                    pureBlack = false,
+                    volumeKeyMapping = true,
+                    homeCardSubtitleMode = HomeCardSubtitleMode.ROOM_AND_BRAND
+                ),
                 repository.portablePreferences()
             )
         } finally {

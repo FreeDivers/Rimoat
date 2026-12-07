@@ -15,6 +15,7 @@
     <string name="migration_dynamic_colors">配色主题：%1$s</string>
     <string name="migration_pure_black">纯黑背景：%1$s</string>
     <string name="migration_volume_key_mapping">实体音量键控制：%1$s</string>
+    <string name="migration_home_card_subtitle">主页卡片副标题：%1$s</string>
     <string name="migration_import_title">确认导入内容</string>
     <plurals name="migration_added_count">
         <item quantity="other">新增：%1$d</item>

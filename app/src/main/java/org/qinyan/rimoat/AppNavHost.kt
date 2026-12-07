@@ -298,6 +298,7 @@ internal fun AppNavHost(
     val isTransmitterReady by transmitterManager.isReady.collectAsStateWithLifecycle()
     val isTransmitterMock by transmitterManager.forceMockMode.collectAsStateWithLifecycle()
     val volumeKeyMapping by themePreferences.volumeKeyMapping.collectAsStateWithLifecycle()
+    val homeCardSubtitleMode by themePreferences.homeCardSubtitleMode.collectAsStateWithLifecycle()
     val learnerType by app.learnerManager.learnerType.collectAsStateWithLifecycle()
     val isLearnerAvailable by app.learnerManager.isAvailable.collectAsStateWithLifecycle()
     val isLearnerMock by app.learnerManager.forceMockMode.collectAsStateWithLifecycle()
@@ -657,6 +658,8 @@ internal fun AppNavHost(
                         room = flight.profile.room,
                         visibleBrand = resolvedBrand,
                         isFavorite = false,
+                        showRoom = homeCardSubtitleMode.showRoom,
+                        showBrand = homeCardSubtitleMode.showBrand,
                         modifier = Modifier
                             .fillMaxSize()
                             .graphicsLayer {

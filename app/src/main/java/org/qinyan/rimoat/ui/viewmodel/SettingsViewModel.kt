@@ -11,6 +11,7 @@ class SettingsViewModel(
     val useDynamicColor: StateFlow<Boolean> = themePreferences.useDynamicColor
     val colorMode: StateFlow<AppColorMode> = themePreferences.colorMode
     val pureBlackBackground: StateFlow<Boolean> = themePreferences.pureBlackBackground
+    val homeCardSubtitleMode: StateFlow<HomeCardSubtitleMode> = themePreferences.homeCardSubtitleMode
     val isDynamicColorSupported: Boolean = themePreferences.isDynamicColorSupported
     val rotationDirection: StateFlow<ScreenRotationDirection> = themePreferences.rotationDirection
     val autoRotateScreen: StateFlow<Boolean> = themePreferences.autoRotateScreen
@@ -32,6 +33,10 @@ class SettingsViewModel(
 
     fun setPureBlackBackground(enabled: Boolean) {
         themePreferences.setPureBlackBackground(enabled)
+    }
+
+    fun setHomeCardSubtitleMode(mode: HomeCardSubtitleMode) {
+        themePreferences.setHomeCardSubtitleMode(mode)
     }
 
     fun setRotationDirection(direction: ScreenRotationDirection) {

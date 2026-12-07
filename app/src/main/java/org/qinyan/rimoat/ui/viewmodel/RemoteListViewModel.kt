@@ -48,7 +48,9 @@ class RemoteListViewModel(
     private val loadBrands: suspend (Set<Int>) -> Map<Int, IrBrand> = { emptyMap() },
     private val searchCatalogBrands: suspend (String, Int) -> List<IrBrand> = { _, _ -> emptyList() },
     private val loadPopularBrands: suspend (Int) -> List<IrBrand> = { emptyList() },
-    private val brandSearchDebounceMs: Long = 150L
+    private val brandSearchDebounceMs: Long = 150L,
+    val homeCardSubtitleMode: StateFlow<HomeCardSubtitleMode> =
+        MutableStateFlow(HomeCardSubtitleMode.ROOM_AND_BRAND)
 ) : OperationViewModel() {
 
     private val _searchQuery = MutableStateFlow("")
