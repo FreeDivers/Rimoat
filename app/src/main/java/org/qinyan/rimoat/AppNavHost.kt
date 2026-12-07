@@ -62,6 +62,7 @@ import org.qinyan.rimoat.ui.screens.AddRemoteScreen
 import org.qinyan.rimoat.ui.screens.LauncherShortcutsScreen
 import org.qinyan.rimoat.ui.screens.RemoteCardContent
 import org.qinyan.rimoat.ui.screens.RemoteControlScreen
+import org.qinyan.rimoat.ui.screens.RemoteGridCardContent
 import org.qinyan.rimoat.ui.screens.SettingsScreen
 import org.qinyan.rimoat.ui.screens.AboutScreen
 import org.qinyan.rimoat.ui.screens.OpenSourceLicensesScreen
@@ -604,16 +605,10 @@ internal fun AppNavHost(
         val targetRect = (destination?.targetBoundsInRoot ?: flight.startBoundsInRoot).translate(-overlayOrigin)
         val contentWidth = measuredTargetRect.width.coerceAtLeast(1f)
         val contentHeight = measuredTargetRect.height.coerceAtLeast(1f)
-        val targetTopRadius = if (destination == null || destination.targetCount <= 1 || destination.targetIndex == 0) {
-            ExpressiveShapeTokens.SegmentedOuterRadius
-        } else {
-            ExpressiveShapeTokens.SegmentedInnerRadius
-        }
-        val targetBottomRadius = if (destination == null || destination.targetIndex >= destination.targetCount - 1) {
-            ExpressiveShapeTokens.SegmentedOuterRadius
-        } else {
-            ExpressiveShapeTokens.SegmentedInnerRadius
-        }
+        val targetTopRadius = ExpressiveShapeTokens.SegmentedOuterRadius
+        val targetBottomRadius = ExpressiveShapeTokens.SegmentedOuterRadius
+        val resolvedBrand = flight.brandLabel
+            ?: flight.profile.cardBrandLabel(catalogBrands[flight.profile.brandIdx], context)
         ProvideExpressiveCanvas {
             Surface(
                 color = ExpressiveSurface.card,
@@ -635,20 +630,46 @@ internal fun AppNavHost(
                     )
                     .testTag("shared_flight_card_overlay")
             ) {
-                RemoteCardContent(
-                    name = flight.profile.name,
-                    icon = getCategoryIcon(flight.profile),
-                    room = flight.profile.room,
-                    visibleBrand = flight.brandLabel
-                        ?: flight.profile.cardBrandLabel(catalogBrands[flight.profile.brandIdx], context),
-                    isFavorite = false
-                ) {
-                    Box(Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp), contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.MoreVert,
-                            contentDescription = null,
-                            tint = LocalContentColor.current
-                        )
+                Box(Modifier.fillMaxSize()) {
+                    RemoteCardContent(
+                        name = flight.profile.name,
+                        icon = getCategoryIcon(flight.profile),
+                        room = flight.profile.room,
+                        visibleBrand = resolvedBrand,
+                        isFavorite = false,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                alpha = (1f - flightShadowProgress.value / 0.45f).coerceIn(0f, 1f)
+                            }
+                    ) {
+                        Box(Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp), contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.MoreVert,
+                                contentDescription = null,
+                                tint = LocalContentColor.current
+                            )
+                        }
+                    }
+                    RemoteGridCardContent(
+                        name = flight.profile.name,
+                        icon = getCategoryIcon(flight.profile),
+                        room = flight.profile.room,
+                        visibleBrand = resolvedBrand,
+                        isFavorite = false,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                alpha = ((flightShadowProgress.value - 0.15f) / 0.55f).coerceIn(0f, 1f)
+                            }
+                    ) {
+                        Box(Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp), contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.MoreVert,
+                                contentDescription = null,
+                                tint = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
             }

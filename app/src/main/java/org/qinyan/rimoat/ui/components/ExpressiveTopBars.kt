@@ -7,6 +7,7 @@ package org.qinyan.rimoat.ui.components
 
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.gestures.ScrollableState
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
@@ -31,6 +32,9 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import org.qinyan.rimoat.ui.motion.AppMotion
+import org.qinyan.rimoat.ui.motion.InlineNotice
+import org.qinyan.rimoat.ui.motion.StateFade
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 import kotlin.math.roundToInt
 
@@ -107,18 +111,35 @@ fun ExpressivePageTopBar(
     if (wide) {
         TopAppBar(
             title = {
-                Text(
-                    text = title,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.semantics {
-                        heading()
-                        contentDescription = title
+                Column {
+                    Text(
+                        text = title,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.semantics {
+                            heading()
+                            contentDescription = title
+                        }
+                    )
+                    InlineNotice(value = subtitle) { activeSubtitle ->
+                        StateFade(
+                            target = activeSubtitle,
+                            enterSpec = AppMotion.current.fastEffectsSpec(),
+                            exitSpec = AppMotion.current.fastEffectsSpec()
+                        ) { sub ->
+                            Text(
+                                text = sub,
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
-                )
+                }
             },
             modifier = modifier,
             navigationIcon = navigationIcon,
@@ -143,12 +164,18 @@ fun ExpressivePageTopBar(
             },
             subtitle = subtitle?.let { sub ->
                 {
-                    Text(
-                        text = sub,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    StateFade(
+                        target = sub,
+                        enterSpec = AppMotion.current.fastEffectsSpec(),
+                        exitSpec = AppMotion.current.fastEffectsSpec()
+                    ) { currentSub ->
+                        Text(
+                            text = currentSub,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             },
             modifier = modifier,

@@ -144,21 +144,30 @@ class HomeSearchAndFabMenuRoborazziTest {
         }
 
         compose.waitUntil(5_000) { vm.home.filteredRemotes.value.size == 2 }
+        compose.onNodeWithTag("home_floating_toolbar").assertIsDisplayed()
         compose.onNodeWithTag("home_search_bar").assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.app_name)).assertIsDisplayed()
         compose.onNodeWithContentDescription(app.getString(R.string.control_channel_settings)).assertIsDisplayed()
         compose.onNodeWithContentDescription(app.getString(R.string.screen_settings)).assertIsDisplayed()
         capture("portrait_light_home")
 
-        // Filter home list to TV only; AC disappears from home list.
+        // Filter home list to TV only via cascading menu; AC disappears from home list.
+        compose.onNodeWithTag("home_filter_menu_button").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("home_filter_parent_category").performClick()
+        compose.waitForIdle()
         compose.onNodeWithText(app.getString(R.string.screen_category_tv)).performClick()
         compose.waitUntil(5_000) { vm.home.filteredRemotes.value.map { it.id } == listOf(tv.id) }
         compose.onNodeWithText(ac.name).assertDoesNotExist()
 
-        // Expand full-screen search: searches allRemotes regardless of home category filter.
-        compose.onNode(hasSetTextAction()).performClick()
+        // Expand full-screen search from bottom capsule: searches allRemotes regardless of home category filter.
+        compose.onNodeWithTag("home_search_collapsed_input").performClick()
         compose.waitForIdle()
-        compose.onAllNodes(hasSetTextAction()).onLast().performTextInput("卧室")
-        compose.waitUntil(5_000) { vm.home.searchResults.value.map { it.id } == listOf(ac.id) }
+        compose.onNodeWithTag("home_search_expanded_input").performTextInput("卧室")
+        compose.waitUntil(5_000) {
+            Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            vm.home.searchResults.value.map { it.id } == listOf(ac.id)
+        }
         val resultCard = compose.onNode(hasText(ac.name) and hasAnyAncestor(hasTestTag("home_search_results")))
         resultCard.assertIsDisplayed()
         capture("portrait_light_search_expanded")
@@ -224,9 +233,11 @@ class HomeSearchAndFabMenuRoborazziTest {
                 )
             }
         }
-        compose.onNodeWithTag("home_search_bar").assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.app_name)).assertIsDisplayed()
         compose.onNodeWithContentDescription(app.getString(R.string.control_channel_settings)).assertIsDisplayed()
         compose.onNodeWithContentDescription(app.getString(R.string.screen_settings)).assertIsDisplayed()
+        compose.onAllNodesWithTag("home_floating_toolbar").assertCountEquals(0)
+        compose.onAllNodesWithTag("home_search_bar").assertCountEquals(0)
         compose.onAllNodesWithTag("home_fab_toggle").assertCountEquals(0)
 
         val matchNode = compose.onNodeWithTag("home_empty_match_button").assertIsDisplayed()
@@ -258,7 +269,9 @@ class HomeSearchAndFabMenuRoborazziTest {
                 )
             }
         }
-        compose.onNodeWithTag("home_search_bar").assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.app_name)).assertIsDisplayed()
+        compose.onAllNodesWithTag("home_floating_toolbar").assertCountEquals(0)
+        compose.onAllNodesWithTag("home_fab_toggle").assertCountEquals(0)
         val matchBounds = compose.onNodeWithTag("home_empty_match_button").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         val learnBounds = compose.onNodeWithTag("home_empty_learn_button").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         assertTrue("Expected stacked buttons on 320dp + 200% fontScale", matchBounds.bottom <= learnBounds.top)
@@ -286,8 +299,9 @@ class HomeSearchAndFabMenuRoborazziTest {
             }
         }
         compose.waitUntil(5_000) { vm.home.filteredRemotes.value.size == 12 }
+        compose.onNodeWithTag("home_floating_toolbar").assertIsDisplayed()
         compose.onNodeWithTag("home_search_bar").assertIsDisplayed()
-        compose.onNodeWithTag("two_pane_primary").assertIsDisplayed()
+        compose.onAllNodesWithTag("two_pane_primary").assertCountEquals(0)
         compose.onNodeWithTag("home_fab_toggle").assertIsDisplayed()
         capture("landscape_dark_home")
 
@@ -413,11 +427,10 @@ class HomeSearchAndFabMenuRoborazziTest {
             useUnmergedTree = true
         ).fetchSemanticsNode().boundsInRoot
 
-        // Step frame-by-frame during expansion to ensure the placeholder glides from center to start.
+        // Step frame-by-frame during expansion from the bottom floating capsule up to full-screen search.
         compose.mainClock.autoAdvance = false
         try {
             compose.onNodeWithTag("home_search_collapsed_input").performClick()
-            val expandCentersX = mutableListOf<Float>()
             val expandCentersY = mutableListOf<Float>()
             var capturedExpandMid = false
             repeat(40) {
@@ -429,9 +442,8 @@ class HomeSearchAndFabMenuRoborazziTest {
                 ).fetchSemanticsNodes()
                 if (nodes.isNotEmpty()) {
                     val b = nodes.first().boundsInRoot
-                    expandCentersX += b.center.x
                     expandCentersY += b.center.y
-                    if (!capturedExpandMid && collapsedBounds.center.x - b.center.x > 25f) {
+                    if (!capturedExpandMid && collapsedBounds.center.y - b.center.y > 120f) {
                         capturedExpandMid = true
                         screenshotDifferences.collectScreenshotDifference {
                             compose.onRoot().captureRoboImage(
@@ -443,36 +455,26 @@ class HomeSearchAndFabMenuRoborazziTest {
                 }
             }
 
-            assertTrue("Expected multiple frames during search expansion, got ${expandCentersX.size}", expandCentersX.size >= 5)
-            val expandedFinalX = expandCentersX.last()
-            val totalTravel = collapsedBounds.center.x - expandedFinalX
+            assertTrue("Expected multiple frames during search expansion, got ${expandCentersY.size}", expandCentersY.size >= 5)
+            val expandedFinalY = expandCentersY.last()
+            val totalTravel = collapsedBounds.center.y - expandedFinalY
             assertTrue(
-                "Expected placeholder to move left on expand: collapsed=${collapsedBounds.center.x}, expanded=$expandedFinalX",
-                totalTravel > 40f
+                "Expected placeholder to lift upward from bottom toolbar: collapsedY=${collapsedBounds.center.y}, expandedY=$expandedFinalY",
+                totalTravel > 400f
             )
-            // First expanded frame must start near the collapsed center instead of jumping straight to the left.
             assertTrue(
-                "First expanded frame jumped too far from collapsed center: collapsed=${collapsedBounds.center.x}, first=${expandCentersX.first()}, totalTravel=$totalTravel",
-                collapsedBounds.center.x - expandCentersX.first() < totalTravel * 0.45f
+                "First expanded frame jumped too far from bottom pill: collapsedY=${collapsedBounds.center.y}, firstY=${expandCentersY.first()}, totalTravel=$totalTravel",
+                collapsedBounds.center.y - expandCentersY.first() < totalTravel * 0.45f
             )
-            // Vertical alignment stays steady across expansion.
-            expandCentersY.forEach { y ->
+            for (i in 1 until expandCentersY.size) {
                 assertTrue(
-                    "Placeholder Y jumped during expand: collapsed=${collapsedBounds.center.y}, frameY=$y",
-                    abs(y - collapsedBounds.center.y) <= 2f
-                )
-            }
-            // Monotonic leftward travel without reversing or snapping back.
-            for (i in 1 until expandCentersX.size) {
-                assertTrue(
-                    "Expand trajectory reversed at frame $i: prev=${expandCentersX[i - 1]}, curr=${expandCentersX[i]}",
-                    expandCentersX[i] <= expandCentersX[i - 1] + 1f
+                    "Expand Y trajectory reversed at frame $i: prev=${expandCentersY[i - 1]}, curr=${expandCentersY[i]}",
+                    expandCentersY[i] <= expandCentersY[i - 1] + 1f
                 )
             }
 
-            // Now collapse via back button and verify smooth glide back to center.
+            // Now collapse via back button and verify smooth glide back down into bottom pill.
             compose.onNodeWithContentDescription(app.getString(R.string.screen_back)).performClick()
-            val collapseCentersX = mutableListOf<Float>()
             val collapseCentersY = mutableListOf<Float>()
             repeat(40) {
                 compose.mainClock.advanceTimeByFrame()
@@ -482,28 +484,19 @@ class HomeSearchAndFabMenuRoborazziTest {
                     useUnmergedTree = true
                 ).fetchSemanticsNodes()
                 if (nodes.isNotEmpty()) {
-                    val b = nodes.first().boundsInRoot
-                    collapseCentersX += b.center.x
-                    collapseCentersY += b.center.y
+                    collapseCentersY += nodes.first().boundsInRoot.center.y
                 }
             }
 
-            assertTrue("Expected multiple frames during search collapse, got ${collapseCentersX.size}", collapseCentersX.size >= 5)
-            // Final expanded frame before dialog dismissal must settle right near the collapsed center.
+            assertTrue("Expected multiple frames during search collapse, got ${collapseCentersY.size}", collapseCentersY.size >= 5)
             assertTrue(
-                "Final collapse frame jumped before handoff: collapsed=${collapsedBounds.center.x}, last=${collapseCentersX.last()}, totalTravel=$totalTravel",
-                abs(collapsedBounds.center.x - collapseCentersX.last()) < totalTravel * 0.2f
+                "Final collapse frame jumped before handoff: collapsedY=${collapsedBounds.center.y}, lastY=${collapseCentersY.last()}, totalTravel=$totalTravel",
+                abs(collapsedBounds.center.y - collapseCentersY.last()) < totalTravel * 0.2f
             )
-            collapseCentersY.forEach { y ->
+            for (i in 1 until collapseCentersY.size) {
                 assertTrue(
-                    "Placeholder Y jumped during collapse: collapsed=${collapsedBounds.center.y}, frameY=$y",
-                    abs(y - collapsedBounds.center.y) <= 2f
-                )
-            }
-            for (i in 1 until collapseCentersX.size) {
-                assertTrue(
-                    "Collapse trajectory reversed at frame $i: prev=${collapseCentersX[i - 1]}, curr=${collapseCentersX[i]}",
-                    collapseCentersX[i] >= collapseCentersX[i - 1] - 1f
+                    "Collapse Y trajectory reversed at frame $i: prev=${collapseCentersY[i - 1]}, curr=${collapseCentersY[i]}",
+                    collapseCentersY[i] >= collapseCentersY[i - 1] - 1f
                 )
             }
 
@@ -513,16 +506,21 @@ class HomeSearchAndFabMenuRoborazziTest {
                 useUnmergedTree = true
             ).fetchSemanticsNode().boundsInRoot
             assertTrue(
-                "Collapsed placeholder drifted after round-trip: before=${collapsedBounds.center.x}, after=${finalCollapsedBounds.center.x}",
-                abs(finalCollapsedBounds.center.x - collapsedBounds.center.x) <= 1f
+                "Collapsed placeholder drifted after round-trip: before=$collapsedBounds, after=$finalCollapsedBounds",
+                abs(finalCollapsedBounds.center.x - collapsedBounds.center.x) <= 1f &&
+                    abs(finalCollapsedBounds.center.y - collapsedBounds.center.y) <= 1f
             )
 
             // Expand again, type a query, then collapse and verify the collapsed bar shows placeholder immediately.
             compose.mainClock.autoAdvance = true
+            compose.waitForIdle()
             compose.onNodeWithTag("home_search_collapsed_input").performClick()
             compose.waitForIdle()
             compose.onNodeWithTag("home_search_expanded_input").performTextInput("卧室")
-            compose.waitUntil(5_000) { vm.home.searchQuery.value == "卧室" }
+            compose.waitUntil(5_000) {
+                Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                vm.home.searchQuery.value == "卧室"
+            }
 
             compose.mainClock.autoAdvance = false
             compose.onNodeWithContentDescription(app.getString(R.string.screen_back)).performClick()
@@ -543,14 +541,14 @@ class HomeSearchAndFabMenuRoborazziTest {
                 }
                 if (!expandedOpen && !sawDismissed) {
                     sawDismissed = true
-                    // The very first frame after dialog dismissal must already show the centered placeholder, not "卧室".
                     val handoffBounds = compose.onNodeWithTag(
                         "home_search_collapsed_placeholder",
                         useUnmergedTree = true
                     ).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
                     assertTrue(
-                        "Collapsed placeholder drifted after query collapse: before=${collapsedBounds.center.x}, after=${handoffBounds.center.x}",
-                        abs(handoffBounds.center.x - collapsedBounds.center.x) <= 1f
+                        "Collapsed placeholder drifted after query collapse: before=$collapsedBounds, after=$handoffBounds",
+                        abs(handoffBounds.center.x - collapsedBounds.center.x) <= 1f &&
+                            abs(handoffBounds.center.y - collapsedBounds.center.y) <= 1f
                     )
                 }
             }

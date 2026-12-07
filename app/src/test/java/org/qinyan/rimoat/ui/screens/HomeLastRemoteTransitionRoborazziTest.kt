@@ -153,11 +153,10 @@ class HomeLastRemoteTransitionRoborazziTest {
     }
 
     @Test
-    fun portraitRemoveLastRemoteAndUndoAnimatesFiltersAndCardSmoothly() {
+    fun portraitRemoveLastRemoteAndUndoAnimatesFloatingToolbarAndCardSmoothly() {
         val vm = showHome()
         compose.onNodeWithText(soleRemote.name).assertIsDisplayed()
-        val fullFiltersHeight = compose.onNodeWithTag("home_filters").fetchSemanticsNode().boundsInRoot.height
-        assertTrue("Expected filters to be visible initially (height=$fullFiltersHeight)", fullFiltersHeight > 60f)
+        val initialToolbarTop = compose.onNodeWithTag("home_floating_toolbar").fetchSemanticsNode().boundsInRoot.top
         capture("portrait_before")
 
         // Delete the sole remote via card menu and inspect intermediate frames manually.
@@ -167,35 +166,40 @@ class HomeLastRemoteTransitionRoborazziTest {
         compose.onNodeWithText(app.getString(R.string.screen_trash_remote)).performClick()
         waitConditionManual { vm.home.allRemotes.value.isEmpty() && vm.home.filteredRemotes.value.isEmpty() }
 
-        // Advance ~64ms into the collapse animation: filters must be mid-collapse, not snapped to 0.
+        // Advance ~64ms into the slide+fade exit animation: floating toolbar must be mid-exit, not snapped gone.
         repeat(4) {
             compose.mainClock.advanceTimeByFrame()
             Shadows.shadowOf(Looper.getMainLooper()).idle()
         }
-        val collapsingFiltersHeight = compose.onNodeWithTag("home_filters").fetchSemanticsNode().boundsInRoot.height
+        val exitingToolbarNodes = compose.onAllNodesWithTag("home_floating_toolbar").fetchSemanticsNodes()
         assertTrue(
-            "Filters should collapse smoothly instead of snapping (collapsing=$collapsingFiltersHeight vs full=$fullFiltersHeight)",
-            collapsingFiltersHeight > 1f && collapsingFiltersHeight < fullFiltersHeight - 1f
+            "Floating toolbar should stay mounted and slide downward mid-exit",
+            exitingToolbarNodes.isNotEmpty() && exitingToolbarNodes.first().boundsInRoot.top > initialToolbarTop + 1f
         )
         capture("portrait_exiting_mid")
 
         settleAnimations()
         assertEquals(
-            "Filters should unmount once collapse animation settles",
+            "Floating toolbar should unmount once exit animation settles",
             0,
-            compose.onAllNodesWithTag("home_filters").fetchSemanticsNodes().size
+            compose.onAllNodesWithTag("home_floating_toolbar").fetchSemanticsNodes().size
+        )
+        assertEquals(
+            "FAB menu should unmount once exit animation settles",
+            0,
+            compose.onAllNodesWithTag("home_fab_toggle").fetchSemanticsNodes().size
         )
         compose.onNodeWithText(app.getString(R.string.screen_no_saved_remotes)).assertIsDisplayed()
         val undoLabel = app.getString(R.string.screen_undo)
         compose.onNodeWithText(undoLabel).assertIsDisplayed()
         capture("portrait_empty")
 
-        // Click Undo and verify filters expand smoothly, empty state never flashes filter-empty text,
+        // Click Undo and verify floating toolbar rises smoothly, empty state never flashes filter-empty text,
         // and the restored card animates in rather than snapping at full opacity on frame 1.
         compose.onNodeWithText(undoLabel).performClick()
         waitConditionManual { vm.home.allRemotes.value.size == 1 && vm.home.filteredRemotes.value.size == 1 }
         waitConditionManual {
-            compose.onAllNodesWithTag("home_filters").fetchSemanticsNodes().isNotEmpty() &&
+            compose.onAllNodesWithTag("home_floating_toolbar").fetchSemanticsNodes().isNotEmpty() &&
                 compose.onAllNodesWithText(soleRemote.name).fetchSemanticsNodes().isNotEmpty()
         }
 
@@ -205,10 +209,10 @@ class HomeLastRemoteTransitionRoborazziTest {
             Shadows.shadowOf(Looper.getMainLooper()).idle()
         }
 
-        val expandingFiltersHeight = compose.onNodeWithTag("home_filters").fetchSemanticsNode().boundsInRoot.height
+        val enteringToolbarTop = compose.onNodeWithTag("home_floating_toolbar").fetchSemanticsNode().boundsInRoot.top
         assertTrue(
-            "Filters should expand smoothly on undo (expanding=$expandingFiltersHeight vs full=$fullFiltersHeight)",
-            expandingFiltersHeight > 1f && expandingFiltersHeight < fullFiltersHeight - 1f
+            "Floating toolbar should glide upward on undo (mid=$enteringToolbarTop vs resting=$initialToolbarTop)",
+            enteringToolbarTop > initialToolbarTop + 1f
         )
         assertEquals(
             "Empty state must not flash filter-empty copy while fading out on undo",
@@ -219,8 +223,8 @@ class HomeLastRemoteTransitionRoborazziTest {
         capture("portrait_restoring_mid")
 
         settleAnimations()
-        val restoredFiltersHeight = compose.onNodeWithTag("home_filters").fetchSemanticsNode().boundsInRoot.height
-        assertEquals("Filters should restore full height", fullFiltersHeight, restoredFiltersHeight, 1f)
+        val restoredToolbarTop = compose.onNodeWithTag("home_floating_toolbar").fetchSemanticsNode().boundsInRoot.top
+        assertEquals("Floating toolbar should return to resting vertical position", initialToolbarTop, restoredToolbarTop, 1f)
         compose.onNodeWithText(soleRemote.name).assertIsDisplayed()
         val settledCardBitmap = compose.onNodeWithText(soleRemote.name).captureToImage().asAndroidBitmap()
         val cardDelta = meanRgbDifference(midRestoreCardBitmap, settledCardBitmap)
@@ -233,42 +237,43 @@ class HomeLastRemoteTransitionRoborazziTest {
 
     @Test
     @Config(qualifiers = "zh-rCN-w891dp-h411dp-land-mdpi")
-    fun landscapeSwipeLastRemoteAndUndoAnimatesSidebarAndCardSmoothly() {
+    fun landscapeRemoveLastRemoteAndUndoAnimatesFloatingToolbarAndCardSmoothly() {
         val vm = showHome(dark = true, pureBlackBackground = true)
         compose.onNodeWithText(soleRemote.name).assertIsDisplayed()
-        val initialSecondaryLeft = compose.onNodeWithTag("two_pane_secondary").fetchSemanticsNode().boundsInRoot.left
-        assertTrue("Expected landscape sidebar before removal (secondaryLeft=$initialSecondaryLeft)", initialSecondaryLeft > 150f)
+        assertEquals(0, compose.onAllNodesWithTag("two_pane_primary").fetchSemanticsNodes().size)
+        val initialToolbarTop = compose.onNodeWithTag("home_floating_toolbar").fetchSemanticsNode().boundsInRoot.top
         capture("landscape_before")
 
-        // Swipe left to remove the sole remote.
-        compose.onNodeWithText(soleRemote.name).performTouchInput { swipeLeft() }
+        // Delete the sole remote via card menu.
+        compose.onNodeWithContentDescription(app.getString(R.string.screen_manage_name, soleRemote.name)).performClick()
+        compose.waitForIdle()
         compose.mainClock.autoAdvance = false
+        compose.onNodeWithText(app.getString(R.string.screen_trash_remote)).performClick()
         waitConditionManual { vm.home.allRemotes.value.isEmpty() && vm.home.filteredRemotes.value.isEmpty() }
 
         repeat(4) {
             compose.mainClock.advanceTimeByFrame()
             Shadows.shadowOf(Looper.getMainLooper()).idle()
         }
-        val collapsingSecondaryLeft = compose.onNodeWithTag("two_pane_secondary").fetchSemanticsNode().boundsInRoot.left
+        val exitingToolbarNodes = compose.onAllNodesWithTag("home_floating_toolbar").fetchSemanticsNodes()
         assertTrue(
-            "Landscape filter sidebar should collapse smoothly (mid=$collapsingSecondaryLeft vs initial=$initialSecondaryLeft)",
-            collapsingSecondaryLeft > 1f && collapsingSecondaryLeft < initialSecondaryLeft - 1f
+            "Landscape floating toolbar should exit smoothly (nodes=${exitingToolbarNodes.size})",
+            exitingToolbarNodes.isNotEmpty() && exitingToolbarNodes.first().boundsInRoot.top > initialToolbarTop + 1f
         )
         capture("landscape_exiting_mid")
 
         settleAnimations()
-        val emptySecondaryLeft = compose.onNodeWithTag("two_pane_secondary").fetchSemanticsNode().boundsInRoot.left
-        assertEquals("Landscape empty state should span full width", 0f, emptySecondaryLeft, 1f)
-        assertEquals(0, compose.onAllNodesWithTag("two_pane_primary").fetchSemanticsNodes().size)
+        assertEquals(0, compose.onAllNodesWithTag("home_floating_toolbar").fetchSemanticsNodes().size)
+        assertEquals(0, compose.onAllNodesWithTag("home_fab_toggle").fetchSemanticsNodes().size)
         compose.onNodeWithText(app.getString(R.string.screen_no_saved_remotes)).assertIsDisplayed()
         capture("landscape_empty")
 
-        // Undo and check smooth horizontal sidebar expansion + card fade-in.
+        // Undo and check smooth toolbar restore + card fade-in.
         val undoLabel = app.getString(R.string.screen_undo)
         compose.onNodeWithText(undoLabel).performClick()
         waitConditionManual { vm.home.allRemotes.value.size == 1 && vm.home.filteredRemotes.value.size == 1 }
         waitConditionManual {
-            compose.onAllNodesWithTag("two_pane_primary").fetchSemanticsNodes().isNotEmpty() &&
+            compose.onAllNodesWithTag("home_floating_toolbar").fetchSemanticsNodes().isNotEmpty() &&
                 compose.onAllNodesWithText(soleRemote.name).fetchSemanticsNodes().isNotEmpty()
         }
 
@@ -276,17 +281,17 @@ class HomeLastRemoteTransitionRoborazziTest {
             compose.mainClock.advanceTimeByFrame()
             Shadows.shadowOf(Looper.getMainLooper()).idle()
         }
-        val expandingSecondaryLeft = compose.onNodeWithTag("two_pane_secondary").fetchSemanticsNode().boundsInRoot.left
+        val enteringToolbarTop = compose.onNodeWithTag("home_floating_toolbar").fetchSemanticsNode().boundsInRoot.top
         assertTrue(
-            "Landscape filter sidebar should expand smoothly on undo (mid=$expandingSecondaryLeft vs initial=$initialSecondaryLeft)",
-            expandingSecondaryLeft > 1f && expandingSecondaryLeft < initialSecondaryLeft - 1f
+            "Landscape floating toolbar should glide upward on undo (mid=$enteringToolbarTop vs initial=$initialToolbarTop)",
+            enteringToolbarTop > initialToolbarTop + 1f
         )
         val midRestoreCardBitmap = compose.onNodeWithText(soleRemote.name).captureToImage().asAndroidBitmap()
         capture("landscape_restoring_mid")
 
         settleAnimations()
-        val restoredSecondaryLeft = compose.onNodeWithTag("two_pane_secondary").fetchSemanticsNode().boundsInRoot.left
-        assertEquals("Landscape sidebar should restore full width", initialSecondaryLeft, restoredSecondaryLeft, 1f)
+        val restoredToolbarTop = compose.onNodeWithTag("home_floating_toolbar").fetchSemanticsNode().boundsInRoot.top
+        assertEquals("Landscape floating toolbar should restore resting position", initialToolbarTop, restoredToolbarTop, 1f)
         compose.onNodeWithText(soleRemote.name).assertIsDisplayed()
         val settledCardBitmap = compose.onNodeWithText(soleRemote.name).captureToImage().asAndroidBitmap()
         val cardDelta = meanRgbDifference(midRestoreCardBitmap, settledCardBitmap)

@@ -42,6 +42,7 @@ import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.SoundEffectOnInteraction
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.PopupProperties
 import org.qinyan.rimoat.ui.motion.AppMotion
 
 private val LocalMenuInteractive = compositionLocalOf { true }
@@ -91,6 +92,7 @@ fun ExpressiveDropdownMenuPopup(
     modifier: Modifier = Modifier,
     anchorPosition: MenuAnchorPosition = MenuAnchorPosition.Below,
     offset: DpOffset = DpOffset.Zero,
+    properties: PopupProperties = MenuDefaults.DefaultMenuProperties,
     content: @Composable ColumnScope.() -> Unit
 ) {
     DropdownMenuPopup(
@@ -100,7 +102,8 @@ fun ExpressiveDropdownMenuPopup(
         popupPositionProvider = MenuDefaults.rememberDropdownMenuPopupPositionProvider(
             dropdownMenuAnchorPosition = anchorPosition,
             offset = offset
-        )
+        ),
+        properties = properties
     ) {
         CompositionLocalProvider(LocalMenuInteractive provides expanded) {
             SoundEffectOnInteraction(enabled = false) {
@@ -123,6 +126,7 @@ fun ExpressiveDropdownMenu(
     modifier: Modifier = Modifier,
     anchorPosition: MenuAnchorPosition = MenuAnchorPosition.Below,
     offset: DpOffset = DpOffset.Zero,
+    properties: PopupProperties = MenuDefaults.DefaultMenuProperties,
     scrollState: ScrollState = rememberScrollState(),
     selectable: Boolean = false,
     containerColor: Color = MenuDefaults.groupStandardContainerColor,
@@ -133,7 +137,8 @@ fun ExpressiveDropdownMenu(
         onDismissRequest = onDismissRequest,
         modifier = modifier,
         anchorPosition = anchorPosition,
-        offset = offset
+        offset = offset,
+        properties = properties
     ) {
         ExpressiveDropdownMenuGroup(
             index = 0,

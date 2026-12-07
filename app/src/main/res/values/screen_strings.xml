@@ -230,4 +230,8 @@
     <string name="screen_brand_name">Brand name</string>
     <string name="screen_confirm_name">Confirm name</string>
     <string name="screen_confirm">Confirm</string>
+    <string name="home_filter_and_sort">Sort and filter</string>
+    <string name="home_sort_mode">Sort by</string>
+    <string name="home_subtitle_filtered">%1$s / %2$s</string>
+    <string name="home_filter_state_summary">%1$s, %2$s</string>
 </resources>

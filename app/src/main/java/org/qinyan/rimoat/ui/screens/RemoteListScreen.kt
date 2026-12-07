@@ -8,56 +8,65 @@ import android.content.ContextWrapper
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Sensors
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SettingsRemote
-import androidx.compose.material3.AppBarWithSearch
 import androidx.compose.material3.ExpandedFullScreenContainedSearchBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButtonMenu
 import androidx.compose.material3.FloatingActionButtonMenuItem
+import androidx.compose.material3.FloatingToolbarDefaults
+import androidx.compose.material3.FloatingToolbarExitDirection
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
-import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.SearchBarDefaults
 import androidx.compose.material3.SearchBarValue
 import androidx.compose.material3.SnackbarDuration
@@ -69,6 +78,7 @@ import androidx.compose.material3.ToggleFloatingActionButton
 import androidx.compose.material3.ToggleFloatingActionButtonDefaults
 import androidx.compose.material3.ToggleFloatingActionButtonDefaults.animateIcon
 import androidx.compose.material3.rememberContainedSearchBarState
+import androidx.compose.material3.rememberFloatingToolbarState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -93,10 +103,11 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp as lerpColor
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
@@ -114,16 +125,13 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isUnspecified
 import androidx.compose.ui.util.lerp
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlin.math.roundToInt
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -138,12 +146,11 @@ import org.qinyan.rimoat.i18n.asString
 import org.qinyan.rimoat.i18n.homeLabelRes
 import org.qinyan.rimoat.ui.components.ActionIconButton
 import org.qinyan.rimoat.ui.components.AppSnackbarHost
-import org.qinyan.rimoat.ui.components.ExpressiveShapeTokens
+import org.qinyan.rimoat.ui.components.ExpressivePageTopBar
 import org.qinyan.rimoat.ui.components.HardwareStatusButton
-import org.qinyan.rimoat.ui.components.SwipeRemoteCard
 import org.qinyan.rimoat.ui.components.TransmitterSelectionBottomSheet
-import org.qinyan.rimoat.ui.components.TwoPaneLayout
 import org.qinyan.rimoat.ui.components.openStorageSettings
+import org.qinyan.rimoat.ui.components.rememberContentTopAppBarScrollBehavior
 import org.qinyan.rimoat.ui.components.rememberWideLayout
 import org.qinyan.rimoat.ui.components.showAppError
 import org.qinyan.rimoat.ui.motion.AppMotion
@@ -177,6 +184,15 @@ private val HomeScrollAnchorSaver = listSaver<HomeScrollAnchor, Any?>(
     restore = { HomeScrollAnchor(it.getOrNull(0) as? String, (it.getOrNull(1) as? Int) ?: 0) }
 )
 
+private val HomeOuterHorizontalPadding = 16.dp
+private val HomeBottomBarMargin = 16.dp
+private val HomeFabToToolbarGap = 12.dp
+private val HomeDefaultFabSize = 56.dp
+private val HomeWideGridMinCellSize = 172.dp
+// ToggleFloatingActionButton (56dp) sits inside FloatingActionButtonMenu which adds 16dp bottom padding;
+// adding 4dp aligns its vertical center (20 + 28 = 48dp) with the 64dp floating toolbar (16 + 32 = 48dp).
+private val HomeFabMenuExtraBottomPadding = 4.dp
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RemoteListScreen(
@@ -201,9 +217,7 @@ fun RemoteListScreen(
     val wide = rememberWideLayout()
     val scope = rememberCoroutineScope()
     val keyboard = LocalSoftwareKeyboardController.current
-    val listState = rememberLazyListState()
     val gridState = rememberLazyGridState()
-    val filtersScroll = rememberScrollState()
     var previousWide by rememberSaveable { mutableStateOf(wide) }
     val scrollAnchor = rememberSaveable(saver = HomeScrollAnchorSaver) { HomeScrollAnchor() }
     val screenActive = LocalMotionActive.current
@@ -213,7 +227,7 @@ fun RemoteListScreen(
     LaunchedEffect(wide) {
         if (previousWide != wide) {
             homeAnchorIndex(currentRemotes, scrollAnchor.remoteId)?.let { index ->
-                if (wide) gridState.scrollToItem(index, scrollAnchor.offset) else listState.scrollToItem(index, scrollAnchor.offset)
+                gridState.scrollToItem(index, scrollAnchor.offset)
             }
             if (currentRemotes.isEmpty()) {
                 scrollAnchor.remoteId = null
@@ -222,8 +236,7 @@ fun RemoteListScreen(
             previousWide = wide
         }
         snapshotFlow {
-            if (wide) gridState.layoutInfo.visibleItemsInfo.firstOrNull()?.let { it.key to gridState.firstVisibleItemScrollOffset }
-            else listState.layoutInfo.visibleItemsInfo.firstOrNull()?.let { it.key to listState.firstVisibleItemScrollOffset }
+            gridState.layoutInfo.visibleItemsInfo.firstOrNull()?.let { it.key to gridState.firstVisibleItemScrollOffset }
         }.collect { position ->
             if (position?.first is String) {
                 scrollAnchor.remoteId = position.first as String
@@ -247,7 +260,6 @@ fun RemoteListScreen(
         }
     }
     val selectedCategory by viewModel.selectedCategory.collectAsStateWithLifecycle()
-    val categories = remoteCategoryFilters
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
     val categoryLabels = remember(configuration, context) {
@@ -269,15 +281,6 @@ fun RemoteListScreen(
     )
     val hostFocusManager = LocalFocusManager.current
     val textFieldState = rememberTextFieldState(initialText = viewModel.searchQuery.value)
-    val collapsedTextFieldState = rememberTextFieldState()
-    LaunchedEffect(collapsedTextFieldState) {
-        snapshotFlow { collapsedTextFieldState.text.toString() }.collect { typed ->
-            if (typed.isNotEmpty()) {
-                textFieldState.setTextAndPlaceCursorAtEnd(textFieldState.text.toString() + typed)
-                collapsedTextFieldState.clearText()
-            }
-        }
-    }
     LaunchedEffect(textFieldState) {
         snapshotFlow { textFieldState.text.toString() }.collect { typed ->
             if (typed != viewModel.searchQuery.value) {
@@ -296,9 +299,6 @@ fun RemoteListScreen(
     fun clearSearchSession() {
         if (textFieldState.text.isNotEmpty()) {
             textFieldState.clearText()
-        }
-        if (collapsedTextFieldState.text.isNotEmpty()) {
-            collapsedTextFieldState.clearText()
         }
         if (viewModel.searchQuery.value.isNotEmpty()) {
             viewModel.setSearchQuery("")
@@ -328,8 +328,7 @@ fun RemoteListScreen(
         scope.launch {
             try {
                 // Let the destination compose and lay out its first frame behind the search overlay
-                // before fading the search overlay out, avoiding both cold-frame flashes and
-                // Material 3's collapse-to-pill window competition.
+                // before fading the search overlay out, avoiding cold-frame flashes and collapse competition.
                 withFrameNanos { }
                 searchExitProgress.snapTo(0f)
                 searchExitProgress.animateTo(1f, motion.fastEffectsSpec())
@@ -365,13 +364,12 @@ fun RemoteListScreen(
     }
 
     var fabMenuExpanded by rememberSaveable { mutableStateOf(false) }
+    var anyToolbarMenuOpen by remember { mutableStateOf(false) }
     LaunchedEffect(screenActive, trulyEmpty, searchBarState.targetValue) {
         if (!screenActive || trulyEmpty || searchBarState.targetValue == SearchBarValue.Expanded) {
             fabMenuExpanded = false
         }
         if (searchBarState.targetValue == SearchBarValue.Collapsed) {
-            // Clear the main-window collapsed field's focus immediately on collapse so closing
-            // the expanded dialog never flashes a caret during Material 3's 100ms delay.
             hostFocusManager.clearFocus(force = true)
         }
     }
@@ -490,12 +488,49 @@ fun RemoteListScreen(
 
     val density = LocalDensity.current
     var fabHeightPx by remember { mutableIntStateOf(0) }
-    val effectiveFabDp = with(density) {
-        (if (fabHeightPx > 0) fabHeightPx else 56.dp.roundToPx()).toDp()
+    var fabWidthPx by remember { mutableIntStateOf(0) }
+    val effectiveFabHeightDp = with(density) {
+        (if (fabHeightPx > 0) fabHeightPx else HomeDefaultFabSize.roundToPx()).toDp()
     }
-    val fabBottomPadding = if (trulyEmpty) 8.dp else effectiveFabDp + 32.dp
+    val effectiveFabWidthDp = with(density) {
+        (if (fabWidthPx > 0) fabWidthPx else HomeDefaultFabSize.roundToPx()).toDp()
+    }
+    val navBarBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val floatingChromeHeight = maxOf(effectiveFabHeightDp, HomeFloatingToolbarHeight)
+    val gridBottomPadding = if (trulyEmpty) {
+        16.dp + navBarBottomPadding
+    } else {
+        floatingChromeHeight + HomeBottomBarMargin + 16.dp + navBarBottomPadding
+    }
 
-    val currentWide by rememberUpdatedState(wide)
+    val topAppBarScrollBehavior = rememberContentTopAppBarScrollBehavior(
+        contentState = gridState,
+        enabled = !wide && !trulyEmpty
+    )
+    val toolbarScrollState = rememberFloatingToolbarState()
+    val canGridScroll by remember(gridState) {
+        derivedStateOf { gridState.canScrollForward || gridState.canScrollBackward }
+    }
+    val toolbarScrollEnabled = !trulyEmpty && canGridScroll && !anyToolbarMenuOpen && !fabMenuExpanded && !isSearchDialogVisible
+    val toolbarScrollBehavior = FloatingToolbarDefaults.exitAlwaysScrollBehavior(
+        exitDirection = FloatingToolbarExitDirection.Bottom,
+        state = toolbarScrollState,
+        snapAnimationSpec = AppMotion.layoutSpatialSpec()
+    )
+    LaunchedEffect(trulyEmpty, canGridScroll, anyToolbarMenuOpen, fabMenuExpanded, isSearchDialogVisible) {
+        if ((trulyEmpty || !canGridScroll || anyToolbarMenuOpen || fabMenuExpanded || isSearchDialogVisible) &&
+            toolbarScrollState.offset != 0f
+        ) {
+            animate(
+                initialValue = toolbarScrollState.offset,
+                targetValue = 0f,
+                animationSpec = AppMotion.layoutSpatialSpec()
+            ) { value, _ ->
+                toolbarScrollState.offset = value
+            }
+        }
+    }
+
     val latestFlightTargetReady by rememberUpdatedState(onFlightTargetReady)
     val latestFlightScrollCompleted by rememberUpdatedState(onFlightScrollCompleted)
     var scrollSettledFlightId by remember { mutableStateOf<String?>(null) }
@@ -509,42 +544,23 @@ fun RemoteListScreen(
         scrollSettledFlightId = null
         val targetIndex = snapshotFlow { currentRemotes.indexOfFirst { it.id == targetId } }
             .first { it >= 0 }
-        snapshotFlow {
-            if (currentWide) gridState.layoutInfo.viewportEndOffset else listState.layoutInfo.viewportEndOffset
-        }.first { it > 0 }
-        val effectiveFabPx = if (fabHeightPx > 0) fabHeightPx else with(density) { 56.dp.roundToPx() }
-        val fabClearancePx = effectiveFabPx + with(density) { 24.dp.roundToPx() }
-        if (currentWide) {
-            val info = gridState.layoutInfo
-            val visible = info.visibleItemsInfo.firstOrNull { it.index == targetIndex }
-            val safeTop = info.viewportStartOffset
-            val safeBottom = (info.viewportEndOffset - fabClearancePx).coerceAtLeast(safeTop)
-            val fullyVisible = visible != null &&
-                visible.offset.y >= safeTop &&
-                visible.offset.y + visible.size.height <= safeBottom
-            if (!fullyVisible) {
+        snapshotFlow { gridState.layoutInfo.viewportEndOffset }.first { it > 0 }
+        val bottomClearancePx = with(density) { (floatingChromeHeight + HomeBottomBarMargin + 12.dp + navBarBottomPadding).roundToPx() }
+        val info = gridState.layoutInfo
+        val visible = info.visibleItemsInfo.firstOrNull { it.index == targetIndex }
+        val safeTop = info.viewportStartOffset
+        val safeBottom = (info.viewportEndOffset - bottomClearancePx).coerceAtLeast(safeTop)
+        val fullyVisible = visible != null &&
+            visible.offset.y >= safeTop &&
+            visible.offset.y + visible.size.height <= safeBottom
+        if (!fullyVisible) {
+            if (targetIndex == 0) {
+                gridState.scrollToItem(0)
+            } else {
                 val safeHeight = (safeBottom - safeTop).coerceAtLeast(0)
                 val estimatedHeight = visible?.size?.height ?: info.visibleItemsInfo.firstOrNull()?.size?.height ?: 0
                 val centerOffset = ((safeHeight - estimatedHeight) / 2).coerceAtLeast(0)
                 gridState.scrollToItem(targetIndex, scrollOffset = -centerOffset)
-            }
-        } else {
-            val info = listState.layoutInfo
-            val visible = info.visibleItemsInfo.firstOrNull { it.index == targetIndex }
-            val safeTop = info.viewportStartOffset
-            val safeBottom = (info.viewportEndOffset - fabClearancePx).coerceAtLeast(safeTop)
-            val fullyVisible = visible != null &&
-                visible.offset >= safeTop &&
-                visible.offset + visible.size <= safeBottom
-            if (!fullyVisible) {
-                if (targetIndex == 0) {
-                    listState.scrollToItem(0)
-                } else {
-                    val safeHeight = (safeBottom - safeTop).coerceAtLeast(0)
-                    val estimatedHeight = visible?.size ?: info.visibleItemsInfo.firstOrNull()?.size ?: 0
-                    val centerOffset = ((safeHeight - estimatedHeight) / 2).coerceAtLeast(0)
-                    listState.scrollToItem(targetIndex, scrollOffset = -centerOffset)
-                }
             }
         }
         withFrameNanos { }
@@ -564,21 +580,41 @@ fun RemoteListScreen(
         }
     }
 
+    val topBarSubtitle = homeTopBarSubtitle(
+        trulyEmpty = trulyEmpty,
+        allCount = allRemotes.size,
+        filteredCount = remotes.size,
+        selectedRoom = selectedRoom,
+        selectedCategory = selectedCategory,
+        recentFirst = recentFirst
+    )
+
     ProvideExpressiveCanvas {
-        val searchCapsuleColor = if (ExpressiveSurface.isDark) {
+        val collapsedSearchCapsuleColor = if (ExpressiveSurface.isDark) {
+            MaterialTheme.colorScheme.surfaceContainerHighest
+        } else {
+            MaterialTheme.colorScheme.surfaceContainer
+        }
+        val expandedSearchCapsuleColor = if (ExpressiveSurface.isDark) {
             MaterialTheme.colorScheme.surfaceContainerHigh
         } else {
             ExpressiveSurface.card
         }
+        val expandedInputFraction = searchBarExpandedFraction(searchBarState.progress)
+        val animatedSearchFieldColor = lerpColor(
+            collapsedSearchCapsuleColor,
+            expandedSearchCapsuleColor,
+            expandedInputFraction
+        )
         val searchInputFieldColors = SearchBarDefaults.inputFieldColors(
-            focusedContainerColor = searchCapsuleColor,
-            unfocusedContainerColor = searchCapsuleColor,
-            disabledContainerColor = searchCapsuleColor
+            focusedContainerColor = animatedSearchFieldColor,
+            unfocusedContainerColor = animatedSearchFieldColor,
+            disabledContainerColor = animatedSearchFieldColor
         )
         val hiddenCursorInputFieldColors = SearchBarDefaults.inputFieldColors(
-            focusedContainerColor = searchCapsuleColor,
-            unfocusedContainerColor = searchCapsuleColor,
-            disabledContainerColor = searchCapsuleColor,
+            focusedContainerColor = animatedSearchFieldColor,
+            unfocusedContainerColor = animatedSearchFieldColor,
+            disabledContainerColor = animatedSearchFieldColor,
             cursorColor = Color.Transparent
         )
         val inputPadding = TextFieldDefaults.contentPaddingWithoutLabel()
@@ -590,33 +626,24 @@ fun RemoteListScreen(
         val leadingSlotWidth = maxOf(48.dp, minTouchSize)
         val horizontalIconPadding = ((minTouchSize - 24.dp) / 2).coerceAtLeast(0.dp)
         val expandedStartInset = leadingSlotWidth + (startTextPadding - horizontalIconPadding).coerceAtLeast(0.dp)
-        val expandedEndInset = if (textFieldState.text.isNotEmpty()) {
-            leadingSlotWidth + (endTextPadding - horizontalIconPadding).coerceAtLeast(0.dp)
-        } else {
-            endTextPadding
-        }
-        val searchInputField: @Composable (Boolean) -> Unit = { expandedHost ->
+
+        val expandedSearchInputField: @Composable () -> Unit = {
             val backLabel = stringResource(R.string.screen_back)
-            if (expandedHost) {
-                LaunchedEffect(searchBarState.targetValue) {
-                    if (searchBarState.targetValue == SearchBarValue.Collapsed) {
-                        // Hide IME while keeping the dialog field's text input session intact;
-                        // clearing focus early tears down InputConnection (TYPE_NULL) mid-hide
-                        // and causes the IME to flicker to a password/bare layout before closing.
-                        keyboard?.hide()
-                    }
+            LaunchedEffect(searchBarState.targetValue) {
+                if (searchBarState.targetValue == SearchBarValue.Collapsed) {
+                    // Hide IME while keeping the dialog field's text input session intact;
+                    // clearing focus early tears down InputConnection mid-hide and flickers the IME.
+                    keyboard?.hide()
                 }
             }
-            val showCursor by remember(expandedHost, searchBarState) {
+            val showCursor by remember(searchBarState) {
                 derivedStateOf {
-                    expandedHost &&
-                        !isExitingSearchForNavigation &&
+                    !isExitingSearchForNavigation &&
                         searchBarState.targetValue == SearchBarValue.Expanded &&
                         searchBarState.progress >= 0.85f
                 }
             }
-            val isCollapsingWithQuery = expandedHost &&
-                searchBarState.targetValue == SearchBarValue.Collapsed &&
+            val isCollapsingWithQuery = searchBarState.targetValue == SearchBarValue.Collapsed &&
                 textFieldState.text.isNotEmpty()
             val effectiveColors = when {
                 isCollapsingWithQuery -> {
@@ -624,9 +651,9 @@ fun RemoteListScreen(
                         searchBarExpandedFraction(searchBarState.progress)
                     )
                     SearchBarDefaults.inputFieldColors(
-                        focusedContainerColor = searchCapsuleColor,
-                        unfocusedContainerColor = searchCapsuleColor,
-                        disabledContainerColor = searchCapsuleColor,
+                        focusedContainerColor = animatedSearchFieldColor,
+                        unfocusedContainerColor = animatedSearchFieldColor,
+                        disabledContainerColor = animatedSearchFieldColor,
                         focusedTextColor = searchInputFieldColors.focusedTextColor.copy(alpha = queryAlpha),
                         unfocusedTextColor = searchInputFieldColors.unfocusedTextColor.copy(alpha = queryAlpha),
                         cursorColor = Color.Transparent
@@ -635,58 +662,58 @@ fun RemoteListScreen(
                 showCursor -> searchInputFieldColors
                 else -> hiddenCursorInputFieldColors
             }
-            val fieldContent: @Composable () -> Unit = {
+            Box(propagateMinConstraints = true) {
                 SearchBarDefaults.InputField(
-                    textFieldState = if (expandedHost) textFieldState else collapsedTextFieldState,
+                    textFieldState = textFieldState,
                     searchBarState = searchBarState,
                     onSearch = { keyboard?.hide() },
-                    modifier = Modifier.testTag(
-                        if (expandedHost) "home_search_expanded_input" else "home_search_collapsed_input"
-                    ),
+                    modifier = Modifier.testTag("home_search_expanded_input"),
                     colors = effectiveColors,
-                    textStyle = LocalTextStyle.current.copy(
-                        textAlign = if (expandedHost) TextAlign.Start else TextAlign.Center
-                    ),
                     placeholder = {
-                        if (expandedHost) {
-                            ExpandedSearchPlaceholder(
+                        Box(
+                            modifier = Modifier.wrapContentHeight(unbounded = true),
+                            contentAlignment = Alignment.CenterStart
+                        ) {
+                            Text(
                                 text = searchPlaceholder,
-                                progress = { searchBarState.progress },
-                                startInset = expandedStartInset,
-                                endInset = expandedEndInset,
-                                collapsedStartPadding = startTextPadding,
-                                collapsedEndPadding = endTextPadding
+                                modifier = Modifier.testTag("home_search_expanded_placeholder"),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
-                        } else {
-                            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                                Text(
-                                    text = searchPlaceholder,
-                                    modifier = Modifier.testTag("home_search_collapsed_placeholder"),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                        }
+                    },
+                    leadingIcon = {
+                        ActionIconButton(
+                            label = backLabel,
+                            onClick = {
+                                keyboard?.hide()
+                                scope.launch { searchBarState.animateToCollapsed() }
+                            }
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Search,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.graphicsLayer {
+                                        val f = searchBarExpandedFraction(searchBarState.progress)
+                                        alpha = (1f - f * 2f).coerceIn(0f, 1f)
+                                        rotationZ = lerp(0f, 24f, f)
+                                    }
+                                )
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                    contentDescription = null,
+                                    modifier = Modifier.graphicsLayer {
+                                        val f = searchBarExpandedFraction(searchBarState.progress)
+                                        alpha = ((f - 0.35f) / 0.65f).coerceIn(0f, 1f)
+                                        rotationZ = lerp(-24f, 0f, f)
+                                    }
                                 )
                             }
                         }
                     },
-                    leadingIcon = if (expandedHost) {
-                        {
-                            ActionIconButton(
-                                label = backLabel,
-                                modifier = Modifier.graphicsLayer {
-                                    alpha = searchBarExpandedFraction(searchBarState.progress)
-                                },
-                                onClick = {
-                                    keyboard?.hide()
-                                    scope.launch { searchBarState.animateToCollapsed() }
-                                }
-                            ) {
-                                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null)
-                            }
-                        }
-                    } else {
-                        null
-                    },
-                    trailingIcon = if (expandedHost && textFieldState.text.isNotEmpty()) {
+                    trailingIcon = if (textFieldState.text.isNotEmpty()) {
                         {
                             ActionIconButton(
                                 label = clearSearchLabel,
@@ -707,50 +734,57 @@ fun RemoteListScreen(
                         null
                     }
                 )
-            }
-            if (expandedHost) {
-                Box(propagateMinConstraints = true) {
-                    fieldContent()
-                    if (isCollapsingWithQuery) {
-                        Box(
-                            modifier = Modifier
-                                .matchParentSize()
-                                .padding(start = startTextPadding, end = endTextPadding)
-                                .clearAndSetSemantics {}
-                                .graphicsLayer {
-                                    alpha = collapsingPlaceholderAlpha(
-                                        searchBarExpandedFraction(searchBarState.progress)
-                                    )
-                                },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = searchPlaceholder,
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = searchInputFieldColors.unfocusedPlaceholderColor,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+                if (isCollapsingWithQuery) {
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .padding(start = expandedStartInset, end = endTextPadding)
+                            .clearAndSetSemantics {}
+                            .graphicsLayer {
+                                alpha = collapsingPlaceholderAlpha(
+                                    searchBarExpandedFraction(searchBarState.progress)
+                                )
+                            },
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        Text(
+                            text = searchPlaceholder,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = searchInputFieldColors.unfocusedPlaceholderColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
-            } else {
-                fieldContent()
             }
         }
 
         val snackbarBottomPadding = key(emptyStateSnapKey) {
+            val targetBottom = if (trulyEmpty) {
+                navBarBottomPadding
+            } else {
+                floatingChromeHeight + HomeBottomBarMargin + 8.dp + navBarBottomPadding
+            }
             val paddingDp by animateDpAsState(
-                targetValue = if (trulyEmpty) 0.dp else effectiveFabDp + 24.dp,
+                targetValue = targetBottom,
                 animationSpec = AppMotion.layoutSpatialSpec(),
                 label = "HomeSnackbarBottomPadding"
             )
             paddingDp
         }
 
-        Box(Modifier.fillMaxSize()) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val rootMaxWidth = maxWidth
+            val fabReservedEnd = HomeOuterHorizontalPadding + effectiveFabWidthDp + HomeFabToToolbarGap
+            val toolbarMaxWidth = (rootMaxWidth - HomeOuterHorizontalPadding - fabReservedEnd)
+                .coerceAtLeast(156.dp)
+
             Scaffold(
+                modifier = Modifier
+                    .let { if (topAppBarScrollBehavior != null) it.nestedScroll(topAppBarScrollBehavior.nestedScrollConnection) else it }
+                    .let { if (toolbarScrollEnabled) it.nestedScroll(toolbarScrollBehavior) else it },
                 containerColor = ExpressiveSurface.canvas,
+                contentWindowInsets = ScaffoldDefaults.contentWindowInsets.exclude(WindowInsets.navigationBars),
                 snackbarHost = {
                     AppSnackbarHost(
                         hostState = snackbar,
@@ -758,129 +792,120 @@ fun RemoteListScreen(
                     )
                 },
                 topBar = {
-                    AppBarWithSearch(
-                        state = searchBarState,
-                        modifier = Modifier.testTag("home_search_bar"),
-                        inputField = { searchInputField(false) },
-                        navigationIcon = {
+                    ExpressivePageTopBar(
+                        title = stringResource(R.string.app_name),
+                        wide = wide,
+                        subtitle = topBarSubtitle,
+                        scrollBehavior = topAppBarScrollBehavior,
+                        modifier = Modifier.testTag("home_top_bar"),
+                        actions = {
                             HardwareStatusButton(
                                 transmitterType = transmitterType,
                                 isReady = isHardwareReady,
                                 forceMock = isForceMock,
                                 onClick = { showTransmitterSheet = true }
                             )
-                        },
-                        actions = {
+                            Spacer(Modifier.width(4.dp))
                             ActionIconButton(stringResource(R.string.screen_settings), onClick = onSettingsClick) {
                                 Icon(Icons.Rounded.Settings, contentDescription = stringResource(R.string.screen_settings))
                             }
-                        },
-                        colors = SearchBarDefaults.appBarWithSearchColors(
-                            searchBarColors = SearchBarDefaults.colors(
-                                containerColor = searchCapsuleColor,
-                                inputFieldColors = searchInputFieldColors
-                            ),
-                            scrolledSearchBarContainerColor = searchCapsuleColor,
-                            appBarContainerColor = ExpressiveSurface.canvas,
-                            scrolledAppBarContainerColor = ExpressiveSurface.scrolledTopBar
-                        )
+                        }
                     )
                 }
             ) { padding ->
-                Box(
-                    Modifier
+                val isFilterEmpty = !trulyEmpty && allRemotes.none { remote ->
+                    (selectedCategory == null || remote.category == selectedCategory) &&
+                        (selectedRoom == null || remote.room == selectedRoom)
+                }
+                val showEmptyState = trulyEmpty || isFilterEmpty
+                var lastObservedShowEmptyState by remember { mutableStateOf(showEmptyState) }
+                var emptyOverlaySnapKey by remember { mutableIntStateOf(0) }
+                if (lastObservedShowEmptyState != showEmptyState) {
+                    lastObservedShowEmptyState = showEmptyState
+                    if (snapEmptyTransition) {
+                        emptyOverlaySnapKey++
+                    }
+                }
+                var displayedEmptyIsSearch by remember { mutableStateOf(isFilterEmpty) }
+                if (showEmptyState) {
+                    displayedEmptyIsSearch = isFilterEmpty
+                }
+
+                Column(
+                    modifier = Modifier
                         .fillMaxSize()
                         .padding(padding)
-                        .pointerInput(screenActive, trulyEmpty, selectedCategory, layoutDirection, fabMenuExpanded) {
-                            if (!screenActive || trulyEmpty || fabMenuExpanded) return@pointerInput
-                            val threshold = 64.dp.toPx()
-                            var dragDistance = 0f
-                            // Child card gestures and scrolling consume their own drags first.
-                            detectHorizontalDragGestures(
-                                onDragStart = { dragDistance = 0f },
-                                onDragCancel = { dragDistance = 0f },
-                                onDragEnd = {
-                                    val distance = if (layoutDirection == LayoutDirection.Rtl) -dragDistance else dragDistance
-                                    val step = when {
-                                        distance <= -threshold -> 1
-                                        distance >= threshold -> -1
-                                        else -> 0
-                                    }
-                                    val currentIndex = categories.indexOf(selectedCategory)
-                                    val nextIndex = (currentIndex + step).coerceIn(categories.indices)
-                                    if (nextIndex != currentIndex) viewModel.selectCategory(categories[nextIndex])
-                                }
-                            ) { _, amount -> dragDistance += amount }
-                        }
                 ) {
-                    val roomAndSortBar: @Composable () -> Unit = {
-                        RoomAndSortBar(
-                            rooms = rooms,
-                            selectedRoom = selectedRoom,
-                            recentFirst = recentFirst,
-                            onSetRecentFirst = viewModel::setRecentFirst,
-                            onSelectRoom = viewModel::selectRoom,
-                            horizontalPadding = if (wide) 0.dp else 16.dp
-                        )
+                    ExpandSection(visible = transferBusy) {
+                        LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
                     }
-                    val remoteRow: @Composable (RemoteProfile, Int, Int, Modifier) -> Unit = { remote, index, count, itemModifier ->
-                        val isFlightHidden = flightRemoteId == remote.id && hideFlightTarget
-                        val isHighlighted = highlightedRemoteId == remote.id
-                        SwipeRemoteCard(
-                            remote.isFavorite,
-                            onFavorite = { viewModel.toggleFavorite(remote.id) },
-                            onRemove = { viewModel.deleteRemote(remote.id).await() },
-                            modifier = itemModifier.graphicsLayer { alpha = if (isFlightHidden) 0f else 1f }
+                    BoxWithConstraints(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                    ) {
+                        val gridColumns = when {
+                            wide -> GridCells.Adaptive(minSize = HomeWideGridMinCellSize)
+                            maxWidth < 360.dp && density.fontScale >= 1.75f -> GridCells.Fixed(1)
+                            else -> GridCells.Fixed(2)
+                        }
+                        LazyVerticalGrid(
+                            columns = gridColumns,
+                            state = gridState,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .testTag("home_results"),
+                            contentPadding = PaddingValues(
+                                start = HomeOuterHorizontalPadding,
+                                end = HomeOuterHorizontalPadding,
+                                top = Spacing.small,
+                                bottom = gridBottomPadding
+                            ),
+                            horizontalArrangement = Arrangement.spacedBy(Spacing.medium),
+                            verticalArrangement = Arrangement.spacedBy(Spacing.medium)
                         ) {
-                            RemoteCard(
-                                remote = remote,
-                                onClick = { onRemoteClick(remote.id) },
-                                onToggleFavorite = { viewModel.toggleFavorite(remote.id) },
-                                onDelete = { viewModel.deleteRemote(remote.id) },
-                                onEdit = { editingId = remote.id },
-                                onExport = {
-                                    pendingExportRemoteId = remote.id
-                                },
-                                index = index,
-                                count = count,
-                                catalogBrand = catalogBrands[remote.brandIdx],
-                                highlightLanding = isHighlighted,
-                                onLandingHighlightFinished = { onHighlightFinished(remote.id) },
-                                modifier = if (isFlightHidden) {
-                                    Modifier.onGloballyPositioned { coords ->
-                                        if (coords.isAttached) {
-                                            latestTargetMeasurement = FlightTargetMeasurement(
-                                                remoteId = remote.id,
-                                                boundsInRoot = coords.boundsInRoot(),
-                                                index = index,
-                                                count = count
-                                            )
+                            gridItemsIndexed(remotes, key = { _, item -> item.id }) { index, remote ->
+                                val isFlightTarget = flightRemoteId == remote.id
+                                val isFlightHidden = isFlightTarget && hideFlightTarget
+                                val isHighlighted = highlightedRemoteId == remote.id
+                                RemoteGridCard(
+                                    remote = remote,
+                                    onClick = { onRemoteClick(remote.id) },
+                                    onToggleFavorite = { viewModel.toggleFavorite(remote.id) },
+                                    onDelete = { viewModel.deleteRemote(remote.id) },
+                                    onEdit = { editingId = remote.id },
+                                    onExport = { pendingExportRemoteId = remote.id },
+                                    catalogBrand = catalogBrands[remote.brandIdx],
+                                    highlightLanding = isHighlighted,
+                                    onLandingHighlightFinished = { onHighlightFinished(remote.id) },
+                                    modifier = Modifier
+                                        .animateItem(
+                                            fadeInSpec = if (isFlightTarget) null else motion.defaultEffectsSpec(),
+                                            placementSpec = motion.defaultSpatialSpec(),
+                                            fadeOutSpec = motion.fastEffectsSpec()
+                                        )
+                                        .graphicsLayer { alpha = if (isFlightHidden) 0f else 1f }
+                                        .testTag("home_remote_card_${remote.id}")
+                                        .let { base ->
+                                            if (isFlightHidden) {
+                                                base.onGloballyPositioned { coords ->
+                                                    if (coords.isAttached) {
+                                                        latestTargetMeasurement = FlightTargetMeasurement(
+                                                            remoteId = remote.id,
+                                                            boundsInRoot = coords.boundsInRoot(),
+                                                            index = index,
+                                                            count = remotes.size
+                                                        )
+                                                    }
+                                                }
+                                            } else {
+                                                base
+                                            }
                                         }
-                                    }
-                                } else {
-                                    Modifier
-                                }
-                            )
+                                )
+                            }
                         }
-                    }
-                    val isFilterEmpty = !trulyEmpty && allRemotes.none { remote ->
-                        (selectedCategory == null || remote.category == selectedCategory) &&
-                            (selectedRoom == null || remote.room == selectedRoom)
-                    }
-                    val showEmptyState = trulyEmpty || isFilterEmpty
-                    var lastObservedShowEmptyState by remember { mutableStateOf(showEmptyState) }
-                    var emptyOverlaySnapKey by remember { mutableIntStateOf(0) }
-                    if (lastObservedShowEmptyState != showEmptyState) {
-                        lastObservedShowEmptyState = showEmptyState
-                        if (snapEmptyTransition) {
-                            emptyOverlaySnapKey++
-                        }
-                    }
-                    var displayedEmptyIsSearch by remember { mutableStateOf(isFilterEmpty) }
-                    if (showEmptyState) {
-                        displayedEmptyIsSearch = isFilterEmpty
-                    }
-                    val emptyState: @Composable () -> Unit = {
+
                         key(emptyOverlaySnapKey) {
                             FadeVisibility(
                                 visible = showEmptyState,
@@ -890,6 +915,7 @@ fun RemoteListScreen(
                                 Box(
                                     Modifier
                                         .fillMaxSize()
+                                        .padding(bottom = if (isFilterEmpty) floatingChromeHeight + HomeBottomBarMargin else navBarBottomPadding)
                                         .focusProperties { canFocus = showEmptyState }
                                         .then(if (showEmptyState) Modifier else Modifier.clearAndSetSemantics {})
                                 ) {
@@ -902,6 +928,7 @@ fun RemoteListScreen(
                                             if (showEmptyState) {
                                                 viewModel.selectCategory(null)
                                                 viewModel.selectRoom(null)
+                                                viewModel.setRecentFirst(false)
                                             }
                                         },
                                         onMatchRemote = { if (showEmptyState) onAddRemoteClick() },
@@ -911,133 +938,64 @@ fun RemoteListScreen(
                             }
                         }
                     }
+                }
+            }
 
-                    if (wide) {
-                        TwoPaneLayout(
-                            primaryFraction = .4f,
-                            primaryMaxWidth = 320.dp,
-                            primaryMinWidth = 200.dp,
-                            showPrimary = !trulyEmpty,
-                            collapsePaddingWhenPrimaryHidden = true,
-                            snapPrimaryTransitionKey = emptyStateSnapKey,
-                            primary = {
-                                Column(
-                                    Modifier
-                                        .fillMaxSize()
-                                        .testTag("home_filters")
-                                        .verticalScroll(filtersScroll),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    CategoryFilterChips(
-                                        selectedCategory = selectedCategory,
-                                        onSelectCategory = { viewModel.selectCategory(it) }
-                                    )
-                                    roomAndSortBar()
-                                }
-                            },
-                            secondary = {
-                                Column(Modifier.fillMaxSize()) {
-                                    ExpandSection(visible = transferBusy) {
-                                        LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
-                                    }
-                                    Box(Modifier.weight(1f).fillMaxWidth()) {
-                                        LazyVerticalGrid(
-                                            columns = GridCells.Adaptive(240.dp),
-                                            state = gridState,
-                                            modifier = Modifier.fillMaxSize().testTag("home_results"),
-                                            contentPadding = PaddingValues(bottom = fabBottomPadding),
-                                            horizontalArrangement = Arrangement.spacedBy(Spacing.small),
-                                            verticalArrangement = Arrangement.spacedBy(Spacing.small)
-                                        ) {
-                                            gridItems(remotes, key = { it.id }) { remote ->
-                                                val isFlightTarget = flightRemoteId == remote.id
-                                                remoteRow(
-                                                    remote,
-                                                    0,
-                                                    1,
-                                                    Modifier.animateItem(
-                                                        fadeInSpec = if (isFlightTarget) null else motion.defaultEffectsSpec(),
-                                                        placementSpec = motion.defaultSpatialSpec(),
-                                                        fadeOutSpec = motion.fastEffectsSpec()
-                                                    )
-                                                )
-                                            }
-                                        }
-                                        emptyState()
-                                    }
-                                }
-                            }
-                        )
-                    } else {
-                        Column(Modifier.fillMaxSize()) {
-                            key(emptyStateSnapKey) {
-                                ExpandSection(
-                                    visible = !trulyEmpty,
-                                    modifier = Modifier.testTag("home_filters"),
-                                    expandFrom = Alignment.Bottom
-                                ) {
-                                    val filtersActive = screenActive && !trulyEmpty
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .focusProperties { canFocus = filtersActive }
-                                            .then(
-                                                if (filtersActive) Modifier else Modifier.pointerInput(Unit) {
-                                                    awaitPointerEventScope {
-                                                        while (true) {
-                                                            awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
-                                                        }
-                                                    }
-                                                }
-                                            )
-                                    ) {
-                                        CompositionLocalProvider(LocalMotionActive provides filtersActive) {
-                                            Column(
-                                                modifier = Modifier.padding(top = 4.dp, bottom = 4.dp),
-                                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                                            ) {
-                                                CategoryFilterBar(
-                                                    selectedCategory = selectedCategory,
-                                                    onSelectCategory = { viewModel.selectCategory(it) }
-                                                )
-                                                roomAndSortBar()
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                            ExpandSection(visible = transferBusy) {
-                                LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
-                            }
-                            Box(Modifier.weight(1f).fillMaxWidth()) {
-                                LazyColumn(
-                                    modifier = Modifier.fillMaxSize().testTag("home_results"),
-                                    state = listState,
-                                    contentPadding = PaddingValues(
-                                        start = 16.dp,
-                                        end = 16.dp,
-                                        top = 8.dp,
-                                        bottom = fabBottomPadding
-                                    ),
-                                    verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap)
-                                ) {
-                                    itemsIndexed(remotes, key = { _, item -> item.id }) { index, remote ->
-                                        val isFlightTarget = flightRemoteId == remote.id
-                                        remoteRow(
-                                            remote,
-                                            index,
-                                            remotes.size,
-                                            Modifier.animateItem(
-                                                fadeInSpec = if (isFlightTarget) null else motion.defaultEffectsSpec(),
-                                                placementSpec = motion.defaultSpatialSpec(),
-                                                fadeOutSpec = motion.fastEffectsSpec()
-                                            )
-                                        )
-                                    }
-                                }
-                                emptyState()
-                            }
+            // Bottom floating toolbar: portrait spans start-to-FAB; landscape clusters beside the FAB at bottom-end.
+            key(emptyStateSnapKey) {
+                AnimatedVisibility(
+                    visible = !trulyEmpty,
+                    modifier = Modifier
+                        .align(if (wide) Alignment.BottomEnd else Alignment.BottomStart),
+                    enter = slideInVertically(AppMotion.layoutSpatialSpec()) { it / 2 } +
+                        fadeIn(motion.defaultEffectsSpec()),
+                    exit = slideOutVertically(AppMotion.layoutSpatialSpec()) { it / 2 } +
+                        fadeOut(motion.fastEffectsSpec())
+                ) {
+                    val toolbarActive = screenActive && !trulyEmpty && !fabMenuExpanded
+                    val dismissMenus = fabMenuExpanded ||
+                        searchBarState.targetValue == SearchBarValue.Expanded ||
+                        toolbarScrollState.offset < -2f
+                    Column(
+                        modifier = Modifier
+                            .padding(
+                                start = if (wide) 0.dp else HomeOuterHorizontalPadding,
+                                end = fabReservedEnd
+                            )
+                            .focusProperties { canFocus = toolbarActive },
+                        horizontalAlignment = if (wide) Alignment.End else Alignment.Start
+                    ) {
+                        CompositionLocalProvider(LocalMotionActive provides toolbarActive) {
+                            HomeBottomFloatingToolbar(
+                                searchBarState = searchBarState,
+                                searchPlaceholder = searchPlaceholder,
+                                searchCapsuleColor = collapsedSearchCapsuleColor,
+                                onSearchClick = {
+                                    scope.launch { searchBarState.animateToExpanded() }
+                                },
+                                rooms = rooms,
+                                selectedRoom = selectedRoom,
+                                selectedCategory = selectedCategory,
+                                recentFirst = recentFirst,
+                                onSelectRoom = viewModel::selectRoom,
+                                onSelectCategory = viewModel::selectCategory,
+                                onSetRecentFirst = viewModel::setRecentFirst,
+                                onResetFilters = {
+                                    viewModel.selectCategory(null)
+                                    viewModel.setRecentFirst(false)
+                                },
+                                maxAvailableWidth = toolbarMaxWidth,
+                                wide = wide,
+                                dismissMenusSignal = dismissMenus,
+                                onMenuOpenChange = { anyToolbarMenuOpen = it },
+                                scrollBehavior = toolbarScrollBehavior
+                            )
                         }
+                        Spacer(
+                            Modifier
+                                .width(1.dp)
+                                .padding(bottom = HomeBottomBarMargin + navBarBottomPadding)
+                        )
                     }
                 }
             }
@@ -1062,68 +1020,77 @@ fun RemoteListScreen(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .windowInsetsPadding(WindowInsets.navigationBars)
-                    .padding(bottom = 16.dp)
+                    .padding(bottom = HomeFabMenuExtraBottomPadding)
             ) {
                 key(emptyStateSnapKey) {
-                    FadeVisibility(visible = !trulyEmpty) {
-                    FloatingActionButtonMenu(
-                        expanded = fabMenuExpanded,
-                        modifier = Modifier.testTag("home_fab_menu"),
-                        button = {
-                            ToggleFloatingActionButton(
-                                checked = fabMenuExpanded,
-                                onCheckedChange = { fabMenuExpanded = it },
-                                containerColor = ToggleFloatingActionButtonDefaults.containerColor(
-                                    initialColor = MaterialTheme.colorScheme.primary,
-                                    finalColor = MaterialTheme.colorScheme.primary
-                                ),
-                                modifier = Modifier
-                                    .onSizeChanged { fabHeightPx = it.height }
-                                    .testTag("home_fab_toggle")
-                                    .semantics {
-                                        contentDescription = addRemoteLabel
-                                        stateDescription = if (fabMenuExpanded) expandedLabel else collapsedLabel
+                    AnimatedVisibility(
+                        visible = !trulyEmpty,
+                        enter = scaleIn(motion.defaultSpatialSpec(), initialScale = 0.85f) +
+                            fadeIn(motion.defaultEffectsSpec()),
+                        exit = scaleOut(AppMotion.compactLayoutSpatialSpec(), targetScale = 0.85f) +
+                            fadeOut(motion.fastEffectsSpec())
+                    ) {
+                        FloatingActionButtonMenu(
+                            expanded = fabMenuExpanded,
+                            modifier = Modifier.testTag("home_fab_menu"),
+                            button = {
+                                ToggleFloatingActionButton(
+                                    checked = fabMenuExpanded,
+                                    onCheckedChange = { fabMenuExpanded = it },
+                                    containerColor = ToggleFloatingActionButtonDefaults.containerColor(
+                                        initialColor = MaterialTheme.colorScheme.primary,
+                                        finalColor = MaterialTheme.colorScheme.primary
+                                    ),
+                                    modifier = Modifier
+                                        .onSizeChanged {
+                                            fabHeightPx = it.height
+                                            fabWidthPx = it.width
+                                        }
+                                        .testTag("home_fab_toggle")
+                                        .semantics {
+                                            contentDescription = addRemoteLabel
+                                            stateDescription = if (fabMenuExpanded) expandedLabel else collapsedLabel
+                                        }
+                                ) {
+                                    val iconVector by remember {
+                                        derivedStateOf {
+                                            if (checkedProgress > 0.5f) Icons.Rounded.Close else Icons.Rounded.Add
+                                        }
                                     }
-                            ) {
-                                val iconVector by remember {
-                                    derivedStateOf {
-                                        if (checkedProgress > 0.5f) Icons.Rounded.Close else Icons.Rounded.Add
-                                    }
-                                }
-                                Icon(
-                                    painter = rememberVectorPainter(iconVector),
-                                    contentDescription = null,
-                                    modifier = Modifier.animateIcon(
-                                        checkedProgress = { checkedProgress },
-                                        color = ToggleFloatingActionButtonDefaults.iconColor(
-                                            initialColor = MaterialTheme.colorScheme.onPrimary,
-                                            finalColor = MaterialTheme.colorScheme.onPrimary
+                                    Icon(
+                                        painter = rememberVectorPainter(iconVector),
+                                        contentDescription = null,
+                                        modifier = Modifier.animateIcon(
+                                            checkedProgress = { checkedProgress },
+                                            color = ToggleFloatingActionButtonDefaults.iconColor(
+                                                initialColor = MaterialTheme.colorScheme.onPrimary,
+                                                finalColor = MaterialTheme.colorScheme.onPrimary
+                                            )
                                         )
                                     )
-                                )
+                                }
                             }
+                        ) {
+                            FloatingActionButtonMenuItem(
+                                onClick = {
+                                    fabMenuExpanded = false
+                                    onAddRemoteClick()
+                                },
+                                text = { Text(stringResource(R.string.home_action_match_remote)) },
+                                icon = { Icon(Icons.Rounded.SettingsRemote, contentDescription = null) },
+                                modifier = Modifier.testTag("home_fab_match_remote")
+                            )
+                            FloatingActionButtonMenuItem(
+                                onClick = {
+                                    fabMenuExpanded = false
+                                    onLearnRemoteClick()
+                                },
+                                text = { Text(stringResource(R.string.home_action_learn_remote)) },
+                                icon = { Icon(Icons.Rounded.Sensors, contentDescription = null) },
+                                modifier = Modifier.testTag("home_fab_learn_remote")
+                            )
                         }
-                    ) {
-                        FloatingActionButtonMenuItem(
-                            onClick = {
-                                fabMenuExpanded = false
-                                onAddRemoteClick()
-                            },
-                            text = { Text(stringResource(R.string.home_action_match_remote)) },
-                            icon = { Icon(Icons.Rounded.SettingsRemote, contentDescription = null) },
-                            modifier = Modifier.testTag("home_fab_match_remote")
-                        )
-                        FloatingActionButtonMenuItem(
-                            onClick = {
-                                fabMenuExpanded = false
-                                onLearnRemoteClick()
-                            },
-                            text = { Text(stringResource(R.string.home_action_learn_remote)) },
-                            icon = { Icon(Icons.Rounded.Sensors, contentDescription = null) },
-                            modifier = Modifier.testTag("home_fab_learn_remote")
-                        )
                     }
-                }
                 }
             }
         }
@@ -1155,7 +1122,7 @@ fun RemoteListScreen(
             inputField = {
                 SilenceWindowClickSounds()
                 SoundEffectOnInteraction(enabled = false) {
-                    searchInputField(true)
+                    expandedSearchInputField()
                 }
             },
             colors = SearchBarDefaults.colors(
@@ -1308,45 +1275,6 @@ private fun collapsingQueryTextAlpha(expandedFraction: Float): Float =
 
 private fun collapsingPlaceholderAlpha(expandedFraction: Float): Float =
     ((0.55f - expandedFraction) / 0.55f).coerceIn(0f, 1f)
-
-@Composable
-private fun ExpandedSearchPlaceholder(
-    text: String,
-    progress: () -> Float,
-    startInset: Dp,
-    endInset: Dp,
-    collapsedStartPadding: Dp,
-    collapsedEndPadding: Dp
-) {
-    Layout(
-        content = {
-            Text(
-                text = text,
-                modifier = Modifier.testTag("home_search_expanded_placeholder"),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    ) { measurables, constraints ->
-        val slotWidth = constraints.maxWidth
-        val startInsetPx = startInset.roundToPx()
-        val endInsetPx = endInset.roundToPx()
-        val capsuleWidth = slotWidth + startInsetPx + endInsetPx
-        val collapsedSlotWidth = (
-            capsuleWidth - collapsedStartPadding.roundToPx() - collapsedEndPadding.roundToPx()
-            ).coerceAtLeast(slotWidth)
-        val fraction = searchBarExpandedFraction(progress())
-        val maxTextWidth = lerp(collapsedSlotWidth, slotWidth, fraction).coerceAtLeast(0)
-        val placeable = measurables.first().measure(
-            constraints.copy(minWidth = 0, maxWidth = maxTextWidth)
-        )
-        val centeredX = (capsuleWidth - placeable.width) / 2f - startInsetPx
-        val x = (centeredX * (1f - fraction)).roundToInt()
-        layout(slotWidth, placeable.height) {
-            placeable.placeRelative(x, 0)
-        }
-    }
-}
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
