@@ -193,9 +193,22 @@ class HomeSearchAndFabMenuRoborazziTest {
         compose.waitForIdle()
         assertEquals(ac.id, openedId)
 
-        // Expand FAB Menu -> verify two peer items -> dismiss via scrim.
+        // Expand FAB Menu -> floating toolbar collapses horizontally into FAB -> verify two peer items -> dismiss via scrim.
+        val toolbarBoundsBeforeFab = compose.onNodeWithTag("home_floating_toolbar").fetchSemanticsNode().boundsInRoot
         compose.onNodeWithTag("home_fab_toggle").performClick()
         compose.waitForIdle()
+        val collapsedToolbar = compose.onNodeWithTag("home_floating_toolbar").fetchSemanticsNode()
+        val fabBoundsWhenExpanded = compose.onNodeWithTag("home_fab_toggle").fetchSemanticsNode().boundsInRoot
+        assertEquals(
+            "Expected floating toolbar to collapse to zero width when FAB menu expands (size=${collapsedToolbar.size})",
+            0,
+            collapsedToolbar.size.width
+        )
+        assertTrue(
+            "Expected collapsed floating toolbar to tuck inside FAB (pos=${collapsedToolbar.positionInRoot}, fab=$fabBoundsWhenExpanded)",
+            collapsedToolbar.positionInRoot.x >= fabBoundsWhenExpanded.left &&
+                collapsedToolbar.positionInRoot.x <= fabBoundsWhenExpanded.right
+        )
         compose.onNodeWithTag("home_fab_match_remote").assertIsDisplayed()
         compose.onNodeWithTag("home_fab_learn_remote").assertIsDisplayed()
         capture("portrait_light_fab_menu_expanded")
@@ -203,14 +216,29 @@ class HomeSearchAndFabMenuRoborazziTest {
         compose.onNodeWithTag("home_fab_menu_scrim").performClick()
         compose.waitForIdle()
         compose.onAllNodesWithTag("home_fab_menu_scrim").assertCountEquals(0)
+        val restoredToolbarAfterScrim = compose.onNodeWithTag("home_floating_toolbar").fetchSemanticsNode().boundsInRoot
+        assertEquals(
+            "Expected floating toolbar width to restore after dismissing FAB menu via scrim",
+            toolbarBoundsBeforeFab.width,
+            restoredToolbarAfterScrim.width,
+            2f
+        )
 
-        // Expand FAB Menu again -> dismiss via system BackHandler.
+        // Expand FAB Menu again -> toolbar collapses -> dismiss via system BackHandler -> toolbar restores.
         compose.onNodeWithTag("home_fab_toggle").performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("home_fab_menu_scrim").assertIsDisplayed()
+        assertEquals(0, compose.onNodeWithTag("home_floating_toolbar").fetchSemanticsNode().size.width)
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
         compose.waitForIdle()
         compose.onAllNodesWithTag("home_fab_menu_scrim").assertCountEquals(0)
+        val restoredToolbarAfterBack = compose.onNodeWithTag("home_floating_toolbar").fetchSemanticsNode().boundsInRoot
+        assertEquals(
+            "Expected floating toolbar width to restore after dismissing FAB menu via Back",
+            toolbarBoundsBeforeFab.width,
+            restoredToolbarAfterBack.width,
+            2f
+        )
 
         // Expand and trigger Match & Learn callbacks.
         compose.onNodeWithTag("home_fab_toggle").performClick()
@@ -326,6 +354,17 @@ class HomeSearchAndFabMenuRoborazziTest {
 
         compose.onNodeWithTag("home_fab_toggle").performClick()
         compose.waitForIdle()
+        val landscapeCollapsedToolbar = compose.onNodeWithTag("home_floating_toolbar").fetchSemanticsNode()
+        assertEquals(
+            "Expected landscape floating toolbar to collapse to zero width when FAB menu expands",
+            0,
+            landscapeCollapsedToolbar.size.width
+        )
+        assertTrue(
+            "Expected collapsed landscape toolbar to tuck inside FAB (pos=${landscapeCollapsedToolbar.positionInRoot}, fab=$fabBounds)",
+            landscapeCollapsedToolbar.positionInRoot.x >= fabBounds.left &&
+                landscapeCollapsedToolbar.positionInRoot.x <= fabBounds.right
+        )
         compose.onNodeWithTag("home_fab_match_remote").assertIsDisplayed()
         compose.onNodeWithTag("home_fab_learn_remote").assertIsDisplayed()
         capture("landscape_dark_fab_menu_expanded")

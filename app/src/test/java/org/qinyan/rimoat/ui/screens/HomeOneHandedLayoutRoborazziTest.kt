@@ -354,6 +354,19 @@ class HomeOneHandedLayoutRoborazziTest {
         assertEquals("FAB height must stay compact (56dp) when toolbar collapses", initialFabBounds.height, scrolledFabBounds.height, 1f)
         capture("portrait_amoled_scrolled_hidden")
 
+        // Opening and closing FAB menu while scrolled down keeps the toolbar collapsed.
+        compose.onNodeWithTag("home_fab_toggle").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("home_fab_match_remote").assertIsDisplayed()
+        assertEquals(0, compose.onNodeWithTag("home_floating_toolbar").fetchSemanticsNode().size.width)
+        compose.onNodeWithTag("home_fab_toggle").performClick()
+        compose.waitForIdle()
+        assertEquals(
+            "Expected scroll-collapsed floating toolbar to stay collapsed after closing FAB menu",
+            0,
+            compose.onNodeWithTag("home_floating_toolbar").fetchSemanticsNode().size.width
+        )
+
         // Scroll upward -> floating toolbar expands cleanly back out to the left from the FAB.
         compose.onNodeWithTag("home_results").performTouchInput {
             swipeDown(startY = height * 0.25f, endY = height * 0.85f, durationMillis = 300)

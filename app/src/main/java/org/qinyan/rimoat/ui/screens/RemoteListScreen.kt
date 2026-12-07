@@ -632,7 +632,7 @@ fun RemoteListScreen(
     val lockToolbarExpanded = trulyEmpty || !canGridScroll ||
         anyToolbarMenuOpen || isSearchDialogVisible || touchExplorationEnabled
     val toolbarScrollEnabled = !lockToolbarExpanded && !fabMenuExpanded
-    val effectiveToolbarExpanded = lockToolbarExpanded || isAtGridTop || toolbarExpanded
+    val effectiveToolbarExpanded = !fabMenuExpanded && (lockToolbarExpanded || isAtGridTop || toolbarExpanded)
     LaunchedEffect(lockToolbarExpanded, isAtGridTop) {
         if (lockToolbarExpanded || isAtGridTop) {
             toolbarExpanded = true
@@ -905,7 +905,7 @@ fun RemoteListScreen(
             }
 
             // Bottom floating toolbar: portrait spans start-to-FAB; landscape clusters beside the FAB at bottom-end.
-            // On downward scroll, the toolbar collapses horizontally rightward into the compact 56dp FAB.
+            // On downward scroll or when the FAB menu expands, the toolbar collapses horizontally rightward into the compact 56dp FAB.
             key(emptyStateSnapKey) {
                 AnimatedVisibility(
                     visible = !trulyEmpty,
