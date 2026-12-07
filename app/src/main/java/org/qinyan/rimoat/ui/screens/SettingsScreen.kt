@@ -234,7 +234,6 @@ internal fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, on
                             index = index,
                             count = count,
                             onClick = { viewModel.setPureBlackBackground(!pureBlackBackground) },
-                            enabled = screenActive,
                             role = Role.Switch,
                             minHeight = 64.dp,
                             modifier = Modifier.semantics {
@@ -313,7 +312,6 @@ internal fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, on
                             index = index,
                             count = count,
                             onClick = { viewModel.setVolumeKeyMapping(!volumeKeyMapping) },
-                            enabled = screenActive,
                             role = Role.Switch,
                             minHeight = 64.dp,
                             modifier = Modifier.semantics {

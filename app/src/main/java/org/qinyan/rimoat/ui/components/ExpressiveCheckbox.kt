@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import org.qinyan.rimoat.ui.HapticHelper
 import org.qinyan.rimoat.ui.motion.AppMotion
+import org.qinyan.rimoat.ui.motion.LocalMotionActive
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 import org.qinyan.rimoat.ui.theme.LocalExpressiveSheetSurface
 
@@ -140,6 +141,8 @@ fun ExpressiveCheckbox(
         }
     }
 
+    val interactive = LocalMotionActive.current
+    val effectiveEnabled = enabled && interactive
     val boxModifier = if (onCheckedChange != null) {
         modifier
             .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
@@ -147,7 +150,7 @@ fun ExpressiveCheckbox(
                 value = checked,
                 interactionSource = resolvedInteractionSource,
                 indication = ripple(bounded = false, radius = 20.dp),
-                enabled = enabled,
+                enabled = effectiveEnabled,
                 role = Role.Checkbox,
                 onValueChange = { next ->
                     if (hapticFeedback) {
@@ -381,6 +384,8 @@ private fun ExpressiveCheckboxRowContainer(
     )
     val iconTint = if (checked) colors.onPrimary else colors.onSurfaceVariant
 
+    val interactive = LocalMotionActive.current
+    val effectiveEnabled = enabled && interactive
     val minHeight = if (hasRichContent) 64.dp else 52.dp
 
     SoundEffectOnInteraction(enabled = false) {
@@ -400,7 +405,7 @@ private fun ExpressiveCheckboxRowContainer(
                         value = checked,
                         interactionSource = interactionSource,
                         indication = ripple(),
-                        enabled = enabled,
+                        enabled = effectiveEnabled,
                         role = Role.Checkbox,
                         onValueChange = { next ->
                             if (hapticFeedback) {

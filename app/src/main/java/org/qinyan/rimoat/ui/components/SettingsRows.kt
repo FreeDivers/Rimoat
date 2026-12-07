@@ -399,12 +399,11 @@ internal fun SettingsAction(
     count: Int = 1,
     onClick: () -> Unit,
 ) {
-    val actionEnabled = enabled && LocalMotionActive.current
     ExpressiveSegmentedListItem(
         index = index,
         count = count,
         onClick = onClick,
-        enabled = actionEnabled,
+        enabled = enabled,
         minHeight = 64.dp,
         headlineContent = { Text(title) },
         leadingContent = { Icon(icon, null, Modifier.size(24.dp)) },

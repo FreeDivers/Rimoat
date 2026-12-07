@@ -14,7 +14,9 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import org.qinyan.rimoat.ui.motion.LocalMotionActive
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -48,12 +50,29 @@ fun ActionIconButton(
     enabled: Boolean = true,
     content: @Composable () -> Unit
 ) {
+    val interactive = LocalMotionActive.current
+    val effectiveEnabled = enabled && interactive
+    // Preserve active icon ink while ignoring clicks during page transitions.
+    val colors = if (enabled && !interactive) {
+        IconButtonDefaults.iconButtonColors(
+            disabledContainerColor = Color.Transparent,
+            disabledContentColor = LocalContentColor.current
+        )
+    } else {
+        IconButtonDefaults.iconButtonColors()
+    }
     ActionTooltip(label) {
-        IconButton(onClick = onClick, modifier = modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).clearAndSetSemantics {
-            contentDescription = label
-            role = Role.Button
-            if (enabled) onClick { onClick(); true } else disabled()
-        }, enabled = enabled, shapes = IconButtonDefaults.shapes()) {
+        IconButton(
+            onClick = onClick,
+            modifier = modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).clearAndSetSemantics {
+                contentDescription = label
+                role = Role.Button
+                if (effectiveEnabled) onClick { onClick(); true } else disabled()
+            },
+            enabled = effectiveEnabled,
+            colors = colors,
+            shapes = IconButtonDefaults.shapes()
+        ) {
             Box(Modifier.clearAndSetSemantics {}) { content() }
         }
     }

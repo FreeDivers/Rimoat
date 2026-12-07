@@ -133,7 +133,6 @@ private fun OpenSourceLicensesContent(
             backTarget = if (!wide && libraryId != null) LicensePage(null) else null,
             onBack = onBack
         ) { page ->
-            val pageActive = LocalMotionActive.current
             val isListRoot = !wide && page.libraryId == null
             val scrollBehavior = if (isListRoot) {
                 rememberContentTopAppBarScrollBehavior(
@@ -151,7 +150,7 @@ private fun OpenSourceLicensesContent(
                         wide = !isListRoot,
                         scrollBehavior = scrollBehavior,
                         navigationIcon = {
-                            ActionIconButton(stringResource(R.string.common_back), onClick = onBack, enabled = pageActive) {
+                            ActionIconButton(stringResource(R.string.common_back), onClick = onBack) {
                                 Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null)
                             }
                         }
@@ -225,7 +224,6 @@ private fun OpenSourceLicensesContent(
                                                     selectedId = entry.id
                                                     onLibraryClick(entry.id)
                                                 },
-                                                enabled = pageActive,
                                                 minHeight = 64.dp,
                                                 containerColor = containerColor,
                                                 contentColor = contentColor,

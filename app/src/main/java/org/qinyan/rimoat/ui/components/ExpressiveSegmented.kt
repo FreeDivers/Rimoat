@@ -49,6 +49,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import org.qinyan.rimoat.ui.motion.AppMotion
+import org.qinyan.rimoat.ui.motion.LocalMotionActive
 import org.qinyan.rimoat.ui.theme.EnsureSilentInteraction
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 import org.qinyan.rimoat.ui.theme.LocalExpressiveSheetSurface
@@ -95,24 +96,50 @@ fun expressiveSegmentedListItemColors(
     selectedContentColor: Color = ExpressiveSurface.onSelectedCard,
     selectedSupportingContentColor: Color = ExpressiveSurface.onSelectedCard.copy(alpha = 0.85f),
     selectedLeadingContentColor: Color = ExpressiveSurface.onSelectedCard,
-    selectedTrailingContentColor: Color = ExpressiveSurface.onSelectedCard
+    selectedTrailingContentColor: Color = ExpressiveSurface.onSelectedCard,
+    preserveEnabledColorsWhenDisabled: Boolean = false,
+    preserveSelectedWhenDisabled: Boolean = false
 ): ListItemColors {
-    val disabledInk = contentColor.copy(alpha = 0.38f)
+    val preserveSelected = preserveEnabledColorsWhenDisabled && preserveSelectedWhenDisabled
+    val disabledContainerColor = if (preserveSelected) selectedContainerColor else containerColor
+    val disabledContentColor = when {
+        preserveSelected -> selectedContentColor
+        preserveEnabledColorsWhenDisabled -> contentColor
+        else -> contentColor.copy(alpha = 0.38f)
+    }
+    val disabledLeadingColor = when {
+        preserveSelected -> selectedLeadingContentColor
+        preserveEnabledColorsWhenDisabled -> leadingContentColor
+        else -> leadingContentColor.copy(alpha = 0.38f)
+    }
+    val disabledTrailingColor = when {
+        preserveSelected -> selectedTrailingContentColor
+        preserveEnabledColorsWhenDisabled -> trailingContentColor
+        else -> trailingContentColor.copy(alpha = 0.38f)
+    }
+    val disabledSupportingColor = when {
+        preserveSelected -> selectedSupportingContentColor
+        preserveEnabledColorsWhenDisabled -> supportingContentColor
+        else -> supportingContentColor.copy(alpha = 0.38f)
+    }
     return ListItemDefaults.segmentedColors(
         containerColor = containerColor,
         contentColor = contentColor,
         leadingContentColor = leadingContentColor,
         trailingContentColor = trailingContentColor,
+        overlineContentColor = supportingContentColor,
         supportingContentColor = supportingContentColor,
-        disabledContainerColor = containerColor,
-        disabledContentColor = disabledInk,
-        disabledLeadingContentColor = leadingContentColor.copy(alpha = 0.38f),
-        disabledTrailingContentColor = trailingContentColor.copy(alpha = 0.38f),
-        disabledSupportingContentColor = supportingContentColor.copy(alpha = 0.38f),
+        disabledContainerColor = disabledContainerColor,
+        disabledContentColor = disabledContentColor,
+        disabledLeadingContentColor = disabledLeadingColor,
+        disabledTrailingContentColor = disabledTrailingColor,
+        disabledOverlineContentColor = disabledSupportingColor,
+        disabledSupportingContentColor = disabledSupportingColor,
         selectedContainerColor = selectedContainerColor,
         selectedContentColor = selectedContentColor,
         selectedLeadingContentColor = selectedLeadingContentColor,
         selectedTrailingContentColor = selectedTrailingContentColor,
+        selectedOverlineContentColor = selectedSupportingContentColor,
         selectedSupportingContentColor = selectedSupportingContentColor
     )
 }
@@ -143,18 +170,22 @@ fun ExpressiveSegmentedListItem(
     supportingContent: (@Composable () -> Unit)? = null,
     headlineContent: @Composable () -> Unit
 ) {
+    val interactive = LocalMotionActive.current
+    val effectiveEnabled = enabled && interactive
     val shapes = expressiveSegmentedListItemShapes(index, count)
+    // Keep active ink while blocking clicks during page transitions.
     val colors = expressiveSegmentedListItemColors(
         containerColor = containerColor,
         contentColor = contentColor,
         supportingContentColor = supportingContentColor,
         leadingContentColor = leadingContentColor,
-        trailingContentColor = trailingContentColor
+        trailingContentColor = trailingContentColor,
+        preserveEnabledColorsWhenDisabled = enabled && !interactive
     )
     val semanticsModifier = if (role != null || onClickLabel != null) {
         Modifier.semantics {
             if (role != null) this.role = role
-            if (onClickLabel != null && enabled) {
+            if (onClickLabel != null && effectiveEnabled) {
                 onClick(label = onClickLabel, action = null)
             }
         }
@@ -170,7 +201,7 @@ fun ExpressiveSegmentedListItem(
                     .fillMaxWidth()
                     .heightIn(min = minHeight)
                     .then(semanticsModifier),
-                enabled = enabled,
+                enabled = effectiveEnabled,
                 leadingContent = leadingContent,
                 trailingContent = trailingContent,
                 overlineContent = overlineContent,
@@ -362,6 +393,9 @@ fun ExpressiveSingleChoiceRow(
         { Text(it, style = MaterialTheme.typography.bodyMedium, color = supportingColor) }
     }
 
+    val interactive = LocalMotionActive.current
+    val effectiveEnabled = enabled && interactive
+    val preserveEnabledColors = enabled && !interactive
     if (footer == null) {
         val shapes = expressiveSegmentedListItemShapes(index, count)
         val itemColors = expressiveSegmentedListItemColors(
@@ -374,7 +408,9 @@ fun ExpressiveSingleChoiceRow(
             selectedContentColor = ExpressiveSurface.onSelectedCard,
             selectedSupportingContentColor = ExpressiveSurface.onSelectedCard.copy(alpha = 0.85f),
             selectedLeadingContentColor = ExpressiveSurface.onSelectedCard,
-            selectedTrailingContentColor = ExpressiveSurface.onSelectedCard
+            selectedTrailingContentColor = ExpressiveSurface.onSelectedCard,
+            preserveEnabledColorsWhenDisabled = preserveEnabledColors,
+            preserveSelectedWhenDisabled = preserveEnabledColors && selected
         )
         EnsureSilentInteraction {
             ProvideStandardMotionScheme {
@@ -385,7 +421,7 @@ fun ExpressiveSingleChoiceRow(
                     modifier = modifier
                         .fillMaxWidth()
                         .heightIn(min = 64.dp),
-                    enabled = enabled,
+                    enabled = effectiveEnabled,
                     leadingContent = leading,
                     trailingContent = trailing,
                     supportingContent = supporting,
@@ -422,7 +458,7 @@ fun ExpressiveSingleChoiceRow(
                         selected = selected,
                         interactionSource = interactionSource,
                         indication = ripple(),
-                        enabled = enabled,
+                        enabled = effectiveEnabled,
                         role = Role.RadioButton,
                         onClick = onClick
                     ),

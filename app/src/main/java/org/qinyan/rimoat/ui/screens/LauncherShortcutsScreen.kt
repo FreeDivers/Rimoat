@@ -61,7 +61,6 @@ import org.qinyan.rimoat.ui.components.getCategoryIcon
 import org.qinyan.rimoat.ui.components.rememberContentTopAppBarScrollBehavior
 import org.qinyan.rimoat.ui.components.rememberWideLayout
 import org.qinyan.rimoat.ui.motion.AppMotion
-import org.qinyan.rimoat.ui.motion.LocalMotionActive
 import org.qinyan.rimoat.ui.motion.StateFade
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 import org.qinyan.rimoat.ui.theme.ProvideExpressiveCanvas
@@ -77,7 +76,6 @@ fun LauncherShortcutsScreen(
     val mode by viewModel.shortcutMode.collectAsStateWithLifecycle()
     val manualIds by viewModel.manualShortcutIds.collectAsStateWithLifecycle()
     val maxCount = viewModel.maxShortcutCount
-    val screenActive = LocalMotionActive.current
     val wide = rememberWideLayout()
 
     val orderedRemotes = remember(remotes) {
@@ -130,7 +128,6 @@ fun LauncherShortcutsScreen(
                                 item("mode") {
                                     ShortcutModeSection(
                                         mode = mode,
-                                        enabled = screenActive,
                                         onSelectMode = viewModel::setMode
                                     )
                                 }
@@ -151,7 +148,6 @@ fun LauncherShortcutsScreen(
                                         selectedIds = effectiveSelectedIds,
                                         maxCount = maxCount,
                                         limitReached = limitReached,
-                                        enabled = screenActive,
                                         onToggle = viewModel::toggleRemote
                                     )
                                 }
@@ -168,7 +164,6 @@ fun LauncherShortcutsScreen(
                         item("mode") {
                             ShortcutModeSection(
                                 mode = mode,
-                                enabled = screenActive,
                                 onSelectMode = viewModel::setMode
                             )
                             Spacer(Modifier.height(16.dp))
@@ -180,7 +175,6 @@ fun LauncherShortcutsScreen(
                             selectedIds = effectiveSelectedIds,
                             maxCount = maxCount,
                             limitReached = limitReached,
-                            enabled = screenActive,
                             onToggle = viewModel::toggleRemote
                         )
                     }
@@ -193,7 +187,6 @@ fun LauncherShortcutsScreen(
 @Composable
 private fun ShortcutModeSection(
     mode: ShortcutSelectionMode,
-    enabled: Boolean,
     onSelectMode: (ShortcutSelectionMode) -> Unit
 ) {
     Column(
@@ -212,7 +205,6 @@ private fun ShortcutModeSection(
                 title = stringResource(R.string.settings_launcher_shortcuts_mode_auto),
                 icon = Icons.Rounded.AutoAwesome,
                 selected = mode == ShortcutSelectionMode.AUTO,
-                enabled = enabled,
                 index = 0,
                 count = 2,
                 onClick = { onSelectMode(ShortcutSelectionMode.AUTO) }
@@ -221,7 +213,6 @@ private fun ShortcutModeSection(
                 title = stringResource(R.string.settings_launcher_shortcuts_mode_manual),
                 icon = Icons.Rounded.Checklist,
                 selected = mode == ShortcutSelectionMode.MANUAL,
-                enabled = enabled,
                 index = 1,
                 count = 2,
                 onClick = { onSelectMode(ShortcutSelectionMode.MANUAL) }
@@ -237,7 +228,6 @@ private fun LazyListScope.shortcutListItems(
     selectedIds: Set<String>,
     maxCount: Int,
     limitReached: Boolean,
-    enabled: Boolean,
     onToggle: (String) -> Unit
 ) {
     item("list_header") {
@@ -280,7 +270,7 @@ private fun LazyListScope.shortcutListItems(
             ManualShortcutRemoteRow(
                 remote = remote,
                 checked = remote.id in selectedIds,
-                enabled = enabled && (remote.id in selectedIds || !limitReached),
+                enabled = remote.id in selectedIds || !limitReached,
                 index = index,
                 count = displayedRemotes.size,
                 onToggle = { onToggle(remote.id) },
