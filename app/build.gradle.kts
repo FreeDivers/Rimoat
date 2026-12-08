@@ -4,6 +4,8 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
     id("org.jetbrains.kotlin.plugin.serialization")
+    id("com.google.devtools.ksp")
+    id("androidx.room")
     id("io.github.takahirom.roborazzi")
 }
 
@@ -109,6 +111,11 @@ android {
 
     testBuildType = providers.gradleProperty("testBuildType").orElse("debug").get()
 
+    sourceSets {
+        // Exported schemas are attached only to debug assets for unit tests, never to release or optimized APKs.
+        getByName("debug").assets.srcDir(file("$projectDir/schemas"))
+    }
+
     testOptions {
         unitTests.isReturnDefaultValues = true
         unitTests.isIncludeAndroidResources = true
@@ -120,6 +127,10 @@ android {
     }
 }
 
+room {
+    schemaDirectory("$projectDir/schemas")
+}
+
 roborazzi {
     outputDir.set(layout.projectDirectory.dir("src/test/screenshots"))
 }
@@ -129,7 +140,11 @@ dependencies {
     implementation(composeBom)
     implementation("androidx.glance:glance-appwidget:1.2.0")
     implementation("androidx.glance:glance-material3:1.2.0")
-    implementation("androidx.work:work-runtime-ktx:2.7.1")
+    val roomVersion = "2.8.5"
+    implementation("androidx.work:work-runtime-ktx:2.11.2")
+    implementation("androidx.room:room-runtime:$roomVersion")
+    implementation("androidx.room:room-ktx:$roomVersion")
+    ksp("androidx.room:room-compiler:$roomVersion")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.compose.ui:ui")
@@ -152,6 +167,7 @@ dependencies {
     testImplementation(composeBom)
     testImplementation("androidx.compose.ui:ui-test-junit4")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
+    testImplementation("androidx.room:room-testing:$roomVersion")
     testImplementation("org.robolectric:robolectric:4.14.1")
     testImplementation("io.github.takahirom.roborazzi:roborazzi:1.79.0")
     testRuntimeOnly("org.sejda.imageio:webp-imageio:0.1.6")

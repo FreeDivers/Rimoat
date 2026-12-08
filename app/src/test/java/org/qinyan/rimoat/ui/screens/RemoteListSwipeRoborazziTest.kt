@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelStore
 import com.github.takahirom.roborazzi.*
+import java.io.IOException
 import kotlinx.coroutines.*
 import org.junit.After
 import org.junit.Assert.*
@@ -63,6 +64,7 @@ class RemoteListSwipeRoborazziTest {
     private val job = SupervisorJob()
     private val scope = CoroutineScope(job + Dispatchers.IO)
     private val store = ViewModelStore()
+    private val repositories = mutableListOf<RemoteRepository>()
     private lateinit var manager: IrTransmitterManager
     private val tv = RemoteProfile("living_tv", "客厅电视", category = DeviceCategory.TV, room = "客厅")
     private val fan = RemoteProfile("bedroom_fan", "卧室风扇", category = DeviceCategory.FAN, room = "卧室")
@@ -71,9 +73,12 @@ class RemoteListSwipeRoborazziTest {
     )
 
     @After fun cleanup() {
+        repositories.forEach { it.beforeWriteForTest = null }
         compose.runOnUiThread { store.clear() }
         if (::manager.isInitialized) manager.release()
         runBlocking { job.cancelAndJoin() }
+        repositories.forEach { it.close() }
+        repositories.clear()
     }
 
     private fun showHome(
@@ -86,7 +91,7 @@ class RemoteListSwipeRoborazziTest {
         onAdd: () -> Unit = {}
     ): PageViewModelFixture {
         AppStrings.initialize(app)
-        val repository = RemoteRepository(app, scope)
+        val repository = RemoteRepository(app, scope).also { repositories += it }
         runBlocking {
             repository.awaitLoaded()
             profiles.forEach { repository.saveRemote(it) }
@@ -687,16 +692,14 @@ class RemoteListSwipeRoborazziTest {
         RuntimeEnvironment.setFontScale(2f)
         try {
             val vm = showHome(listOf(tv), dark = true, pureBlackBackground = true)
+            val repository = repositories.last()
             compose.onNodeWithContentDescription(app.getString(R.string.screen_manage_name, tv.name)).performClick()
             compose.onNodeWithText(app.getString(R.string.screen_edit_details)).performClick()
             compose.waitForIdle()
             val fields = compose.onAllNodes(hasSetTextAction() and hasAnyAncestor(isDialog()))
             fields[0].performTextReplacement("Changed TV")
             captureDialog("edit_before")
-            val roomsFile = java.io.File(app.filesDir, "rooms.json")
-            val savedRooms = roomsFile.readText()
-            assertTrue(roomsFile.delete())
-            assertTrue(roomsFile.mkdir())
+            repository.beforeWriteForTest = { throw IOException("Simulated storage error") }
             try {
                 compose.onNodeWithText(app.getString(R.string.screen_save)).performClick()
                 val message = app.getString(R.string.msg_operation_failed, app.getString(R.string.msg_storage_unavailable))
@@ -716,7 +719,9 @@ class RemoteListSwipeRoborazziTest {
                 assertNull(vm.homeBackup.errorMessage.value)
                 fields[0].performTextReplacement("Retry TV")
                 compose.onNodeWithText(message).assertDoesNotExist()
-            } finally { assertTrue(roomsFile.delete()); roomsFile.writeText(savedRooms) }
+            } finally {
+                repository.beforeWriteForTest = null
+            }
             compose.onNodeWithText(app.getString(R.string.screen_save)).performClick()
             compose.waitUntil(5_000) { vm.home.allRemotes.value.single().name == "Retry TV" }
             compose.onNode(isDialog()).assertDoesNotExist()
@@ -728,7 +733,7 @@ class RemoteListSwipeRoborazziTest {
     fun roomDuplicateErrorStaysLocalUntilInputChanges() {
         RuntimeEnvironment.setFontScale(2f)
         AppStrings.initialize(app)
-        val repository = RemoteRepository(app, scope)
+        val repository = RemoteRepository(app, scope).also { repositories += it }
         runBlocking { repository.awaitLoaded(); repository.editRoom(null, "Study") }
         manager = IrTransmitterManager(app, scope)
         val vm = PageViewModelFixture(repository, manager, ThemePreferences(app)).also { store.put("rooms", it) }

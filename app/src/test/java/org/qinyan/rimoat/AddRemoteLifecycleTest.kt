@@ -1,7 +1,9 @@
 package org.qinyan.rimoat
 
+import android.app.Application
 import android.content.Context
 import android.content.ContextWrapper
+import androidx.lifecycle.viewModelScope
 import org.qinyan.rimoat.data.*
 import org.qinyan.rimoat.data.db.*
 import org.qinyan.rimoat.hardware.IrTransmitterManager
@@ -13,18 +15,70 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.junit.Assert.*
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import java.io.File
 import java.nio.file.Files
 
 @OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = Application::class)
 class AddRemoteLifecycleTest {
     @get:org.junit.Rule val strings = org.qinyan.rimoat.testing.AppStringsResourceRule()
+
+    private fun createTestContext(dir: File): Context =
+        object : ContextWrapper(RuntimeEnvironment.getApplication()) {
+            override fun getApplicationContext(): Context = this
+            override fun getSystemService(name: String): Any? = null
+            override fun getFilesDir(): File = dir
+            override fun getDatabasePath(name: String): File =
+                File(dir, "db/$name").apply { parentFile?.mkdirs() }
+        }
+
+    private suspend fun TestScope.cleanupTestResources(
+        store: androidx.lifecycle.ViewModelStore,
+        manager: IrTransmitterManager?,
+        repo: RemoteRepository?,
+        dir: File
+    ) {
+        withContext(NonCancellable) {
+            val vmJobs = store.keys().mapNotNull { store[it]?.viewModelScope?.coroutineContext?.get(Job) }
+            store.clear()
+            runCurrent()
+            manager?.release()
+            val bgJobs = backgroundScope.coroutineContext[Job]?.children?.toList().orEmpty()
+            backgroundScope.coroutineContext.cancelChildren()
+            (vmJobs + bgJobs).forEach { it.join() }
+            repo?.close()
+            Dispatchers.resetMain()
+            dir.deleteRecursively()
+        }
+    }
+
+    private suspend fun TestScope.awaitUiState(
+        vm: AddRemoteViewModel,
+        timeoutMs: Long = 10_000L,
+        predicate: (AddRemoteUiState) -> Boolean
+    ) {
+        val deadline = System.nanoTime() + timeoutMs * 1_000_000L
+        while (true) {
+            runCurrent()
+            if (predicate(vm.uiState.value)) return
+            check(System.nanoTime() < deadline) {
+                "Timed out waiting for AddRemoteUiState (step=${vm.uiState.value.step}, isLoading=${vm.uiState.value.isLoading})"
+            }
+            withContext(Dispatchers.Default) { delay(5) }
+        }
+    }
 
     @Test fun brandCodeLoadingStateClearsOnSearchFailureAndBack() = scenario { vm, catalog ->
         val brand = IrBrand(59, "Source", "Example", "example", 1)
         vm.selectCategory(catalog.category)
         runCurrent()
         catalog.brands.getValue("").complete(listOf(brand))
-        runCurrent()
+        awaitUiState(vm) { !it.isLoading && it.brands == listOf(brand) }
         vm.selectBrand(brand)
         advanceTimeBy(50L)
         runCurrent()
@@ -38,7 +92,7 @@ class AddRemoteLifecycleTest {
         runCurrent()
         assertTrue(vm.uiState.value.isLoading)
         catalog.brands.getValue("Example").complete(listOf(brand))
-        runCurrent()
+        awaitUiState(vm) { !it.isLoading && it.brands == listOf(brand) }
         assertFalse(vm.uiState.value.isLoading)
         vm.selectBrand(brand)
         advanceTimeBy(50L)
@@ -149,22 +203,19 @@ class AddRemoteLifecycleTest {
     private fun scenario(block: suspend TestScope.(AddRemoteViewModel, Catalog) -> Unit) = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val dir = Files.createTempDirectory("add-remote-").toFile()
-        val context = object : ContextWrapper(null) {
-            override fun getApplicationContext(): Context = this
-            override fun getSystemService(name: String): Any? = null
-            override fun getFilesDir() = dir
-        }
+        val context = createTestContext(dir)
         val store = androidx.lifecycle.ViewModelStore()
+        var repo: RemoteRepository? = null
+        var manager: IrTransmitterManager? = null
         try {
             val catalog = Catalog()
-            val repo = RemoteRepository(context, backgroundScope)
-            val manager = IrTransmitterManager(context, backgroundScope)
-            val vm = AddRemoteViewModel(catalog, repo, manager)
+            val repository = RemoteRepository(context, backgroundScope).also { repo = it }
+            val transmitter = IrTransmitterManager(context, backgroundScope).also { manager = it }
+            val vm = AddRemoteViewModel(catalog, repository, transmitter)
             store.put("add", vm)
             runCurrent()
             block(vm, catalog)
-            backgroundScope.coroutineContext.cancelChildren()
-        } finally { store.clear(); runCurrent(); Dispatchers.resetMain(); dir.deleteRecursively() }
+        } finally { cleanupTestResources(store, manager, repo, dir) }
     }
 
     @Test fun backgroundCancelsEncodingTestAndKeepsSelectedModel() = scenario { vm, catalog ->
@@ -216,7 +267,7 @@ class AddRemoteLifecycleTest {
         runCurrent()
         val newer = IrBrand(2, "新品牌", "New", "new", 1)
         catalog.brands.getValue("new").complete(listOf(newer))
-        runCurrent()
+        awaitUiState(vm) { !it.isLoading && it.brands == listOf(newer) }
         catalog.brands.getValue("").complete(listOf(IrBrand(1, "旧品牌", "Old", "old", 1)))
         runCurrent()
         assertEquals(listOf(newer), vm.uiState.value.brands)
@@ -256,18 +307,16 @@ class AddRemoteLifecycleTest {
     @Test fun saveRemoteKeepsConfirmStepWhileClearingSavedStateHandle() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val dir = Files.createTempDirectory("add-remote-save-").toFile()
-        val context = object : ContextWrapper(null) {
-            override fun getApplicationContext(): Context = this
-            override fun getSystemService(name: String): Any? = null
-            override fun getFilesDir() = dir
-        }
+        val context = createTestContext(dir)
         val store = androidx.lifecycle.ViewModelStore()
+        var repoRef: RemoteRepository? = null
+        var managerRef: IrTransmitterManager? = null
         try {
             val catalog = Catalog()
-            val repo = RemoteRepository(context, backgroundScope)
+            val repo = RemoteRepository(context, backgroundScope).also { repoRef = it }
             repo.awaitLoaded()
             repo.editRoom(null, "Study")
-            val manager = IrTransmitterManager(context, backgroundScope)
+            val manager = IrTransmitterManager(context, backgroundScope).also { managerRef = it }
             val handle = androidx.lifecycle.SavedStateHandle()
             val vm = AddRemoteViewModel(catalog, repo, manager, handle)
             store.put("add", vm)
@@ -316,8 +365,7 @@ class AddRemoteLifecycleTest {
             assertEquals(1, vm.uiState.value.sessionRevision)
             assertEquals("", vm.uiState.value.room)
             assertNull(handle.get<String>("pairing_progress"))
-            backgroundScope.coroutineContext.cancelChildren()
-        } finally { store.clear(); runCurrent(); Dispatchers.resetMain(); dir.deleteRecursively() }
+        } finally { cleanupTestResources(store, managerRef, repoRef, dir) }
     }
 
     @Test fun simulatedSendEmitsMockTransmitLogAndClearsPendingButton() = scenario { vm, catalog ->
@@ -346,16 +394,14 @@ class AddRemoteLifecycleTest {
     @Test fun confirmTestClearsTestedButtonAndRecordsValidOrInvalidResult() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val dir = Files.createTempDirectory("add-remote-confirm-").toFile()
-        val context = object : ContextWrapper(null) {
-            override fun getApplicationContext(): Context = this
-            override fun getSystemService(name: String): Any? = null
-            override fun getFilesDir() = dir
-        }
+        val context = createTestContext(dir)
         val store = androidx.lifecycle.ViewModelStore()
+        var repoRef: RemoteRepository? = null
+        var managerRef: IrTransmitterManager? = null
         try {
             val catalog = Catalog()
-            val repo = RemoteRepository(context, backgroundScope)
-            val manager = IrTransmitterManager(context, backgroundScope)
+            val repo = RemoteRepository(context, backgroundScope).also { repoRef = it }
+            val manager = IrTransmitterManager(context, backgroundScope).also { managerRef = it }
             val vm = AddRemoteViewModel(catalog, repo, manager, transmitSignals = { _, _ ->
                 Result.success(org.qinyan.rimoat.hardware.TransmissionReceipt(simulated = false))
             })
@@ -402,23 +448,20 @@ class AddRemoteLifecycleTest {
             assertFalse(vm.uiState.value.canConfirmTest)
             assertEquals(PairingResult.INVALID, vm.uiState.value.observations.getValue(mute.id).result)
             assertEquals(setOf(power.id), vm.uiState.value.verifiedFunctions)
-            backgroundScope.coroutineContext.cancelChildren()
-        } finally { store.clear(); runCurrent(); Dispatchers.resetMain(); dir.deleteRecursively() }
+        } finally { cleanupTestResources(store, managerRef, repoRef, dir) }
     }
 
     @Test fun resetDuringInFlightSaveCancelsStaleSaveAndKeepsFreshSessionSaveable() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val dir = Files.createTempDirectory("add-remote-save-race-").toFile()
-        val context = object : ContextWrapper(null) {
-            override fun getApplicationContext(): Context = this
-            override fun getSystemService(name: String): Any? = null
-            override fun getFilesDir() = dir
-        }
+        val context = createTestContext(dir)
         val store = androidx.lifecycle.ViewModelStore()
+        var repoRef: RemoteRepository? = null
+        var managerRef: IrTransmitterManager? = null
         try {
             val catalog = Catalog()
-            val repo = RemoteRepository(context, backgroundScope)
-            val manager = IrTransmitterManager(context, backgroundScope)
+            val repo = RemoteRepository(context, backgroundScope).also { repoRef = it }
+            val manager = IrTransmitterManager(context, backgroundScope).also { managerRef = it }
             val handle = androidx.lifecycle.SavedStateHandle()
             val vm = AddRemoteViewModel(catalog, repo, manager, handle)
             store.put("add", vm)
@@ -471,8 +514,7 @@ class AddRemoteLifecycleTest {
             runCurrent()
             assertNotNull(freshSaved)
             assertNull(handle.get<String>("pairing_progress"))
-            backgroundScope.coroutineContext.cancelChildren()
-        } finally { store.clear(); runCurrent(); Dispatchers.resetMain(); dir.deleteRecursively() }
+        } finally { cleanupTestResources(store, managerRef, repoRef, dir) }
     }
 
     @Test fun lateSaveExceptionAfterResetDoesNotLeakError() = scenario { vm, catalog ->
@@ -506,12 +548,10 @@ class AddRemoteLifecycleTest {
     @Test fun lateNonCancellationLoadErrorsAfterResetDoNotLeakIntoFreshSession() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val dir = Files.createTempDirectory("add-remote-load-err-").toFile()
-        val context = object : ContextWrapper(null) {
-            override fun getApplicationContext(): Context = this
-            override fun getSystemService(name: String): Any? = null
-            override fun getFilesDir() = dir
-        }
+        val context = createTestContext(dir)
         val store = androidx.lifecycle.ViewModelStore()
+        var repoRef: RemoteRepository? = null
+        var managerRef: IrTransmitterManager? = null
         try {
             val catalog = Catalog()
             val firstCategoriesError = CompletableDeferred<Throwable>()
@@ -523,8 +563,8 @@ class AddRemoteLifecycleTest {
                 }
                 listOf(catalog.category)
             }
-            val repo = RemoteRepository(context, backgroundScope)
-            val manager = IrTransmitterManager(context, backgroundScope)
+            val repo = RemoteRepository(context, backgroundScope).also { repoRef = it }
+            val manager = IrTransmitterManager(context, backgroundScope).also { managerRef = it }
             val vm = AddRemoteViewModel(catalog, repo, manager)
             store.put("add", vm)
             runCurrent()
@@ -541,8 +581,9 @@ class AddRemoteLifecycleTest {
             // Late selectBrand() failure after reset() must not leak error into CATEGORY.
             vm.selectCategory(catalog.category)
             runCurrent()
-            catalog.brands.getValue("").complete(listOf(IrBrand(1, "测试", "Test", "test", 1)))
-            runCurrent()
+            val brand = IrBrand(1, "测试", "Test", "test", 1)
+            catalog.brands.getValue("").complete(listOf(brand))
+            awaitUiState(vm) { !it.isLoading && it.brands == listOf(brand) }
             val remotesErrorGate = CompletableDeferred<Throwable>()
             catalog.remotesErrorGate = remotesErrorGate
             vm.selectBrand(IrBrand(1, "测试", "Test", "test", 1))
@@ -578,20 +619,16 @@ class AddRemoteLifecycleTest {
             assertEquals(AddRemoteStep.CATEGORY, vm.uiState.value.step)
             assertNull(vm.uiState.value.error)
             assertFalse(vm.uiState.value.isLoading)
-
-            backgroundScope.coroutineContext.cancelChildren()
-        } finally { store.clear(); runCurrent(); Dispatchers.resetMain(); dir.deleteRecursively() }
+        } finally { cleanupTestResources(store, managerRef, repoRef, dir) }
     }
 
     @Test fun interruptedRestoreBySearchResumesCheckpointingSubsequentProgress() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val dir = Files.createTempDirectory("add-remote-restore-search-").toFile()
-        val context = object : ContextWrapper(null) {
-            override fun getApplicationContext(): Context = this
-            override fun getSystemService(name: String): Any? = null
-            override fun getFilesDir() = dir
-        }
+        val context = createTestContext(dir)
         val store = androidx.lifecycle.ViewModelStore()
+        var repoRef: RemoteRepository? = null
+        var managerRef: IrTransmitterManager? = null
         try {
             val sony = IrBrand(2, "索尼", "Sony", "suoni", 2)
             val models = listOf(
@@ -599,8 +636,8 @@ class AddRemoteLifecycleTest {
                 IrRemoteModel("R_tv_2", 1, "电视", 2, "索尼", "Sony", 2, "方案2", 2)
             )
             val catalog = Catalog()
-            val repo = RemoteRepository(context, backgroundScope)
-            val manager = IrTransmitterManager(context, backgroundScope)
+            val repo = RemoteRepository(context, backgroundScope).also { repoRef = it }
+            val manager = IrTransmitterManager(context, backgroundScope).also { managerRef = it }
             val initialDraft = PairingProgress(categoryId = 1, step = AddRemoteStep.BRAND, query = "")
             val handle = androidx.lifecycle.SavedStateHandle(
                 mapOf("pairing_progress" to Json.encodeToString(initialDraft))
@@ -614,7 +651,7 @@ class AddRemoteLifecycleTest {
             vm.searchBrand("索")
             runCurrent()
             catalog.brands.getValue("索").complete(listOf(sony))
-            runCurrent()
+            awaitUiState(vm) { !it.isLoading && it.brands == listOf(sony) }
             assertFalse(vm.uiState.value.isLoading)
             assertEquals(listOf(sony), vm.uiState.value.brands)
 
@@ -635,25 +672,22 @@ class AddRemoteLifecycleTest {
             val restoredHandle = androidx.lifecycle.SavedStateHandle(mapOf("pairing_progress" to persisted))
             val restored = AddRemoteViewModel(restoredCatalog, repo, manager, restoredHandle)
                 .also { store.put("restored", it) }
-            runCurrent()
+            awaitUiState(restored) { it.step == AddRemoteStep.CONFIRM && !it.isLoading }
 
             assertEquals(AddRemoteStep.CONFIRM, restored.uiState.value.step)
             assertEquals(sony, restored.uiState.value.selectedBrand)
             assertEquals("R_tv_2", restored.uiState.value.currentRemote?.remoteId)
             assertEquals("客厅索尼电视", restored.uiState.value.customRemoteName)
-            backgroundScope.coroutineContext.cancelChildren()
-        } finally { store.clear(); runCurrent(); Dispatchers.resetMain(); dir.deleteRecursively() }
+        } finally { cleanupTestResources(store, managerRef, repoRef, dir) }
     }
 
     @Test fun failedBrandRestoreResumesCheckpointingSubsequentProgress() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val dir = Files.createTempDirectory("add-remote-restore-fail-").toFile()
-        val context = object : ContextWrapper(null) {
-            override fun getApplicationContext(): Context = this
-            override fun getSystemService(name: String): Any? = null
-            override fun getFilesDir() = dir
-        }
+        val context = createTestContext(dir)
         val store = androidx.lifecycle.ViewModelStore()
+        var repoRef: RemoteRepository? = null
+        var managerRef: IrTransmitterManager? = null
         try {
             val sony = IrBrand(2, "索尼", "Sony", "suoni", 2)
             val models = listOf(
@@ -661,8 +695,8 @@ class AddRemoteLifecycleTest {
                 IrRemoteModel("R_tv_2", 1, "电视", 2, "索尼", "Sony", 2, "方案2", 2)
             )
             val catalog = Catalog()
-            val repo = RemoteRepository(context, backgroundScope)
-            val manager = IrTransmitterManager(context, backgroundScope)
+            val repo = RemoteRepository(context, backgroundScope).also { repoRef = it }
+            val manager = IrTransmitterManager(context, backgroundScope).also { managerRef = it }
             val initialDraft = PairingProgress(categoryId = 1, step = AddRemoteStep.BRAND)
             val handle = androidx.lifecycle.SavedStateHandle(
                 mapOf("pairing_progress" to Json.encodeToString(initialDraft))
@@ -677,7 +711,7 @@ class AddRemoteLifecycleTest {
             vm.searchBrand("索")
             runCurrent()
             catalog.brands.getValue("索").complete(listOf(sony))
-            runCurrent()
+            awaitUiState(vm) { !it.isLoading && it.brands == listOf(sony) }
             catalog.models.complete(models)
             vm.selectBrand(sony)
             runCurrent()
@@ -694,25 +728,22 @@ class AddRemoteLifecycleTest {
             val restoredHandle = androidx.lifecycle.SavedStateHandle(mapOf("pairing_progress" to persisted))
             val restored = AddRemoteViewModel(restoredCatalog, repo, manager, restoredHandle)
                 .also { store.put("restored", it) }
-            runCurrent()
+            awaitUiState(restored) { it.step == AddRemoteStep.WIZARD && !it.isLoading }
 
             assertEquals(AddRemoteStep.WIZARD, restored.uiState.value.step)
             assertEquals(sony, restored.uiState.value.selectedBrand)
             assertEquals("R_tv_2", restored.uiState.value.currentRemote?.remoteId)
             assertEquals("卧室索尼电视", restored.uiState.value.customRemoteName)
-            backgroundScope.coroutineContext.cancelChildren()
-        } finally { store.clear(); runCurrent(); Dispatchers.resetMain(); dir.deleteRecursively() }
+        } finally { cleanupTestResources(store, managerRef, repoRef, dir) }
     }
 
     @Test fun restoringWizardWithSearchQueryKeepsBrandListConsistentOnBack() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val dir = Files.createTempDirectory("add-remote-restore-query-").toFile()
-        val context = object : ContextWrapper(null) {
-            override fun getApplicationContext(): Context = this
-            override fun getSystemService(name: String): Any? = null
-            override fun getFilesDir() = dir
-        }
+        val context = createTestContext(dir)
         val store = androidx.lifecycle.ViewModelStore()
+        var repoRef: RemoteRepository? = null
+        var managerRef: IrTransmitterManager? = null
         try {
             val xiaomi = IrBrand(1, "小米", "Xiaomi", "xiaomi", 1)
             val sony = IrBrand(2, "索尼", "Sony", "suoni", 1)
@@ -722,8 +753,8 @@ class AddRemoteLifecycleTest {
                 brands["索"] = CompletableDeferred(listOf(sony))
                 models.complete(listOf(IrRemoteModel("R_tv_1", 1, "电视", 2, "索尼", "Sony", 1, "方案1", 1)))
             }
-            val repo = RemoteRepository(context, backgroundScope)
-            val manager = IrTransmitterManager(context, backgroundScope)
+            val repo = RemoteRepository(context, backgroundScope).also { repoRef = it }
+            val manager = IrTransmitterManager(context, backgroundScope).also { managerRef = it }
             val draft = PairingProgress(
                 categoryId = 1,
                 brandId = sony.brandIdx,
@@ -733,7 +764,7 @@ class AddRemoteLifecycleTest {
             )
             val handle = androidx.lifecycle.SavedStateHandle(mapOf("pairing_progress" to Json.encodeToString(draft)))
             val vm = AddRemoteViewModel(catalog, repo, manager, handle).also { store.put("restored", it) }
-            runCurrent()
+            awaitUiState(vm) { it.step == AddRemoteStep.WIZARD && !it.isLoading }
 
             assertEquals(AddRemoteStep.WIZARD, vm.uiState.value.step)
             assertEquals(sony, vm.uiState.value.selectedBrand)
@@ -745,19 +776,16 @@ class AddRemoteLifecycleTest {
             assertEquals(listOf(sony), vm.uiState.value.brands)
             assertEquals(listOf(sony), vm.uiState.value.brandGroupsCn?.flatMap { it.brands })
             assertEquals(listOf(sony), vm.uiState.value.brandGroupsEn?.flatMap { it.brands })
-            backgroundScope.coroutineContext.cancelChildren()
-        } finally { store.clear(); runCurrent(); Dispatchers.resetMain(); dir.deleteRecursively() }
+        } finally { cleanupTestResources(store, managerRef, repoRef, dir) }
     }
 
     @Test fun restoringConfirmFallsBackToFullCatalogWhenSelectedBrandNotInQueryResults() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val dir = Files.createTempDirectory("add-remote-restore-fallback-").toFile()
-        val context = object : ContextWrapper(null) {
-            override fun getApplicationContext(): Context = this
-            override fun getSystemService(name: String): Any? = null
-            override fun getFilesDir() = dir
-        }
+        val context = createTestContext(dir)
         val store = androidx.lifecycle.ViewModelStore()
+        var repoRef: RemoteRepository? = null
+        var managerRef: IrTransmitterManager? = null
         try {
             val sony = IrBrand(2, "索尼", "Sony", "suoni", 1)
             val catalog = Catalog().apply {
@@ -765,8 +793,8 @@ class AddRemoteLifecycleTest {
                 brands[""] = CompletableDeferred(listOf(sony))
                 models.complete(listOf(IrRemoteModel("R_tv_1", 1, "电视", 2, "索尼", "Sony", 1, "方案1", 1)))
             }
-            val repo = RemoteRepository(context, backgroundScope)
-            val manager = IrTransmitterManager(context, backgroundScope)
+            val repo = RemoteRepository(context, backgroundScope).also { repoRef = it }
+            val manager = IrTransmitterManager(context, backgroundScope).also { managerRef = it }
             val draft = PairingProgress(
                 categoryId = 1,
                 brandId = sony.brandIdx,
@@ -776,7 +804,7 @@ class AddRemoteLifecycleTest {
             )
             val handle = androidx.lifecycle.SavedStateHandle(mapOf("pairing_progress" to Json.encodeToString(draft)))
             val vm = AddRemoteViewModel(catalog, repo, manager, handle).also { store.put("restored", it) }
-            runCurrent()
+            awaitUiState(vm) { it.step == AddRemoteStep.CONFIRM && !it.isLoading }
 
             assertEquals(AddRemoteStep.CONFIRM, vm.uiState.value.step)
             assertEquals(sony, vm.uiState.value.selectedBrand)
@@ -787,19 +815,16 @@ class AddRemoteLifecycleTest {
             assertEquals(AddRemoteStep.BRAND, vm.uiState.value.step)
             assertEquals("不存在", vm.uiState.value.brandSearchQuery)
             assertTrue(vm.uiState.value.brands.isEmpty())
-            backgroundScope.coroutineContext.cancelChildren()
-        } finally { store.clear(); runCurrent(); Dispatchers.resetMain(); dir.deleteRecursively() }
+        } finally { cleanupTestResources(store, managerRef, repoRef, dir) }
     }
 
     @Test fun switchingModelsAvoidsTransientLoadingFlashCachesVisitedAndBlocksStaleActions() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val dir = Files.createTempDirectory("add-remote-switch-").toFile()
-        val context = object : ContextWrapper(null) {
-            override fun getApplicationContext(): Context = this
-            override fun getSystemService(name: String): Any? = null
-            override fun getFilesDir() = dir
-        }
+        val context = createTestContext(dir)
         val store = androidx.lifecycle.ViewModelStore()
+        var repoRef: RemoteRepository? = null
+        var managerRef: IrTransmitterManager? = null
         try {
             val brand = IrBrand(1, "测试", "Test", "test", 3)
             val models = listOf(
@@ -827,11 +852,12 @@ class AddRemoteLifecycleTest {
                     return RemoteProfile(model.remoteId, customName ?: model.remoteId, buttons = listOf(power))
                 }
             }
-            val repo = RemoteRepository(context, backgroundScope)
-            val manager = IrTransmitterManager(context, backgroundScope)
+            val repo = RemoteRepository(context, backgroundScope).also { repoRef = it }
+            val manager = IrTransmitterManager(context, backgroundScope).also { managerRef = it }
             val vm = AddRemoteViewModel(catalog, repo, manager).also { store.put("switch", it) }
             runCurrent()
-            vm.selectCategory(catalog.category); runCurrent()
+            vm.selectCategory(catalog.category)
+            awaitUiState(vm) { !it.isLoading && it.brands == listOf(brand) }
             vm.selectBrand(brand); runCurrent()
             assertEquals("R_tv_1", vm.uiState.value.currentRemote?.remoteId)
             assertEquals(1, testKeyFetches)
@@ -871,7 +897,6 @@ class AddRemoteLifecycleTest {
             runCurrent()
             assertEquals("R_tv_3", vm.uiState.value.currentRemote?.remoteId)
             assertFalse(vm.uiState.value.isLoading)
-            backgroundScope.coroutineContext.cancelChildren()
-        } finally { store.clear(); runCurrent(); Dispatchers.resetMain(); dir.deleteRecursively() }
+        } finally { cleanupTestResources(store, managerRef, repoRef, dir) }
     }
 }

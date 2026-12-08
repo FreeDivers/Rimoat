@@ -35,6 +35,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.serialization.encodeToString
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import org.qinyan.rimoat.BugFixInteractionRoborazziTest.CountingSystemVibrator
 import org.junit.Rule
 import org.junit.Test
@@ -783,9 +784,7 @@ class ExpressiveLearningRoborazziTest {
         val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
         val repository = org.qinyan.rimoat.data.RemoteRepository(context, scope)
         runBlocking { repository.awaitLoaded() }
-        val storage = java.io.File(folder, "remotes")
-        check(storage.delete())
-        storage.writeText("unavailable")
+        repository.beforeWriteForTest = { throw java.io.IOException("Simulated storage error") }
         val page = CustomRemoteWizardUiState(step = WizardStep.REVIEW, remoteName = "Saved remote",
             keyQueue = listOf(WizardKeyItem("power", "Power", status = KeyLearnStatus.LEARNED, capturedSignal = signal)))
         val vm = CustomRemoteWizardViewModel(repository = repository,
@@ -804,16 +803,17 @@ class ExpressiveLearningRoborazziTest {
             assertFalse(haptics.effects.any { it == android.os.VibrationEffect.createOneShot(12L, 100) })
             assertEquals(1, vm.uiState.value.learnedCount)
             capture("save_failed")
-            check(storage.delete())
-            check(storage.mkdir())
+            repository.beforeWriteForTest = null
             compose.onNodeWithText(app.getString(R.string.screen_save)).performClick()
             compose.waitUntil(5000) { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle(); vm.savedRemote.value != null }
             compose.waitForIdle()
             assertEquals(1, saved)
             assertEquals(1, haptics.effects.count { it == android.os.VibrationEffect.createOneShot(12L, 100) })
         } finally {
+            repository.beforeWriteForTest = null
             compose.runOnIdle { store.clear() }
-            scope.cancel()
+            runBlocking { scope.coroutineContext[kotlinx.coroutines.Job]?.cancelAndJoin() }
+            repository.close()
             folder.deleteRecursively()
         }
     }
@@ -1144,7 +1144,8 @@ class ExpressiveLearningRoborazziTest {
             assertEquals("", created?.brand)
         } finally {
             compose.runOnIdle { store.clear() }
-            scope.cancel()
+            runBlocking { scope.coroutineContext[kotlinx.coroutines.Job]?.cancelAndJoin() }
+            repository.close()
             folder.deleteRecursively()
         }
     }

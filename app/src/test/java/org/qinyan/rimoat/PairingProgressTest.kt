@@ -1,10 +1,12 @@
 package org.qinyan.rimoat
 
+import android.app.Application
 import org.qinyan.rimoat.testing.AppStringsResourceRule
 import android.content.Context
 import android.content.ContextWrapper
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.*
@@ -12,16 +14,68 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.junit.Assert.*
 import org.junit.Test
+import org.junit.runner.RunWith
 import org.qinyan.rimoat.data.*
 import org.qinyan.rimoat.data.db.*
 import org.qinyan.rimoat.hardware.IrTransmitterManager
 import org.qinyan.rimoat.ui.viewmodel.*
 import org.qinyan.rimoat.ui.components.isPowerKey
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import java.io.File
 import java.nio.file.Files
 
 @OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = Application::class)
 class PairingProgressTest {
     @get:org.junit.Rule val strings = AppStringsResourceRule()
+
+    private fun createTestContext(dir: File): Context =
+        object : ContextWrapper(RuntimeEnvironment.getApplication()) {
+            override fun getApplicationContext(): Context = this
+            override fun getSystemService(name: String): Any? = null
+            override fun getFilesDir(): File = dir
+            override fun getDatabasePath(name: String): File =
+                File(dir, "db/$name").apply { parentFile?.mkdirs() }
+        }
+
+    private suspend fun TestScope.cleanupTestResources(
+        store: ViewModelStore,
+        manager: IrTransmitterManager?,
+        repo: RemoteRepository?,
+        dir: File
+    ) {
+        withContext(NonCancellable) {
+            val vmJobs = store.keys().mapNotNull { store[it]?.viewModelScope?.coroutineContext?.get(Job) }
+            store.clear()
+            runCurrent()
+            manager?.release()
+            val bgJobs = backgroundScope.coroutineContext[Job]?.children?.toList().orEmpty()
+            backgroundScope.coroutineContext.cancelChildren()
+            (vmJobs + bgJobs).forEach { it.join() }
+            repo?.close()
+            Dispatchers.resetMain()
+            dir.deleteRecursively()
+        }
+    }
+
+    private suspend fun TestScope.awaitUiState(
+        vm: AddRemoteViewModel,
+        timeoutMs: Long = 10_000L,
+        predicate: (AddRemoteUiState) -> Boolean
+    ) {
+        val deadline = System.nanoTime() + timeoutMs * 1_000_000L
+        while (true) {
+            runCurrent()
+            if (predicate(vm.uiState.value)) return
+            check(System.nanoTime() < deadline) {
+                "Timed out waiting for AddRemoteUiState (step=${vm.uiState.value.step}, isLoading=${vm.uiState.value.isLoading})"
+            }
+            withContext(Dispatchers.Default) { delay(5) }
+        }
+    }
 
     @Test fun powerStyleFollowsStableIdentityAfterRenaming() {
         val powerKeys = setOf(ButtonKey.POWER, ButtonKey.POWER_ON, ButtonKey.POWER_OFF, ButtonKey.SECOND_POWER)
@@ -60,20 +114,19 @@ class PairingProgressTest {
     @Test fun brandPositionsResetAndProcessRestorationNeverTransmit() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val dir = Files.createTempDirectory("experience_pairing_").toFile()
-        val context = object : ContextWrapper(null) {
-            override fun getApplicationContext(): Context = this
-            override fun getSystemService(name: String): Any? = null
-            override fun getFilesDir() = dir
-        }
+        val context = createTestContext(dir)
         val store = ViewModelStore()
+        var repoRef: RemoteRepository? = null
+        var managerRef: IrTransmitterManager? = null
         try {
-            val repo = RemoteRepository(context, backgroundScope)
-            val manager = IrTransmitterManager(context, backgroundScope)
+            val repo = RemoteRepository(context, backgroundScope).also { repoRef = it }
+            val manager = IrTransmitterManager(context, backgroundScope).also { managerRef = it }
             val catalog = Catalog()
             var handle = SavedStateHandle()
             fun vm(key: String) = AddRemoteViewModel(catalog, repo, manager, handle).also { store.put(key, it) }
             var current = vm("first"); runCurrent()
-            current.selectCategory(catalog.category); runCurrent()
+            current.selectCategory(catalog.category)
+            awaitUiState(current) { !it.isLoading && it.brands == catalog.brands }
             current.selectBrand(catalog.brands[0]); runCurrent()
             current.nextModel(); runCurrent()
             assertEquals("1:2", current.uiState.value.currentRemote?.remoteId)
@@ -87,7 +140,8 @@ class PairingProgressTest {
             current.updateCustomName("experience_ユーザー"); runCurrent()
             val serialized = checkNotNull(handle.get<String>("pairing_progress"))
             handle = SavedStateHandle(mapOf("pairing_progress" to serialized))
-            current = vm("restored"); runCurrent()
+            current = vm("restored")
+            awaitUiState(current) { it.step == AddRemoteStep.WIZARD && !it.isLoading }
             assertEquals(AddRemoteStep.WIZARD, current.uiState.value.step)
             assertEquals("1:2", current.uiState.value.currentRemote?.remoteId)
             assertEquals("experience_ユーザー", current.uiState.value.customRemoteName)
@@ -98,63 +152,64 @@ class PairingProgressTest {
             assertEquals(0, current.uiState.value.currentRemoteIndex)
             current.reset(); runCurrent()
             assertEquals(AddRemoteStep.CATEGORY, current.uiState.value.step)
-            current.selectCategory(catalog.category); runCurrent()
+            current.selectCategory(catalog.category)
+            awaitUiState(current) { !it.isLoading && it.brands == catalog.brands }
             current.selectBrand(catalog.brands[0]); runCurrent()
             assertEquals(0, current.uiState.value.currentRemoteIndex)
-        } finally { store.clear(); runCurrent(); backgroundScope.coroutineContext.cancelChildren(); Dispatchers.resetMain(); dir.deleteRecursively() }
+        } finally { cleanupTestResources(store, managerRef, repoRef, dir) }
     }
 
     @Test fun confirmedRecordRestoresOnlyForUnchangedSignal() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val dir = Files.createTempDirectory("experience_records_").toFile()
-        val context = object : ContextWrapper(null) {
-            override fun getApplicationContext(): Context = this
-            override fun getSystemService(name: String): Any? = null
-            override fun getFilesDir() = dir
-        }
+        val context = createTestContext(dir)
         val store = ViewModelStore()
+        var repoRef: RemoteRepository? = null
+        var managerRef: IrTransmitterManager? = null
         try {
             val catalog = Catalog()
             val button = catalog.button("1:2")
             val draft = PairingProgress(1,1,AddRemoteStep.WIZARD, brands = mapOf("1:1" to
                 BrandProgress("1:2", "experience_record", mapOf("1:2" to mapOf(button.id to pairingFingerprint(button))))))
-            val manager = IrTransmitterManager(context, backgroundScope)
-            val repo = RemoteRepository(context, backgroundScope)
+            val manager = IrTransmitterManager(context, backgroundScope).also { managerRef = it }
+            val repo = RemoteRepository(context, backgroundScope).also { repoRef = it }
             fun restore(key: String) = AddRemoteViewModel(catalog, repo, manager,
                 SavedStateHandle(mapOf("pairing_progress" to Json.encodeToString(draft)))).also { store.put(key,it) }
-            val good = restore("good"); runCurrent()
+            val good = restore("good")
+            awaitUiState(good) { it.step == AddRemoteStep.WIZARD && !it.isLoading }
             assertEquals(setOf(button.id), good.uiState.value.verifiedFunctions)
             good.nextModel(); runCurrent(); assertTrue(good.uiState.value.verifiedFunctions.isEmpty())
             good.prevModel(); runCurrent(); assertEquals(setOf(button.id), good.uiState.value.verifiedFunctions)
             catalog.changed = true
-            val changed = restore("changed"); runCurrent()
+            val changed = restore("changed")
+            awaitUiState(changed) { it.step == AddRemoteStep.WIZARD && !it.isLoading }
             assertTrue(changed.uiState.value.verifiedFunctions.isEmpty())
             assertEquals(0, manager.mockTransmitter.transmitCount.value)
-        } finally { store.clear(); runCurrent(); backgroundScope.coroutineContext.cancelChildren(); Dispatchers.resetMain(); dir.deleteRecursively() }
+        } finally { cleanupTestResources(store, managerRef, repoRef, dir) }
     }
     @Test fun observationsSurviveActiveSessionProcessRestorationAndMockCannotConfirm() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val dir = Files.createTempDirectory("experience_pairing_observations_").toFile()
-        val context = object : ContextWrapper(null) {
-            override fun getApplicationContext(): Context = this
-            override fun getSystemService(name: String): Any? = null
-            override fun getFilesDir() = dir
-        }
+        val context = createTestContext(dir)
         val store = ViewModelStore()
+        var repoRef: RemoteRepository? = null
+        var managerRef: IrTransmitterManager? = null
         try {
             val catalog = Catalog()
             val button = catalog.button("1:2")
             val draft = PairingProgress(1, 1, AddRemoteStep.WIZARD, brands = mapOf("1:1" to
                 BrandProgress(remoteId = "1:2", observations = mapOf("1:2" to mapOf(button.id to
                     PairingObservation(pairingFingerprint(button), PairingResult.INVALID, sent = true))))))
-            val manager = IrTransmitterManager(context, backgroundScope)
-            val repo = RemoteRepository(context, backgroundScope)
+            val manager = IrTransmitterManager(context, backgroundScope).also { managerRef = it }
+            val repo = RemoteRepository(context, backgroundScope).also { repoRef = it }
             var handle = SavedStateHandle(mapOf("pairing_progress" to Json.encodeToString(draft)))
             fun restored(name: String) = AddRemoteViewModel(catalog, repo, manager, handle).also { store.put(name, it) }
-            val first = restored("first"); runCurrent()
+            val first = restored("first")
+            awaitUiState(first) { it.step == AddRemoteStep.WIZARD && !it.isLoading }
             assertEquals(PairingResult.INVALID, first.uiState.value.observations[button.id]?.result)
             handle = SavedStateHandle(mapOf("pairing_progress" to checkNotNull(handle.get<String>("pairing_progress"))))
-            val second = restored("second"); runCurrent()
+            val second = restored("second")
+            awaitUiState(second) { it.step == AddRemoteStep.WIZARD && !it.isLoading }
             assertEquals(AddRemoteStep.WIZARD, second.uiState.value.step)
             assertEquals("1:2", second.uiState.value.currentRemote?.remoteId)
             assertEquals(PairingResult.INVALID, second.uiState.value.observations[button.id]?.result)
@@ -179,7 +234,7 @@ class PairingProgressTest {
             second.reset(); runCurrent()
             assertEquals(AddRemoteStep.CATEGORY, second.uiState.value.step)
             assertNull(handle.get<String>("pairing_progress"))
-        } finally { store.clear(); runCurrent(); backgroundScope.coroutineContext.cancelChildren(); Dispatchers.resetMain(); dir.deleteRecursively() }
+        } finally { cleanupTestResources(store, managerRef, repoRef, dir) }
     }
 
     @Test fun distinguishingKeysIncludeNecAddressFormat() {
@@ -207,19 +262,18 @@ class PairingProgressTest {
     @Test fun coldEntryAlwaysStartsAtCategoryEvenIfStaleDiskDraftExists() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val dir = Files.createTempDirectory("experience_pairing_cold_").toFile()
-        val context = object : ContextWrapper(null) {
-            override fun getApplicationContext(): Context = this
-            override fun getSystemService(name: String): Any? = null
-            override fun getFilesDir() = dir
-        }
+        val context = createTestContext(dir)
         val owner = ViewModelStore()
+        var repoRef: RemoteRepository? = null
+        var managerRef: IrTransmitterManager? = null
         try {
             val catalog = Catalog()
             val draft = PairingProgress(1, 1, AddRemoteStep.WIZARD, brands = mapOf("1:1" to BrandProgress("1:3")))
             dir.resolve("pairing-progress.json").writeText(Json.encodeToString(draft))
-            val manager = IrTransmitterManager(context, backgroundScope)
+            val manager = IrTransmitterManager(context, backgroundScope).also { managerRef = it }
+            val repo = RemoteRepository(context, backgroundScope).also { repoRef = it }
             val handle = SavedStateHandle()
-            val vm = AddRemoteViewModel(catalog, RemoteRepository(context, backgroundScope), manager, handle)
+            val vm = AddRemoteViewModel(catalog, repo, manager, handle)
                 .also { owner.put("cold", it) }
             vm.uiState.first { !it.isLoading }
             assertEquals(AddRemoteStep.CATEGORY, vm.uiState.value.step)
@@ -228,18 +282,16 @@ class PairingProgressTest {
             assertNull(handle.get<String>("pairing_progress"))
             assertFalse(vm.uiState.value.canConfirmTest)
             assertEquals(0, manager.mockTransmitter.transmitCount.value)
-        } finally { owner.clear(); runCurrent(); backgroundScope.coroutineContext.cancelChildren(); Dispatchers.resetMain(); dir.deleteRecursively() }
+        } finally { cleanupTestResources(owner, managerRef, repoRef, dir) }
     }
 
     @Test fun savedBrandsAreBoundedAndFingerprintIsCompact() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val dir = Files.createTempDirectory("experience_pairing_cap_").toFile()
-        val context = object : ContextWrapper(null) {
-            override fun getApplicationContext(): Context = this
-            override fun getSystemService(name: String): Any? = null
-            override fun getFilesDir() = dir
-        }
+        val context = createTestContext(dir)
         val owner = ViewModelStore()
+        var repoRef: RemoteRepository? = null
+        var managerRef: IrTransmitterManager? = null
         try {
             val brands = (1..7).map { IrBrand(it, "Brand$it", "Brand$it", "b$it", 3) }
             val catalog = object : IrCatalog {
@@ -261,10 +313,13 @@ class PairingProgressTest {
             assertNotEquals(fp1, fp2)
 
             val handle = SavedStateHandle()
-            val vm = AddRemoteViewModel(catalog, RemoteRepository(context, backgroundScope), IrTransmitterManager(context, backgroundScope), handle)
+            val repo = RemoteRepository(context, backgroundScope).also { repoRef = it }
+            val manager = IrTransmitterManager(context, backgroundScope).also { managerRef = it }
+            val vm = AddRemoteViewModel(catalog, repo, manager, handle)
                 .also { owner.put("cap", it) }
             runCurrent()
-            vm.selectCategory(catalog.category); runCurrent()
+            vm.selectCategory(catalog.category)
+            awaitUiState(vm) { !it.isLoading && it.brands == brands }
             for (brand in brands) {
                 vm.selectBrand(brand); runCurrent()
                 vm.nextModel(); runCurrent()
@@ -275,7 +330,7 @@ class PairingProgressTest {
             assertFalse("1:1" in decoded.brands)
             assertFalse("1:2" in decoded.brands)
             assertTrue("1:7" in decoded.brands)
-        } finally { owner.clear(); runCurrent(); backgroundScope.coroutineContext.cancelChildren(); Dispatchers.resetMain(); dir.deleteRecursively() }
+        } finally { cleanupTestResources(owner, managerRef, repoRef, dir) }
     }
 
 }

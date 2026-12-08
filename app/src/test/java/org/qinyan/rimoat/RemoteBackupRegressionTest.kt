@@ -1,23 +1,81 @@
 package org.qinyan.rimoat
 
-import org.qinyan.rimoat.testing.AppStringsResourceRule
+import android.app.Application
 import android.content.ContextWrapper
 import android.content.SharedPreferences
-import org.qinyan.rimoat.data.*
 import kotlinx.coroutines.*
+import kotlinx.serialization.json.Json
 import org.junit.Assert.*
+import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.qinyan.rimoat.data.*
+import org.qinyan.rimoat.testing.AppStringsResourceRule
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 import java.io.File
-import java.nio.file.Files
 import java.lang.reflect.Proxy
+import java.nio.file.Files
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = Application::class)
 class RemoteBackupRegressionTest {
-    @get:org.junit.Rule val strings = AppStringsResourceRule()
+    @get:Rule val strings = AppStringsResourceRule()
 
-    private val profile = LegacyRemoteMigration.normalizeKeys(RemoteProfile("personal", "卧室美的空调", brand = "美的", category = DeviceCategory.AC,
-        room = "卧室", sourceRemoteId = "R_air_40_1", acProtocolId = 27,
-        verifiedFunctions = listOf("开机", "升温"), lastUsedAt = 123, updatedAt = 1L,
-        buttons = listOf(RemoteButton("learned", "自学按键", frequencyHz = 39500, rawPattern = listOf(9000, -4500, 560)))))
+    private val profile = LegacyRemoteMigration.normalizeKeys(
+        RemoteProfile(
+            "personal", "卧室美的空调", brand = "美的", category = DeviceCategory.AC,
+            room = "卧室", sourceRemoteId = "R_air_40_1", acProtocolId = 27,
+            verifiedFunctions = listOf("开机", "升温"), lastUsedAt = 123, updatedAt = 1L,
+            buttons = listOf(RemoteButton("learned", "自学按键", frequencyHz = 39500, rawPattern = listOf(9000, -4500, 560)))
+        )
+    )
+
+    private fun strictReadOnlyPreferences(): SharedPreferences = Proxy.newProxyInstance(
+        SharedPreferences::class.java.classLoader,
+        arrayOf(SharedPreferences::class.java)
+    ) { _, method, args ->
+        when (method.name) {
+            "getBoolean", "getString" -> args!![1]
+            else -> error("Unexpected preference mutation or access: ${method.name}")
+        }
+    } as SharedPreferences
+
+    private fun isolatedContext(dir: File, preferences: SharedPreferences? = null) =
+        object : ContextWrapper(RuntimeEnvironment.getApplication()) {
+            override fun getFilesDir() = dir
+            override fun getSharedPreferences(name: String, mode: Int): SharedPreferences =
+                preferences ?: super.getSharedPreferences(name, mode)
+        }
+
+    private fun readRemoteRow(repo: RemoteRepository, id: String): List<Any?> {
+        val db = repo.openDatabaseForTest().openHelper.writableDatabase
+        return db.query(
+            """
+            SELECT id, name, brand, category, room, isFavorite, updatedAt, lastUsedAt, lastSentAt,
+                   sourceRemoteId, acProtocolId, acSettingsJson, useStaticAcButtons,
+                   verifiedFunctionsJson, catalogVersion, panelLayoutJson, applianceType,
+                   keySchemaVersion, brandIdx, buttonsJson
+            FROM remotes
+            WHERE id = ?
+            """.trimIndent(),
+            arrayOf(id)
+        ).use { cursor ->
+            check(cursor.moveToFirst()) { "Missing remote row: $id" }
+            List(cursor.columnCount) { index ->
+                if (cursor.isNull(index)) null else cursor.getString(index)
+            }
+        }
+    }
+
+    private fun countTrashRow(repo: RemoteRepository, entryId: String): Int {
+        val db = repo.openDatabaseForTest().openHelper.writableDatabase
+        return db.query("SELECT COUNT(*) FROM trash_remotes WHERE entryId = ?", arrayOf(entryId)).use { cursor ->
+            check(cursor.moveToFirst())
+            cursor.getInt(0)
+        }
+    }
 
     @Test fun backupKeepsLearningMetadataAndOriginalCarrier() {
         assertEquals(profile, RemoteBackupCodec.decode(RemoteBackupCodec.encode(listOf(profile))).single())
@@ -38,13 +96,15 @@ class RemoteBackupRegressionTest {
         assertEquals(listOf(profile), decoded.remotes)
         assertEquals(listOf("客厅", profile.room), decoded.rooms)
 
-        val singleProfileJson = kotlinx.serialization.json.Json.encodeToString(RemoteProfile.serializer(), profile)
+        val singleProfileJson = Json.encodeToString(RemoteProfile.serializer(), profile)
         assertEquals(listOf(profile), RemoteBackupCodec.decode("\uFEFF$singleProfileJson"))
     }
 
     @Test fun rejectsTraversalDuplicateIdsInvalidSignalsAndUnsupportedVersions() {
-        val invalid = listOf(profile.copy(id = "../outside"), profile.copy(name = ""),
-            profile.copy(buttons = listOf(RemoteButton("bad", "错误", rawPattern = listOf(Int.MIN_VALUE)))))
+        val invalid = listOf(
+            profile.copy(id = "../outside"), profile.copy(name = ""),
+            profile.copy(buttons = listOf(RemoteButton("bad", "错误", rawPattern = listOf(Int.MIN_VALUE))))
+        )
         invalid.forEach { assertTrue(runCatching { RemoteBackupCodec.decode(RemoteBackupCodec.encode(listOf(it))) }.isFailure) }
         assertTrue(runCatching { RemoteBackupCodec.decode(RemoteBackupCodec.encode(listOf(profile, profile))) }.isFailure)
         val future = RemoteBackupCodec.encode(listOf(profile)).replace("\"version\": 2", "\"version\": 999")
@@ -55,52 +115,73 @@ class RemoteBackupRegressionTest {
     private fun storage(block: suspend (RemoteRepository, File, CoroutineScope) -> Unit) = runBlocking {
         val dir = Files.createTempDirectory("rimoat-backup-").toFile()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        val preferences = Proxy.newProxyInstance(SharedPreferences::class.java.classLoader,
-            arrayOf(SharedPreferences::class.java)) { _, method, args ->
-            when (method.name) {
-                "getBoolean" -> args!![1]
-                else -> error("Unexpected preference mutation or access: ${method.name}")
-            }
-        } as SharedPreferences
-        val context = object : ContextWrapper(null) {
-            override fun getFilesDir() = dir
-            override fun getSharedPreferences(name: String, mode: Int) = preferences
-        }
+        val context = isolatedContext(dir, strictReadOnlyPreferences())
+        var repo: RemoteRepository? = null
         try {
-            val repo = RemoteRepository(context, scope); repo.loadAllRemotes()
+            repo = RemoteRepository(context, scope)
+            repo.awaitLoaded()
             block(repo, dir, scope)
-        } finally { scope.coroutineContext.job.cancelAndJoin(); dir.deleteRecursively() }
+        } finally {
+            scope.coroutineContext.job.cancelAndJoin()
+            repo?.close()
+            dir.deleteRecursively()
+        }
     }
 
-    @Test fun mergeCannotOverwriteExistingDataAndCopiesRemainIndependent() = storage { repo, dir, _ ->
+    @Test fun mergeCannotOverwriteExistingDataAndCopiesRemainIndependent() = storage { repo, _, _ ->
         repo.saveRemote(profile)
-        val original = File(dir, "remotes/personal.json").readText()
+        val original = readRemoteRow(repo, profile.id)
         assertEquals(0, repo.importRemotes(listOf(profile.copy(name = "不应覆盖")), ImportMode.MERGE))
-        assertEquals(original, File(dir, "remotes/personal.json").readText())
+        assertEquals(original, readRemoteRow(repo, profile.id))
         assertEquals(1, repo.importRemotes(listOf(profile), ImportMode.COPIES))
         assertEquals(2, repo.remotes.value.count { it.sourceRemoteId == profile.sourceRemoteId })
+        assertEquals(original, readRemoteRow(repo, profile.id))
     }
 
-    @Test fun deletedDataCanBeRestoredAfterRestartWithoutLosingSignals() = storage { repo, dir, scope ->
+    @Test fun deletedDataCanBeRestoredAfterRestartWithoutLosingSignals() = storage { repo, dir, _ ->
         repo.saveRemote(profile); repo.deleteRemote(profile.id)
         assertNull(repo.getRemote(profile.id))
-        val context = object : ContextWrapper(null) { override fun getFilesDir() = dir }
-        val restarted = RemoteRepository(context, scope); restarted.loadAllRemotes()
-        assertEquals(profile.buttons, restarted.deletedRemotes().single().buttons)
-        restarted.restoreDeleted(profile.id)
-        assertEquals(profile.buttons, restarted.getRemote(profile.id)!!.buttons)
-        assertTrue(restarted.deletedRemotes().isEmpty())
+        val restartScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val restarted = RemoteRepository(isolatedContext(dir), restartScope)
+        try {
+            restarted.awaitLoaded()
+            assertEquals(profile.buttons, restarted.deletedRemotes().single().buttons)
+            restarted.restoreDeleted(profile.id)
+            assertEquals(profile.buttons, restarted.getRemote(profile.id)!!.buttons)
+            assertTrue(restarted.deletedRemotes().isEmpty())
+        } finally {
+            restartScope.coroutineContext.job.cancelAndJoin()
+            restarted.close()
+        }
     }
 
-    @Test fun interruptedImportRollsBackOnlyNewFilesOnRestart() = storage { repo, dir, _ ->
-        repo.saveRemote(profile)
-        val original = File(dir, "remotes/personal.json").readText()
-        File(dir, "remotes/partial.json").writeText(original.replace("personal", "partial"))
-        File(dir, "remotes/.import-pending.json").writeText("[\"partial\"]")
-        repo.loadAllRemotes()
-        assertFalse(File(dir, "remotes/partial.json").exists())
-        assertEquals(original, File(dir, "remotes/personal.json").readText())
-        assertNotNull(repo.getRemote(profile.id))
+    @Test fun interruptedImportRollsBackOnlyNewFilesOnRestart() = runBlocking {
+        val dir = Files.createTempDirectory("rimoat-backup-recovery-").toFile()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val context = isolatedContext(dir, strictReadOnlyPreferences())
+        var repo: RemoteRepository? = null
+        try {
+            val codec = Json { encodeDefaults = true }
+            val remotesDir = File(dir, "remotes").apply { mkdirs() }
+            File(remotesDir, "personal.json").writeText(codec.encodeToString(RemoteProfile.serializer(), profile))
+            File(remotesDir, "partial.json").writeText(
+                codec.encodeToString(RemoteProfile.serializer(), profile.copy(id = "partial", name = "部分导入"))
+            )
+            File(remotesDir, ".import-pending.json").writeText("[\"partial\"]")
+
+            repo = RemoteRepository(context, scope)
+            repo.awaitLoaded()
+            assertFalse(File(remotesDir, "partial.json").exists())
+            assertFalse(File(remotesDir, "personal.json").exists())
+            assertFalse(File(remotesDir, ".import-pending.json").exists())
+            assertNull(repo.getRemote("partial"))
+            assertEquals(profile, repo.getRemote(profile.id))
+            assertEquals(listOf(profile.id), repo.remotes.value.map { it.id })
+        } finally {
+            scope.coroutineContext.job.cancelAndJoin()
+            repo?.close()
+            dir.deleteRecursively()
+        }
     }
 
     @Test fun relearningInvalidatesOnlyTheChangedFunctionsConfirmation() = storage { repo, _, _ ->
@@ -115,7 +196,8 @@ class RemoteBackupRegressionTest {
         for (static in listOf(false, true)) {
             repo.saveRemote(profile.copy(useStaticAcButtons = static))
             val learned = profile.buttons.single().withLearnedSignal(
-                org.qinyan.rimoat.hardware.IrSignal.Raw(39500, intArrayOf(1200, 600, 600)))
+                org.qinyan.rimoat.hardware.IrSignal.Raw(39500, intArrayOf(1200, 600, 600))
+            )
             repo.updateButton(profile.id, learned)
             repo.loadAllRemotes()
             val saved = repo.getRemote(profile.id)!!
@@ -126,15 +208,13 @@ class RemoteBackupRegressionTest {
         }
     }
 
-    @Test fun acStateAndRecentUsePersistWithoutChangingDefaultOrder() = storage { repo, dir, _ ->
-        val older = profile.copy(updatedAt = 100, lastSentAt = 0)
-        val newer = profile.copy(id = "newer", name = "Other AC", updatedAt = 200)
+    @Test fun acStateAndRecentUsePersistWithoutChangingDefaultOrder() = storage { repo, _, _ ->
+        val older = profile.copy(updatedAt = 100L, lastSentAt = 0L)
+        val newer = profile.copy(id = "newer", name = "Other AC", updatedAt = 200L)
         repo.saveRemote(older)
         repo.saveRemote(newer)
-        val codec = kotlinx.serialization.json.Json
-        for (remote in listOf(older, newer)) {
-            File(dir, "remotes/${remote.id}.json").writeText(codec.encodeToString(RemoteProfile.serializer(), remote))
-        }
+        repo.setUpdatedAtForTest(older.id, 100L)
+        repo.setUpdatedAtForTest(newer.id, 200L)
         repo.loadAllRemotes()
         val order = listOf(newer.id, older.id)
         assertEquals(order, repo.remotes.value.map { it.id })
@@ -145,7 +225,7 @@ class RemoteBackupRegressionTest {
         repo.loadAllRemotes()
         assertEquals(order, repo.remotes.value.map { it.id })
         val saved = repo.getRemote(older.id)!!
-        assertEquals(100, saved.updatedAt)
+        assertEquals(100L, saved.updatedAt)
         assertEquals(settings, saved.acSettings)
         assertTrue(saved.lastSentAt > 0)
         assertTrue(saved.lastUsedAt > older.lastUsedAt)
@@ -153,7 +233,7 @@ class RemoteBackupRegressionTest {
         assertEquals(older.id, repo.remotes.value.maxBy { it.lastUsedAt }.id)
         repo.updateDetails(older.id, "Renamed AC", older.room)
         assertEquals(older.id, repo.remotes.value.first().id)
-        assertTrue(repo.getRemote(older.id)!!.updatedAt > 200)
+        assertTrue(repo.getRemote(older.id)!!.updatedAt > 200L)
     }
 
     @Test fun renameAndRecentUsePersistWithoutRewritingRemoteSignals() = storage { repo, _, _ ->
@@ -166,6 +246,7 @@ class RemoteBackupRegressionTest {
         assertTrue(saved.lastUsedAt > 123); assertEquals(profile.buttons, saved.buttons)
         assertEquals(profile.verifiedFunctions, saved.verifiedFunctions)
     }
+
     @Test fun repeatedDeletionPreservesEachVersionAndRestoresTheSelectedOne() = storage { repo, _, _ ->
         repo.saveRemote(profile)
         repo.deleteRemote(profile.id)
@@ -188,20 +269,27 @@ class RemoteBackupRegressionTest {
         assertNull(repo.getRemote(profile.id))
     }
 
-    @Test fun permanentDeletionRemovesOnlySelectedVersionAndSurvivesRestart() = storage { repo, dir, scope ->
+    @Test fun permanentDeletionRemovesOnlySelectedVersionAndSurvivesRestart() = storage { repo, dir, _ ->
         repo.saveRemote(profile); repo.deleteRemote(profile.id)
         repo.saveRemote(profile.copy(name = "待删除版本")); repo.deleteRemote(profile.id)
         repo.saveRemote(profile.copy(name = "正在使用的版本"))
-        val original = File(dir, "remotes/personal.json").readBytes()
+        val original = readRemoteRow(repo, profile.id)
         val selected = repo.deletedEntries().first { it.profile.name == "待删除版本" }
         repo.permanentlyDelete(selected.entryId)
-        assertArrayEquals(original, File(dir, "remotes/personal.json").readBytes())
+        assertEquals(original, readRemoteRow(repo, profile.id))
         assertEquals(profile.name, repo.deletedEntries().single().profile.name)
-        assertFalse(File(dir, "remotes/.trash/${selected.entryId}").exists())
-        val restarted = RemoteRepository(object : ContextWrapper(null) { override fun getFilesDir() = dir }, scope)
-        restarted.loadAllRemotes()
-        assertEquals(profile.name, restarted.deletedEntries().single().profile.name)
-        assertEquals("正在使用的版本", restarted.getRemote(profile.id)?.name)
+        assertEquals(0, countTrashRow(repo, selected.entryId))
+
+        val restartScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val restarted = RemoteRepository(isolatedContext(dir), restartScope)
+        try {
+            restarted.awaitLoaded()
+            assertEquals(profile.name, restarted.deletedEntries().single().profile.name)
+            assertEquals("正在使用的版本", restarted.getRemote(profile.id)?.name)
+        } finally {
+            restartScope.coroutineContext.job.cancelAndJoin()
+            restarted.close()
+        }
     }
 
     @Test fun permanentDeletionRejectsUnknownPathsAndLeavesTrashUnchanged() = storage { repo, dir, _ ->
@@ -217,5 +305,4 @@ class RemoteBackupRegressionTest {
         assertTrue(repo.deletedEntries().isEmpty())
         assertTrue(runCatching { repo.permanentlyDelete(original.entryId) }.isFailure)
     }
-
 }

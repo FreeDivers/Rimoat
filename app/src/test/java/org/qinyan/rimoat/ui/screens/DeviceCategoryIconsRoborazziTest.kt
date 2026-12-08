@@ -21,7 +21,6 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelStore
 import com.github.takahirom.roborazzi.*
-import java.io.File
 import java.util.TimeZone
 import kotlinx.coroutines.*
 import kotlinx.serialization.encodeToString
@@ -68,7 +67,8 @@ class DeviceCategoryIconsRoborazziTest {
     private val job = SupervisorJob()
     private val scope = CoroutineScope(job + Dispatchers.IO)
     private val store = ViewModelStore()
-    private val repository by lazy { RemoteRepository(app, scope) }
+    private val repositoryLazy = lazy { RemoteRepository(app, scope) }
+    private val repository by repositoryLazy
     private lateinit var transmitter: IrTransmitterManager
     private val options = RoborazziOptions(
         recordOptions = RoborazziOptions.RecordOptions(imageIoFormat = LosslessWebPImageIoFormat())
@@ -88,6 +88,7 @@ class DeviceCategoryIconsRoborazziTest {
         compose.runOnUiThread { store.clear() }
         if (::transmitter.isInitialized) transmitter.release()
         runBlocking { job.cancelAndJoin() }
+        if (repositoryLazy.isInitialized()) repository.close()
     }
 
     private fun viewModel(): PageViewModelFixture {
@@ -293,10 +294,7 @@ class DeviceCategoryIconsRoborazziTest {
         compose.waitForIdle()
         waitFor { repository.remotes.value.none { it.id == stb.id } }
         val deleted = runBlocking { repository.deletedEntries().single() }
-        val trashDirectory = File(app.filesDir, "remotes/.trash")
-        assertTrue(File(trashDirectory, deleted.entryId).renameTo(
-            File(trashDirectory, "${stb.id}-1600000000000-fixture.json")
-        ))
+        runBlocking { repository.setTrashDeletedAtForTest(deleted.entryId, 1_600_000_000_000L) }
         compose.runOnIdle { page = 1 }
         waitFor { vm.trashModel.trash.value?.size == 1 }
         compose.onNodeWithText(stb.name).assertIsDisplayed()

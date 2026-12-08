@@ -1,5 +1,6 @@
 package org.qinyan.rimoat
 
+import android.app.Application
 import org.qinyan.rimoat.testing.AppStringsResourceRule
 import org.qinyan.rimoat.data.*
 import org.qinyan.rimoat.hardware.IrSignal
@@ -7,6 +8,8 @@ import org.qinyan.rimoat.i18n.UiText
 import org.qinyan.rimoat.ui.viewmodel.RemoteControlViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.*
 import kotlinx.coroutines.withContext
@@ -16,8 +19,15 @@ import org.junit.After
 import org.junit.Before
 import org.junit.Test
 import org.junit.Assert.*
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import java.io.File
 
 @OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = Application::class)
 class RemoteControlViewModelTest {
     @get:org.junit.Rule val strings = AppStringsResourceRule()
 
@@ -340,14 +350,17 @@ class RemoteControlViewModelTest {
 
     @Test fun saveLearnedButtonCompletesPersistenceAfterViewModelCleared() = runTest(dispatcher) {
         val dir = java.nio.file.Files.createTempDirectory("remote-save-learned-").toFile()
-        val context = object : android.content.ContextWrapper(null) {
+        val context = object : android.content.ContextWrapper(RuntimeEnvironment.getApplication()) {
             override fun getApplicationContext() = this
             override fun getFilesDir() = dir
+            override fun getDatabasePath(name: String): File =
+                File(dir, "db/$name").apply { parentFile?.mkdirs() }
             override fun getSystemService(name: String): Any? = null
         }
         val repoScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
+        var repoRef: RemoteRepository? = null
         try {
-            val repo = RemoteRepository(context, repoScope)
+            val repo = RemoteRepository(context, repoScope).also { repoRef = it }
             repo.awaitLoaded()
             val button = RemoteButton("power", "电源", signalType = SignalType.NEC, necAddress = 0x10, necCommand = 0x20)
             val savedProfile = RemoteProfile("tv_save_clear", "客厅电视", category = DeviceCategory.TV, buttons = listOf(button))
@@ -377,8 +390,12 @@ class RemoteControlViewModelTest {
             assertEquals(39500, persisted.frequencyHz)
             assertEquals(learned.patternMicros.toList(), persisted.rawPattern)
         } finally {
-            repoScope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
-            dir.deleteRecursively()
+            withContext(NonCancellable) {
+                clearViewModelsAndAwait(stores, dispatcher)
+                repoScope.coroutineContext[kotlinx.coroutines.Job]?.cancelAndJoin()
+                repoRef?.close()
+                dir.deleteRecursively()
+            }
         }
     }
 

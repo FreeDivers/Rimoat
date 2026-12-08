@@ -1,5 +1,6 @@
 package org.qinyan.rimoat
 
+import android.app.Application
 import android.content.ContextWrapper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -13,6 +14,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.RunWith
 import org.qinyan.rimoat.data.AcAction
 import org.qinyan.rimoat.data.DeviceCategory
 import org.qinyan.rimoat.data.FlipperIrExporter
@@ -31,8 +33,13 @@ import org.qinyan.rimoat.hardware.IrSignal
 import org.qinyan.rimoat.i18n.UiText
 import org.qinyan.rimoat.i18n.UiTextException
 import org.qinyan.rimoat.testing.AppStringsResourceRule
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 import java.nio.file.Files
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = Application::class)
 class IrFormatMigrationTest {
     @get:Rule val strings = AppStringsResourceRule()
 
@@ -250,11 +257,12 @@ class IrFormatMigrationTest {
     fun repositoryExportFlipperIrMatchesExporterOutput() = runBlocking {
         val dir = Files.createTempDirectory("rimoat-flipper-export-").toFile()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        val context = object : ContextWrapper(null) {
+        val context = object : ContextWrapper(RuntimeEnvironment.getApplication()) {
             override fun getFilesDir() = dir
         }
+        var repoRef: RemoteRepository? = null
         try {
-            val repo = RemoteRepository(context, scope)
+            val repo = RemoteRepository(context, scope).also { repoRef = it }
             repo.awaitLoaded()
             val profile = RemoteProfile(
                 id = "repo_tv",
@@ -267,6 +275,7 @@ class IrFormatMigrationTest {
             assertEquals(FlipperIrExporter.encode(profile), exported)
         } finally {
             scope.coroutineContext[Job]!!.cancelAndJoin()
+            repoRef?.close()
             dir.deleteRecursively()
         }
     }

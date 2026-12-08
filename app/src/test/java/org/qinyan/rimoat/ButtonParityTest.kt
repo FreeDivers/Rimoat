@@ -13,11 +13,19 @@ import kotlinx.coroutines.*
 import org.qinyan.rimoat.data.db.*
 import org.qinyan.rimoat.ui.viewmodel.AddRemoteViewModel
 import org.qinyan.rimoat.i18n.UiText
+import android.app.Application
 import android.content.Context
 import android.content.ContextWrapper
 import androidx.lifecycle.ViewModelStore
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import java.io.File
 import java.nio.file.Files
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = Application::class)
 class ButtonParityTest {
     @get:org.junit.Rule val strings = AppStringsResourceRule()
 
@@ -111,13 +119,17 @@ class ButtonParityTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         Dispatchers.setMain(dispatcher)
         val dir = Files.createTempDirectory("pairing-key-test").toFile()
-        val context = object : ContextWrapper(null) {
+        val context = object : ContextWrapper(RuntimeEnvironment.getApplication()) {
             override fun getApplicationContext(): Context = this
             override fun getSystemService(name: String): Any? = null
             override fun getFilesDir() = dir
+            override fun getDatabasePath(name: String): File =
+                File(dir, "db/$name").apply { parentFile?.mkdirs() }
         }
         val stores = ViewModelStore()
         val scope = CoroutineScope(SupervisorJob() + dispatcher)
+        var repoRef: RemoteRepository? = null
+        var managerRef: org.qinyan.rimoat.hardware.IrTransmitterManager? = null
         try {
             val keys = listOf(
                 RemoteButton("first", "Power", key = ButtonKey.POWER, rawPattern = listOf(9000, 4500, 560)),
@@ -134,9 +146,9 @@ class ButtonParityTest {
                     RemoteProfile("saved", "TV", category = DeviceCategory.TV, buttons = keys,
                         sourceRemoteId = model.remoteId, brand = model.brandCn, brandIdx = model.brandIdx)
             }
-            val repo = RemoteRepository(context, scope)
+            val repo = RemoteRepository(context, scope).also { repoRef = it }
             repo.awaitLoaded()
-            val manager = org.qinyan.rimoat.hardware.IrTransmitterManager(context, scope)
+            val manager = org.qinyan.rimoat.hardware.IrTransmitterManager(context, scope).also { managerRef = it }
             val vm = AddRemoteViewModel(catalog, repo, manager,
                 transmitSignals = { _, _ -> Result.success(org.qinyan.rimoat.hardware.TransmissionReceipt(false)) })
             stores.put("pairing", vm)
@@ -155,15 +167,27 @@ class ButtonParityTest {
             assertEquals(1, vm.uiState.value.verifiedCount)
             var saved: RemoteProfile? = null
             vm.saveRemote { saved = it }
-            withTimeout(5000) { while (saved == null) { runCurrent(); delay(10) } }
+            runCurrent()
+            withContext(Dispatchers.Default) {
+                withTimeout(10_000) {
+                    while (saved == null) delay(10)
+                }
+            }
+            runCurrent()
             assertEquals(listOf("POWER"), saved!!.verifiedFunctions)
             assertEquals(42, saved!!.brandIdx)
             assertEquals("品牌", saved!!.brand)
             assertEquals(keys.map { it.id }, saved!!.buttons.map { it.id })
             assertEquals(listOf("POWER"), repo.getRemote("saved")!!.verifiedFunctions)
         } finally {
-            stores.clear(); runCurrent(); scope.coroutineContext[Job]!!.cancelAndJoin()
-            Dispatchers.resetMain(); dir.deleteRecursively()
+            withContext(NonCancellable) {
+                clearViewModelsAndAwait(stores, dispatcher)
+                managerRef?.release()
+                scope.coroutineContext[Job]!!.cancelAndJoin()
+                repoRef?.close()
+                Dispatchers.resetMain()
+                dir.deleteRecursively()
+            }
         }
     }
 

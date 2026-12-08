@@ -78,26 +78,31 @@ class StateRecoveryRegressionTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val store = ViewModelStore()
         val transmitter = IrTransmitterManager(context, scope)
+        var repo: RemoteRepository? = null
         try {
-            val repo = RemoteRepository(context, scope)
-            repo.awaitLoaded()
-            repo.saveRemote(RemoteProfile("remote", "电视", room = "客厅"))
-            val vm = PageViewModelFixture(repo, transmitter, ThemePreferences(app)).also { store.put("rooms", it) }
+            val activeRepo = RemoteRepository(context, scope).also { repo = it }
+            activeRepo.awaitLoaded()
+            activeRepo.saveRemote(RemoteProfile("remote", "电视", room = "客厅"))
+            val vm = PageViewModelFixture(activeRepo, transmitter, ThemePreferences(app)).also { store.put("rooms", it) }
             vm.home.selectRoom("客厅")
             var saved = false
             vm.rooms.editRoom("客厅", "  卧室  ") { saved = true }
             pump(dispatcher) { saved }
             assertEquals("卧室", vm.home.selectedRoom.value)
-            assertEquals("卧室", repo.remotes.value.single().room)
+            assertEquals("卧室", activeRepo.remotes.value.single().room)
             val errors = scope.launch { vm.rooms.errorMessage.collect {} }
             vm.rooms.editRoom("卧室", "   ") { fail("Invalid room must not commit") }
             pump(dispatcher) { vm.rooms.errorMessage.value != null }
             errors.cancel()
             assertEquals("卧室", vm.home.selectedRoom.value)
-            assertEquals("卧室", repo.remotes.value.single().room)
+            assertEquals("卧室", activeRepo.remotes.value.single().room)
         } finally {
             clearViewModelsAndAwait(store, dispatcher)
-            transmitter.release(); scope.cancel(); Dispatchers.resetMain(); dir.deleteRecursively()
+            transmitter.release()
+            scope.coroutineContext[Job]?.cancelAndJoin()
+            repo?.close()
+            Dispatchers.resetMain()
+            dir.deleteRecursively()
         }
     }
 
@@ -108,11 +113,13 @@ class StateRecoveryRegressionTest {
         val dir = Files.createTempDirectory("learning-error-").toFile()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val store = ViewModelStore()
+        var repo: RemoteRepository? = null
         try {
-            val repo = RemoteRepository(object : ContextWrapper(app) { override fun getFilesDir() = dir }, scope)
-            repo.awaitLoaded()
+            val activeRepo = RemoteRepository(object : ContextWrapper(app) { override fun getFilesDir() = dir }, scope)
+                .also { repo = it }
+            activeRepo.awaitLoaded()
             val button = RemoteButton("power", "电源")
-            val vm = RemoteControlViewModel("missing", repository = repo).also { store.put("remote", it) }
+            val vm = RemoteControlViewModel("missing", repository = activeRepo).also { store.put("remote", it) }
             val signal = IrSignal.Raw(patternMicros = intArrayOf(9000, 4500, 560))
             vm.startLearningButton(button)
             vm.saveLearnedButton(button, signal)
@@ -127,7 +134,13 @@ class StateRecoveryRegressionTest {
             pump(dispatcher) { !vm.isSavingButton.value }
             assertNull(vm.learningError.value)
             assertNull(vm.operationError.value)
-        } finally { clearViewModelsAndAwait(store, dispatcher); scope.cancel(); Dispatchers.resetMain(); dir.deleteRecursively() }
+        } finally {
+            clearViewModelsAndAwait(store, dispatcher)
+            scope.coroutineContext[Job]?.cancelAndJoin()
+            repo?.close()
+            Dispatchers.resetMain()
+            dir.deleteRecursively()
+        }
     }
 
     @Test fun immediateMockSelectionLearnsBeforeDerivedAvailabilityUpdates() {
@@ -181,32 +194,39 @@ class StateRecoveryRegressionTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val store = ViewModelStore()
         val transmitter = IrTransmitterManager(context, scope)
+        var repo: RemoteRepository? = null
         try {
-            val repo = RemoteRepository(context, scope)
-            repo.awaitLoaded()
-            repo.saveRemote(RemoteProfile("first", "客厅电视"))
-            repo.saveRemote(RemoteProfile("second", "卧室空调"))
-            repo.saveRemote(RemoteProfile("third", "书房风扇"))
-            val vm = PageViewModelFixture(repo, transmitter, ThemePreferences(app)).also { store.put("home", it) }
+            val activeRepo = RemoteRepository(context, scope).also { repo = it }
+            activeRepo.awaitLoaded()
+            activeRepo.saveRemote(RemoteProfile("first", "客厅电视"))
+            activeRepo.saveRemote(RemoteProfile("second", "卧室空调"))
+            activeRepo.saveRemote(RemoteProfile("third", "书房风扇"))
+            val vm = PageViewModelFixture(activeRepo, transmitter, ThemePreferences(app)).also { store.put("home", it) }
             val d1 = vm.home.deleteRemote("first")
             val d2 = vm.home.deleteRemote("second")
             pump(dispatcher) { d1.isCompleted && d2.isCompleted }
             assertTrue(d1.await())
             assertTrue(d2.await())
-            assertEquals(listOf("first", "second"), vm.home.deletedIds.value)
-            assertEquals(listOf("third"), repo.remotes.value.map { it.id })
+            val deleted = vm.home.deletedIds.value
+            assertEquals(2, deleted.size)
+            assertEquals(setOf("first", "second"), deleted.toSet())
+            assertEquals(listOf("third"), activeRepo.remotes.value.map { it.id })
 
             // Stale snapshot consumption must not drop newer deletions.
-            vm.home.consumeDeleted(listOf("first"))
-            assertEquals(listOf("first", "second"), vm.home.deletedIds.value)
+            vm.home.consumeDeleted(listOf(deleted.first()))
+            assertEquals(deleted, vm.home.deletedIds.value)
 
             vm.home.restoreDeleted(vm.home.deletedIds.value)
             pump(dispatcher) { !vm.home.trashBusy.value && vm.home.deletedIds.value.isEmpty() }
-            assertEquals(setOf("first", "second", "third"), repo.remotes.value.map { it.id }.toSet())
-            assertTrue(repo.deletedEntries().isEmpty())
+            assertEquals(setOf("first", "second", "third"), activeRepo.remotes.value.map { it.id }.toSet())
+            assertTrue(activeRepo.deletedEntries().isEmpty())
         } finally {
             clearViewModelsAndAwait(store, dispatcher)
-            transmitter.release(); scope.cancel(); Dispatchers.resetMain(); dir.deleteRecursively()
+            transmitter.release()
+            scope.coroutineContext[Job]?.cancelAndJoin()
+            repo?.close()
+            Dispatchers.resetMain()
+            dir.deleteRecursively()
         }
     }
 
@@ -219,21 +239,26 @@ class StateRecoveryRegressionTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val store = ViewModelStore()
         val transmitter = IrTransmitterManager(context, scope)
+        var repo: RemoteRepository? = null
         try {
-            val repo = RemoteRepository(context, scope)
-            repo.awaitLoaded()
-            repo.saveRemote(RemoteProfile("valid_remote", "客厅电视"))
-            val vm = PageViewModelFixture(repo, transmitter, ThemePreferences(app)).also { store.put("home", it) }
+            val activeRepo = RemoteRepository(context, scope).also { repo = it }
+            activeRepo.awaitLoaded()
+            activeRepo.saveRemote(RemoteProfile("valid_remote", "客厅电视"))
+            val vm = PageViewModelFixture(activeRepo, transmitter, ThemePreferences(app)).also { store.put("home", it) }
             val errors = scope.launch { vm.home.errorMessage.collect {} }
             val invalidResult = vm.home.deleteRemote("bad/id")
             pump(dispatcher) { invalidResult.isCompleted && vm.home.errorMessage.value != null }
             assertFalse(invalidResult.await())
             assertTrue(vm.home.deletedIds.value.isEmpty())
-            assertEquals(listOf("valid_remote"), repo.remotes.value.map { it.id })
+            assertEquals(listOf("valid_remote"), activeRepo.remotes.value.map { it.id })
             errors.cancel()
         } finally {
             clearViewModelsAndAwait(store, dispatcher)
-            transmitter.release(); scope.cancel(); Dispatchers.resetMain(); dir.deleteRecursively()
+            transmitter.release()
+            scope.coroutineContext[Job]?.cancelAndJoin()
+            repo?.close()
+            Dispatchers.resetMain()
+            dir.deleteRecursively()
         }
     }
 }

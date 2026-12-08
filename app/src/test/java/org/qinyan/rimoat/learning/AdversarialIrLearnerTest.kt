@@ -1,5 +1,6 @@
 package org.qinyan.rimoat.learning
 
+import android.app.Application
 import org.qinyan.rimoat.testing.AppStringsResourceRule
 import android.content.Context
 import org.qinyan.rimoat.data.DeviceCategory
@@ -20,6 +21,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -38,6 +41,10 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 import java.io.File
 import java.lang.reflect.Proxy
 import java.nio.file.Files
@@ -49,6 +56,8 @@ import java.nio.file.Files
  * timeout anomalies, and persistence edge cases.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = Application::class)
 class AdversarialIrLearnerTest {
     @get:org.junit.Rule val strings = AppStringsResourceRule()
 
@@ -487,13 +496,17 @@ class AdversarialIrLearnerTest {
     @Test
     fun testRemoteRepository_concurrentUpdateButtonRace() = runBlocking {
         val tempDir = Files.createTempDirectory("remote_repo_race_test").toFile()
+        val repoScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        var repoRef: RemoteRepository? = null
         try {
-            val mockContext = object : android.content.ContextWrapper(null) {
+            val mockContext = object : android.content.ContextWrapper(RuntimeEnvironment.getApplication()) {
                 override fun getFilesDir(): File = tempDir
+                override fun getDatabasePath(name: String): File =
+                    File(tempDir, "db/$name").apply { parentFile?.mkdirs() }
                 override fun getApplicationContext(): Context = this
             }
 
-            val repository = RemoteRepository(mockContext, CoroutineScope(Dispatchers.IO))
+            val repository = RemoteRepository(mockContext, repoScope).also { repoRef = it }
             repository.loadAllRemotes()
 
             val remoteId = "test_race_remote"
@@ -535,6 +548,8 @@ class AdversarialIrLearnerTest {
             }
             assertTrue("Both button updates must be preserved without lost update", bothPreserved)
         } finally {
+            repoScope.coroutineContext[Job]?.cancelAndJoin()
+            repoRef?.close()
             tempDir.deleteRecursively()
         }
     }

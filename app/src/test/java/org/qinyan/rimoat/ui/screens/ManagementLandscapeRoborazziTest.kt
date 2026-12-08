@@ -22,7 +22,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import com.github.takahirom.roborazzi.*
-import java.io.File
 import java.util.TimeZone
 import kotlinx.coroutines.*
 import org.junit.After
@@ -63,7 +62,8 @@ class ManagementLandscapeRoborazziTest {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val app get() = RuntimeEnvironment.getApplication()
     private val originalTimeZone = TimeZone.getDefault()
-    private val repository by lazy { RemoteRepository(app, scope) }
+    private val repositoryLazy = lazy { RemoteRepository(app, scope) }
+    private val repository by repositoryLazy
     private val transmitter by lazy { IrTransmitterManager(app, scope) }
     private val options = RoborazziOptions(recordOptions = RoborazziOptions.RecordOptions(imageIoFormat = LosslessWebPImageIoFormat()))
 
@@ -71,6 +71,7 @@ class ManagementLandscapeRoborazziTest {
         TimeZone.setDefault(originalTimeZone)
         transmitter.release()
         runBlocking { scope.coroutineContext[Job]!!.cancelAndJoin() }
+        if (repositoryLazy.isInitialized()) repository.close()
     }
 
     private fun viewModel(): PageViewModelFixture {
@@ -129,18 +130,17 @@ class ManagementLandscapeRoborazziTest {
             repository.saveRemote(RemoteProfile("history_remote", "第二份遥控器"))
             repository.deleteRemote("history_remote")
         }
-        val trashDirectory = File(app.filesDir, "remotes/.trash")
         val deleted = runBlocking { repository.deletedEntries() }
         assertEquals(2, deleted.size)
-        deleted.forEach { entry ->
-            val deletedAt = if (entry.profile.name == "第一份遥控器") {
-                1_600_000_000_000L
-            } else {
-                1_600_000_060_000L
+        runBlocking {
+            deleted.forEach { entry ->
+                val deletedAt = if (entry.profile.name == "第一份遥控器") {
+                    1_600_000_000_000L
+                } else {
+                    1_600_000_060_000L
+                }
+                repository.setTrashDeletedAtForTest(entry.entryId, deletedAt)
             }
-            assertTrue(File(trashDirectory, entry.entryId).renameTo(
-                File(trashDirectory, "${entry.profile.id}-$deletedAt-fixture.json")
-            ))
         }
         composeRule.setContent { IrRemoteTheme(darkTheme = false, dynamicColor = false) { TrashScreen(vm.trashModel) {} } }
         waitFor { vm.trashModel.trash.value?.size == 2 }
@@ -220,8 +220,7 @@ class ManagementLandscapeRoborazziTest {
             repository.deleteRemote("deleted")
         }
         val entry = runBlocking { repository.deletedEntries().single() }
-        val trashDirectory = File(app.filesDir, "remotes/.trash")
-        assertTrue(File(trashDirectory, entry.entryId).renameTo(File(trashDirectory, "deleted-1600000000000-fixture.json")))
+        runBlocking { repository.setTrashDeletedAtForTest(entry.entryId, 1_600_000_000_000L) }
         composeRule.setContent { IrRemoteTheme(darkTheme = false, dynamicColor = false) { TrashScreen(vm.trashModel) {} } }
         waitFor { vm.trashModel.trash.value?.size == 1 }
         composeRule.onNodeWithText(app.getString(R.string.trash_action_empty)).performClick()
@@ -296,8 +295,7 @@ class ManagementLandscapeRoborazziTest {
         capture("rooms_move_${name}_after")
         runBlocking { repository.deleteRemote("moving") }
         val entry = runBlocking { repository.deletedEntries().single() }
-        val trashDirectory = File(app.filesDir, "remotes/.trash")
-        assertTrue(File(trashDirectory, entry.entryId).renameTo(File(trashDirectory, "moving-1600000000000-fixture.json")))
+        runBlocking { repository.setTrashDeletedAtForTest(entry.entryId, 1_600_000_000_000L) }
         composeRule.runOnIdle { trashPage = true }
         waitFor { vm.trashModel.trash.value?.size == 1 }
         composeRule.onNodeWithText(app.getString(R.string.trash_action_empty)).performClick()

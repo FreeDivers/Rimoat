@@ -37,8 +37,9 @@ import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.captureRoboImage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -72,6 +73,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
 import java.io.File
+import java.io.IOException
 import java.nio.file.Files
 
 @RunWith(RobolectricTestRunner::class)
@@ -196,8 +198,9 @@ class RemotePanelEditorRoborazziTest {
         }
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val store = ViewModelStore()
+        var repository: RemoteRepository? = null
         try {
-            val repo = RemoteRepository(context, scope)
+            val repo = RemoteRepository(context, scope).also { repository = it }
             runBlocking {
                 repo.awaitLoaded()
                 repo.saveRemote(profile)
@@ -216,13 +219,7 @@ class RemotePanelEditorRoborazziTest {
             val firstUsedAt = runBlocking { repo.getRemote(profile.id)!!.lastUsedAt }
             Thread.sleep(20)
 
-            // Block AtomicLocalFile.write(roomsFile) by replacing rooms.json with a non-empty directory.
-            val roomsFile = File(dir, "rooms.json")
-            if (roomsFile.exists()) assertTrue(roomsFile.delete())
-            File(roomsFile, "lock").apply {
-                parentFile!!.mkdirs()
-                writeText("locked")
-            }
+            repo.beforeWriteForTest = { throw IOException("Simulated storage error") }
 
             composeRule.onNodeWithContentDescription(app.getString(R.string.control_more_options)).performClick()
             composeRule.onNodeWithText(app.getString(R.string.control_edit_panel)).performClick()
@@ -255,8 +252,10 @@ class RemotePanelEditorRoborazziTest {
             assertEquals(firstUsedAt, runBlocking { repo.getRemote(profile.id)!!.lastUsedAt })
             composeRule.onNode(hasText(expectedErrorPrefix, substring = true)).assertIsDisplayed()
         } finally {
+            repository?.beforeWriteForTest = null
             composeRule.runOnIdle { store.clear() }
-            scope.cancel()
+            runBlocking { scope.coroutineContext[Job]?.cancelAndJoin() }
+            repository?.close()
             dir.deleteRecursively()
         }
     }

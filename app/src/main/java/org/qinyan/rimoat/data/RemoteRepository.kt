@@ -1,17 +1,12 @@
 package org.qinyan.rimoat.data
 
-import org.qinyan.rimoat.R
-import org.qinyan.rimoat.i18n.AppError
-import org.qinyan.rimoat.i18n.UiText
-import org.qinyan.rimoat.i18n.UiTextException
-import org.qinyan.rimoat.i18n.checkUiText
-import org.qinyan.rimoat.i18n.requireUiText
-import org.qinyan.rimoat.i18n.toAppError
-import org.qinyan.rimoat.i18n.wrapped
 import android.content.Context
+import androidx.room.withTransaction
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -21,11 +16,27 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.encodeToString
-import kotlinx.serialization.decodeFromString
+import org.qinyan.rimoat.R
+import org.qinyan.rimoat.data.db.LegacyJsonToRoomMigrator
+import org.qinyan.rimoat.data.db.LegacyMigrationResult
+import org.qinyan.rimoat.data.db.REMOTE_ID_REGEX
+import org.qinyan.rimoat.data.db.RemoteEntityMapper
+import org.qinyan.rimoat.data.db.RimoatDatabase
+import org.qinyan.rimoat.data.db.RoomEntity
+import org.qinyan.rimoat.data.db.TrashRemoteEntity
+import org.qinyan.rimoat.data.db.getByIdChunked
+import org.qinyan.rimoat.data.db.inferAcProtocol
+import org.qinyan.rimoat.data.db.materializeRow
+import org.qinyan.rimoat.i18n.AppError
+import org.qinyan.rimoat.i18n.UiText
+import org.qinyan.rimoat.i18n.UiTextException
+import org.qinyan.rimoat.i18n.checkUiText
+import org.qinyan.rimoat.i18n.requireUiText
+import org.qinyan.rimoat.i18n.toAppError
+import org.qinyan.rimoat.i18n.wrapped
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 
 data class DeletedRemoteEntry(val entryId: String, val profile: RemoteProfile, val deletedAt: Long)
 
@@ -35,20 +46,18 @@ class RemoteRepository(
     private val acSignals: AcSignalEncoder? = null,
     private val upgradeCatalog: (suspend (RemoteProfile) -> RemoteProfile)? = null
 ) {
-    private val json = Json {
-        prettyPrint = true
-        ignoreUnknownKeys = true
-        encodeDefaults = true
-    }
-
     internal val appFilesDir: File
         get() = context.filesDir
 
-    private val storageDir: File by lazy {
-        File(context.filesDir, "remotes").apply {
-            if (!exists()) mkdirs()
-        }
-    }
+    private val databaseTarget = RimoatDatabase.resolveTarget(context)
+    internal val databaseFile: File = databaseTarget.file
+
+    private val closed = AtomicBoolean(false)
+    private val dbLock = Any()
+    @Volatile
+    private var databaseInstance: RimoatDatabase? = null
+
+    internal var beforeWriteForTest: (() -> Unit)? = null
 
     private val mutex = Mutex()
     private val _remotes = MutableStateFlow<List<RemoteProfile>>(emptyList())
@@ -72,10 +81,18 @@ class RemoteRepository(
     private val _isLoaded = MutableStateFlow(false)
     val isLoaded: StateFlow<Boolean> = _isLoaded.asStateFlow()
 
-    private val initialLoad = kotlinx.coroutines.CompletableDeferred<Unit>()
+    private val initialLoad = CompletableDeferred<Unit>()
     suspend fun awaitLoaded() { initialLoad.await() }
 
+    private val recoverySnapshot: File
+        get() = File(File(context.filesDir, "migration"), "before-import.json")
+
     init {
+        scope.coroutineContext[Job]?.let { job ->
+            if (!job.isCompleted) {
+                job.invokeOnCompletion { close() }
+            }
+        }
         scope.launch {
             try {
                 loadAllRemotes()
@@ -92,62 +109,142 @@ class RemoteRepository(
         }
     }
 
+    private fun requireDatabase(): RimoatDatabase {
+        databaseInstance?.let { return it }
+        return synchronized(dbLock) {
+            databaseInstance?.let { return@synchronized it }
+            check(!closed.get()) { "RemoteRepository database is closed" }
+            RimoatDatabase.build(databaseTarget).also { databaseInstance = it }
+        }
+    }
+
+    internal fun openDatabaseForTest(): RimoatDatabase = requireDatabase()
+
+    internal suspend fun setTrashDeletedAtForTest(entryId: String, deletedAt: Long) = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            ensureMigratedLocked()
+            requireDatabase().trashRemoteDao().updateDeletedAt(entryId, deletedAt)
+        }
+    }
+
+    internal suspend fun setUpdatedAtForTest(id: String, updatedAt: Long) = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            ensureMigratedLocked()
+            val updated = requireDatabase().remoteDao().updateUpdatedAt(id, updatedAt)
+            if (updated > 0) {
+                _remotes.value = _remotes.value
+                    .map { if (it.id == id) it.copy(updatedAt = updatedAt) else it }
+                    .sortedRemotes()
+            }
+        }
+    }
+
+    internal fun close() {
+        if (!closed.compareAndSet(false, true)) return
+        val instance = synchronized(dbLock) {
+            databaseInstance.also { databaseInstance = null }
+        }
+        instance?.let { runCatching { it.close() } }
+    }
+
+    private suspend fun ensureMigratedLocked(): LegacyMigrationResult =
+        LegacyJsonToRoomMigrator.ensureMigrated(
+            context = context,
+            database = requireDatabase(),
+            acSignals = acSignals,
+            upgradeCatalog = upgradeCatalog,
+            onWarning = ::setRepositoryError
+        )
+
+    private suspend fun refreshRoomsLocked(db: RimoatDatabase): List<String> {
+        val merged = (db.roomDao().getAllNames() + _remotes.value.map { it.room })
+            .filter { it.isNotBlank() }
+            .distinct()
+            .sorted()
+        _rooms.value = merged
+        return merged
+    }
+
+    private suspend fun loadSingleRemoteOrNull(db: RimoatDatabase, id: String): RemoteProfile? =
+        try {
+            db.remoteDao().getByIdChunked(id)?.let(RemoteEntityMapper::toProfile)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+
+    private fun List<RemoteProfile>.sortedRemotes(): List<RemoteProfile> = sortedWith(
+        compareByDescending<RemoteProfile> { it.isFavorite }
+            .thenByDescending { it.updatedAt }
+    )
+
     suspend fun loadAllRemotes(): List<RemoteProfile> = withContext(Dispatchers.IO) {
         mutex.withLock {
             setRepositoryError(null)
             try {
-                recoverRoomMutation()
-                recoverPendingImport()
+                val migration = ensureMigratedLocked()
+                val db = requireDatabase()
+                val rows = db.remoteDao().getAllChunkedRows()
                 val list = mutableListOf<RemoteProfile>()
-                val files = storageDir.listFiles { _, name -> name.endsWith(".json") }
 
-                    for (file in files.orEmpty()) {
-                        try {
-                            val content = file.readText()
-                            val profile = json.decodeFromString(RemoteProfile.serializer(), content)
-                            requireUiText(profile.id == file.nameWithoutExtension, R.string.msg_remote_file_id_mismatch)
-                            var upgraded = LegacyRemoteMigration.normalizeKeys(LegacyRemoteMigration.upgradeLegacyAc(profile))
+                for (row in rows) {
+                    try {
+                        val entity = db.remoteDao().materializeRow(row)
+                        val loaded = RemoteEntityMapper.toProfile(entity)
+                        val finalProfile = if (row.id in migration.migratedRemoteIds) {
+                            loaded
+                        } else {
+                            var upgraded = LegacyRemoteMigration.normalizeKeys(
+                                LegacyRemoteMigration.upgradeLegacyAc(loaded)
+                            )
                             RemoteBackupCodec.validate(upgraded)
                             try {
                                 val candidate = upgradeCatalog?.invoke(upgraded) ?: upgraded
                                 if (candidate != upgraded) RemoteBackupCodec.validate(candidate)
                                 upgraded = candidate
-                            } catch (e: CancellationException) { throw e
+                            } catch (e: CancellationException) {
+                                throw e
                             } catch (_: Exception) {
-                                setRepositoryError(AppError.Resource(UiText.resource(R.string.msg_button_upgrade_failed, profile.name)))
+                                setRepositoryError(
+                                    AppError.Resource(
+                                        UiText.resource(R.string.msg_button_upgrade_failed, loaded.name)
+                                    )
+                                )
                             }
-                            if (upgraded.category == DeviceCategory.AC && !upgraded.useStaticAcButtons && upgraded.acProtocolId == null) {
-                                val source = upgraded.sourceRemoteId ?: upgraded.buttons.firstNotNullOfOrNull {
-                                    Regex("^(R_air_\\d+_\\d+)_").find(it.id)?.groupValues?.get(1)
+                            upgraded = inferAcProtocol(upgraded, acSignals)
+                            if (upgraded != loaded) {
+                                try {
+                                    // Write back automatic upgrades without bumping updatedAt.
+                                    db.remoteDao().upsert(RemoteEntityMapper.toEntity(upgraded))
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (_: Exception) {
+                                    setRepositoryError(
+                                        AppError.Resource(UiText.Resource(R.string.msg_configuration_upgrade_unsaved))
+                                    )
                                 }
-                                if (source != null && acSignals != null) upgraded = upgraded.copy(
-                                    sourceRemoteId = source, acProtocolId = acSignals.protocolFor(source))
                             }
-                            if (upgraded != profile) {
-                                try { AtomicLocalFile.write(file, json.encodeToString(RemoteProfile.serializer(), upgraded)) }
-                                catch (_: Exception) {
-                                    setRepositoryError(AppError.Resource(UiText.Resource(R.string.msg_configuration_upgrade_unsaved)))
-                                }
-                            }
-                            list.add(upgraded)
-                        } catch (e: CancellationException) { throw e
-                        } catch (_: Exception) {
-                            setRepositoryError(AppError.Resource(UiText.resource(R.string.msg_remote_file_unreadable, file.name)))
+                            upgraded
                         }
+                        list.add(finalProfile)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        setRepositoryError(
+                            AppError.Resource(UiText.resource(R.string.msg_remote_file_unreadable, row.id))
+                        )
                     }
+                }
 
-
-                // Sort by favorite first, then updatedAt descending
-                val sorted = list.sortedWith(
-                    compareByDescending<RemoteProfile> { it.isFavorite }
-                        .thenByDescending { it.updatedAt }
-                )
+                val sorted = list.sortedRemotes()
                 _remotes.value = sorted
                 _isLoaded.value = true
-                refreshRooms()
+                refreshRoomsLocked(db)
                 sorted
-            } catch (e: CancellationException) { throw e }
-            catch (e: Exception) {
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
                 setRepositoryError(
                     e.toAppError(R.string.msg_storage_unavailable).wrapped(R.string.msg_remote_load_failed)
                 )
@@ -162,44 +259,32 @@ class RemoteRepository(
 
     suspend fun getRemote(id: String): RemoteProfile? = _remotes.value.find { it.id == id }
 
-    private fun saveRemoteLocked(profile: RemoteProfile) {
-        RemoteBackupCodec.validate(profile)
-        val names = (savedRooms() + _remotes.value.map { it.room } + profile.room)
-            .filter { it.isNotBlank() }.distinct().sorted()
-        AtomicLocalFile.write(roomsFile, json.encodeToString(names))
-        val file = File(storageDir, "${profile.id}.json")
-        val updated = LegacyRemoteMigration.normalizeKeys(profile).copy(updatedAt = System.currentTimeMillis())
-        AtomicLocalFile.write(file, json.encodeToString(RemoteProfile.serializer(), updated))
-
-        val current = _remotes.value.filter { it.id != profile.id }.toMutableList()
-        current.add(updated)
-        _remotes.value = current.sortedWith(
-            compareByDescending<RemoteProfile> { it.isFavorite }
-                .thenByDescending { it.updatedAt }
-        )
-        refreshRooms()
-    }
-
     suspend fun saveRemote(profile: RemoteProfile) = withContext(Dispatchers.IO) {
         mutex.withLock {
-            recoverRoomMutation()
-            saveRemoteLocked(profile)
+            ensureMigratedLocked()
+            RemoteBackupCodec.validate(profile)
+            val updated = LegacyRemoteMigration.normalizeKeys(profile)
+                .copy(updatedAt = System.currentTimeMillis())
+            beforeWriteForTest?.invoke()
+            val db = requireDatabase()
+            db.withTransaction {
+                db.remoteDao().upsert(RemoteEntityMapper.toEntity(updated))
+                if (updated.room.isNotBlank()) {
+                    db.roomDao().insertIgnore(RoomEntity(name = updated.room))
+                }
+            }
+            _remotes.value = (_remotes.value.filter { it.id != updated.id } + updated).sortedRemotes()
+            refreshRoomsLocked(db)
         }
     }
 
     suspend fun updateButton(remoteId: String, updatedButton: RemoteButton) = withContext(Dispatchers.IO) {
         mutex.withLock {
-            recoverRoomMutation()
-            val current = _remotes.value.find { it.id == remoteId } ?: run {
-                val file = File(storageDir, "$remoteId.json")
-                if (file.exists()) {
-                    try {
-                        json.decodeFromString(RemoteProfile.serializer(), file.readText())
-                    } catch (_: Exception) {
-                        null
-                    }
-                } else null
-            } ?: throw UiTextException(UiText.Resource(R.string.msg_remote_missing_save_button))
+            ensureMigratedLocked()
+            val db = requireDatabase()
+            val current = _remotes.value.find { it.id == remoteId }
+                ?: loadSingleRemoteOrNull(db, remoteId)
+                ?: throw UiTextException(UiText.Resource(R.string.msg_remote_missing_save_button))
 
             val updatedButtons = current.buttons.toMutableList()
             val index = updatedButtons.indexOfFirst { it.id == updatedButton.id }
@@ -209,335 +294,470 @@ class RemoteRepository(
                 updatedButtons.add(updatedButton)
             }
             val invalidated = current.withoutVerifiedButtons(listOf(updatedButton))
-            saveRemoteLocked(invalidated.copy(buttons = updatedButtons.map { button ->
-                if (button.key != null) button else button.copy(key = invalidated.buttons.firstOrNull { it.id == button.id }?.key)
-            }))
+            val candidate = invalidated.copy(
+                buttons = updatedButtons.map { button ->
+                    if (button.key != null) button
+                    else button.copy(key = invalidated.buttons.firstOrNull { it.id == button.id }?.key)
+                }
+            )
+            RemoteBackupCodec.validate(candidate)
+            val ts = System.currentTimeMillis()
+            val updated = LegacyRemoteMigration.normalizeKeys(candidate).copy(updatedAt = ts)
+            beforeWriteForTest?.invoke()
+            val rowsUpdated = db.remoteDao().updateButtonsAndMetadata(
+                id = updated.id,
+                buttonsJson = RemoteEntityMapper.encodeButtons(updated.buttons),
+                verifiedFunctionsJson = RemoteEntityMapper.encodeVerifiedFunctions(updated.verifiedFunctions),
+                keySchemaVersion = updated.keySchemaVersion,
+                panelLayoutJson = RemoteEntityMapper.encodePanelLayout(updated.panelLayout),
+                applianceType = updated.applianceType?.name,
+                brandIdx = updated.brandIdx,
+                ts = ts
+            )
+            if (rowsUpdated == 0) {
+                throw UiTextException(UiText.Resource(R.string.msg_remote_missing_save_button))
+            }
+            _remotes.value = (_remotes.value.filter { it.id != updated.id } + updated).sortedRemotes()
+            if (updated.room.isNotBlank() && updated.room !in _rooms.value) {
+                refreshRoomsLocked(db)
+            }
         }
     }
 
     suspend fun deleteRemote(id: String): Boolean = withContext(Dispatchers.IO) {
         mutex.withLock {
-            recoverRoomMutation()
-            requireUiText(id.matches(Regex("[A-Za-z0-9_-]{1,128}")), R.string.msg_remote_id_invalid)
-            val file = File(storageDir, "$id.json")
-            val trash = File(storageDir, ".trash").apply { if (!exists()) mkdirs() }
-            if (!file.exists()) {
-                _remotes.value = _remotes.value.filter { it.id != id }
-                return@withLock true
+            ensureMigratedLocked()
+            requireUiText(id.matches(REMOTE_ID_REGEX), R.string.msg_remote_id_invalid)
+            beforeWriteForTest?.invoke()
+            val db = requireDatabase()
+            db.withTransaction {
+                val existing = db.remoteDao().getByIdChunked(id) ?: return@withTransaction
+                val profile = RemoteEntityMapper.toProfile(existing)
+                val deletedAt = System.currentTimeMillis()
+                // Unique entryId preserves multiple deleted revisions of the same remote ID.
+                val entryId = "$id-$deletedAt-${UUID.randomUUID()}"
+                db.trashRemoteDao().insert(
+                    TrashRemoteEntity(
+                        entryId = entryId,
+                        remoteId = id,
+                        profileJson = RemoteEntityMapper.encodeProfile(profile),
+                        deletedAt = deletedAt
+                    )
+                )
+                val removed = db.remoteDao().deleteById(id)
+                checkUiText(removed == 1, R.string.msg_delete_failed)
             }
-            // Give each deleted version a unique filename to preserve earlier learned signals.
-            val trashFile = File(trash, "$id-${System.currentTimeMillis()}-${UUID.randomUUID()}.json")
-            val deleted = file.renameTo(trashFile)
-            checkUiText(deleted, R.string.msg_delete_failed)
             _remotes.value = _remotes.value.filter { it.id != id }
-            deleted
+            true
         }
     }
 
     suspend fun updateAcSettings(id: String, settings: AcSettings) = withContext(Dispatchers.IO) {
         mutex.withLock {
-            recoverRoomMutation()
+            ensureMigratedLocked()
             val current = _remotes.value.find { it.id == id }
                 ?: throw UiTextException(UiText.Resource(R.string.msg_remote_missing))
-            val updated = current.copy(acSettings = settings, lastSentAt = System.currentTimeMillis())
-            RemoteBackupCodec.validate(updated)
-            AtomicLocalFile.write(File(storageDir, "$id.json"), json.encodeToString(RemoteProfile.serializer(), updated))
+            RemoteBackupCodec.validateAcSettings(settings)
+            val ts = System.currentTimeMillis()
+            beforeWriteForTest?.invoke()
+            val count = requireDatabase().remoteDao().updateAcSettings(
+                id = id,
+                acSettingsJson = RemoteEntityMapper.encodeAcSettings(settings),
+                ts = ts
+            )
+            if (count == 0) {
+                throw UiTextException(UiText.Resource(R.string.msg_remote_missing))
+            }
+            val updated = current.copy(acSettings = settings, lastSentAt = ts)
             _remotes.value = _remotes.value.map { if (it.id == id) updated else it }
         }
     }
 
     suspend fun toggleFavorite(id: String) = withContext(Dispatchers.IO) {
         mutex.withLock {
-            recoverRoomMutation()
-            val current = _remotes.value.find { it.id == id } ?: run {
-                val file = File(storageDir, "$id.json")
-                if (file.exists()) {
-                    try {
-                        json.decodeFromString(RemoteProfile.serializer(), file.readText())
-                    } catch (_: Exception) {
-                        null
-                    }
-                } else null
-            } ?: return@withContext
-
-            val updated = current.copy(isFavorite = !current.isFavorite)
-            saveRemoteLocked(updated)
+            ensureMigratedLocked()
+            val db = requireDatabase()
+            val current = _remotes.value.find { it.id == id }
+                ?: loadSingleRemoteOrNull(db, id)
+                ?: return@withLock
+            val nextFavorite = !current.isFavorite
+            val ts = System.currentTimeMillis()
+            beforeWriteForTest?.invoke()
+            val count = db.remoteDao().updateFavorite(id, nextFavorite, ts)
+            if (count == 0) return@withLock
+            val updated = current.copy(isFavorite = nextFavorite, updatedAt = ts)
+            _remotes.value = (_remotes.value.filter { it.id != id } + updated).sortedRemotes()
         }
     }
 
     suspend fun updateDetails(id: String, name: String, room: String) = withContext(Dispatchers.IO) {
-        requireUiText(name.isNotBlank() && name.length <= 100 && room.length <= 60, R.string.msg_enter_valid_name_room)
+        requireUiText(
+            name.isNotBlank() && name.length <= 100 && room.length <= 60,
+            R.string.msg_enter_valid_name_room
+        )
         mutex.withLock {
-            recoverRoomMutation()
+            ensureMigratedLocked()
+            val db = requireDatabase()
             val current = _remotes.value.find { it.id == id }
                 ?: throw UiTextException(UiText.Resource(R.string.msg_remote_missing))
-            saveRemoteLocked(current.copy(name = name.trim(), room = resolveRoomName(room, _rooms.value)))
+            val trimmedName = name.trim()
+            val resolvedRoom = resolveRoomName(room, _rooms.value)
+            val ts = System.currentTimeMillis()
+            beforeWriteForTest?.invoke()
+            db.withTransaction {
+                if (resolvedRoom.isNotBlank()) {
+                    db.roomDao().insertIgnore(RoomEntity(name = resolvedRoom))
+                }
+                val count = db.remoteDao().updateDetails(id, trimmedName, resolvedRoom, ts)
+                if (count == 0) {
+                    throw UiTextException(UiText.Resource(R.string.msg_remote_missing))
+                }
+            }
+            val updated = current.copy(name = trimmedName, room = resolvedRoom, updatedAt = ts)
+            _remotes.value = (_remotes.value.filter { it.id != id } + updated).sortedRemotes()
+            refreshRoomsLocked(db)
         }
     }
 
     suspend fun markUsed(id: String) = withContext(Dispatchers.IO) {
         mutex.withLock {
-            recoverRoomMutation()
+            ensureMigratedLocked()
             val current = _remotes.value.find { it.id == id } ?: return@withLock
-            val updated = current.copy(lastUsedAt = System.currentTimeMillis())
-            AtomicLocalFile.write(File(storageDir, "$id.json"), json.encodeToString(RemoteProfile.serializer(), updated))
-            _remotes.value = _remotes.value.map { if (it.id == id) updated else it }
+            val ts = System.currentTimeMillis()
+            val count = requireDatabase().remoteDao().updateLastUsedAt(id, ts)
+            if (count > 0) {
+                val updated = current.copy(lastUsedAt = ts)
+                _remotes.value = _remotes.value.map { if (it.id == id) updated else it }
+            }
         }
     }
 
-    private fun deletedEntriesLocked(): List<DeletedRemoteEntry> =
-        File(storageDir, ".trash").listFiles().orEmpty().filter { it.extension == "json" }.mapNotNull { file ->
-            runCatching {
-                val profile = json.decodeFromString(RemoteProfile.serializer(), file.readText())
-                val timestamp = file.name.removePrefix("${profile.id}-").substringBefore('-').toLongOrNull()
-                    ?: file.lastModified()
-                DeletedRemoteEntry(file.name, profile, timestamp)
-            }.getOrNull()
+    private suspend fun deletedEntriesLocked(db: RimoatDatabase): List<DeletedRemoteEntry> =
+        db.trashRemoteDao().getAllChunkedRows().mapNotNull { row ->
+            try {
+                val entity = db.trashRemoteDao().materializeRow(row)
+                val profile = RemoteEntityMapper.decodeProfile(entity.profileJson)
+                DeletedRemoteEntry(entity.entryId, profile, entity.deletedAt)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
         }.sortedByDescending { it.deletedAt }
 
+    private suspend fun findTrashCandidateLocked(
+        db: RimoatDatabase,
+        id: String,
+        entryId: String?
+    ): DeletedRemoteEntry? {
+        if (entryId != null) {
+            val row = db.trashRemoteDao().getChunkedRowByEntryId(entryId) ?: return null
+            return try {
+                val entity = db.trashRemoteDao().materializeRow(row)
+                val profile = RemoteEntityMapper.decodeProfile(entity.profileJson)
+                DeletedRemoteEntry(entity.entryId, profile, entity.deletedAt).takeIf { it.profile.id == id }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+        }
+        val rows = db.trashRemoteDao().getChunkedRowsByRemoteId(id)
+        for (row in rows) {
+            val decoded = try {
+                val entity = db.trashRemoteDao().materializeRow(row)
+                val profile = RemoteEntityMapper.decodeProfile(entity.profileJson)
+                DeletedRemoteEntry(entity.entryId, profile, entity.deletedAt).takeIf { it.profile.id == id }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+            if (decoded != null) return decoded
+        }
+        return null
+    }
+
     suspend fun deletedEntries(): List<DeletedRemoteEntry> = withContext(Dispatchers.IO) {
-        mutex.withLock { deletedEntriesLocked() }
+        mutex.withLock {
+            ensureMigratedLocked()
+            deletedEntriesLocked(requireDatabase())
+        }
     }
 
     suspend fun deletedRemotes(): List<RemoteProfile> = deletedEntries().map { it.profile }
 
     suspend fun emptyTrash() = withContext(Dispatchers.IO) {
         mutex.withLock {
-            val trashDir = File(storageDir, ".trash")
-            deletedEntriesLocked().forEach { entry ->
-                val file = File(trashDir, entry.entryId)
-                checkUiText(file.canonicalFile.parentFile == trashDir.canonicalFile, R.string.msg_trash_path_invalid)
-                checkUiText(file.delete(), R.string.msg_permanent_delete_retry)
-            }
+            ensureMigratedLocked()
+            beforeWriteForTest?.invoke()
+            requireDatabase().trashRemoteDao().deleteAll()
         }
     }
 
-    /** Remove exactly one trash version; never interpret an external entry id as a path. */
+    /** Remove exactly one trash version by primary key without path interpretation. */
     suspend fun permanentlyDelete(entryId: String) = withContext(Dispatchers.IO) {
         mutex.withLock {
-            val entry = deletedEntriesLocked().firstOrNull { it.entryId == entryId }
-                ?: throw UiTextException(UiText.Resource(R.string.msg_trash_remote_missing))
-            val trashDir = File(storageDir, ".trash")
-            val file = File(trashDir, entry.entryId)
-            checkUiText(file.canonicalFile.parentFile == trashDir.canonicalFile, R.string.msg_trash_path_invalid)
-            checkUiText(file.delete(), R.string.msg_permanent_delete_retry)
+            ensureMigratedLocked()
+            val db = requireDatabase()
+            if (!db.trashRemoteDao().existsByEntryId(entryId)) {
+                throw UiTextException(UiText.Resource(R.string.msg_trash_remote_missing))
+            }
+            beforeWriteForTest?.invoke()
+            val deleted = db.trashRemoteDao().deleteByEntryId(entryId)
+            if (deleted != 1) {
+                throw UiTextException(UiText.Resource(R.string.msg_trash_remote_missing))
+            }
         }
     }
 
     suspend fun restoreDeleted(id: String, entryId: String? = null) = withContext(Dispatchers.IO) {
         mutex.withLock {
-            recoverRoomMutation()
-            require(id.matches(Regex("[A-Za-z0-9_-]{1,128}")))
-            val candidate = deletedEntriesLocked().firstOrNull {
-                it.profile.id == id && (entryId == null || it.entryId == entryId)
-            } ?: throw UiTextException(UiText.Resource(R.string.msg_trash_remote_missing))
-            val file = File(File(storageDir, ".trash"), candidate.entryId)
+            ensureMigratedLocked()
+            requireUiText(id.matches(REMOTE_ID_REGEX), R.string.msg_remote_id_invalid)
+            val db = requireDatabase()
+            val candidate = findTrashCandidateLocked(db, id, entryId)
+                ?: throw UiTextException(UiText.Resource(R.string.msg_trash_remote_missing))
             checkUiText(
-                _remotes.value.none { it.id == id } && !File(storageDir, "$id.json").exists(),
+                _remotes.value.none { it.id == id } && !db.remoteDao().existsById(id),
                 R.string.msg_trash_existing_id
             )
-            saveRemoteLocked(upgradeCatalog?.invoke(candidate.profile) ?: candidate.profile)
-            checkUiText(file.delete(), R.string.msg_restore_cleanup_failed)
+            // Keep catalog upgrades outside the SQLite write transaction.
+            val upgraded = upgradeCatalog?.invoke(candidate.profile) ?: candidate.profile
+            val normalized = LegacyRemoteMigration.normalizeKeys(upgraded)
+                .copy(updatedAt = System.currentTimeMillis())
+            RemoteBackupCodec.validate(normalized)
+            checkUiText(
+                _remotes.value.none { it.id == normalized.id } && !db.remoteDao().existsById(normalized.id),
+                R.string.msg_trash_existing_id
+            )
+            beforeWriteForTest?.invoke()
+            db.withTransaction {
+                checkUiText(!db.remoteDao().existsById(normalized.id), R.string.msg_trash_existing_id)
+                if (!db.trashRemoteDao().existsByEntryId(candidate.entryId)) {
+                    throw UiTextException(UiText.Resource(R.string.msg_trash_remote_missing))
+                }
+                db.remoteDao().insert(RemoteEntityMapper.toEntity(normalized))
+                if (normalized.room.isNotBlank()) {
+                    db.roomDao().insertIgnore(RoomEntity(name = normalized.room))
+                }
+                val removed = db.trashRemoteDao().deleteByEntryId(candidate.entryId)
+                checkUiText(removed == 1, R.string.msg_restore_cleanup_failed)
+            }
+            _remotes.value = (_remotes.value.filter { it.id != normalized.id } + normalized).sortedRemotes()
+            refreshRoomsLocked(db)
         }
     }
 
-    suspend fun exportRemotes(id: String? = null, preferences: PortablePreferences? = null): String = withContext(Dispatchers.IO) {
-        mutex.withLock {
-            recoverRoomMutation()
-            val profiles = _remotes.value.filter { id == null || it.id == id }
-            checkUiText(id == null || profiles.isNotEmpty(), R.string.msg_no_remotes_export)
-            requireUiText(
-                profiles.size <= RemoteBackupCodec.MAX_PROFILES,
-                R.string.msg_export_profile_limit,
-                RemoteBackupCodec.MAX_PROFILES.toString()
-            )
-            RemoteBackupCodec.encode(
-                RemoteBackup(
-                    remotes = profiles,
-                    rooms = if (id == null) _rooms.value else profiles.map { it.room }.filter { it.isNotBlank() }.distinct(),
-                    preferences = preferences
+    suspend fun exportRemotes(id: String? = null, preferences: PortablePreferences? = null): String =
+        withContext(Dispatchers.IO) {
+            mutex.withLock {
+                ensureMigratedLocked()
+                val profiles = _remotes.value.filter { id == null || it.id == id }
+                checkUiText(id == null || profiles.isNotEmpty(), R.string.msg_no_remotes_export)
+                requireUiText(
+                    profiles.size <= RemoteBackupCodec.MAX_PROFILES,
+                    R.string.msg_export_profile_limit,
+                    RemoteBackupCodec.MAX_PROFILES.toString()
                 )
-            ).also {
-                checkUiText(it.toByteArray().size <= RemoteBackupCodec.MAX_BYTES, R.string.msg_backup_split_needed)
+                RemoteBackupCodec.encode(
+                    RemoteBackup(
+                        remotes = profiles,
+                        rooms = if (id == null) _rooms.value
+                        else profiles.map { it.room }.filter { it.isNotBlank() }.distinct(),
+                        preferences = preferences
+                    )
+                ).also {
+                    checkUiText(it.toByteArray().size <= RemoteBackupCodec.MAX_BYTES, R.string.msg_backup_split_needed)
+                }
             }
         }
-    }
 
     suspend fun exportFlipperIr(id: String): String = withContext(Dispatchers.IO) {
         mutex.withLock {
-            recoverRoomMutation()
+            ensureMigratedLocked()
             val profile = _remotes.value.firstOrNull { it.id == id }
             checkUiText(profile != null, R.string.msg_no_remotes_export)
             FlipperIrExporter.encode(checkNotNull(profile)).also {
-                checkUiText(it.toByteArray(Charsets.UTF_8).size <= RemoteBackupCodec.MAX_BYTES, R.string.msg_backup_split_needed)
+                checkUiText(
+                    it.toByteArray(Charsets.UTF_8).size <= RemoteBackupCodec.MAX_BYTES,
+                    R.string.msg_backup_split_needed
+                )
             }
         }
     }
 
-    private fun recoverPendingImport() {
-        val journal = File(storageDir, ".import-pending.json")
-        if (!journal.exists()) return
-        val ids = json.decodeFromString<List<String>>(journal.readText())
-        ids.forEach { id ->
-            require(id.matches(Regex("[A-Za-z0-9_-]{1,128}")))
-            val file = File(storageDir, "$id.json")
-            checkUiText(!file.exists() || file.delete(), R.string.msg_import_rollback_failed)
-        }
-        checkUiText(journal.delete(), R.string.msg_import_recovery_failed)
-    }
-
     suspend fun importRemotes(profiles: List<RemoteProfile>, mode: ImportMode): Int =
-        importBackup(RemoteBackup(remotes = profiles), profiles.associate { it.id to
-            if (mode == ImportMode.COPIES) ConflictChoice.COPY else ConflictChoice.KEEP },
-            copyAll = mode == ImportMode.COPIES)
-
-    private val migrationDirectory get() = File(context.filesDir, "migration").apply { mkdirs() }
-    private val migrationJournal get() = File(migrationDirectory, "pending.json")
-    private val recoverySnapshot get() = File(migrationDirectory, "before-import.json")
-    @kotlinx.serialization.Serializable
-    private data class MigrationJournal(val originals: Map<String, String?>, val preferences: PortablePreferences?)
+        importBackup(
+            RemoteBackup(remotes = profiles),
+            profiles.associate {
+                it.id to if (mode == ImportMode.COPIES) ConflictChoice.COPY else ConflictChoice.KEEP
+            },
+            copyAll = mode == ImportMode.COPIES
+        )
 
     fun portablePreferences(): PortablePreferences = PortablePreferenceStore.read(context)
+
     suspend fun readRecoverySnapshot(): RemoteBackup = withContext(Dispatchers.IO) {
         mutex.withLock {
-            recoverMigration()
+            ensureMigratedLocked()
             checkUiText(recoverySnapshot.exists(), R.string.migration_no_snapshot)
             RemoteBackupCodec.decodeRecoverySnapshot(recoverySnapshot.readText())
         }
     }
 
-    private fun migrationTarget(relative: String): File {
-        require(relative == "rooms.json" || relative.matches(Regex("remotes/[A-Za-z0-9_-]{1,128}\\.json")))
-        return File(context.filesDir, relative).also { require(it.canonicalPath.startsWith(context.filesDir.canonicalPath + File.separator)) }
-    }
-    private fun recoverMigration() {
-        if (!migrationJournal.exists()) return
-        val transaction = json.decodeFromString<MigrationJournal>(migrationJournal.readText())
-        transaction.originals.forEach { (relative, previous) ->
-            val file = migrationTarget(relative)
-            if (previous == null) check(!file.exists() || file.delete()) else AtomicLocalFile.write(file, previous)
-        }
-        transaction.preferences?.let { PortablePreferenceStore.write(context, it) }
-        checkUiText(migrationJournal.delete(), R.string.msg_import_recovery_failed)
-    }
-
-    /** One journal covers profile replacements/additions, empty rooms and the selected appearance preferences. */
-    suspend fun importBackup(backup: RemoteBackup, choices: Map<String, ConflictChoice>,
-        preferences: PortablePreferences? = null, copyAll: Boolean = false): Int = withContext(Dispatchers.IO) {
+    /** Applies profile additions/replacements, rooms, and optional appearance preferences atomically. */
+    suspend fun importBackup(
+        backup: RemoteBackup,
+        choices: Map<String, ConflictChoice>,
+        preferences: PortablePreferences? = null,
+        copyAll: Boolean = false
+    ): Int = withContext(Dispatchers.IO) {
         RemoteBackupCodec.validateBackup(backup)
         mutex.withLock {
-            recoverRoomMutation()
-            recoverPendingImport()
-            val existing = storageDir.listFiles().orEmpty().filter { it.extension == "json" }.map { it.nameWithoutExtension }.toSet()
-            val planned = (if (copyAll) RemoteBackupCodec.plan(backup.remotes, existing, ImportMode.COPIES)
-                else RemoteBackupCodec.plan(backup, existing, choices)).map {
+            ensureMigratedLocked()
+            val db = requireDatabase()
+            val existing = db.remoteDao().getAllIds().toSet()
+            val planned = (
+                if (copyAll) RemoteBackupCodec.plan(backup.remotes, existing, ImportMode.COPIES)
+                else RemoteBackupCodec.plan(backup, existing, choices)
+            ).map {
                 val normalized = LegacyRemoteMigration.normalizeKeys(LegacyRemoteMigration.upgradeLegacyAc(it))
                 upgradeCatalog?.invoke(normalized) ?: normalized
             }
             planned.forEach(RemoteBackupCodec::validate)
-            val rooms = (savedRooms() + _remotes.value.map { it.room } + backup.rooms + planned.map { it.room })
-                .filter { it.isNotBlank() }.distinct().sorted()
-            val writes = planned.associate { "remotes/${it.id}.json" to json.encodeToString(it) } +
-                ("rooms.json" to json.encodeToString(rooms))
-            val originals = writes.keys.associateWith { migrationTarget(it).takeIf(File::exists)?.readText() }
+
+            val entities = planned.map(RemoteEntityMapper::toEntity)
+            val roomsToInsert = (backup.rooms + planned.map { it.room })
+                .filter { it.isNotBlank() }
+                .distinct()
+                .map { RoomEntity(name = it) }
+
             val currentPreferences = portablePreferences()
             val oldPreferences = preferences?.let { currentPreferences }
-            val snapshotText = RemoteBackupCodec.encodeRecoverySnapshot(RemoteBackup(
-                remotes = _remotes.value, rooms = _rooms.value, preferences = currentPreferences))
+            val snapshotText = RemoteBackupCodec.encodeRecoverySnapshot(
+                RemoteBackup(
+                    remotes = _remotes.value,
+                    rooms = _rooms.value,
+                    preferences = currentPreferences
+                )
+            )
             RemoteBackupCodec.decodeRecoverySnapshot(snapshotText)
+
+            beforeWriteForTest?.invoke()
+
             AtomicLocalFile.write(recoverySnapshot, snapshotText)
-            AtomicLocalFile.write(migrationJournal, json.encodeToString(MigrationJournal(originals, oldPreferences)))
+            var preferencesWritten = false
             try {
-                writes.forEach { (relative, content) -> AtomicLocalFile.write(migrationTarget(relative), content) }
-                preferences?.let { PortablePreferenceStore.write(context, it) }
-                checkUiText(migrationJournal.delete(), R.string.msg_import_commit_failed)
+                db.withTransaction {
+                    if (entities.isNotEmpty()) {
+                        db.remoteDao().upsertAll(entities)
+                    }
+                    if (roomsToInsert.isNotEmpty()) {
+                        db.roomDao().insertIgnoreAll(roomsToInsert)
+                    }
+                    // Commit preferences as the final step so failure rolls back the Room transaction.
+                    preferences?.let {
+                        PortablePreferenceStore.write(context, it)
+                        preferencesWritten = true
+                    }
+                }
             } catch (e: Exception) {
-                try { recoverMigration() } catch (rollback: Exception) { e.addSuppressed(rollback) }
+                if (preferencesWritten && oldPreferences != null) {
+                    try {
+                        PortablePreferenceStore.write(context, oldPreferences)
+                    } catch (rollback: Exception) {
+                        e.addSuppressed(rollback)
+                    }
+                }
                 throw e
             }
+
             val replacements = planned.associateBy { it.id }
-            _remotes.value = (_remotes.value.filter { it.id !in replacements } + planned)
-                .sortedWith(compareByDescending<RemoteProfile> { it.isFavorite }.thenByDescending { it.updatedAt })
-            _rooms.value = rooms
+            _remotes.value = (_remotes.value.filter { it.id !in replacements } + planned).sortedRemotes()
+            refreshRoomsLocked(db)
             planned.size
         }
     }
 
-    private val roomsFile get() = File(context.filesDir, "rooms.json")
-    private val roomJournal get() = File(context.filesDir, "room-mutation.json")
-
-    @kotlinx.serialization.Serializable
-    private data class RoomMutation(val rooms: List<String>, val profiles: List<RemoteProfile>)
-
-    private fun savedRooms(): List<String> {
-        if (!roomsFile.exists()) return emptyList()
-        // Read errors are not corruption: leave permission/storage failures visible to the caller.
-        val content = roomsFile.readText()
-        return try {
-            json.decodeFromString<List<String>>(content)
-        } catch (_: kotlinx.serialization.SerializationException) {
-            val backup = File(context.filesDir, "rooms-corrupt-${System.currentTimeMillis()}-${UUID.randomUUID()}.json")
-            // Do not replace damaged metadata until its original contents have been preserved.
-            AtomicLocalFile.write(backup, content)
-            val recovered = _remotes.value.map { it.room }.filter { it.isNotBlank() }.distinct().sorted()
-            AtomicLocalFile.write(roomsFile, json.encodeToString(recovered))
-            setRepositoryError(AppError.Resource(UiText.Resource(R.string.msg_rooms_recovered)))
-            recovered
-        }
-    }
-    private fun refreshRooms() {
-        _rooms.value = (savedRooms() + _remotes.value.map { it.room }).filter { it.isNotBlank() }.distinct().sorted()
-    }
-    private fun recoverRoomMutation() {
-        recoverMigration()
-        if (!roomJournal.exists()) return
-        val change = json.decodeFromString<RoomMutation>(roomJournal.readText())
-        change.profiles.forEach { profile ->
-            RemoteBackupCodec.validate(profile)
-            AtomicLocalFile.write(File(storageDir, "${profile.id}.json"), json.encodeToString(profile))
-        }
-        AtomicLocalFile.write(roomsFile, json.encodeToString(change.rooms))
-        checkUiText(roomJournal.delete(), R.string.msg_room_update_incomplete)
-        val replacements = change.profiles.associateBy { it.id }
-        _remotes.value = _remotes.value.map { replacements[it.id] ?: it }
-        _rooms.value = change.rooms
-    }
-
     suspend fun editRoom(oldName: String?, newName: String?) = withContext(Dispatchers.IO) {
         mutex.withLock {
-            recoverRoomMutation()
-            refreshRooms()
+            ensureMigratedLocked()
+            val db = requireDatabase()
+            refreshRoomsLocked(db)
             val name = newName?.trim()
             requireUiText(name == null || name.isNotBlank() && name.length <= 60, R.string.msg_room_name_length)
             requireUiText(oldName == null || oldName in _rooms.value, R.string.msg_room_missing)
-            requireUiText(name == null || _rooms.value.none { it != oldName && it.equals(name, ignoreCase = true) }, R.string.msg_room_duplicate)
-            val names = (_rooms.value.filter { it != oldName } + listOfNotNull(name)).sorted()
-            val changed = if (oldName == null) emptyList() else _remotes.value.filter { it.room == oldName }
-                .map { it.copy(room = name.orEmpty()) }
-            AtomicLocalFile.write(roomJournal, json.encodeToString(RoomMutation(names, changed)))
-            recoverRoomMutation()
-            val replacements = changed.associateBy { it.id }
-            _remotes.value = _remotes.value.map { replacements[it.id] ?: it }
-            refreshRooms()
+            requireUiText(
+                name == null || _rooms.value.none { it != oldName && it.equals(name, ignoreCase = true) },
+                R.string.msg_room_duplicate
+            )
+            beforeWriteForTest?.invoke()
+            db.withTransaction {
+                when {
+                    oldName == null && name != null -> {
+                        db.roomDao().insertIgnore(RoomEntity(name = name))
+                    }
+                    oldName != null && name == null -> {
+                        db.roomDao().deleteByName(oldName)
+                        db.remoteDao().renameRoom(oldName, "")
+                    }
+                    oldName != null && name != null -> {
+                        if (oldName != name) {
+                            db.roomDao().deleteByName(oldName)
+                            db.roomDao().insertIgnore(RoomEntity(name = name))
+                            db.remoteDao().renameRoom(oldName, name)
+                        } else {
+                            db.roomDao().insertIgnore(RoomEntity(name = name))
+                        }
+                    }
+                }
+            }
+            if (oldName != null) {
+                val target = name.orEmpty()
+                _remotes.value = _remotes.value.map {
+                    if (it.room == oldName) it.copy(room = target) else it
+                }
+            }
+            refreshRoomsLocked(db)
         }
     }
 
     suspend fun updatePanelLayout(id: String, layout: RemotePanelLayout) = withContext(Dispatchers.IO) {
         mutex.withLock {
-            recoverRoomMutation()
+            ensureMigratedLocked()
             val current = _remotes.value.firstOrNull { it.id == id }
                 ?: throw UiTextException(UiText.Resource(R.string.msg_remote_missing))
-            saveRemoteLocked(current.copy(panelLayout = layout, updatedAt = System.currentTimeMillis()))
+            val ts = System.currentTimeMillis()
+            beforeWriteForTest?.invoke()
+            val count = requireDatabase().remoteDao().updatePanelLayout(
+                id = id,
+                panelLayoutJson = RemoteEntityMapper.encodePanelLayout(layout),
+                ts = ts
+            )
+            if (count == 0) {
+                throw UiTextException(UiText.Resource(R.string.msg_remote_missing))
+            }
+            val updated = current.copy(panelLayout = layout, updatedAt = ts)
+            _remotes.value = (_remotes.value.filter { it.id != id } + updated).sortedRemotes()
         }
     }
 
     suspend fun moveToRoom(remoteId: String, room: String) = withContext(Dispatchers.IO) {
         mutex.withLock {
-            recoverRoomMutation()
+            ensureMigratedLocked()
             val current = _remotes.value.firstOrNull { it.id == remoteId }
                 ?: throw UiTextException(UiText.Resource(R.string.msg_remote_missing))
+            requireUiText(room.length <= 60, R.string.msg_name_room_invalid)
             requireUiText(room.isBlank() || room in _rooms.value, R.string.msg_room_missing)
-            saveRemoteLocked(current.copy(room = room))
+            val ts = System.currentTimeMillis()
+            beforeWriteForTest?.invoke()
+            val count = requireDatabase().remoteDao().updateRoom(remoteId, room, ts)
+            if (count == 0) {
+                throw UiTextException(UiText.Resource(R.string.msg_remote_missing))
+            }
+            val updated = current.copy(room = room, updatedAt = ts)
+            _remotes.value = (_remotes.value.filter { it.id != remoteId } + updated).sortedRemotes()
         }
     }
 }

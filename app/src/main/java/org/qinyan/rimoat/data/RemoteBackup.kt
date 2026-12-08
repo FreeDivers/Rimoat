@@ -97,12 +97,16 @@ object RemoteBackupCodec {
         return profile.copy(id = UUID.randomUUID().toString(), name = profile.name.take(100 - suffix.length) + suffix, lastUsedAt = 0)
     }
 
+    internal fun validateAcSettings(settings: AcSettings) {
+        requireUiText(settings.temperature in 16..30, R.string.msg_ac_temperature_invalid)
+        requireUiText(settings.timerMinutes in 0..1440, R.string.msg_ac_timer_invalid)
+    }
+
     fun validate(profile: RemoteProfile) {
         requireUiText(profile.id.matches(Regex("[A-Za-z0-9_-]{1,128}")), R.string.msg_remote_id_invalid)
         requireUiText(profile.name.isNotBlank() && profile.name.length <= 100 && profile.room.length <= 60, R.string.msg_name_room_invalid)
         requireUiText(profile.buttons.size <= 256 && profile.buttons.map { it.id }.distinct().size == profile.buttons.size, R.string.msg_buttons_invalid)
-        requireUiText(profile.acSettings.temperature in 16..30, R.string.msg_ac_temperature_invalid)
-        requireUiText(profile.acSettings.timerMinutes in 0..1440, R.string.msg_ac_timer_invalid)
+        validateAcSettings(profile.acSettings)
         profile.buttons.forEach { button ->
             requireUiText(button.label.isNotBlank() && button.label.length <= 100 && button.id.length in 1..200, R.string.msg_button_id_invalid)
             requireUiText(button.row in 0..256 && button.col in 0..32 && button.spanCol in 1..32, R.string.msg_button_layout_invalid)
