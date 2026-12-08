@@ -1,5 +1,6 @@
 package org.qinyan.rimoat
 
+import android.app.Application
 import org.qinyan.rimoat.testing.AppStringsResourceRule
 import android.content.Context
 import android.content.ContextWrapper
@@ -8,8 +9,9 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -28,6 +30,10 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 import org.qinyan.rimoat.data.AcAction
 import org.qinyan.rimoat.data.AcFanSpeed
 import org.qinyan.rimoat.data.AcMode
@@ -69,6 +75,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 @OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = Application::class)
 class PerfAndReliabilityRegressionTest {
     @get:org.junit.Rule val strings = AppStringsResourceRule()
 
@@ -76,6 +84,7 @@ class PerfAndReliabilityRegressionTest {
     private val testDispatcher = StandardTestDispatcher()
     private val stores = ViewModelStore()
     private val scopes = mutableListOf<CoroutineScope>()
+    private val repos = mutableListOf<RemoteRepository>()
     private var nextVm = 0
     private lateinit var tempDir: File
 
@@ -87,9 +96,14 @@ class PerfAndReliabilityRegressionTest {
 
     @After
     fun tearDown() {
-        scopes.forEach { it.cancel() }
-        scopes.clear()
+        repos.forEach { it.beforeWriteForTest = null }
         clearViewModelsAndAwait(stores, testDispatcher)
+        runBlocking {
+            scopes.forEach { it.coroutineContext[Job]?.cancelAndJoin() }
+        }
+        scopes.clear()
+        repos.forEach { it.close() }
+        repos.clear()
         Dispatchers.resetMain()
         tempDir.deleteRecursively()
     }
@@ -97,11 +111,17 @@ class PerfAndReliabilityRegressionTest {
     private fun tracked(vm: RemoteControlViewModel): RemoteControlViewModel =
         vm.also { stores.put("vm_${nextVm++}", it) }
 
-    private fun createTestContext(dir: File = tempDir): Context = object : ContextWrapper(null) {
-        override fun getFilesDir(): File = dir
-        override fun getApplicationContext(): Context = this
-        override fun getSystemService(name: String): Any? = null
-    }
+    private fun tracked(repo: RemoteRepository): RemoteRepository =
+        repo.also { repos.add(it) }
+
+    private fun createTestContext(dir: File = tempDir): Context =
+        object : ContextWrapper(RuntimeEnvironment.getApplication()) {
+            override fun getFilesDir(): File = dir
+            override fun getDatabasePath(name: String): File =
+                File(dir, "db/$name").apply { parentFile?.mkdirs() }
+            override fun getApplicationContext(): Context = this
+            override fun getSystemService(name: String): Any? = null
+        }
 
     @Test
     fun widgetProfileEqualityIgnoresUsageTimestampsButDetectsVisibleMutations() {
@@ -160,7 +180,7 @@ class PerfAndReliabilityRegressionTest {
     fun coldRepositoryLoadingGuardPreventsFalseMissingStateUntilLoaded() = runBlocking {
         val repoScope = CoroutineScope(SupervisorJob() + Dispatchers.IO).also { scopes.add(it) }
         val context = createTestContext()
-        val seedRepo = RemoteRepository(context, repoScope)
+        val seedRepo = tracked(RemoteRepository(context, repoScope))
         seedRepo.loadAllRemotes()
         val saved = RemoteProfile(
             id = "cold_tv",
@@ -169,14 +189,15 @@ class PerfAndReliabilityRegressionTest {
             buttons = listOf(RemoteButton("power", "Power", rawPattern = listOf(9000, 4500, 560, 560)))
         )
         seedRepo.saveRemote(saved)
+        seedRepo.close()
 
         val loadStarted = CompletableDeferred<Unit>()
         val allowLoad = CompletableDeferred<Unit>()
-        val coldRepo = RemoteRepository(context, repoScope, upgradeCatalog = { profile ->
+        val coldRepo = tracked(RemoteRepository(context, repoScope, upgradeCatalog = { profile ->
             loadStarted.complete(Unit)
             allowLoad.await()
             profile
-        })
+        }))
         withTimeout(3000) { loadStarted.await() }
         assertFalse(coldRepo.isLoaded.value)
         assertNull(coldRepo.getRemote("cold_tv"))
@@ -464,7 +485,7 @@ class PerfAndReliabilityRegressionTest {
     fun rapidPanelLayoutSavesPersistLatestLayoutWithoutOutOfOrderOverwrite() = runBlocking {
         val repoScope = CoroutineScope(SupervisorJob() + Dispatchers.IO).also { scopes.add(it) }
         val context = createTestContext()
-        val repo = RemoteRepository(context, repoScope)
+        val repo = tracked(RemoteRepository(context, repoScope))
         repo.awaitLoaded()
         val profile = RemoteProfile(
             id = "fan_layout",
@@ -512,7 +533,7 @@ class PerfAndReliabilityRegressionTest {
     fun panelSaveErrorUsesUiTextAndSurvivesVisibilityAndLifecycleCallbacksUntilClearedOrSaved() = runBlocking {
         val repoScope = CoroutineScope(SupervisorJob() + Dispatchers.IO).also { scopes.add(it) }
         val context = createTestContext()
-        val repo = RemoteRepository(context, repoScope)
+        val repo = tracked(RemoteRepository(context, repoScope))
         repo.awaitLoaded()
         val profile = RemoteProfile(
             id = "fan_err",
@@ -522,12 +543,7 @@ class PerfAndReliabilityRegressionTest {
         )
         repo.saveRemote(profile)
 
-        val roomsFile = File(tempDir, "rooms.json")
-        if (roomsFile.exists()) assertTrue(roomsFile.delete())
-        File(roomsFile, "lock").apply {
-            parentFile!!.mkdirs()
-            writeText("locked")
-        }
+        repo.beforeWriteForTest = { throw IOException("Simulated storage error") }
 
         val vm = tracked(RemoteControlViewModel(profile.id, repository = repo, initialProfile = profile))
         val failedLayout = RemotePanelLayout(hidden = setOf("key:speed"))
@@ -549,7 +565,7 @@ class PerfAndReliabilityRegressionTest {
         assertEquals(error, vm.panelSaveError.value)
 
         // Unblock saving and verify a subsequent successful save clears panelSaveError.
-        assertTrue(roomsFile.deleteRecursively())
+        repo.beforeWriteForTest = null
         val recoveredLayout = RemotePanelLayout(hidden = setOf("key:power"))
         vm.savePanelLayout(recoveredLayout)
         withTimeout(5000) {

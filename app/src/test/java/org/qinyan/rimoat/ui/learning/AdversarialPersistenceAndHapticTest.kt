@@ -1,9 +1,13 @@
 package org.qinyan.rimoat.ui.learning
 
+import android.app.Application
 import android.content.Context
 import android.content.ContextWrapper
 import android.os.ThrowingVibrator
 import android.os.ThrowingVibratorManager
+import android.os.VibrationAttributes
+import android.os.VibrationEffect
+import android.os.Vibrator
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import org.qinyan.rimoat.data.DeviceCategory
@@ -19,13 +23,14 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -33,11 +38,17 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 import java.io.File
 import java.nio.file.Files
 import java.util.UUID
 
 @OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = Application::class)
 class AdversarialPersistenceAndHapticTest {
     @get:org.junit.Rule val strings = org.qinyan.rimoat.testing.AppStringsResourceRule()
 
@@ -47,11 +58,48 @@ class AdversarialPersistenceAndHapticTest {
     private lateinit var tempDir: File
     private lateinit var mockContext: Context
     private val activeScopes = mutableListOf<CoroutineScope>()
+    private val activeRepos = mutableListOf<RemoteRepository>()
 
     private val json = Json {
         prettyPrint = true
         ignoreUnknownKeys = true
         encodeDefaults = true
+    }
+
+    private data class PersistedRemoteRow(
+        val id: String,
+        val name: String,
+        val brand: String,
+        val category: DeviceCategory,
+        val buttonsJson: String,
+        val buttons: List<RemoteButton>
+    )
+
+    private fun readPersistedRow(repository: RemoteRepository, id: String): PersistedRemoteRow? =
+        repository.openDatabaseForTest().openHelper.readableDatabase.query(
+            "SELECT id, name, brand, category, buttonsJson FROM remotes WHERE id = ?",
+            arrayOf<Any>(id)
+        ).use { cursor ->
+            if (!cursor.moveToFirst()) return null
+            val buttonsJson = cursor.getString(4)
+            PersistedRemoteRow(
+                id = cursor.getString(0),
+                name = cursor.getString(1),
+                brand = cursor.getString(2),
+                category = DeviceCategory.valueOf(cursor.getString(3)),
+                buttonsJson = buttonsJson,
+                buttons = json.decodeFromString(ListSerializer(RemoteButton.serializer()), buttonsJson)
+            )
+        }
+
+    private fun createThrowingVibrator(
+        throwOnHasVibrator: Boolean,
+        throwOnVibrate: Boolean
+    ): ThrowingVibrator = object : ThrowingVibrator(throwOnHasVibrator, throwOnVibrate) {
+        override fun areEffectsSupported(vararg effectIds: Int): IntArray =
+            IntArray(effectIds.size) { Vibrator.VIBRATION_EFFECT_SUPPORT_YES }
+
+        override fun vibrate(effect: VibrationEffect, attributes: VibrationAttributes) = vibrate(effect)
     }
 
     @Before
@@ -61,8 +109,10 @@ class AdversarialPersistenceAndHapticTest {
         learnerManager.mockLearner.setSimulatedDelayMs(0L)
 
         tempDir = Files.createTempDirectory("adversarial_persistence_test").toFile()
-        mockContext = object : ContextWrapper(null) {
+        mockContext = object : ContextWrapper(RuntimeEnvironment.getApplication()) {
             override fun getFilesDir(): File = tempDir
+            override fun getDatabasePath(name: String): File =
+                File(tempDir, "db/$name").apply { parentFile?.mkdirs() }
             override fun getApplicationContext(): Context = this
         }
     }
@@ -70,9 +120,13 @@ class AdversarialPersistenceAndHapticTest {
     @After
     fun tearDown() {
         learnerManager.cancel()
-        activeScopes.forEach { it.cancel() }
-        activeScopes.clear()
         org.qinyan.rimoat.clearViewModelsAndAwait(stores, testDispatcher)
+        runBlocking {
+            activeScopes.forEach { it.coroutineContext[Job]?.cancelAndJoin() }
+        }
+        activeScopes.clear()
+        activeRepos.forEach { it.close() }
+        activeRepos.clear()
         Dispatchers.resetMain()
         tempDir.deleteRecursively()
     }
@@ -80,7 +134,7 @@ class AdversarialPersistenceAndHapticTest {
     private fun createRepository(): RemoteRepository {
         val scope = CoroutineScope(Dispatchers.IO + Job())
         activeScopes.add(scope)
-        return RemoteRepository(mockContext, scope)
+        return RemoteRepository(mockContext, scope).also { activeRepos.add(it) }
     }
 
     private fun awaitCondition(timeoutMs: Long = 2000L, condition: () -> Boolean): Boolean {
@@ -116,7 +170,7 @@ class AdversarialPersistenceAndHapticTest {
             repository = repository,
             learnerManager = learnerManager,
             initialCategory = DeviceCategory.TV
-        )
+        ).also { stores.put("wizard_tv", it) }
 
         val targetName = "客厅小米电视 (4K HDR 旗舰版)"
         val targetBrand = "Xiaomi"
@@ -263,13 +317,12 @@ class AdversarialPersistenceAndHapticTest {
         assertEquals(1, btn4.row)
         assertEquals(1, btn4.col)
 
-        // --- Step B: Direct Disk JSON File Verification ---
-        val diskFile = File(tempDir, "remotes/${saved.id}.json")
-        assertTrue("JSON file must exist on disk: ${diskFile.absolutePath}", diskFile.exists())
-        val diskJson = diskFile.readText()
-        assertTrue("Disk JSON must not be blank", diskJson.isNotBlank())
-
-        val decodedFromDisk = json.decodeFromString(RemoteProfile.serializer(), diskJson)
+        // --- Step B: Direct Room Database Row Verification ---
+        assertTrue("Database file must exist on disk: ${repository.databaseFile.absolutePath}", repository.databaseFile.exists())
+        val decodedFromDisk = checkNotNull(readPersistedRow(repository, saved.id)) {
+            "Persisted remote row must exist in Room"
+        }
+        assertTrue("Persisted buttonsJson must not be blank", decodedFromDisk.buttonsJson.isNotBlank())
         assertEquals(saved.id, decodedFromDisk.id)
         assertEquals(targetName, decodedFromDisk.name)
         assertEquals(targetBrand, decodedFromDisk.brand)
@@ -315,7 +368,7 @@ class AdversarialPersistenceAndHapticTest {
             repository = repository,
             learnerManager = learnerManager,
             initialCategory = DeviceCategory.AC
-        )
+        ).also { stores.put("wizard_ac", it) }
 
         val targetName = "格力变频空调 (卧室壁挂机)"
         val targetBrand = "Gree"
@@ -378,10 +431,9 @@ class AdversarialPersistenceAndHapticTest {
         assertEquals(DeviceCategory.AC, profile.category)
         assertEquals(4, profile.buttons.size)
 
-        // Check on disk
-        val diskFile = File(tempDir, "remotes/${profile.id}.json")
-        assertTrue(diskFile.exists())
-        val decoded = json.decodeFromString(RemoteProfile.serializer(), diskFile.readText())
+        // Check in Room database and cold reload
+        assertTrue(repository.databaseFile.exists())
+        val decoded = checkNotNull(readPersistedRow(repository, profile.id))
         assertEquals(DeviceCategory.AC, decoded.category)
         assertEquals(4, decoded.buttons.size)
         assertEquals(279, decoded.buttons[0].rawPattern.size)
@@ -389,6 +441,13 @@ class AdversarialPersistenceAndHapticTest {
         assertEquals(83, decoded.buttons[2].rawPattern.size)
         assertEquals(101, decoded.buttons[3].rawPattern.size)
         assertEquals(40000, decoded.buttons[2].frequencyHz)
+
+        val coldRepo = createRepository()
+        coldRepo.loadAllRemotes()
+        val reloaded = checkNotNull(coldRepo.getRemote(profile.id))
+        assertEquals(DeviceCategory.AC, reloaded.category)
+        assertEquals(4, reloaded.buttons.size)
+        assertEquals(40000, reloaded.buttons[2].frequencyHz)
     }
 
 
@@ -422,8 +481,8 @@ class AdversarialPersistenceAndHapticTest {
         )
         repository.saveRemote(initialProfile)
 
-        val diskFile = File(tempDir, "remotes/$remoteId.json")
-        assertTrue(diskFile.exists())
+        assertTrue(repository.databaseFile.exists())
+        assertNotNull(readPersistedRow(repository, remoteId))
 
         // Instantiate RemoteControlViewModel wired to repository
         val viewModel = RemoteControlViewModel(
@@ -461,10 +520,11 @@ class AdversarialPersistenceAndHapticTest {
             val dismissed = awaitCondition(2000L) { viewModel.learningDialogButton.value == null }
             assertTrue("Learning dialog must be dismissed after save", dismissed)
 
-            // Verify Disk File Atomicity: Read file directly, parse JSON, ensure zero corruption
-            assertTrue("Disk file must remain present", diskFile.exists())
-            val diskContent = diskFile.readText()
-            val parsedProfile = json.decodeFromString(RemoteProfile.serializer(), diskContent)
+            // Verify Room Row Atomicity: Query row directly, parse buttonsJson, ensure zero corruption
+            assertTrue("Database file must remain present", repository.databaseFile.exists())
+            val parsedProfile = checkNotNull(readPersistedRow(repository, remoteId)) {
+                "Remote row must remain present in Room"
+            }
 
             // Ensure no buttons are dropped or duplicated
             assertEquals("Button count must stay intact at 4", 4, parsedProfile.buttons.size)
@@ -490,13 +550,11 @@ class AdversarialPersistenceAndHapticTest {
         repository.updateButton(remoteId, brandNewButton)
 
         val updated = awaitCondition(2000L) {
-            val content = if (diskFile.exists()) diskFile.readText() else ""
-            content.contains("btn_custom_extra")
+            readPersistedRow(repository, remoteId)?.buttonsJson?.contains("btn_custom_extra") == true
         }
         assertTrue("Added button must be persisted", updated)
 
-        val finalDiskContent = diskFile.readText()
-        val finalProfile = json.decodeFromString(RemoteProfile.serializer(), finalDiskContent)
+        val finalProfile = checkNotNull(readPersistedRow(repository, remoteId))
         assertEquals(5, finalProfile.buttons.size)
         assertTrue(finalProfile.buttons.any { it.id == "btn_custom_extra" })
     }
@@ -544,17 +602,21 @@ class AdversarialPersistenceAndHapticTest {
         }
         jobs.joinAll()
 
-        // Verify JSON file on disk
-        val diskFile = File(tempDir, "remotes/$remoteId.json")
-        assertTrue("Disk file must exist", diskFile.exists())
-        val diskText = diskFile.readText()
-        assertTrue("Disk text must not be empty", diskText.isNotBlank())
-
-        // Must parse cleanly without JsonDecodingException or truncated text
-        val profileOnDisk = json.decodeFromString(RemoteProfile.serializer(), diskText)
+        // Verify persisted row in Room and cold reload
+        assertTrue("Database file must exist", repository.databaseFile.exists())
+        val profileOnDisk = checkNotNull(readPersistedRow(repository, remoteId)) {
+            "Persisted remote row must exist in Room"
+        }
+        assertTrue("Persisted buttonsJson must not be empty", profileOnDisk.buttonsJson.isNotBlank())
         assertEquals(10, profileOnDisk.buttons.size)
         val buttonIds = profileOnDisk.buttons.map { it.id }
         assertEquals(10, buttonIds.distinct().size)
+
+        val coldRepo = createRepository()
+        coldRepo.loadAllRemotes()
+        val reloaded = checkNotNull(coldRepo.getRemote(remoteId))
+        assertEquals(10, reloaded.buttons.size)
+        assertEquals(10, reloaded.buttons.map { it.id }.distinct().size)
     }
 
     /**
@@ -601,10 +663,15 @@ class AdversarialPersistenceAndHapticTest {
         assertEquals(500, retrieved?.buttons?.get(0)?.rawPattern?.size)
         assertEquals(listOf(9000, 4500), retrieved?.buttons?.get(1)?.rawPattern)
 
-        // Read directly from disk
-        val diskFile = File(tempDir, "remotes/${profile.id}.json")
-        val diskContent = diskFile.readText()
-        val decoded = json.decodeFromString(RemoteProfile.serializer(), diskContent)
+        // Read directly from Room database and verify cold reload
+        assertTrue(repository.databaseFile.exists())
+        val persistedRow = checkNotNull(readPersistedRow(repository, profile.id))
+        assertEquals(complexName, persistedRow.name)
+        assertEquals(500, persistedRow.buttons[0].rawPattern.size)
+
+        val coldRepo = createRepository()
+        coldRepo.loadAllRemotes()
+        val decoded = checkNotNull(coldRepo.getRemote(profile.id))
         assertEquals(complexName, decoded.name)
         assertEquals(500, decoded.buttons[0].rawPattern.size)
     }
@@ -635,7 +702,7 @@ class AdversarialPersistenceAndHapticTest {
      */
     @Test
     fun testHapticHelper_mockContextWithNullVibrator_crashImmunity() {
-        val nullVibratorContext = object : ContextWrapper(null) {
+        val nullVibratorContext = object : ContextWrapper(RuntimeEnvironment.getApplication()) {
             override fun getSystemService(name: String): Any? = null
             override fun getApplicationContext(): Context = this
         }
@@ -679,7 +746,7 @@ class AdversarialPersistenceAndHapticTest {
     @Test
     fun testHapticHelper_throwingContextSystemService_crashImmunity() {
         @Suppress("DEPRECATION")
-        val throwingContext = object : ContextWrapper(null) {
+        val throwingContext = object : ContextWrapper(RuntimeEnvironment.getApplication()) {
             override fun getSystemService(name: String): Any {
                 throw SecurityException("SecurityException: System service VIBRATOR_SERVICE permission denied")
             }
@@ -703,11 +770,14 @@ class AdversarialPersistenceAndHapticTest {
     @Test
     fun testHapticHelper_throwingVibrator_crashImmunity() {
         // Mode A: hasVibrator() throws SecurityException
-        val throwingHasVibrator = ThrowingVibrator(throwOnHasVibrator = true, throwOnVibrate = false)
-        val contextModeA = object : ContextWrapper(null) {
+        val throwingHasVibrator = createThrowingVibrator(throwOnHasVibrator = true, throwOnVibrate = false)
+        val managerModeA = ThrowingVibratorManager(throwingHasVibrator)
+        val contextModeA = object : ContextWrapper(RuntimeEnvironment.getApplication()) {
             @Suppress("DEPRECATION")
-            override fun getSystemService(name: String): Any? {
-                return if (name == Context.VIBRATOR_SERVICE) throwingHasVibrator else null
+            override fun getSystemService(name: String): Any? = when (name) {
+                Context.VIBRATOR_MANAGER_SERVICE -> managerModeA
+                Context.VIBRATOR_SERVICE -> throwingHasVibrator
+                else -> null
             }
             override fun getApplicationContext(): Context = this
         }
@@ -719,11 +789,14 @@ class AdversarialPersistenceAndHapticTest {
         HapticHelper.performRemoteClick(null, contextModeA)
 
         // Mode B: hasVibrator() returns true, but vibrate() throws SecurityException
-        val throwingVibrate = ThrowingVibrator(throwOnHasVibrator = false, throwOnVibrate = true)
-        val contextModeB = object : ContextWrapper(null) {
+        val throwingVibrate = createThrowingVibrator(throwOnHasVibrator = false, throwOnVibrate = true)
+        val managerModeB = ThrowingVibratorManager(throwingVibrate)
+        val contextModeB = object : ContextWrapper(RuntimeEnvironment.getApplication()) {
             @Suppress("DEPRECATION")
-            override fun getSystemService(name: String): Any? {
-                return if (name == Context.VIBRATOR_SERVICE) throwingVibrate else null
+            override fun getSystemService(name: String): Any? = when (name) {
+                Context.VIBRATOR_MANAGER_SERVICE -> managerModeB
+                Context.VIBRATOR_SERVICE -> throwingVibrate
+                else -> null
             }
             override fun getApplicationContext(): Context = this
         }
@@ -735,7 +808,12 @@ class AdversarialPersistenceAndHapticTest {
         HapticHelper.performRemoteClick(null, contextModeB)
 
         // Verify calls actually reached the vibrator and were safely handled
-        assertTrue("vibrate must have been attempted and caught safely", throwingVibrate.vibrateMsCallCount > 0 || throwingVibrate.vibratePatternCallCount > 0)
+        assertTrue(
+            "vibrate must have been attempted and caught safely",
+            throwingVibrate.vibrateMsCallCount > 0 ||
+                throwingVibrate.vibratePatternCallCount > 0 ||
+                throwingVibrate.vibrateEffectCallCount > 0
+        )
     }
 
     /**
@@ -745,10 +823,10 @@ class AdversarialPersistenceAndHapticTest {
      */
     @Test
     fun testHapticHelper_throwingVibratorManager_crashImmunity() {
-        val throwingVibrator = ThrowingVibrator(throwOnHasVibrator = false, throwOnVibrate = true)
+        val throwingVibrator = createThrowingVibrator(throwOnHasVibrator = false, throwOnVibrate = true)
         val throwingManager = ThrowingVibratorManager(throwingVibrator)
 
-        val contextWithManager = object : ContextWrapper(null) {
+        val contextWithManager = object : ContextWrapper(RuntimeEnvironment.getApplication()) {
             @Suppress("DEPRECATION")
             override fun getSystemService(name: String): Any? {
                 return when (name) {
@@ -781,10 +859,15 @@ class AdversarialPersistenceAndHapticTest {
                 throw RuntimeException("Concurrent haptic failure")
             }
         }
-        val throwingVibrator = ThrowingVibrator(throwOnHasVibrator = false, throwOnVibrate = true)
-        val contextWithVibrator = object : ContextWrapper(null) {
+        val throwingVibrator = createThrowingVibrator(throwOnHasVibrator = false, throwOnVibrate = true)
+        val throwingManager = ThrowingVibratorManager(throwingVibrator)
+        val contextWithVibrator = object : ContextWrapper(RuntimeEnvironment.getApplication()) {
             @Suppress("DEPRECATION")
-            override fun getSystemService(name: String): Any? = throwingVibrator
+            override fun getSystemService(name: String): Any? = when (name) {
+                Context.VIBRATOR_MANAGER_SERVICE -> throwingManager
+                Context.VIBRATOR_SERVICE -> throwingVibrator
+                else -> null
+            }
             override fun getApplicationContext(): Context = this
         }
 

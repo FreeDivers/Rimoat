@@ -28,7 +28,6 @@ import kotlinx.coroutines.sync.Mutex
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -43,7 +42,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
-import java.io.File
+import java.io.IOException
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "zh-rCN-w411dp-h891dp-port-mdpi", application = Application::class)
@@ -55,16 +54,18 @@ class RoomRemoveDialogRoborazziTest {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val store = ViewModelStore()
     private val app get() = RuntimeEnvironment.getApplication()
-    private val repository by lazy { RemoteRepository(app, scope) }
+    private val repositoryLazy = lazy { RemoteRepository(app, scope) }
+    private val repository by repositoryLazy
     private val options = RoborazziOptions(
         recordOptions = RoborazziOptions.RecordOptions(imageIoFormat = LosslessWebPImageIoFormat())
     )
 
     @After
     fun release() {
-        File(app.filesDir, "room-mutation.json").deleteRecursively()
+        if (repositoryLazy.isInitialized()) repository.beforeWriteForTest = null
         composeRule.runOnIdle { store.clear() }
         runBlocking { scope.coroutineContext[Job]!!.cancelAndJoin() }
+        if (repositoryLazy.isInitialized()) repository.close()
     }
 
     private fun waitFor(condition: () -> Boolean) =
@@ -115,8 +116,7 @@ class RoomRemoveDialogRoborazziTest {
             .get(repository) as Mutex
 
         // 1. Simulate a storage failure: confirm button disables while busy, then re-enables with inline error.
-        val journalBlocker = File(app.filesDir, "room-mutation.json")
-        assertTrue(journalBlocker.mkdirs())
+        repository.beforeWriteForTest = { throw IOException("Simulated storage error") }
         runBlocking { storageLock.lock() }
         try {
             removeButton.performClick()
@@ -137,7 +137,7 @@ class RoomRemoveDialogRoborazziTest {
         capture("error", dialog = true)
 
         // 2. Clear the storage fault, lock IO to verify busy state + double-click guard, then allow completion.
-        assertTrue(journalBlocker.delete())
+        repository.beforeWriteForTest = null
         runBlocking { storageLock.lock() }
         try {
             removeButton.performClick()

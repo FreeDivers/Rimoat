@@ -28,12 +28,12 @@ import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.LosslessWebPImageIoFormat
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.captureRoboImage
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.runBlocking
-import kotlinx.serialization.json.Json
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -73,6 +73,7 @@ class HomeOneHandedLayoutRoborazziTest {
     private val job = SupervisorJob()
     private val scope = CoroutineScope(job + Dispatchers.IO)
     private val managers = mutableListOf<IrTransmitterManager>()
+    private val repositories = mutableListOf<RemoteRepository>()
     private val options = RoborazziOptions(
         recordOptions = RoborazziOptions.RecordOptions(imageIoFormat = LosslessWebPImageIoFormat())
     )
@@ -81,7 +82,18 @@ class HomeOneHandedLayoutRoborazziTest {
     fun cleanup() {
         RuntimeEnvironment.setFontScale(1f)
         managers.forEach { it.release() }
+        managers.clear()
         runBlocking { job.cancelAndJoin() }
+        repositories.forEach { it.close() }
+        repositories.clear()
+        deleteDatabaseFiles()
+    }
+
+    private fun deleteDatabaseFiles() {
+        val dbFile = app.getDatabasePath("rimoat.db")
+        dbFile.delete()
+        File("${dbFile.path}-wal").delete()
+        File("${dbFile.path}-shm").delete()
     }
 
     private fun sampleRemotes(): List<RemoteProfile> = listOf(
@@ -95,18 +107,19 @@ class HomeOneHandedLayoutRoborazziTest {
 
     private fun fixture(profiles: List<RemoteProfile>): PageViewModelFixture {
         AppStrings.initialize(app)
+        repositories.forEach { it.close() }
+        repositories.clear()
+        deleteDatabaseFiles()
         app.filesDir.resolve("rooms.json").delete()
-        val remotesDir = app.filesDir.resolve("remotes").apply {
-            deleteRecursively()
-            mkdirs()
+        app.filesDir.resolve("remotes").deleteRecursively()
+        val repository = RemoteRepository(app, scope).also { repositories += it }
+        runBlocking {
+            repository.awaitLoaded()
+            profiles.forEachIndexed { index, profile ->
+                repository.saveRemote(profile)
+                repository.setUpdatedAtForTest(profile.id, index.toLong())
+            }
         }
-        profiles.forEachIndexed { index, profile ->
-            remotesDir.resolve("${profile.id}.json").writeText(
-                Json.encodeToString(RemoteProfile.serializer(), profile.copy(updatedAt = index.toLong()))
-            )
-        }
-        val repository = RemoteRepository(app, scope)
-        runBlocking { repository.awaitLoaded() }
         val manager = IrTransmitterManager(app, scope).also { managers += it }
         return PageViewModelFixture(repository, manager, ThemePreferences(app), BackupFileStore(app))
     }

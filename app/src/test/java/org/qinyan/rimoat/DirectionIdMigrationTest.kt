@@ -1,5 +1,6 @@
 package org.qinyan.rimoat
 
+import android.app.Application
 import org.qinyan.rimoat.testing.AppStringsResourceRule
 import android.content.ContextWrapper
 import kotlinx.coroutines.CoroutineScope
@@ -10,19 +11,25 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
-import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
 import org.qinyan.rimoat.data.*
 import org.qinyan.rimoat.widget.WidgetConfiguration
 import org.qinyan.rimoat.widget.WidgetKind
 import org.qinyan.rimoat.widget.WidgetShortcut
 import org.qinyan.rimoat.widget.WidgetStore
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 import java.io.File
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = Application::class)
 class DirectionIdMigrationTest {
     @get:org.junit.Rule val strings = AppStringsResourceRule()
 
@@ -143,15 +150,39 @@ class DirectionIdMigrationTest {
         )
         val file = File(remotesDir, "repo_tv.json").apply { writeText(json.encodeToString(legacy)) }
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        var repo: RemoteRepository? = null
         try {
-            val repo = RemoteRepository(object : ContextWrapper(null) { override fun getFilesDir() = dir }, scope)
-            val loaded = repo.loadAllRemotes().single()
+            val context = object : ContextWrapper(RuntimeEnvironment.getApplication()) {
+                override fun getFilesDir() = dir
+            }
+            val repository = RemoteRepository(context, scope).also { repo = it }
+            val loaded = repository.loadAllRemotes().single()
             assertEquals("direction_up", loaded.buttons.single().id)
             assertEquals(listOf("key:direction_up"), loaded.panelLayout.order)
             assertEquals(setOf("key:direction_下".let(LegacyDirectionIds::migratePanelKey)), loaded.panelLayout.hidden)
-            val bytesAfterFirstLoad = file.readBytes()
-            repo.loadAllRemotes()
-            assertArrayEquals(bytesAfterFirstLoad, file.readBytes())
+            assertEquals(123L, loaded.updatedAt)
+            assertFalse("Migrated legacy remote JSON should be deleted after commit", file.exists())
+
+            fun readPersistedRow(id: String): Triple<Long, String, String> =
+                repository.openDatabaseForTest().openHelper.readableDatabase.query(
+                    "SELECT updatedAt, buttonsJson, panelLayoutJson FROM remotes WHERE id = ?",
+                    arrayOf<Any>(id)
+                ).use { cursor ->
+                    assertTrue("Expected migrated remote row in Room", cursor.moveToFirst())
+                    Triple(cursor.getLong(0), cursor.getString(1), cursor.getString(2))
+                }
+
+            val rowAfterFirstLoad = readPersistedRow("repo_tv")
+            assertEquals(123L, rowAfterFirstLoad.first)
+            assertTrue("direction_up" in rowAfterFirstLoad.second)
+            assertFalse("direction_上" in rowAfterFirstLoad.second)
+            assertTrue("key:direction_up" in rowAfterFirstLoad.third)
+            assertTrue("key:direction_down" in rowAfterFirstLoad.third)
+            assertFalse("key:direction_上" in rowAfterFirstLoad.third)
+
+            val reloaded = repository.loadAllRemotes().single()
+            assertEquals(loaded, reloaded)
+            assertEquals(rowAfterFirstLoad, readPersistedRow("repo_tv"))
 
             val backupText = RemoteBackupCodec.encode(RemoteBackup(version = 2, remotes = listOf(legacy)))
             val decoded = RemoteBackupCodec.decodeBackup(backupText)
@@ -160,6 +191,7 @@ class DirectionIdMigrationTest {
             assertEquals(setOf("key:direction_down"), decoded.remotes.single().panelLayout.hidden)
         } finally {
             scope.coroutineContext[Job]!!.cancelAndJoin()
+            repo?.close()
         }
     }
 

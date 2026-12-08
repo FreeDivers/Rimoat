@@ -146,14 +146,14 @@ class OpenSourceLicensesRoborazziTest {
         val collapsedList = list.fetchSemanticsNode()
         val collapsedTop = collapsedList.boundsInRoot.top
         val scrollPosition = collapsedList.config[SemanticsProperties.VerticalScrollAxisRange].value()
-        val library = composeRule.onNodeWithText("Android DB").assertIsDisplayed()
+        val library = composeRule.onNodeWithText("Android Graphics Path").assertIsDisplayed()
         val libraryBounds = library.fetchSemanticsNode().boundsInRoot
         assertTrue(collapsedTop < expandedTop)
         assertTrue(scrollPosition > 1f)
         capture("scrolled_list")
 
         library.performTouchInput { click() }
-        val coordinate = "androidx.sqlite:sqlite:2.1.0"
+        val coordinate = "androidx.graphics:graphics-path:1.0.1"
         composeRule.onNodeWithText(coordinate).assertIsDisplayed()
         capture("scrolled_detail")
 

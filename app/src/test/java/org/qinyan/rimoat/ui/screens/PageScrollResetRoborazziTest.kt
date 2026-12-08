@@ -345,9 +345,9 @@ class PageScrollResetRoborazziTest {
         assertTrue(listScrollBeforeDetail > 1f)
 
         // Open a library detail, scroll it down, return to list (keeps list scroll), then reopen same library (detail resets to top).
-        val targetLibrary = "Android DB"
+        val targetLibrary = "Android Graphics Path"
         compose.onNodeWithText(targetLibrary).performTouchInput { click() }
-        compose.waitUntil(10_000) { compose.onAllNodesWithText("androidx.sqlite:sqlite:2.1.0").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("androidx.graphics:graphics-path:1.0.1").fetchSemanticsNodes().isNotEmpty() }
         val detail = compose.onNode(hasScrollAction())
         detail.performTouchInput { swipeUp(startY = bottom - 60f, endY = top + 40f, durationMillis = 350) }
         detail.performTouchInput { swipeUp(startY = bottom - 60f, endY = top + 40f, durationMillis = 350) }
@@ -361,7 +361,7 @@ class PageScrollResetRoborazziTest {
         assertEquals(listScrollBeforeDetail, list.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value(), 0.01f)
 
         compose.onNodeWithText(targetLibrary).performTouchInput { click() }
-        compose.waitUntil(10_000) { compose.onAllNodesWithText("androidx.sqlite:sqlite:2.1.0").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("androidx.graphics:graphics-path:1.0.1").fetchSemanticsNodes().isNotEmpty() }
         compose.waitForIdle()
         assertEquals(0f, detail.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value(), 0.01f)
         capture("license_detail_reentered")

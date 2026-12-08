@@ -13,7 +13,6 @@ import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.captureRoboImage
 import java.io.File
 import kotlinx.coroutines.*
-import kotlinx.serialization.json.Json
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -170,6 +169,7 @@ class AcLearningControlsRoborazziTest {
         } finally {
             compose.runOnIdle { store.clear() }
             runBlocking { scope.coroutineContext.job.cancelAndJoin() }
+            repo.close()
             RuntimeEnvironment.setFontScale(1f)
         }
     }
@@ -325,6 +325,7 @@ class AcLearningControlsRoborazziTest {
             transmissionFinished.complete(Unit)
             compose.runOnIdle { store.clear() }
             runBlocking { scope.coroutineContext.job.cancelAndJoin() }
+            repo.close()
             RuntimeEnvironment.setFontScale(1f)
         }
     }
@@ -337,17 +338,19 @@ class AcLearningControlsRoborazziTest {
         val repo = repository(dir, scope)
         val older = RemoteProfile("older", "Bedroom AC", category = DeviceCategory.AC, acProtocolId = 27, updatedAt = 100)
         val newer = older.copy(id = "newer", name = "Living room AC", updatedAt = 200)
-        runBlocking {
-            repo.awaitLoaded()
-            repo.saveRemote(older); repo.saveRemote(newer)
-            for (profile in listOf(older, newer)) {
-                File(dir, "remotes/${profile.id}.json").writeText(Json.encodeToString(RemoteProfile.serializer(), profile))
-            }
-            repo.loadAllRemotes()
-        }
-        val transmitter = IrTransmitterManager(app).apply { setForceMockMode(true) }
-        val vm = PageViewModelFixture(repo, transmitter, ThemePreferences(app)).also { store.put("list", it) }
+        var transmitter: IrTransmitterManager? = null
         try {
+            runBlocking {
+                repo.awaitLoaded()
+                repo.saveRemote(older)
+                repo.saveRemote(newer)
+                repo.setUpdatedAtForTest(older.id, 100L)
+                repo.setUpdatedAtForTest(newer.id, 200L)
+                repo.loadAllRemotes()
+            }
+            val activeTransmitter = IrTransmitterManager(app).apply { setForceMockMode(true) }
+                .also { transmitter = it }
+            val vm = PageViewModelFixture(repo, activeTransmitter, ThemePreferences(app)).also { store.put("list", it) }
             compose.setContent {
                 IrRemoteTheme(darkTheme = false, dynamicColor = false) { RemoteListScreen(vm.home, {}, {}, backupViewModel = vm.homeBackup) }
             }
@@ -373,8 +376,9 @@ class AcLearningControlsRoborazziTest {
             capture("ac_order_recent")
         } finally {
             compose.runOnIdle { store.clear() }
-            transmitter.release()
+            transmitter?.release()
             runBlocking { scope.coroutineContext.job.cancelAndJoin() }
+            repo.close()
         }
     }
 }

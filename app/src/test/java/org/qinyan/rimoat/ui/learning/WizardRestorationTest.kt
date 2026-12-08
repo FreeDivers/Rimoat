@@ -1,5 +1,6 @@
 package org.qinyan.rimoat.ui.learning
 
+import android.app.Application
 import androidx.lifecycle.SavedStateHandle
 import org.qinyan.rimoat.R
 import org.qinyan.rimoat.data.AcAction
@@ -11,6 +12,8 @@ import org.qinyan.rimoat.hardware.IrSignal
 import org.qinyan.rimoat.i18n.UiText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestDispatcher
 import kotlinx.coroutines.test.setMain
@@ -21,8 +24,14 @@ import java.util.UUID
 import java.util.concurrent.TimeUnit
 import org.junit.Test
 import org.junit.Assert.*
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 
 @OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = Application::class)
 class WizardRestorationTest {
     @get:org.junit.Rule val strings = org.qinyan.rimoat.testing.AppStringsResourceRule()
 
@@ -432,14 +441,17 @@ class WizardRestorationTest {
         Dispatchers.setMain(dispatcher)
         val dir = java.nio.file.Files.createTempDirectory("wizard-fallback-").toFile()
         val store = androidx.lifecycle.ViewModelStore()
-        val context = object : android.content.ContextWrapper(null) {
+        val context = object : android.content.ContextWrapper(RuntimeEnvironment.getApplication()) {
             override fun getApplicationContext() = this
             override fun getFilesDir() = dir
+            override fun getDatabasePath(name: String): File =
+                File(dir, "db/$name").apply { parentFile?.mkdirs() }
             override fun getSystemService(name: String): Any? = null
         }
         val repoScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
+        var repoRef: org.qinyan.rimoat.data.RemoteRepository? = null
         try {
-            val repo = org.qinyan.rimoat.data.RemoteRepository(context, repoScope)
+            val repo = org.qinyan.rimoat.data.RemoteRepository(context, repoScope).also { repoRef = it }
             val handle = SavedStateHandle()
             val signal = IrSignal.Raw(patternMicros = IntArray(600) { 1500 })
             val vm = CustomRemoteWizardViewModel(
@@ -498,8 +510,9 @@ class WizardRestorationTest {
             assertNull(restoredHandle.get<String>("wizard_state"))
             assertNull(restoredHandle.get<String>("wizard_draft_id"))
         } finally {
-            repoScope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
             org.qinyan.rimoat.clearViewModelsAndAwait(store, dispatcher)
+            runBlocking { repoScope.coroutineContext[kotlinx.coroutines.Job]?.cancelAndJoin() }
+            repoRef?.close()
             Dispatchers.resetMain()
             dir.deleteRecursively()
         }

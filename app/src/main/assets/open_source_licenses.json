@@ -89,17 +89,6 @@
       ]
     },
     {
-      "id": "androidx.sqlite:sqlite:2.1.0",
-      "name": "Android DB",
-      "version": "2.1.0",
-      "license": "Apache-2.0",
-      "licenseUrl": "http://www.apache.org/licenses/LICENSE-2.0.txt",
-      "debugOnly": false,
-      "documents": [
-        "283ea6cc2997a1a70da0049e09adf9317bb60ca1b51279b65196b83a69e1996b"
-      ]
-    },
-    {
       "id": "androidx.graphics:graphics-path:1.0.1",
       "name": "Android Graphics Path",
       "version": "1.0.1",
@@ -133,42 +122,9 @@
       ]
     },
     {
-      "id": "androidx.room:room-common:2.2.5",
-      "name": "Android Room-Common",
-      "version": "2.2.5",
-      "license": "Apache-2.0",
-      "licenseUrl": "http://www.apache.org/licenses/LICENSE-2.0.txt",
-      "debugOnly": false,
-      "documents": [
-        "283ea6cc2997a1a70da0049e09adf9317bb60ca1b51279b65196b83a69e1996b"
-      ]
-    },
-    {
-      "id": "androidx.room:room-runtime:2.2.5",
-      "name": "Android Room-Runtime",
-      "version": "2.2.5",
-      "license": "Apache-2.0",
-      "licenseUrl": "http://www.apache.org/licenses/LICENSE-2.0.txt",
-      "debugOnly": false,
-      "documents": [
-        "283ea6cc2997a1a70da0049e09adf9317bb60ca1b51279b65196b83a69e1996b"
-      ]
-    },
-    {
       "id": "androidx.interpolator:interpolator:1.0.0",
       "name": "Android Support Library Interpolators",
       "version": "1.0.0",
-      "license": "Apache-2.0",
-      "licenseUrl": "http://www.apache.org/licenses/LICENSE-2.0.txt",
-      "debugOnly": false,
-      "documents": [
-        "283ea6cc2997a1a70da0049e09adf9317bb60ca1b51279b65196b83a69e1996b"
-      ]
-    },
-    {
-      "id": "androidx.sqlite:sqlite-framework:2.1.0",
-      "name": "Android Support SQLite - Framework Implementation",
-      "version": "2.1.0",
       "license": "Apache-2.0",
       "licenseUrl": "http://www.apache.org/licenses/LICENSE-2.0.txt",
       "debugOnly": false,
@@ -188,20 +144,9 @@
       ]
     },
     {
-      "id": "androidx.work:work-runtime-ktx:2.7.1",
-      "name": "Android WorkManager Kotlin Extensions",
-      "version": "2.7.1",
-      "license": "Apache-2.0",
-      "licenseUrl": "http://www.apache.org/licenses/LICENSE-2.0.txt",
-      "debugOnly": false,
-      "documents": [
-        "283ea6cc2997a1a70da0049e09adf9317bb60ca1b51279b65196b83a69e1996b"
-      ]
-    },
-    {
-      "id": "androidx.work:work-runtime:2.7.1",
-      "name": "Android WorkManager Runtime",
-      "version": "2.7.1",
+      "id": "androidx.tracing:tracing-ktx:1.2.0",
+      "name": "Android Tracing Runtime Kotlin Extensions",
+      "version": "1.2.0",
       "license": "Apache-2.0",
       "licenseUrl": "http://www.apache.org/licenses/LICENSE-2.0.txt",
       "debugOnly": false,
@@ -881,6 +826,39 @@
       ]
     },
     {
+      "id": "androidx.room:room-ktx:2.8.5",
+      "name": "Room Kotlin Extensions",
+      "version": "2.8.5",
+      "license": "Apache-2.0",
+      "licenseUrl": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+      "debugOnly": false,
+      "documents": [
+        "283ea6cc2997a1a70da0049e09adf9317bb60ca1b51279b65196b83a69e1996b"
+      ]
+    },
+    {
+      "id": "androidx.room:room-common-jvm:2.8.5",
+      "name": "Room-Common",
+      "version": "2.8.5",
+      "license": "Apache-2.0",
+      "licenseUrl": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+      "debugOnly": false,
+      "documents": [
+        "283ea6cc2997a1a70da0049e09adf9317bb60ca1b51279b65196b83a69e1996b"
+      ]
+    },
+    {
+      "id": "androidx.room:room-runtime-android:2.8.5",
+      "name": "Room-Runtime",
+      "version": "2.8.5",
+      "license": "Apache-2.0",
+      "licenseUrl": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+      "debugOnly": false,
+      "documents": [
+        "283ea6cc2997a1a70da0049e09adf9317bb60ca1b51279b65196b83a69e1996b"
+      ]
+    },
+    {
       "id": "androidx.savedstate:savedstate:1.2.1",
       "name": "Saved State",
       "version": "1.2.1",
@@ -914,6 +892,28 @@
       ]
     },
     {
+      "id": "androidx.sqlite:sqlite-android:2.6.2",
+      "name": "SQLite",
+      "version": "2.6.2",
+      "license": "Apache-2.0",
+      "licenseUrl": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+      "debugOnly": false,
+      "documents": [
+        "283ea6cc2997a1a70da0049e09adf9317bb60ca1b51279b65196b83a69e1996b"
+      ]
+    },
+    {
+      "id": "androidx.sqlite:sqlite-framework-android:2.6.2",
+      "name": "SQLite Framework Integration",
+      "version": "2.6.2",
+      "license": "Apache-2.0",
+      "licenseUrl": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+      "debugOnly": false,
+      "documents": [
+        "283ea6cc2997a1a70da0049e09adf9317bb60ca1b51279b65196b83a69e1996b"
+      ]
+    },
+    {
       "id": "com.github.mik3y:usb-serial-for-android:3.9.0",
       "name": "usb-serial-for-android",
       "version": "3.9.0",
@@ -928,6 +928,28 @@
       "id": "androidx.versionedparcelable:versionedparcelable:1.1.1",
       "name": "VersionedParcelable",
       "version": "1.1.1",
+      "license": "Apache-2.0",
+      "licenseUrl": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+      "debugOnly": false,
+      "documents": [
+        "283ea6cc2997a1a70da0049e09adf9317bb60ca1b51279b65196b83a69e1996b"
+      ]
+    },
+    {
+      "id": "androidx.work:work-runtime-ktx:2.11.2",
+      "name": "WorkManager Kotlin Extensions",
+      "version": "2.11.2",
+      "license": "Apache-2.0",
+      "licenseUrl": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+      "debugOnly": false,
+      "documents": [
+        "283ea6cc2997a1a70da0049e09adf9317bb60ca1b51279b65196b83a69e1996b"
+      ]
+    },
+    {
+      "id": "androidx.work:work-runtime:2.11.2",
+      "name": "WorkManager Runtime",
+      "version": "2.11.2",
       "license": "Apache-2.0",
       "licenseUrl": "http://www.apache.org/licenses/LICENSE-2.0.txt",
       "debugOnly": false,

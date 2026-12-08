@@ -1,13 +1,20 @@
 package org.qinyan.rimoat
 
+import android.app.Application
 import android.content.Context
 import android.content.ContextWrapper
 import androidx.lifecycle.ViewModelStore
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
@@ -21,6 +28,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.RunWith
 import org.qinyan.rimoat.data.DeviceCategory
 import org.qinyan.rimoat.data.RemoteButton
 import org.qinyan.rimoat.data.RemoteProfile
@@ -39,12 +47,26 @@ import org.qinyan.rimoat.ui.viewmodel.AddRemoteViewModel
 import org.qinyan.rimoat.ui.viewmodel.HomeSearchFilter
 import org.qinyan.rimoat.ui.viewmodel.RemoteListViewModel
 import org.qinyan.rimoat.ui.viewmodel.RoomViewModel
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import java.io.File
 import java.nio.file.Files
 
 @OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = Application::class)
 class HomeSearchTest {
     @get:Rule
     val strings = org.qinyan.rimoat.testing.AppStringsResourceRule()
+
+    private fun createTestContext(dir: File): Context =
+        object : ContextWrapper(RuntimeEnvironment.getApplication()) {
+            override fun getFilesDir(): File = dir
+            override fun getDatabasePath(name: String): File =
+                File(dir, "db/$name").apply { parentFile?.mkdirs() }
+            override fun getApplicationContext(): Context = this
+        }
 
     @Test
     fun hiraganaNormalizesToKatakanaAndMatchesJapaneseBrandAliases() {
@@ -70,12 +92,12 @@ class HomeSearchTest {
         Dispatchers.setMain(dispatcher)
         val dir = Files.createTempDirectory("home-search-test-").toFile()
         val store = ViewModelStore()
+        val repoScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        var repoRef: RemoteRepository? = null
+        var managerRef: IrTransmitterManager? = null
         try {
-            val context = object : ContextWrapper(null) {
-                override fun getFilesDir() = dir
-                override fun getApplicationContext(): Context = this
-            }
-            val repo = RemoteRepository(context)
+            val context = createTestContext(dir)
+            val repo = RemoteRepository(context, repoScope).also { repoRef = it }
             repo.awaitLoaded()
             repo.editRoom(null, "Living Room")
             repo.editRoom(null, "Empty Study")
@@ -107,9 +129,10 @@ class HomeSearchTest {
                 59 to IrBrand(59, "索尼", "Sony", "suoni", 158)
             )
 
+            val manager = IrTransmitterManager(context, repoScope).also { managerRef = it }
             val vm = RemoteListViewModel(
                 repository = repo,
-                transmitterManager = IrTransmitterManager(context),
+                transmitterManager = manager,
                 loadBrands = { ids -> catalogBrands.filterKeys { it in ids } },
                 searchCatalogBrands = { query, _ ->
                     if (query.contains("sony", ignoreCase = true) || query.contains("そにー") || query.contains("ソニー")) {
@@ -177,9 +200,14 @@ class HomeSearchTest {
             collectors.forEach { it.cancel() }
             runCurrent()
         } finally {
-            clearViewModelsAndAwait(store, dispatcher)
-            Dispatchers.resetMain()
-            dir.deleteRecursively()
+            withContext(NonCancellable) {
+                clearViewModelsAndAwait(store, dispatcher)
+                managerRef?.release()
+                repoScope.coroutineContext[Job]!!.cancelAndJoin()
+                repoRef?.close()
+                Dispatchers.resetMain()
+                dir.deleteRecursively()
+            }
         }
     }
 
@@ -189,6 +217,9 @@ class HomeSearchTest {
         Dispatchers.setMain(dispatcher)
         val dir = Files.createTempDirectory("home-search-room-edit-test-").toFile()
         val store = ViewModelStore()
+        val repoScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        var repoRef: RemoteRepository? = null
+        var managerRef: IrTransmitterManager? = null
         fun awaitDeferred(deferred: CompletableDeferred<Unit>, label: String) {
             val deadline = System.nanoTime() + 5_000_000_000L
             while (!deferred.isCompleted) {
@@ -199,11 +230,8 @@ class HomeSearchTest {
             }
         }
         try {
-            val context = object : ContextWrapper(null) {
-                override fun getFilesDir() = dir
-                override fun getApplicationContext(): Context = this
-            }
-            val repo = RemoteRepository(context)
+            val context = createTestContext(dir)
+            val repo = RemoteRepository(context, repoScope).also { repoRef = it }
             repo.awaitLoaded()
             repo.editRoom(null, "Living Room")
             repo.editRoom(null, "Study")
@@ -217,9 +245,10 @@ class HomeSearchTest {
                     room = "Living Room"
                 )
             )
+            val manager = IrTransmitterManager(context, repoScope).also { managerRef = it }
             val vm = RemoteListViewModel(
                 repository = repo,
-                transmitterManager = IrTransmitterManager(context)
+                transmitterManager = manager
             ).also { store.put("home", it) }
             val roomVm = RoomViewModel(repo, vm::onRoomEdited).also { store.put("rooms", it) }
 
@@ -259,9 +288,14 @@ class HomeSearchTest {
             activeCollector.cancel()
             runCurrent()
         } finally {
-            clearViewModelsAndAwait(store, dispatcher)
-            Dispatchers.resetMain()
-            dir.deleteRecursively()
+            withContext(NonCancellable) {
+                clearViewModelsAndAwait(store, dispatcher)
+                managerRef?.release()
+                repoScope.coroutineContext[Job]!!.cancelAndJoin()
+                repoRef?.close()
+                Dispatchers.resetMain()
+                dir.deleteRecursively()
+            }
         }
     }
 
@@ -271,11 +305,11 @@ class HomeSearchTest {
         Dispatchers.setMain(dispatcher)
         val dir = Files.createTempDirectory("brand-start-test-").toFile()
         val store = ViewModelStore()
+        val repoScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        var repoRef: RemoteRepository? = null
+        var managerRef: IrTransmitterManager? = null
         try {
-            val context = object : ContextWrapper(null) {
-                override fun getFilesDir() = dir
-                override fun getApplicationContext(): Context = this
-            }
+            val context = createTestContext(dir)
             val tv = IrCategory(1, "电视", "TV", "tv")
             val ac = IrCategory(2, "空调", "AC", "air")
             val singleCatBrand = IrBrand(18, "大金", "Daikin", "daijin", 10)
@@ -308,10 +342,12 @@ class HomeSearchTest {
                     )
             }
 
+            val repo = RemoteRepository(context, repoScope).also { repoRef = it }
+            val manager = IrTransmitterManager(context, repoScope).also { managerRef = it }
             val vm = AddRemoteViewModel(
                 irDbRepository = fakeCatalog,
-                remoteRepository = RemoteRepository(context),
-                transmitterManager = IrTransmitterManager(context)
+                remoteRepository = repo,
+                transmitterManager = manager
             ).also { store.put("add", it) }
             runCurrent()
 
@@ -342,9 +378,14 @@ class HomeSearchTest {
             assertTrue(vm.handleBack())
             assertEquals(AddRemoteStep.CATEGORY, vm.uiState.value.step)
         } finally {
-            store.clear()
-            Dispatchers.resetMain()
-            dir.deleteRecursively()
+            withContext(NonCancellable) {
+                clearViewModelsAndAwait(store, dispatcher)
+                managerRef?.release()
+                repoScope.coroutineContext[Job]!!.cancelAndJoin()
+                repoRef?.close()
+                Dispatchers.resetMain()
+                dir.deleteRecursively()
+            }
         }
     }
 
@@ -354,11 +395,11 @@ class HomeSearchTest {
         Dispatchers.setMain(dispatcher)
         val dir = Files.createTempDirectory("brand-reset-categories-test-").toFile()
         val store = ViewModelStore()
+        val repoScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        var repoRef: RemoteRepository? = null
+        var managerRef: IrTransmitterManager? = null
         try {
-            val context = object : ContextWrapper(null) {
-                override fun getFilesDir() = dir
-                override fun getApplicationContext(): Context = this
-            }
+            val context = createTestContext(dir)
             val tv = IrCategory(1, "电视", "TV", "tv")
             val ac = IrCategory(2, "空调", "AC", "air")
             val fan = IrCategory(3, "风扇", "Fan", "fan")
@@ -395,10 +436,12 @@ class HomeSearchTest {
             }
 
             // Case 1: ViewModel initialized directly via brand search before initial loadCategories() finishes.
+            val repo = RemoteRepository(context, repoScope).also { repoRef = it }
+            val manager = IrTransmitterManager(context, repoScope).also { managerRef = it }
             val vmCold = AddRemoteViewModel(
                 irDbRepository = fakeCatalog,
-                remoteRepository = RemoteRepository(context),
-                transmitterManager = IrTransmitterManager(context)
+                remoteRepository = repo,
+                transmitterManager = manager
             ).also { store.put("add_cold", it) }
             vmCold.startFromBrand(twoCatBrand)
             runCurrent()
@@ -428,9 +471,14 @@ class HomeSearchTest {
             assertEquals(allCategories, vmCold.uiState.value.categories)
             assertFalse(vmCold.uiState.value.isLoading)
         } finally {
-            store.clear()
-            Dispatchers.resetMain()
-            dir.deleteRecursively()
+            withContext(NonCancellable) {
+                clearViewModelsAndAwait(store, dispatcher)
+                managerRef?.release()
+                repoScope.coroutineContext[Job]!!.cancelAndJoin()
+                repoRef?.close()
+                Dispatchers.resetMain()
+                dir.deleteRecursively()
+            }
         }
     }
 }
