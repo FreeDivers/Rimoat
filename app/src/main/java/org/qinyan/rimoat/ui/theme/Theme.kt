@@ -15,6 +15,7 @@ import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.SoundEffectOnInteraction
@@ -113,6 +114,7 @@ fun IrRemoteTheme(
 ) {
     val resolvedDarkTheme = colorMode?.isDark(darkTheme) ?: darkTheme
     val view = LocalView.current
+    LocalConfiguration.current
     val activityWindow = remember(view) {
         generateSequence(view.context) { (it as? ContextWrapper)?.baseContext }
             .filterIsInstance<Activity>()
@@ -120,7 +122,7 @@ fun IrRemoteTheme(
     }
     SideEffect {
         activityWindow?.let { window ->
-            WindowCompat.getInsetsController(window, view).apply {
+            WindowCompat.getInsetsController(window, window.decorView).apply {
                 isAppearanceLightStatusBars = !resolvedDarkTheme
                 isAppearanceLightNavigationBars = !resolvedDarkTheme
             }

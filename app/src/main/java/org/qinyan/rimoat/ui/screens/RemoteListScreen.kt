@@ -107,6 +107,7 @@ import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -115,6 +116,8 @@ import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
@@ -135,6 +138,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.LayoutDirection
@@ -152,6 +156,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.coroutineContext
+import kotlin.math.roundToInt
 import org.qinyan.rimoat.R
 import org.qinyan.rimoat.data.DeviceCategory
 import org.qinyan.rimoat.data.RemoteProfile
@@ -336,6 +341,7 @@ fun RemoteListScreen(
     var isHoldingDialogForIme by remember { mutableStateOf(false) }
     var isSearchDialogDrawn by remember { mutableStateOf(false) }
     val collapsedSearchBounds = remember { object { var value: IntRect? = null } }
+    val collapsedSearchMetrics = remember { object { var value: CollapsedSearchMetrics? = null } }
     val searchExitProgress = remember { Animatable(0f) }
     val manualSearchContentAlpha = remember { Animatable(1f) }
 
@@ -381,6 +387,7 @@ fun RemoteListScreen(
         if (isExitingSearchForNavigation || isCollapsingSearchWithIme) return
         hideDialogKeyboard(dialogKeyboard, dialogView)
         if (!isImeOpen()) {
+            if (searchBarState.targetValue == SearchBarValue.Collapsed) return
             scope.launch { searchBarState.animateToCollapsed() }
             return
         }
@@ -971,7 +978,8 @@ fun RemoteListScreen(
                                 collapseTuckDistance = collapseTuckDistance,
                                 isSearchDialogVisibleOnScreen = { isSearchDialogDrawn },
                                 isSearchDialogHoldingForIme = { isHoldingDialogForIme },
-                                onSearchBoundsChanged = { collapsedSearchBounds.value = it }
+                                onSearchBoundsChanged = { collapsedSearchBounds.value = it },
+                                onSearchMetricsChanged = { collapsedSearchMetrics.value = it }
                             )
                         }
                     }
@@ -1125,13 +1133,14 @@ fun RemoteListScreen(
                 },
             containerColor = ExpressiveSurface.canvas,
             contentAlphaProvider = { manualSearchContentAlpha.value },
+            isExiting = isExitingSearchForNavigation,
             properties = DialogProperties(
                 dismissOnBackPress = !isExitingSearchForNavigation,
                 dismissOnClickOutside = !isExitingSearchForNavigation
             ),
             onInputFocusChanged = { searchInputFocused.value = it },
             inlineAccessory = inlineFilterChipsSlot,
-            inputField = { isImeOpen ->
+            inputField = { isImeOpen, expandedInputHeightPx, currentInputHeightPx ->
                 ExpandedHomeSearchInputField(
                     searchBarState = searchBarState,
                     textFieldState = textFieldState,
@@ -1141,6 +1150,9 @@ fun RemoteListScreen(
                     expandedCapsuleColor = expandedSearchCapsuleColor,
                     expandedStartInset = expandedStartInset,
                     endTextPadding = endTextPadding,
+                    expandedInputHeightPx = expandedInputHeightPx,
+                    currentInputHeightPx = currentInputHeightPx,
+                    collapsedMetricsProvider = { collapsedSearchMetrics.value },
                     isExitingSearchForNavigation = isExitingSearchForNavigation,
                     isImeOpen = isImeOpen,
                     onBackClick = ::collapseSearchFromBack
@@ -1169,7 +1181,13 @@ fun RemoteListScreen(
                 }
             }
             ProvideExpressiveCanvas {
-                CompositionLocalProvider(LocalMotionActive provides (screenActive && !isExitingSearchForNavigation)) {
+                CompositionLocalProvider(
+                    LocalMotionActive provides (
+                        screenActive &&
+                            !isExitingSearchForNavigation &&
+                            searchBarState.targetValue == SearchBarValue.Expanded
+                        )
+                ) {
                     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
                     val searchResults by viewModel.searchResults.collectAsStateWithLifecycle()
                     val roomSearchResults by viewModel.roomSearchResults.collectAsStateWithLifecycle()
@@ -1321,6 +1339,9 @@ private fun ExpandedHomeSearchInputField(
     expandedCapsuleColor: Color,
     expandedStartInset: Dp,
     endTextPadding: Dp,
+    expandedInputHeightPx: () -> Int,
+    currentInputHeightPx: () -> Float,
+    collapsedMetricsProvider: () -> CollapsedSearchMetrics?,
     isExitingSearchForNavigation: Boolean,
     isImeOpen: () -> Boolean,
     onBackClick: (SoftwareKeyboardController?, View, () -> Boolean) -> Unit
@@ -1328,6 +1349,16 @@ private fun ExpandedHomeSearchInputField(
     val backLabel = stringResource(R.string.screen_back)
     val dialogKeyboard = LocalSoftwareKeyboardController.current
     val dialogView = LocalView.current
+    val density = LocalDensity.current
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val dirSign = if (isRtl) -1f else 1f
+    val fieldMetrics = remember(density, expandedStartInset) {
+        object {
+            var rootCoords: LayoutCoordinates? = null
+            var iconCenterOffsetPx: Float = with(density) { 28.dp.toPx() }
+            var placeholderStartOffsetPx: Float = with(density) { expandedStartInset.toPx() }
+        }
+    }
 
     LaunchedEffect(searchBarState.targetValue) {
         if (searchBarState.targetValue == SearchBarValue.Collapsed) {
@@ -1390,96 +1421,183 @@ private fun ExpandedHomeSearchInputField(
         },
         propagateMinConstraints = true
     ) {
-        SearchBarDefaults.InputField(
-            textFieldState = textFieldState,
-            searchBarState = searchBarState,
-            onSearch = { hideDialogKeyboard(dialogKeyboard, dialogView) },
-            modifier = Modifier.testTag("home_search_expanded_input"),
-            colors = effectiveColors,
-            placeholder = {
-                Box(
-                    modifier = Modifier.wrapContentHeight(unbounded = true),
-                    contentAlignment = Alignment.CenterStart
-                ) {
-                    Text(
-                        text = searchPlaceholder,
-                        modifier = Modifier.testTag("home_search_expanded_placeholder"),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            },
-            leadingIcon = {
-                ActionIconButton(
-                    label = backLabel,
-                    onClick = {
-                        onBackClick(dialogKeyboard, dialogView, isImeOpen)
-                    }
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.Search,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.graphicsLayer {
-                                val f = searchBarExpandedFraction(searchBarState.progress)
-                                alpha = (1f - f * 2f).coerceIn(0f, 1f)
-                                rotationZ = lerp(0f, 24f, f)
-                            }
-                        )
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = null,
-                            modifier = Modifier.graphicsLayer {
-                                val f = searchBarExpandedFraction(searchBarState.progress)
-                                alpha = ((f - 0.35f) / 0.65f).coerceIn(0f, 1f)
-                                rotationZ = lerp(-24f, 0f, f)
-                            }
-                        )
-                    }
-                }
-            },
-            trailingIcon = if (textFieldState.text.isNotEmpty()) {
-                {
-                    ActionIconButton(
-                        label = clearSearchLabel,
-                        modifier = Modifier.graphicsLayer {
-                            val fraction = searchBarExpandedFraction(searchBarState.progress)
-                            alpha = if (isCollapsingWithQuery) {
-                                collapsingQueryTextAlpha(fraction)
-                            } else {
-                                fraction
-                            }
-                        },
-                        onClick = { textFieldState.clearText() }
-                    ) {
-                        Icon(Icons.Rounded.Clear, contentDescription = null)
-                    }
-                }
-            } else {
-                null
-            }
-        )
-        if (isCollapsingWithQuery) {
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .padding(start = expandedStartInset, end = endTextPadding)
-                    .clearAndSetSemantics {}
-                    .graphicsLayer {
-                        alpha = collapsingPlaceholderAlpha(
-                            searchBarExpandedFraction(searchBarState.progress)
-                        )
+        Layout(
+            modifier = Modifier.onGloballyPositioned { fieldMetrics.rootCoords = it },
+            content = {
+                SearchBarDefaults.InputField(
+                    textFieldState = textFieldState,
+                    searchBarState = searchBarState,
+                    onSearch = { hideDialogKeyboard(dialogKeyboard, dialogView) },
+                    modifier = Modifier.testTag("home_search_expanded_input"),
+                    colors = effectiveColors,
+                    placeholder = {
+                        Box(
+                            modifier = Modifier
+                                .wrapContentHeight(unbounded = true)
+                                .onGloballyPositioned { coords ->
+                                    val root = fieldMetrics.rootCoords?.takeIf { it.isAttached } ?: return@onGloballyPositioned
+                                    if (coords.isAttached) {
+                                        val pos = root.localPositionOf(coords, Offset.Zero)
+                                        fieldMetrics.placeholderStartOffsetPx = if (isRtl) {
+                                            root.size.width - (pos.x + coords.size.width)
+                                        } else {
+                                            pos.x
+                                        }
+                                    }
+                                },
+                            contentAlignment = Alignment.CenterStart
+                        ) {
+                            Text(
+                                text = searchPlaceholder,
+                                modifier = Modifier
+                                    .graphicsLayer {
+                                        val f = searchBarExpandedFraction(searchBarState.progress)
+                                        val collapsedMetrics = collapsedMetricsProvider()
+                                        val targetStart = collapsedMetrics?.placeholderStartOffsetPx
+                                        if (targetStart != null) {
+                                            translationX = lerp(
+                                                (targetStart - fieldMetrics.placeholderStartOffsetPx) * dirSign,
+                                                0f,
+                                                f
+                                            )
+                                        } else if (collapsedMetrics != null) {
+                                            alpha = f
+                                        }
+                                    }
+                                    .testTag("home_search_expanded_placeholder"),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     },
-                contentAlignment = Alignment.CenterStart
-            ) {
-                Text(
-                    text = searchPlaceholder,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = transparentInputFieldColors.unfocusedPlaceholderColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    leadingIcon = {
+                        ActionIconButton(
+                            label = backLabel,
+                            onClick = {
+                                onBackClick(dialogKeyboard, dialogView, isImeOpen)
+                            }
+                        ) {
+                            Box(
+                                modifier = Modifier.onGloballyPositioned { coords ->
+                                    val root = fieldMetrics.rootCoords?.takeIf { it.isAttached } ?: return@onGloballyPositioned
+                                    if (coords.isAttached) {
+                                        val pos = root.localPositionOf(coords, Offset.Zero)
+                                        val cx = pos.x + coords.size.width / 2f
+                                        fieldMetrics.iconCenterOffsetPx = if (isRtl) root.size.width - cx else cx
+                                    }
+                                },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Box(
+                                    modifier = Modifier.graphicsLayer {
+                                        val f = searchBarExpandedFraction(searchBarState.progress)
+                                        val collapsedIconCenter = collapsedMetricsProvider()?.iconCenterOffsetPx
+                                        if (collapsedIconCenter != null) {
+                                            translationX = lerp(
+                                                (collapsedIconCenter - fieldMetrics.iconCenterOffsetPx) * dirSign,
+                                                0f,
+                                                f
+                                            )
+                                        }
+                                        val iconScale = lerp(20f / 24f, 1f, f)
+                                        scaleX = iconScale
+                                        scaleY = iconScale
+                                    },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Search,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.graphicsLayer {
+                                            val f = searchBarExpandedFraction(searchBarState.progress)
+                                            alpha = (1f - f * 2f).coerceIn(0f, 1f)
+                                            rotationZ = lerp(0f, 24f, f)
+                                        }
+                                    )
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                        contentDescription = null,
+                                        modifier = Modifier.graphicsLayer {
+                                            val f = searchBarExpandedFraction(searchBarState.progress)
+                                            alpha = ((f - 0.35f) / 0.65f).coerceIn(0f, 1f)
+                                            rotationZ = lerp(-24f, 0f, f)
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    },
+                    trailingIcon = if (textFieldState.text.isNotEmpty()) {
+                        {
+                            ActionIconButton(
+                                label = clearSearchLabel,
+                                modifier = Modifier.graphicsLayer {
+                                    val fraction = searchBarExpandedFraction(searchBarState.progress)
+                                    alpha = if (isCollapsingWithQuery) {
+                                        collapsingQueryTextAlpha(fraction)
+                                    } else {
+                                        fraction
+                                    }
+                                },
+                                onClick = { textFieldState.clearText() }
+                            ) {
+                                Icon(Icons.Rounded.Clear, contentDescription = null)
+                            }
+                        }
+                    } else {
+                        null
+                    }
                 )
+                if (isCollapsingWithQuery) {
+                    val startPaddingDp = with(density) { fieldMetrics.placeholderStartOffsetPx.toDp() }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(start = startPaddingDp, end = endTextPadding)
+                            .clearAndSetSemantics {}
+                            .graphicsLayer {
+                                val f = searchBarExpandedFraction(searchBarState.progress)
+                                val collapsedMetrics = collapsedMetricsProvider()
+                                val targetStart = collapsedMetrics?.placeholderStartOffsetPx
+                                if (targetStart != null) {
+                                    translationX = lerp(
+                                        (targetStart - fieldMetrics.placeholderStartOffsetPx) * dirSign,
+                                        0f,
+                                        f
+                                    )
+                                }
+                                alpha = if (collapsedMetrics != null && targetStart == null) {
+                                    collapsingPlaceholderAlpha(f) * f
+                                } else {
+                                    collapsingPlaceholderAlpha(f)
+                                }
+                            },
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        Text(
+                            text = searchPlaceholder,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = transparentInputFieldColors.unfocusedPlaceholderColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        ) { measurables, constraints ->
+            val targetHeight = maxOf(constraints.maxHeight, expandedInputHeightPx()).coerceAtLeast(1)
+            val childConstraints = Constraints.fixed(constraints.maxWidth, targetHeight)
+            val placeables = measurables.map { it.measure(childConstraints) }
+            val capsuleHeight = currentInputHeightPx().takeIf { it > 0f } ?: constraints.maxHeight.toFloat()
+            layout(constraints.maxWidth, constraints.maxHeight) {
+                placeables.forEach { placeable ->
+                    val exactY = (capsuleHeight - placeable.height) / 2f
+                    val placedY = exactY.roundToInt()
+                    placeable.placeRelativeWithLayer(0, placedY) {
+                        translationY = exactY - placedY
+                    }
+                }
             }
         }
     }
@@ -1489,7 +1607,7 @@ private fun hideDialogKeyboard(dialogKeyboard: SoftwareKeyboardController?, dial
     dialogKeyboard?.hide()
     val view = dialogView ?: return
     val window = view.findDialogWindow() ?: return
-    WindowCompat.getInsetsController(window, view).hide(WindowInsetsCompat.Type.ime())
+    WindowCompat.getInsetsController(window, window.decorView).hide(WindowInsetsCompat.Type.ime())
 }
 
 private fun View.findDialogWindow(): Window? {
@@ -1502,7 +1620,7 @@ private fun View.findDialogWindow(): Window? {
 }
 
 private const val SEARCH_BAR_EXPANDED_THRESHOLD = 0.02f
-private const val SEARCH_BAR_HOLD_PROGRESS = 0.025f
+private const val SEARCH_BAR_HOLD_PROGRESS = 0.0205f
 private const val SEARCH_IME_HIDE_TIMEOUT_MS = 350L
 private const val SEARCH_EXIT_OFFSET_FRACTION = 0.05f
 

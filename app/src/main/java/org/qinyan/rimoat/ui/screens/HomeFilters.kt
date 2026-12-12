@@ -67,11 +67,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
@@ -107,6 +109,12 @@ import org.qinyan.rimoat.ui.components.ExpressiveSelectableMenuItem
 import org.qinyan.rimoat.ui.motion.AppMotion
 import org.qinyan.rimoat.ui.motion.LocalMotionActive
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
+
+internal data class CollapsedSearchMetrics(
+    val boundsInWindow: IntRect,
+    val iconCenterOffsetPx: Float? = null,
+    val placeholderStartOffsetPx: Float? = null
+)
 
 internal data class CategoryOption(
     val category: DeviceCategory?,
@@ -209,6 +217,7 @@ internal fun HomeBottomFloatingToolbar(
     isSearchDialogVisibleOnScreen: () -> Boolean = { true },
     isSearchDialogHoldingForIme: () -> Boolean = { false },
     onSearchBoundsChanged: (IntRect) -> Unit = {},
+    onSearchMetricsChanged: (CollapsedSearchMetrics) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val screenActive = LocalMotionActive.current
@@ -315,23 +324,61 @@ internal fun HomeBottomFloatingToolbar(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 val searchInteraction = remember { MutableInteractionSource() }
+                                val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+                                val metricsHolder = remember {
+                                    object {
+                                        var barCoords: LayoutCoordinates? = null
+                                        var iconCoords: LayoutCoordinates? = null
+                                        var placeholderCoords: LayoutCoordinates? = null
+                                        var hasLabel: Boolean = showSearchLabel
+                                        var rtl: Boolean = isRtl
+                                    }
+                                }
+                                metricsHolder.hasLabel = showSearchLabel
+                                metricsHolder.rtl = isRtl
+                                if (!showSearchLabel) {
+                                    metricsHolder.placeholderCoords = null
+                                }
+                                fun emitSearchMetrics() {
+                                    val bar = metricsHolder.barCoords?.takeIf { it.isAttached } ?: return
+                                    val b = bar.boundsInWindow()
+                                    val rect = IntRect(
+                                        left = b.left.roundToInt(),
+                                        top = b.top.roundToInt(),
+                                        right = b.right.roundToInt(),
+                                        bottom = b.bottom.roundToInt()
+                                    )
+                                    onSearchBoundsChanged(rect)
+                                    val barW = bar.size.width.toFloat()
+                                    val iconOffset = metricsHolder.iconCoords?.takeIf { it.isAttached }?.let { icon ->
+                                        val pos = bar.localPositionOf(icon, Offset.Zero)
+                                        val cx = pos.x + icon.size.width / 2f
+                                        if (metricsHolder.rtl) barW - cx else cx
+                                    }
+                                    val placeholderOffset = if (metricsHolder.hasLabel) {
+                                        metricsHolder.placeholderCoords?.takeIf { it.isAttached }?.let { ph ->
+                                            val pos = bar.localPositionOf(ph, Offset.Zero)
+                                            if (metricsHolder.rtl) barW - (pos.x + ph.size.width) else pos.x
+                                        }
+                                    } else {
+                                        null
+                                    }
+                                    onSearchMetricsChanged(
+                                        CollapsedSearchMetrics(
+                                            boundsInWindow = rect,
+                                            iconCenterOffsetPx = iconOffset,
+                                            placeholderStartOffsetPx = placeholderOffset
+                                        )
+                                    )
+                                }
                                 SearchBar(
                                     state = searchBarState,
                                     modifier = Modifier
                                         .width(effectiveSearchWidth)
                                         .height(HomeToolbarButtonSize)
                                         .onGloballyPositioned { coords ->
-                                            if (coords.isAttached) {
-                                                val b = coords.boundsInWindow()
-                                                onSearchBoundsChanged(
-                                                    IntRect(
-                                                        left = b.left.roundToInt(),
-                                                        top = b.top.roundToInt(),
-                                                        right = b.right.roundToInt(),
-                                                        bottom = b.bottom.roundToInt()
-                                                    )
-                                                )
-                                            }
+                                            metricsHolder.barCoords = coords
+                                            emitSearchMetrics()
                                         }
                                         .graphicsLayer {
                                             val lifted = searchBarState.currentValue == SearchBarValue.Expanded &&
@@ -374,12 +421,22 @@ internal fun HomeBottomFloatingToolbar(
                                                 imageVector = Icons.Rounded.Search,
                                                 contentDescription = null,
                                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                modifier = Modifier.size(20.dp)
+                                                modifier = Modifier
+                                                    .size(20.dp)
+                                                    .onGloballyPositioned { coords ->
+                                                        metricsHolder.iconCoords = coords
+                                                        emitSearchMetrics()
+                                                    }
                                             )
                                             if (showSearchLabel) {
                                                 Text(
                                                     text = searchPlaceholder,
-                                                    modifier = Modifier.testTag("home_search_collapsed_placeholder"),
+                                                    modifier = Modifier
+                                                        .onGloballyPositioned { coords ->
+                                                            metricsHolder.placeholderCoords = coords
+                                                            emitSearchMetrics()
+                                                        }
+                                                        .testTag("home_search_collapsed_placeholder"),
                                                     style = placeholderStyle,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                     maxLines = 1,

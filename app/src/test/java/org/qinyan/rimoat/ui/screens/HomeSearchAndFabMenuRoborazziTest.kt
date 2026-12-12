@@ -2,6 +2,9 @@ package org.qinyan.rimoat.ui.screens
 
 import android.app.Application
 import android.content.Intent
+import android.graphics.Color
+import android.os.Build
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.ComponentDialog
 import androidx.compose.foundation.layout.Box
@@ -9,12 +12,16 @@ import androidx.compose.material3.SearchBarValue
 import androidx.compose.material3.rememberContainedSearchBarState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.Insets as CoreInsets
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import kotlinx.coroutines.launch
 import androidx.compose.ui.test.assertCountEquals
@@ -54,6 +61,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import kotlin.math.abs
 import org.junit.Rule
@@ -1199,5 +1207,231 @@ class HomeSearchAndFabMenuRoborazziTest {
         } finally {
             compose.mainClock.autoAdvance = true
         }
+    }
+
+    @Test
+    fun searchDialogConfiguresEdgeToEdgeSystemBarsAndAppearanceInLightAndDarkModes() {
+        val tv = RemoteProfile("tv_1", "客厅电视", room = "客厅", category = DeviceCategory.TV)
+        val vm = fixture(listOf(tv))
+        var darkTheme by mutableStateOf(false)
+
+        compose.setContent {
+            IrRemoteTheme(darkTheme = darkTheme, dynamicColor = false) {
+                RemoteListScreen(
+                    viewModel = vm.home,
+                    onRemoteClick = {},
+                    onAddRemoteClick = {},
+                    onLearnRemoteClick = {},
+                    backupViewModel = vm.homeBackup
+                )
+            }
+        }
+
+        compose.waitUntil(5_000) { vm.home.filteredRemotes.value.size == 1 }
+        compose.onNodeWithTag("home_search_collapsed_input").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("home_search_expanded_input").assertIsFocused()
+
+        fun assertDialogWindowBars(expectedLightAppearance: Boolean) {
+            val dialog = ShadowDialog.getLatestDialog() as ComponentDialog
+            val window = dialog.window!!
+            val attrs = window.attributes
+            assertTrue(
+                "Expected FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS on search dialog window",
+                (attrs.flags and WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS) != 0
+            )
+            assertEquals(
+                "Expected FLAG_DIM_BEHIND cleared on search dialog window",
+                0,
+                attrs.flags and WindowManager.LayoutParams.FLAG_DIM_BEHIND
+            )
+            assertEquals(0f, window.decorView.elevation, 0.01f)
+            @Suppress("DEPRECATION")
+            assertEquals(Color.TRANSPARENT, window.statusBarColor)
+            @Suppress("DEPRECATION")
+            assertEquals(Color.TRANSPARENT, window.navigationBarColor)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                assertFalse(window.isStatusBarContrastEnforced)
+                assertFalse(window.isNavigationBarContrastEnforced)
+            }
+            val controller = WindowCompat.getInsetsController(window, window.decorView)
+            assertEquals(expectedLightAppearance, controller.isAppearanceLightStatusBars)
+            assertEquals(expectedLightAppearance, controller.isAppearanceLightNavigationBars)
+        }
+
+        assertDialogWindowBars(expectedLightAppearance = true)
+
+        compose.runOnUiThread { darkTheme = true }
+        compose.waitForIdle()
+        assertDialogWindowBars(expectedLightAppearance = false)
+
+        compose.onNodeWithContentDescription(app.getString(R.string.screen_back)).performClick()
+        compose.waitForIdle()
+        compose.onAllNodesWithTag("home_search_expanded_input").assertCountEquals(0)
+
+        compose.onNodeWithTag("home_search_collapsed_input").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("home_search_expanded_input").assertIsFocused()
+        assertDialogWindowBars(expectedLightAppearance = false)
+    }
+
+    @Test
+    fun collapsingSearchWithAnimatingImeKeepsFilterChipsStationaryAndEndsOnCollapsedSlot() {
+        val tv = RemoteProfile("tv_1", "客厅电视", room = "客厅", category = DeviceCategory.TV)
+        val vm = fixture(listOf(tv))
+        val keyboard = object : SoftwareKeyboardController {
+            override fun show() {}
+            override fun hide() {}
+        }
+
+        compose.setContent {
+            CompositionLocalProvider(LocalSoftwareKeyboardController provides keyboard) {
+                IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                    RemoteListScreen(
+                        viewModel = vm.home,
+                        onRemoteClick = {},
+                        onAddRemoteClick = {},
+                        onLearnRemoteClick = {},
+                        backupViewModel = vm.homeBackup
+                    )
+                }
+            }
+        }
+
+        compose.waitUntil(5_000) { vm.home.filteredRemotes.value.size == 1 }
+        val collapsedPlaceholderBounds = compose.onNodeWithTag(
+            "home_search_collapsed_placeholder",
+            useUnmergedTree = true
+        ).fetchSemanticsNode().boundsInRoot
+
+        compose.onNodeWithTag("home_search_collapsed_input").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("home_search_expanded_input").assertIsFocused()
+
+        val dialog = ShadowDialog.getLatestDialog() as ComponentDialog
+        val decorView = dialog.window!!.decorView
+        val navBarPx = 24
+        fun dispatchIme(imePx: Int, visible: Boolean) {
+            compose.runOnUiThread {
+                ViewCompat.dispatchApplyWindowInsets(
+                    decorView,
+                    WindowInsetsCompat.Builder()
+                        .setInsets(WindowInsetsCompat.Type.navigationBars(), CoreInsets.of(0, 0, 0, navBarPx))
+                        .setInsets(WindowInsetsCompat.Type.ime(), CoreInsets.of(0, 0, 0, imePx))
+                        .setVisible(WindowInsetsCompat.Type.ime(), visible)
+                        .build()
+                )
+            }
+        }
+
+        // First verify empty-query collapse with closing IME keeps filter chips stationary.
+        dispatchIme(imePx = 320, visible = true)
+        compose.waitForIdle()
+        val initialChipsTop = compose.onNodeWithTag(
+            "home_search_filter_chips",
+            useUnmergedTree = true
+        ).fetchSemanticsNode().boundsInRoot.top
+
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.onNodeWithContentDescription(app.getString(R.string.screen_back)).performClick()
+            val imeSteps = listOf(320 to true, 220 to true, 120 to true, navBarPx to true, 0 to false)
+            imeSteps.forEach { (imePx, visible) ->
+                dispatchIme(imePx = imePx, visible = visible)
+                repeat(2) {
+                    compose.mainClock.advanceTimeByFrame()
+                    compose.waitForIdle()
+                    compose.onAllNodesWithTag("home_search_filter_chips", useUnmergedTree = true)
+                        .fetchSemanticsNodes()
+                        .firstOrNull()
+                        ?.let { chipsNode ->
+                            assertEquals(
+                                "Filter chips must not chase closing IME (imePx=$imePx)",
+                                initialChipsTop,
+                                chipsNode.boundsInRoot.top,
+                                1.5f
+                            )
+                        }
+                }
+            }
+            repeat(60) {
+                if (compose.onAllNodesWithTag("home_search_expanded_input").fetchSemanticsNodes().isEmpty()) {
+                    return@repeat
+                }
+                compose.mainClock.advanceTimeByFrame()
+                compose.waitForIdle()
+            }
+            compose.onAllNodesWithTag("home_search_expanded_input").assertCountEquals(0)
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+
+        // Next verify empty-query collapse without IME tracks smoothly onto collapsed placeholder.
+        compose.onNodeWithTag("home_search_collapsed_input").performClick()
+        compose.waitForIdle()
+        dispatchIme(imePx = 0, visible = false)
+        compose.waitForIdle()
+
+        val startExpandedBounds = compose.onNodeWithTag(
+            "home_search_expanded_placeholder",
+            useUnmergedTree = true
+        ).fetchSemanticsNode().boundsInRoot
+        val leftTrajectory = mutableListOf<Float>()
+        val heightTrajectory = mutableListOf<Float>()
+
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.onNodeWithContentDescription(app.getString(R.string.screen_back)).performClick()
+            repeat(60) {
+                compose.mainClock.advanceTimeByFrame()
+                compose.waitForIdle()
+                val placeholderNode = compose.onAllNodesWithTag(
+                    "home_search_expanded_placeholder",
+                    useUnmergedTree = true
+                ).fetchSemanticsNodes().firstOrNull() ?: return@repeat
+                leftTrajectory += placeholderNode.boundsInRoot.left
+                heightTrajectory += placeholderNode.boundsInRoot.height
+                if (compose.onAllNodesWithTag("home_search_expanded_input").fetchSemanticsNodes().isEmpty()) {
+                    return@repeat
+                }
+            }
+            compose.onAllNodesWithTag("home_search_expanded_input").assertCountEquals(0)
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+
+        assertTrue("Expected multiple mid-collapse frames for placeholder trajectory", leftTrajectory.size >= 5)
+        val movesRightTowardCollapsed = collapsedPlaceholderBounds.left >= startExpandedBounds.left
+        for (i in 1 until leftTrajectory.size) {
+            if (movesRightTowardCollapsed) {
+                assertTrue(
+                    "Placeholder left reversed during collapse: prev=${leftTrajectory[i - 1]}, curr=${leftTrajectory[i]}, start=${startExpandedBounds.left}, target=${collapsedPlaceholderBounds.left}",
+                    leftTrajectory[i] >= leftTrajectory[i - 1] - 0.5f
+                )
+            } else {
+                assertTrue(
+                    "Placeholder left reversed during collapse: prev=${leftTrajectory[i - 1]}, curr=${leftTrajectory[i]}, start=${startExpandedBounds.left}, target=${collapsedPlaceholderBounds.left}",
+                    leftTrajectory[i] <= leftTrajectory[i - 1] + 0.5f
+                )
+            }
+        }
+        assertTrue(
+            "Placeholder left did not converge near collapsed slot: last=${leftTrajectory.last()}, collapsed=${collapsedPlaceholderBounds.left}",
+            abs(leftTrajectory.last() - collapsedPlaceholderBounds.left) <= 4f
+        )
+        assertTrue(
+            "Expanded placeholder text was vertically crushed during collapse: min=${heightTrajectory.min()}, start=${startExpandedBounds.height}",
+            heightTrajectory.min() >= startExpandedBounds.height - 1f
+        )
+
+        // Finally verify non-empty query collapse completes cleanly with uncrushed input field.
+        compose.onNodeWithTag("home_search_collapsed_input").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("home_search_expanded_input").performTextInput("客厅")
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription(app.getString(R.string.screen_back)).performClick()
+        compose.waitForIdle()
+        compose.onAllNodesWithTag("home_search_expanded_input").assertCountEquals(0)
+        compose.onNodeWithTag("home_search_collapsed_input").assertIsNotFocused()
     }
 }
