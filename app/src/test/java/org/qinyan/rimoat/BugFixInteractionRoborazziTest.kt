@@ -46,7 +46,8 @@ import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import org.qinyan.rimoat.ui.components.*
 import org.qinyan.rimoat.ui.learning.*
-import org.qinyan.rimoat.ui.motion.LocalMotionActive
+import org.qinyan.rimoat.ui.motion.ProvideScopedLifecycle
+import org.qinyan.rimoat.ui.motion.isLifecycleResumed
 import org.qinyan.rimoat.ui.motion.MotionContent
 import org.qinyan.rimoat.ui.screens.AcRemoteLayout
 import org.qinyan.rimoat.ui.screens.AcLayoutPart
@@ -148,7 +149,7 @@ class BugFixInteractionRoborazziTest {
             dispatcher = LocalOnBackPressedDispatcherOwner.current!!.onBackPressedDispatcher
             IrRemoteTheme(darkTheme = false, dynamicColor = false) {
                 MotionContent(target, { it }, { _, _ -> false }, backTarget = "首页", onBack = { target = "首页" }) { page ->
-                    if (page == target) interactive = LocalMotionActive.current
+                    if (page == target) interactive = isLifecycleResumed()
                     Column {
                         Text(page)
                         Button(onClick = { clicks++ }) { Text(action) }
@@ -403,7 +404,7 @@ class BugFixInteractionRoborazziTest {
                         if (allowBack) target = "向导步骤"
                     }
                 ) { page ->
-                    if (page == target) interactive = LocalMotionActive.current
+                    if (page == target) interactive = isLifecycleResumed()
                     Column {
                         Text(page)
                         Button(onClick = { clicks++ }) { Text("$action-$page") }
@@ -475,7 +476,7 @@ class BugFixInteractionRoborazziTest {
                         target = "选择品牌"
                     }
                 ) { page ->
-                    if (page == target) interactive = LocalMotionActive.current
+                    if (page == target) interactive = isLifecycleResumed()
                     Column {
                         Text(page)
                         Button(onClick = { clicks++ }) { Text(action) }
@@ -688,7 +689,8 @@ class BugFixInteractionRoborazziTest {
         var appliedInputs = Triple(true, true, false)
         val labels = listOf("Channel", app.getString(DpadDirection.UP.labelRes), "Temperature")
         compose.setContent {
-            CompositionLocalProvider(LocalMotionActive provides active, LocalLifecycleOwner provides owner) {
+            CompositionLocalProvider(LocalLifecycleOwner provides owner) {
+                ProvideScopedLifecycle(active = active) {
                 IrRemoteTheme(dynamicColor = false) {
                     Column {
                         val inputs = Triple(active, enabled, learning)
@@ -701,6 +703,7 @@ class BugFixInteractionRoborazziTest {
                         RemoteIconButton(labels[2], Icons.Rounded.Add, { clicks[2]++ }, enabled = enabled,
                             onRepeat = { repeats[2]++ }, isLearningMode = learning, onLearn = { learned++ })
                     }
+                }
                 }
             }
         }
@@ -776,7 +779,8 @@ class BugFixInteractionRoborazziTest {
             app.getString(R.string.control_power_on), app.getString(R.string.control_temp_down),
             app.getString(R.string.control_temp_up))
         compose.setContent {
-            CompositionLocalProvider(LocalMotionActive provides active, LocalLifecycleOwner provides owner) {
+            CompositionLocalProvider(LocalLifecycleOwner provides owner) {
+                ProvideScopedLifecycle(active = active) {
                 IrRemoteTheme(dynamicColor = false) {
                     Column {
                         RemoteButtonView(labels[0], onClick = { sends++ }, enabled = false,
@@ -788,6 +792,7 @@ class BugFixInteractionRoborazziTest {
                                 diagnoses[when (it) { AcAction.POWER_ON -> 2; AcAction.TEMP_DOWN -> 3; else -> 4 }]++
                             })
                     }
+                }
                 }
             }
         }
@@ -836,12 +841,14 @@ class BugFixInteractionRoborazziTest {
         var active by mutableStateOf(true)
         val temperatures = mutableListOf<Int>()
         compose.setContent {
-            CompositionLocalProvider(LocalMotionActive provides active, LocalLifecycleOwner provides owner) {
+            CompositionLocalProvider(LocalLifecycleOwner provides owner) {
+                ProvideScopedLifecycle(active = active) {
                 IrRemoteTheme(dynamicColor = false) {
                     AcTemperatureCard(temperature, true, false, temperature < 30, temperature > 16,
                         true, false,
                         { temperature++; temperatures += temperature },
                         { temperature--; temperatures += temperature }, {})
+                }
                 }
             }
         }
@@ -896,7 +903,7 @@ class BugFixInteractionRoborazziTest {
         var sends = 0
         var active by mutableStateOf(true)
         compose.setContent {
-            CompositionLocalProvider(LocalMotionActive provides active) {
+            ProvideScopedLifecycle(active = active) {
                 IrRemoteTheme(dynamicColor = false) {
                     Column {
                         RemoteButtonView("Mode", icon = Icons.Rounded.Add, onClick = { sends++ },

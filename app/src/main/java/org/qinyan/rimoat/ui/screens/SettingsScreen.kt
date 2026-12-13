@@ -80,7 +80,7 @@ import org.qinyan.rimoat.data.ScreenRotationScope
 import org.qinyan.rimoat.data.ShortcutSelectionMode
 import org.qinyan.rimoat.ui.components.TransmitterSelectionBottomSheet
 import org.qinyan.rimoat.ui.motion.ExpandSection
-import org.qinyan.rimoat.ui.motion.LocalMotionActive
+import org.qinyan.rimoat.ui.motion.isLifecycleResumed
 import org.qinyan.rimoat.ui.motion.ProvideExpandScrollHost
 import org.qinyan.rimoat.ui.motion.expandScrollAnchor
 import org.qinyan.rimoat.ui.motion.expandScrollViewport
@@ -98,7 +98,7 @@ internal fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, on
     val appearanceScroll = rememberLazyListState()
     val managementScroll = rememberLazyListState()
     val portraitScroll = rememberLazyListState()
-    val screenActive = LocalMotionActive.current
+    val screenActive = isLifecycleResumed()
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
     val activity = remember(context) { context.findActivity() }

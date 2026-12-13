@@ -52,11 +52,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
+import androidx.navigation3.runtime.NavKey
+import androidx.navigation3.runtime.entryProvider
+import androidx.navigation3.runtime.rememberNavBackStack
+import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
+import androidx.navigation3.ui.NavDisplay
+import org.qinyan.rimoat.AppBackStackOperations
 import org.qinyan.rimoat.AppScreen
 import org.qinyan.rimoat.PageViewModelFixture
 import org.qinyan.rimoat.R
-import org.qinyan.rimoat.ancestorMotionKeys
-import org.qinyan.rimoat.backDestination
 import org.qinyan.rimoat.data.DeviceCategory
 import org.qinyan.rimoat.data.RemoteButton
 import org.qinyan.rimoat.data.RemoteProfile
@@ -69,7 +74,6 @@ import org.qinyan.rimoat.data.db.IrCategory
 import org.qinyan.rimoat.data.db.IrRemoteModel
 import org.qinyan.rimoat.hardware.IrTransmitterManager
 import org.qinyan.rimoat.i18n.AppStrings
-import org.qinyan.rimoat.motionKey
 import org.qinyan.rimoat.ui.components.rememberWideLayout
 import org.qinyan.rimoat.ui.motion.MotionContent
 import org.qinyan.rimoat.ui.theme.IrRemoteTheme
@@ -108,42 +112,46 @@ class PageScrollResetRoborazziTest {
         val transmitterManager = IrTransmitterManager(app, scope)
         val themePreferences = ThemePreferences(app)
         val fixture = PageViewModelFixture(repository, transmitterManager, themePreferences)
-        var screen by mutableStateOf<AppScreen>(AppScreen.RemoteList)
+        lateinit var backStack: androidx.navigation3.runtime.NavBackStack<NavKey>
         try {
             compose.setContent {
                 IrRemoteTheme(darkTheme = false, dynamicColor = false) {
-                    val wide = rememberWideLayout()
-                    MotionContent(
-                        targetState = screen,
-                        contentKey = AppScreen::motionKey,
-                        isBack = { from, to -> to == from.backDestination(wide) },
-                        backTarget = screen.backDestination(wide),
-                        onBack = { screen.backDestination(wide)?.let { screen = it } },
-                        retain = { it == AppScreen.RemoteList },
-                        retainedSavedStateKeys = { it.ancestorMotionKeys(wide) }
-                    ) { current ->
-                        when (current) {
-                            AppScreen.RemoteList -> Box(Modifier.fillMaxSize()) {
-                                Button(onClick = { screen = AppScreen.Settings }) { Text("打开设置") }
+                    val stack = rememberNavBackStack(AppScreen.RemoteList)
+                    backStack = stack
+                    NavDisplay(
+                        backStack = stack,
+                        onBack = { AppBackStackOperations.pop(stack) },
+                        entryDecorators = listOf(
+                            rememberSaveableStateHolderNavEntryDecorator(),
+                            rememberViewModelStoreNavEntryDecorator()
+                        ),
+                        entryProvider = entryProvider {
+                            entry<AppScreen.RemoteList> {
+                                Box(Modifier.fillMaxSize()) {
+                                    Button(onClick = { AppBackStackOperations.push(stack, AppScreen.Settings) }) { Text("打开设置") }
+                                }
                             }
-                            AppScreen.Settings -> SettingsScreen(
-                                viewModel = fixture.settings,
-                                onBack = { screen = AppScreen.RemoteList },
-                                onAboutClick = { screen = AppScreen.About },
-                                backupViewModel = fixture.backup
-                            )
-                            AppScreen.About -> AboutScreen(
-                                onBack = { screen = AppScreen.Settings },
-                                onLicensesClick = { screen = AppScreen.OpenSourceLicenses }
-                            )
-                            AppScreen.OpenSourceLicenses, is AppScreen.LibraryLicense -> OpenSourceLicensesScreen(
-                                libraryId = (current as? AppScreen.LibraryLicense)?.libraryId,
-                                onBack = { screen = current.backDestination(wide) ?: AppScreen.About },
-                                onLibraryClick = { screen = AppScreen.LibraryLicense(it) }
-                            )
-                            else -> Box(Modifier.fillMaxSize())
+                            entry<AppScreen.Settings> {
+                                SettingsScreen(
+                                    viewModel = fixture.settings,
+                                    onBack = { AppBackStackOperations.pop(stack) },
+                                    onAboutClick = { AppBackStackOperations.push(stack, AppScreen.About) },
+                                    backupViewModel = fixture.backup
+                                )
+                            }
+                            entry<AppScreen.About> {
+                                AboutScreen(
+                                    onBack = { AppBackStackOperations.pop(stack) },
+                                    onLicensesClick = { AppBackStackOperations.push(stack, AppScreen.OpenSourceLicenses) }
+                                )
+                            }
+                            entry<AppScreen.OpenSourceLicenses> {
+                                OpenSourceLicensesScreen(
+                                    onBack = { AppBackStackOperations.pop(stack) }
+                                )
+                            }
                         }
-                    }
+                    )
                 }
             }
 
@@ -191,7 +199,7 @@ class PageScrollResetRoborazziTest {
             compose.onNodeWithText(app.getString(R.string.about_license)).performClick()
             compose.waitUntil(10_000) { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
 
-            compose.runOnIdle { screen = AppScreen.RemoteList }
+            compose.runOnIdle { AppBackStackOperations.returnToRoot(backStack) }
             compose.onNodeWithText("打开设置").assertIsDisplayed()
             compose.onNodeWithText("打开设置").performClick()
             compose.waitForIdle()
@@ -307,31 +315,30 @@ class PageScrollResetRoborazziTest {
     @Config(qualifiers = "en-w411dp-h891dp-port-mdpi")
     fun openSourceLicensesResetsListAfterExitAndResetsDetailOnReentry() {
         AppStrings.initialize(app)
-        var screen by mutableStateOf<AppScreen>(AppScreen.About)
         compose.setContent {
             IrRemoteTheme(darkTheme = false, dynamicColor = false) {
-                val wide = rememberWideLayout()
-                MotionContent(
-                    targetState = screen,
-                    contentKey = AppScreen::motionKey,
-                    isBack = { from, to -> to == from.backDestination(wide) },
-                    backTarget = screen.backDestination(wide),
-                    onBack = { screen.backDestination(wide)?.let { screen = it } },
-                    retainedSavedStateKeys = { it.ancestorMotionKeys(wide) }
-                ) { current ->
-                    when (current) {
-                        AppScreen.About -> AboutScreen(
-                            onBack = {},
-                            onLicensesClick = { screen = AppScreen.OpenSourceLicenses }
-                        )
-                        AppScreen.OpenSourceLicenses, is AppScreen.LibraryLicense -> OpenSourceLicensesScreen(
-                            libraryId = (current as? AppScreen.LibraryLicense)?.libraryId,
-                            onBack = { screen = current.backDestination(wide) ?: AppScreen.About },
-                            onLibraryClick = { screen = AppScreen.LibraryLicense(it) }
-                        )
-                        else -> Box(Modifier.fillMaxSize())
+                val stack = rememberNavBackStack(AppScreen.About)
+                NavDisplay(
+                    backStack = stack,
+                    onBack = { AppBackStackOperations.pop(stack) },
+                    entryDecorators = listOf(
+                        rememberSaveableStateHolderNavEntryDecorator(),
+                        rememberViewModelStoreNavEntryDecorator()
+                    ),
+                    entryProvider = entryProvider {
+                        entry<AppScreen.About> {
+                            AboutScreen(
+                                onBack = {},
+                                onLicensesClick = { AppBackStackOperations.push(stack, AppScreen.OpenSourceLicenses) }
+                            )
+                        }
+                        entry<AppScreen.OpenSourceLicenses> {
+                            OpenSourceLicensesScreen(
+                                onBack = { AppBackStackOperations.pop(stack) }
+                            )
+                        }
                     }
-                }
+                )
             }
         }
 

@@ -13,7 +13,8 @@ import org.qinyan.rimoat.ui.components.openStorageSettings
 import org.qinyan.rimoat.ui.components.showAppError
 import androidx.activity.compose.BackHandler
 import org.qinyan.rimoat.ui.motion.MotionContent
-import org.qinyan.rimoat.ui.motion.LocalMotionActive
+import org.qinyan.rimoat.rememberAddRemoteRotationState
+import org.qinyan.rimoat.ui.motion.isLifecycleResumed
 import org.qinyan.rimoat.ui.motion.backPreview
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -77,7 +78,8 @@ fun AddRemoteScreen(
     val isForceMock by viewModel.transmitterManager.forceMockMode.collectAsStateWithLifecycle()
     val lastTransmitLog by viewModel.lastTransmitLog.collectAsStateWithLifecycle()
 
-    val screenActive = LocalMotionActive.current
+    val screenActive = isLifecycleResumed()
+    val rotationState = rememberAddRemoteRotationState(viewModel.uiState)
     val settledUiState = remember { object { var value = liveUiState } }
     val previousState = settledUiState.value
     val uiState = if (screenActive ||
@@ -89,8 +91,8 @@ fun AddRemoteScreen(
     androidx.compose.runtime.SideEffect { settledUiState.value = uiState }
 
     org.qinyan.rimoat.ui.components.StandaloneScreenRotationScope(
-        isTargetRotationScreen = uiState.step == AddRemoteStep.WIZARD,
-        targetScreenKey = if (uiState.step == AddRemoteStep.WIZARD) "add_matching:${uiState.selectedBrand?.brandIdx ?: 0}" else "",
+        isTargetRotationScreen = rotationState.step == AddRemoteStep.WIZARD,
+        targetScreenKey = if (rotationState.step == AddRemoteStep.WIZARD) "add_matching:${rotationState.brandIdx ?: 0}" else "",
         transmitterManager = viewModel.transmitterManager
     ) {
 
@@ -347,7 +349,7 @@ fun AddRemoteScreen(
         }
         }
     }
-    if (showTransmitterSheet && LocalMotionActive.current) {
+    if (showTransmitterSheet && isLifecycleResumed()) {
         org.qinyan.rimoat.ui.components.TransmitterSelectionBottomSheet(
             transmitterManager = viewModel.transmitterManager,
             sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),

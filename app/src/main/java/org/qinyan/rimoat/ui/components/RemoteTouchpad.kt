@@ -67,7 +67,6 @@ import org.qinyan.rimoat.data.RemoteButton
 import org.qinyan.rimoat.data.RemoteProfile
 import org.qinyan.rimoat.ui.HapticHelper
 import org.qinyan.rimoat.ui.motion.AppMotion
-import org.qinyan.rimoat.ui.motion.LocalMotionActive
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -170,8 +169,6 @@ internal fun RemoteTouchpad(
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val sceneActive = LocalMotionActive.current
-    val latestSceneActive by rememberUpdatedState(sceneActive)
     val latestKeys by rememberUpdatedState(keys)
     val latestSend by rememberUpdatedState(onSend)
     val latestRepeat by rememberUpdatedState(onRepeat)
@@ -190,7 +187,7 @@ internal fun RemoteTouchpad(
     )
     val latestLabels by rememberUpdatedState(labels)
 
-    val canInteract = { latestSceneActive && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) }
+    val canInteract = { lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) }
 
     fun placeholder(action: TouchpadAction): RemoteButton = when (action) {
         TouchpadAction.UP -> DpadDirection.UP.placeholderButton(latestLabels.getValue(action))
@@ -248,12 +245,12 @@ internal fun RemoteTouchpad(
             if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) repeat.cancel()
         }
         lifecycle.addObserver(observer)
+        if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) repeat.cancel()
         onDispose {
             lifecycle.removeObserver(observer)
             repeat.cancel()
         }
     }
-    LaunchedEffect(sceneActive) { if (!sceneActive) repeat.cancel() }
 
     val motion = AppMotion.current
     val glowIn = motion.fastEffectsSpec<Float>()

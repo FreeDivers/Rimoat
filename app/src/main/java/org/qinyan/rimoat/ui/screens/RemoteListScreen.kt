@@ -177,7 +177,8 @@ import org.qinyan.rimoat.ui.components.showAppError
 import org.qinyan.rimoat.ui.motion.AppMotion
 import org.qinyan.rimoat.ui.motion.ExpandSection
 import org.qinyan.rimoat.ui.motion.FadeVisibility
-import org.qinyan.rimoat.ui.motion.LocalMotionActive
+import org.qinyan.rimoat.ui.motion.ProvideScopedLifecycle
+import org.qinyan.rimoat.ui.motion.isLifecycleResumed
 import org.qinyan.rimoat.ui.screens.settings.BackupSavedDialog
 import org.qinyan.rimoat.ui.screens.settings.RemoteExportFormat
 import org.qinyan.rimoat.ui.screens.settings.RemoteExportFormatDialog
@@ -241,7 +242,7 @@ fun RemoteListScreen(
     val gridState = rememberLazyGridState()
     var previousWide by rememberSaveable { mutableStateOf(wide) }
     val scrollAnchor = rememberSaveable(saver = HomeScrollAnchorSaver) { HomeScrollAnchor() }
-    val screenActive = LocalMotionActive.current
+    val screenActive = isLifecycleResumed()
     val remotes by viewModel.filteredRemotes.collectAsStateWithLifecycle()
     val currentRemotes by rememberUpdatedState(remotes)
 
@@ -947,7 +948,7 @@ fun RemoteListScreen(
                             )
                             .focusProperties { canFocus = toolbarActive && effectiveToolbarExpanded }
                     ) {
-                        CompositionLocalProvider(LocalMotionActive provides toolbarActive) {
+                        ProvideScopedLifecycle(active = toolbarActive, visible = true) {
                             HomeBottomFloatingToolbar(
                                 searchBarState = searchBarState,
                                 searchPlaceholder = searchPlaceholder,
@@ -1181,12 +1182,11 @@ fun RemoteListScreen(
                 }
             }
             ProvideExpressiveCanvas {
-                CompositionLocalProvider(
-                    LocalMotionActive provides (
-                        screenActive &&
-                            !isExitingSearchForNavigation &&
-                            searchBarState.targetValue == SearchBarValue.Expanded
-                        )
+                ProvideScopedLifecycle(
+                    active = screenActive &&
+                        !isExitingSearchForNavigation &&
+                        searchBarState.targetValue == SearchBarValue.Expanded,
+                    visible = true
                 ) {
                     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
                     val searchResults by viewModel.searchResults.collectAsStateWithLifecycle()

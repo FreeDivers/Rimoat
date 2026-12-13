@@ -59,7 +59,7 @@ import org.qinyan.rimoat.hardware.IrTransmitterManager
 import org.qinyan.rimoat.i18n.AppStrings
 import org.qinyan.rimoat.testing.collectScreenshotDifference
 import org.qinyan.rimoat.ui.components.SettingsAction
-import org.qinyan.rimoat.ui.motion.LocalMotionActive
+import org.qinyan.rimoat.ui.motion.ProvideScopedLifecycle
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 import org.qinyan.rimoat.ui.theme.IrRemoteTheme
 import org.qinyan.rimoat.ui.theme.ProvideExpressiveCanvas
@@ -137,7 +137,7 @@ class SettingsTransitionVisualRoborazziTest {
         try {
             composeRule.setContent {
                 IrRemoteTheme(darkTheme = false, dynamicColor = false) {
-                    CompositionLocalProvider(LocalMotionActive provides active.value) {
+                    ProvideScopedLifecycle(active = active.value) {
                         SettingsScreen(
                             viewModel = fixture.settings,
                             onBack = {},
@@ -153,7 +153,7 @@ class SettingsTransitionVisualRoborazziTest {
             val volumeKeyLabel = app.getString(R.string.settings_volume_key_mapping)
             val roomsLabel = app.getString(R.string.settings_rooms)
 
-            // Entering transition (LocalMotionActive = false): controls reject clicks but stay full ink.
+            // Entering transition (Lifecycle = STARTED): controls reject clicks but stay full ink.
             composeRule.onNodeWithText(pureBlackLabel).assertIsNotEnabled().performTouchInput { click() }
             composeRule.onNodeWithText(volumeKeyLabel).assertIsNotEnabled().performTouchInput { click() }
             assertFalse(themePreferences.pureBlackBackground.value)
@@ -218,7 +218,7 @@ class SettingsTransitionVisualRoborazziTest {
         try {
             composeRule.setContent {
                 IrRemoteTheme(darkTheme = false, dynamicColor = false) {
-                    CompositionLocalProvider(LocalMotionActive provides active.value) {
+                    ProvideScopedLifecycle(active = active.value) {
                         LauncherShortcutsScreen(viewModel = viewModel, onBack = {})
                     }
                 }
@@ -261,7 +261,7 @@ class SettingsTransitionVisualRoborazziTest {
 
         composeRule.setContent {
             IrRemoteTheme(darkTheme = false, dynamicColor = false) {
-                CompositionLocalProvider(LocalMotionActive provides active.value) {
+                ProvideScopedLifecycle(active = active.value) {
                     OpenSourceLicensesScreen(
                         onBack = { backClicks++ },
                         onLibraryClick = { selectedLibrary = it }
@@ -306,7 +306,7 @@ class SettingsTransitionVisualRoborazziTest {
         composeRule.setContent {
             IrRemoteTheme(darkTheme = false, dynamicColor = false) {
                 ProvideExpressiveCanvas {
-                    CompositionLocalProvider(LocalMotionActive provides active.value) {
+                    ProvideScopedLifecycle(active = active.value) {
                         Surface(color = ExpressiveSurface.canvas) {
                             Column(Modifier.fillMaxWidth().padding(16.dp)) {
                                 SettingsAction("可用操作", Icons.Rounded.Info, enabled = true, index = 0, count = 2) {

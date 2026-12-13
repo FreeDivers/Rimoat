@@ -77,7 +77,7 @@ import org.qinyan.rimoat.ui.components.ExpressiveShapeTokens
 import org.qinyan.rimoat.ui.components.SectionHeader
 import org.qinyan.rimoat.ui.components.scrollEdgeFade
 import org.qinyan.rimoat.ui.motion.AppMotion
-import org.qinyan.rimoat.ui.motion.LocalMotionActive
+import org.qinyan.rimoat.ui.motion.isLifecycleResumed
 import org.qinyan.rimoat.ui.motion.MotionContent
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 import org.qinyan.rimoat.ui.theme.Spacing
@@ -541,7 +541,7 @@ private fun HomeSearchBrandRow(
                     )
                 }
                 ExpressiveDropdownMenu(
-                    expanded = LocalMotionActive.current && showActions,
+                    expanded = isLifecycleResumed() && showActions,
                     onDismissRequest = { showActions = false }
                 ) {
                     ExpressiveMenuItem(

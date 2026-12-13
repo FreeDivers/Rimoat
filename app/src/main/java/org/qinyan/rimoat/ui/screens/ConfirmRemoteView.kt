@@ -91,7 +91,7 @@ import org.qinyan.rimoat.ui.components.RoomPickerField
 import org.qinyan.rimoat.ui.components.getCategoryIcon
 import org.qinyan.rimoat.ui.motion.AppMotion
 import org.qinyan.rimoat.ui.motion.InlineNotice
-import org.qinyan.rimoat.ui.motion.LocalMotionActive
+import org.qinyan.rimoat.ui.motion.isLifecycleResumed
 import org.qinyan.rimoat.ui.motion.MotionAlertDialog
 import org.qinyan.rimoat.ui.motion.StateFade
 import org.qinyan.rimoat.ui.motion.StateSwap
@@ -120,7 +120,7 @@ fun ConfirmRemoteView(
     LocalConfiguration.current
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
-    val screenActive = LocalMotionActive.current
+    val screenActive = isLifecycleResumed()
     val model = state.currentRemote
     val icon = getCategoryIcon(state.selectedCategory?.code.orEmpty())
     val committedName = (state.defaultRemoteName?.asString()?.take(100) ?: state.customRemoteName).take(100)

@@ -86,6 +86,7 @@ class AddRemoteViewModel(
     private val remoteRepository: RemoteRepository,
     val transmitterManager: IrTransmitterManager,
     private val savedStateHandle: SavedStateHandle = SavedStateHandle(),
+    private val initialBrand: IrBrand? = null,
     private val transmitSignals: suspend (List<IrSignal>, String) -> Result<TransmissionReceipt> = { signals, owner ->
         transmitterManager.transmitWithReceipt(signals, owner)
     }
@@ -219,7 +220,11 @@ class AddRemoteViewModel(
         viewModelScope.launch {
             transmitterManager.lastTransmitLog.collect { log -> if (log?.ownerId == feedbackOwner) _feedback.value = log }
         }
-        loadCategories()
+        if (initialBrand != null && progress.categoryId == null && progress.step == AddRemoteStep.CATEGORY) {
+            startFromBrand(initialBrand)
+        } else {
+            loadCategories()
+        }
         viewModelScope.launch {
             uiState
                 .filter { !it.isLoading }
@@ -251,8 +256,15 @@ class AddRemoteViewModel(
                 val draft = progress
                 val category = categories.firstOrNull { it.id == draft.categoryId }
                 if (restoring && category != null && draft.step != AddRemoteStep.CATEGORY) {
-                    _uiState.update { it.copy(selectedCategory = category, step = AddRemoteStep.BRAND,
-                        brandSearchQuery = draft.query, isLoading = true) }
+                    _uiState.update {
+                        it.copy(
+                            selectedCategory = category,
+                            lockedBrand = initialBrand?.takeIf { b -> b.brandIdx == draft.brandId },
+                            step = AddRemoteStep.BRAND,
+                            brandSearchQuery = draft.query,
+                            isLoading = true
+                        )
+                    }
                     val brands = irDbRepository.getBrandsForCategory(category.id, draft.query)
                     val (groupsCn, groupsEn) = precomputeBrandGroups(brands)
                     if (epoch != loadEpoch) return@launch
@@ -341,7 +353,11 @@ class AddRemoteViewModel(
                     }
                     else -> {
                         _uiState.update { it.copy(lockedBrand = null, selectedBrand = null) }
-                        loadCategories()
+                        if (initialBrand != null && progress.categoryId == null && progress.step == AddRemoteStep.CATEGORY) {
+            startFromBrand(initialBrand)
+        } else {
+            loadCategories()
+        }
                     }
                 }
             } catch (e: CancellationException) {

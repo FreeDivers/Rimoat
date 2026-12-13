@@ -66,7 +66,7 @@ import org.qinyan.rimoat.data.db.IrRemoteModel
 import org.qinyan.rimoat.hardware.IrTransmitterManager
 import org.qinyan.rimoat.i18n.AppStrings
 import org.qinyan.rimoat.testing.collectScreenshotDifference
-import org.qinyan.rimoat.ui.motion.LocalMotionActive
+import org.qinyan.rimoat.ui.motion.ProvideScopedLifecycle
 import org.qinyan.rimoat.ui.motion.MotionContent
 import org.qinyan.rimoat.ui.motion.MotionTransitionStyle
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
@@ -416,9 +416,9 @@ class HomeSearchNavigationTransitionRoborazziTest {
         try {
             compose.setContent {
                 IrRemoteTheme(darkTheme = false, dynamicColor = false) {
-                    // Simulate being mid-transition (LocalMotionActive = false): single-category brand must
+                    // Simulate being mid-transition (Lifecycle = STARTED): single-category brand must
                     // still settle straight into WIZARD instead of staying frozen on CATEGORY loading.
-                    CompositionLocalProvider(LocalMotionActive provides false) {
+                    ProvideScopedLifecycle(active = false) {
                         AddRemoteScreen(
                             viewModel = addVm,
                             onBack = {},

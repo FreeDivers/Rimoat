@@ -16,7 +16,7 @@ import androidx.compose.ui.semantics.disabled
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
-import org.qinyan.rimoat.ui.motion.LocalMotionActive
+import org.qinyan.rimoat.ui.motion.isLifecycleResumed
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -50,7 +50,7 @@ fun ActionIconButton(
     enabled: Boolean = true,
     content: @Composable () -> Unit
 ) {
-    val interactive = LocalMotionActive.current
+    val interactive = isLifecycleResumed()
     val effectiveEnabled = enabled && interactive
     // Preserve active icon ink while ignoring clicks during page transitions.
     val colors = if (enabled && !interactive) {

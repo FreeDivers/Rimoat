@@ -14,7 +14,7 @@ import org.qinyan.rimoat.ui.components.acRawExtensionButtons
 import org.qinyan.rimoat.i18n.localizedAcRawButtonLabel
 import org.qinyan.rimoat.ui.components.RemoteFunctionGroups
 import org.qinyan.rimoat.ui.theme.Spacing
-import org.qinyan.rimoat.ui.motion.LocalMotionActive
+import org.qinyan.rimoat.ui.motion.isLifecycleResumed
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.ui.res.stringResource
@@ -151,7 +151,7 @@ internal fun AcRemoteLayout(
         profile.acProtocolId?.let { org.qinyan.rimoat.data.AcTimerOptions.forProtocol(it, acState.powerOn) }.orEmpty()
     }
     val hasActiveOverlay = (showTimer && timerOptions.isNotEmpty()) ||
-        (openChoiceAction != null && !isLearningMode && LocalMotionActive.current)
+        (openChoiceAction != null && !isLearningMode && isLifecycleResumed())
     val latestOverlayOpenChanged by androidx.compose.runtime.rememberUpdatedState(onOverlayOpenChanged)
     androidx.compose.runtime.DisposableEffect(hasActiveOverlay) {
         if (hasActiveOverlay) {
@@ -279,7 +279,7 @@ internal fun AcRemoteLayout(
                     }) else null
                 )
                 ExpressiveDropdownMenu(
-                    expanded = showChoices && !isLearningMode && LocalMotionActive.current,
+                    expanded = showChoices && !isLearningMode && isLifecycleResumed(),
                     onDismissRequest = { if (openChoiceAction == action) openChoiceAction = null },
                     selectable = true
                 ) {

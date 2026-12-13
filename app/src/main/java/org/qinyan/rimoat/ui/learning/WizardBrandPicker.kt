@@ -60,7 +60,7 @@ internal fun WizardBrandPicker(
     val haptic = LocalHapticFeedback.current
     val context = LocalContext.current
     val keyboard = LocalSoftwareKeyboardController.current
-    val active = LocalMotionActive.current
+    val active = isLifecycleResumed()
     var brands by remember(state.selectedApplianceType) { mutableStateOf<List<IrBrand>>(emptyList()) }
     var query by rememberSaveable { mutableStateOf("") }
     var loading by remember { mutableStateOf(true) }

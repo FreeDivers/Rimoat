@@ -28,7 +28,7 @@ import org.qinyan.rimoat.ui.components.ActionIconButton
 import org.qinyan.rimoat.ui.components.ExpressiveDropdownMenu
 import org.qinyan.rimoat.ui.components.ExpressiveMenuItem
 import org.qinyan.rimoat.ui.components.LocalExpressiveDialogSurface
-import org.qinyan.rimoat.ui.motion.LocalMotionActive
+import org.qinyan.rimoat.ui.motion.isLifecycleResumed
 import org.qinyan.rimoat.ui.motion.AppMotion
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 
@@ -49,7 +49,7 @@ fun HardwareStatusBanner(
     onSelectReceiver: (() -> Unit)? = null
 ) {
     val unavailable = learnerType == LearnerType.NONE || !isAvailable
-    val active = LocalMotionActive.current
+    val active = isLifecycleResumed()
     val inDialog = LocalExpressiveDialogSurface.current
     val haptic = LocalHapticFeedback.current
     val context = LocalContext.current

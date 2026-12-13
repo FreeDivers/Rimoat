@@ -21,7 +21,7 @@ import org.qinyan.rimoat.ui.components.rememberExpressiveShape
 import org.qinyan.rimoat.ui.theme.Spacing
 import org.qinyan.rimoat.ui.theme.StandardMotionScheme
 import org.qinyan.rimoat.ui.motion.AppMotion
-import org.qinyan.rimoat.ui.motion.LocalMotionActive
+import org.qinyan.rimoat.ui.motion.isLifecycleResumed
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Arrangement
@@ -565,7 +565,7 @@ private fun RemoteCardOverflowMenuButton(
             )
         }
         ExpressiveDropdownMenuPopup(
-            expanded = LocalMotionActive.current && expanded,
+            expanded = isLifecycleResumed() && expanded,
             onDismissRequest = { onExpandedChange(false) }
         ) {
             // DropdownMenuPopup keeps its content alive for the exit transition.

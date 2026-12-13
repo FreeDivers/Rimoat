@@ -15,7 +15,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.qinyan.rimoat.ui.HapticHelper
-import org.qinyan.rimoat.ui.motion.LocalMotionActive
 import org.qinyan.rimoat.ui.rememberPressHaptic
 
 internal class RemoteKeyController(
@@ -54,8 +53,6 @@ internal fun rememberRemoteKeyController(
     throttleRepeat: Boolean = false
 ): RemoteKeyController {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val sceneActive = LocalMotionActive.current
-    val latestSceneActive by rememberUpdatedState(sceneActive)
     val latestEnabled by rememberUpdatedState(enabled)
     val latestLearning by rememberUpdatedState(learning)
     val latestThrottleRepeat by rememberUpdatedState(throttleRepeat)
@@ -67,35 +64,42 @@ internal fun rememberRemoteKeyController(
     val gesture = remember(interactionSource) { RemoteKeyGesture() }
     val haptic = LocalHapticFeedback.current
     val context = LocalContext.current
-    val clickHaptic = rememberPressHaptic(interactionSource, enabled && sceneActive && resumed, learning)
+    val clickHaptic = rememberPressHaptic(interactionSource, enabled && resumed, learning)
     val latestClickHaptic by rememberUpdatedState(clickHaptic)
     val longPressTimeout = LocalViewConfiguration.current.longPressTimeoutMillis
-    val canInteract = { latestSceneActive && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) }
+    val canInteract = { lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) }
     val canHold = { canInteract() && latestEnabled && !latestLearning && latestRepeat != null }
     val canRepeat = { canHold() && !latestThrottleRepeat }
     val repeatAction: () -> Unit = {
         HapticHelper.performSelection(haptic, context)
         latestRepeat?.invoke()
     }
-    val accessibleRepeat = rememberAccessibleRepeat(enabled && !learning && sceneActive && resumed,
+    val accessibleRepeat = rememberAccessibleRepeat(enabled && !learning && resumed,
         onRepeat?.let { repeatAction }, canRepeat)
 
     DisposableEffect(lifecycle, gesture, accessibleRepeat) {
         val observer = LifecycleEventObserver { _, _ ->
-            resumed = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
-            if (!resumed) {
+            val nowResumed = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+            resumed = nowResumed
+            if (!nowResumed) {
                 gesture.cancel()
                 accessibleRepeat.cancel()
             }
         }
         lifecycle.addObserver(observer)
+        val initialResumed = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        resumed = initialResumed
+        if (!initialResumed) {
+            gesture.cancel()
+            accessibleRepeat.cancel()
+        }
         onDispose {
             lifecycle.removeObserver(observer)
             gesture.cancel()
             accessibleRepeat.cancel()
         }
     }
-    LaunchedEffect(sceneActive, enabled, learning) {
+    LaunchedEffect(enabled, learning) {
         gesture.cancel()
         accessibleRepeat.cancel()
     }

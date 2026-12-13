@@ -53,7 +53,7 @@ fun RoomManagementScreen(viewModel: RoomViewModel, onBack: () -> Unit) {
     val remotesByRoom = remember(remotes) { remotes.groupBy { it.room } }
     val error by viewModel.errorMessage.collectAsStateWithLifecycle()
     val displayedError = error?.asString()
-    val active = LocalMotionActive.current
+    val active = isLifecycleResumed()
     val snackbar = remember { SnackbarHostState() }
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
     var assigning by rememberSaveable { mutableStateOf(false) }

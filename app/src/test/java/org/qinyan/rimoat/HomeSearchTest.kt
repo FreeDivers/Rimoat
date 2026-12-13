@@ -81,9 +81,19 @@ class HomeSearchTest {
     }
 
     @Test
-    fun searchRoomsBackDestinationReturnsToRemoteListWhileSettingsRoomsReturnsToSettings() {
-        assertEquals(AppScreen.Settings, AppScreen.Rooms.backDestination())
-        assertEquals(AppScreen.RemoteList, AppScreen.SearchRooms.backDestination())
+    fun singleRoomsRouteReturnsToCallerFromBothHomeSearchAndSettings() {
+        val fromHome = mutableListOf<androidx.navigation3.runtime.NavKey>(AppScreen.RemoteList)
+        AppBackStackOperations.push(fromHome, AppScreen.Rooms)
+        assertEquals(listOf(AppScreen.RemoteList, AppScreen.Rooms), fromHome)
+        AppBackStackOperations.pop(fromHome)
+        assertEquals(listOf(AppScreen.RemoteList), fromHome)
+
+        val fromSettings = mutableListOf<androidx.navigation3.runtime.NavKey>(AppScreen.RemoteList)
+        AppBackStackOperations.push(fromSettings, AppScreen.Settings)
+        AppBackStackOperations.push(fromSettings, AppScreen.Rooms)
+        assertEquals(listOf(AppScreen.RemoteList, AppScreen.Settings, AppScreen.Rooms), fromSettings)
+        AppBackStackOperations.pop(fromSettings)
+        assertEquals(listOf(AppScreen.RemoteList, AppScreen.Settings), fromSettings)
     }
 
     @Test
