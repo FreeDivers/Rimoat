@@ -49,12 +49,8 @@ import org.qinyan.rimoat.ui.components.rememberSegmentedExpressiveShape
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowRight
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material.icons.rounded.StarBorder
-import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenuPopupPositionProvider
@@ -573,8 +569,8 @@ private val RemoteMenuShadowMargin = 16.dp
 private val RemoteMenuEdgeMargin = 8.dp
 private val RemoteMenuSubmenuGap = 8.dp
 private val RemoteMenuVerticalGap = 4.dp
-private val RemoteMenuEstimatedParentWidth = 176.dp
-private val RemoteMenuEstimatedSubmenuWidth = 128.dp
+private val RemoteMenuEstimatedParentWidth = 136.dp
+private val RemoteMenuEstimatedSubmenuWidth = 96.dp
 
 private class RemoteCardCascadingMenuPositionProvider(
     private val density: Density,
@@ -759,7 +755,7 @@ private fun RemoteCardOverflowMenuButton(
     val parentMaxWidth = if (stackSubmenuVertically) {
         availableVisualWidth
     } else {
-        (availableVisualWidth * 0.56f).coerceAtLeast(156.dp)
+        (availableVisualWidth * 0.56f).coerceAtLeast(124.dp)
     }
 
     val targetOpenArrowAngle = when {
@@ -858,13 +854,7 @@ private fun RemoteCardOverflowMenuButton(
                             onClick = { closeWithAction(onToggleFavorite) },
                             text = { Text(if (isFavorite) stringResource(R.string.screen_unfavorite) else stringResource(R.string.screen_favorite)) },
                             index = 0,
-                            count = 3,
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = if (isFavorite) Icons.Rounded.StarBorder else Icons.Rounded.Star,
-                                    contentDescription = null
-                                )
-                            }
+                            count = 3
                         )
                         ExpressiveSelectableMenuItem(
                             selected = popupExpanded && editSubmenuOpen,
@@ -872,8 +862,8 @@ private fun RemoteCardOverflowMenuButton(
                             text = { Text(stringResource(R.string.screen_edit)) },
                             index = 1,
                             count = 3,
-                            leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
-                            selectedLeadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
+                            leadingIcon = null,
+                            selectedLeadingIcon = null,
                             trailingContent = {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Rounded.ArrowRight,
@@ -890,8 +880,7 @@ private fun RemoteCardOverflowMenuButton(
                             onClick = { closeWithAction(onExport) },
                             text = { Text(stringResource(R.string.screen_export_remote)) },
                             index = 2,
-                            count = 3,
-                            leadingIcon = { Icon(Icons.Rounded.Upload, contentDescription = null) }
+                            count = 3
                         )
                     }
                     ExpressiveDropdownMenuGroup(index = 1, count = 2) {
@@ -901,10 +890,8 @@ private fun RemoteCardOverflowMenuButton(
                             index = 0,
                             count = 1,
                             colors = MenuDefaults.itemColors(
-                                textColor = MaterialTheme.colorScheme.error,
-                                leadingIconColor = MaterialTheme.colorScheme.error
-                            ),
-                            leadingIcon = { Icon(Icons.Rounded.DeleteOutline, contentDescription = null) }
+                                textColor = MaterialTheme.colorScheme.error
+                            )
                         )
                     }
                 }
@@ -957,7 +944,6 @@ private fun RemoteCardOverflowMenuButton(
                                     text = { Text(stringResource(R.string.screen_name)) },
                                     index = 0,
                                     count = 3,
-                                    leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
                                     modifier = Modifier.testTag("remote_menu_edit_name")
                                 )
                                 ExpressiveMenuItem(
@@ -965,7 +951,6 @@ private fun RemoteCardOverflowMenuButton(
                                     text = { Text(stringResource(R.string.screen_room)) },
                                     index = 1,
                                     count = 3,
-                                    leadingIcon = { Icon(Icons.Rounded.MeetingRoom, contentDescription = null) },
                                     modifier = Modifier.testTag("remote_menu_edit_room")
                                 )
                                 ExpressiveMenuItem(
@@ -973,7 +958,6 @@ private fun RemoteCardOverflowMenuButton(
                                     text = { Text(stringResource(R.string.screen_brand)) },
                                     index = 2,
                                     count = 3,
-                                    leadingIcon = { Icon(Icons.Rounded.Label, contentDescription = null) },
                                     modifier = Modifier.testTag("remote_menu_edit_brand")
                                 )
                             }
