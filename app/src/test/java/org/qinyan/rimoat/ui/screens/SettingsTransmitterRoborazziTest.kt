@@ -17,7 +17,7 @@ import org.junit.rules.ErrorCollector
 import org.qinyan.rimoat.ui.components.SettingsAction
 import org.qinyan.rimoat.ui.components.UpdateSettingsRow
 import org.qinyan.rimoat.ui.components.shortLabelRes
-import org.qinyan.rimoat.ui.motion.LocalMotionActive
+import org.qinyan.rimoat.ui.motion.ProvideScopedLifecycle
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 import org.qinyan.rimoat.ui.theme.ProvideExpressiveCanvas
 import org.qinyan.rimoat.ui.viewmodel.AppUpdateState
@@ -422,7 +422,7 @@ class SettingsTransmitterRoborazziTest {
         composeRule.setContent {
             IrRemoteTheme(darkTheme = false, dynamicColor = false) {
                 ProvideExpressiveCanvas {
-                    CompositionLocalProvider(LocalMotionActive provides active.value) {
+                    ProvideScopedLifecycle(active = active.value) {
                         Surface(color = ExpressiveSurface.canvas) {
                             Column(Modifier.fillMaxWidth().padding(16.dp)) {
                                 ids.forEachIndexed { index, id ->

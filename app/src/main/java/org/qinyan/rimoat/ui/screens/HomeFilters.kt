@@ -107,7 +107,7 @@ import org.qinyan.rimoat.ui.components.ExpressiveDropdownMenuPopup
 import org.qinyan.rimoat.ui.components.ExpressiveMenuItem
 import org.qinyan.rimoat.ui.components.ExpressiveSelectableMenuItem
 import org.qinyan.rimoat.ui.motion.AppMotion
-import org.qinyan.rimoat.ui.motion.LocalMotionActive
+import org.qinyan.rimoat.ui.motion.isLifecycleResumed
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 
 internal data class CollapsedSearchMetrics(
@@ -220,7 +220,7 @@ internal fun HomeBottomFloatingToolbar(
     onSearchMetricsChanged: (CollapsedSearchMetrics) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    val screenActive = LocalMotionActive.current
+    val screenActive = isLifecycleResumed()
     val hasRooms = rooms.isNotEmpty()
     var showFilterMenu by remember { mutableStateOf(false) }
     var activeSubmenu by remember { mutableStateOf<HomeFilterSubmenu?>(null) }

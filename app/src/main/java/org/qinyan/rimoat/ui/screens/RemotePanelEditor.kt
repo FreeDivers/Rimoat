@@ -70,7 +70,7 @@ import org.qinyan.rimoat.i18n.labelRes
 import org.qinyan.rimoat.i18n.localizedAcRawButtonLabel
 import org.qinyan.rimoat.ui.components.*
 import org.qinyan.rimoat.ui.motion.AppMotion
-import org.qinyan.rimoat.ui.motion.LocalMotionActive
+import org.qinyan.rimoat.ui.motion.isLifecycleResumed
 import org.qinyan.rimoat.ui.motion.MotionAlertDialog
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 import org.qinyan.rimoat.ui.theme.ProvideExpressiveCanvas
@@ -155,7 +155,7 @@ fun RemotePanelEditor(
     val wide = rememberWideLayout()
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
-    val screenActive = LocalMotionActive.current
+    val screenActive = isLifecycleResumed()
     val activeSaveError = saveAppError ?: saveError?.let { AppError.Resource(it) }
     LaunchedEffect(screenActive, activeSaveError) {
         if (screenActive) activeSaveError?.let { appError ->
@@ -411,7 +411,7 @@ fun RemotePanelEditor(
         } else Box(Modifier.fillMaxSize().padding(padding)) { editor() }
     }
     }
-    if (LocalMotionActive.current && confirmReset) MotionAlertDialog(onDismissRequest = { confirmReset = false }, title = { Text(stringResource(R.string.panel_restore_default)) },
+    if (isLifecycleResumed() && confirmReset) MotionAlertDialog(onDismissRequest = { confirmReset = false }, title = { Text(stringResource(R.string.panel_restore_default)) },
         text = { Text(stringResource(R.string.panel_restore_confirm)) },
         confirmButton = {
             Button(

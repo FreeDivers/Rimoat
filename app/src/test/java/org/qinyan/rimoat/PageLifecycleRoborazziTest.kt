@@ -45,6 +45,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ActivityScenario
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewmodel.ViewModelStoreProvider
 import androidx.lifecycle.viewModelScope
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.LosslessWebPImageIoFormat
@@ -254,12 +255,15 @@ class PageLifecycleRoborazziTest {
         launch("list").use { scenario ->
             awaitText(R.string.home_action_learn_remote)
             compose.onNodeWithText(app.getString(R.string.home_action_learn_remote)).performClick()
-            awaitText(R.string.screen_remote_name)
-            compose.onNodeWithText(app.getString(R.string.screen_remote_name)).performTextInput("Living room remote")
+            awaitText(R.string.screen_category_tv)
+            compose.onNodeWithText(app.getString(R.string.screen_category_tv)).performClick()
             val drafts = app.filesDir.resolve("wizard-drafts")
             compose.waitUntil(10_000) { drafts.listFiles()?.any { it.extension == "json" } == true }
             capture("page_lifecycle_wizard_before_back")
 
+            // First back returns from LEARNING to SETUP; second back exits the wizard and removes the draft.
+            scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            awaitText(R.string.screen_category_tv)
             scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
             awaitText(R.string.screen_no_saved_remotes)
             compose.waitUntil(10_000) { drafts.listFiles().orEmpty().none { it.extension == "json" } }
@@ -287,31 +291,31 @@ class PageLifecycleRoborazziTest {
         val profile = RemoteProfile(id = "fixture-remote", name = "Living room TV")
         runBlocking { app.repository.awaitLoaded(); app.repository.saveRemote(profile) }
         val route = AppScreen.RemoteControl(profile.id)
+        val entryKey = route.navContentKey()
         launch("remote", profile.id).use { scenario ->
-            lateinit var pageStores: PageViewModelStores
+            awaitText(R.string.screen_no_buttons)
             lateinit var first: RemoteControlViewModel
-            compose.waitUntil(10_000) {
-                var shown = false
-                scenario.onActivity {
-                    pageStores = ViewModelProvider(it)[PageViewModelStores::class.java]
-                    pageStores.findOwner(route)?.let { owner ->
-                        first = ViewModelProvider(owner)[RemoteControlViewModel::class.java]
-                        shown = true
-                    }
-                }
-                shown
+            scenario.onActivity { activity ->
+                val provider = ViewModelStoreProvider(activity.viewModelStore, NAV_VIEW_MODEL_STORE_KEY)
+                val owner = provider.getOrCreateOwner(entryKey)
+                first = ViewModelProvider(owner)[RemoteControlViewModel::class.java]
             }
             scenario.onActivity { first.setLearningMode(true) }
             compose.waitForIdle()
+            compose.onNodeWithText(app.getString(R.string.screen_exit)).assertIsDisplayed()
+
             scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
-            compose.waitForIdle()
-            scenario.onActivity { assertNull(pageStores.findOwner(route)) }
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText(profile.name).fetchSemanticsNodes().isNotEmpty() &&
+                    !first.viewModelScope.isActive
+            }
             assertFalse(first.viewModelScope.isActive)
 
             compose.onNodeWithText(profile.name).performClick()
-            compose.waitForIdle()
-            scenario.onActivity {
-                val owner = checkNotNull(pageStores.findOwner(route))
+            awaitText(R.string.screen_no_buttons)
+            scenario.onActivity { activity ->
+                val provider = ViewModelStoreProvider(activity.viewModelStore, NAV_VIEW_MODEL_STORE_KEY)
+                val owner = provider.getOrCreateOwner(entryKey)
                 val reopened = ViewModelProvider(owner)[RemoteControlViewModel::class.java]
                 assertNotSame(first, reopened)
                 assertFalse(reopened.isLearningMode.value)
@@ -332,7 +336,7 @@ class PageLifecycleRoborazziTest {
 
             scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
             awaitText(R.string.screen_search_short)
-            compose.onNode(hasSetTextAction()).assertIsNotFocused()
+            compose.onAllNodes(hasSetTextAction()).assertCountEquals(0)
         }
     }
 
@@ -344,8 +348,8 @@ class PageLifecycleRoborazziTest {
             compose.onNodeWithContentDescription(app.getString(R.string.screen_add_remote)).performClick()
             awaitText(R.string.home_action_learn_remote)
             compose.onNodeWithText(app.getString(R.string.home_action_learn_remote)).performClick()
-            awaitText(R.string.screen_remote_name)
-            compose.onNodeWithText(app.getString(R.string.screen_remote_name)).performTextInput("Living room remote")
+            awaitText(R.string.screen_category_tv)
+            compose.onNodeWithText(app.getString(R.string.screen_category_tv)).performClick()
             val drafts = app.filesDir.resolve("wizard-drafts")
             compose.waitUntil(10_000) { drafts.listFiles()?.any { it.extension == "json" } == true }
 
@@ -365,7 +369,6 @@ class PageLifecycleRoborazziTest {
             compose.waitUntil(10_000) {
                 compose.onAllNodesWithText(app.getString(R.string.screen_leave_learning_title)).fetchSemanticsNodes().isEmpty()
             }
-            compose.onNodeWithText("Living room remote").assertIsDisplayed()
             assertTrue(drafts.listFiles()?.any { it.extension == "json" } == true)
             capture("page_lifecycle_wizard_stay_after_cancel")
 

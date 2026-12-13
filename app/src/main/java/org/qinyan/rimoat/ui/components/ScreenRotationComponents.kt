@@ -37,6 +37,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -62,7 +63,7 @@ import org.qinyan.rimoat.hardware.TransmitterType
 import org.qinyan.rimoat.hardware.learning.IrLearnerManager
 import org.qinyan.rimoat.hardware.learning.LearnerType
 import org.qinyan.rimoat.ui.HapticHelper
-import org.qinyan.rimoat.ui.motion.LocalMotionActive
+import org.qinyan.rimoat.ui.motion.isLifecycleResumed
 import org.qinyan.rimoat.ui.motion.MotionAlertDialog
 import org.qinyan.rimoat.ui.theme.SilenceWindowClickSounds
 
@@ -74,6 +75,51 @@ data class ScreenRotationState(
 )
 
 val LocalScreenRotationState = compositionLocalOf<ScreenRotationState?> { null }
+
+internal data class RotationTargetReport(
+    val isTarget: Boolean = false,
+    val key: String = ""
+)
+
+internal val LocalScreenRotationTargetReporter = compositionLocalOf<((Any, RotationTargetReport?) -> Unit)?> { null }
+
+/**
+ * Self-reporting overload used by [org.qinyan.rimoat.AppNavHost]: screens that support orientation
+ * rotation report their active target state through [StandaloneScreenRotationScope] while RESUMED,
+ * so the navigation host never inspects screen ViewModels.
+ */
+@Composable
+fun ScreenRotationHost(
+    themePreferences: ThemePreferences,
+    isExternalIrConnected: Boolean,
+    deferPrompt: Boolean = false,
+    onPromptVisibilityChanged: (Boolean) -> Unit = {},
+    content: @Composable () -> Unit
+) {
+    val reports = remember { mutableStateMapOf<Any, RotationTargetReport>() }
+    val reporter = remember(reports) {
+        { token: Any, report: RotationTargetReport? ->
+            if (report == null) {
+                reports.remove(token)
+            } else {
+                reports[token] = report
+            }
+            Unit
+        }
+    }
+    val activeReport = reports.values.lastOrNull { it.isTarget } ?: RotationTargetReport()
+    CompositionLocalProvider(LocalScreenRotationTargetReporter provides reporter) {
+        ScreenRotationHost(
+            themePreferences = themePreferences,
+            isTargetRotationScreen = activeReport.isTarget,
+            targetScreenKey = activeReport.key,
+            isExternalIrConnected = isExternalIrConnected,
+            deferPrompt = deferPrompt,
+            onPromptVisibilityChanged = onPromptVisibilityChanged,
+            content = content
+        )
+    }
+}
 
 @Composable
 fun ScreenRotationHost(
@@ -169,7 +215,7 @@ fun ScreenRotationHost(
         currentPromptKey.isNotEmpty() &&
         promptedSessionKey != currentPromptKey &&
         (!deferPrompt || rotationPromptActive)
-    val showPrompt = shouldShowPrompt && LocalMotionActive.current
+    val showPrompt = shouldShowPrompt && isLifecycleResumed()
 
     LaunchedEffect(showPrompt) {
         rotationPromptActive = showPrompt
@@ -233,6 +279,21 @@ fun StandaloneScreenRotationScope(
     learnerManager: IrLearnerManager? = null,
     content: @Composable () -> Unit
 ) {
+    val reporter = LocalScreenRotationTargetReporter.current
+    if (reporter != null) {
+        val token = remember { Any() }
+        val resumed = isLifecycleResumed()
+        DisposableEffect(reporter, token, resumed, isTargetRotationScreen, targetScreenKey) {
+            if (resumed && isTargetRotationScreen) {
+                reporter(token, RotationTargetReport(isTarget = true, key = targetScreenKey))
+            } else {
+                reporter(token, null)
+            }
+            onDispose { reporter(token, null) }
+        }
+        content()
+        return
+    }
     if (LocalScreenRotationState.current != null) {
         content()
         return

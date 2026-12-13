@@ -27,6 +27,10 @@
 # Localized picker providers also need independent Glance class identities.
 -keep class org.qinyan.rimoat.widget.* extends org.qinyan.rimoat.widget.RemoteAppWidget { public <init>(); }
 
+# Navigation 3 NavKeySerializer resolves route classes and generated serializers reflectively.
+-keep class org.qinyan.rimoat.AppScreen** { *; }
+-keep class org.qinyan.rimoat.data.db.IrBrand** { *; }
+
 # Glance renders vectors without a Compose UI owner or its shared graphics cache.
 -assumevalues class androidx.compose.ui.ComposeUiFlags {
     public static boolean isVectorDrawCacheSharingEnabled return false;

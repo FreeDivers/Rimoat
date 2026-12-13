@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -22,7 +21,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
-import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.focusProperties
@@ -45,9 +43,6 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 import org.qinyan.rimoat.ui.theme.LocalExpressiveCanvas
-
-/** Previewed and outgoing pages must not register back handlers or perform visible-page effects. */
-val LocalMotionActive = compositionLocalOf { true }
 
 enum class MotionTransitionStyle {
     SLIDE,
@@ -127,7 +122,7 @@ fun <T : Any> MotionContent(
     content: @Composable (T) -> Unit
 ) {
     val motion = AppMotion.current
-    val active = LocalMotionActive.current
+    val active = isLifecycleResumed()
     val direction = if (LocalLayoutDirection.current == LayoutDirection.Ltr) 1f else -1f
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -399,7 +394,7 @@ fun <T : Any> MotionContent(
                     }
                 ) {
                     savedState.SaveableStateProvider(pageKey) {
-                        CompositionLocalProvider(LocalMotionActive provides interactive) {
+                        ProvideScopedLifecycle(active = interactive, visible = visible) {
                             content(currentPage)
                         }
                     }

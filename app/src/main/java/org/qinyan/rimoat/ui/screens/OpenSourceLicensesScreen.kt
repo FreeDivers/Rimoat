@@ -61,7 +61,7 @@ import org.qinyan.rimoat.ui.components.rememberSearchFocusController
 import org.qinyan.rimoat.ui.components.rememberWideLayout
 import org.qinyan.rimoat.ui.motion.AppMotion
 import org.qinyan.rimoat.ui.motion.MotionContent
-import org.qinyan.rimoat.ui.motion.LocalMotionActive
+import org.qinyan.rimoat.ui.motion.isLifecycleResumed
 import org.qinyan.rimoat.ui.motion.StateFade
 
 private val licenseJson = Json { ignoreUnknownKeys = true }
@@ -71,11 +71,26 @@ private data class LicensePage(val libraryId: String?)
 @Composable
 fun OpenSourceLicensesScreen(
     onBack: () -> Unit,
-    onLibraryClick: (String) -> Unit,
+    onLibraryClick: ((String) -> Unit)? = null,
     libraryId: String? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val wide = rememberWideLayout()
+    var internalLibraryId by rememberSaveable { mutableStateOf(libraryId) }
+    val resolvedLibraryId = if (onLibraryClick != null) libraryId else internalLibraryId
+    val resolvedOnLibraryClick: (String) -> Unit = onLibraryClick ?: { id -> internalLibraryId = id }
+    val resolvedOnBack: () -> Unit = if (onLibraryClick != null) {
+        onBack
+    } else {
+        {
+            if (!wide && internalLibraryId != null) {
+                internalLibraryId = null
+            } else {
+                onBack()
+            }
+        }
+    }
     val result by produceState<Result<OpenSourceLicenseCatalog>?>(null, context) {
         value = try {
             Result.success(withContext(Dispatchers.IO) {
@@ -89,7 +104,7 @@ fun OpenSourceLicensesScreen(
         }
     }
     OpenSourceLicensesContent(result, context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0,
-        onBack, onLibraryClick, libraryId, modifier)
+        resolvedOnBack, resolvedOnLibraryClick, resolvedLibraryId, modifier)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -102,7 +117,7 @@ private fun OpenSourceLicensesContent(
     libraryId: String? = null,
     modifier: Modifier = Modifier
 ) {
-    val active = LocalMotionActive.current
+    val active = isLifecycleResumed()
     val motion = AppMotion.current
     val wide = rememberWideLayout()
     val listState = rememberLazyListState()

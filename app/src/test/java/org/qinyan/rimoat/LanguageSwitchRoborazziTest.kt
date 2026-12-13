@@ -213,8 +213,10 @@ class LanguageSwitchRoborazziTest {
             // Trigger an operationError on the retained RemoteControlViewModel, then switch language to English
             // and recreate the Activity so the same ViewModel displays its pending error in the new language.
             val zhActivity = controller.get()
-            val controlOwner = androidx.lifecycle.ViewModelProvider(zhActivity)[PageViewModelStores::class.java]
-                .ownerFor(AppScreen.RemoteControl(profile.id))
+            val controlOwner = androidx.lifecycle.viewmodel.ViewModelStoreProvider(
+                zhActivity.viewModelStore,
+                NAV_VIEW_MODEL_STORE_KEY
+            ).getOrCreateOwner(AppScreen.RemoteControl(profile.id).navContentKey())
             val controlViewModel = androidx.lifecycle.ViewModelProvider(controlOwner)[org.qinyan.rimoat.ui.viewmodel.RemoteControlViewModel::class.java]
 
             val zhMessage = zhActivity.getString(R.string.msg_button_learn_first)

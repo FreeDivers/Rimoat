@@ -45,7 +45,8 @@ import org.qinyan.rimoat.ui.motion.ExpandSection
 import org.qinyan.rimoat.ui.motion.ProvideExpandScrollHost
 import org.qinyan.rimoat.ui.motion.expandScrollViewport
 import org.qinyan.rimoat.ui.motion.rememberExpandScrollHost
-import org.qinyan.rimoat.ui.motion.LocalMotionActive
+import org.qinyan.rimoat.ui.motion.ProvideScopedLifecycle
+import org.qinyan.rimoat.ui.motion.isLifecycleResumed
 import org.qinyan.rimoat.ui.motion.MotionContent
 import org.qinyan.rimoat.ui.motion.StateFade
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -221,7 +222,7 @@ private fun RemoteControlContent(
     val unavailableReasons by viewModel.acUnavailableReasons.collectAsStateWithLifecycle()
     val isDemonstrating by viewModel.isDemonstrating.collectAsStateWithLifecycle()
     val isTransmitting by viewModel.isTransmitting.collectAsStateWithLifecycle()
-    val screenActive = LocalMotionActive.current
+    val screenActive = isLifecycleResumed()
     val hostActivity = androidx.compose.ui.platform.LocalContext.current.findActivity()
     androidx.compose.runtime.LaunchedEffect(screenActive, viewModel) {
         if (screenActive && !visitRecorded) {
@@ -669,7 +670,7 @@ private fun RemoteControlContent(
                     modifier = Modifier.fillMaxSize()
                 ) { touchpadMode ->
                 val modeActive = screenActive && touchpadMode == isTouchpadActive
-                CompositionLocalProvider(LocalMotionActive provides modeActive) {
+                ProvideScopedLifecycle(active = modeActive, visible = true) {
                 if (touchpadMode && resolvedTouchpadKeys != null) {
                     TouchpadRemotePanel(
                         keys = resolvedTouchpadKeys,

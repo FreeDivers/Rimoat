@@ -43,7 +43,6 @@ import org.qinyan.rimoat.hardware.IrTransmitterManager
 import org.qinyan.rimoat.hardware.TransmitterType
 import org.qinyan.rimoat.hardware.UsbAccessState
 import org.qinyan.rimoat.ui.HapticHelper
-import org.qinyan.rimoat.ui.motion.LocalMotionActive
 import org.qinyan.rimoat.ui.motion.MotionAlertDialog
 import org.qinyan.rimoat.ui.theme.SilenceWindowClickSounds
 
@@ -180,9 +179,7 @@ internal fun ExternalUsbPermissionHostContent(
         }
     }
 
-    val promptDevice = (action as? ExternalUsbPermissionAction.ShowPrompt)
-        ?.takeIf { LocalMotionActive.current }
-        ?.device
+    val promptDevice = (action as? ExternalUsbPermissionAction.ShowPrompt)?.device
     val hasPendingUsbPermission = usbDevices.any { isExternalUsbPermissionDevice(it) && it.pending }
     val usbPromptActive = promptDevice != null ||
         action is ExternalUsbPermissionAction.AutoRequest ||

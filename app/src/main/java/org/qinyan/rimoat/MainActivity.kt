@@ -10,7 +10,6 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.appcompat.app.AppCompatActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.viewModels
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -31,7 +30,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 class MainActivity : AppCompatActivity() {
-    private val pageViewModels by viewModels<PageViewModelStores>()
     private val refreshRateController by lazy { DisplayRefreshRateController(this) }
     private val hardwareVolumeKeyDispatcher = HardwareVolumeKeyDispatcher()
     private var widgetDestination by mutableStateOf<AppScreen?>(null)
@@ -44,7 +42,7 @@ class MainActivity : AppCompatActivity() {
         }
         if (intent?.action != "org.qinyan.rimoat.OPEN_WIDGET") return
         widgetDestination = when (intent.getStringExtra("widget_destination")) {
-            "add" -> AppScreen.AddRemote
+            "add" -> AppScreen.AddRemote()
             "list" -> AppScreen.RemoteList
             else -> intent.getStringExtra("widget_remote_id")?.takeIf { it.isNotBlank() }
                 ?.let { AppScreen.RemoteControl(it) } ?: AppScreen.RemoteList
@@ -132,10 +130,8 @@ class MainActivity : AppCompatActivity() {
                     ) {
                         AppNavHost(
                             app = app,
-                            pageViewModels = pageViewModels,
                             widgetDestination = widgetDestination,
-                            onWidgetDestinationConsumed = { widgetDestination = null },
-                            isChangingConfigurations = { isChangingConfigurations }
+                            onWidgetDestinationConsumed = { widgetDestination = null }
                         )
                     }
                 }

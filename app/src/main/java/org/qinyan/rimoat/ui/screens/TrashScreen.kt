@@ -38,7 +38,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.qinyan.rimoat.ui.components.*
-import org.qinyan.rimoat.ui.motion.LocalMotionActive
+import org.qinyan.rimoat.ui.motion.isLifecycleResumed
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 import org.qinyan.rimoat.ui.theme.ProvideExpressiveCanvas
 import org.qinyan.rimoat.ui.viewmodel.TrashViewModel
@@ -65,7 +65,7 @@ fun TrashScreen(viewModel: TrashViewModel, onBack: () -> Unit) {
     val entries = trash.orEmpty()
     val selectedEntry = entries.firstOrNull { it.entryId == selectedEntryId } ?: entries.getOrNull(selectedIndex.coerceAtMost((entries.size - 1).coerceAtLeast(0)))
     LaunchedEffect(entries) { selectedEntryId = selectedEntry?.entryId }
-    val active = LocalMotionActive.current
+    val active = isLifecycleResumed()
     val snackbar = remember { SnackbarHostState() }
     val date = rememberLocalizedDateTimeFormatter(includeDate = true)
     LaunchedEffect(active) { if (active) viewModel.loadTrash() }

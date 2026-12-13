@@ -1,11 +1,10 @@
 package org.qinyan.rimoat
 
-import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import org.qinyan.rimoat.data.BackupFileStore
+import org.qinyan.rimoat.data.db.IrBrand
 import org.qinyan.rimoat.ui.learning.CustomRemoteWizardViewModel
 import org.qinyan.rimoat.ui.learning.WizardDrafts
 import org.qinyan.rimoat.ui.viewmodel.AddRemoteViewModel
@@ -36,27 +35,36 @@ internal class AppViewModelFactories(private val app: IrRemoteApplication) {
     fun rooms(onRoomEdited: (String?, String?) -> Unit) = viewModelFactory {
         initializer { RoomViewModel(app.repository, onRoomEdited) }
     }
+
     val trash by lazy { viewModelFactory { initializer { TrashViewModel(app.repository) } } }
-    val settings by lazy { viewModelFactory { initializer { SettingsViewModel(app.themePreferences, app.transmitterManager) } } }
+
+    val settings by lazy {
+        viewModelFactory { initializer { SettingsViewModel(app.themePreferences, app.transmitterManager) } }
+    }
+
     val launcherShortcuts by lazy {
         viewModelFactory {
             initializer { LauncherShortcutsViewModel(app.repository, app.themePreferences, app.shortcuts) }
         }
     }
-    val backup by lazy {
-        viewModelFactory { initializer { BackupViewModel(app.repository, BackupFileStore(app), app.themePreferences.isDynamicColorSupported) } }
-    }
 
-    val addRemote by lazy {
+    val backup by lazy {
         viewModelFactory {
             initializer {
-                AddRemoteViewModel(
-                    irDbRepository = app.irDatabaseRepository,
-                    remoteRepository = app.repository,
-                    transmitterManager = app.transmitterManager,
-                    savedStateHandle = createSavedStateHandle()
-                )
+                BackupViewModel(app.repository, BackupFileStore(app), app.themePreferences.isDynamicColorSupported)
             }
+        }
+    }
+
+    fun addRemote(initialBrand: IrBrand? = null) = viewModelFactory {
+        initializer {
+            AddRemoteViewModel(
+                irDbRepository = app.irDatabaseRepository,
+                remoteRepository = app.repository,
+                transmitterManager = app.transmitterManager,
+                savedStateHandle = createSavedStateHandle(),
+                initialBrand = initialBrand
+            )
         }
     }
 
@@ -74,23 +82,17 @@ internal class AppViewModelFactories(private val app: IrRemoteApplication) {
         }
     }
 
-    fun wizardViewModel(
-        screen: AppScreen.CustomRemoteWizard,
-        owner: ViewModelStoreOwner
-    ): CustomRemoteWizardViewModel {
-        return ViewModelProvider(owner, viewModelFactory {
-            initializer {
-                CustomRemoteWizardViewModel(
-                    repository = app.repository,
-                    transmitterManager = app.transmitterManager,
-                    learnerManager = app.learnerManager,
-                    initialCategory = screen.category,
-                    draftFile = WizardDrafts.file(app.filesDir, screen.sessionId),
-                    brandLibrary = app.irDatabaseRepository,
-                    initialBrand = screen.initialBrand
-                )
-            }
-        })[CustomRemoteWizardViewModel::class.java]
+    fun wizard(screen: AppScreen.CustomRemoteWizard) = viewModelFactory {
+        initializer {
+            CustomRemoteWizardViewModel(
+                repository = app.repository,
+                transmitterManager = app.transmitterManager,
+                learnerManager = app.learnerManager,
+                initialCategory = screen.category,
+                draftFile = WizardDrafts.file(app.filesDir, screen.sessionId),
+                brandLibrary = app.irDatabaseRepository,
+                initialBrand = screen.initialBrand
+            )
+        }
     }
-
 }

@@ -49,7 +49,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import org.qinyan.rimoat.ui.motion.AppMotion
-import org.qinyan.rimoat.ui.motion.LocalMotionActive
+import org.qinyan.rimoat.ui.motion.isLifecycleResumed
 import org.qinyan.rimoat.ui.theme.EnsureSilentInteraction
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 import org.qinyan.rimoat.ui.theme.LocalExpressiveSheetSurface
@@ -170,7 +170,7 @@ fun ExpressiveSegmentedListItem(
     supportingContent: (@Composable () -> Unit)? = null,
     headlineContent: @Composable () -> Unit
 ) {
-    val interactive = LocalMotionActive.current
+    val interactive = isLifecycleResumed()
     val effectiveEnabled = enabled && interactive
     val shapes = expressiveSegmentedListItemShapes(index, count)
     // Keep active ink while blocking clicks during page transitions.
@@ -393,7 +393,7 @@ fun ExpressiveSingleChoiceRow(
         { Text(it, style = MaterialTheme.typography.bodyMedium, color = supportingColor) }
     }
 
-    val interactive = LocalMotionActive.current
+    val interactive = isLifecycleResumed()
     val effectiveEnabled = enabled && interactive
     val preserveEnabledColors = enabled && !interactive
     if (footer == null) {

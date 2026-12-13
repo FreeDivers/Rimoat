@@ -52,7 +52,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import org.qinyan.rimoat.ui.motion.AppMotion
-import org.qinyan.rimoat.ui.motion.LocalMotionActive
+import org.qinyan.rimoat.ui.motion.ProvideScopedLifecycle
+import org.qinyan.rimoat.ui.motion.isLifecycleResumed
 
 /** Tightens non-interactive button label padding in wide landscape decks without altering portrait layout. */
 internal val LocalCompactRemoteButtons = compositionLocalOf { false }
@@ -119,7 +120,7 @@ fun TwoPaneLayout(
     secondary: @Composable () -> Unit,
 ) {
     val motion = AppMotion.current
-    val parentActive = LocalMotionActive.current
+    val parentActive = isLifecycleResumed()
     BoxWithConstraints(modifier.fillMaxSize()) {
         val spacing = if (maxWidth < 600.dp) 8.dp else 16.dp
         val basePadding = contentPadding ?: PaddingValues(horizontal = spacing, vertical = 8.dp)
@@ -185,7 +186,7 @@ fun TwoPaneLayout(
                                     }
                                 )
                         ) {
-                            CompositionLocalProvider(LocalMotionActive provides primaryActive) {
+                            ProvideScopedLifecycle(active = primaryActive, visible = true) {
                                 primary()
                             }
                         }

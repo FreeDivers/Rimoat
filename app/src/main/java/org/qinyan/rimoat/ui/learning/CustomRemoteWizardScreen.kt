@@ -52,6 +52,11 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation3.runtime.NavKey
+import kotlinx.coroutines.flow.first
+import org.qinyan.rimoat.LocalNavigationLeaveCoordinator
+import org.qinyan.rimoat.RegisterExternalLeaveInterceptor
+import org.qinyan.rimoat.RegisterPopCleanup
 import org.qinyan.rimoat.data.ApplianceType
 import org.qinyan.rimoat.data.AcAction
 import org.qinyan.rimoat.data.ButtonKey
@@ -113,11 +118,42 @@ fun CustomRemoteWizardScreen(
     onBack: () -> Unit,
     onRemoteCreated: (RemoteProfile) -> Unit,
     onRemoteCreatedWithBounds: ((RemoteProfile, Rect?, String?) -> Unit)? = null,
-    hideReviewPreviewCard: Boolean = false
+    hideReviewPreviewCard: Boolean = false,
+    routeKey: NavKey? = null,
+    rotationScreenKey: String = "wizard"
 ) {
+    var pendingExternalProceed by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val leaveCoordinator = LocalNavigationLeaveCoordinator.current
+    DisposableEffect(leaveCoordinator, pendingExternalProceed != null) {
+        if (leaveCoordinator != null) {
+            leaveCoordinator.isBlockingPromptVisible = pendingExternalProceed != null
+        }
+        onDispose {
+            if (leaveCoordinator != null && pendingExternalProceed != null) {
+                leaveCoordinator.isBlockingPromptVisible = false
+            }
+        }
+    }
+    if (routeKey != null) {
+        RegisterPopCleanup(routeKey) { viewModel.discardDraft() }
+        RegisterExternalLeaveInterceptor(routeKey) { destination, onProceed ->
+            if (destination == routeKey) return@RegisterExternalLeaveInterceptor false
+            if (viewModel.uiState.value.isRestoring || viewModel.uiState.value.isSaving) {
+                viewModel.uiState.first { !it.isRestoring && !it.isSaving }
+            }
+            if (viewModel.uiState.value.hasDraftProgress) {
+                viewModel.onScreenStopped()
+                pendingExternalProceed = onProceed
+                true
+            } else {
+                viewModel.discardDraft()
+                false
+            }
+        }
+    }
     StandaloneScreenRotationScope(
         isTargetRotationScreen = true,
-        targetScreenKey = "wizard",
+        targetScreenKey = rotationScreenKey,
         transmitterManager = viewModel.transmitterManager,
         learnerManager = viewModel.learnerManager
     ) {
@@ -144,7 +180,7 @@ fun CustomRemoteWizardScreen(
         .filter { it.transmitterType in receiverTypes }
     var pickBrand by rememberSaveable { mutableStateOf(false) }
     val wide = rememberWideLayout()
-    val active = LocalMotionActive.current
+    val active = isLifecycleResumed()
     val startRecording = {
         val suggestion = state.suggestedAcAction(context)
         if (suggestion != null) {
@@ -189,6 +225,18 @@ fun CustomRemoteWizardScreen(
         onUse = { viewModel.setForceMockMode(false); pickReceiver = false },
         onDismiss = { pickReceiver = false }
     )
+    pendingExternalProceed?.let { proceed ->
+        LeaveLearningDraftDialog(
+            onConfirmDiscard = {
+                pendingExternalProceed = null
+                viewModel.discardDraft()
+                proceed()
+            },
+            onDismiss = {
+                pendingExternalProceed = null
+            }
+        )
+    }
     BackHandler(enabled = active && (state.isSaving || state.isRestoring)) { }
     MotionContent(
         targetState = pickBrand,
@@ -525,7 +573,7 @@ internal fun LearningReviewContent(
     val haptic = LocalHapticFeedback.current
     val context = LocalContext.current
     val wide = rememberWideLayout()
-    val screenActive = LocalMotionActive.current
+    val screenActive = isLifecycleResumed()
     val nameFocusRequester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current

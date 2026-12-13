@@ -36,7 +36,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import org.qinyan.rimoat.ui.motion.LocalMotionActive
+import org.qinyan.rimoat.ui.motion.isLifecycleResumed
 import org.qinyan.rimoat.ui.motion.StateFade
 import org.qinyan.rimoat.ui.motion.animateLayoutChange
 import org.qinyan.rimoat.ui.theme.Spacing
@@ -67,7 +67,7 @@ internal fun SettingsChoiceAction(
             currentOnSelected(index)
         }
     }
-    val active = LocalMotionActive.current
+    val active = isLifecycleResumed()
     LaunchedEffect(active) { if (!active) expanded = false }
 
     SettingsValueRow(
@@ -296,7 +296,7 @@ internal fun UpdateSettingsRow(
     }
     val progressWidth = if (updateState.phase == UpdatePhase.DOWNLOADING) 56.dp + Spacing.small else 0.dp
     val trailingControlWidth = progressWidth + 24.dp + Spacing.small
-    val actionEnabled = LocalMotionActive.current
+    val actionEnabled = isLifecycleResumed()
     ExpressiveSegmentedSurface(
         index = index,
         count = count,

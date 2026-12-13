@@ -57,7 +57,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import org.qinyan.rimoat.ui.HapticHelper
 import org.qinyan.rimoat.ui.motion.AppMotion
-import org.qinyan.rimoat.ui.motion.LocalMotionActive
+import org.qinyan.rimoat.ui.motion.isLifecycleResumed
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 import org.qinyan.rimoat.ui.theme.LocalExpressiveSheetSurface
 
@@ -141,7 +141,7 @@ fun ExpressiveCheckbox(
         }
     }
 
-    val interactive = LocalMotionActive.current
+    val interactive = isLifecycleResumed()
     val effectiveEnabled = enabled && interactive
     val boxModifier = if (onCheckedChange != null) {
         modifier
@@ -384,7 +384,7 @@ private fun ExpressiveCheckboxRowContainer(
     )
     val iconTint = if (checked) colors.onPrimary else colors.onSurfaceVariant
 
-    val interactive = LocalMotionActive.current
+    val interactive = isLifecycleResumed()
     val effectiveEnabled = enabled && interactive
     val minHeight = if (hasRichContent) 64.dp else 52.dp
 
