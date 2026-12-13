@@ -125,6 +125,7 @@ class MotionNavigationTest {
             AppScreen.About,
             AppScreen.OpenSourceLicenses,
             AppScreen.RemoteControl("living-tv"),
+            AppScreen.EditRemoteBrand("living-tv"),
             AppScreen.AddRemote(sessionId = "add-brand", initialBrand = brand),
             AppScreen.CustomRemoteWizard(
                 category = DeviceCategory.TV,

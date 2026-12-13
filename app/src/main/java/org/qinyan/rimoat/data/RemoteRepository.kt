@@ -419,6 +419,79 @@ class RemoteRepository(
         }
     }
 
+    suspend fun updateName(id: String, name: String) = withContext(Dispatchers.IO) {
+        requireUiText(
+            name.isNotBlank() && name.length <= 100,
+            R.string.msg_enter_valid_name
+        )
+        mutex.withLock {
+            ensureMigratedLocked()
+            val db = requireDatabase()
+            val current = _remotes.value.find { it.id == id }
+                ?: throw UiTextException(UiText.Resource(R.string.msg_remote_missing))
+            val trimmedName = name.trim()
+            val ts = System.currentTimeMillis()
+            beforeWriteForTest?.invoke()
+            val count = db.remoteDao().updateName(id, trimmedName, ts)
+            if (count == 0) {
+                throw UiTextException(UiText.Resource(R.string.msg_remote_missing))
+            }
+            val updated = current.copy(name = trimmedName, updatedAt = ts)
+            _remotes.value = (_remotes.value.filter { it.id != id } + updated).sortedRemotes()
+        }
+    }
+
+    suspend fun updateRoom(id: String, room: String) = withContext(Dispatchers.IO) {
+        requireUiText(
+            room.length <= 60,
+            R.string.msg_enter_valid_room
+        )
+        mutex.withLock {
+            ensureMigratedLocked()
+            val db = requireDatabase()
+            val current = _remotes.value.find { it.id == id }
+                ?: throw UiTextException(UiText.Resource(R.string.msg_remote_missing))
+            val resolvedRoom = resolveRoomName(room, _rooms.value)
+            val ts = System.currentTimeMillis()
+            beforeWriteForTest?.invoke()
+            db.withTransaction {
+                if (resolvedRoom.isNotBlank()) {
+                    db.roomDao().insertIgnore(RoomEntity(name = resolvedRoom))
+                }
+                val count = db.remoteDao().updateRoom(id, resolvedRoom, ts)
+                if (count == 0) {
+                    throw UiTextException(UiText.Resource(R.string.msg_remote_missing))
+                }
+            }
+            val updated = current.copy(room = resolvedRoom, updatedAt = ts)
+            _remotes.value = (_remotes.value.filter { it.id != id } + updated).sortedRemotes()
+            refreshRoomsLocked(db)
+        }
+    }
+
+    suspend fun updateBrand(id: String, brand: String, brandIdx: Int?) = withContext(Dispatchers.IO) {
+        requireUiText(
+            brand.length <= 100,
+            R.string.msg_enter_valid_brand
+        )
+        mutex.withLock {
+            ensureMigratedLocked()
+            val db = requireDatabase()
+            val current = _remotes.value.find { it.id == id }
+                ?: throw UiTextException(UiText.Resource(R.string.msg_remote_missing))
+            val trimmedBrand = brand.trim()
+            val resolvedBrandIdx = brandIdx.takeIf { trimmedBrand.isNotEmpty() }
+            val ts = System.currentTimeMillis()
+            beforeWriteForTest?.invoke()
+            val count = db.remoteDao().updateBrand(id, trimmedBrand, resolvedBrandIdx, ts)
+            if (count == 0) {
+                throw UiTextException(UiText.Resource(R.string.msg_remote_missing))
+            }
+            val updated = current.copy(brand = trimmedBrand, brandIdx = resolvedBrandIdx, updatedAt = ts)
+            _remotes.value = (_remotes.value.filter { it.id != id } + updated).sortedRemotes()
+        }
+    }
+
     suspend fun markUsed(id: String) = withContext(Dispatchers.IO) {
         mutex.withLock {
             ensureMigratedLocked()

@@ -225,6 +225,7 @@ fun RemoteListScreen(
     onSettingsClick: () -> Unit = {},
     onBrandClick: (IrBrand) -> Unit = {},
     onLearnBrandClick: (IrBrand) -> Unit = {},
+    onEditBrandClick: (String) -> Unit = {},
     onManageRoomsClick: () -> Unit = {},
     onSearchNavigationStarting: () -> Unit = {},
     backupViewModel: BackupViewModel,
@@ -525,9 +526,11 @@ fun RemoteListScreen(
 
     val errorAppMessage by viewModel.errorAppMessage.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
-    var editingId by rememberSaveable { mutableStateOf<String?>(null) }
-    var editingError by remember(editingId) { mutableStateOf<UiText?>(null) }
-    var editingBusy by remember(editingId) { mutableStateOf(false) }
+    var editingNameId by rememberSaveable { mutableStateOf<String?>(null) }
+    var editingRoomId by rememberSaveable { mutableStateOf<String?>(null) }
+    val editingKey = editingNameId?.let { "name:$it" } ?: editingRoomId?.let { "room:$it" }
+    var editingError by remember(editingKey) { mutableStateOf<UiText?>(null) }
+    var editingBusy by remember(editingKey) { mutableStateOf(false) }
     var pendingExportRemoteId by rememberSaveable { mutableStateOf<String?>(null) }
     var exportFileName by rememberSaveable { mutableStateOf(remoteExportFileName("")) }
     var exportId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -550,8 +553,8 @@ fun RemoteListScreen(
     val backupError by backupViewModel.errorAppMessage.collectAsStateWithLifecycle()
     val storageError by viewModel.storageError.collectAsStateWithLifecycle()
     val activeError = errorAppMessage ?: backupError ?: storageError
-    LaunchedEffect(screenActive, activeError, editingId) {
-        if (screenActive && editingId == null) activeError?.let { appError ->
+    LaunchedEffect(screenActive, activeError, editingKey) {
+        if (screenActive && editingKey == null) activeError?.let { appError ->
             val result = snackbar.showAppError(context, appError)
             if (result == SnackbarResult.ActionPerformed) {
                 when (appError.action) {
@@ -853,7 +856,15 @@ fun RemoteListScreen(
                                     onClick = { onRemoteClick(remote.id) },
                                     onToggleFavorite = { viewModel.toggleFavorite(remote.id) },
                                     onDelete = { viewModel.deleteRemote(remote.id) },
-                                    onEdit = { editingId = remote.id },
+                                    onEditName = {
+                                        editingRoomId = null
+                                        editingNameId = remote.id
+                                    },
+                                    onEditRoom = {
+                                        editingNameId = null
+                                        editingRoomId = remote.id
+                                    },
+                                    onEditBrand = { onEditBrandClick(remote.id) },
                                     onExport = { pendingExportRemoteId = remote.id },
                                     catalogBrand = catalogBrands[remote.brandIdx],
                                     showRoom = homeCardSubtitleMode.showRoom,
@@ -1233,7 +1244,17 @@ fun RemoteListScreen(
                                 },
                                 onToggleFavorite = viewModel::toggleFavorite,
                                 onDeleteRemote = { id -> viewModel.deleteRemote(id) },
-                                onEditRemote = { id -> editingId = id },
+                                onEditRemoteName = { id ->
+                                    editingRoomId = null
+                                    editingNameId = id
+                                },
+                                onEditRemoteRoom = { id ->
+                                    editingNameId = null
+                                    editingRoomId = id
+                                },
+                                onEditRemoteBrand = { id ->
+                                    navigateFromSearch(dialogKeyboard, dialogView) { onEditBrandClick(id) }
+                                },
                                 onExportRemote = { remote ->
                                     pendingExportRemoteId = remote.id
                                 },
@@ -1275,23 +1296,42 @@ fun RemoteListScreen(
     }
 
     if (screenActive) {
-        allRemotes.firstOrNull { it.id == editingId }?.let { profile ->
-            RemoteEditDialog(
+        allRemotes.firstOrNull { it.id == editingNameId }?.let { profile ->
+            RemoteEditNameDialog(
+                profile = profile,
+                displayedError = editingError?.asString(),
+                busy = editingBusy,
+                onInputChanged = { editingError = null },
+                onDismiss = { editingNameId = null },
+                onSave = { name ->
+                    editingError = null
+                    editingBusy = true
+                    viewModel.updateName(profile.id, name, onError = {
+                        if (editingNameId == profile.id) {
+                            editingError = it
+                            editingBusy = false
+                        }
+                    }) { editingNameId = null }
+                }
+            )
+        }
+        allRemotes.firstOrNull { it.id == editingRoomId }?.let { profile ->
+            RemoteEditRoomDialog(
                 profile = profile,
                 displayedError = editingError?.asString(),
                 rooms = rooms,
                 busy = editingBusy,
                 onInputChanged = { editingError = null },
-                onDismiss = { editingId = null },
-                onSave = { name, room ->
+                onDismiss = { editingRoomId = null },
+                onSave = { room ->
                     editingError = null
                     editingBusy = true
-                    viewModel.updateDetails(profile.id, name, room, onError = {
-                        if (editingId == profile.id) {
+                    viewModel.updateRoom(profile.id, room, onError = {
+                        if (editingRoomId == profile.id) {
                             editingError = it
                             editingBusy = false
                         }
-                    }) { editingId = null }
+                    }) { editingRoomId = null }
                 }
             )
         }

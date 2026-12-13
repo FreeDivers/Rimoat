@@ -28,6 +28,9 @@
     <string name="screen_favorite">收藏</string>
     <string name="screen_unfavorite">取消收藏</string>
     <string name="screen_favorited">已收藏</string>
+    <string name="screen_edit">编辑</string>
+    <string name="screen_name">名称</string>
+    <string name="screen_brand">品牌</string>
     <string name="screen_edit_remote">编辑遥控器</string>
     <string name="screen_edit_details">编辑名称和房间</string>
     <string name="screen_export_remote">导出此遥控器</string>

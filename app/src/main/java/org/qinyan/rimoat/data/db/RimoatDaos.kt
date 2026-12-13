@@ -79,8 +79,14 @@ interface RemoteDao {
     @Query("UPDATE remotes SET name = :name, room = :room, updatedAt = :ts WHERE id = :id")
     suspend fun updateDetails(id: String, name: String, room: String, ts: Long): Int
 
+    @Query("UPDATE remotes SET name = :name, updatedAt = :ts WHERE id = :id")
+    suspend fun updateName(id: String, name: String, ts: Long): Int
+
     @Query("UPDATE remotes SET room = :room, updatedAt = :ts WHERE id = :id")
     suspend fun updateRoom(id: String, room: String, ts: Long): Int
+
+    @Query("UPDATE remotes SET brand = :brand, brandIdx = :brandIdx, updatedAt = :ts WHERE id = :id")
+    suspend fun updateBrand(id: String, brand: String, brandIdx: Int?, ts: Long): Int
 
     @Query("UPDATE remotes SET panelLayoutJson = :panelLayoutJson, updatedAt = :ts WHERE id = :id")
     suspend fun updatePanelLayout(id: String, panelLayoutJson: String, ts: Long): Int

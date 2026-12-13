@@ -4,6 +4,7 @@ import org.qinyan.rimoat.R
 import org.qinyan.rimoat.i18n.AppStrings
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
+import org.qinyan.rimoat.data.ApplianceType
 import org.qinyan.rimoat.data.DeviceCategory
 import org.qinyan.rimoat.data.RemoteButton
 import org.qinyan.rimoat.data.RemoteProfile
@@ -34,6 +35,12 @@ interface IrCatalog {
     suspend fun searchBrands(searchQuery: String, limit: Int = 20): List<IrBrand> = emptyList()
     suspend fun getPopularBrands(limit: Int = 20): List<IrBrand> = emptyList()
     suspend fun getCategoriesForBrand(brandIdx: Int): List<IrCategory> = emptyList()
+}
+
+suspend fun IrCatalog.getBrandsForApplianceType(type: ApplianceType): List<IrBrand> {
+    val code = type.catalogCode.takeUnless { type == ApplianceType.CUSTOM }
+    val categories = getCategories().filter { code == null || it.code == code }
+    return categories.flatMap { getBrandsForCategory(it.id) }.distinctBy { it.nameCn to it.nameEn }
 }
 
 class IrDatabaseRepository(

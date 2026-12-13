@@ -28,6 +28,9 @@
     <string name="screen_favorite">お気に入りに追加</string>
     <string name="screen_unfavorite">お気に入りから削除</string>
     <string name="screen_favorited">お気に入り</string>
+    <string name="screen_edit">編集</string>
+    <string name="screen_name">名前</string>
+    <string name="screen_brand">ブランド</string>
     <string name="screen_edit_remote">リモコンを編集</string>
     <string name="screen_edit_details">名前と部屋を編集</string>
     <string name="screen_export_remote">リモコンをエクスポート</string>

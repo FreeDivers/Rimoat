@@ -28,6 +28,9 @@
     <string name="screen_favorite">Add to favorites</string>
     <string name="screen_unfavorite">Remove from favorites</string>
     <string name="screen_favorited">Favorite</string>
+    <string name="screen_edit">Edit</string>
+    <string name="screen_name">Name</string>
+    <string name="screen_brand">Brand</string>
     <string name="screen_edit_remote">Edit remote</string>
     <string name="screen_edit_details">Edit name and room</string>
     <string name="screen_export_remote">Export remote</string>

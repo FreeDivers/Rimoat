@@ -20,6 +20,7 @@ import org.qinyan.rimoat.data.RemoteButton
 import org.qinyan.rimoat.data.RemoteProfile
 import org.qinyan.rimoat.data.RemoteRepository
 import org.qinyan.rimoat.data.SignalType
+import org.qinyan.rimoat.data.db.getBrandsForApplianceType
 import org.qinyan.rimoat.hardware.IrSignal
 import org.qinyan.rimoat.hardware.IrTransmitterManager
 import org.qinyan.rimoat.hardware.TransmitFailureReason
@@ -276,9 +277,7 @@ class CustomRemoteWizardViewModel(
 
     suspend fun brandsFor(type: ApplianceType): List<org.qinyan.rimoat.data.db.IrBrand> {
         val library = brandLibrary ?: return emptyList()
-        val code = type.catalogCode.takeUnless { type == ApplianceType.CUSTOM }
-        val categories = library.getCategories().filter { code == null || it.code == code }
-        return categories.flatMap { library.getBrandsForCategory(it.id) }.distinctBy { it.nameCn to it.nameEn }
+        return library.getBrandsForApplianceType(type)
     }
 
     private var completed = false

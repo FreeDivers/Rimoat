@@ -82,6 +82,9 @@
     <string name="msg_delete_failed">删除失败，原遥控器已保留</string>
     <string name="msg_remote_missing">遥控器不存在</string>
     <string name="msg_enter_valid_name_room">请填写有效名称和房间</string>
+    <string name="msg_enter_valid_name">请填写有效名称</string>
+    <string name="msg_enter_valid_room">请填写有效房间</string>
+    <string name="msg_enter_valid_brand">请填写有效品牌</string>
     <string name="msg_trash_remote_missing">回收站中没有这个遥控器</string>
     <string name="msg_trash_path_invalid">无效的回收站路径</string>
     <string name="msg_restore_cleanup_failed">已恢复，但无法清理回收站副本</string>

@@ -83,6 +83,9 @@
     <string name="msg_delete_failed">Deletion failed. The original remote was kept.</string>
     <string name="msg_remote_missing">The remote does not exist</string>
     <string name="msg_enter_valid_name_room">Enter a valid name and room</string>
+    <string name="msg_enter_valid_name">Enter a valid name</string>
+    <string name="msg_enter_valid_room">Enter a valid room</string>
+    <string name="msg_enter_valid_brand">Enter a valid brand</string>
     <string name="msg_trash_remote_missing">This remote is not in the trash</string>
     <string name="msg_trash_path_invalid">Invalid trash path</string>
     <string name="msg_restore_cleanup_failed">Restored, but the trash copy could not be removed</string>

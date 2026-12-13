@@ -5,10 +5,12 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import org.qinyan.rimoat.data.BackupFileStore
 import org.qinyan.rimoat.data.db.IrBrand
+import org.qinyan.rimoat.data.db.getBrandsForApplianceType
 import org.qinyan.rimoat.ui.learning.CustomRemoteWizardViewModel
 import org.qinyan.rimoat.ui.learning.WizardDrafts
 import org.qinyan.rimoat.ui.viewmodel.AddRemoteViewModel
 import org.qinyan.rimoat.ui.viewmodel.BackupViewModel
+import org.qinyan.rimoat.ui.viewmodel.EditRemoteBrandViewModel
 import org.qinyan.rimoat.ui.viewmodel.LauncherShortcutsViewModel
 import org.qinyan.rimoat.ui.viewmodel.RemoteControlViewModel
 import org.qinyan.rimoat.ui.viewmodel.RemoteListViewModel
@@ -78,6 +80,17 @@ internal class AppViewModelFactories(private val app: IrRemoteApplication) {
                 learnerManager = app.learnerManager,
                 acSignalEncoder = app.acSignals,
                 commandExecutor = app.commands
+            )
+        }
+    }
+
+    fun editRemoteBrand(screen: AppScreen.EditRemoteBrand) = viewModelFactory {
+        initializer {
+            EditRemoteBrandViewModel(
+                remoteId = screen.remoteId,
+                repository = app.repository,
+                loadBrandsForAppliance = app.irDatabaseRepository::getBrandsForApplianceType,
+                loadBrandsById = app.irDatabaseRepository::getBrandsById
             )
         }
     }

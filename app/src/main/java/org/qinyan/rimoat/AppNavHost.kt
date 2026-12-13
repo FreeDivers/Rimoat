@@ -298,6 +298,9 @@ internal fun AppNavHost(
                                     onLearnBrandClick = { brand ->
                                         pushScreen(AppScreen.CustomRemoteWizard(initialBrand = brand))
                                     },
+                                    onEditBrandClick = { id ->
+                                        pushScreen(AppScreen.EditRemoteBrand(id))
+                                    },
                                     onManageRoomsClick = { pushScreen(AppScreen.Rooms) },
                                     onSearchNavigationStarting = { searchHandoffArmed.value = true },
                                     onLearnRemoteClick = { pushScreen(AppScreen.CustomRemoteWizard()) },
@@ -353,6 +356,17 @@ internal fun AppNavHost(
                             }
                             entry<AppScreen.OpenSourceLicenses>(clazzContentKey = AppScreen::navContentKey) {
                                 OpenSourceLicensesScreen(onBack = { popTopScreen() })
+                            }
+                            entry<AppScreen.EditRemoteBrand>(clazzContentKey = AppScreen::navContentKey) { screen ->
+                                val editBrandViewModel = viewModel<org.qinyan.rimoat.ui.viewmodel.EditRemoteBrandViewModel>(
+                                    factory = remember(factories, screen) {
+                                        factories.editRemoteBrand(screen)
+                                    }
+                                )
+                                org.qinyan.rimoat.ui.screens.EditRemoteBrandScreen(
+                                    viewModel = editBrandViewModel,
+                                    onBack = { popTopScreen() }
+                                )
                             }
                             entry<AppScreen.AddRemote>(clazzContentKey = AppScreen::navContentKey) { screen ->
                                 val addViewModel = viewModel<AddRemoteViewModel>(

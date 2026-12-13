@@ -589,7 +589,8 @@ class RemoteListSwipeRoborazziTest {
             val vm = showHome(listOf(tv), dark = dark, dynamic = dynamic, pureBlackBackground = black)
             assertEquals(2f, app.resources.configuration.fontScale, 0f)
             compose.onNodeWithContentDescription(app.getString(R.string.screen_manage_name, tv.name)).performClick()
-            compose.onNodeWithText(app.getString(R.string.screen_edit_details)).performClick()
+            compose.onNodeWithTag("remote_menu_edit").performClick()
+            compose.onNodeWithTag("remote_menu_edit_room").performClick()
             compose.onNodeWithTag("room_picker").performScrollTo().assertIsDisplayed()
             compose.onNodeWithText(tv.room).assertIsSelected()
             compose.onNodeWithText(app.getString(R.string.room_picker_none)).assertIsNotSelected()
@@ -621,11 +622,11 @@ class RemoteListSwipeRoborazziTest {
         compose.setContent {
             CompositionLocalProvider(LocalSoundEffect provides sound) {
                 IrRemoteTheme(darkTheme = false, dynamicColor = false) {
-                    RemoteEditDialog(
+                    RemoteEditRoomDialog(
                         profile = tv.copy(room = "房间 1"),
                         displayedError = null,
                         onDismiss = {},
-                        onSave = { _, room -> savedRoom = room },
+                        onSave = { room -> savedRoom = room },
                         rooms = manyRooms
                     )
                 }
@@ -665,7 +666,7 @@ class RemoteListSwipeRoborazziTest {
         compose.setContent { IrRemoteTheme(darkTheme = false, dynamicColor = false) {
             Box(Modifier.fillMaxSize()) {
                 androidx.compose.material3.Button(onClick = { open = true }) { Text("Open") }
-                if (open) RemoteEditDialog(tv, null, {}, { _, _ -> saves++; busy = true }, busy = busy)
+                if (open) RemoteEditNameDialog(tv, null, {}, { _ -> saves++; busy = true }, busy = busy)
             }
         } }
         compose.onNodeWithText("Open").performClick()
@@ -694,7 +695,8 @@ class RemoteListSwipeRoborazziTest {
             val vm = showHome(listOf(tv), dark = true, pureBlackBackground = true)
             val repository = repositories.last()
             compose.onNodeWithContentDescription(app.getString(R.string.screen_manage_name, tv.name)).performClick()
-            compose.onNodeWithText(app.getString(R.string.screen_edit_details)).performClick()
+            compose.onNodeWithTag("remote_menu_edit").performClick()
+            compose.onNodeWithTag("remote_menu_edit_name").performClick()
             compose.waitForIdle()
             val fields = compose.onAllNodes(hasSetTextAction() and hasAnyAncestor(isDialog()))
             fields[0].performTextReplacement("Changed TV")

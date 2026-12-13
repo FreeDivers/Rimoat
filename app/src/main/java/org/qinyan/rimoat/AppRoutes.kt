@@ -35,6 +35,7 @@ sealed interface AppScreen : NavKey {
     @Serializable data object About : AppScreen
     @Serializable data object OpenSourceLicenses : AppScreen
     @Serializable data class RemoteControl(val remoteId: String) : AppScreen
+    @Serializable data class EditRemoteBrand(val remoteId: String) : AppScreen
     @Serializable data class AddRemote(
         val sessionId: String = UUID.randomUUID().toString(),
         val initialBrand: IrBrand? = null
@@ -55,6 +56,7 @@ internal fun AppScreen.navContentKey(): String = when (this) {
     AppScreen.About -> "about"
     AppScreen.OpenSourceLicenses -> "licenses"
     is AppScreen.RemoteControl -> "control:$remoteId"
+    is AppScreen.EditRemoteBrand -> "edit_brand:$remoteId"
     is AppScreen.AddRemote -> "add:$sessionId"
     is AppScreen.CustomRemoteWizard -> "wizard:$sessionId"
 }

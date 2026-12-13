@@ -82,6 +82,9 @@
     <string name="msg_delete_failed">削除に失敗しました。元のリモコンは保持されています。</string>
     <string name="msg_remote_missing">リモコンが存在しません</string>
     <string name="msg_enter_valid_name_room">有効な名前と部屋を入力してください</string>
+    <string name="msg_enter_valid_name">有効な名前を入力してください</string>
+    <string name="msg_enter_valid_room">有効な部屋を入力してください</string>
+    <string name="msg_enter_valid_brand">有効なブランドを入力してください</string>
     <string name="msg_trash_remote_missing">このリモコンはごみ箱にありません</string>
     <string name="msg_trash_path_invalid">ごみ箱のパスが無効です</string>
     <string name="msg_restore_cleanup_failed">復元しましたが、ごみ箱のコピーを削除できませんでした</string>

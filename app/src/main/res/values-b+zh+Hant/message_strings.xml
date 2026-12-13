@@ -82,6 +82,9 @@
     <string name="msg_delete_failed">刪除失敗，原遙控器已保留</string>
     <string name="msg_remote_missing">遙控器不存在</string>
     <string name="msg_enter_valid_name_room">請填寫有效名稱和房間</string>
+    <string name="msg_enter_valid_name">請填寫有效名稱</string>
+    <string name="msg_enter_valid_room">請填寫有效房間</string>
+    <string name="msg_enter_valid_brand">請填寫有效品牌</string>
     <string name="msg_trash_remote_missing">資源回收筒中沒有這個遙控器</string>
     <string name="msg_trash_path_invalid">無效的資源回收筒路徑</string>
     <string name="msg_restore_cleanup_failed">已還原，但無法清理資源回收筒副本</string>
