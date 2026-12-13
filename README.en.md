@@ -29,16 +29,16 @@
 <div align="center">
   <table>
     <tr>
-      <td align="center"><img src="docs/images/home-v2-en.webp" alt="Home" width="190" /><br /><sub>Home</sub></td>
-      <td align="center"><img src="docs/images/ac-remote-v2-en.webp" alt="Air Conditioner Remote" width="190" /><br /><sub>Air Conditioner</sub></td>
-      <td align="center"><img src="docs/images/appliance-types-v2-en.webp" alt="Appliance Types" width="190" /><br /><sub>Appliance Types</sub></td>
-      <td align="center"><img src="docs/images/brands-v2-en.webp" alt="Brands" width="190" /><br /><sub>Brands</sub></td>
+      <td align="center"><img src="docs/images/home-v2-en.webp" alt="Remote Library" width="210" /><br /><sub>Remote Library</sub></td>
+      <td align="center"><img src="docs/images/ac-remote-v2-en.webp" alt="Air Conditioner Remote" width="210" /><br /><sub>Air Conditioner Remote</sub></td>
+      <td align="center"><img src="docs/images/tv-remote-en.webp" alt="TV Remote" width="210" /><br /><sub>TV Remote</sub></td>
+    </tr>
+    <tr>
+      <td align="center"><img src="docs/images/appliance-types-v2-en.webp" alt="Appliance Types" width="210" /><br /><sub>Appliance Types</sub></td>
+      <td align="center"><img src="docs/images/brands-v2-en.webp" alt="Brands" width="210" /><br /><sub>Brands</sub></td>
+      <td align="center"><img src="docs/images/widgets-v2-en.webp" alt="2×2 AC Widget" width="210" /><br /><sub>2×2 AC Widget</sub></td>
     </tr>
   </table>
-  <p>
-    <img src="docs/images/widgets-v2-en.webp" alt="Home Screen Widgets" width="210" /><br />
-    <sub>Home Screen Widgets</sub>
-  </p>
 </div>
 
 ## Supported Languages

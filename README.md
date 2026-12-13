@@ -29,16 +29,16 @@
 <div align="center">
   <table>
     <tr>
-      <td align="center"><img src="docs/images/home-v2-zh.webp" alt="首页" width="190" /><br /><sub>首页</sub></td>
-      <td align="center"><img src="docs/images/ac-remote-v2-zh.webp" alt="空调遥控" width="190" /><br /><sub>空调遥控</sub></td>
-      <td align="center"><img src="docs/images/appliance-types-v2-zh.webp" alt="设备类型" width="190" /><br /><sub>设备类型</sub></td>
-      <td align="center"><img src="docs/images/brands-v2-zh.webp" alt="品牌列表" width="190" /><br /><sub>品牌列表</sub></td>
+      <td align="center"><img src="docs/images/home-v2-zh.webp" alt="遥控器首页" width="210" /><br /><sub>遥控器首页</sub></td>
+      <td align="center"><img src="docs/images/ac-remote-v2-zh.webp" alt="空调遥控" width="210" /><br /><sub>空调遥控</sub></td>
+      <td align="center"><img src="docs/images/tv-remote-zh.webp" alt="电视遥控" width="210" /><br /><sub>电视遥控</sub></td>
+    </tr>
+    <tr>
+      <td align="center"><img src="docs/images/appliance-types-v2-zh.webp" alt="设备类型" width="210" /><br /><sub>设备类型</sub></td>
+      <td align="center"><img src="docs/images/brands-v2-zh.webp" alt="品牌列表" width="210" /><br /><sub>品牌列表</sub></td>
+      <td align="center"><img src="docs/images/widgets-v2-zh.webp" alt="2×2 空调小组件" width="210" /><br /><sub>2×2 空调小组件</sub></td>
     </tr>
   </table>
-  <p>
-    <img src="docs/images/widgets-v2-zh.webp" alt="桌面小组件" width="210" /><br />
-    <sub>桌面小组件</sub>
-  </p>
 </div>
 
 ## 支持的语言
