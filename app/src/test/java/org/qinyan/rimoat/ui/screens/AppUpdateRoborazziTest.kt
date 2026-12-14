@@ -15,6 +15,7 @@ import androidx.activity.result.contract.ActivityResultContract
 import androidx.core.app.ActivityOptionsCompat
 import androidx.compose.runtime.*
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
@@ -160,6 +161,83 @@ class AppUpdateRoborazziTest {
         }
         settle()
         return state
+    }
+
+    @Test fun expandingReleaseNotesAnimatesSmoothlyWithoutResizingWindow() {
+        val longNotes = buildString {
+            appendLine("### 简体中文")
+            repeat(8) { index ->
+                appendLine("- 更新说明第 ${index + 1} 条：优化设置内检查更新弹窗的展开动效与流畅度")
+            }
+            appendLine("### English")
+            repeat(8) { index ->
+                appendLine("- Release note item ${index + 1}: smoother update dialog expansion")
+            }
+        }
+        val richRelease = AppRelease("v1.3.0", longNotes, ReleaseAsset("Rimoat-v1.3.0.apk", "", 32 * 1048576))
+        val state = show(AppUpdateState(UpdatePhase.CHECKING))
+        val dialog = compose.onNode(isDialog())
+        val title = compose.onNodeWithText(text(R.string.update_check))
+        val cancel = compose.onNodeWithText(text(R.string.cancel))
+        val dialogBounds = dialog.fetchSemanticsNode().boundsInRoot
+        val dialogCenter = dialogBounds.center.y
+        val initialTitleTop = title.fetchSemanticsNode().boundsInRoot.top
+        val initialCancelBottom = cancel.fetchSemanticsNode().boundsInRoot.bottom
+        assertEquals(dialogCenter, (initialTitleTop + initialCancelBottom) / 2f, 2f)
+
+        val window = checkNotNull(ShadowDialog.getLatestDialog().window)
+        val windowHeight = window.decorView.height
+        val windowWidth = window.decorView.width
+
+        compose.runOnIdle { state.value = AppUpdateState(UpdatePhase.AVAILABLE, richRelease) }
+        compose.mainClock.advanceTimeByFrame()
+        compose.waitForIdle()
+        // Direct handoff immediately unmounts the animated LoadingIndicator instead of overlapping it.
+        compose.onNodeWithTag("update_loading").assertDoesNotExist()
+
+        val availableTitle = compose.onNodeWithText(text(R.string.update_title_available))
+        val footerPositions = mutableListOf(initialCancelBottom)
+        var elapsedMs = 0L
+        var settledAtMs = -1L
+        repeat(24) {
+            compose.mainClock.advanceTimeBy(16L)
+            compose.waitForIdle()
+            elapsedMs += 16L
+            assertEquals("Dialog window height must stay fixed during expansion", windowHeight, window.decorView.height)
+            assertEquals("Dialog window width must stay fixed during expansion", windowWidth, window.decorView.width)
+            val currentTitleTop = availableTitle.fetchSemanticsNode().boundsInRoot.top
+            val currentCancelBottom = cancel.fetchSemanticsNode().boundsInRoot.bottom
+            assertEquals("Dialog surface should remain vertically centered", dialogCenter, (currentTitleTop + currentCancelBottom) / 2f, 2f)
+            assertTrue("Footer should expand downwards without bouncing back", currentCancelBottom >= footerPositions.last() - 0.5f)
+            footerPositions += currentCancelBottom
+            if (settledAtMs < 0L && footerPositions.size >= 4 && footerPositions.takeLast(3).let { it.max() - it.min() < 1f }) {
+                settledAtMs = elapsedMs
+            }
+        }
+        assertTrue(
+            "Expansion should animate through intermediate frames (${footerPositions.distinct().size})",
+            footerPositions.distinct().size > 2
+        )
+        assertTrue(
+            "Expanded dialog should grow taller than checking state ($initialCancelBottom -> ${footerPositions.last()})",
+            footerPositions.last() > initialCancelBottom + 40f
+        )
+        assertTrue(
+            "Compact expansion should settle quickly (settledAtMs=$settledAtMs)",
+            settledAtMs in 1L..320L
+        )
+        compose.onNodeWithText("更新说明第 1 条", substring = true).assertIsDisplayed()
+        compose.onNodeWithText(text(R.string.update_now)).assertIsDisplayed()
+        capture("available_expanded_long_zh")
+
+        // Outside taps in the transparent vertical margin dismiss when not in a guarded phase.
+        val finalCancelBottom = cancel.fetchSemanticsNode().boundsInRoot.bottom
+        dialog.performTouchInput {
+            click(Offset(center.x, finalCancelBottom - dialogBounds.top + 36f))
+        }
+        settle()
+        assertEquals(UpdatePhase.CLOSED, state.value.phase)
+        compose.onNode(isDialog()).assertDoesNotExist()
     }
 
     @Test fun timeoutRetryAndPermissionGuidanceStayActionable() {

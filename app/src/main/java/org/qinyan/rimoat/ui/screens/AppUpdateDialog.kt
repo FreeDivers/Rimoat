@@ -150,20 +150,32 @@ internal fun AppUpdateDialog(
         UpdatePhase.DOWNLOADED -> R.string.update_install to onInstall
         else -> null
     }
+    val configuration = LocalConfiguration.current
+    // Keep dialog window bounds fixed across phase transitions so expanding release notes
+    // animates inside Compose instead of triggering per-frame WindowManager relayouts.
+    val stableWindowHeight = (configuration.screenHeightDp.dp * 0.9f).coerceAtMost(660.dp)
+    val fastFadeSpec = AppMotion.current.fastEffectsSpec<Float>()
     MotionAlertDialog(
         onDismissRequest = { if (guardedPhase) confirmCancel = true else onCancel() },
         modifier = modifier.testTag("app_update_dialog"),
         animateSize = false,
+        stableWindowHeight = stableWindowHeight,
         properties = DialogProperties(dismissOnClickOutside = !guardedPhase),
         title = { Text(stringResource(title)) },
         text = {
-            StateSwap(state, contentKey = { it.phase }) { displayed ->
+            StateSwap(
+                target = state,
+                modifier = Modifier.fillMaxWidth(),
+                contentKey = { it.phase },
+                enterSpec = fastFadeSpec,
+                crossfade = false,
+                compact = true,
+            ) { displayed ->
                 UpdateDialogBody(displayed, installedVersion)
             }
         },
         confirmButton = {
-            val fadeSpec = AppMotion.current.fastEffectsSpec<Float>()
-            StateFade(action, contentKey = { it?.first }, enterSpec = fadeSpec, exitSpec = fadeSpec) { currentAction ->
+            StateFade(action, contentKey = { it?.first }, enterSpec = fastFadeSpec, exitSpec = fastFadeSpec) { currentAction ->
                 currentAction?.let { (label, callback) ->
                     Button(onClick = callback, modifier = Modifier.heightIn(min = 48.dp), shapes = ButtonDefaults.shapes()) {
                         Text(stringResource(label))
@@ -222,7 +234,10 @@ private fun UpdateDialogBody(state: AppUpdateState, installedVersion: String, mo
     val configuration = LocalConfiguration.current
     val context = LocalContext.current
     val locale = configuration.locales[0]
-    val notes = state.release?.notes(locale.toLanguageTag()).orEmpty()
+    val languageTag = locale.toLanguageTag()
+    val notes = remember(state.release, languageTag) {
+        state.release?.notes(languageTag).orEmpty()
+    }
     Column(
         modifier.fillMaxWidth().heightIn(max = (configuration.screenHeightDp * 0.55f).dp)
             .verticalScroll(rememberScrollState()),
