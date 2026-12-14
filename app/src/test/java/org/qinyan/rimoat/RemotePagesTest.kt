@@ -1,5 +1,6 @@
 package org.qinyan.rimoat
 
+import org.qinyan.rimoat.i18n.R
 import androidx.compose.runtime.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.geometry.Offset

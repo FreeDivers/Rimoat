@@ -1,11 +1,11 @@
 package org.qinyan.rimoat.ui.learning
 
+import org.qinyan.rimoat.i18n.R
 import android.content.Context
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import android.content.ContextWrapper
-import org.qinyan.rimoat.R
 import org.qinyan.rimoat.data.AcAction
 import org.qinyan.rimoat.data.ApplianceType
 import org.qinyan.rimoat.data.ButtonKey

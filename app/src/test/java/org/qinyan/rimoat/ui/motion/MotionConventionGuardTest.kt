@@ -8,18 +8,17 @@ class MotionConventionGuardTest {
 
     @Test
     fun uiSourcesUseMotionPrimitivesInsteadOfBareDialogsPopupsOrProgress() {
-        val uiRoot = locateUiRoot()
         val violations = mutableListOf<String>()
         val bareAlertDialog = Regex("""\bAlertDialog\s*\(""")
         val bareBasicAlertDialog = Regex("""\bBasicAlertDialog\s*\(""")
         val barePopup = Regex("""\bPopup\s*\(""")
         val bareIfProgress = Regex("""\bif\s*\([^)]*\)\s*(?:\{\s*)?LinearWavyProgressIndicator\s*\(""")
 
-        uiRoot.walkTopDown()
+        sourceRoots().asSequence().flatMap { it.walkTopDown() }
             .filter { it.isFile && it.extension == "kt" }
             .sortedBy { it.path }
             .forEach { file ->
-                val relative = file.relativeTo(uiRoot).invariantSeparatorsPath
+                val relative = file.invariantSeparatorsPath.substringAfter("/rimoat/ui/")
                 val rawLines = file.readLines()
                 val strippedLines = stripBlockComments(rawLines)
 
@@ -64,8 +63,7 @@ class MotionConventionGuardTest {
 
     @Test
     fun uiSourcesAvoidDeprecatedSearchBarLegacyAliasesAndSub48dpButtons() {
-        val packageRoot = locateUiRoot().parentFile
-        val roots = listOf(File(packageRoot, "ui"), File(packageRoot, "widget")).filter { it.isDirectory }
+        val roots = sourceRoots()
         val violations = mutableListOf<String>()
         val deprecatedSearchBar = Regex("""\bSearchBar\s*\([^)]*\bexpanded\s*=""", RegexOption.DOT_MATCHES_ALL)
         val legacySingleChoiceAlias = Regex("""\bSingleChoiceListItem\s*\(""")
@@ -79,7 +77,7 @@ class MotionConventionGuardTest {
                 .filter { it.isFile && it.extension == "kt" }
                 .sortedBy { it.path }
                 .forEach { file ->
-                    val relative = file.relativeTo(packageRoot).invariantSeparatorsPath
+                    val relative = file.relativeTo(dir.parentFile).invariantSeparatorsPath
                     val rawLines = file.readLines()
                     val strippedLines = stripBlockComments(rawLines)
                     strippedLines.forEachIndexed { index, codeLine ->
@@ -113,13 +111,12 @@ class MotionConventionGuardTest {
         )
     }
 
-    private fun locateUiRoot(): File {
-        val candidates = listOf(
-            File("src/main/java/org/qinyan/rimoat/ui"),
-            File("app/src/main/java/org/qinyan/rimoat/ui")
-        )
-        return candidates.firstOrNull { it.isDirectory }
-            ?: error("Could not locate ui source root from ${File(".").absolutePath}")
+    private fun sourceRoots(): List<File> {
+        val project = listOf(File("."), File("..")).first { File(it, "settings.gradle.kts").isFile }
+        return project.listFiles().orEmpty().filter { File(it, "build.gradle.kts").isFile }
+            .flatMap { module ->
+                listOf("ui", "widget").map { File(module, "src/main/java/org/qinyan/rimoat/$it") }
+            }.filter { it.isDirectory }.also { check(it.isNotEmpty()) }
     }
 
     private fun stripBlockComments(lines: List<String>): List<String> {

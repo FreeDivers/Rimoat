@@ -1,5 +1,6 @@
 package org.qinyan.rimoat.ui.screens
 
+import org.qinyan.rimoat.i18n.R
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.ClipData
@@ -42,7 +43,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import org.qinyan.rimoat.R
 import org.qinyan.rimoat.ui.components.ActionIconButton
 import org.qinyan.rimoat.ui.components.AppSnackbarHost
 import org.qinyan.rimoat.ui.components.CategoryIconBadge
@@ -119,7 +119,7 @@ private fun AboutContent(versionName: String, onBack: () -> Unit, onLicensesClic
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Image(
-                        painter = painterResource(R.drawable.about_banner),
+                        painter = painterResource(org.qinyan.rimoat.R.drawable.about_banner),
                         contentDescription = stringResource(R.string.app_name),
                         contentScale = ContentScale.Crop,
                         modifier = Modifier

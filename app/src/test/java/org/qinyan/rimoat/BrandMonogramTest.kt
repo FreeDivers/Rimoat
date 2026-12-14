@@ -1,5 +1,6 @@
 package org.qinyan.rimoat
 
+import org.qinyan.rimoat.i18n.R
 import org.qinyan.rimoat.data.db.IrBrand
 import org.qinyan.rimoat.ui.screens.brandMonogram
 import org.junit.Test

@@ -2,6 +2,7 @@
 
 package org.qinyan.rimoat.ui.screens
 
+import org.qinyan.rimoat.i18n.R
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,7 +44,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import org.qinyan.rimoat.R
 import org.qinyan.rimoat.data.RemoteProfile
 import org.qinyan.rimoat.data.ShortcutSelectionMode
 import org.qinyan.rimoat.ui.components.ActionIconButton

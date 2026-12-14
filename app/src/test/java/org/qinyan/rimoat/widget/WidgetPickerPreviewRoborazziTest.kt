@@ -1,5 +1,6 @@
 package org.qinyan.rimoat.widget
 
+import org.qinyan.rimoat.i18n.R
 import android.app.Activity
 import android.app.Application
 import android.app.PendingIntent
@@ -27,7 +28,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.qinyan.rimoat.R
 import org.qinyan.rimoat.data.AcSettings
 import org.qinyan.rimoat.data.AppColorMode
 import org.qinyan.rimoat.data.ButtonKey

@@ -1,11 +1,11 @@
 package org.qinyan.rimoat.ui.components
 
+import org.qinyan.rimoat.i18n.R
 import org.qinyan.rimoat.hardware.TransmitterType
 import org.qinyan.rimoat.hardware.UsbAccessState
 import org.qinyan.rimoat.hardware.serial.SerialIrSettings
 import org.junit.Assert.*
 import org.junit.Test
-import org.qinyan.rimoat.R
 
 class TransmitterChannelStateTest {
     @Test fun everyChannelUsesTheSameNameInSettingsAndThePicker() {

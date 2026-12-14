@@ -2,6 +2,7 @@
 
 package org.qinyan.rimoat.ui.components
 
+import org.qinyan.rimoat.i18n.R
 import androidx.compose.material3.ripple
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import org.qinyan.rimoat.ui.components.ExpressiveSegmentedSurface
@@ -13,7 +14,6 @@ import androidx.compose.ui.res.stringResource
 import java.text.NumberFormat
 import org.qinyan.rimoat.ui.viewmodel.AppUpdateState
 import org.qinyan.rimoat.ui.viewmodel.UpdatePhase
-import org.qinyan.rimoat.R
 import org.qinyan.rimoat.ui.components.ExpressiveDropdownMenu
 import org.qinyan.rimoat.ui.components.ExpressiveSelectableMenuItem
 import androidx.compose.material3.LinearWavyProgressIndicator

@@ -1,5 +1,6 @@
 package org.qinyan.rimoat.widget
 
+import org.qinyan.rimoat.i18n.R
 import android.app.Activity
 import android.os.Looper
 import android.view.View
@@ -28,7 +29,11 @@ import org.junit.Test
 import org.junit.rules.ErrorCollector
 import org.junit.runner.RunWith
 import org.qinyan.rimoat.IrRemoteApplication
-import org.qinyan.rimoat.R
+import org.qinyan.rimoat.repository
+import org.qinyan.rimoat.transmitterManager
+import org.qinyan.rimoat.learnerManager
+import org.qinyan.rimoat.widgets
+import org.qinyan.rimoat.applicationScope
 import org.qinyan.rimoat.testing.collectScreenshotDifference
 import org.qinyan.rimoat.data.DeviceCategory
 import org.qinyan.rimoat.data.AppColorMode
@@ -111,7 +116,7 @@ class WidgetConfigurationLandscapeRoborazziTest {
                 })))
             capturePreview(initial, "widget_power_selection_before", "Input")
             composeRule.setContent { IrRemoteTheme(darkTheme = false, dynamicColor = false) {
-                WidgetConfigurationScreen(app, widgetId, WidgetKind.SINGLE, onCancel = {}, onSaved = { saved++ })
+                WidgetConfigurationScreen(app.widgets, widgetId, WidgetKind.SINGLE, onCancel = {}, onSaved = { saved++ })
             } }
             composeRule.onNodeWithText("Input").assertIsDisplayed()
             composeRule.onNodeWithText(profile.name).performClick()
@@ -152,7 +157,7 @@ class WidgetConfigurationLandscapeRoborazziTest {
         try {
             composeRule.waitUntil(10_000) { shadowOf(Looper.getMainLooper()).idle(); app.widgets.state.value.commands[profile.id]?.isNotEmpty() == true }
             composeRule.setContent { IrRemoteTheme(darkTheme = false, dynamicColor = false) {
-                WidgetConfigurationScreen(app, widgetId, WidgetKind.PANEL, onCancel = {}, onSaved = {})
+                WidgetConfigurationScreen(app.widgets, widgetId, WidgetKind.PANEL, onCancel = {}, onSaved = {})
             } }
             composeRule.waitForIdle()
             val cancel = composeRule.onNodeWithText(app.getString(R.string.widget_cancel)).fetchSemanticsNode().boundsInRoot
@@ -192,7 +197,7 @@ class WidgetConfigurationLandscapeRoborazziTest {
         try {
             composeRule.waitUntil(10_000) { shadowOf(Looper.getMainLooper()).idle(); app.widgets.state.value.commands[profile.id]?.size == 2 }
             composeRule.setContent { IrRemoteTheme(darkTheme = false, dynamicColor = false) {
-                WidgetConfigurationScreen(app, widgetId, WidgetKind.PANEL, onCancel = { cancelled++ }, onSaved = { saved++ })
+                WidgetConfigurationScreen(app.widgets, widgetId, WidgetKind.PANEL, onCancel = { cancelled++ }, onSaved = { saved++ })
             } }
             val powerLabel = app.widgets.state.value.commands.getValue(profile.id).first { it.id == power.buttonId }.displayLabel(profile, app)
             assertEquals("Power", powerLabel)
@@ -286,7 +291,7 @@ class WidgetConfigurationLandscapeRoborazziTest {
                     app.widgets.state.value.commands[fan.id]?.size == 1
             }
             composeRule.setContent { IrRemoteTheme(darkTheme = false, dynamicColor = false) {
-                WidgetConfigurationScreen(app, widgetId, WidgetKind.STATUS, onCancel = {}, onSaved = { saved++ })
+                WidgetConfigurationScreen(app.widgets, widgetId, WidgetKind.STATUS, onCancel = {}, onSaved = { saved++ })
             } }
             shadowOf(Looper.getMainLooper()).idle()
             composeRule.waitForIdle()

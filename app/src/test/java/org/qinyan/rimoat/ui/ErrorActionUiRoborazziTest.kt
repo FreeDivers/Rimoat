@@ -1,5 +1,6 @@
 package org.qinyan.rimoat.ui
 
+import org.qinyan.rimoat.i18n.R
 import android.app.Application
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -26,7 +27,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.qinyan.rimoat.R
 import org.qinyan.rimoat.hardware.TransmitFailureReason
 import org.qinyan.rimoat.hardware.TransmitLog
 import org.qinyan.rimoat.hardware.TransmitterType

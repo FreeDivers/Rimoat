@@ -1,6 +1,6 @@
 package org.qinyan.rimoat.ui.viewmodel
 
-import org.qinyan.rimoat.R
+import org.qinyan.rimoat.i18n.R
 import org.qinyan.rimoat.i18n.AppError
 import org.qinyan.rimoat.i18n.toAppError
 import org.qinyan.rimoat.i18n.wrapped

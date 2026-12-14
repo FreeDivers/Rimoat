@@ -1,0 +1,54 @@
+package org.qinyan.rimoat.ui.viewmodel
+
+import org.qinyan.rimoat.i18n.ErrorAction
+import org.qinyan.rimoat.i18n.UiText
+import org.qinyan.rimoat.data.RemoteButton
+import org.qinyan.rimoat.data.db.IrBrand
+import org.qinyan.rimoat.data.db.IrCategory
+import org.qinyan.rimoat.data.db.IrRemoteModel
+import org.qinyan.rimoat.ui.screens.BrandIndexGroup
+
+@kotlinx.serialization.Serializable
+enum class AddRemoteStep {
+    CATEGORY,
+    BRAND,
+    WIZARD,
+    CONFIRM
+}
+
+data class AddRemoteUiState(
+    val step: AddRemoteStep = AddRemoteStep.CATEGORY,
+    val categories: List<IrCategory> = emptyList(),
+    val selectedCategory: IrCategory? = null,
+    val brands: List<IrBrand> = emptyList(),
+    val brandGroupsCn: List<BrandIndexGroup>? = null,
+    val brandGroupsEn: List<BrandIndexGroup>? = null,
+    val selectedBrand: IrBrand? = null,
+    val lockedBrand: IrBrand? = null,
+    val brandSearchQuery: String = "",
+    val remotes: List<IrRemoteModel> = emptyList(),
+    val currentRemoteIndex: Int = 0,
+    val primaryTestKey: RemoteButton? = null,
+    val secondaryTestKey: RemoteButton? = null,
+    val allPreviewButtons: List<RemoteButton> = emptyList(),
+    val isSendingTest: Boolean = false,
+    val customRemoteName: String = "",
+    val room: String = "",
+    val defaultRemoteName: UiText? = null,
+    val isLoading: Boolean = false,
+    val isSaving: Boolean = false,
+    val error: UiText? = null,
+    val errorAction: ErrorAction? = null,
+    val testedButton: RemoteButton? = null,
+    val canConfirmTest: Boolean = false,
+    val verifiedFunctions: Set<String> = emptySet(),
+    val observations: Map<String, PairingObservation> = emptyMap(),
+    val distinguishingKeys: Set<String> = emptySet(),
+    val sessionRevision: Int = 0
+) {
+    val verifiedCount: Int
+        get() = observations.values.count { it.result == PairingResult.VALID }
+
+    val currentRemote: IrRemoteModel?
+        get() = remotes.getOrNull(currentRemoteIndex)
+}

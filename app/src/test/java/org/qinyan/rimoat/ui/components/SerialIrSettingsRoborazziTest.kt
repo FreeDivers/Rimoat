@@ -1,5 +1,6 @@
 package org.qinyan.rimoat.ui.components
 
+import org.qinyan.rimoat.i18n.R
 import android.app.Application
 import android.graphics.Insets
 import android.view.WindowInsets
@@ -30,7 +31,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.qinyan.rimoat.R
 import org.qinyan.rimoat.hardware.IrTransmitterManager
 import org.qinyan.rimoat.hardware.serial.SerialDeviceOption
 import org.qinyan.rimoat.hardware.serial.SerialIrModule

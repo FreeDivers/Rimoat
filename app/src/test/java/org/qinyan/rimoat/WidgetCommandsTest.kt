@@ -1,5 +1,6 @@
 package org.qinyan.rimoat
 
+import org.qinyan.rimoat.i18n.R
 import org.qinyan.rimoat.data.*
 import org.qinyan.rimoat.hardware.*
 import org.qinyan.rimoat.widget.*

@@ -26,10 +26,11 @@ import org.qinyan.rimoat.ui.DisplayRefreshRateController
 import org.qinyan.rimoat.ui.components.HardwareVolumeKeyDispatcher
 import org.qinyan.rimoat.ui.components.LocalHardwareVolumeKeyDispatcher
 import org.qinyan.rimoat.ui.theme.IrRemoteTheme
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
+import org.qinyan.rimoat.ui.components.LocalThemePreferences
 
 class MainActivity : AppCompatActivity() {
+    private val process get() = application as IrRemoteApplication
+    private val entry by lazy { process.graph.get<MainEntryPoint>() }
     private val refreshRateController by lazy { DisplayRefreshRateController(this) }
     private val hardwareVolumeKeyDispatcher = HardwareVolumeKeyDispatcher()
     private var widgetDestination by mutableStateOf<AppScreen?>(null)
@@ -62,25 +63,17 @@ class MainActivity : AppCompatActivity() {
             window?.decorView?.dispatchConfigurationChanged(newConfig)
         }
         org.qinyan.rimoat.i18n.AppLanguage.invalidate()
-        (application as IrRemoteApplication).learnerManager.noHardwareLearner.refreshLanguage()
+        entry.learnerManager.noHardwareLearner.refreshLanguage()
     }
 
     override fun onResume() {
         super.onResume()
         refreshRateController.start()
-        (application as IrRemoteApplication).let { app ->
-            val justCreatedProcess = !initialColdResumeConsumed &&
-                (SystemClock.uptimeMillis() - app.coldLaunchTimestampUptimeMs) in 0L..1500L
-            initialColdResumeConsumed = true
-            app.learnerManager.noHardwareLearner.refreshLanguage()
-            app.applicationScope.launch { app.widgets.configurationChanged() }
-            if (!justCreatedProcess) {
-                app.applicationScope.launch(Dispatchers.IO) {
-                    app.transmitterManager.refreshHardware(fromForegroundResume = true)
-                }
-                app.refreshShortcuts()
-            }
-        }
+        val justCreatedProcess = !initialColdResumeConsumed &&
+            (SystemClock.uptimeMillis() - process.coldLaunchTimestampUptimeMs) in 0L..1500L
+        initialColdResumeConsumed = true
+        entry.learnerManager.noHardwareLearner.refreshLanguage()
+        entry.startup.onResume(justCreatedProcess)
     }
 
     override fun onPause() {
@@ -109,8 +102,7 @@ class MainActivity : AppCompatActivity() {
         enableEdgeToEdge()
         if (savedInstanceState == null) readWidgetDestination(intent)
 
-        val app = application as IrRemoteApplication
-        val themePreferences = app.themePreferences
+        val themePreferences = entry.themePreferences
 
         setContent {
             val composeView = LocalView.current
@@ -122,14 +114,17 @@ class MainActivity : AppCompatActivity() {
             val colorMode by themePreferences.colorMode.collectAsStateWithLifecycle()
             val pureBlackBackground by themePreferences.pureBlackBackground.collectAsStateWithLifecycle()
 
-            CompositionLocalProvider(LocalHardwareVolumeKeyDispatcher provides hardwareVolumeKeyDispatcher) {
+            CompositionLocalProvider(
+                LocalHardwareVolumeKeyDispatcher provides hardwareVolumeKeyDispatcher,
+                LocalThemePreferences provides themePreferences
+            ) {
                 IrRemoteTheme(colorMode = colorMode, dynamicColor = useDynamicColor, pureBlackBackground = pureBlackBackground) {
                     Surface(
                         modifier = Modifier.fillMaxSize(),
                         color = MaterialTheme.colorScheme.background
                     ) {
                         AppNavHost(
-                            app = app,
+                            entry = entry,
                             widgetDestination = widgetDestination,
                             onWidgetDestinationConsumed = { widgetDestination = null }
                         )

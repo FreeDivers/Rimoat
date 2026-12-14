@@ -1,10 +1,10 @@
 package org.qinyan.rimoat.testing
 
+import org.qinyan.rimoat.i18n.R
 import java.io.File
 import java.util.Locale
 import javax.xml.parsers.DocumentBuilderFactory
 import org.junit.rules.ExternalResource
-import org.qinyan.rimoat.R
 import org.qinyan.rimoat.i18n.AppStrings
 import org.w3c.dom.Element
 
@@ -36,7 +36,7 @@ internal class PackagedStringResources(languageTag: String) : AppStrings.Resourc
     private val pluralNames = R.plurals::class.java.fields.associate { it.getInt(null) to it.name }
 
     init {
-        val resources = listOf(File("src/main/res"), File("app/src/main/res"))
+        val resources = listOf(File("../core-i18n/src/main/res"), File("core-i18n/src/main/res"))
             .firstOrNull { it.isDirectory } ?: error("Packaged Android resources were not found")
         val directory = when (languageTag) {
             "zh", "zh-CN" -> "values-zh"

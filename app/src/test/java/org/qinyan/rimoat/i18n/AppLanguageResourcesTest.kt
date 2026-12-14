@@ -8,7 +8,6 @@ import android.os.Build
 import android.os.LocaleList
 import java.io.File
 import javax.xml.parsers.DocumentBuilderFactory
-import kotlinx.coroutines.cancel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
@@ -16,7 +15,6 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.qinyan.rimoat.R
 import org.qinyan.rimoat.IrRemoteApplication
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
@@ -112,7 +110,6 @@ class AppLanguageResourcesTest {
             assertEquals(refreshed.getString(R.string.settings_title), AppStrings.get(R.string.settings_title))
         } finally {
             RuntimeEnvironment.setFontScale(originalFontScale)
-            application.applicationScope.cancel()
             AppLanguage.invalidate()
         }
     }
@@ -120,7 +117,7 @@ class AppLanguageResourcesTest {
     @Test
     @Config(sdk = [35])
     fun everySupportedLanguageHasMatchingResourceKeysAndArgumentTypes() {
-        val root = listOf(File("src/main/res"), File("app/src/main/res"))
+        val root = listOf(File("../core-i18n/src/main/res"), File("core-i18n/src/main/res"))
             .firstOrNull { it.isDirectory } ?: error("Packaged Android resources were not found")
         val baseline = readResourceEntries(File(root, "values"))
         val requiredKeys = baseline.filterValues { it.translatable }.keys
@@ -215,7 +212,12 @@ class AppLanguageResourcesTest {
                 setLocales(LocaleList.forLanguageTags(tag))
             })
             assertEquals("2.0  /  MIT", context.getString(R.string.licenses_version_license, "2.0", "MIT"))
-            assertEquals("Living room  Example", context.getString(R.string.screen_remote_room_brand, "Living room", "Example"))
+            val subtitle = when (tag) {
+                "en" -> "Living room, Example"
+                "ja" -> "Living room、Example"
+                else -> "Living room，Example"
+            }
+            assertEquals(tag, subtitle, context.getString(R.string.screen_remote_room_brand, "Living room", "Example"))
             assertEquals("24°  Cool", context.getString(R.string.widget_temperature_mode, 24, "Cool"))
         }
         val expectedSummaries = mapOf(

@@ -1,11 +1,10 @@
 import java.util.Properties
+import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
     id("org.jetbrains.kotlin.plugin.serialization")
-    id("com.google.devtools.ksp")
-    id("androidx.room")
     id("io.github.takahirom.roborazzi")
 }
 
@@ -113,7 +112,7 @@ android {
 
     sourceSets {
         // Exported schemas are attached only to debug assets for unit tests, never to release or optimized APKs.
-        getByName("debug").assets.srcDir(file("$projectDir/schemas"))
+        getByName("debug").assets.srcDir(project(":core-data").file("schemas"))
     }
 
     testOptions {
@@ -127,8 +126,13 @@ android {
     }
 }
 
-room {
-    schemaDirectory("$projectDir/schemas")
+// Integration tests exercise internal fixtures across modules. Production compilation remains isolated.
+val libraryBuildDirs = rootProject.subprojects.filter { it != project }.map { it.layout.buildDirectory.get().asFile }
+tasks.withType<KotlinCompile>().configureEach {
+    if (name.endsWith("UnitTestKotlin")) {
+        val builds = libraryBuildDirs
+        friendPaths.from(libraries.filter { file -> builds.any { file.startsWith(it) } })
+    }
 }
 
 roborazzi {
@@ -136,15 +140,26 @@ roborazzi {
 }
 
 dependencies {
+    implementation(project(":core-data"))
+    implementation(project(":core-i18n"))
+    implementation(project(":core-ir"))
+    implementation(project(":core-model"))
+    implementation(project(":core-ui"))
+    implementation(project(":feature-control"))
+    implementation(project(":feature-home"))
+    implementation(project(":feature-learning"))
+    implementation(project(":feature-pairing"))
+    implementation(project(":feature-widget"))
+    implementation("io.insert-koin:koin-core:4.1.1")
+
     val composeBom = platform("androidx.compose:compose-bom:2026.11.01")
     implementation(composeBom)
-    implementation("androidx.glance:glance-appwidget:1.2.0")
-    implementation("androidx.glance:glance-material3:1.2.0")
+    testImplementation("androidx.glance:glance-appwidget:1.2.0")
+    testImplementation("androidx.glance:glance-material3:1.2.0")
     val roomVersion = "2.8.5"
-    implementation("androidx.work:work-runtime-ktx:2.11.2")
-    implementation("androidx.room:room-runtime:$roomVersion")
-    implementation("androidx.room:room-ktx:$roomVersion")
-    ksp("androidx.room:room-compiler:$roomVersion")
+    testImplementation("androidx.work:work-runtime-ktx:2.11.2")
+    testImplementation("androidx.room:room-runtime:$roomVersion")
+    testImplementation("androidx.room:room-ktx:$roomVersion")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.compose.ui:ui")
@@ -165,8 +180,8 @@ dependencies {
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
-    implementation("com.github.mik3y:usb-serial-for-android:3.9.0")
 
+    testImplementation("com.github.mik3y:usb-serial-for-android:3.9.0")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
     testImplementation(composeBom)
@@ -177,4 +192,3 @@ dependencies {
     testImplementation("io.github.takahirom.roborazzi:roborazzi:1.79.0")
     testRuntimeOnly("org.sejda.imageio:webp-imageio:0.1.6")
 }
-

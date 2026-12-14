@@ -1,5 +1,6 @@
 package org.qinyan.rimoat.ui.screens
 
+import org.qinyan.rimoat.i18n.R
 import android.app.Application
 import android.content.Context
 import android.provider.Settings
@@ -40,7 +41,6 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.qinyan.rimoat.R
 import org.qinyan.rimoat.data.ApplianceType
 import org.qinyan.rimoat.data.BackupFileStore
 import org.qinyan.rimoat.data.DeviceCategory
@@ -69,7 +69,7 @@ import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35])
+@Config(sdk = [35], application = Application::class)
 class RemoteCardEditCascadingMenuRoborazziTest {
 
     @get:Rule
@@ -182,6 +182,7 @@ class RemoteCardEditCascadingMenuRoborazziTest {
             repositories += repo
             runBlocking {
                 repo.awaitLoaded()
+                assertNull(repo.errorAppMessage.value)
                 initial.forEach { repo.saveRemote(it) }
             }
         }

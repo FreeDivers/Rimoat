@@ -1,5 +1,6 @@
 package org.qinyan.rimoat.data
 
+import org.qinyan.rimoat.i18n.R
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ShortcutInfo
@@ -20,7 +21,6 @@ import androidx.compose.ui.graphics.vector.VectorPath
 import androidx.compose.ui.graphics.vector.toPath
 import androidx.core.content.ContextCompat
 import org.qinyan.rimoat.MainActivity
-import org.qinyan.rimoat.R
 import org.qinyan.rimoat.i18n.AppLanguage
 import org.qinyan.rimoat.ui.components.catalogCategoryIcon
 
@@ -49,13 +49,13 @@ internal fun renderShortcutIconBitmap(
 ): Bitmap {
     val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
-    val bgColor = ContextCompat.getColor(context, R.color.ic_launcher_bg)
-    val fgColor = ContextCompat.getColor(context, R.color.ic_launcher_fg_primary)
+    val bgColor = ContextCompat.getColor(context, org.qinyan.rimoat.R.color.ic_launcher_bg)
+    val fgColor = ContextCompat.getColor(context, org.qinyan.rimoat.R.color.ic_launcher_fg_primary)
     canvas.drawColor(bgColor)
 
     val vector = if (iconKey == "custom") null else catalogCategoryIcon(iconKey)
     if (vector == null) {
-        val drawable = ContextCompat.getDrawable(context, R.drawable.ic_launcher_foreground)
+        val drawable = ContextCompat.getDrawable(context, org.qinyan.rimoat.R.drawable.ic_launcher_foreground)
         drawable?.setBounds(0, 0, sizePx, sizePx)
         drawable?.draw(canvas)
         return bitmap

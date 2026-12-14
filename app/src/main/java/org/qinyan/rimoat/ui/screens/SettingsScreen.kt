@@ -2,6 +2,7 @@
 
 package org.qinyan.rimoat.ui.screens
 
+import org.qinyan.rimoat.i18n.R
 import org.qinyan.rimoat.ui.components.LocalSettingsRowMaxWidth
 import org.qinyan.rimoat.ui.components.SettingsChoiceAction
 import org.qinyan.rimoat.ui.components.UpdateSettingsRow
@@ -24,7 +25,6 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import org.qinyan.rimoat.ui.viewmodel.UpdatePhase
-import org.qinyan.rimoat.R
 import org.qinyan.rimoat.i18n.AppLanguage
 import org.qinyan.rimoat.i18n.ErrorAction
 import org.qinyan.rimoat.i18n.asString
@@ -93,6 +93,7 @@ import org.qinyan.rimoat.ui.motion.MotionAlertDialog
 @Composable
 internal fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, onLauncherShortcutsClick: () -> Unit = {}, onRoomsClick: () -> Unit = {}, onTrashClick: () -> Unit = {}, onAboutClick: () -> Unit = {},
     backupViewModel: org.qinyan.rimoat.ui.viewmodel.BackupViewModel,
+    onLanguageChanged: () -> Unit = {},
     updateViewModel: org.qinyan.rimoat.ui.viewmodel.AppUpdateViewModel = appUpdateViewModel()) {
     val twoColumn = rememberWideLayout()
     val appearanceScroll = rememberLazyListState()
@@ -265,7 +266,7 @@ internal fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, on
                                     AppLanguage.set(it, languageChoices[selected].first)
                                     // The selected option can change even when the effective language stays the same.
                                     selectedLanguage = languageChoices[selected].first
-                                    AppLanguage.refreshWidgets(it)
+                                    onLanguageChanged()
                                 }
                             },
                             index = index,

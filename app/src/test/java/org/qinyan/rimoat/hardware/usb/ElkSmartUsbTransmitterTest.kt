@@ -1,5 +1,6 @@
 package org.qinyan.rimoat.hardware.usb
 
+import org.qinyan.rimoat.i18n.R
 import android.app.Application
 import android.content.Context
 import android.hardware.usb.UsbConstants
@@ -13,7 +14,6 @@ import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.qinyan.rimoat.R
 import org.qinyan.rimoat.hardware.IrProtocolEncoder
 import org.qinyan.rimoat.hardware.IrSignal
 import org.qinyan.rimoat.hardware.learning.ElkSmartOpeningAttempt

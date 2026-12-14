@@ -1,5 +1,6 @@
 package org.qinyan.rimoat.widget
 
+import org.qinyan.rimoat.i18n.R
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import kotlinx.coroutines.CompletableDeferred
@@ -22,7 +23,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.qinyan.rimoat.IrRemoteApplication
-import org.qinyan.rimoat.R
+import org.qinyan.rimoat.repository
+import org.qinyan.rimoat.transmitterManager
+import org.qinyan.rimoat.learnerManager
+import org.qinyan.rimoat.widgets
+import org.qinyan.rimoat.applicationScope
 import org.qinyan.rimoat.data.DeviceCategory
 import org.qinyan.rimoat.data.RemoteButton
 import org.qinyan.rimoat.data.RemoteProfile

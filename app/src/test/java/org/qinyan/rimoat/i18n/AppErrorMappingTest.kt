@@ -8,7 +8,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.qinyan.rimoat.R
 import org.qinyan.rimoat.hardware.learning.LearningTimeoutException
 import java.io.IOException
 import java.util.concurrent.TimeoutException
