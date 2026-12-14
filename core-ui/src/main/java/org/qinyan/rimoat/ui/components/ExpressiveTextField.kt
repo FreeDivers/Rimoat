@@ -11,7 +11,6 @@ import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldColors
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Shape
@@ -26,9 +25,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import org.qinyan.rimoat.ui.motion.AppMotion
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
-
-/** True inside modal dialogs so tonal fields pick a container with crisp contrast against dialog surfaces. */
-internal val LocalExpressiveDialogSurface = compositionLocalOf { false }
+import org.qinyan.rimoat.ui.theme.LocalExpressiveDialogSurface
 
 /**
  * MD3 Expressive tonal color palette for [ExpressiveTextField].

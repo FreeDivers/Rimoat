@@ -6,12 +6,15 @@ import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -36,16 +39,63 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.SoundEffectOnInteraction
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupProperties
 import org.qinyan.rimoat.ui.motion.AppMotion
+import org.qinyan.rimoat.ui.theme.ExpressiveSurface
+
+/** Shared elevation for floating menus, matching the floating toolbar shadow for borderless separation. */
+val ExpressiveMenuShadowElevation: Dp = 6.dp
+
+// Keeps Android PopupWindow bounds wider than the menu surface so 6dp elevation shadows are not clipped.
+private val ExpressiveMenuShadowPadding: Dp = 16.dp
+
+private class ShadowPaddedMenuPositionProvider(
+    private val delegate: DropdownMenuPopupPositionProvider,
+    private val shadowPaddingPx: Int
+) : DropdownMenuPopupPositionProvider {
+    override val transformOrigin: TransformOrigin
+        get() = delegate.transformOrigin
+
+    override fun calculatePosition(
+        anchorBounds: IntRect,
+        windowSize: IntSize,
+        layoutDirection: LayoutDirection,
+        popupContentSize: IntSize
+    ): IntOffset {
+        val visualSize = IntSize(
+            width = (popupContentSize.width - shadowPaddingPx * 2).coerceAtLeast(0),
+            height = (popupContentSize.height - shadowPaddingPx * 2).coerceAtLeast(0)
+        )
+        val visualOffset = delegate.calculatePosition(
+            anchorBounds = anchorBounds,
+            windowSize = windowSize,
+            layoutDirection = layoutDirection,
+            popupContentSize = visualSize
+        )
+        val maxX = (windowSize.width - popupContentSize.width).coerceAtLeast(0)
+        val maxY = (windowSize.height - popupContentSize.height).coerceAtLeast(0)
+        return IntOffset(
+            x = (visualOffset.x - shadowPaddingPx).coerceIn(0, maxX),
+            y = (visualOffset.y - shadowPaddingPx).coerceIn(0, maxY)
+        )
+    }
+}
 
 private val LocalMenuInteractive = compositionLocalOf { true }
 
@@ -100,11 +150,21 @@ fun ExpressiveDropdownMenuPopup(
 ) {
     val baseMotionScheme = MaterialTheme.motionScheme
     val popupMotionScheme = AppMotion.menuPopupMotionScheme()
+    val needsShadowPadding = popupPositionProvider == null
+    val shadowPaddingPx = with(LocalDensity.current) { ExpressiveMenuShadowPadding.roundToPx() }
+    val defaultPositionProvider = MenuDefaults.rememberDropdownMenuPopupPositionProvider(
+        dropdownMenuAnchorPosition = anchorPosition,
+        offset = offset
+    )
     val effectivePositionProvider = popupPositionProvider
-        ?: MenuDefaults.rememberDropdownMenuPopupPositionProvider(
-            dropdownMenuAnchorPosition = anchorPosition,
-            offset = offset
-        )
+        ?: remember(defaultPositionProvider, shadowPaddingPx) {
+            ShadowPaddedMenuPositionProvider(
+                delegate = defaultPositionProvider,
+                shadowPaddingPx = shadowPaddingPx
+            )
+        }
+    val currentOnDismissRequest by rememberUpdatedState(onDismissRequest)
+    val currentExpanded by rememberUpdatedState(expanded)
     MaterialTheme(motionScheme = popupMotionScheme) {
         DropdownMenuPopup(
             expanded = expanded,
@@ -116,10 +176,28 @@ fun ExpressiveDropdownMenuPopup(
             MaterialTheme(motionScheme = baseMotionScheme) {
                 CompositionLocalProvider(LocalMenuInteractive provides expanded) {
                     SoundEffectOnInteraction(enabled = false) {
-                        Column(
-                            verticalArrangement = Arrangement.spacedBy(MenuDefaults.GroupSpacing),
-                            content = content
-                        )
+                        if (needsShadowPadding) {
+                            Box(
+                                modifier = Modifier
+                                    .pointerInput(Unit) {
+                                        detectTapGestures {
+                                            if (currentExpanded) currentOnDismissRequest()
+                                        }
+                                    }
+                                    .padding(ExpressiveMenuShadowPadding)
+                            ) {
+                                Column(
+                                    modifier = Modifier.pointerInput(Unit) { detectTapGestures { } },
+                                    verticalArrangement = Arrangement.spacedBy(MenuDefaults.GroupSpacing),
+                                    content = content
+                                )
+                            }
+                        } else {
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(MenuDefaults.GroupSpacing),
+                                content = content
+                            )
+                        }
                     }
                 }
             }
@@ -140,7 +218,8 @@ fun ExpressiveDropdownMenu(
     properties: PopupProperties = MenuDefaults.DefaultMenuProperties,
     scrollState: ScrollState = rememberScrollState(),
     selectable: Boolean = false,
-    containerColor: Color = MenuDefaults.groupStandardContainerColor,
+    containerColor: Color = ExpressiveSurface.menu,
+    shadowElevation: Dp = ExpressiveMenuShadowElevation,
     content: @Composable ColumnScope.() -> Unit
 ) {
     ExpressiveDropdownMenuPopup(
@@ -155,6 +234,7 @@ fun ExpressiveDropdownMenu(
             index = 0,
             count = 1,
             containerColor = containerColor,
+            shadowElevation = shadowElevation,
             contentModifier = Modifier
                 .verticalScroll(scrollState)
                 .let { if (selectable) it.selectableGroup() else it },
@@ -172,7 +252,8 @@ fun ExpressiveAnchoredDropdownMenu(
     expanded: Boolean,
     modifier: Modifier = Modifier,
     transformOrigin: TransformOrigin = TransformOrigin(1f, 0f),
-    containerColor: Color = MenuDefaults.groupStandardContainerColor,
+    containerColor: Color = ExpressiveSurface.menu,
+    shadowElevation: Dp = ExpressiveMenuShadowElevation,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val expandedState = remember { MutableTransitionState(expanded) }
@@ -208,6 +289,7 @@ fun ExpressiveAnchoredDropdownMenu(
                         index = 0,
                         count = 1,
                         containerColor = containerColor,
+                        shadowElevation = shadowElevation,
                         content = content
                     )
                 }
@@ -218,7 +300,7 @@ fun ExpressiveAnchoredDropdownMenu(
 
 /**
  * Segmented container group inside an [ExpressiveDropdownMenuPopup], applying MD3E
- * group corner radii and standard spacing between items.
+ * group corner radii, elevated surface hierarchy, and standard spacing between items.
  */
 @Composable
 fun ExpressiveDropdownMenuGroup(
@@ -226,7 +308,8 @@ fun ExpressiveDropdownMenuGroup(
     count: Int,
     modifier: Modifier = Modifier,
     contentModifier: Modifier = Modifier,
-    containerColor: Color = MenuDefaults.groupStandardContainerColor,
+    containerColor: Color = ExpressiveSurface.menu,
+    shadowElevation: Dp = ExpressiveMenuShadowElevation,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val groupPosition = MenuGroupPosition(
@@ -236,7 +319,8 @@ fun ExpressiveDropdownMenuGroup(
     DropdownMenuGroup(
         shapes = MenuDefaults.groupShape(index, count),
         modifier = modifier,
-        containerColor = containerColor
+        containerColor = containerColor,
+        shadowElevation = shadowElevation
     ) {
         CompositionLocalProvider(LocalMenuGroupPosition provides groupPosition) {
             Column(
@@ -249,7 +333,25 @@ fun ExpressiveDropdownMenuGroup(
 }
 
 /**
- * MD3 Expressive selectable menu item with segmented shape morphing, tertiary container
+ * MD3 Expressive selectable menu item colors aligned with Rimoat's surface hierarchy:
+ * transparent unselected backgrounds preserve the elevated [ExpressiveSurface.menu] container,
+ * while active selections use `primaryContainer` / `onPrimaryContainer`.
+ */
+@Composable
+fun expressiveSelectableMenuItemColors(): SelectableMenuItemColors {
+    val colorScheme = MaterialTheme.colorScheme
+    return MenuDefaults.selectableItemColors(
+        containerColor = Color.Transparent,
+        disabledContainerColor = Color.Transparent,
+        selectedContainerColor = colorScheme.primaryContainer,
+        selectedTextColor = colorScheme.onPrimaryContainer,
+        selectedLeadingIconColor = colorScheme.onPrimaryContainer,
+        selectedTrailingContentColor = colorScheme.onPrimaryContainer
+    )
+}
+
+/**
+ * MD3 Expressive selectable menu item with segmented shape morphing, primary container
  * selection highlight, and leading check indicator.
  */
 @Composable
@@ -271,7 +373,7 @@ fun ExpressiveSelectableMenuItem(
     trailingContent: (@Composable () -> Unit)? = null,
     supportingText: (@Composable () -> Unit)? = null,
     enabled: Boolean = true,
-    colors: SelectableMenuItemColors = MenuDefaults.selectableItemColors(),
+    colors: SelectableMenuItemColors = expressiveSelectableMenuItemColors(),
     contentPadding: PaddingValues = MenuDefaults.DropdownMenuSelectableItemContentPadding,
     interactionSource: MutableInteractionSource? = null
 ) {

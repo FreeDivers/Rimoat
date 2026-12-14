@@ -325,6 +325,41 @@ class RemoteCardEditCascadingMenuRoborazziTest {
 
     @Test
     @Config(qualifiers = "zh-rCN-w412dp-h915dp-port-mdpi")
+    fun cascadingEditMenuClearlySeparatesFromDarkModeHomeCards() {
+        val repository = createRepository(listOf(tvRemote, acRemote))
+        manager = IrTransmitterManager(app, scope)
+        val listVm = RemoteListViewModel(
+            repository = repository,
+            transmitterManager = manager!!,
+            loadBrands = {
+                mapOf(
+                    sonyBrand.brandIdx to sonyBrand,
+                    greeBrand.brandIdx to greeBrand
+                )
+            }
+        )
+        val backupVm = BackupViewModel(repository, BackupFileStore(app), false)
+
+        compose.setContent {
+            IrRemoteTheme(darkTheme = true, dynamicColor = false, pureBlackBackground = false) {
+                RemoteListScreen(
+                    viewModel = listVm,
+                    backupViewModel = backupVm,
+                    onRemoteClick = {},
+                    onAddRemoteClick = {}
+                )
+            }
+        }
+        waitMainUntil { listVm.filteredRemotes.value.size == 2 }
+
+        compose.onNodeWithContentDescription(app.getString(R.string.screen_manage_name, acRemote.name)).performClick()
+        compose.onNodeWithTag("remote_menu_edit").assertIsDisplayed().performClick()
+        compose.onNodeWithTag("remote_menu_edit_submenu").assertIsDisplayed()
+        captureScreen("left_card_submenu_dark")
+    }
+
+    @Test
+    @Config(qualifiers = "zh-rCN-w412dp-h915dp-port-mdpi")
     fun editRemoteBrandScreenFiltersByApplianceAndSavesCatalogCustomAndClearWithoutRenaming() {
         val repository = createRepository(listOf(acRemote))
         val buttonsBefore = repository.remotes.value.single().buttons

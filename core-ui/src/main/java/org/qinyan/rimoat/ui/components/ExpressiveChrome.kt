@@ -28,6 +28,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
+import org.qinyan.rimoat.ui.theme.LocalExpressiveDialogSurface
 import org.qinyan.rimoat.ui.theme.LocalExpressiveSheetSurface
 import org.qinyan.rimoat.ui.theme.Spacing
 

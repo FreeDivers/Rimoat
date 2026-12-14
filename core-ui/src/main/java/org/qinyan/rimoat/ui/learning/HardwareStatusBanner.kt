@@ -27,10 +27,10 @@ import org.qinyan.rimoat.ui.HapticHelper
 import org.qinyan.rimoat.ui.components.ActionIconButton
 import org.qinyan.rimoat.ui.components.ExpressiveDropdownMenu
 import org.qinyan.rimoat.ui.components.ExpressiveMenuItem
-import org.qinyan.rimoat.ui.components.LocalExpressiveDialogSurface
 import org.qinyan.rimoat.ui.motion.isLifecycleResumed
 import org.qinyan.rimoat.ui.motion.AppMotion
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
+import org.qinyan.rimoat.ui.theme.LocalExpressiveDialogSurface
 
 /**
  * Keeps receiver status separate from capture status and recording actions.

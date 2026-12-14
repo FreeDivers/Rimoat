@@ -30,9 +30,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import org.qinyan.rimoat.hardware.IrSignal
-import org.qinyan.rimoat.ui.components.LocalExpressiveDialogSurface
 import org.qinyan.rimoat.ui.motion.AppMotion
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
+import org.qinyan.rimoat.ui.theme.LocalExpressiveDialogSurface
 import java.text.NumberFormat
 
 /**

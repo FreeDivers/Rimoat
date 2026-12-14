@@ -59,6 +59,7 @@ import org.qinyan.rimoat.ui.HapticHelper
 import org.qinyan.rimoat.ui.motion.AppMotion
 import org.qinyan.rimoat.ui.motion.isLifecycleResumed
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
+import org.qinyan.rimoat.ui.theme.LocalExpressiveDialogSurface
 import org.qinyan.rimoat.ui.theme.LocalExpressiveSheetSurface
 
 private val ExpressiveCheckboxSize = 22.dp

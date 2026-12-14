@@ -52,6 +52,7 @@ import org.qinyan.rimoat.ui.motion.AppMotion
 import org.qinyan.rimoat.ui.motion.isLifecycleResumed
 import org.qinyan.rimoat.ui.theme.EnsureSilentInteraction
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
+import org.qinyan.rimoat.ui.theme.LocalExpressiveDialogSurface
 import org.qinyan.rimoat.ui.theme.LocalExpressiveSheetSurface
 import org.qinyan.rimoat.ui.theme.ProvideStandardMotionScheme
 

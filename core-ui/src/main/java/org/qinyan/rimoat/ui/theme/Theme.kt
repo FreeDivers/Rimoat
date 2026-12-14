@@ -190,10 +190,14 @@ val LocalExpressiveCanvas = compositionLocalOf { false }
 /** True inside modal bottom sheets so inner cards use [ExpressiveSurface.sheetCard] above [ExpressiveSurface.sheetContainer]. */
 val LocalExpressiveSheetSurface = compositionLocalOf { false }
 
+/** True inside modal dialogs so tonal fields and menus step above [androidx.compose.material3.ColorScheme.surfaceContainerHigh]. */
+val LocalExpressiveDialogSurface = compositionLocalOf { false }
+
 /**
  * Semantic surface hierarchy shared across all Compose screens and standalone components:
- * - Light full screen: tinted `surfaceContainer` canvas with pure white `surfaceContainerLowest` cards.
- * - Dark / AMOLED full screen: base `surface` (`#121412` / `#000000`) with elevated `surfaceContainerLow` cards.
+ * - Light full screen: tinted `surfaceContainer` canvas with pure white `surfaceContainerLowest` cards and floating menus.
+ * - Dark / AMOLED full screen: base `surface` (`#121412` / `#000000`), elevated `surfaceContainerLow` cards,
+ *   `surfaceContainerHigh` menus/dialogs, and `surfaceContainerHighest` menus hosted inside dialogs.
  * - Isolated test/preview hosts without a canvas provider fall back to `surfaceContainerLow` for visible card contrast.
  */
 object ExpressiveSurface {
@@ -233,6 +237,13 @@ object ExpressiveSurface {
             MaterialTheme.colorScheme.surfaceContainerHighest
         } else {
             MaterialTheme.colorScheme.surfaceContainerLowest
+        }
+
+    val menu: Color
+        @Composable @ReadOnlyComposable get() = when {
+            !isDark -> MaterialTheme.colorScheme.surfaceContainerLowest
+            LocalExpressiveDialogSurface.current -> MaterialTheme.colorScheme.surfaceContainerHighest
+            else -> MaterialTheme.colorScheme.surfaceContainerHigh
         }
 
     val selectedCard: Color

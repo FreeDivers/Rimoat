@@ -33,7 +33,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import org.qinyan.rimoat.design.R
-import org.qinyan.rimoat.ui.components.LocalExpressiveDialogSurface
+import org.qinyan.rimoat.ui.theme.LocalExpressiveDialogSurface
 
 /** Let Android animate only window exit; entry runs in Compose from frame zero to avoid host flicker. */
 @Composable

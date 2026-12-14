@@ -84,7 +84,7 @@ internal enum class HomeFilterSubmenu {
 }
 
 private val HomeFilterMenuVerticalGap = 14.dp
-private val HomeFilterMenuShadowMargin = 8.dp
+private val HomeFilterMenuShadowMargin = 16.dp
 private val HomeFilterMenuEdgeMargin = 16.dp
 private val HomeFilterSubmenuGap = 6.dp
 

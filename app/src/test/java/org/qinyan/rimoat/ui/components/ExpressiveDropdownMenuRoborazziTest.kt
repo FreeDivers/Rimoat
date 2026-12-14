@@ -14,6 +14,7 @@ import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
@@ -25,6 +26,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalSoundEffect
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.SoundEffect
@@ -36,6 +38,7 @@ import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -47,6 +50,7 @@ import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.LosslessWebPImageIoFormat
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.captureRoboImage
+import com.github.takahirom.roborazzi.captureScreenRoboImage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -54,6 +58,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -62,12 +67,20 @@ import org.qinyan.rimoat.data.BackupFileStore
 import org.qinyan.rimoat.data.RemoteRepository
 import org.qinyan.rimoat.data.ThemePreferences
 import org.qinyan.rimoat.hardware.IrTransmitterManager
+import org.qinyan.rimoat.hardware.serial.SerialDeviceOption
+import org.qinyan.rimoat.hardware.serial.SerialIrModule
+import org.qinyan.rimoat.hardware.serial.SerialIrSettings
 import org.qinyan.rimoat.i18n.AppStrings
 import org.qinyan.rimoat.ui.screens.SettingsScreen
+import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 import org.qinyan.rimoat.ui.theme.IrRemoteTheme
+import org.qinyan.rimoat.ui.theme.LocalExpressiveDialogSurface
+import org.qinyan.rimoat.ui.theme.ProvideExpressiveCanvas
+import org.qinyan.rimoat.ui.theme.ProvideExpressiveSheetSurface
 import org.qinyan.rimoat.PageViewModelFixture
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
@@ -510,5 +523,198 @@ class ExpressiveDropdownMenuRoborazziTest {
             filePath = "src/test/screenshots/expressive_anchored_menu_closed.webp",
             roborazziOptions = screenshotOptions
         )
+    }
+
+    @Test
+    fun menuSurfaceTokensStepAboveCardsAndDialogsAcrossThemes() {
+        var lightPageMenu = Color.Unspecified
+        var lightDialogMenu = Color.Unspecified
+        var lightExpected = Color.Unspecified
+        var darkPageMenu = Color.Unspecified
+        var darkPageCard = Color.Unspecified
+        var darkSheetMenu = Color.Unspecified
+        var darkDialogMenu = Color.Unspecified
+        var darkExpectedPage = Color.Unspecified
+        var darkExpectedDialog = Color.Unspecified
+        var amoledPageMenu = Color.Unspecified
+        var amoledPageCard = Color.Unspecified
+        var amoledCanvas = Color.Unspecified
+        var selectableUnselected = Color.Unspecified
+        var selectableDisabled = Color.Unspecified
+        var selectableSelected = Color.Unspecified
+        var selectableSelectedText = Color.Unspecified
+        var expectedPrimaryContainer = Color.Unspecified
+        var expectedOnPrimaryContainer = Color.Unspecified
+
+        composeRule.setContent {
+            IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                lightExpected = MaterialTheme.colorScheme.surfaceContainerLowest
+                ProvideExpressiveCanvas {
+                    lightPageMenu = ExpressiveSurface.menu
+                }
+                CompositionLocalProvider(LocalExpressiveDialogSurface provides true) {
+                    lightDialogMenu = ExpressiveSurface.menu
+                }
+            }
+            IrRemoteTheme(darkTheme = true, dynamicColor = false, pureBlackBackground = false) {
+                val scheme = MaterialTheme.colorScheme
+                darkExpectedPage = scheme.surfaceContainerHigh
+                darkExpectedDialog = scheme.surfaceContainerHighest
+                expectedPrimaryContainer = scheme.primaryContainer
+                expectedOnPrimaryContainer = scheme.onPrimaryContainer
+                ProvideExpressiveCanvas {
+                    darkPageCard = ExpressiveSurface.card
+                    darkPageMenu = ExpressiveSurface.menu
+                }
+                ProvideExpressiveSheetSurface {
+                    darkSheetMenu = ExpressiveSurface.menu
+                }
+                CompositionLocalProvider(LocalExpressiveDialogSurface provides true) {
+                    darkDialogMenu = ExpressiveSurface.menu
+                }
+                val itemColors = expressiveSelectableMenuItemColors()
+                selectableUnselected = itemColors.containerColor
+                selectableDisabled = itemColors.disabledContainerColor
+                selectableSelected = itemColors.selectedContainerColor
+                selectableSelectedText = itemColors.selectedTextColor
+            }
+            IrRemoteTheme(darkTheme = true, dynamicColor = false, pureBlackBackground = true) {
+                ProvideExpressiveCanvas {
+                    amoledCanvas = ExpressiveSurface.canvas
+                    amoledPageCard = ExpressiveSurface.card
+                    amoledPageMenu = ExpressiveSurface.menu
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        assertEquals(lightExpected, lightPageMenu)
+        assertEquals(lightExpected, lightDialogMenu)
+        assertEquals(darkExpectedPage, darkPageMenu)
+        assertEquals(darkExpectedPage, darkSheetMenu)
+        assertNotEquals(darkPageCard, darkPageMenu)
+        assertEquals(darkExpectedDialog, darkDialogMenu)
+        assertNotEquals(darkExpectedPage, darkDialogMenu)
+        assertEquals(Color.Black, amoledCanvas)
+        assertEquals(darkExpectedPage, amoledPageMenu)
+        assertNotEquals(amoledPageCard, amoledPageMenu)
+        assertEquals(Color.Transparent, selectableUnselected)
+        assertEquals(Color.Transparent, selectableDisabled)
+        assertEquals(expectedPrimaryContainer, selectableSelected)
+        assertEquals(expectedOnPrimaryContainer, selectableSelectedText)
+    }
+
+    @Test
+    fun darkSettingsDropdownSeparatesFromCardsAndUpdatesSelection() {
+        val app = RuntimeEnvironment.getApplication()
+        AppStrings.initialize(app)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val repository = RemoteRepository(app, scope)
+        runBlocking { repository.awaitLoaded() }
+        val transmitterManager = IrTransmitterManager(app, scope)
+        val themePreferences = ThemePreferences(app)
+        themePreferences.setColorMode(AppColorMode.SYSTEM)
+        val viewModel = PageViewModelFixture(
+            repository = repository,
+            transmitterManager = transmitterManager,
+            themePreferences = themePreferences,
+            backupFiles = BackupFileStore(app)
+        )
+
+        try {
+            composeRule.setContent {
+                IrRemoteTheme(darkTheme = true, dynamicColor = false, pureBlackBackground = false) {
+                    SettingsScreen(viewModel = viewModel.settings, onBack = {}, backupViewModel = viewModel.backup)
+                }
+            }
+
+            val colorModeTitle = app.getString(R.string.settings_color_mode)
+            val systemLabel = app.getString(R.string.color_mode_system)
+            val darkLabel = app.getString(R.string.color_mode_dark)
+
+            composeRule.onNodeWithText(colorModeTitle).assertIsDisplayed().performClick()
+            composeRule.waitForIdle()
+            Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+
+            composeRule.onNode(isPopup()).assertIsDisplayed()
+            composeRule.onNode(hasText(systemLabel) and hasAnyAncestor(isPopup())).assertIsSelected()
+            captureScreenRoboImage(
+                filePath = "src/test/screenshots/expressive_dropdown_settings_dark_open.webp",
+                roborazziOptions = screenshotOptions
+            )
+
+            composeRule.onNode(hasText(darkLabel) and hasAnyAncestor(isPopup())).performClick()
+            composeRule.waitForIdle()
+            composeRule.onNode(isPopup()).assertDoesNotExist()
+            assertEquals(AppColorMode.DARK, themePreferences.colorMode.value)
+        } finally {
+            transmitterManager.release()
+            runBlocking { scope.coroutineContext[Job]!!.cancelAndJoin() }
+        }
+    }
+
+    @Test
+    fun darkDialogDropdownStepsAboveDialogSurfaceAndUpdatesDevice() {
+        val app = RuntimeEnvironment.getApplication()
+        AppStrings.initialize(app)
+        val devices = listOf(
+            SerialDeviceOption(
+                deviceName = "/dev/bus/usb/001/002",
+                label = "CH340 USB Serial",
+                vendorId = 0x1A86,
+                productId = 0x7523,
+                portCount = 1,
+                granted = true,
+                serialNumber = "A1",
+                connectionId = "conn-1"
+            ),
+            SerialDeviceOption(
+                deviceName = "/dev/bus/usb/001/003",
+                label = "CP2102 IR Adapter",
+                vendorId = 0x10C4,
+                productId = 0xEA60,
+                portCount = 1,
+                granted = true,
+                serialNumber = "B2",
+                connectionId = "conn-2"
+            )
+        )
+        val saved = SerialIrSettings(
+            module = SerialIrModule.YS_IRTM,
+            vendorId = 0x1A86,
+            productId = 0x7523
+        )
+
+        composeRule.setContent {
+            IrRemoteTheme(darkTheme = true, dynamicColor = false, pureBlackBackground = false) {
+                SerialIrSettingsForm(
+                    saved = saved,
+                    devices = devices,
+                    onRequestPermission = {},
+                    onSave = { _, _ -> Result.success(Unit) },
+                    onDismiss = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNode(isDialog()).assertIsDisplayed()
+
+        val selectLabel = app.getString(R.string.control_keep_serial)
+        composeRule.onNode(hasText(selectLabel) and hasAnyAncestor(isDialog())).assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+
+        composeRule.onNode(isPopup()).assertIsDisplayed()
+        composeRule.onNode(hasText("CH340 USB Serial") and hasAnyAncestor(isPopup())).assertIsDisplayed()
+        composeRule.onNode(hasText("CP2102 IR Adapter") and hasAnyAncestor(isPopup())).assertIsDisplayed()
+        captureScreenRoboImage(
+            filePath = "src/test/screenshots/expressive_dropdown_dialog_dark_open.webp",
+            roborazziOptions = screenshotOptions
+        )
+
+        composeRule.onNode(hasText("CP2102 IR Adapter") and hasAnyAncestor(isPopup())).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNode(isPopup()).assertDoesNotExist()
+        composeRule.onNode(hasText("CP2102 IR Adapter") and hasAnyAncestor(isDialog())).assertIsDisplayed()
     }
 }

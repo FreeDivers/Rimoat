@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import org.qinyan.rimoat.data.resolveRoomName
 import org.qinyan.rimoat.ui.motion.MotionAlertDialog
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
+import org.qinyan.rimoat.ui.theme.LocalExpressiveDialogSurface
 
 @Composable
 fun RoomPickerField(
