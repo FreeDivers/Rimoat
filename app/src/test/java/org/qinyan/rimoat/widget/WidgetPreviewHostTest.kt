@@ -1,5 +1,6 @@
 package org.qinyan.rimoat.widget
 
+import org.qinyan.rimoat.i18n.R
 import android.app.Application
 import android.app.Activity
 import android.appwidget.AppWidgetHostView
@@ -45,7 +46,6 @@ import org.junit.Rule
 import org.junit.rules.ErrorCollector
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.qinyan.rimoat.R
 import org.qinyan.rimoat.testing.collectScreenshotDifference
 import org.qinyan.rimoat.data.ButtonKey
 import org.qinyan.rimoat.data.RemoteButton
@@ -77,7 +77,7 @@ class WidgetPreviewHostTest {
 
     @Test fun boundProviderRendersAsyncConfigurationPreview() = runBlocking {
         val controller = Robolectric.buildActivity(AppCompatActivity::class.java)
-        controller.get().setTheme(R.style.Theme_IrRemote)
+        controller.get().setTheme(org.qinyan.rimoat.R.style.Theme_IrRemote)
         controller.setup()
         try {
             val activity = controller.get()
@@ -128,7 +128,7 @@ class WidgetPreviewHostTest {
     @Config(sdk = [35])
     fun overflowingPreviewScrollsWithoutLaunchingActivitiesOrSendingCommands() = runBlocking {
         val controller = Robolectric.buildActivity(AppCompatActivity::class.java)
-        controller.get().setTheme(R.style.Theme_IrRemote)
+        controller.get().setTheme(org.qinyan.rimoat.R.style.Theme_IrRemote)
         controller.setup()
         try {
             val activity = controller.get()
@@ -250,12 +250,12 @@ class WidgetPreviewHostTest {
         assertTrue("Stalled compose must time out rather than hanging forever", failure is TimeoutCancellationException)
 
         val recovered = WidgetPreviewComposer.request("recovered_key_test", timeoutMs = 1_000L) {
-            android.widget.RemoteViews(RuntimeEnvironment.getApplication().packageName, R.layout.widget_error)
+            android.widget.RemoteViews(RuntimeEnvironment.getApplication().packageName, org.qinyan.rimoat.widgets.R.layout.widget_error)
         }
         assertNotNull(withTimeout(2_000L) { recovered.await() })
 
         val retriedSameKey = WidgetPreviewComposer.request("stalled_key_test", timeoutMs = 1_000L) {
-            android.widget.RemoteViews(RuntimeEnvironment.getApplication().packageName, R.layout.widget_error)
+            android.widget.RemoteViews(RuntimeEnvironment.getApplication().packageName, org.qinyan.rimoat.widgets.R.layout.widget_error)
         }
         assertNotNull(withTimeout(2_000L) { retriedSameKey.await() })
     }

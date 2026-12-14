@@ -1,5 +1,6 @@
 package org.qinyan.rimoat.ui.screens
 
+import org.qinyan.rimoat.i18n.R
 import android.app.Application
 import android.content.res.Configuration
 import androidx.compose.foundation.layout.Box
@@ -20,7 +21,6 @@ import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.qinyan.rimoat.R
 import org.qinyan.rimoat.data.*
 import org.qinyan.rimoat.hardware.IrTransmitterManager
 import org.qinyan.rimoat.i18n.AppStrings

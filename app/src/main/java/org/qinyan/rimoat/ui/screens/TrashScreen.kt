@@ -2,8 +2,8 @@
 
 package org.qinyan.rimoat.ui.screens
 
+import org.qinyan.rimoat.i18n.R
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import org.qinyan.rimoat.R
 import org.qinyan.rimoat.i18n.asString
 import org.qinyan.rimoat.i18n.rememberLocalizedDateTimeFormatter
 import androidx.compose.foundation.layout.*

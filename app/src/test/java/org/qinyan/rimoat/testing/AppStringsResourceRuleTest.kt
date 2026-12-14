@@ -1,11 +1,11 @@
 package org.qinyan.rimoat.testing
 
+import org.qinyan.rimoat.i18n.R
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
 import org.junit.runner.Description
 import org.junit.runners.model.Statement
-import org.qinyan.rimoat.R
 import org.qinyan.rimoat.i18n.AppStrings
 
 class AppStringsResourceRuleTest {

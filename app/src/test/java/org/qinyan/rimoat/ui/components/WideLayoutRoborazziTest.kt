@@ -1,5 +1,6 @@
 package org.qinyan.rimoat.ui.components
 
+import org.qinyan.rimoat.i18n.R
 import android.app.Application
 import android.os.Build
 import android.view.View
@@ -31,7 +32,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.qinyan.rimoat.R
 import org.qinyan.rimoat.i18n.AppStrings
 import org.qinyan.rimoat.ui.learning.CustomRemoteWizardUiState
 import org.qinyan.rimoat.ui.learning.KeyLearnStatus

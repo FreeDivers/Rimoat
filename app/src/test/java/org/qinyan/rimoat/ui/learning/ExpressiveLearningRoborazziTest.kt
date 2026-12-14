@@ -1,5 +1,6 @@
 package org.qinyan.rimoat.ui.learning
 
+import org.qinyan.rimoat.i18n.R
 import android.app.Application
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -41,7 +42,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.junit.rules.ErrorCollector
-import org.qinyan.rimoat.R
 import org.qinyan.rimoat.data.RemoteButton
 import org.qinyan.rimoat.hardware.IrSignal
 import org.qinyan.rimoat.hardware.learning.LearnerType

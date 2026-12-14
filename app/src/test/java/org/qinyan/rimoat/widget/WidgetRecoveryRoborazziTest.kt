@@ -1,5 +1,6 @@
 package org.qinyan.rimoat.widget
 
+import org.qinyan.rimoat.i18n.R
 import android.app.Activity
 import android.app.Application
 import android.content.Context
@@ -15,7 +16,6 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.qinyan.rimoat.R
 import org.qinyan.rimoat.data.RemoteButton
 import org.qinyan.rimoat.data.RemoteProfile
 import org.qinyan.rimoat.i18n.UiText

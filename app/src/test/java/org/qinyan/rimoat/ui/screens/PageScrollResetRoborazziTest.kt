@@ -1,5 +1,6 @@
 package org.qinyan.rimoat.ui.screens
 
+import org.qinyan.rimoat.i18n.R
 import android.app.Application
 import androidx.activity.BackEventCompat
 import androidx.activity.OnBackPressedDispatcher
@@ -61,7 +62,6 @@ import androidx.navigation3.ui.NavDisplay
 import org.qinyan.rimoat.AppBackStackOperations
 import org.qinyan.rimoat.AppScreen
 import org.qinyan.rimoat.PageViewModelFixture
-import org.qinyan.rimoat.R
 import org.qinyan.rimoat.data.DeviceCategory
 import org.qinyan.rimoat.data.RemoteButton
 import org.qinyan.rimoat.data.RemoteProfile

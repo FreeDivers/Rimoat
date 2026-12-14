@@ -14,5 +14,16 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "Rimoat"
-include(":app")
-
+include(
+    ":app",
+    ":core-data",
+    ":core-i18n",
+    ":core-ir",
+    ":core-model",
+    ":core-ui",
+    ":feature-control",
+    ":feature-home",
+    ":feature-learning",
+    ":feature-pairing",
+    ":feature-widget",
+)

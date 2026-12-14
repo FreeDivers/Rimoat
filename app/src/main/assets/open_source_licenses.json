@@ -562,6 +562,50 @@
       ]
     },
     {
+      "id": "co.touchlab:stately-concurrency-jvm:2.1.0",
+      "name": "Stately Concurrency",
+      "version": "2.1.0",
+      "license": "Apache-2.0",
+      "licenseUrl": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+      "debugOnly": false,
+      "documents": [
+        "283ea6cc2997a1a70da0049e09adf9317bb60ca1b51279b65196b83a69e1996b"
+      ]
+    },
+    {
+      "id": "co.touchlab:stately-concurrent-collections-jvm:2.1.0",
+      "name": "Stately Concurrent Collections",
+      "version": "2.1.0",
+      "license": "Apache-2.0",
+      "licenseUrl": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+      "debugOnly": false,
+      "documents": [
+        "283ea6cc2997a1a70da0049e09adf9317bb60ca1b51279b65196b83a69e1996b"
+      ]
+    },
+    {
+      "id": "co.touchlab:stately-strict-jvm:2.1.0",
+      "name": "Stately Strict",
+      "version": "2.1.0",
+      "license": "Apache-2.0",
+      "licenseUrl": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+      "debugOnly": false,
+      "documents": [
+        "283ea6cc2997a1a70da0049e09adf9317bb60ca1b51279b65196b83a69e1996b"
+      ]
+    },
+    {
+      "id": "io.insert-koin:koin-core-jvm:4.1.1",
+      "name": "Koin",
+      "version": "4.1.1",
+      "license": "Apache-2.0",
+      "licenseUrl": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+      "debugOnly": false,
+      "documents": [
+        "283ea6cc2997a1a70da0049e09adf9317bb60ca1b51279b65196b83a69e1996b"
+      ]
+    },
+    {
       "id": "com.google.guava:listenablefuture:1.0",
       "name": "Guava ListenableFuture only",
       "version": "1.0",

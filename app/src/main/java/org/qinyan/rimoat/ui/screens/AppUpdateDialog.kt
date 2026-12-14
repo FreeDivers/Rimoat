@@ -2,6 +2,7 @@
 
 package org.qinyan.rimoat.ui.screens
 
+import org.qinyan.rimoat.i18n.R
 import android.text.format.Formatter
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -32,7 +33,6 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import java.text.NumberFormat
-import org.qinyan.rimoat.R
 import org.qinyan.rimoat.data.update.AppRelease
 import org.qinyan.rimoat.data.update.AppUpdateRepository
 import org.qinyan.rimoat.data.update.ReleaseAsset

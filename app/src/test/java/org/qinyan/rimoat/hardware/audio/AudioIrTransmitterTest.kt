@@ -147,7 +147,7 @@ class AudioIrTransmitterTest {
         val result = transmitter.transmit(sampleSignal())
 
         assertTrue("Expected failure when STREAM_MUSIC volume is 0", result.isFailure)
-        assertEquals(app.getString(org.qinyan.rimoat.R.string.msg_audio_volume_muted), result.exceptionOrNull()?.message)
+        assertEquals(app.getString(org.qinyan.rimoat.i18n.R.string.msg_audio_volume_muted), result.exceptionOrNull()?.message)
         assertEquals("AudioTrack must not play when volume is 0", 0, FakeAudioTrackShadow.playCount.get())
         assertNull(shadowOf(audioManager).lastAudioFocusRequest)
     }
@@ -161,7 +161,7 @@ class AudioIrTransmitterTest {
         val result = transmitter.transmit(sampleSignal())
 
         assertTrue("Expected failure when STREAM_MUSIC is muted", result.isFailure)
-        assertEquals(app.getString(org.qinyan.rimoat.R.string.msg_audio_volume_muted), result.exceptionOrNull()?.message)
+        assertEquals(app.getString(org.qinyan.rimoat.i18n.R.string.msg_audio_volume_muted), result.exceptionOrNull()?.message)
         assertEquals("AudioTrack must not play when media stream is muted", 0, FakeAudioTrackShadow.playCount.get())
         assertNull(shadowOf(audioManager).lastAudioFocusRequest)
     }
@@ -191,7 +191,7 @@ class AudioIrTransmitterTest {
         val result = transmitter.transmit(sampleSignal())
 
         assertTrue("Expected failure when audio focus request is denied", result.isFailure)
-        assertEquals(app.getString(org.qinyan.rimoat.R.string.msg_audio_focus_denied), result.exceptionOrNull()?.message)
+        assertEquals(app.getString(org.qinyan.rimoat.i18n.R.string.msg_audio_focus_denied), result.exceptionOrNull()?.message)
         assertEquals("AudioTrack must not play when audio focus is denied", 0, FakeAudioTrackShadow.playCount.get())
         assertNotNull(shadowOf(audioManager).lastAudioFocusRequest)
     }

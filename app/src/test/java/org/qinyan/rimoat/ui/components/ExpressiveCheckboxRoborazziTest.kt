@@ -1,5 +1,6 @@
 package org.qinyan.rimoat.ui.components
 
+import org.qinyan.rimoat.i18n.R
 import android.app.Application
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -53,7 +54,6 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.qinyan.rimoat.R
 import org.qinyan.rimoat.data.DeviceCategory
 import org.qinyan.rimoat.data.ImportDocument
 import org.qinyan.rimoat.data.PortablePreferences

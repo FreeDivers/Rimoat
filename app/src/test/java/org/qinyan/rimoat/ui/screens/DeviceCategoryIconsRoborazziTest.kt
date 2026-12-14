@@ -1,5 +1,6 @@
 package org.qinyan.rimoat.ui.screens
 
+import org.qinyan.rimoat.i18n.R
 import android.app.Activity
 import android.app.Application
 import android.database.sqlite.SQLiteDatabase
@@ -32,7 +33,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.junit.rules.ErrorCollector
 import org.qinyan.rimoat.testing.collectScreenshotDifference
-import org.qinyan.rimoat.R
 import org.qinyan.rimoat.data.*
 import org.qinyan.rimoat.data.db.IrDatabaseRepository
 import org.qinyan.rimoat.hardware.IrTransmitterManager

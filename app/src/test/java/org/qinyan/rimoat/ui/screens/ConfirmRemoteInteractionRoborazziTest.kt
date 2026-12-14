@@ -1,5 +1,6 @@
 package org.qinyan.rimoat.ui.screens
 
+import org.qinyan.rimoat.i18n.R
 import android.app.Application
 import android.provider.Settings
 import androidx.compose.foundation.layout.fillMaxSize
@@ -40,6 +41,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewmodel.ViewModelStoreProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.test.core.app.ActivityScenario
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
@@ -60,8 +62,13 @@ import org.junit.Test
 import org.junit.rules.ErrorCollector
 import org.junit.runner.RunWith
 import org.qinyan.rimoat.IrRemoteApplication
+import org.qinyan.rimoat.repository
+import org.qinyan.rimoat.learnerManager
+import org.qinyan.rimoat.themePreferences
 import org.qinyan.rimoat.MainActivity
-import org.qinyan.rimoat.R
+import org.qinyan.rimoat.AppScreen
+import org.qinyan.rimoat.NAV_VIEW_MODEL_STORE_KEY
+import org.qinyan.rimoat.navContentKey
 import org.qinyan.rimoat.data.AppColorMode
 import org.qinyan.rimoat.data.DeviceCategory
 import org.qinyan.rimoat.data.RemoteButton
@@ -424,6 +431,22 @@ class ConfirmAndFlyInNavRoborazziTest {
         }
     }
 
+    private fun awaitHomeResult(home: RemoteListViewModel, name: String) {
+        // ResultEffect is delivered when the home entry re-enters composition.
+        compose.waitUntil(10_000) {
+            Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            compose.mainClock.advanceTimeByFrame()
+            app.repository.remotes.value.any { it.name == name } &&
+                home.filteredRemotes.value.any { it.name == name }
+        }
+    }
+
+    private fun MainActivity.homeViewModel(): RemoteListViewModel {
+        val stores = ViewModelStoreProvider(viewModelStore, NAV_VIEW_MODEL_STORE_KEY)
+        val owner = stores.getOrCreateOwner(AppScreen.RemoteList.navContentKey())
+        return ViewModelProvider(owner)[RemoteListViewModel::class.java]
+    }
+
     private fun navigateFromEmptyHomeToCatalogConfirm(
         categoryText: String = app.getString(R.string.screen_category_tv),
         brandText: String = "索尼"
@@ -505,7 +528,7 @@ class ConfirmAndFlyInNavRoborazziTest {
             }
             lateinit var homeVm: RemoteListViewModel
             scenario.onActivity { activity ->
-                homeVm = ViewModelProvider(activity)[RemoteListViewModel::class.java]
+                homeVm = activity.homeViewModel()
             }
             compose.runOnIdle {
                 homeVm.setSearchQuery("不匹配关键词")
@@ -523,18 +546,7 @@ class ConfirmAndFlyInNavRoborazziTest {
             compose.mainClock.autoAdvance = false
             try {
                 compose.onNodeWithText(app.getString(R.string.screen_save)).performScrollTo().performClick()
-                val ioDeadline = System.currentTimeMillis() + 10_000L
-                while (
-                    app.repository.remotes.value.none { it.name == "全新客厅电视" } ||
-                    homeVm.filteredRemotes.value.none { it.name == "全新客厅电视" }
-                ) {
-                    if (System.currentTimeMillis() > ioDeadline) {
-                        throw AssertionError("Timed out waiting for saved remote to enter filteredRemotes")
-                    }
-                    Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
-                    compose.waitForIdle()
-                    Thread.sleep(10)
-                }
+                awaitHomeResult(homeVm, "全新客厅电视")
                 val overlayDeadline = System.currentTimeMillis() + 5_000L
                 while (compose.onAllNodesWithTag("shared_flight_card_overlay").fetchSemanticsNodes().isEmpty()) {
                     if (System.currentTimeMillis() > overlayDeadline) {
@@ -604,7 +616,7 @@ class ConfirmAndFlyInNavRoborazziTest {
             }
             lateinit var homeVm: RemoteListViewModel
             scenario.onActivity { activity ->
-                homeVm = ViewModelProvider(activity)[RemoteListViewModel::class.java]
+                homeVm = activity.homeViewModel()
             }
             compose.runOnIdle { homeVm.setRecentFirst(true) }
             compose.waitForIdle()
@@ -724,7 +736,7 @@ class ConfirmAndFlyInNavRoborazziTest {
             }
             lateinit var homeVm: RemoteListViewModel
             scenario.onActivity { activity ->
-                homeVm = ViewModelProvider(activity)[RemoteListViewModel::class.java]
+                homeVm = activity.homeViewModel()
             }
             compose.runOnIdle {
                 homeVm.selectCategory(DeviceCategory.TV)
@@ -775,28 +787,19 @@ class ConfirmAndFlyInNavRoborazziTest {
             compose.mainClock.autoAdvance = false
             try {
                 compose.onNodeWithText(app.getString(R.string.screen_save)).performClick()
-                val ioDeadline = System.currentTimeMillis() + 10_000L
-                while (
-                    app.repository.remotes.value.none { it.name == "学习落地风扇" } ||
-                    homeVm.filteredRemotes.value.none { it.name == "学习落地风扇" }
-                ) {
-                    if (System.currentTimeMillis() > ioDeadline) {
-                        throw AssertionError("Timed out waiting for learned remote to enter filteredRemotes")
-                    }
-                    Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
-                    compose.waitForIdle()
-                    Thread.sleep(10)
-                }
-                val overlayDeadline = System.currentTimeMillis() + 5_000L
-                while (compose.onAllNodesWithTag("shared_flight_card_overlay").fetchSemanticsNodes().isEmpty()) {
-                    if (System.currentTimeMillis() > overlayDeadline) {
-                        throw AssertionError("Expected shared_flight_card_overlay to appear after learning save")
-                    }
+                awaitHomeResult(homeVm, "学习落地风扇")
+                // The new card occupies the second column. Wait for the overlay to cross
+                // halfway to its measured slot, independently of repository I/O latency.
+                val id = homeVm.filteredRemotes.value.single { it.name == "学习落地风扇" }.id
+                compose.waitUntil(5_000) {
                     compose.mainClock.advanceTimeByFrame()
-                    compose.waitForIdle()
+                    val target = compose.onAllNodesWithTag("home_remote_card_$id", useUnmergedTree = true)
+                        .fetchSemanticsNodes().singleOrNull()?.boundsInRoot
+                    val overlay = compose.onAllNodesWithTag("shared_flight_card_overlay")
+                        .fetchSemanticsNodes().singleOrNull()?.boundsInRoot
+                    target != null && overlay != null && target.left > 0f &&
+                        overlay.left >= target.left / 2 && overlay.left < target.left
                 }
-                compose.mainClock.advanceTimeBy(80)
-                compose.waitForIdle()
                 assertEquals(null, homeVm.selectedCategory.value)
                 assertEquals(null, homeVm.selectedRoom.value)
                 compose.onNodeWithTag("shared_flight_card_overlay").assertIsDisplayed()
@@ -831,7 +834,7 @@ class ConfirmAndFlyInNavRoborazziTest {
             }
             lateinit var homeVm: RemoteListViewModel
             scenario.onActivity { activity ->
-                homeVm = ViewModelProvider(activity)[RemoteListViewModel::class.java]
+                homeVm = activity.homeViewModel()
             }
 
             navigateFromEmptyHomeToCatalogConfirm()
@@ -843,18 +846,7 @@ class ConfirmAndFlyInNavRoborazziTest {
             compose.mainClock.autoAdvance = false
             try {
                 compose.onNodeWithText(app.getString(R.string.screen_save)).performScrollTo().performClick()
-                val ioDeadline = System.currentTimeMillis() + 10_000L
-                while (
-                    app.repository.remotes.value.none { it.name == "首台客厅电视" } ||
-                    homeVm.filteredRemotes.value.none { it.name == "首台客厅电视" }
-                ) {
-                    if (System.currentTimeMillis() > ioDeadline) {
-                        throw AssertionError("Timed out waiting for first saved remote to enter filteredRemotes")
-                    }
-                    Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
-                    compose.waitForIdle()
-                    Thread.sleep(10)
-                }
+                awaitHomeResult(homeVm, "首台客厅电视")
                 val overlayDeadline = System.currentTimeMillis() + 5_000L
                 while (compose.onAllNodesWithTag("shared_flight_card_overlay").fetchSemanticsNodes().isEmpty()) {
                     if (System.currentTimeMillis() > overlayDeadline) {
@@ -933,7 +925,7 @@ class ConfirmAndFlyInNavRoborazziTest {
             }
             lateinit var homeVm: RemoteListViewModel
             scenario.onActivity { activity ->
-                homeVm = ViewModelProvider(activity)[RemoteListViewModel::class.java]
+                homeVm = activity.homeViewModel()
             }
 
             navigateFromEmptyHomeToCatalogConfirm()
@@ -945,18 +937,7 @@ class ConfirmAndFlyInNavRoborazziTest {
             compose.mainClock.autoAdvance = false
             try {
                 compose.onNodeWithText(app.getString(R.string.screen_save)).performScrollTo().performClick()
-                val ioDeadline = System.currentTimeMillis() + 10_000L
-                while (
-                    app.repository.remotes.value.none { it.name == "横屏首台电视" } ||
-                    homeVm.filteredRemotes.value.none { it.name == "横屏首台电视" }
-                ) {
-                    if (System.currentTimeMillis() > ioDeadline) {
-                        throw AssertionError("Timed out waiting for landscape first remote to enter filteredRemotes")
-                    }
-                    Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
-                    compose.waitForIdle()
-                    Thread.sleep(10)
-                }
+                awaitHomeResult(homeVm, "横屏首台电视")
                 val overlayDeadline = System.currentTimeMillis() + 5_000L
                 while (compose.onAllNodesWithTag("shared_flight_card_overlay").fetchSemanticsNodes().isEmpty()) {
                     if (System.currentTimeMillis() > overlayDeadline) {

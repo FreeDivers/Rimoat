@@ -1,5 +1,6 @@
 package org.qinyan.rimoat.ui.motion
 
+import org.qinyan.rimoat.i18n.R
 import android.app.Application
 import android.content.Context
 import android.hardware.ConsumerIrManager
@@ -56,7 +57,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.qinyan.rimoat.R
 import org.qinyan.rimoat.data.ButtonKey
 import org.qinyan.rimoat.data.DeviceCategory
 import org.qinyan.rimoat.data.RemoteButton

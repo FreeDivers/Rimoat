@@ -1,5 +1,6 @@
 package org.qinyan.rimoat.ui.screens
 
+import org.qinyan.rimoat.i18n.R
 import android.app.Application
 import android.os.Looper
 import androidx.activity.ComponentActivity
@@ -43,7 +44,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.ErrorCollector
 import org.junit.runner.RunWith
-import org.qinyan.rimoat.R
 import org.qinyan.rimoat.data.ApplianceType
 import org.qinyan.rimoat.data.BackupFileStore
 import org.qinyan.rimoat.data.DeviceCategory

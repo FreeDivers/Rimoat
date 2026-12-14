@@ -1,5 +1,6 @@
 package org.qinyan.rimoat.ui.screens
 
+import org.qinyan.rimoat.i18n.R
 import android.app.Application
 import android.content.ContextWrapper
 import androidx.compose.runtime.mutableStateOf
@@ -48,7 +49,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.qinyan.rimoat.R
 import org.qinyan.rimoat.data.ButtonKey
 import org.qinyan.rimoat.data.AcAction
 import org.qinyan.rimoat.data.buttonKey

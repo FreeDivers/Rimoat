@@ -1,5 +1,6 @@
 package org.qinyan.rimoat.ui.components
 
+import org.qinyan.rimoat.i18n.R
 import android.app.Application
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -56,7 +57,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.qinyan.rimoat.R
 import org.qinyan.rimoat.data.AppColorMode
 import org.qinyan.rimoat.data.BackupFileStore
 import org.qinyan.rimoat.data.RemoteRepository

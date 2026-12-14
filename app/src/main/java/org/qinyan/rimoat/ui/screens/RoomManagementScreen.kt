@@ -2,12 +2,12 @@
 
 package org.qinyan.rimoat.ui.screens
 
+import org.qinyan.rimoat.i18n.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.fillMaxHeight
 import org.qinyan.rimoat.ui.components.contentWidth
 import org.qinyan.rimoat.ui.components.rememberContentTopAppBarScrollBehavior
-import org.qinyan.rimoat.R
 import org.qinyan.rimoat.i18n.asString
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll

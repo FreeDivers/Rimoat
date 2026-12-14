@@ -1,5 +1,6 @@
 package org.qinyan.rimoat
 
+import org.qinyan.rimoat.i18n.R
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.os.Build

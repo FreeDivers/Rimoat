@@ -1,5 +1,6 @@
 package org.qinyan.rimoat.widget
 
+import org.qinyan.rimoat.i18n.R
 import android.app.Activity
 import android.app.Application
 import android.app.PendingIntent
@@ -47,7 +48,6 @@ import org.qinyan.rimoat.data.RemoteButton
 import org.qinyan.rimoat.data.RemoteProfile
 import org.qinyan.rimoat.i18n.AppStrings
 import org.qinyan.rimoat.i18n.labelRes
-import org.qinyan.rimoat.R
 import org.qinyan.rimoat.ui.theme.IrRemoteTheme
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner

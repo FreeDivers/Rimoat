@@ -1,5 +1,6 @@
 package org.qinyan.rimoat.ui.components
 
+import org.qinyan.rimoat.i18n.R
 import android.app.Application
 import android.content.Context
 import android.view.View
@@ -47,7 +48,6 @@ import org.junit.Test
 import org.junit.rules.ErrorCollector
 import org.junit.runner.RunWith
 import org.qinyan.rimoat.PageViewModelFixture
-import org.qinyan.rimoat.R
 import org.qinyan.rimoat.data.BackupFileStore
 import org.qinyan.rimoat.data.ExternalUsbPermissionMode
 import org.qinyan.rimoat.data.RemoteRepository

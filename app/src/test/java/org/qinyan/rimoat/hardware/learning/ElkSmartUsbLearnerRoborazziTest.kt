@@ -1,5 +1,6 @@
 package org.qinyan.rimoat.hardware.learning
 
+import org.qinyan.rimoat.i18n.R
 import android.app.Application
 import android.content.Context
 import android.hardware.usb.UsbConstants
@@ -35,7 +36,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.ErrorCollector
 import org.junit.runner.RunWith
-import org.qinyan.rimoat.R
 import org.qinyan.rimoat.testing.collectScreenshotDifference
 import org.qinyan.rimoat.data.RemoteButton
 import org.qinyan.rimoat.hardware.IrSignal

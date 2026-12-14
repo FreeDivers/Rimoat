@@ -1,5 +1,6 @@
 package org.qinyan.rimoat
 
+import org.qinyan.rimoat.i18n.R
 import org.qinyan.rimoat.data.AcTimerOptions
 import org.qinyan.rimoat.ui.components.timerPresets
 import org.qinyan.rimoat.i18n.timerTargetDayResource

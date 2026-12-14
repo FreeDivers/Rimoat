@@ -2,6 +2,7 @@
 
 package org.qinyan.rimoat.ui.screens
 
+import org.qinyan.rimoat.i18n.R
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import android.content.pm.ApplicationInfo
 import androidx.compose.foundation.clickable
@@ -40,7 +41,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
-import org.qinyan.rimoat.R
 import org.qinyan.rimoat.data.OpenSourceLicenseCatalog
 import org.qinyan.rimoat.data.OpenSourceLibrary
 import androidx.compose.ui.tooling.preview.Preview

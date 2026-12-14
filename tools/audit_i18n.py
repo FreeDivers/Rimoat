@@ -17,8 +17,8 @@ import xml.etree.ElementTree as ET
 import zlib
 
 ROOT = Path(__file__).resolve().parents[1]
-RES = ROOT / "app/src/main/res"
-SOURCE = ROOT / "app/src/main/java/org/qinyan/rimoat"
+RES = ROOT / "core-i18n/src/main/res"
+SOURCES = sorted(ROOT.glob("*/src/main/java/org/qinyan/rimoat"))
 LOCALES = ("values", "values-en", "values-zh", "values-b+zh+Hant", "values-ja")
 EXPECTED_TAGS = {"zh-CN", "zh-Hant", "en", "ja"}
 HAN = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff]")
@@ -125,7 +125,7 @@ def audit_resources(errors):
                                    "quantity": quantity, "expected": expected, "actual": actual})
     reference_count = 0
     source_files = 0
-    for path in sorted((ROOT / "app/src").rglob("*.kt")):
+    for path in sorted(ROOT.glob("*/src/*/java/**/*.kt")):
         source_files += 1
         for line, text in enumerate(path.read_text(encoding="utf-8-sig").splitlines(), 1):
             for kind, name in REFERENCE.findall(text):
@@ -133,7 +133,7 @@ def audit_resources(errors):
                 key = kind + "/" + name
                 if key not in baseline:
                     errors.append({"kind": "missing_source_resource", "file": relative(path), "line": line, "key": key})
-    config = RES / "xml/locales_config.xml"
+    config = ROOT / "app/src/main/res/xml/locales_config.xml"
     configured = [element.attrib["{http://schemas.android.com/apk/res/android}name"] for element in ET.parse(config).getroot()]
     if set(configured) != EXPECTED_TAGS or len(configured) != len(EXPECTED_TAGS):
         errors.append({"kind": "locale_config", "expected": sorted(EXPECTED_TAGS), "actual": configured})
@@ -171,12 +171,12 @@ def audit_resources(errors):
 
 def catalog_translation_maps():
     """Read the narrow Kotlin mapping declarations instead of duplicating the catalog taxonomy."""
-    legacy = (SOURCE / "data/LegacyLabelMap.kt").read_text("utf-8")
-    labels = (SOURCE / "i18n/ButtonKeyLabels.kt").read_text("utf-8")
+    legacy = (ROOT / "core-data/src/main/java/org/qinyan/rimoat/data/LegacyLabelMap.kt").read_text("utf-8")
+    labels = (ROOT / "core-i18n/src/main/java/org/qinyan/rimoat/i18n/ButtonKeyLabels.kt").read_text("utf-8")
     resources = dict(re.findall(r'ButtonKey\.(\w+)\s*->\s*R\.string\.(\w+)', labels))
     translated = {label: resources[key] for label, key in
                   re.findall(r'"([^"\n]+)"\s+to\s+ButtonKey\.(\w+)', legacy) if key in resources}
-    catalog_labels = (SOURCE / "i18n/CatalogKeyLabels.kt").read_text("utf-8")
+    catalog_labels = (ROOT / "core-i18n/src/main/java/org/qinyan/rimoat/i18n/CatalogKeyLabels.kt").read_text("utf-8")
     fallback_resources = dict(re.findall(
         r'CatalogFallbackLabel\.(\w+)\s*->\s*R\.string\.(\w+)', catalog_labels))
     translated.update({label: fallback_resources[key] for label, key in re.findall(
@@ -260,7 +260,7 @@ def audit_ui_i18n_counts(bundles, errors):
     app_strings_literal_argument = 0
     app_strings_chinese_fallback = 0
     localized_label_chinese_literal = 0
-    for path in sorted(SOURCE.rglob("*.kt")):
+    for path in sorted(f for source in SOURCES for f in source.rglob("*.kt")):
         cleaned = strip_kotlin_comments(path.read_text(encoding="utf-8-sig"))
         for match in APP_STRINGS_LITERAL_ARGUMENT.finditer(cleaned):
             app_strings_literal_argument += 1
@@ -293,7 +293,7 @@ def audit_ui_i18n_counts(bundles, errors):
     ui_and_widget_literals = {}
     for scope in ("ui", "widget"):
         count = 0
-        for path in sorted((SOURCE / scope).rglob("*.kt")):
+        for path in sorted(f for source in SOURCES for f in (source / scope).rglob("*.kt")):
             for literal in kotlin_string_literals(path.read_text(encoding="utf-8-sig")):
                 if HAN.search(literal):
                     count += 1

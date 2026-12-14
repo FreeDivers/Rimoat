@@ -1,5 +1,6 @@
 package org.qinyan.rimoat
 
+import org.qinyan.rimoat.i18n.R
 import android.app.Application
 import android.content.res.Configuration
 import android.icu.text.MeasureFormat

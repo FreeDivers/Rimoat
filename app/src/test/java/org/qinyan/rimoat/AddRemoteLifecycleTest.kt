@@ -1,5 +1,6 @@
 package org.qinyan.rimoat
 
+import org.qinyan.rimoat.i18n.R
 import android.app.Application
 import android.content.Context
 import android.content.ContextWrapper
@@ -175,6 +176,11 @@ class AddRemoteLifecycleTest {
         var buildProfileGate: CompletableDeferred<Unit>? = null
         var buildProfileErrorGate: CompletableDeferred<Throwable>? = null
         var testGate: CompletableDeferred<Unit>? = null
+        var brandCategoryQueries = 0
+        override suspend fun getCategoriesForBrand(brandIdx: Int): List<IrCategory> {
+            check(++brandCategoryQueries == 1)
+            return emptyList()
+        }
         override suspend fun getCategories() = categoriesAction()
         override suspend fun getBrandsForCategory(categoryId: Int, searchQuery: String) =
             brands.getOrPut(searchQuery) { CompletableDeferred() }.await()
@@ -200,7 +206,22 @@ class AddRemoteLifecycleTest {
         }
     }
 
-    private fun scenario(block: suspend TestScope.(AddRemoteViewModel, Catalog) -> Unit) = runTest {
+    @Test fun missingInitialBrandReturnsToCategoryPicker() = scenario(
+        initialBrand = IrBrand(1, "测试", "Test", "test", 1)
+    ) { vm, catalog ->
+        assertEquals(1, catalog.brandCategoryQueries)
+        val state = vm.uiState.value
+        assertFalse(state.isLoading)
+        assertNull(state.lockedBrand)
+        assertNull(state.selectedBrand)
+        assertEquals(AddRemoteStep.CATEGORY, state.step)
+        assertEquals(listOf(catalog.category), state.categories)
+    }
+
+    private fun scenario(
+        initialBrand: IrBrand? = null,
+        block: suspend TestScope.(AddRemoteViewModel, Catalog) -> Unit
+    ) = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val dir = Files.createTempDirectory("add-remote-").toFile()
         val context = createTestContext(dir)
@@ -211,7 +232,7 @@ class AddRemoteLifecycleTest {
             val catalog = Catalog()
             val repository = RemoteRepository(context, backgroundScope).also { repo = it }
             val transmitter = IrTransmitterManager(context, backgroundScope).also { manager = it }
-            val vm = AddRemoteViewModel(catalog, repository, transmitter)
+            val vm = AddRemoteViewModel(catalog, repository, transmitter, initialBrand = initialBrand)
             store.put("add", vm)
             runCurrent()
             block(vm, catalog)

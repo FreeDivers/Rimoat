@@ -7,7 +7,7 @@ import struct
 
 
 ROOT = Path(__file__).resolve().parents[1]
-RES = ROOT / "app/src/main/res"
+RES = ROOT / "feature-widget/src/main/res"
 SCREENSHOTS = ROOT / "app/src/test/screenshots"
 LANGUAGES = {"en": "en", "ja": "ja", "hans": "zh", "hant": "b+zh+Hant"}
 SIZES = {"single": (384, 192), "panel": (480, 432), "status": (480, 432)}
