@@ -1,19 +1,13 @@
 ### 简体中文
 
-- 操控电视和投影仪时，你可以切换为触控板模式。
-- 在遥控界面，你可以直接用手机音量键调节音量或空调温度。
-- 在首页，你可以直接搜索遥控器、房间和品牌。
-- 你可以在设置中自定义桌面快捷方式。
-- 你可以导入或导出 Flipper `.ir` 等常见红外文件。
-- 接入外置红外设备时，你可以更方便地完成授权与连接。
-- 整体界面动效与流畅度进一步提升，带来更顺手的使用体验。
+- 首页改为单手网格布局与底部悬浮工具栏，筛选菜单整合房间、分类与排序。
+- 搜索栏移至键盘上方，优化展开与返回过渡动效。
+- 新增首页卡片副标题设置与卡片编辑子菜单。
+- 优化菜单对比度、页面切换、更新弹窗响应与运行稳定性。
 
 ### English
 
-- You can switch to touchpad mode when controlling TVs and projectors.
-- Use your phone's volume buttons to adjust volume or AC temperature on remote screens.
-- Search directly for remotes, rooms, and brands from the home screen.
-- Customize your launcher shortcuts in Settings.
-- Import and export Flipper `.ir` and other common IR files.
-- Connecting and authorizing external IR devices is now more convenient.
-- Enjoy smoother animations, better performance, and UI polish across the app.
+- Updated the home screen to a one-handed grid with a bottom floating toolbar and unified filter menu.
+- Moved the search bar above the keyboard and improved expand and back transitions.
+- Added home card subtitle settings and a card Edit submenu.
+- Improved menu contrast, page transitions, update dialog responsiveness, and stability.
