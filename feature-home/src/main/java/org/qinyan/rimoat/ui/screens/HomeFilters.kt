@@ -71,8 +71,10 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import kotlin.math.roundToInt
+import org.qinyan.rimoat.data.ApplianceType
 import org.qinyan.rimoat.data.DeviceCategory
 import org.qinyan.rimoat.i18n.homeLabelRes
+import org.qinyan.rimoat.ui.learning.label
 import org.qinyan.rimoat.ui.motion.AppMotion
 import org.qinyan.rimoat.ui.motion.isLifecycleResumed
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
@@ -100,6 +102,38 @@ internal val homeCategoryOptions = listOf(
 
 internal val remoteCategoryFilters = homeCategoryOptions.map { it.category }
 
+internal sealed interface HomeApplianceFilterOption {
+    data object All : HomeApplianceFilterOption
+    data class BroadCategory(val category: DeviceCategory) : HomeApplianceFilterOption
+    data class SpecificType(val applianceType: ApplianceType) : HomeApplianceFilterOption
+}
+
+internal fun buildHomeApplianceFilterOptions(
+    specificApplianceTypesByCategory: Map<DeviceCategory, List<ApplianceType>>,
+    selectedApplianceType: ApplianceType? = null
+): List<HomeApplianceFilterOption> = buildList {
+    add(HomeApplianceFilterOption.All)
+    homeCategoryOptions.forEach { option ->
+        val category = option.category ?: return@forEach
+        add(HomeApplianceFilterOption.BroadCategory(category))
+        val subtypes = buildList {
+            specificApplianceTypesByCategory[category].orEmpty()
+                .filter { it.isSpecificSubtype && it.category == category }
+                .forEach(::add)
+            if (selectedApplianceType != null &&
+                selectedApplianceType.isSpecificSubtype &&
+                selectedApplianceType.category == category &&
+                selectedApplianceType !in this
+            ) {
+                add(selectedApplianceType)
+            }
+        }.distinct().sortedBy { it.ordinal }
+        subtypes.forEach { subtype ->
+            add(HomeApplianceFilterOption.SpecificType(subtype))
+        }
+    }
+}
+
 internal val HomeFloatingToolbarHeight = FloatingToolbarDefaults.ContainerSize
 private val HomeCollapsedToolbarHeight = 44.dp
 private val HomeFloatingToolbarElevation = 6.dp
@@ -125,15 +159,19 @@ internal fun homeTopBarSubtitle(
     filteredCount: Int,
     selectedRoom: String?,
     selectedCategory: DeviceCategory?,
-    recentFirst: Boolean
+    recentFirst: Boolean,
+    selectedApplianceType: ApplianceType? = null
 ): String? {
     if (trulyEmpty) return null
-    val hasFilter = selectedRoom != null || selectedCategory != null
+    val hasFilter = selectedRoom != null || selectedCategory != null || selectedApplianceType != null
     val displayedCount = if (hasFilter) filteredCount else allCount
     val countText = stringResource(R.string.screen_remote_count, displayedCount)
     val parts = buildList {
         if (selectedRoom != null) add(selectedRoom)
-        if (selectedCategory != null) add(stringResource(selectedCategory.homeLabelRes))
+        when {
+            selectedApplianceType != null -> add(selectedApplianceType.label())
+            selectedCategory != null -> add(stringResource(selectedCategory.homeLabelRes))
+        }
         if (recentFirst) add(stringResource(R.string.screen_recent))
         add(countText)
     }
@@ -179,6 +217,9 @@ internal fun HomeBottomFloatingToolbar(
     isSearchDialogHoldingForIme: () -> Boolean = { false },
     onSearchBoundsChanged: (IntRect) -> Unit = {},
     onSearchMetricsChanged: (CollapsedSearchMetrics) -> Unit = {},
+    selectedApplianceType: ApplianceType? = null,
+    specificApplianceTypesByCategory: Map<DeviceCategory, List<ApplianceType>> = emptyMap(),
+    onSelectApplianceType: (ApplianceType?) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val screenActive = isLifecycleResumed()
@@ -446,6 +487,13 @@ internal fun HomeBottomFloatingToolbar(
                                         activeSubmenu = null
                                         showFilterMenu = false
                                         onResetFilters()
+                                    },
+                                    selectedApplianceType = selectedApplianceType,
+                                    specificApplianceTypesByCategory = specificApplianceTypesByCategory,
+                                    onSelectApplianceType = { applianceType ->
+                                        activeSubmenu = null
+                                        showFilterMenu = false
+                                        onSelectApplianceType(applianceType)
                                     }
                                 )
                             }

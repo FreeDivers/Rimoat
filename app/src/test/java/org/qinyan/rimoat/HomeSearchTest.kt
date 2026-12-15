@@ -29,10 +29,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.qinyan.rimoat.data.ApplianceType
 import org.qinyan.rimoat.data.DeviceCategory
 import org.qinyan.rimoat.data.RemoteButton
 import org.qinyan.rimoat.data.RemoteProfile
 import org.qinyan.rimoat.data.RemoteRepository
+import org.qinyan.rimoat.data.effectiveApplianceType
+import org.qinyan.rimoat.data.effectiveCategory
 import org.qinyan.rimoat.data.expandSearchQueries
 import org.qinyan.rimoat.data.matchingJapaneseBrandIds
 import org.qinyan.rimoat.data.normalizeHiraganaToKatakana
@@ -42,6 +45,8 @@ import org.qinyan.rimoat.data.db.IrCategory
 import org.qinyan.rimoat.data.db.IrRemoteModel
 import org.qinyan.rimoat.hardware.IrTransmitterManager
 import org.qinyan.rimoat.ui.motion.backPreview
+import org.qinyan.rimoat.ui.screens.HomeApplianceFilterOption
+import org.qinyan.rimoat.ui.screens.buildHomeApplianceFilterOptions
 import org.qinyan.rimoat.ui.viewmodel.AddRemoteStep
 import org.qinyan.rimoat.ui.viewmodel.AddRemoteViewModel
 import org.qinyan.rimoat.ui.viewmodel.HomeSearchFilter
@@ -480,6 +485,552 @@ class HomeSearchTest {
             assertNull(vmCold.uiState.value.lockedBrand)
             assertEquals(allCategories, vmCold.uiState.value.categories)
             assertFalse(vmCold.uiState.value.isLoading)
+        } finally {
+            withContext(NonCancellable) {
+                clearViewModelsAndAwait(store, dispatcher)
+                managerRef?.release()
+                repoScope.coroutineContext[Job]!!.cancelAndJoin()
+                repoRef?.close()
+                Dispatchers.resetMain()
+                dir.deleteRecursively()
+            }
+        }
+    }
+
+    @Test
+    fun effectiveApplianceTypeResolvesExplicitLegacyPrefixAndCategoryFallback() {
+        val explicit = RemoteProfile(
+            id = "explicit",
+            name = "客厅盒子",
+            category = DeviceCategory.TV,
+            applianceType = ApplianceType.SET_TOP_BOX,
+            sourceRemoteId = "R_tv_59_1"
+        )
+        assertEquals(ApplianceType.SET_TOP_BOX, explicit.effectiveApplianceType())
+        assertEquals(DeviceCategory.TV, explicit.effectiveCategory())
+
+        val legacyPrefixes = mapOf(
+            "R_stb_42_1" to ApplianceType.SET_TOP_BOX,
+            "R_compat_stb_42_1" to ApplianceType.SET_TOP_BOX,
+            "R_box_8_2" to ApplianceType.STREAMING_BOX,
+            "R_spec_box_8_2" to ApplianceType.STREAMING_BOX,
+            "R_ipt_3_1" to ApplianceType.IPTV,
+            "R_dvd_1_1" to ApplianceType.DVD,
+            "R_cam_5_1" to ApplianceType.CAMERA,
+            "R_light_9_1" to ApplianceType.LIGHT,
+            "R_tv_59_1" to ApplianceType.TV,
+            "R_air_25_1" to ApplianceType.AC,
+            "R_fan_1_1" to ApplianceType.FAN,
+            "R_amp_2_1" to ApplianceType.AUDIO,
+            "R_pjt_4_1" to ApplianceType.PROJECTOR
+        )
+        legacyPrefixes.forEach { (sourceId, expected) ->
+            val legacy = RemoteProfile(
+                id = "legacy_$sourceId",
+                name = "Old Remote",
+                category = DeviceCategory.CUSTOM,
+                applianceType = null,
+                sourceRemoteId = sourceId
+            )
+            assertEquals("Expected $sourceId -> $expected", expected, legacy.effectiveApplianceType())
+            assertEquals(expected.category, legacy.effectiveCategory())
+        }
+
+        val buttonFallback = RemoteProfile(
+            id = "button_fallback",
+            name = "Legacy Camera",
+            category = DeviceCategory.CUSTOM,
+            applianceType = null,
+            sourceRemoteId = null,
+            buttons = listOf(RemoteButton(id = "R_cam_12_1_800_1234", label = "Shutter"))
+        )
+        assertEquals(ApplianceType.CAMERA, buttonFallback.effectiveApplianceType())
+
+        val emptyTypeTv = RemoteProfile(
+            id = "empty_tv",
+            name = "Old TV",
+            category = DeviceCategory.TV,
+            applianceType = null,
+            sourceRemoteId = null
+        )
+        assertEquals(ApplianceType.TV, emptyTypeTv.effectiveApplianceType())
+
+        val unknownPrefix = RemoteProfile(
+            id = "unknown_prefix",
+            name = "Unknown",
+            category = DeviceCategory.AUDIO,
+            applianceType = null,
+            sourceRemoteId = "R_unknown_9_1"
+        )
+        assertEquals(ApplianceType.AUDIO, unknownPrefix.effectiveApplianceType())
+
+        val options = buildHomeApplianceFilterOptions(
+            specificApplianceTypesByCategory = mapOf(
+                DeviceCategory.TV to listOf(ApplianceType.SET_TOP_BOX),
+                DeviceCategory.CUSTOM to listOf(ApplianceType.CAMERA)
+            )
+        )
+        assertEquals(
+            listOf(
+                HomeApplianceFilterOption.All,
+                HomeApplianceFilterOption.BroadCategory(DeviceCategory.TV),
+                HomeApplianceFilterOption.SpecificType(ApplianceType.SET_TOP_BOX),
+                HomeApplianceFilterOption.BroadCategory(DeviceCategory.AC),
+                HomeApplianceFilterOption.BroadCategory(DeviceCategory.FAN),
+                HomeApplianceFilterOption.BroadCategory(DeviceCategory.PROJECTOR),
+                HomeApplianceFilterOption.BroadCategory(DeviceCategory.AUDIO),
+                HomeApplianceFilterOption.BroadCategory(DeviceCategory.CUSTOM),
+                HomeApplianceFilterOption.SpecificType(ApplianceType.CAMERA)
+            ),
+            options
+        )
+    }
+
+    @Test
+    fun renamedSetTopBoxSearchDeduplicatesAndIsolatesFromSameRoomTvAndCamera() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        val dir = Files.createTempDirectory("home-appliance-search-test-").toFile()
+        val store = ViewModelStore()
+        val repoScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        var repoRef: RemoteRepository? = null
+        var managerRef: IrTransmitterManager? = null
+        try {
+            val context = createTestContext(dir)
+            val repo = RemoteRepository(context, repoScope).also { repoRef = it }
+            repo.awaitLoaded()
+            repo.editRoom(null, "客厅")
+            repo.editRoom(null, "卧室")
+            repo.editRoom(null, "书房")
+
+            val stbLiving = RemoteProfile(
+                id = "stb_living",
+                name = "小米 机顶盒",
+                brand = "小米",
+                brandIdx = 483,
+                category = DeviceCategory.TV,
+                applianceType = ApplianceType.SET_TOP_BOX,
+                room = "客厅"
+            )
+            val tvLiving = RemoteProfile(
+                id = "tv_living",
+                name = "客厅电视",
+                brand = "索尼",
+                brandIdx = 59,
+                category = DeviceCategory.TV,
+                applianceType = ApplianceType.TV,
+                room = "客厅"
+            )
+            val legacyStbBedroom = RemoteProfile(
+                id = "stb_bed",
+                name = "卧室盒子",
+                brand = "华为",
+                category = DeviceCategory.TV,
+                applianceType = null,
+                sourceRemoteId = "R_stb_30_1",
+                room = "卧室"
+            )
+            val cameraStudy = RemoteProfile(
+                id = "cam_study",
+                name = "书房微单",
+                brand = "佳能",
+                category = DeviceCategory.CUSTOM,
+                applianceType = ApplianceType.CAMERA,
+                room = "书房",
+                isFavorite = true
+            )
+            val emptyTypeCustom = RemoteProfile(
+                id = "custom_empty",
+                name = "书房万能",
+                brand = "",
+                category = DeviceCategory.CUSTOM,
+                applianceType = null,
+                sourceRemoteId = null,
+                room = "书房"
+            )
+            listOf(stbLiving, tvLiving, legacyStbBedroom, cameraStudy, emptyTypeCustom).forEach { repo.saveRemote(it) }
+            // Rename the set-top box to "客厅盒子" while keeping its stable SET_TOP_BOX identity.
+            repo.updateName("stb_living", "客厅盒子")
+
+            val manager = IrTransmitterManager(context, repoScope).also { managerRef = it }
+            val vm = RemoteListViewModel(
+                repository = repo,
+                transmitterManager = manager,
+                brandSearchDebounceMs = 0L
+            ).also { store.put("home", it) }
+
+            val collectors = listOf(
+                backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.filteredRemotes.collect {} },
+                backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.searchResults.collect {} },
+                backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.availableSpecificApplianceTypes.collect {} },
+                backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.availableSearchApplianceTypes.collect {} }
+            )
+            runCurrent()
+
+            vm.setSearchLabels(
+                categories = mapOf(
+                    DeviceCategory.TV to "电视",
+                    DeviceCategory.AC to "空调",
+                    DeviceCategory.FAN to "风扇",
+                    DeviceCategory.PROJECTOR to "投影仪",
+                    DeviceCategory.AUDIO to "音响",
+                    DeviceCategory.CUSTOM to "自定义"
+                ),
+                applianceTypes = mapOf(
+                    ApplianceType.TV to "电视",
+                    ApplianceType.AC to "空调",
+                    ApplianceType.FAN to "风扇",
+                    ApplianceType.AUDIO to "音响",
+                    ApplianceType.PROJECTOR to "投影仪",
+                    ApplianceType.SET_TOP_BOX to "机顶盒",
+                    ApplianceType.DVD to "DVD",
+                    ApplianceType.CAMERA to "相机",
+                    ApplianceType.LIGHT to "红外开关",
+                    ApplianceType.STREAMING_BOX to "网络盒子",
+                    ApplianceType.IPTV to "IPTV",
+                    ApplianceType.CUSTOM to "自定义"
+                ),
+                favorite = "已收藏"
+            )
+            runCurrent()
+
+            // Only actually existing specific subtypes are exposed under their broad categories.
+            assertEquals(
+                mapOf(
+                    DeviceCategory.TV to listOf(ApplianceType.SET_TOP_BOX),
+                    DeviceCategory.CUSTOM to listOf(ApplianceType.CAMERA)
+                ),
+                vm.availableSpecificApplianceTypes.first { it.size == 2 }
+            )
+            assertEquals(
+                listOf(ApplianceType.SET_TOP_BOX, ApplianceType.CAMERA),
+                vm.availableSearchApplianceTypes.first { it.size == 2 }
+            )
+
+            // Searching "机顶盒" hits renamed "客厅盒子" and legacy sourceRemoteId STB once each, excluding same-room TV.
+            vm.setSearchQuery("机顶盒")
+            runCurrent()
+            val stbQueryResults = vm.searchResults.first { it.size == 2 }
+            assertEquals(listOf("stb_bed", "stb_living"), stbQueryResults.map(RemoteProfile::id))
+            assertFalse(stbQueryResults.any { it.id == "tv_living" })
+
+            // Searching "客厅盒子" hits the renamed set-top box once.
+            vm.setSearchQuery("客厅盒子")
+            runCurrent()
+            val renamedResults = vm.searchResults.first { it.size == 1 }
+            assertEquals(listOf("stb_living"), renamedResults.map(RemoteProfile::id))
+            assertEquals("客厅盒子", renamedResults.single().name)
+
+            // Searching "客厅" matches both name and room of "客厅盒子" without duplicating it.
+            vm.setSearchQuery("客厅")
+            runCurrent()
+            assertEquals(
+                listOf("tv_living", "stb_living"),
+                vm.searchResults.first { it.size == 2 }.map(RemoteProfile::id)
+            )
+
+            // Broad category, camera, and favorite searches remain intact.
+            vm.setSearchQuery("电视")
+            runCurrent()
+            assertEquals(
+                listOf("stb_bed", "tv_living", "stb_living"),
+                vm.searchResults.first { it.size == 3 }.map(RemoteProfile::id)
+            )
+            vm.setSearchQuery("相机")
+            runCurrent()
+            assertEquals(
+                listOf("cam_study"),
+                vm.searchResults.first { it.size == 1 }.map(RemoteProfile::id)
+            )
+            vm.setSearchQuery("收藏")
+            runCurrent()
+            assertEquals(
+                listOf("cam_study"),
+                vm.searchResults.first { it.size == 1 && it.single().id == "cam_study" }.map(RemoteProfile::id)
+            )
+
+            // Home filter menu: SET_TOP_BOX + room scope isolates from same-room TV and other-room STB.
+            vm.selectRoom("客厅")
+            vm.selectApplianceType(ApplianceType.SET_TOP_BOX)
+            runCurrent()
+            assertEquals(DeviceCategory.TV, vm.selectedCategory.value)
+            assertEquals(ApplianceType.SET_TOP_BOX, vm.selectedApplianceType.value)
+            assertEquals(
+                listOf("stb_living"),
+                vm.filteredRemotes.first { it.size == 1 }.map(RemoteProfile::id)
+            )
+
+            // Clearing room scope shows both STBs while still excluding same-room TV.
+            vm.selectRoom(null)
+            runCurrent()
+            assertEquals(
+                listOf("stb_bed", "stb_living"),
+                vm.filteredRemotes.first { it.size == 2 }.map(RemoteProfile::id)
+            )
+
+            // Selecting broad TV category restores both TV and STBs.
+            vm.selectCategory(DeviceCategory.TV)
+            runCurrent()
+            assertNull(vm.selectedApplianceType.value)
+            assertEquals(
+                listOf("stb_bed", "tv_living", "stb_living"),
+                vm.filteredRemotes.first { it.size == 3 }.map(RemoteProfile::id)
+            )
+
+            // Camera subtype isolates camera from empty-type custom remote in the same room.
+            vm.selectRoom("书房")
+            vm.selectApplianceType(ApplianceType.CAMERA)
+            runCurrent()
+            assertEquals(
+                listOf("cam_study"),
+                vm.filteredRemotes.first { it.size == 1 }.map(RemoteProfile::id)
+            )
+
+            // Resetting filters restores all 5 remotes and clears room/category/type/sort.
+            vm.setRecentFirst(true)
+            vm.resetFilters()
+            runCurrent()
+            assertNull(vm.selectedRoom.value)
+            assertNull(vm.selectedCategory.value)
+            assertNull(vm.selectedApplianceType.value)
+            assertFalse(vm.recentFirst.value)
+            assertEquals(5, vm.filteredRemotes.first { it.size == 5 }.size)
+
+            // Saved user-entered name is never mutated.
+            assertEquals("客厅盒子", repo.remotes.value.first { it.id == "stb_living" }.name)
+
+            collectors.forEach { it.cancel() }
+            runCurrent()
+        } finally {
+            withContext(NonCancellable) {
+                clearViewModelsAndAwait(store, dispatcher)
+                managerRef?.release()
+                repoScope.coroutineContext[Job]!!.cancelAndJoin()
+                repoRef?.close()
+                Dispatchers.resetMain()
+                dir.deleteRecursively()
+            }
+        }
+    }
+
+    @Test
+    fun sameNameDevicesLocaleSwitchingAndClearingConditionsPreserveOrderAndNames() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        val dir = Files.createTempDirectory("home-appliance-locale-test-").toFile()
+        val store = ViewModelStore()
+        val repoScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        var repoRef: RemoteRepository? = null
+        var managerRef: IrTransmitterManager? = null
+        try {
+            val context = createTestContext(dir)
+            val repo = RemoteRepository(context, repoScope).also { repoRef = it }
+            repo.awaitLoaded()
+            repo.editRoom(null, "客厅")
+            repo.editRoom(null, "卧室")
+            repo.editRoom(null, "书房")
+
+            val dupStreaming = RemoteProfile(
+                id = "dup_stream",
+                name = "客厅盒子",
+                room = "卧室",
+                category = DeviceCategory.TV,
+                applianceType = ApplianceType.STREAMING_BOX,
+                isFavorite = false,
+                lastUsedAt = 100L
+            )
+            val dupFavStb = RemoteProfile(
+                id = "dup_fav_stb",
+                name = "客厅盒子",
+                room = "客厅",
+                category = DeviceCategory.TV,
+                applianceType = ApplianceType.SET_TOP_BOX,
+                isFavorite = true,
+                lastUsedAt = 50L
+            )
+            val dupRegularStb = RemoteProfile(
+                id = "dup_reg_stb",
+                name = "客厅盒子",
+                room = "客厅",
+                category = DeviceCategory.TV,
+                applianceType = ApplianceType.SET_TOP_BOX,
+                isFavorite = false,
+                lastUsedAt = 200L
+            )
+            val camera = RemoteProfile(
+                id = "cam_1",
+                name = "桌面快门",
+                room = "书房",
+                category = DeviceCategory.CUSTOM,
+                applianceType = ApplianceType.CAMERA,
+                isFavorite = false,
+                lastUsedAt = 0L
+            )
+            listOf(dupStreaming, dupFavStb, dupRegularStb, camera).forEach { repo.saveRemote(it) }
+
+            val manager = IrTransmitterManager(context, repoScope).also { managerRef = it }
+            val vm = RemoteListViewModel(
+                repository = repo,
+                transmitterManager = manager,
+                brandSearchDebounceMs = 0L
+            ).also { store.put("home", it) }
+
+            val collectors = listOf(
+                backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.filteredRemotes.collect {} },
+                backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.searchResults.collect {} },
+                backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.roomSearchResults.collect {} },
+                backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.brandSearchResults.collect {} }
+            )
+            runCurrent()
+
+            // Same-name devices all appear and follow deterministic sort: favorite first, then room/type/id.
+            vm.setSearchQuery("客厅盒子")
+            runCurrent()
+            assertEquals(
+                listOf("dup_fav_stb", "dup_stream", "dup_reg_stb"),
+                vm.searchResults.first { it.size == 3 }.map(RemoteProfile::id)
+            )
+
+            // Recent sort orders by lastUsedAt descending while keeping deterministic tie-breaks.
+            vm.setRecentFirst(true)
+            runCurrent()
+            assertEquals(
+                listOf("dup_reg_stb", "dup_stream", "dup_fav_stb", "cam_1"),
+                vm.filteredRemotes.first { it.firstOrNull()?.id == "dup_reg_stb" }.map(RemoteProfile::id)
+            )
+            vm.setRecentFirst(false)
+            runCurrent()
+
+            // Multi-select specific appliance type chips in search and clear conditions.
+            vm.setSearchQuery("")
+            vm.toggleSearchApplianceType(ApplianceType.SET_TOP_BOX)
+            runCurrent()
+            assertEquals(
+                listOf("dup_fav_stb", "dup_reg_stb"),
+                vm.searchResults.first { it.map(RemoteProfile::id) == listOf("dup_fav_stb", "dup_reg_stb") }.map(RemoteProfile::id)
+            )
+            vm.toggleSearchApplianceType(ApplianceType.CAMERA)
+            runCurrent()
+            assertEquals(
+                listOf("dup_fav_stb", "dup_reg_stb", "cam_1"),
+                vm.searchResults.first { it.size == 3 }.map(RemoteProfile::id)
+            )
+            vm.clearSearch()
+            runCurrent()
+            assertTrue(vm.selectedSearchApplianceTypes.value.isEmpty())
+            assertTrue(vm.selectedSearchFilters.value.isEmpty())
+            assertEquals(4, vm.searchResults.first { it.size == 4 }.size)
+
+            // Locale switching: zh-CN -> en -> ja -> zh-Hant dynamically updates matches without mutating names.
+            vm.setSearchLabels(
+                categories = mapOf(DeviceCategory.TV to "电视", DeviceCategory.CUSTOM to "自定义"),
+                applianceTypes = mapOf(
+                    ApplianceType.SET_TOP_BOX to "机顶盒",
+                    ApplianceType.STREAMING_BOX to "网络盒子",
+                    ApplianceType.CAMERA to "相机"
+                ),
+                favorite = "已收藏"
+            )
+            vm.setSearchQuery("机顶盒")
+            runCurrent()
+            assertEquals(
+                listOf("dup_fav_stb", "dup_reg_stb"),
+                vm.searchResults.first { it.map(RemoteProfile::id) == listOf("dup_fav_stb", "dup_reg_stb") }.map(RemoteProfile::id)
+            )
+
+            // Switch to English: Chinese type label stops matching, English label starts matching.
+            vm.setSearchLabels(
+                categories = mapOf(DeviceCategory.TV to "TV", DeviceCategory.CUSTOM to "Custom"),
+                applianceTypes = mapOf(
+                    ApplianceType.SET_TOP_BOX to "Set-top box",
+                    ApplianceType.STREAMING_BOX to "Streaming box",
+                    ApplianceType.CAMERA to "Camera"
+                ),
+                favorite = "Favorite"
+            )
+            runCurrent()
+            assertTrue(vm.searchResults.first { it.isEmpty() }.isEmpty())
+
+            vm.setSearchQuery("Set-top box")
+            runCurrent()
+            assertEquals(
+                listOf("dup_fav_stb", "dup_reg_stb"),
+                vm.searchResults.first { it.size == 2 }.map(RemoteProfile::id)
+            )
+            vm.setSearchQuery("Streaming box")
+            runCurrent()
+            assertEquals(
+                listOf("dup_stream"),
+                vm.searchResults.first { it.map(RemoteProfile::id) == listOf("dup_stream") }.map(RemoteProfile::id)
+            )
+            vm.setSearchQuery("Camera")
+            runCurrent()
+            assertEquals(
+                listOf("cam_1"),
+                vm.searchResults.first { it.map(RemoteProfile::id) == listOf("cam_1") }.map(RemoteProfile::id)
+            )
+
+            // Switch to Japanese: Hiragana query matches Katakana appliance type labels.
+            vm.setSearchLabels(
+                categories = mapOf(DeviceCategory.TV to "テレビ", DeviceCategory.CUSTOM to "カスタム"),
+                applianceTypes = mapOf(
+                    ApplianceType.SET_TOP_BOX to "セットトップボックス",
+                    ApplianceType.STREAMING_BOX to "ストリーミング端末",
+                    ApplianceType.CAMERA to "カメラ"
+                ),
+                favorite = "お気に入り"
+            )
+            vm.setSearchQuery("せっととっぷ")
+            runCurrent()
+            assertEquals(
+                listOf("dup_fav_stb", "dup_reg_stb"),
+                vm.searchResults.first { it.size == 2 }.map(RemoteProfile::id)
+            )
+            vm.setSearchQuery("かめら")
+            runCurrent()
+            assertEquals(
+                listOf("cam_1"),
+                vm.searchResults.first { it.map(RemoteProfile::id) == listOf("cam_1") }.map(RemoteProfile::id)
+            )
+
+            // Switch to Traditional Chinese.
+            vm.setSearchLabels(
+                categories = mapOf(DeviceCategory.TV to "電視", DeviceCategory.CUSTOM to "自訂"),
+                applianceTypes = mapOf(
+                    ApplianceType.SET_TOP_BOX to "機上盒",
+                    ApplianceType.STREAMING_BOX to "網路盒子",
+                    ApplianceType.CAMERA to "相機"
+                ),
+                favorite = "已收藏"
+            )
+            vm.setSearchQuery("機上盒")
+            runCurrent()
+            assertEquals(
+                listOf("dup_fav_stb", "dup_reg_stb"),
+                vm.searchResults.first { it.size == 2 }.map(RemoteProfile::id)
+            )
+
+            // ensureVisibleForCreatedRemote clears conflicting specific type filter.
+            vm.selectApplianceType(ApplianceType.SET_TOP_BOX)
+            vm.ensureVisibleForCreatedRemote(
+                RemoteProfile(id = "new_tv", name = "New TV", category = DeviceCategory.TV, applianceType = ApplianceType.TV)
+            )
+            assertNull(vm.selectedApplianceType.value)
+            assertEquals(DeviceCategory.TV, vm.selectedCategory.value)
+
+            vm.selectApplianceType(ApplianceType.SET_TOP_BOX)
+            vm.ensureVisibleForCreatedRemote(
+                RemoteProfile(id = "new_ac", name = "New AC", category = DeviceCategory.AC, applianceType = ApplianceType.AC)
+            )
+            assertNull(vm.selectedApplianceType.value)
+            assertNull(vm.selectedCategory.value)
+
+            // Stored user names remain unchanged across all locale switches and searches.
+            assertEquals("客厅盒子", repo.remotes.value.first { it.id == "dup_fav_stb" }.name)
+            assertEquals("桌面快门", repo.remotes.value.first { it.id == "cam_1" }.name)
+
+            collectors.forEach { it.cancel() }
+            runCurrent()
         } finally {
             withContext(NonCancellable) {
                 clearViewModelsAndAwait(store, dispatcher)

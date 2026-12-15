@@ -59,6 +59,7 @@ import org.qinyan.rimoat.ui.motion.ProvideScopedLifecycle
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 import org.qinyan.rimoat.ui.theme.ProvideExpressiveCanvas
 import org.qinyan.rimoat.ui.viewmodel.RemoteListViewModel
+import org.qinyan.rimoat.ui.viewmodel.homeDefaultRemoteComparator
 
 private const val SEARCH_EXIT_OFFSET_FRACTION = 0.05f
 
@@ -227,10 +228,15 @@ internal fun HomeSearchSession.SearchOverlay(
         {
             ProvideExpressiveCanvas {
                 val selectedSearchFilters by viewModel.selectedSearchFilters.collectAsStateWithLifecycle()
+                val availableApplianceTypes by viewModel.availableSearchApplianceTypes.collectAsStateWithLifecycle()
+                val selectedApplianceTypes by viewModel.selectedSearchApplianceTypes.collectAsStateWithLifecycle()
                 HomeSearchFilterChipsRow(
                     selectedFilters = selectedSearchFilters,
                     onToggleFilter = viewModel::toggleSearchFilter,
-                    inline = true
+                    inline = true,
+                    availableApplianceTypes = availableApplianceTypes,
+                    selectedApplianceTypes = selectedApplianceTypes,
+                    onToggleApplianceType = viewModel::toggleSearchApplianceType
                 )
             }
         }
@@ -332,18 +338,18 @@ internal fun HomeSearchSession.SearchOverlay(
                 val roomSearchResults by viewModel.roomSearchResults.collectAsStateWithLifecycle()
                 val brandSearchResults by viewModel.brandSearchResults.collectAsStateWithLifecycle()
                 val selectedSearchFilters by viewModel.selectedSearchFilters.collectAsStateWithLifecycle()
+                val availableSearchApplianceTypes by viewModel.availableSearchApplianceTypes.collectAsStateWithLifecycle()
+                val selectedSearchApplianceTypes by viewModel.selectedSearchApplianceTypes.collectAsStateWithLifecycle()
                 val activeSearchRoom by viewModel.activeSearchRoom.collectAsStateWithLifecycle()
                 val activeRoomRemotes by viewModel.activeRoomRemotes.collectAsStateWithLifecycle()
                 val defaultSearchRemotes = remember(allRemotes) {
-                    allRemotes.sortedWith(
-                        compareByDescending<RemoteProfile> { it.isFavorite }
-                            .thenBy(String.CASE_INSENSITIVE_ORDER) { it.name }
-                    )
+                    allRemotes.sortedWith(homeDefaultRemoteComparator)
                 }
                 val displayedSearchResults = if (
                     searchResults.isEmpty() &&
                     searchQuery.isBlank() &&
                     selectedSearchFilters.isEmpty() &&
+                    selectedSearchApplianceTypes.isEmpty() &&
                     allRemotes.isNotEmpty()
                 ) {
                     defaultSearchRemotes
@@ -365,6 +371,7 @@ internal fun HomeSearchSession.SearchOverlay(
                             onToggleFilter = viewModel::toggleSearchFilter,
                             onResetSearch = {
                                 textFieldState.clearText()
+                                viewModel.setSearchQuery("")
                                 viewModel.clearSearchFilters()
                             },
                             onRemoteClick = { id ->
@@ -408,7 +415,10 @@ internal fun HomeSearchSession.SearchOverlay(
                                     hideDialogKeyboard(dialogKeyboard, dialogView)
                                     dialogFocusManager.clearFocus(force = true)
                                 }
-                            }
+                            },
+                            availableApplianceTypes = availableSearchApplianceTypes,
+                            selectedApplianceTypes = selectedSearchApplianceTypes,
+                            onToggleApplianceType = viewModel::toggleSearchApplianceType
                         )
                     }
                 }
