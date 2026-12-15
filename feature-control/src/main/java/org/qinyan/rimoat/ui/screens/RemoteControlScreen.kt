@@ -48,6 +48,7 @@ import org.qinyan.rimoat.data.AcUnavailableReason
 import org.qinyan.rimoat.data.RemoteButton
 import org.qinyan.rimoat.data.RemoteTouchpadPreferences
 import org.qinyan.rimoat.data.hasMatchInspectionContext
+import org.qinyan.rimoat.data.supportsStaticButtonRepair
 import org.qinyan.rimoat.i18n.AppError
 import org.qinyan.rimoat.i18n.ErrorAction
 import org.qinyan.rimoat.i18n.R
@@ -70,6 +71,7 @@ import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 import org.qinyan.rimoat.ui.theme.ProvideExpressiveCanvas
 import org.qinyan.rimoat.ui.theme.Spacing
 import org.qinyan.rimoat.ui.viewmodel.RemoteControlViewModel
+import org.qinyan.rimoat.ui.viewmodel.hasPhysicalIrReceiver
 
 @Composable
 fun RemoteControlScreen(
@@ -169,6 +171,7 @@ private fun RemoteControlContent(
             if (hostActivity?.isChangingConfigurations != true) {
                 viewModel.setLearningMode(false)
                 viewModel.clearReverifyState()
+                viewModel.cancelButtonRepair()
                 if (viewModel.learningDialogButton.value != null) viewModel.dismissLearningDialog()
             }
         }
@@ -177,6 +180,11 @@ private fun RemoteControlContent(
     val learningDialogButton by viewModel.learningDialogButton.collectAsStateWithLifecycle()
     val capturedLearningSignal by viewModel.capturedLearningSignal.collectAsStateWithLifecycle()
     val reverifyState by viewModel.reverifyState.collectAsStateWithLifecycle()
+    val repairState by viewModel.repairState.collectAsStateWithLifecycle()
+    val learnerType by viewModel.learnerType.collectAsStateWithLifecycle()
+    val isLearnerAvailable by viewModel.isLearnerAvailable.collectAsStateWithLifecycle()
+    val isLearnerForceMock by viewModel.isLearnerForceMock.collectAsStateWithLifecycle()
+    val isDemonstrating by viewModel.isDemonstrating.collectAsStateWithLifecycle()
     val operationError by viewModel.operationError.collectAsStateWithLifecycle()
     val operationAppError by viewModel.operationAppError.collectAsStateWithLifecycle()
     val panelSaveError by viewModel.panelSaveError.collectAsStateWithLifecycle()
@@ -212,6 +220,7 @@ private fun RemoteControlContent(
     }
     val hasActiveOverlay = externalOverlayActive ||
         learningDialogButton != null ||
+        repairState.isOpen ||
         showTransmitterSheet ||
         showMatchSummarySheet ||
         inspectedMatchButtonId != null ||
@@ -254,8 +263,10 @@ private fun RemoteControlContent(
         remote?.buttons?.firstOrNull { it.id == targetId }
     }
     if (screenActive && inspectedMatchButton != null && remote != null) {
+        val currentRemote = remote!!
+        val canRepairStaticButton = currentRemote.supportsStaticButtonRepair(inspectedMatchButton)
         MatchKeyActionDialog(
-            profile = remote!!,
+            profile = currentRemote,
             button = inspectedMatchButton,
             reverifyState = reverifyState,
             onTestSend = { viewModel.testReverifyButton(inspectedMatchButton) },
@@ -271,11 +282,71 @@ private fun RemoteControlContent(
                 remote?.id?.let { touchpadPrefs.setEnabled(it, false) }
                 viewModel.startLearningButton(inspectedMatchButton)
             },
+            onRepair = if (canRepairStaticButton) {
+                {
+                    viewModel.clearReverifyState()
+                    inspectedMatchButtonId = null
+                    remote?.id?.let { touchpadPrefs.setEnabled(it, false) }
+                    viewModel.openButtonRepair(inspectedMatchButton.id)
+                }
+            } else null,
             onDismiss = {
                 viewModel.clearReverifyState()
                 inspectedMatchButtonId = null
             }
         )
+    }
+    if (screenActive && repairState.isOpen) {
+        if (repairState.isLearningCaptureOpen) {
+            val buttonToRelearn = repairState.originalButtonSnapshot
+            val learnerMgr = viewModel.learnerManager
+            val transmitterMgr = viewModel.transmitterManager
+            if (buttonToRelearn != null && learnerMgr != null && transmitterMgr != null) {
+                SingleButtonLearningDialog(
+                    button = buttonToRelearn,
+                    learnerManager = learnerMgr,
+                    transmitterManager = transmitterMgr,
+                    confirmButtonLabelRes = R.string.button_repair_use_captured_signal,
+                    onDismissRequest = { viewModel.closeRepairLearningCapture() },
+                    onSaveLearnedButton = { _, signal ->
+                        viewModel.acceptRepairLearnedSignal(signal)
+                    }
+                )
+            }
+        } else {
+            val physicalReceiverReady = hasPhysicalIrReceiver(learnerType, isLearnerAvailable) &&
+                viewModel.learnerManager != null &&
+                viewModel.transmitterManager != null
+            ButtonRepairDialog(
+                profile = remote,
+                state = repairState,
+                hasPhysicalReceiver = physicalReceiverReady,
+                isLearnerForceMock = isLearnerForceMock,
+                canRefreshReceiver = viewModel.learnerManager != null,
+                isDemonstratingTransmitter = isDemonstrating,
+                onSelectOption = viewModel::selectRepairOption,
+                onSendTrial = viewModel::sendRepairTrial,
+                onTrialDidNotWork = viewModel::markRepairTrialDidNotWork,
+                onConfirmSave = {
+                    viewModel.confirmAndSaveRepair {
+                        org.qinyan.rimoat.ui.HapticHelper.performSaveSuccess(haptic, context)
+                    }
+                },
+                onReloadCandidates = viewModel::retryLoadRepairCandidates,
+                onReloadConflict = viewModel::reloadButtonRepair,
+                onStartPhysicalRelearn = viewModel::openRepairLearningCapture,
+                onRefreshReceiver = viewModel::refreshIrReceiver,
+                onExitDemoReceiver = viewModel::exitLearnerDemoMode,
+                onOpenTransmitterSheet = if (viewModel.transmitterManager != null) {
+                    { showTransmitterSheet = true }
+                } else null,
+                onReturnToLibrary = {
+                    viewModel.cancelButtonRepair()
+                    onBack()
+                },
+                onDismiss = viewModel::cancelButtonRepair
+            )
+        }
     }
     val activeOperationError = operationAppError ?: operationError?.let { AppError.Resource(it) }
     androidx.compose.runtime.LaunchedEffect(screenActive, activeOperationError, learningDialogButton) {

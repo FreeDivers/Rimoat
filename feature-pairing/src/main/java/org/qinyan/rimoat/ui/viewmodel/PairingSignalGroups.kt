@@ -2,9 +2,12 @@ package org.qinyan.rimoat.ui.viewmodel
 
 import org.qinyan.rimoat.data.ButtonKey
 import org.qinyan.rimoat.data.RemoteButton
-import org.qinyan.rimoat.data.SignalType
+import org.qinyan.rimoat.data.StaticButtonFunctionIdentity
+import org.qinyan.rimoat.data.StaticButtonSignalKey
+import org.qinyan.rimoat.data.groupStaticButtonSignals
+import org.qinyan.rimoat.data.hasValidStaticSignal
+import org.qinyan.rimoat.data.staticFunctionIdentity
 import org.qinyan.rimoat.hardware.CaptureSource
-import org.qinyan.rimoat.hardware.IrSignal
 
 /** A test sends one specific signal, so all other known signals form the opposite side. */
 internal class PairingSignalGroup(
@@ -45,76 +48,36 @@ internal class PairingSignalGroup(
 }
 
 private data class PairingSignalIdentity(
-    val function: PairingFunction,
-    val signal: PressCycle
+    val function: StaticButtonFunctionIdentity,
+    val signal: StaticButtonSignalKey
 )
-
-private data class PairingFunction(
-    val key: ButtonKey? = null,
-    val sourceKeyType: Int? = null,
-    val sourceLabel: String? = null
-)
-
-private fun RemoteButton.function(): PairingFunction? {
-    key?.let { return PairingFunction(key = it) }
-    // Negative catalog types describe appearance. A label alone cannot identify a function.
-    val type = sourceKeyType?.takeIf { it >= 0 } ?: return null
-    return PairingFunction(sourceKeyType = type, sourceLabel = label)
-}
 
 internal fun RemoteButton.isAvailableForPairing(): Boolean {
     if (captureSource == CaptureSource.DEMO || !hasSignal) return false
     if (acAction != null) return true
-    return when (signalType) {
-        SignalType.NEC -> necAddress in 0..0xffff && necCommand in 0..0xff
-        SignalType.RAW -> frequencyHz > 0 && (alternateRawPattern.isEmpty() ||
-            (alternateFrequencyHz > 0 && alternateRawPattern.all { it != 0 && it != Int.MIN_VALUE }))
-    }
+    return hasValidStaticSignal(strictStorageLimits = false)
 }
 
 internal fun RemoteButton.isStaticPairingKey() =
-    acAction == null && function() != null && isAvailableForPairing()
-
-/** The same ordered press cycle can belong to unrelated slots, models or draft records. */
-private data class PressCycle(val first: IrSignal, val alternate: IrSignal?)
-
-private fun RemoteButton.pressCycle(): PressCycle? {
-    if (!isStaticPairingKey()) return null
-    if (signalType == SignalType.NEC) return PressCycle(toIrSignal(), null)
-    val alternate = if (alternateRawPattern.isEmpty()) null else {
-        IrSignal.Raw(alternateFrequencyHz, alternateRawPattern.toIntArray())
-    }
-    return PressCycle(IrSignal.Raw(frequencyHz, rawPattern.toIntArray()), alternate)
-}
+    acAction == null && staticFunctionIdentity() != null && isAvailableForPairing()
 
 /** Keys are original remote IDs and original button IDs. Null profiles count as unknown. */
 internal fun groupPairingSignals(
     candidates: Map<String, List<RemoteButton>?>
 ): Map<String, Map<String, PairingSignalGroup>> {
-    val functions = mutableMapOf<PairingFunction, MutableMap<PressCycle, MutableMap<String, String>>>()
-    for ((remoteId, buttons) in candidates) {
-        if (buttons == null) continue
-        val labels = buttons.groupingBy { it.label.trim() }.eachCount()
-        val ids = buttons.groupingBy { it.id }.eachCount()
-        for ((function, matches) in buttons.groupBy { it.function() }) {
-            if (function == null) continue
-            val button = matches.singleOrNull() ?: continue
-            if (button.label.isBlank() || labels[button.label.trim()] != 1 || ids[button.id] != 1) continue
-            val signal = button.pressCycle() ?: continue
-            val groups = functions.getOrPut(function) { mutableMapOf() }
-            groups.getOrPut(signal) { mutableMapOf() }[remoteId] = button.id
-        }
-    }
+    val functions = groupStaticButtonSignals(candidates, strictStorageLimits = false)
     val result = candidates.keys.associateWith { mutableMapOf<String, PairingSignalGroup>() }
     for ((function, groups) in functions) {
         val knownMembers = LinkedHashMap<String, String>()
         for (members in groups.values) {
-            knownMembers.putAll(members)
+            for ((remoteId, button) in members) {
+                knownMembers[remoteId] = button.id
+            }
         }
         val immutableKnown = knownMembers.toMap()
         val unknown = candidates.keys - immutableKnown.keys
         for ((signal, members) in groups) {
-            val immutableMembers = members.toMap()
+            val immutableMembers = members.mapValues { (_, button) -> button.id }
             val group = PairingSignalGroup(
                 members = immutableMembers,
                 knownMembers = immutableKnown,

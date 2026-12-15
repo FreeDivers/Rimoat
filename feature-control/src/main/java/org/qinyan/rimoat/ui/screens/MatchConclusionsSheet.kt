@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Cancel
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -486,7 +487,8 @@ internal fun MatchKeyActionDialog(
     onTestSend: () -> Unit,
     onConfirm: (Boolean) -> Unit,
     onLearn: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onRepair: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
@@ -580,6 +582,22 @@ internal fun MatchKeyActionDialog(
                     }
                 }
 
+                if (onRepair != null) {
+                    FilledTonalButton(
+                        onClick = onRepair,
+                        enabled = !busy,
+                        shapes = ButtonDefaults.shapes(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("match_key_repair_button")
+                    ) {
+                        Icon(Icons.Rounded.Build, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(Spacing.small))
+                        Text(stringResource(R.string.button_repair_entry_action), textAlign = TextAlign.Center)
+                    }
+                }
+
                 InlineNotice(activeState.notice) { notice ->
                     Text(
                         text = notice.asString(),
@@ -661,7 +679,7 @@ internal fun MatchKeyActionDialog(
     )
 }
 
-private data class MatchStateVisual(
+internal data class MatchStateVisual(
     val icon: ImageVector,
     val labelRes: Int,
     val containerColor: Color,
@@ -669,7 +687,7 @@ private data class MatchStateVisual(
 )
 
 @Composable
-private fun matchStateVisual(state: ResolvedMatchState): MatchStateVisual = when (state) {
+internal fun matchStateVisual(state: ResolvedMatchState): MatchStateVisual = when (state) {
     ResolvedMatchState.USER_VERIFIED -> MatchStateVisual(
         icon = Icons.Rounded.CheckCircle,
         labelRes = R.string.match_state_user_verified,
@@ -703,7 +721,7 @@ private fun matchStateVisual(state: ResolvedMatchState): MatchStateVisual = when
 }
 
 @Composable
-private fun AdaptiveActionPair(
+internal fun AdaptiveActionPair(
     spacing: Dp,
     modifier: Modifier = Modifier,
     first: @Composable () -> Unit,
