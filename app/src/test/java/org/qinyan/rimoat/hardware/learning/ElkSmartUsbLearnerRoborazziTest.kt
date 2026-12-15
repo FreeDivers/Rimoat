@@ -472,6 +472,7 @@ class ElkSmartUsbLearnerRoborazziTest {
             compose.onNodeWithText(app.getString(R.string.screen_save_button)).assertIsEnabled().performClick()
             assertArrayEquals(learnedPattern, requireNotNull(saved).patternMicros)
             assertEquals(38000, saved!!.frequencyHz)
+            assertEquals(org.qinyan.rimoat.hardware.CaptureSource.HARDWARE, saved!!.captureSource)
             assertFalse(attempt.transferredOnMain)
             assertTrue(attempt.writes.all { it.first.type == INTERRUPT })
             assertEquals(listOf(0xFC, 0xFA, 0xFE, 0xFD), attempt.writes.map { it.second[0].toInt() and 255 })

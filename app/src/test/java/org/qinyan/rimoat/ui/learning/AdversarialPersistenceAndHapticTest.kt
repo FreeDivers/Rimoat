@@ -11,11 +11,17 @@ import android.os.Vibrator
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import org.qinyan.rimoat.data.DeviceCategory
+import org.qinyan.rimoat.data.ButtonKey
+import org.qinyan.rimoat.data.RemoteBackupCodec
 import org.qinyan.rimoat.data.RemoteButton
 import org.qinyan.rimoat.data.RemoteProfile
 import org.qinyan.rimoat.data.RemoteRepository
 import org.qinyan.rimoat.data.SignalType
 import org.qinyan.rimoat.hardware.IrSignal
+import org.qinyan.rimoat.hardware.CaptureSource
+import org.qinyan.rimoat.i18n.R
+import org.qinyan.rimoat.i18n.UiText
+import org.qinyan.rimoat.testing.attachTestReceiver
 import org.qinyan.rimoat.hardware.learning.IrLearnerManager
 import org.qinyan.rimoat.ui.HapticHelper
 import org.qinyan.rimoat.ui.viewmodel.RemoteControlViewModel
@@ -34,6 +40,8 @@ import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -148,6 +156,161 @@ class AdversarialPersistenceAndHapticTest {
         return condition()
     }
 
+    @Test
+    fun demoAndMixedDraftsCannotCreateRemotesUntilAllDemoKeysAreRerecorded() = runBlocking {
+        val repo = createRepository()
+        repo.awaitLoaded()
+        val draft = File(tempDir, "wizard.json")
+        fun wizard(id: String) = CustomRemoteWizardViewModel(repo, learnerManager = learnerManager,
+            initialCategory = DeviceCategory.TV, draftFile = draft).also { vm ->
+            stores.put(id, vm)
+            assertTrue(awaitCondition { !vm.uiState.value.isRestoring })
+        }
+        val wave = IrSignal.Raw(38000, intArrayOf(9000, 4500, 560, 560, 560, 1690))
+        learnerManager.attachTestReceiver(wave)
+        fun capture(vm: CustomRemoteWizardViewModel, demo: Boolean) {
+            vm.setForceMockMode(demo)
+            if (demo) learnerManager.mockLearner.triggerManualSignal(wave)
+            vm.startLearningCurrentKey()
+            assertTrue(awaitCondition { vm.uiState.value.currentKey?.status == KeyLearnStatus.CAPTURED })
+            val expected = if (demo) CaptureSource.DEMO else CaptureSource.HARDWARE
+            assertEquals(expected, vm.uiState.value.currentKey?.capturedSignal?.captureSource)
+            vm.confirmCurrentKey()
+        }
+        var writes = 0
+        var callbacks = 0
+        repo.beforeWriteForTest = { writes++ }
+        fun assertBlocked(vm: CustomRemoteWizardViewModel) {
+            val queue = vm.uiState.value.keyQueue
+            vm.saveRemote { callbacks++ }
+            testDispatcher.scheduler.advanceUntilIdle()
+            assertEquals(UiText.Resource(R.string.learning_demo_review), vm.uiState.value.errorMessage)
+            assertFalse(vm.uiState.value.isSaving)
+            assertEquals(queue, vm.uiState.value.keyQueue)
+            assertNull(vm.savedRemote.value)
+            assertEquals(0, callbacks)
+            assertEquals(0, writes)
+            assertTrue(repo.remotes.value.isEmpty())
+        }
+        val first = wizard("first")
+        first.setRemoteName("TV")
+        first.proceedToLearning()
+        capture(first, demo = true)
+        capture(first, demo = true)
+        first.finishEarly()
+        first.setForceMockMode(false)
+        assertBlocked(first)
+        first.returnToLearning()
+        assertEquals(0, first.uiState.value.currentIndex)
+        capture(first, demo = false)
+        val realKey = first.uiState.value.keyQueue.first()
+        first.finishEarly()
+        first.onScreenStopped()
+        assertTrue(awaitCondition(5000) {
+            draft.exists() && Json.decodeFromString<CustomRemoteWizardUiState>(draft.readText()).keyQueue ==
+                first.uiState.value.keyQueue
+        })
+        val restored = wizard("restored")
+        assertEquals(WizardStep.REVIEW, restored.uiState.value.step)
+        assertEquals(realKey, restored.uiState.value.keyQueue.first())
+        assertEquals(1, restored.uiState.value.firstKeyToRerecord)
+        assertBlocked(restored)
+        assertTrue(repo.loadAllRemotes().isEmpty())
+        val mapped = restored.uiState.value.toLearnedProfile("TV", emptyList())
+        assertEquals(listOf(CaptureSource.HARDWARE, CaptureSource.DEMO), mapped.buttons.map { it.captureSource })
+        assertTrue(runCatching { repo.saveRemote(mapped) }.isFailure)
+        assertEquals(0, writes)
+        restored.returnToLearning()
+        assertEquals(1, restored.uiState.value.currentIndex)
+        capture(restored, demo = false)
+        restored.finishEarly()
+        restored.setForceMockMode(true)
+        repo.beforeWriteForTest = {
+            if (++writes == 1) throw java.io.IOException()
+        }
+        restored.saveRemote { callbacks++ }
+        assertTrue(awaitCondition { !restored.uiState.value.isSaving })
+        assertNotNull(restored.uiState.value.errorMessage)
+        assertEquals(realKey, restored.uiState.value.keyQueue.first())
+        assertTrue(draft.exists())
+        assertTrue(repo.loadAllRemotes().isEmpty())
+        assertEquals(0, callbacks)
+        restored.saveRemote { callbacks++ }
+        assertTrue(awaitCondition(5000) { callbacks == 1 })
+        assertEquals(2, writes)
+        assertFalse(draft.exists())
+        val saved = repo.loadAllRemotes().single()
+        assertEquals(listOf(realKey.id, mapped.buttons.last().id), saved.buttons.map { it.id })
+        assertTrue(saved.buttons.all { it.captureSource == CaptureSource.HARDWARE })
+        assertEquals(realKey.capturedSignal, saved.buttons.first().toIrSignal())
+    }
+
+    @Test
+    fun verifiedButtonKeepsBothExportsUntilHardwareSaveRetrySucceeds() = runBlocking {
+        val repo = createRepository()
+        repo.awaitLoaded()
+        val power = RemoteButton("power", "Power", key = ButtonKey.POWER, signalType = SignalType.NEC,
+            necAddress = 255, necCommand = 69)
+        val mute = RemoteButton("mute", "Mute", key = ButtonKey.MUTE, rawPattern = listOf(8000, 4000, 500, 500))
+        repo.saveRemote(RemoteProfile("tv", "TV", buttons = listOf(power, mute),
+            verifiedFunctions = listOf("POWER", "MUTE")))
+        val before = repo.loadAllRemotes().single()
+        val vm = RemoteControlViewModel(before.id, repo, learnerManager = learnerManager)
+            .also { stores.put("controller", it) }
+        suspend fun export() = RemoteBackupCodec.decodeBackup(repo.exportRemotes()).copy(exportedAt = 0)
+        val backup = export()
+        val flipper = repo.exportFlipperIr(before.id)
+        val wave = IrSignal.Raw(40000, intArrayOf(2400, 600, 1200, 600, 600, 600))
+        learnerManager.attachTestReceiver(wave)
+        learnerManager.setForceMockMode(true)
+        learnerManager.mockLearner.triggerManualSignal(wave)
+        vm.startLearningButton(power)
+        vm.updateLearningCapture(power.id, learnerManager.startLearning().getOrThrow())
+        learnerManager.setForceMockMode(false)
+        vm.onScreenStopped()
+        vm.onScreenStarted()
+        var attempts = 0
+        repo.beforeWriteForTest = {
+            if (++attempts == 1) throw java.io.IOException()
+        }
+        val restored = requireNotNull(vm.capturedLearningSignal.value).second
+        vm.saveLearnedButton(power, restored) { error("Unexpected save") }
+        vm.retrySaveLearnedButton()
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(0, attempts)
+        assertEquals(UiText.Resource(R.string.learning_demo_preview), vm.learningError.value)
+        assertEquals(before, repo.loadAllRemotes().single())
+        assertEquals(backup, export())
+        assertEquals(flipper, repo.exportFlipperIr(before.id))
+
+        val real = learnerManager.startLearning().getOrThrow()
+        assertEquals(CaptureSource.HARDWARE, real.captureSource)
+        vm.updateLearningCapture(power.id, real)
+        vm.saveLearnedButton(power, real)
+        assertTrue(awaitCondition { !vm.isSavingButton.value })
+        assertEquals(1, attempts)
+        assertNotNull(vm.learningError.value)
+        assertEquals(real, vm.capturedLearningSignal.value?.second)
+        assertEquals(before, repo.loadAllRemotes().single())
+        assertEquals(backup, export())
+        assertEquals(flipper, repo.exportFlipperIr(before.id))
+
+        learnerManager.setForceMockMode(true)
+        vm.retrySaveLearnedButton()
+        assertTrue(awaitCondition { !vm.isSavingButton.value })
+        assertNull(vm.learningError.value)
+        assertNull(vm.learningDialogButton.value)
+        vm.retrySaveLearnedButton()
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(2, attempts)
+        val saved = repo.loadAllRemotes().single()
+        assertEquals(before.copy(
+            buttons = listOf(before.buttons.first().withLearnedSignal(real), before.buttons.last()),
+            verifiedFunctions = listOf("MUTE"), updatedAt = saved.updatedAt
+        ), saved)
+        assertEquals(saved, export().remotes.single())
+    }
+
     // =========================================================================
     // 1. CUSTOM REMOTE WIZARD PERSISTENCE & DATA FIDELITY
     // =========================================================================
@@ -182,7 +345,7 @@ class AdversarialPersistenceAndHapticTest {
         // 1. Learn Preset Key 0: "电源" (38 kHz, 8 pulses)
         val pwrPulses = intArrayOf(9000, 4500, 560, 560, 560, 1690, 560, 1690)
         val pwrSignal = IrSignal.Raw(38000, pwrPulses)
-        learnerManager.mockLearner.triggerManualSignal(pwrSignal)
+        learnerManager.attachTestReceiver(pwrSignal)
         viewModel.startLearningCurrentKey()
         assertTrue(awaitCondition { viewModel.uiState.value.currentKey?.status == KeyLearnStatus.CAPTURED })
         viewModel.confirmCurrentKey()
@@ -191,7 +354,7 @@ class AdversarialPersistenceAndHapticTest {
         // 2. Learn Preset Key 1: "音量+" (40 kHz Sony-like, 10 pulses)
         val volUpPulses = intArrayOf(2400, 600, 1200, 600, 600, 600, 1200, 600, 600, 600)
         val volUpSignal = IrSignal.Raw(40000, volUpPulses)
-        learnerManager.mockLearner.triggerManualSignal(volUpSignal)
+        learnerManager.attachTestReceiver(volUpSignal)
         viewModel.startLearningCurrentKey()
         assertTrue(awaitCondition { viewModel.uiState.value.currentKey?.status == KeyLearnStatus.CAPTURED })
         viewModel.confirmCurrentKey()
@@ -220,7 +383,7 @@ class AdversarialPersistenceAndHapticTest {
         assertEquals("背光调节", customKey1?.label)
         val customPulses1 = intArrayOf(8800, 4400, 500, 500, 500, 1500, 500, 500, 500, 1500, 500, 500, 500, 500, 500, 1500)
         val customSignal1 = IrSignal.Raw(36000, customPulses1)
-        learnerManager.mockLearner.triggerManualSignal(customSignal1)
+        learnerManager.attachTestReceiver(customSignal1)
         viewModel.startLearningCurrentKey()
         assertTrue(awaitCondition { viewModel.uiState.value.currentKey?.status == KeyLearnStatus.CAPTURED })
         viewModel.confirmCurrentKey()
@@ -232,7 +395,7 @@ class AdversarialPersistenceAndHapticTest {
         assertEquals("画中画切换", customKey2?.label)
         val customPulses2 = IntArray(20) { idx -> if (idx % 2 == 0) 420 else 840 }
         val customSignal2 = IrSignal.Raw(56000, customPulses2)
-        learnerManager.mockLearner.triggerManualSignal(customSignal2)
+        learnerManager.attachTestReceiver(customSignal2)
         viewModel.startLearningCurrentKey()
         assertTrue(awaitCondition { viewModel.uiState.value.currentKey?.status == KeyLearnStatus.CAPTURED })
         viewModel.confirmCurrentKey()
@@ -244,7 +407,7 @@ class AdversarialPersistenceAndHapticTest {
         assertEquals("超长微秒宏", customKey3?.label)
         val customPulses3 = IntArray(128) { idx -> if (idx % 2 == 0) 560 + (idx * 5) else 560 + (idx * 10) }
         val customSignal3 = IrSignal.Raw(38000, customPulses3)
-        learnerManager.mockLearner.triggerManualSignal(customSignal3)
+        learnerManager.attachTestReceiver(customSignal3)
         viewModel.startLearningCurrentKey()
         assertTrue(awaitCondition { viewModel.uiState.value.currentKey?.status == KeyLearnStatus.CAPTURED })
         viewModel.confirmCurrentKey()
@@ -379,7 +542,7 @@ class AdversarialPersistenceAndHapticTest {
 
         // 1. Learn "开关" (38kHz, 279 pulses typical AC signal)
         val pwrPulses = IntArray(279) { idx -> if (idx % 2 == 0) 600 else 1600 }
-        learnerManager.mockLearner.triggerManualSignal(IrSignal.Raw(38000, pwrPulses))
+        learnerManager.attachTestReceiver(IrSignal.Raw(38000, pwrPulses))
         viewModel.startLearningCurrentKey()
         assertTrue(awaitCondition { viewModel.uiState.value.currentKey?.status == KeyLearnStatus.CAPTURED })
         viewModel.confirmCurrentKey()
@@ -387,7 +550,7 @@ class AdversarialPersistenceAndHapticTest {
 
         // 2. Learn "温度+" (38kHz, 279 pulses)
         val tempUpPulses = IntArray(279) { idx -> if (idx % 2 == 0) 620 else 1580 }
-        learnerManager.mockLearner.triggerManualSignal(IrSignal.Raw(38000, tempUpPulses))
+        learnerManager.attachTestReceiver(IrSignal.Raw(38000, tempUpPulses))
         viewModel.startLearningCurrentKey()
         assertTrue(awaitCondition { viewModel.uiState.value.currentKey?.status == KeyLearnStatus.CAPTURED })
         viewModel.confirmCurrentKey()
@@ -403,7 +566,7 @@ class AdversarialPersistenceAndHapticTest {
 
         // Learn "强劲模式" (40kHz, 83 pulses)
         val turboPulses = IntArray(83) { idx -> if (idx % 2 == 0) 540 else 540 }
-        learnerManager.mockLearner.triggerManualSignal(IrSignal.Raw(40000, turboPulses))
+        learnerManager.attachTestReceiver(IrSignal.Raw(40000, turboPulses))
         viewModel.startLearningCurrentKey()
         assertTrue(awaitCondition { viewModel.uiState.value.currentKey?.status == KeyLearnStatus.CAPTURED })
         viewModel.confirmCurrentKey()
@@ -411,7 +574,7 @@ class AdversarialPersistenceAndHapticTest {
 
         // Learn "健康自洁" (38kHz, 101 pulses)
         val cleanPulses = IntArray(101) { idx -> if (idx % 2 == 0) 560 else 1690 }
-        learnerManager.mockLearner.triggerManualSignal(IrSignal.Raw(38000, cleanPulses))
+        learnerManager.attachTestReceiver(IrSignal.Raw(38000, cleanPulses))
         viewModel.startLearningCurrentKey()
         assertTrue(awaitCondition { viewModel.uiState.value.currentKey?.status == KeyLearnStatus.CAPTURED })
         viewModel.confirmCurrentKey()

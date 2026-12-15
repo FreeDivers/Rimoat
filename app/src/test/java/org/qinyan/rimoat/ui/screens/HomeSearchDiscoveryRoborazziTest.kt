@@ -1,5 +1,6 @@
 package org.qinyan.rimoat.ui.screens
 
+import org.qinyan.rimoat.testing.attachTestReceiver
 import org.qinyan.rimoat.i18n.R
 import android.app.Application
 import android.os.Looper
@@ -354,6 +355,7 @@ class HomeSearchDiscoveryRoborazziTest {
     @Test
     fun prefilledBrandWizardShowsNormalAndOtherTitlesAndSavesBrandIdx() {
         AppStrings.initialize(app)
+        ThemePreferences(app).setSuppressRotationPrompt(true)
         val sony = IrBrand(59, "索尼", "Sony", "suoni", 158)
         val otherBrand = IrBrand(0, "其他", "Other", "qita", 10)
         val learnerManager = IrLearnerManager(context = null).apply {
@@ -391,7 +393,7 @@ class HomeSearchDiscoveryRoborazziTest {
             // Learn one key and verify Step 3 review prefills brand and writes brandIdx on save.
             normalVm.selectApplianceTypeAndStart(ApplianceType.TV)
             val signal = IrSignal.Raw(38000, intArrayOf(9000, 4500, 560, 560))
-            learnerManager.mockLearner.triggerManualSignal(signal)
+            learnerManager.attachTestReceiver(signal)
             normalVm.startLearningCurrentKey()
             compose.waitUntil(5_000) {
                 Shadows.shadowOf(Looper.getMainLooper()).idle()

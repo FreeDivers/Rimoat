@@ -1,20 +1,26 @@
 package org.qinyan.rimoat.hardware
 
-import java.util.Arrays
 import kotlinx.serialization.Serializable
+
+@Serializable
+enum class CaptureSource { HARDWARE, DEMO }
 
 sealed interface IrSignal {
     /** Raw alternating on/off pulse durations in microseconds */
     @Serializable
     data class Raw(
         val frequencyHz: Int = 38000,
-        val patternMicros: IntArray
+        val patternMicros: IntArray,
+        /** Absent on ordinary transmit signals and data created before capture tracking. */
+        val captureSource: CaptureSource? = null
     ) : IrSignal {
+        val isDemo: Boolean get() = captureSource == CaptureSource.DEMO
+
         override fun equals(other: Any?): Boolean {
             if (this === other) return true
             if (javaClass != other?.javaClass) return false
             other as Raw
-            if (frequencyHz != other.frequencyHz) return false
+            if (frequencyHz != other.frequencyHz || captureSource != other.captureSource) return false
             if (!patternMicros.contentEquals(other.patternMicros)) return false
             return true
         }
@@ -22,6 +28,7 @@ sealed interface IrSignal {
         override fun hashCode(): Int {
             var result = frequencyHz
             result = 31 * result + patternMicros.contentHashCode()
+            result = 31 * result + captureSource.hashCode()
             return result
         }
 

@@ -5,6 +5,7 @@ import org.qinyan.rimoat.i18n.AppStrings
 import android.content.Context
 import android.os.Build
 import android.util.Log
+import org.qinyan.rimoat.hardware.CaptureSource
 import org.qinyan.rimoat.hardware.IrSignal
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
@@ -215,7 +216,7 @@ class HuaweiIrLearner internal constructor(
                     continue
                 }
 
-                val sanitizeResult = IrSignalSanitizer.sanitize(freq, code)
+                val sanitizeResult = IrSignalSanitizer.sanitize(freq, code, CaptureSource.HARDWARE)
                 if (sanitizeResult.isSuccess) {
                     val signal = sanitizeResult.getOrThrow()
                     _state.value = LearningState.Captured(signal)

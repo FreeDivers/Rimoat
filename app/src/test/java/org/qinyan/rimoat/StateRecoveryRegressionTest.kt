@@ -126,6 +126,12 @@ class StateRecoveryRegressionTest {
             vm.saveLearnedButton(button, signal)
             pump(dispatcher) { !vm.isSavingButton.value }
             assertNotNull(vm.learningError.value)
+            val demo = org.qinyan.rimoat.hardware.learning.MockIrLearner.getDummySonySignal()
+            vm.updateLearningCapture(button.id, demo)
+            vm.retrySaveLearnedButton()
+            assertFalse(vm.isSavingButton.value)
+            assertNull(vm.learningError.value)
+            assertEquals(demo, vm.capturedLearningSignal.value?.second)
             vm.dismissLearningDialog()
             assertNull(vm.learningError.value)
             assertNull(vm.operationError.value)
@@ -158,6 +164,7 @@ class StateRecoveryRegressionTest {
             vm.proceedToLearning()
             vm.startLearningCurrentKey()
             pump(dispatcher) { vm.uiState.value.currentKey?.status == KeyLearnStatus.CAPTURED }
+            assertTrue(vm.uiState.value.currentKey?.needsRerecord == true)
             assertNull(vm.uiState.value.errorMessage)
         } finally {
             manager.cancel(); clearViewModelsAndAwait(store, dispatcher)

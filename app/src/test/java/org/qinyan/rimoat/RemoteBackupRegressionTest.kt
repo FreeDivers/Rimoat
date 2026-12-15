@@ -10,6 +10,12 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.qinyan.rimoat.data.*
+import org.qinyan.rimoat.hardware.CaptureSource
+import org.qinyan.rimoat.hardware.learning.IrSignalSanitizer
+import org.qinyan.rimoat.hardware.learning.MockIrLearner
+import org.qinyan.rimoat.i18n.R
+import org.qinyan.rimoat.i18n.UiText
+import org.qinyan.rimoat.i18n.UiTextArgumentException
 import org.qinyan.rimoat.testing.AppStringsResourceRule
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
@@ -126,6 +132,54 @@ class RemoteBackupRegressionTest {
             repo?.close()
             dir.deleteRecursively()
         }
+    }
+
+    @Test fun demoWritesAreRejectedBeforeAnyChangeToVerifiedButtonsOrExports() = storage { repo, _, _ ->
+        val demo = MockIrLearner().apply { setSimulatedDelayMs(0) }.startLearning().getOrThrow()
+        assertEquals(CaptureSource.DEMO, demo.captureSource)
+        val legacy = RemoteBackupCodec.decode(
+            """{"id":"legacy","name":"TV","buttons":[
+                {"id":"power","label":"Power","key":"POWER","signalType":"NEC","necAddress":255,"necCommand":69},
+                {"id":"mute","label":"Mute","key":"MUTE","isLearned":true,"rawPattern":[9000,4500,560,560]}
+            ],"verifiedFunctions":["POWER","MUTE"]}"""
+        ).single()
+        repo.saveRemote(legacy)
+        val before = repo.loadAllRemotes().single()
+        assertEquals(listOf("POWER", "MUTE"), before.verifiedFunctions)
+        val row = readRemoteRow(repo, before.id)
+        suspend fun export() = RemoteBackupCodec.decodeBackup(repo.exportRemotes()).copy(exportedAt = 0)
+        val backup = export()
+        val flipper = repo.exportFlipperIr(before.id)
+        val updated = before.buttons.first().withLearnedSignal(demo)
+        val candidate = before.copy(buttons = listOf(updated, before.buttons.last()))
+        assertEquals(demo, updated.toIrSignal())
+        var writes = 0
+        repo.beforeWriteForTest = { writes++ }
+        suspend fun reject(write: suspend () -> Unit) {
+            val error = runCatching { write() }.exceptionOrNull()
+            assertTrue(error is UiTextArgumentException)
+            assertEquals(UiText.Resource(R.string.learning_demo_preview), (error as UiTextArgumentException).uiText)
+        }
+        reject { repo.updateButton(before.id, updated) }
+        reject { repo.updateButton(before.id, IrSignalSanitizer.toRemoteButton(demo, "Power", "power")) }
+        reject { repo.saveRemote(candidate) }
+        reject { repo.saveRemote(candidate.copy(id = "new_remote", room = "Office")) }
+        reject { repo.importBackup(RemoteBackup(remotes = listOf(candidate)), mapOf(before.id to ConflictChoice.OVERWRITE)) }
+        reject { RemoteBackupCodec.decode(RemoteBackupCodec.encode(listOf(candidate))) }
+        assertEquals(0, writes)
+        assertEquals(row, readRemoteRow(repo, before.id))
+        assertEquals(listOf(before), repo.remotes.value)
+        assertEquals(listOf(before), repo.loadAllRemotes())
+        assertEquals(backup, export())
+        assertEquals(flipper, repo.exportFlipperIr(before.id))
+
+        val imported = RemoteBackupCodec.decode(
+            """{"id":"imported","name":"Imported","buttons":[{"id":"power","label":"Power",
+                "isLearned":true,"rawPattern":${demo.patternMicros.contentToString()}}]}"""
+        ).single()
+        assertEquals(1, repo.importRemotes(listOf(imported), ImportMode.MERGE))
+        assertEquals(demo.patternMicros.toList(), repo.getRemote(imported.id)!!.buttons.single().rawPattern)
+        assertNull(repo.getRemote(imported.id)!!.buttons.single().captureSource)
     }
 
     @Test fun mergeCannotOverwriteExistingDataAndCopiesRemainIndependent() = storage { repo, _, _ ->

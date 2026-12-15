@@ -1,5 +1,7 @@
 package org.qinyan.rimoat
 
+import org.qinyan.rimoat.testing.attachTestReceiver
+
 import org.qinyan.rimoat.i18n.R
 import androidx.compose.runtime.*
 import androidx.compose.ui.test.*
@@ -339,12 +341,13 @@ class RemotePagesTest {
     @Test fun portraitTvDpadUsesStableIdentityWithoutLabelLookupOrDuplicateCreation() {
         val app = RuntimeEnvironment.getApplication()
         AppStrings.initialize(app)
+        org.qinyan.rimoat.data.ThemePreferences(app).setSuppressRotationPrompt(true)
         val dir = Files.createTempDirectory("portrait-tv-dpad-").toFile()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val store = ViewModelStore()
-        val learner = IrLearnerManager(app, scope)
-        learner.mockLearner.setSimulatedDelayMs(0)
-        learner.setForceMockMode(true)
+        val learner = IrLearnerManager(null, scope).apply {
+            attachTestReceiver(org.qinyan.rimoat.hardware.IrSignal.Raw(38000, intArrayOf(9000, 4500, 560, 1690, 560, 560)))
+        }
         val transmitter = IrTransmitterManager(app, scope)
         val pattern = listOf(9000, 4500, 560, 1690)
         val profile = RemoteProfile(

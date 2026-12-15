@@ -1,10 +1,17 @@
 package org.qinyan.rimoat.ui.learning
 
 import org.qinyan.rimoat.data.DeviceCategory
+import org.qinyan.rimoat.data.ButtonKey
+import org.qinyan.rimoat.data.LegacyRemoteMigration
 import org.qinyan.rimoat.data.RemoteButton
 import org.qinyan.rimoat.data.RemoteProfile
 import org.qinyan.rimoat.data.SignalType
 import org.qinyan.rimoat.hardware.IrSignal
+import org.qinyan.rimoat.hardware.CaptureSource
+import org.qinyan.rimoat.i18n.R
+import org.qinyan.rimoat.i18n.UiText
+import org.qinyan.rimoat.testing.attachTestReceiver
+import kotlinx.coroutines.runBlocking
 import org.qinyan.rimoat.hardware.learning.IrLearnerManager
 import org.qinyan.rimoat.hardware.learning.LearningState
 import org.qinyan.rimoat.ui.viewmodel.RemoteControlViewModel
@@ -125,6 +132,57 @@ class SingleButtonLearningFlowTest {
         assertEquals(button.id to signal, viewModel.capturedLearningSignal.value)
         viewModel.dismissLearningDialog()
         assertNull(viewModel.capturedLearningSignal.value)
+    }
+
+    @Test
+    fun demoSurvivesStopAndModeSwitchUntilSameWaveformIsRecapturedByHardware() = runBlocking {
+        val profile = LegacyRemoteMigration.normalizeKeys(createSampleProfile().copy(
+            verifiedFunctions = listOf(ButtonKey.POWER.name, ButtonKey.MUTE.name),
+            buttons = createSampleProfile().buttons.mapIndexed { i, b ->
+                b.copy(key = if (i == 0) ButtonKey.POWER else ButtonKey.MUTE)
+            }
+        ))
+        val vm = RemoteControlViewModel(profile.id, learnerManager = learnerManager, initialProfile = profile)
+            .also { stores.put("controller", it) }
+        val button = profile.buttons.first()
+        val waveform = IrSignal.Raw(38000, intArrayOf(9000, 4500, 560, 560, 560, 1690))
+        vm.startLearningButton(button)
+        learnerManager.attachTestReceiver(waveform)
+        learnerManager.setForceMockMode(true)
+        learnerManager.mockLearner.triggerManualSignal(waveform)
+        val demo = learnerManager.startLearning().getOrThrow()
+        assertEquals(CaptureSource.DEMO, demo.captureSource)
+        vm.updateLearningCapture(button.id, demo)
+        learnerManager.setForceMockMode(false)
+        vm.onScreenStopped()
+        vm.onScreenStarted()
+        val restored = requireNotNull(vm.capturedLearningSignal.value).second
+        var saves = 0
+        vm.saveLearnedButton(button, restored) { saves++ }
+        vm.retrySaveLearnedButton()
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(0, saves)
+        assertFalse(vm.isSavingButton.value)
+        assertEquals(UiText.Resource(R.string.learning_demo_preview), vm.learningError.value)
+        assertEquals(button, vm.learningDialogButton.value)
+        assertEquals(profile, vm.remoteProfile.value)
+
+        val hardware = learnerManager.startLearning().getOrThrow()
+        assertEquals(CaptureSource.HARDWARE, hardware.captureSource)
+        assertTrue(demo.patternMicros.contentEquals(hardware.patternMicros))
+        assertFalse(demo == hardware)
+        vm.updateLearningCapture(button.id, hardware)
+        assertEquals(hardware, vm.capturedLearningSignal.value?.second)
+        assertNull(vm.learningError.value)
+        learnerManager.setForceMockMode(true)
+        vm.saveLearnedButton(button, hardware) { saves++ }
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(1, saves)
+        assertNull(vm.learningDialogButton.value)
+        assertEquals(profile.copy(
+            buttons = listOf(button.withLearnedSignal(hardware), profile.buttons.last()),
+            verifiedFunctions = listOf(ButtonKey.MUTE.name)
+        ), vm.remoteProfile.value)
     }
 
     @Test

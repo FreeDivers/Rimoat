@@ -1,5 +1,7 @@
 package org.qinyan.rimoat.ui.learning
 
+import org.qinyan.rimoat.hardware.CaptureSource
+import org.qinyan.rimoat.testing.attachTestReceiver
 import org.qinyan.rimoat.i18n.R
 import android.content.Context
 import androidx.lifecycle.ViewModelStore
@@ -211,7 +213,7 @@ class CustomRemoteWizardViewModelTest {
         viewModel.proceedToLearning()
 
         val sampleSignal = IrSignal.Raw(38000, intArrayOf(9000, 4500, 560, 560, 560, 1690))
-        learnerManager.mockLearner.triggerManualSignal(sampleSignal)
+        learnerManager.attachTestReceiver(sampleSignal)
 
         viewModel.startLearningCurrentKey()
         val captured = awaitCondition { viewModel.uiState.value.currentKey?.status == KeyLearnStatus.CAPTURED }
@@ -235,7 +237,7 @@ class CustomRemoteWizardViewModelTest {
         viewModel.proceedToLearning()
 
         val sampleSignal = IrSignal.Raw(38000, intArrayOf(9000, 4500, 560, 560, 560, 1690))
-        learnerManager.mockLearner.triggerManualSignal(sampleSignal)
+        learnerManager.attachTestReceiver(sampleSignal)
 
         viewModel.startLearningCurrentKey()
         val captured = awaitCondition { viewModel.uiState.value.currentKey?.status == KeyLearnStatus.CAPTURED }
@@ -293,7 +295,7 @@ class CustomRemoteWizardViewModelTest {
         viewModel.proceedToLearning()
 
         val sampleSignal = IrSignal.Raw(38000, intArrayOf(9000, 4500, 560, 560, 560, 1690))
-        learnerManager.mockLearner.triggerManualSignal(sampleSignal)
+        learnerManager.attachTestReceiver(sampleSignal)
 
         viewModel.startLearningCurrentKey()
         val captured = awaitCondition { viewModel.uiState.value.currentKey?.status == KeyLearnStatus.CAPTURED }
@@ -362,7 +364,7 @@ class CustomRemoteWizardViewModelTest {
 
         // Add 1 learned key and finish early to REVIEW
         val sampleSignal = IrSignal.Raw(38000, intArrayOf(9000, 4500, 560, 560, 560, 1690))
-        learnerManager.mockLearner.triggerManualSignal(sampleSignal)
+        learnerManager.attachTestReceiver(sampleSignal)
         viewModel.startLearningCurrentKey()
         awaitCondition { viewModel.uiState.value.currentKey?.status == KeyLearnStatus.CAPTURED }
         viewModel.confirmCurrentKey()
@@ -397,7 +399,7 @@ class CustomRemoteWizardViewModelTest {
         viewModel.proceedToLearning()
 
         val sampleSignal = IrSignal.Raw(38000, intArrayOf(9000, 4500, 560, 560))
-        learnerManager.mockLearner.triggerManualSignal(sampleSignal)
+        learnerManager.attachTestReceiver(sampleSignal)
         viewModel.startLearningCurrentKey()
         awaitCondition { viewModel.uiState.value.currentKey?.status == KeyLearnStatus.CAPTURED }
 
@@ -431,7 +433,7 @@ class CustomRemoteWizardViewModelTest {
         viewModel.proceedToLearning()
 
         val sampleSignal = IrSignal.Raw(38000, intArrayOf(9000, 4500, 560, 560))
-        learnerManager.mockLearner.triggerManualSignal(sampleSignal)
+        learnerManager.attachTestReceiver(sampleSignal)
         viewModel.startLearningCurrentKey()
         awaitCondition { viewModel.uiState.value.currentKey?.status == KeyLearnStatus.CAPTURED }
 
@@ -458,7 +460,7 @@ class CustomRemoteWizardViewModelTest {
         viewModel.proceedToLearning()
 
         val sampleSignal = IrSignal.Raw(38000, intArrayOf(9000, 4500, 560, 560))
-        learnerManager.mockLearner.triggerManualSignal(sampleSignal)
+        learnerManager.attachTestReceiver(sampleSignal)
         viewModel.startLearningCurrentKey()
         awaitCondition { viewModel.uiState.value.currentKey?.status == KeyLearnStatus.CAPTURED }
 
@@ -484,7 +486,7 @@ class CustomRemoteWizardViewModelTest {
         viewModel.proceedToLearning()
 
         val sampleSignal = IrSignal.Raw(38000, intArrayOf(9000, 4500, 560, 560, 560, 560))
-        learnerManager.mockLearner.triggerManualSignal(sampleSignal)
+        learnerManager.attachTestReceiver(sampleSignal)
         viewModel.startLearningCurrentKey()
         awaitCondition { viewModel.uiState.value.currentKey?.status == KeyLearnStatus.CAPTURED }
         viewModel.confirmCurrentKey()
@@ -691,7 +693,7 @@ class CustomRemoteWizardViewModelTest {
         vm.setRemoteName("Living room")
         assertTrue(vm.proceedToLearning())
         val signal = IrSignal.Raw(38000, intArrayOf(9000, 4500, 560, 1120))
-        learnerManager.mockLearner.triggerManualSignal(signal)
+        learnerManager.attachTestReceiver(signal)
         vm.startLearningCurrentKey()
         assertTrue(awaitCondition { vm.uiState.value.currentKey?.status == KeyLearnStatus.CAPTURED })
         vm.addCustomKey("Custom function")
@@ -705,7 +707,7 @@ class CustomRemoteWizardViewModelTest {
         assertEquals(1, state.keyQueue.count { it.key == ButtonKey.POWER })
         assertEquals(1, state.keyQueue.count { it.label == "Custom function" })
         assertEquals(6, state.keyQueue.size)
-        assertEquals(signal, state.currentKey?.capturedSignal)
+        assertEquals(signal.copy(captureSource = CaptureSource.HARDWARE), state.currentKey?.capturedSignal)
         assertEquals(KeyLearnStatus.CAPTURED, state.currentKey?.status)
     }
 
@@ -910,10 +912,10 @@ class CustomRemoteWizardViewModelTest {
 
     private fun learnCurrentKey(vm: CustomRemoteWizardViewModel): IrSignal.Raw {
         val signal = IrSignal.Raw(38000, intArrayOf(9000, 4500, 560, 560 + vm.uiState.value.currentIndex * 10))
-        learnerManager.mockLearner.triggerManualSignal(signal)
+        learnerManager.attachTestReceiver(signal)
         vm.startLearningCurrentKey()
         assertTrue(awaitCondition { vm.uiState.value.currentKey?.status == KeyLearnStatus.CAPTURED })
         vm.confirmCurrentKey()
-        return signal
+        return signal.copy(captureSource = CaptureSource.HARDWARE)
     }
 }

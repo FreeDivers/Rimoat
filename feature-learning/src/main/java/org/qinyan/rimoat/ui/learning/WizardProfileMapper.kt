@@ -5,8 +5,6 @@ import org.qinyan.rimoat.data.ApplianceType
 import org.qinyan.rimoat.data.LegacyRemoteMigration
 import org.qinyan.rimoat.data.RemoteButton
 import org.qinyan.rimoat.data.RemoteProfile
-import org.qinyan.rimoat.data.SignalType
-import kotlinx.coroutines.flow.filter
 import java.util.UUID
 
 internal fun CustomRemoteWizardUiState.toLearnedProfile(resolvedName: String, rooms: List<String>): RemoteProfile {
@@ -23,12 +21,8 @@ internal fun CustomRemoteWizardUiState.toLearnedProfile(resolvedName: String, ro
                 iconName = item.iconName,
                 row = idx / 3,
                 col = idx % 3,
-                spanCol = 1,
-                signalType = SignalType.RAW,
-                isLearned = true,
-                frequencyHz = sig.frequencyHz,
-                rawPattern = sig.patternMicros.toList()
-            )
+                spanCol = 1
+            ).withLearnedSignal(sig)
         }
 
     return RemoteProfile(

@@ -118,6 +118,9 @@
     <string name="screen_receiver_unavailable">IR receiver unavailable</string>
     <string name="screen_transmitter_unavailable">IR transmitter unavailable</string>
     <string name="learning_rerecord_timeout_retained">Recording timed out. The previous signal has been kept.</string>
+    <string name="learning_demo_preview">Demo only. To save, record again with the original remote.</string>
+    <string name="learning_demo_rerecord">Demo signal. Record again.</string>
+    <string name="learning_demo_review">Record the demo buttons again with the original remote to save.</string>
     <string name="screen_learn_timeout">Learning timed out. No IR signal received.</string>
     <string name="screen_simulated_send">Simulated transmission</string>
     <string name="screen_test_sent">Test signal sent</string>

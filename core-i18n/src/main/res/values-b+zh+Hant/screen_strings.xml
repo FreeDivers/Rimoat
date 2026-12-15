@@ -117,6 +117,9 @@
     <string name="screen_receiver_unavailable">紅外線接收器不可用</string>
     <string name="screen_transmitter_unavailable">紅外線發射器不可用</string>
     <string name="learning_rerecord_timeout_retained">重新錄製逾時，已保留上次的訊號</string>
+    <string name="learning_demo_preview">示範訊號僅供預覽，請用原遙控器重錄後儲存。</string>
+    <string name="learning_demo_rerecord">示範訊號，需重新錄製</string>
+    <string name="learning_demo_review">請用原遙控器重新錄製標有「示範訊號」的按鍵後再儲存。</string>
     <string name="screen_learn_timeout">學習逾時，未接收到紅外線訊號</string>
     <string name="screen_simulated_send">模擬傳送</string>
     <string name="screen_test_sent">測試訊號已傳送</string>

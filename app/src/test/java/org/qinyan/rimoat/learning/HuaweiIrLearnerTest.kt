@@ -119,6 +119,8 @@ class HuaweiIrLearnerTest {
         assertTrue(result.isSuccess)
         val signal = result.getOrThrow()
         assertEquals(38000, signal.frequencyHz)
+        assertEquals(org.qinyan.rimoat.hardware.CaptureSource.HARDWARE, signal.captureSource)
+        assertEquals(signal, (learner.state.value as LearningState.Captured).signal)
         assertArrayEquals(intArrayOf(9000, 4500, 560, 560, 560, 1690), signal.patternMicros)
 
         // Verify state

@@ -1,6 +1,7 @@
 package org.qinyan.rimoat.learning
 
 import org.qinyan.rimoat.testing.AppStringsResourceRule
+import org.qinyan.rimoat.hardware.CaptureSource
 import org.qinyan.rimoat.hardware.learning.LearningState
 import org.qinyan.rimoat.hardware.learning.MockIrLearner
 import kotlinx.coroutines.Dispatchers
@@ -38,6 +39,7 @@ class MockIrLearnerTest {
         val result = learner.startLearning(timeoutSeconds = 5)
         assertTrue(result.isSuccess)
         val signal = result.getOrThrow()
+        assertEquals(CaptureSource.DEMO, signal.captureSource)
         assertEquals(38000, signal.frequencyHz)
         assertTrue(signal.patternMicros.size >= 66) // NEC 67/68 pulses
 
@@ -56,6 +58,7 @@ class MockIrLearnerTest {
         val result = learner.startLearning(timeoutSeconds = 5)
         assertTrue(result.isSuccess)
         val signal = result.getOrThrow()
+        assertEquals(CaptureSource.DEMO, signal.captureSource)
         assertEquals(40000, signal.frequencyHz)
         assertEquals(26, signal.patternMicros.size) // 25 pulses + 1 parity padding space
         assertTrue(learner.state.value is LearningState.Captured)
@@ -123,6 +126,6 @@ class MockIrLearnerTest {
         val state = learner.state.value
         assertTrue(state is LearningState.Captured)
         val captured = state as LearningState.Captured
-        assertEquals(customSignal, captured.signal)
+        assertEquals(customSignal.copy(captureSource = CaptureSource.DEMO), captured.signal)
     }
 }

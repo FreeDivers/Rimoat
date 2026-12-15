@@ -1,5 +1,6 @@
 package org.qinyan.rimoat.data
 
+import org.qinyan.rimoat.hardware.CaptureSource
 import org.qinyan.rimoat.i18n.R
 import org.qinyan.rimoat.i18n.AppStrings
 import org.qinyan.rimoat.i18n.requireUiText
@@ -108,6 +109,7 @@ object RemoteBackupCodec {
         requireUiText(profile.buttons.size <= 256 && profile.buttons.map { it.id }.distinct().size == profile.buttons.size, R.string.msg_buttons_invalid)
         validateAcSettings(profile.acSettings)
         profile.buttons.forEach { button ->
+            requireUiText(button.captureSource != CaptureSource.DEMO, R.string.learning_demo_preview)
             requireUiText(button.label.isNotBlank() && button.label.length <= 100 && button.id.length in 1..200, R.string.msg_button_id_invalid)
             requireUiText(button.row in 0..256 && button.col in 0..32 && button.spanCol in 1..32, R.string.msg_button_layout_invalid)
             requireUiText(

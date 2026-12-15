@@ -302,7 +302,13 @@ class CustomRemoteWizardViewModel(
     }
 
     fun returnToLearning() {
-        _uiState.update { it.copy(step = WizardStep.LEARNING) }
+        _uiState.update {
+            it.copy(
+                step = WizardStep.LEARNING,
+                currentIndex = it.firstKeyToRerecord.takeIf { index -> index >= 0 } ?: it.currentIndex,
+                errorMessage = null
+            )
+        }
     }
 
     fun saveRemote(
@@ -311,6 +317,10 @@ class CustomRemoteWizardViewModel(
     ) {
         val state = _uiState.value
         if (state.isSaving || state.isRestoring || draft.completed) return
+        if (state.firstKeyToRerecord >= 0) {
+            _uiState.update { it.copy(errorMessage = UiText.Resource(R.string.learning_demo_review)) }
+            return
+        }
         if (state.learnedCount == 0) {
             _uiState.update { it.copy(errorMessage = UiText.Resource(R.string.screen_need_learned_key)) }
             return
@@ -373,7 +383,7 @@ class CustomRemoteWizardViewModel(
         val current = _uiState.value
         return when (current.step) {
             WizardStep.REVIEW -> {
-                _uiState.update { it.copy(step = WizardStep.LEARNING) }
+                returnToLearning()
                 true
             }
             WizardStep.LEARNING -> {

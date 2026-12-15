@@ -1,5 +1,6 @@
 package org.qinyan.rimoat.data
 
+import org.qinyan.rimoat.hardware.CaptureSource
 import org.qinyan.rimoat.hardware.IrSignal
 import kotlinx.serialization.Serializable
 
@@ -79,7 +80,8 @@ data class RemoteButton(
     val necExtended: Boolean = ((necAddress ?: 0) and 0xFF00) != 0,
     val key: ButtonKey? = null,
     /** Semantic catalog labels are resolved while loading, before presentation. */
-    val catalogLabel: CatalogLabelMetadata? = null
+    val catalogLabel: CatalogLabelMetadata? = null,
+    val captureSource: CaptureSource? = null
 ) {
     val hasSignal: Boolean
         get() = when (signalType) {
@@ -89,7 +91,7 @@ data class RemoteButton(
 
     fun toIrSignal(pressIndex: Int = 0): IrSignal {
         if (signalType == SignalType.RAW && alternateRawPattern.isNotEmpty() && pressIndex and 1 == 1) {
-            return IrSignal.Raw(alternateFrequencyHz, alternateRawPattern.toIntArray())
+            return IrSignal.Raw(alternateFrequencyHz, alternateRawPattern.toIntArray(), captureSource)
         }
         return when (signalType) {
             SignalType.NEC -> {
@@ -102,7 +104,8 @@ data class RemoteButton(
             SignalType.RAW -> {
                 IrSignal.Raw(
                     frequencyHz = frequencyHz,
-                    patternMicros = rawPattern.toIntArray()
+                    patternMicros = rawPattern.toIntArray(),
+                    captureSource = captureSource
                 )
             }
         }
@@ -113,6 +116,7 @@ data class RemoteButton(
             signalType = SignalType.RAW,
             frequencyHz = signal.frequencyHz,
             rawPattern = signal.patternMicros.toList(),
+            captureSource = signal.captureSource,
             necAddress = null,
             necCommand = null,
             necExtended = false,

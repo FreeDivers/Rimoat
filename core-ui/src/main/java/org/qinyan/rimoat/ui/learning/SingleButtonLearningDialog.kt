@@ -374,7 +374,9 @@ fun SingleButtonLearningDialogContent(
                         enabled = actionsEnabled)
                 }
                 val captureDetails: @Composable () -> Unit = {
-                    InlineNotice(saveError) { LearningDialogMessage(it, error = true) }
+                    InlineNotice(saveError?.takeUnless { (state as? LearningState.Captured)?.signal?.isDemo == true }) {
+                        LearningDialogMessage(it, error = true)
+                    }
                     StateSwap(state, contentKey = { it::class }) { visibleState ->
                         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             when (visibleState) {
@@ -405,7 +407,8 @@ fun SingleButtonLearningDialogContent(
                                         itemVerticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
-                                            stringResource(R.string.screen_signal_received),
+                                            stringResource(if (visibleState.signal.isDemo) R.string.learning_demo_rerecord
+                                                else R.string.screen_signal_received),
                                             style = MaterialTheme.typography.bodyLarge,
                                             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
                                         )
@@ -421,6 +424,9 @@ fun SingleButtonLearningDialogContent(
                                         }
                                     }
                                     IrWaveformPreview(signal = visibleState.signal)
+                                    InlineNotice(visibleState.signal.takeIf { it.isDemo }) {
+                                        LearningDialogMessage(UiText.Resource(R.string.learning_demo_preview))
+                                    }
                                     InlineNotice(learningNotice) { LearningDialogMessage(it) }
                                     InlineNotice(testFeedbackMessage?.let { it to testFeedbackError }) { (msg, isError) ->
                                         LearningDialogMessage(msg, error = isError)
@@ -470,7 +476,7 @@ fun SingleButtonLearningDialogContent(
                                 Text(stringResource(if (isTesting) R.string.screen_testing_transmit else R.string.screen_test_transmit))
                             }
                             Button(onClick = { onSave(state.signal) }, shapes = ButtonDefaults.shapes(),
-                                enabled = actionsEnabled, modifier = Modifier.heightIn(min = 48.dp)) {
+                                enabled = actionsEnabled && !state.signal.isDemo, modifier = Modifier.heightIn(min = 48.dp)) {
                                 if (isSaving) {
                                     ExpressiveButtonLoadingIndicator()
                                     Spacer(Modifier.width(8.dp))

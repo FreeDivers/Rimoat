@@ -9,6 +9,7 @@ import android.hardware.usb.UsbManager
 import android.os.Build
 import android.util.Log
 import androidx.core.content.ContextCompat
+import org.qinyan.rimoat.hardware.CaptureSource
 import org.qinyan.rimoat.hardware.HardwareEnvironment
 import org.qinyan.rimoat.hardware.IrSignal
 import kotlinx.coroutines.CoroutineScope
@@ -263,7 +264,15 @@ class IrLearnerManager(
             learningJob = kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]
             try {
                 logI(TAG, "Starting learning session via backend: ${learner.type}")
-                val rawResult = learner.startLearning(timeoutSeconds)
+                // The selected receiver owns this capture even if the active receiver changes.
+                val rawResult = learner.startLearning(timeoutSeconds).map { signal ->
+                    when {
+                        signal.isDemo -> signal
+                        learner.type == LearnerType.MOCK -> signal.copy(captureSource = CaptureSource.DEMO)
+                        signal.captureSource == null -> signal.copy(captureSource = CaptureSource.HARDWARE)
+                        else -> signal
+                    }
+                }
                 val result = if (rawResult.isFailure && learner.state.value is LearningState.Timeout &&
                     rawResult.exceptionOrNull() !is LearningTimeoutException
                 ) {

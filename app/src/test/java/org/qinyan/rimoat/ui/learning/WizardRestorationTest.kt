@@ -9,6 +9,7 @@ import org.qinyan.rimoat.data.ButtonKey
 import org.qinyan.rimoat.data.DeviceCategory
 import org.qinyan.rimoat.data.LegacyRemoteMigration
 import org.qinyan.rimoat.hardware.IrSignal
+import org.qinyan.rimoat.hardware.CaptureSource
 import org.qinyan.rimoat.i18n.UiText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -38,8 +39,10 @@ class WizardRestorationTest {
     @Test fun firstTimeoutRemainsAnErrorWithoutSavedSignal() = assertTimeoutRestoration(KeyLearnStatus.PENDING)
     @Test fun rerecordTimeoutRetainsCapturedSignalWithNeutralNotice() = assertTimeoutRestoration(KeyLearnStatus.CAPTURED)
     @Test fun learnedKeyTimeoutReturnsToCapturedAndRetainsSignal() = assertTimeoutRestoration(KeyLearnStatus.LEARNED)
+    @Test fun demoRerecordTimeoutKeepsPreviewOnlySource() =
+        assertTimeoutRestoration(KeyLearnStatus.LEARNED, CaptureSource.DEMO)
 
-    private fun assertTimeoutRestoration(status: KeyLearnStatus) {
+    private fun assertTimeoutRestoration(status: KeyLearnStatus, source: CaptureSource = CaptureSource.HARDWARE) {
         val dispatcher = StandardTestDispatcher()
         Dispatchers.setMain(dispatcher)
         val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Default)
@@ -50,7 +53,7 @@ class WizardRestorationTest {
         }
         val store = androidx.lifecycle.ViewModelStore()
         try {
-            val signal = if (status == KeyLearnStatus.PENDING) null else IrSignal.Raw(38000, intArrayOf(9000, 4500, 560, 560))
+            val signal = if (status == KeyLearnStatus.PENDING) null else IrSignal.Raw(38000, intArrayOf(9000, 4500, 560, 560), source)
             val initial = CustomRemoteWizardUiState(step = WizardStep.LEARNING, remoteName = "Remote",
                 keyQueue = listOf(WizardKeyItem("power", "Power", status = status, capturedSignal = signal),
                     WizardKeyItem("mute", "Mute")))
@@ -75,6 +78,17 @@ class WizardRestorationTest {
             val restored = Json.decodeFromString(CustomRemoteWizardUiState.serializer(), encoded)
             assertNull(restored.learningNotice)
             assertEquals(result.keyQueue, restored.keyQueue)
+            if (source == CaptureSource.DEMO) {
+                vm.setForceMockMode(false)
+                vm.startLearningCurrentKey()
+                vm.cancelCurrentKeyLearning()
+                assertEquals(signal, vm.uiState.value.currentKey?.capturedSignal)
+                assertEquals(0, vm.uiState.value.firstKeyToRerecord)
+                vm.confirmCurrentKey()
+                vm.finishEarly()
+                vm.saveRemote { fail("A timed out demo must stay a preview") }
+                assertEquals(UiText.Resource(R.string.learning_demo_review), vm.uiState.value.errorMessage)
+            }
             vm.selectKey(1)
             assertNull(vm.uiState.value.learningNotice)
         } finally {

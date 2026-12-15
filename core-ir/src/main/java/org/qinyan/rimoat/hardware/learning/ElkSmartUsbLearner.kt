@@ -13,6 +13,7 @@ import android.hardware.usb.UsbEndpoint
 import android.hardware.usb.UsbInterface
 import android.hardware.usb.UsbManager
 import android.util.Log
+import org.qinyan.rimoat.hardware.CaptureSource
 import org.qinyan.rimoat.hardware.IrSignal
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -282,7 +283,7 @@ class ElkSmartUsbLearner private constructor(
         if (rawPattern.isEmpty()) return null
 
         // 学习响应只提供载荷长度和 16 µs 脉冲时序，不提供实测载波频率，因此使用 38 kHz 默认值。
-        val sanitizeResult = IrSignalSanitizer.sanitize(38000, rawPattern)
+        val sanitizeResult = IrSignalSanitizer.sanitize(38000, rawPattern, CaptureSource.HARDWARE)
         return sanitizeResult.getOrNull()
     }
 

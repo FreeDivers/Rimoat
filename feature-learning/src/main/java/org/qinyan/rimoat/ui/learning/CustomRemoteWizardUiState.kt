@@ -37,7 +37,11 @@ data class WizardKeyItem(
     val builtinLabel: String? = null,
     val key: ButtonKey? = null,
     val acAction: AcAction? = null
-)
+) {
+    val needsRerecord: Boolean
+        get() = capturedSignal?.isDemo == true &&
+            (status == KeyLearnStatus.CAPTURED || status == KeyLearnStatus.LEARNED)
+}
 
 @Serializable
 data class CustomRemoteWizardUiState(
@@ -72,6 +76,9 @@ data class CustomRemoteWizardUiState(
 
     val canFinishEarly: Boolean
         get() = learnedCount >= 1
+
+    val firstKeyToRerecord: Int
+        get() = keyQueue.indexOfFirst { it.needsRerecord }
 
     val hasLearningProgress: Boolean
         get() = keyQueue.any {

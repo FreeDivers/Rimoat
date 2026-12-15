@@ -1,5 +1,6 @@
 package org.qinyan.rimoat.ui.screens
 
+import org.qinyan.rimoat.testing.attachTestReceiver
 import org.qinyan.rimoat.i18n.R
 import android.app.Application
 import android.provider.Settings
@@ -718,7 +719,8 @@ class ConfirmAndFlyInNavRoborazziTest {
     @Test
     fun learningSaveFliesPreviewCardDirectlyBackToHomeList() {
         app.themePreferences.setColorMode(AppColorMode.LIGHT)
-        app.learnerManager.setForceMockMode(true)
+        app.themePreferences.setSuppressRotationPrompt(true)
+        app.learnerManager.setForceMockMode(false)
         val existing = RemoteProfile(
             id = "seed_tv_learning_flight",
             name = "书房电视",
@@ -752,6 +754,9 @@ class ConfirmAndFlyInNavRoborazziTest {
                 Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
                 compose.onAllNodesWithText(app.getString(R.string.screen_category_fan)).fetchSemanticsNodes().isNotEmpty()
             }
+            app.learnerManager.attachTestReceiver(
+                org.qinyan.rimoat.hardware.IrSignal.Raw(38000, intArrayOf(9000, 4500, 560, 560))
+            )
             compose.onNodeWithText(app.getString(R.string.screen_category_fan)).performClick()
             compose.waitUntil(10_000) {
                 Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
@@ -761,9 +766,6 @@ class ConfirmAndFlyInNavRoborazziTest {
             // Record one key and finish early into REVIEW.
             compose.onNodeWithText(app.getString(R.string.screen_record_signal)).performClick()
             compose.waitForIdle()
-            app.learnerManager.mockLearner.triggerManualSignal(
-                org.qinyan.rimoat.hardware.IrSignal.Raw(38000, intArrayOf(9000, 4500, 560, 560))
-            )
             compose.waitUntil(10_000) {
                 Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
                 compose.onAllNodesWithText(app.getString(R.string.screen_confirm_continue)).fetchSemanticsNodes().isNotEmpty()

@@ -3,6 +3,8 @@ package org.qinyan.rimoat.ui.learning
 import org.qinyan.rimoat.i18n.R
 import android.app.Application
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.semantics.SemanticsActions
@@ -36,6 +38,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.qinyan.rimoat.data.RemoteButton
 import org.qinyan.rimoat.hardware.IrSignal
+import org.qinyan.rimoat.hardware.CaptureSource
+import org.qinyan.rimoat.hardware.learning.LearnerType
+import org.qinyan.rimoat.testing.attachTestReceiver
 import org.qinyan.rimoat.hardware.IrTransmitterManager
 import org.qinyan.rimoat.hardware.learning.IrLearnerManager
 import org.qinyan.rimoat.hardware.learning.LearningState
@@ -73,6 +78,64 @@ class SingleButtonLearningDialogRegressionTest {
         screenshotDifferences.collectScreenshotDifference {
             compose.onNode(isDialog()).captureRoboImage(
                 "src/test/screenshots/single_button_learning_$name.webp", roborazziOptions = options)
+        }
+    }
+
+    @Test
+    fun demoRemainsPreviewOnlyAfterExitAndRecreationUntilHardwareRerecord() {
+        AppStrings.initialize(app)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val learner = IrLearnerManager(null, scope).apply {
+            setForceMockMode(true)
+            attachTestReceiver(originalSignal)
+            mockLearner.triggerManualSignal(originalSignal)
+        }
+        val transmitter = IrTransmitterManager(app, scope).apply { setForceMockMode(true) }
+        val generation = mutableIntStateOf(0)
+        var captured: IrSignal.Raw? = null
+        val saves = mutableListOf<IrSignal.Raw>()
+        val existing = button.copy(rawPattern = listOf(8000, 4000, 500, 500))
+        val save = app.getString(R.string.screen_save_button)
+        val preview = app.getString(R.string.learning_demo_preview)
+        try {
+            compose.setContent {
+                IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                    key(generation.intValue) {
+                        SingleButtonLearningDialog(existing, learner, transmitter, {}, { _, signal -> saves += signal },
+                            initialCapturedSignal = captured, onCaptureChanged = { captured = it })
+                    }
+                }
+            }
+            compose.onNodeWithText(app.getString(R.string.screen_start_record)).assertIsEnabled()
+            capture("demo_before")
+            compose.onNodeWithText(app.getString(R.string.screen_start_record)).performTouchInput { click() }
+            compose.waitUntil(5_000) { captured?.captureSource == CaptureSource.DEMO }
+            compose.onNodeWithText(preview).assertIsDisplayed()
+            compose.onNodeWithText(save).assertIsNotEnabled()
+            compose.onNodeWithText(app.getString(R.string.screen_test_transmit)).assertIsEnabled()
+            capture("demo_captured")
+            compose.onNodeWithContentDescription(app.getString(R.string.screen_receive_settings)).performClick()
+            compose.onNodeWithText(app.getString(R.string.screen_exit_demo)).performClick()
+            compose.waitUntil(5_000) { learner.learnerType.value == LearnerType.USB_TIQIAA }
+            compose.runOnIdle { generation.intValue++ }
+            compose.onNodeWithText(preview).assertIsDisplayed()
+            compose.onNodeWithText(save).assertIsNotEnabled().performTouchInput { click() }
+            compose.runOnIdle { assertTrue(saves.isEmpty()) }
+            capture("demo_restored")
+            compose.onNodeWithText(app.getString(R.string.screen_rerecord)).performTouchInput { click() }
+            compose.waitUntil(5_000) { captured?.captureSource == CaptureSource.HARDWARE }
+            compose.onNodeWithText(preview).assertDoesNotExist()
+            compose.onNodeWithText(save).assertIsEnabled()
+            capture("hardware_rerecorded")
+            compose.onNodeWithText(save).performTouchInput { click() }
+            compose.runOnIdle {
+                assertEquals(listOf(originalSignal.copy(captureSource = CaptureSource.HARDWARE)), saves)
+            }
+        } finally {
+            learner.cancel()
+            learner.unregisterReceiver()
+            transmitter.release()
+            scope.cancel()
         }
     }
 

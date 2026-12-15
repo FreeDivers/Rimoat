@@ -1,6 +1,7 @@
 package org.qinyan.rimoat.ui.learning
 
 import org.qinyan.rimoat.i18n.R
+import org.qinyan.rimoat.i18n.UiText
 import org.qinyan.rimoat.ui.components.CategoryIconBadge
 import org.qinyan.rimoat.ui.components.ExpressiveSegmentedListItem
 import org.qinyan.rimoat.ui.components.contentWidth
@@ -120,7 +121,8 @@ internal fun LearningReviewContent(
 
     val activeName = if (isEditingName) nameDraft.text else committedName
     val isNameValid = activeName.isNotBlank()
-    val canSave = page.learnedCount > 0 && isNameValid && !effectiveSaving
+    val needsRerecord = page.firstKeyToRerecord >= 0
+    val canSave = page.learnedCount > 0 && !needsRerecord && isNameValid && !effectiveSaving
 
     fun commitNameEdit() {
         val trimmed = nameDraft.text.trim().take(100)
@@ -323,7 +325,7 @@ internal fun LearningReviewContent(
 
     val actions: @Composable () -> Unit = {
         LearningReviewActions(
-            errorMessage = page.errorMessage,
+            errorMessage = page.errorMessage ?: if (needsRerecord) UiText.Resource(R.string.learning_demo_review) else null,
             effectiveSaving = effectiveSaving,
             canSave = canSave,
             onContinue = {
@@ -336,7 +338,9 @@ internal fun LearningReviewContent(
         )
     }
 
-    val learnedItems = remember(page.keyQueue) { page.keyQueue.filter { it.status == KeyLearnStatus.LEARNED } }
+    val learnedItems = remember(page.keyQueue) {
+        page.keyQueue.filter { it.status == KeyLearnStatus.LEARNED || it.needsRerecord }
+    }
     val learnedHeader: LazyListScope.() -> Unit = {
         item(key = "learned_count_header") {
             SectionHeader(
@@ -355,10 +359,19 @@ internal fun LearningReviewContent(
                 count = learnedItems.size,
                 minHeight = 64.dp,
                 headlineContent = { Text(key.displayLabel()) },
+                supportingContent = if (key.needsRerecord) {
+                    { Text(stringResource(R.string.learning_demo_rerecord)) }
+                } else null,
                 leadingContent = {
                     CategoryIconBadge(icon = icon, size = 40.dp, highlighted = true)
                 },
-                trailingContent = { Icon(Icons.Rounded.Check, null, tint = MaterialTheme.colorScheme.primary) }
+                trailingContent = {
+                    Icon(
+                        if (key.needsRerecord) Icons.Rounded.Replay else Icons.Rounded.Check,
+                        contentDescription = null,
+                        tint = if (key.needsRerecord) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                    )
+                }
             )
         }
     }

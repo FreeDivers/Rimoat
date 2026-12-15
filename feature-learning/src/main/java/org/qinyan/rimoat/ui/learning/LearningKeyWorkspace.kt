@@ -128,7 +128,11 @@ internal fun LearningKeyWorkspace(
                                 }
                                 KeyLearnStatus.CAPTURED, KeyLearnStatus.LEARNED -> Column(verticalArrangement = Arrangement.spacedBy(Spacing.medium)) {
                                     Text(
-                                        if (status == KeyLearnStatus.LEARNED) stringResource(R.string.screen_learned) else stringResource(R.string.screen_signal_received),
+                                        stringResource(when {
+                                            key.needsRerecord -> R.string.learning_demo_preview
+                                            status == KeyLearnStatus.LEARNED -> R.string.screen_learned
+                                            else -> R.string.screen_signal_received
+                                        }),
                                         style = MaterialTheme.typography.bodyLarge,
                                         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
                                     )
@@ -255,7 +259,7 @@ private fun LearningKeyTile(
     val haptic = LocalHapticFeedback.current
     val context = LocalContext.current
     val motion = AppMotion.current
-    val learned = item.status == KeyLearnStatus.LEARNED
+    val learned = item.status == KeyLearnStatus.LEARNED && !item.needsRerecord
     val container by animateColorAsState(
         when {
             current -> MaterialTheme.colorScheme.primary
@@ -268,7 +272,7 @@ private fun LearningKeyTile(
         learned -> MaterialTheme.colorScheme.onPrimaryContainer
         else -> MaterialTheme.colorScheme.onSurface
     }
-    val keyStateDescription = stringResource(when (item.status) {
+    val keyStateDescription = stringResource(if (item.needsRerecord) R.string.learning_demo_rerecord else when (item.status) {
         KeyLearnStatus.LEARNED -> R.string.screen_learned
         KeyLearnStatus.CAPTURED -> R.string.screen_awaiting_confirm
         KeyLearnStatus.LEARNING -> R.string.screen_receiving
@@ -302,8 +306,8 @@ private fun LearningKeyTile(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center
         ) {
-            if (learned) {
-                Icon(Icons.Rounded.Check, null, Modifier.size(16.dp))
+            if (learned || item.needsRerecord) {
+                Icon(if (item.needsRerecord) Icons.Rounded.Replay else Icons.Rounded.Check, null, Modifier.size(16.dp))
                 Spacer(Modifier.width(Spacing.compact))
             }
             Text(

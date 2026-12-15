@@ -147,6 +147,7 @@ class RemoteControlViewModel(
 
     fun startLearningButton(button: RemoteButton) {
         learningSession++
+        lastLearnedSave = null
         _learningError.value = null
         _learningAppError.value = null
         clearOperationError()
@@ -156,6 +157,11 @@ class RemoteControlViewModel(
 
     fun updateLearningCapture(buttonId: String, signal: IrSignal.Raw?) {
         if (_learningDialogButton.value?.id == buttonId) {
+            if (_capturedLearningSignal.value?.second !== signal) {
+                lastLearnedSave = null
+                _learningError.value = null
+                _learningAppError.value = null
+            }
             _capturedLearningSignal.value = signal?.let { buttonId to it }
         }
     }
@@ -163,6 +169,7 @@ class RemoteControlViewModel(
     fun dismissLearningDialog() {
         learnerManager?.cancel()
         learningSession++
+        lastLearnedSave = null
         _learningError.value = null
         _learningAppError.value = null
         clearOperationError()
@@ -199,7 +206,13 @@ class RemoteControlViewModel(
 
     fun saveLearnedButton(button: RemoteButton, signal: IrSignal.Raw, onSaved: () -> Unit = {}) {
         if (_isSavingButton.value || !operationLifetime.isActive) return
-        lastLearnedSave = button to signal
+        lastLearnedSave = null
+        if (signal.isDemo) {
+            val message = UiText.Resource(R.string.learning_demo_preview)
+            _learningError.value = message
+            _learningAppError.value = AppError.Resource(message)
+            return
+        }
         _isSavingButton.value = true
         val session = learningSession
         _learningError.value = null
@@ -227,6 +240,7 @@ class RemoteControlViewModel(
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
                 if (session == learningSession) {
+                    lastLearnedSave = button to signal
                     val appError = e.toAppError(R.string.control_unknown_error, ErrorAction.Retry)
                         .wrapped(R.string.msg_captured_save_failed, ErrorAction.Retry)
                     _learningAppError.value = appError

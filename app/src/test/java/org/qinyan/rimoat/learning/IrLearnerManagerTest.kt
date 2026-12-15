@@ -68,6 +68,8 @@ class IrLearnerManagerTest {
                 val result = manager.startLearning(timeoutSeconds = 5)
                 assertTrue(result.isSuccess)
                 val captured = manager.state.first { it is LearningState.Captured } as LearningState.Captured
+                assertFalse(manager.forceMockMode.value)
+                assertTrue(captured.signal.isDemo)
                 assertEquals(result.getOrThrow(), captured.signal)
 
                 manager.cancel()

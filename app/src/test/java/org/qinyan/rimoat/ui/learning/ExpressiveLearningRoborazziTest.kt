@@ -44,6 +44,8 @@ import org.junit.runner.RunWith
 import org.junit.rules.ErrorCollector
 import org.qinyan.rimoat.data.RemoteButton
 import org.qinyan.rimoat.hardware.IrSignal
+import org.qinyan.rimoat.hardware.CaptureSource
+import org.qinyan.rimoat.testing.attachTestReceiver
 import org.qinyan.rimoat.hardware.learning.LearnerType
 import org.qinyan.rimoat.hardware.learning.LearningState
 import org.qinyan.rimoat.i18n.AppStrings
@@ -414,6 +416,105 @@ class ExpressiveLearningRoborazziTest {
         compose.onNodeWithText(app.getString(R.string.screen_saving_progress)).assertIsNotEnabled().assertIsDisplayed()
         assertEquals(1, saves)
         capture("single_${locale}_large_saving", dialog = true)
+    }
+
+    @Test
+    @Config(qualifiers = "zh-rCN-w411dp-h891dp-port-mdpi")
+    fun mixedReviewKeepsHardwareKeyAndTargetsDemoKeyForRerecord() {
+        AppStrings.initialize(app)
+        org.qinyan.rimoat.data.ThemePreferences(app).setSuppressRotationPrompt(true)
+        val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
+        val learner = org.qinyan.rimoat.hardware.learning.IrLearnerManager(null, scope).apply {
+            attachTestReceiver(signal)
+            setForceMockMode(true)
+            mockLearner.triggerManualSignal(signal)
+        }
+        val demo = runBlocking { learner.startLearning().getOrThrow() }
+        learner.setForceMockMode(false)
+        val hardware = runBlocking { learner.startLearning().getOrThrow() }
+        val original = WizardKeyItem("power", "电源", status = KeyLearnStatus.LEARNED, capturedSignal = hardware)
+        val page = CustomRemoteWizardUiState(step = WizardStep.REVIEW, remoteName = "客厅电视",
+            category = org.qinyan.rimoat.data.DeviceCategory.TV,
+            keyQueue = listOf(original,
+                WizardKeyItem("mute", "静音", status = KeyLearnStatus.LEARNED, capturedSignal = demo)))
+        val vm = CustomRemoteWizardViewModel(learnerManager = learner,
+            savedStateHandle = androidx.lifecycle.SavedStateHandle(mapOf(
+                "wizard_state" to kotlinx.serialization.json.Json.encodeToString(page))))
+        val store = androidx.lifecycle.ViewModelStore().apply { put("review", vm) }
+        val save = app.getString(R.string.screen_save)
+        var saves = 0
+        try {
+            compose.setContent { IrRemoteTheme(dynamicColor = false, darkTheme = true) {
+                CustomRemoteWizardScreen(vm, {}, { saves++ })
+            } }
+            compose.onNode(isDialog()).assertDoesNotExist()
+            compose.onNodeWithText(app.getString(R.string.learning_demo_review)).assertIsDisplayed()
+            compose.onNodeWithText(app.getString(R.string.learning_demo_rerecord)).assertIsDisplayed()
+            compose.onNodeWithText(save).assertIsNotEnabled().performTouchInput { click() }
+            capture("mixed_review_blocked")
+            assertEquals(0, saves)
+            compose.onNodeWithText(app.getString(R.string.screen_continue_learning)).performTouchInput { click() }
+            compose.waitForIdle()
+            assertEquals("mute", vm.uiState.value.currentKey?.id)
+            compose.onNodeWithText(app.getString(R.string.learning_demo_preview)).assertIsDisplayed()
+            capture("mixed_demo_selected")
+            compose.onNodeWithContentDescription(app.getString(R.string.screen_rerecord)).performTouchInput { click() }
+            compose.waitUntil(5000) {
+                org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                vm.uiState.value.currentKey?.status == KeyLearnStatus.CAPTURED
+            }
+            assertEquals(CaptureSource.HARDWARE, vm.uiState.value.currentKey?.capturedSignal?.captureSource)
+            compose.onNodeWithText(app.getString(R.string.learning_demo_preview)).assertDoesNotExist()
+            compose.onNodeWithText(app.getString(R.string.screen_confirm_continue)).performTouchInput { click() }
+            compose.waitForIdle()
+            assertEquals(original, vm.uiState.value.keyQueue.first())
+            compose.onNodeWithText(app.getString(R.string.learning_demo_review)).assertDoesNotExist()
+            compose.onNodeWithText(save).assertIsEnabled()
+            capture("mixed_review_ready")
+            compose.onNodeWithText(save).performTouchInput { click() }
+            compose.waitUntil(5000) {
+                org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                saves == 1
+            }
+            assertEquals(listOf("power", "mute"), vm.savedRemote.value!!.buttons.map { it.id })
+        } finally {
+            compose.runOnIdle { store.clear() }
+            learner.cancel()
+            scope.cancel()
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "ja-w320dp-h740dp-port-mdpi")
+    fun demoDialogLargeTextKeepsExplanationAndRerecordReachable() {
+        RuntimeEnvironment.setFontScale(2f)
+        AppStrings.initialize(app)
+        val demo = signal.copy(captureSource = CaptureSource.DEMO)
+        var retries = 0
+        compose.setContent {
+            IrRemoteTheme(darkTheme = true, dynamicColor = true) {
+                SingleButtonLearningDialogContent(
+                    RemoteButton("power", app.getString(R.string.control_power)),
+                    LearningState.Captured(demo), false,
+                    learnerType = LearnerType.USB_TIQIAA, isHardwareAvailable = true,
+                    onStartLearning = { retries++ }, onCancelLearning = {}, onTestEmit = {},
+                    onSave = { error("Unexpected save") }, onDismiss = {})
+            }
+        }
+        val notice = compose.onNodeWithText(app.getString(R.string.learning_demo_preview))
+        val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+        val retry = compose.onNodeWithText(app.getString(R.string.screen_rerecord))
+        retry.assertIsDisplayed().assertIsEnabled()
+        capture("demo_ja_large_rerecord", dialog = true)
+        notice.performScrollTo().assertIsDisplayed()
+            .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        assertEquals(2f, layouts.single().layoutInput.density.fontScale, 0f)
+        assertFalse(layouts.single().hasVisualOverflow)
+        compose.onNodeWithText(app.getString(R.string.screen_save_button)).assertIsDisplayed().assertIsNotEnabled()
+        capture("demo_ja_large_notice", dialog = true)
+        retry.performScrollTo().assertIsDisplayed().assertIsEnabled()
+        retry.performTouchInput { click() }
+        compose.runOnIdle { assertEquals(1, retries) }
     }
 
     @Test fun wizardRerecordTimeoutKeepsWaveformAndShowsNeutralNotice() {

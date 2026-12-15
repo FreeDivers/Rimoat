@@ -1,5 +1,6 @@
 package org.qinyan.rimoat.ui.learning
 
+import org.qinyan.rimoat.testing.attachTestReceiver
 import org.qinyan.rimoat.i18n.R
 import android.content.Context
 import androidx.lifecycle.ViewModelStore
@@ -241,7 +242,7 @@ class AdversarialUiWorkflowTest {
 
         // 3. Learn the second key
         val sampleSignal = IrSignal.Raw(38000, intArrayOf(9000, 4500, 560, 560))
-        learnerManager.mockLearner.triggerManualSignal(sampleSignal)
+        learnerManager.attachTestReceiver(sampleSignal)
         viewModel.startLearningCurrentKey()
 
         val captured = awaitCondition { viewModel.uiState.value.currentKey?.status == KeyLearnStatus.CAPTURED }

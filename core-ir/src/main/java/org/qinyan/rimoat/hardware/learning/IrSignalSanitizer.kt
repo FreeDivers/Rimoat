@@ -2,6 +2,7 @@ package org.qinyan.rimoat.hardware.learning
 
 import org.qinyan.rimoat.data.RemoteButton
 import org.qinyan.rimoat.data.SignalType
+import org.qinyan.rimoat.hardware.CaptureSource
 import org.qinyan.rimoat.hardware.IrSignal
 import java.util.UUID
 import kotlin.math.abs
@@ -31,7 +32,11 @@ object IrSignalSanitizer {
     /**
      * Sanitizes and validates carrier frequency and raw microsecond pulses.
      */
-    fun sanitize(frequencyHz: Int, patternMicros: IntArray): Result<IrSignal.Raw> {
+    fun sanitize(
+        frequencyHz: Int,
+        patternMicros: IntArray,
+        captureSource: CaptureSource? = null
+    ): Result<IrSignal.Raw> {
         if (patternMicros.isEmpty()) {
             return Result.failure(IllegalArgumentException("Pulse pattern is empty"))
         }
@@ -100,7 +105,7 @@ object IrSignalSanitizer {
             )
         }
 
-        return Result.success(IrSignal.Raw(freq, finalPulses.toIntArray()))
+        return Result.success(IrSignal.Raw(freq, finalPulses.toIntArray(), captureSource))
     }
 
     /**
@@ -125,6 +130,7 @@ object IrSignalSanitizer {
             signalType = SignalType.RAW,
             frequencyHz = signal.frequencyHz,
             rawPattern = signal.patternMicros.toList(),
+            captureSource = signal.captureSource,
             necAddress = null,
             necCommand = null
         )

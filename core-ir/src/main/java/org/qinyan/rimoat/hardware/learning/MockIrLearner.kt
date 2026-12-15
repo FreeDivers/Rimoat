@@ -4,6 +4,7 @@ import org.qinyan.rimoat.i18n.R
 import org.qinyan.rimoat.i18n.AppStrings
 import org.qinyan.rimoat.i18n.UiText
 import org.qinyan.rimoat.i18n.UiTextException
+import org.qinyan.rimoat.hardware.CaptureSource
 import org.qinyan.rimoat.hardware.IrProtocolEncoder
 import org.qinyan.rimoat.hardware.IrSignal
 import kotlinx.coroutines.CancellationException
@@ -56,7 +57,7 @@ class MockIrLearner : IrLearner {
     }
 
     fun triggerManualSignal(signal: IrSignal.Raw) {
-        manualSignalRef.set(signal)
+        manualSignalRef.set(signal.copy(captureSource = CaptureSource.DEMO))
     }
 
     override suspend fun startLearning(timeoutSeconds: Int): Result<IrSignal.Raw> {
@@ -167,8 +168,7 @@ class MockIrLearner : IrLearner {
             // Standard NEC Power code: Address 0x00FF, Command 0x45
             val nec = IrSignal.Nec(address = 0x00FF, command = 0x45)
             val encoded = IrProtocolEncoder.encodeNec(nec)
-            val sanitized = IrSignalSanitizer.sanitize(encoded.frequencyHz, encoded.patternMicros)
-            return sanitized.getOrThrow()
+            return IrSignalSanitizer.sanitize(encoded.frequencyHz, encoded.patternMicros, CaptureSource.DEMO).getOrThrow()
         }
 
         fun getDummySonySignal(): IrSignal.Raw {
@@ -180,8 +180,7 @@ class MockIrLearner : IrLearner {
                 pulses.add(mark)
                 pulses.add(600)
             }
-            val sanitized = IrSignalSanitizer.sanitize(40000, pulses.toIntArray())
-            return sanitized.getOrThrow()
+            return IrSignalSanitizer.sanitize(40000, pulses.toIntArray(), CaptureSource.DEMO).getOrThrow()
         }
     }
 }
