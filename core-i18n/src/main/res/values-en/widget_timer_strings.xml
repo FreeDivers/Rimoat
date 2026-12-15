@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_timer_eta_off">Off %1$s</string>
+    <string name="widget_timer_eta_on">On %1$s</string>
+    <string name="widget_timer_past_time">Past %1$s</string>
+    <string name="widget_timer_simulated_label">Simulated %1$s</string>
+    <string name="widget_timer_simulated_description">Simulated timer: %1$s</string>
+    <string name="widget_timer_preset_label">Timer %1$s</string>
+    <string name="widget_timer_open_app_hint">Opens remote to set timer</string>
+    <string name="widget_timer_preset_hint">Sends preset duration</string>
+    <string name="widget_timer_open_in_app">Open the app to configure timer</string>
+    <string name="widget_status_with_timer">%1$s, %2$s</string>
+</resources>

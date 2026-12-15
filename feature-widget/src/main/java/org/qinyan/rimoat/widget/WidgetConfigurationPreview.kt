@@ -67,9 +67,11 @@ internal fun rememberConfigurationPreview(widgetId: Int, configuration: WidgetCo
             profileVersions = snapshot.profileVersions.filterKeys { it in ids }
         )
     } }
+    val timeZone = java.util.TimeZone.getDefault()
+    val use24HourClock = android.text.format.DateFormat.is24HourFormat(context)
     val previewKey = remember(configuration, selected, availableSize, device.uiMode, device.fontScale,
-        device.densityDpi, device.locales.toLanguageTags()) {
-        configurationPreviewKey(configuration, selected, availableSize, device)
+        device.densityDpi, device.locales.toLanguageTags(), timeZone.id, use24HourClock) {
+        configurationPreviewKey(configuration, selected, availableSize, device, timeZone, use24HourClock)
     }
     var views by remember { mutableStateOf(WidgetPreviewComposer.cached(previewKey)) }
     var failed by remember { mutableStateOf(false) }
@@ -111,8 +113,12 @@ private const val PREVIEW_TIMEOUT_MS = 10_000L
 
 /** Encode versions and display inputs without reducing content to a collision-prone hash. */
 internal fun configurationPreviewKey(
-    configuration: WidgetConfiguration?, snapshot: WidgetSnapshot?, size: DpSize,
-    device: android.content.res.Configuration
+    configuration: WidgetConfiguration?,
+    snapshot: WidgetSnapshot?,
+    size: DpSize,
+    device: android.content.res.Configuration,
+    timeZone: java.util.TimeZone = java.util.TimeZone.getDefault(),
+    use24HourClock: Boolean = true
 ): String = Json.encodeToString(listOf(
     size.width.value.toString(), size.height.value.toString(), device.uiMode.toString(),
     device.fontScale.toString(), device.densityDpi.toString(), device.locales.toLanguageTags(),
@@ -125,6 +131,7 @@ internal fun configurationPreviewKey(
     Json.encodeToString(snapshot?.pendingAcSaves?.mapValues { (_, pending) ->
         listOf(pending.sequence.toString(), Json.encodeToString(pending.settings))
     }),
+    Json.encodeToString(widgetTimerFreshnessKey(snapshot, timeZone, use24HourClock)),
     snapshot?.loaded.toString(), snapshot?.simulated.toString(), snapshot?.dynamicColor.toString(),
     snapshot?.colorMode.toString(), snapshot?.fontScale.toString(), snapshot?.isRtl.toString(),
     snapshot?.localeTags.orEmpty(), snapshot?.sending.toString(), (snapshot?.error != null).toString()

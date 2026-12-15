@@ -4,8 +4,6 @@ import org.qinyan.rimoat.i18n.R
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
 import androidx.glance.*
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.*
@@ -17,7 +15,6 @@ import androidx.glance.text.TextStyle
 import androidx.glance.semantics.contentDescription
 import androidx.glance.semantics.semantics
 import org.qinyan.rimoat.i18n.localizedLabel
-import org.qinyan.rimoat.i18n.localizedTimerDurationLabel
 import org.qinyan.rimoat.data.*
 import org.qinyan.rimoat.ui.components.controlAppearance
 import org.qinyan.rimoat.ui.components.getCategoryIcon
@@ -60,11 +57,24 @@ internal fun IndependentReading(profile: RemoteProfile, snapshot: WidgetSnapshot
 }
 
 @Composable
-internal fun AcReading(profile: RemoteProfile, snapshot: WidgetSnapshot, compact: Boolean = false,
-                      expanded: Boolean = false, showMode: Boolean = true) {
+internal fun AcReading(
+    profile: RemoteProfile,
+    snapshot: WidgetSnapshot,
+    compact: Boolean = false,
+    expanded: Boolean = false,
+    showMode: Boolean = true,
+    showTimer: Boolean = expanded
+) {
     val context = LocalContext.current
+    val nowEpochMs = widgetEvaluationNowMillis(snapshot)
     val settings = widgetAcSettings(profile, snapshot)
     val pendingConfirmation = widgetAcPendingConfirmation(profile, snapshot)
+    val compactTimer = compact ||
+        LocalWidgetFontScale.current >= WidgetLayoutSpec.LargeFontScale ||
+        LocalSize.current.width < WidgetLayoutSpec.WideWidth
+    val timerPresentation = if (showTimer) {
+        widgetAcTimerPresentation(profile, snapshot, context, compact = compactTimer)
+    } else null
     val label = when {
         pendingConfirmation -> context.getString(R.string.ac_recovery_widget_pending_confirmation)
         settings.powerOn -> context.getString(R.string.widget_temperature_short,
@@ -91,7 +101,7 @@ internal fun AcReading(profile: RemoteProfile, snapshot: WidgetSnapshot, compact
                 })
             if (showMode) {
                 Spacer(GlanceModifier.width(8.dp))
-                Image(widgetImage(settings.controlAppearance(AcAction.MODE, context).icon), localizedLabel(settings.mode, context),
+                Image(widgetImage(settings.controlAppearance(AcAction.MODE, context, nowEpochMs = nowEpochMs).icon), localizedLabel(settings.mode, context),
                     GlanceModifier.size(20.dp), colorFilter = ColorFilter.tint(GlanceTheme.colors.onSurfaceVariant))
             }
         }
@@ -99,7 +109,7 @@ internal fun AcReading(profile: RemoteProfile, snapshot: WidgetSnapshot, compact
             Row(verticalAlignment = Alignment.CenterVertically) {
                 listOf(AcAction.FAN, AcAction.SWING).forEachIndexed { index, action ->
                     if (index > 0) Spacer(GlanceModifier.width(12.dp))
-                    val appearance = settings.controlAppearance(action, context)
+                    val appearance = settings.controlAppearance(action, context, nowEpochMs = nowEpochMs)
                     Image(widgetImage(appearance.icon), context.getString(R.string.widget_control_state_description,
                         localizedLabel(action, context), appearance.state.orEmpty()),
                         GlanceModifier.size(24.dp), colorFilter = ColorFilter.tint(GlanceTheme.colors.onSurfaceVariant))
@@ -110,11 +120,43 @@ internal fun AcReading(profile: RemoteProfile, snapshot: WidgetSnapshot, compact
                     }
                 }
             }
-            if (settings.timerMinutes > 0) Row(GlanceModifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Image(widgetImage(Icons.Rounded.Timer), LocalContext.current.getString(R.string.widget_timer), GlanceModifier.size(20.dp),
-                    colorFilter = ColorFilter.tint(GlanceTheme.colors.onSurfaceVariant))
-                Text(localizedTimerDurationLabel(settings.timerMinutes, context), style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 12.sp), maxLines = 1)
+            if (timerPresentation != null) {
+                AcTimerReadingRow(timerPresentation, GlanceModifier.padding(top = 4.dp))
             }
+        } else if (timerPresentation != null) {
+            AcTimerReadingRow(timerPresentation, GlanceModifier.padding(top = 4.dp))
         }
+    }
+}
+
+@Composable
+internal fun AcTimerReadingRow(
+    presentation: WidgetTimerPresentation,
+    modifier: GlanceModifier = GlanceModifier
+) {
+    val largeFont = LocalWidgetFontScale.current >= WidgetLayoutSpec.LargeFontScale
+    val narrow = LocalSize.current.width < 224.dp
+    val iconSize = if (largeFont && narrow) 14.dp else 16.dp
+    val fontSize = when {
+        largeFont && narrow -> 9.sp
+        largeFont -> 11.sp
+        else -> 12.sp
+    }
+    Row(
+        modifier = modifier.semantics { contentDescription = presentation.accessibleDescription },
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Image(
+            provider = widgetImage(presentation.icon),
+            contentDescription = null,
+            modifier = GlanceModifier.size(iconSize),
+            colorFilter = ColorFilter.tint(GlanceTheme.colors.onSurfaceVariant)
+        )
+        Spacer(GlanceModifier.width(4.dp))
+        Text(
+            text = presentation.displayText,
+            style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = fontSize),
+            maxLines = 1
+        )
     }
 }

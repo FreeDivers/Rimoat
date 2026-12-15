@@ -214,16 +214,25 @@ internal fun WidgetConfigurationContent(
                             }
                         }
                         item(key = "heading_shortcuts") { ConfigurationHeading(R.string.widget_shortcuts) }
-                        items(draft.shortcuts, key = { "shortcut:${it.remoteId}:${it.buttonId}" }) { shortcut ->
+                        items(draft.shortcuts, key = { "shortcut:${it.remoteId}:${it.buttonId}:${it.timerMinutes ?: ""}" }) { shortcut ->
                             val index = draft.shortcuts.indexOf(shortcut)
                             val profile = snapshot.profiles.firstOrNull { it.id == shortcut.remoteId }
-                            val command = snapshot.commands[shortcut.remoteId].orEmpty().firstOrNull { it.id == shortcut.buttonId }
+                            val command = WidgetCommands.resolveCommand(profile, snapshot.commands[shortcut.remoteId].orEmpty(), shortcut)
                             BoxWithConstraints(Modifier.fillMaxWidth()) {
                                 val textMeasurer = rememberTextMeasurer()
                                 val localeTags = LocalConfiguration.current.locales.toLanguageTags()
                                 val removedLabel = stringResource(R.string.widget_button_removed)
                                 val label = remember(command, profile, context, localeTags, removedLabel) {
                                     command?.displayLabel(profile, context) ?: removedLabel
+                                }
+                                val hint = remember(command, profile, context, localeTags) {
+                                    command?.pickerHint(profile, context)
+                                }
+                                val supportingText = when {
+                                    kind == WidgetKind.PANEL && !profile?.name.isNullOrBlank() && hint != null ->
+                                        stringResource(R.string.widget_status_with_timer, profile!!.name, hint)
+                                    kind == WidgetKind.PANEL -> profile?.name?.takeIf(String::isNotBlank)
+                                    else -> hint
                                 }
                                 val density = LocalDensity.current
                                 val style = MaterialTheme.typography.bodyLarge
@@ -251,7 +260,7 @@ internal fun WidgetConfigurationContent(
                                         count = draft.shortcuts.size,
                                         minHeight = 64.dp,
                                         headlineContent = { Text(label) },
-                                        supportingContent = if (kind == WidgetKind.PANEL) ({ Text(profile?.name.orEmpty()) }) else null,
+                                        supportingContent = supportingText?.let { text -> { Text(text) } },
                                         leadingContent = { Icon(command?.let { widgetCommandVector(profile, it, snapshot, context) } ?: Icons.Rounded.Edit, null) },
                                         trailingContent = controls
                                     )
@@ -261,7 +270,7 @@ internal fun WidgetConfigurationContent(
                                             ListItem(
                                                 modifier = Modifier.heightIn(min = 64.dp),
                                                 headlineContent = { Text(label) },
-                                                supportingContent = if (kind == WidgetKind.PANEL) ({ Text(profile?.name.orEmpty()) }) else null,
+                                                supportingContent = supportingText?.let { text -> { Text(text) } },
                                                 leadingContent = { Icon(command?.let { widgetCommandVector(profile, it, snapshot, context) } ?: Icons.Rounded.Edit, null) },
                                                 colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent)
                                             )

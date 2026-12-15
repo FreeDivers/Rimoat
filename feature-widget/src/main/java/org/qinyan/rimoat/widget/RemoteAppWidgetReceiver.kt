@@ -14,6 +14,15 @@ class RemotePanelWidgetReceiver : RemoteAppWidgetReceiver() { override val glanc
 class DeviceStatusWidgetReceiver : RemoteAppWidgetReceiver() { override val glanceAppWidget = DeviceStatusWidget() }
 
 abstract class RemoteAppWidgetReceiver : GlanceAppWidgetReceiver() {
+    override fun onUpdate(
+        context: Context,
+        appWidgetManager: android.appwidget.AppWidgetManager,
+        appWidgetIds: IntArray
+    ) {
+        runCatching { context.applicationContext.widgetEntry.widgets.refreshEvaluationTime() }
+        super.onUpdate(context, appWidgetManager, appWidgetIds)
+    }
+
     override fun onRestored(context: Context, oldWidgetIds: IntArray, newWidgetIds: IntArray) {
         super.onRestored(context, oldWidgetIds, newWidgetIds)
         WorkManager.getInstance(context).enqueue(OneTimeWorkRequestBuilder<RestoreWidgetsWorker>()

@@ -38,6 +38,7 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.junit.Rule
 import org.junit.runner.RunWith
+import org.qinyan.rimoat.data.AC_TIMER_MILLIS_PER_MINUTE
 import org.qinyan.rimoat.data.AcSettings
 import org.qinyan.rimoat.data.AcAction
 import org.qinyan.rimoat.data.AcMode
@@ -45,6 +46,7 @@ import org.qinyan.rimoat.data.ButtonKey
 import org.qinyan.rimoat.data.AppColorMode
 import org.qinyan.rimoat.data.DeviceCategory
 import org.qinyan.rimoat.data.RemoteButton
+import org.qinyan.rimoat.data.RemoteCommandRecord
 import org.qinyan.rimoat.data.RemoteProfile
 import org.qinyan.rimoat.i18n.AppStrings
 import org.qinyan.rimoat.i18n.labelRes
@@ -138,18 +140,385 @@ class WidgetExpressiveRoborazziTest {
         for (localeTags in locales) {
             render("timer_duration_$localeTags", DpSize(280.dp, 320.dp), configuration,
                 initialSnapshot.copy(localeTags = localeTags, colorMode = AppColorMode.LIGHT)) { root ->
-                assertAllConfiguredCommandTargets(root, configuration)
+                // Power stays a direct SendWidgetCommand broadcast; generic timer opens the app timer flow instead.
+                val sendTargets = assertCommandTargets(root, configuration, expectedMinimum = 1)
+                assertEquals(1, sendTargets.size)
+                assertTimerActivityTarget(root, profile.id)
                 val duration = org.qinyan.rimoat.i18n.localizedTimerDurationLabel(90, root.context)
                 val reading = texts(root).single { it.text.toString() == duration }
                 assertEquals("The full localized duration remains visible", 0,
                     requireNotNull(reading.layout).getEllipsisCount(0))
+                val stateDescription = root.context.getString(R.string.ac_timer_record_unknown_time_off, duration)
                 val expectedDescription = root.context.getString(R.string.widget_shortcut_room_state_description,
-                    profile.name, profile.room, root.context.getString(R.string.control_timer), duration)
-                assertEquals("The timer action announces the localized duration", 1,
+                    profile.name, profile.room, root.context.getString(R.string.control_timer), stateDescription)
+                assertEquals("The timer action announces the localized unknown-time duration", 1,
                     descendants(root).filterIsInstance<ImageView>().count {
                         it.contentDescription?.toString() == expectedDescription
                     })
             }
+        }
+    }
+
+    @Test fun timerStatesRenderExplicitEtaExpiredUncertainAndSimulatedAcrossLocalesAndThemes() = runBlocking {
+        val previousTz = java.util.TimeZone.getDefault()
+        val previous24h = android.provider.Settings.System.getString(app.contentResolver, android.provider.Settings.System.TIME_12_24)
+        java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("UTC"))
+        android.provider.Settings.System.putString(app.contentResolver, android.provider.Settings.System.TIME_12_24, "24")
+        try {
+            val sentAt = 1_777_669_200_000L // 2026-05-01 21:00:00 UTC
+            val activeNow = sentAt + 15 * AC_TIMER_MILLIS_PER_MINUTE // 21:15 UTC -> ETA 22:30 (90m)
+            val pastNow = sentAt + 105 * AC_TIMER_MILLIS_PER_MINUTE // 22:45 UTC -> past 22:30
+            val activeProfile = airConditioner.copy(
+                acSettings = AcSettings(
+                    powerOn = true,
+                    temperature = 26,
+                    timerMinutes = 90,
+                    timerSentAtEpochMs = sentAt,
+                    timerTargetPowerOn = false
+                )
+            )
+            val uncertainProfile = airConditioner.copy(
+                acSettings = AcSettings(
+                    powerOn = true,
+                    temperature = 26,
+                    timerMinutes = 0,
+                    timerStateUncertain = true,
+                    timerTargetPowerOn = false
+                )
+            )
+            val zeroProfile = airConditioner.copy(
+                acSettings = AcSettings(powerOn = true, temperature = 26, timerMinutes = 0)
+            )
+            val commands = WidgetCommands.choices(activeProfile)
+            val shortcuts = listOf(
+                WidgetShortcut(activeProfile.id, WidgetCommands.POWER),
+                WidgetShortcut(activeProfile.id, WidgetCommands.TIMER),
+                WidgetShortcut(activeProfile.id, WidgetCommands.timerPresetId(60))
+            )
+            val configuration = WidgetConfiguration(WidgetKind.STATUS, activeProfile.id, shortcuts)
+            val baseSnapshot = WidgetSnapshot(
+                loaded = true,
+                profiles = listOf(activeProfile),
+                commands = mapOf(activeProfile.id to commands),
+                evaluatedAtEpochMs = activeNow
+            )
+
+            // 1) ActiveWithEta across 4 locales & light/dark: explicit clock ETA, never frozen remaining countdown.
+            val localeThemes = listOf(
+                "en" to AppColorMode.LIGHT,
+                "zh-CN" to AppColorMode.DARK,
+                "zh-Hant" to AppColorMode.LIGHT,
+                "ja" to AppColorMode.DARK
+            )
+            for ((localeTags, colorMode) in localeThemes) {
+                val snapshot = baseSnapshot.copy(localeTags = localeTags, colorMode = colorMode)
+                val themeTag = if (colorMode == AppColorMode.DARK) "dark" else "light"
+                render("timer_eta_${localeTags}_$themeTag", DpSize(280.dp, 320.dp), configuration, snapshot) { root ->
+                    // POWER and explicit @ac:TIMER:60 are broadcast SendWidgetCommand targets; generic @ac:TIMER opens the app.
+                    val sendTargets = assertCommandTargets(root, configuration, expectedMinimum = 2)
+                    assertEquals(2, sendTargets.size)
+                    val sendButtonIds = sendTargets.map {
+                        requireNotNull(commandIntent(it)?.getBundleExtra("ActionCallbackBroadcastReceiver:parameters")?.getString("button"))
+                    }.toSet()
+                    assertEquals(setOf(WidgetCommands.POWER, WidgetCommands.timerPresetId(60)), sendButtonIds)
+                    assertTimerActivityTarget(root, activeProfile.id)
+
+                    val expectedEtaText = root.context.getString(R.string.widget_timer_eta_off, "22:30")
+                    val etaView = texts(root).single { it.text.toString() == expectedEtaText }
+                    assertEquals(0, requireNotNull(etaView.layout).getEllipsisCount(0))
+                    // Must never display frozen remaining countdown (75 min) or banned "last sent/set" copy.
+                    val allText = texts(root).joinToString(" ") { it.text.toString() }
+                    assertFalse(allText.contains("75"))
+                    assertFalse(allText.contains("上次发送"))
+                    assertFalse(allText.contains("上次设定"))
+                    assertFalse(allText.contains("Last sent"))
+                    assertFalse(allText.contains("\u00B7"))
+                }
+            }
+
+            // 2) PastEstimatedTime (expired): displays past-ETA wording cleanly in light & dark.
+            for ((localeTags, colorMode) in listOf("en" to AppColorMode.LIGHT, "zh-CN" to AppColorMode.DARK)) {
+                val snapshot = baseSnapshot.copy(localeTags = localeTags, colorMode = colorMode, evaluatedAtEpochMs = pastNow)
+                val themeTag = if (colorMode == AppColorMode.DARK) "dark" else "light"
+                render("timer_past_${localeTags}_$themeTag", DpSize(280.dp, 320.dp), configuration, snapshot) { root ->
+                    val expectedPast = root.context.getString(R.string.widget_timer_past_time, "22:30")
+                    val pastView = texts(root).single { it.text.toString() == expectedPast }
+                    assertEquals(0, requireNotNull(pastView.layout).getEllipsisCount(0))
+                }
+            }
+
+            // 3) Uncertain timer record after a non-timer IR command.
+            render(
+                "timer_uncertain_en_light",
+                DpSize(280.dp, 320.dp),
+                configuration,
+                baseSnapshot.copy(profiles = listOf(uncertainProfile), localeTags = "en", colorMode = AppColorMode.LIGHT)
+            ) { root ->
+                val expectedUncertain = root.context.getString(R.string.ac_timer_status_uncertain_short)
+                val uncertainView = texts(root).single { it.text.toString() == expectedUncertain }
+                assertEquals(0, requireNotNull(uncertainView.layout).getEllipsisCount(0))
+            }
+
+            // 4) Simulated mode reads demoSettings without altering real settings.
+            val simRecord = RemoteCommandRecord(
+                demoBase = zeroProfile.acSettings,
+                demoSettings = AcSettings(
+                    powerOn = true,
+                    temperature = 24,
+                    timerMinutes = 60,
+                    timerSentAtEpochMs = sentAt,
+                    timerTargetPowerOn = false
+                ),
+                simulated = true
+            )
+            render(
+                "timer_simulated_zh-CN_light",
+                DpSize(280.dp, 320.dp),
+                configuration,
+                baseSnapshot.copy(
+                    profiles = listOf(zeroProfile),
+                    records = mapOf(zeroProfile.id to simRecord),
+                    simulated = true,
+                    localeTags = "zh-CN",
+                    colorMode = AppColorMode.LIGHT
+                )
+            ) { root ->
+                assertTrue(texts(root).any { it.text.toString() == "24°" })
+                val expectedSim = root.context.getString(
+                    R.string.widget_timer_simulated_label,
+                    root.context.getString(R.string.widget_timer_eta_off, "22:00")
+                )
+                val simView = texts(root).single { it.text.toString() == expectedSim }
+                assertEquals(0, requireNotNull(simView.layout).getEllipsisCount(0))
+            }
+
+            // 5) Zero-value timer displays no timer reading line.
+            render(
+                "timer_zero_en_light",
+                DpSize(280.dp, 320.dp),
+                configuration,
+                baseSnapshot.copy(profiles = listOf(zeroProfile), localeTags = "en", colorMode = AppColorMode.LIGHT),
+                capture = false
+            ) { root ->
+                assertFalse(texts(root).any { it.text.toString().contains("22:30") })
+                assertFalse(texts(root).any { it.text.toString().contains("Past") })
+                assertFalse(texts(root).any { it.text.toString().contains("Uncertain") })
+            }
+        } finally {
+            java.util.TimeZone.setDefault(previousTz)
+            android.provider.Settings.System.putString(app.contentResolver, android.provider.Settings.System.TIME_12_24, previous24h)
+        }
+    }
+
+    @Test fun timerReadingMatchesBetweenWidgetAndConfigurationPreviewAcrossNarrowAndLargeText() = runBlocking {
+        val previousTz = java.util.TimeZone.getDefault()
+        val previous24h = android.provider.Settings.System.getString(app.contentResolver, android.provider.Settings.System.TIME_12_24)
+        java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("UTC"))
+        android.provider.Settings.System.putString(app.contentResolver, android.provider.Settings.System.TIME_12_24, "24")
+        try {
+            val sentAt = 1_777_669_200_000L // 2026-05-01 21:00:00 UTC
+            val activeNow = sentAt + 15 * AC_TIMER_MILLIS_PER_MINUTE // 21:15 UTC -> ETA 22:30
+            val pastNow = sentAt + 105 * AC_TIMER_MILLIS_PER_MINUTE // 22:45 UTC -> past ETA
+            val profile = airConditioner.copy(
+                acSettings = AcSettings(
+                    powerOn = true,
+                    temperature = 26,
+                    timerMinutes = 90,
+                    timerSentAtEpochMs = sentAt,
+                    timerTargetPowerOn = false
+                )
+            )
+            val commands = WidgetCommands.choices(profile)
+            val shortcuts = listOf(
+                WidgetShortcut(profile.id, WidgetCommands.POWER),
+                WidgetShortcut(profile.id, WidgetCommands.PREFIX + "TEMP_DOWN"),
+                WidgetShortcut(profile.id, WidgetCommands.PREFIX + "TEMP_UP"),
+                WidgetShortcut(profile.id, WidgetCommands.timerPresetId(60))
+            )
+            val configuration = WidgetConfiguration(WidgetKind.STATUS, profile.id, shortcuts)
+
+            val cases = listOf(
+                Triple("timer_narrow_medium_normal", DpSize(152.dp, 168.dp), Triple(1f, activeNow, AppColorMode.LIGHT)),
+                Triple("timer_narrow_tall_large", DpSize(152.dp, 240.dp), Triple(2f, activeNow, AppColorMode.DARK)),
+                Triple("timer_wide_tall_large", DpSize(280.dp, 240.dp), Triple(2f, activeNow, AppColorMode.DARK)),
+                Triple("timer_narrow_past_large", DpSize(152.dp, 240.dp), Triple(2f, pastNow, AppColorMode.LIGHT))
+            )
+            for ((name, size, params) in cases) {
+                val (fontScale, nowMs, colorMode) = params
+                RuntimeEnvironment.setFontScale(fontScale)
+                assertEquals(fontScale, app.resources.configuration.fontScale, 0f)
+                val snapshot = WidgetSnapshot(
+                    loaded = true,
+                    profiles = listOf(profile),
+                    commands = mapOf(profile.id to commands),
+                    colorMode = colorMode,
+                    localeTags = "en",
+                    fontScale = fontScale,
+                    evaluatedAtEpochMs = nowMs
+                )
+                val expectedTimerText = if (nowMs == activeNow) {
+                    app.getString(R.string.widget_timer_eta_off, "22:30")
+                } else {
+                    app.getString(R.string.ac_timer_status_past_short)
+                }
+                var liveTexts: List<String> = emptyList()
+                render(name, size, configuration, snapshot) { root ->
+                    liveTexts = texts(root).map { it.text.toString() }
+                    val timerView = texts(root).single { it.text.toString() == expectedTimerText }
+                    assertEquals("Timer reading remains un-ellipsized in $name", 0,
+                        requireNotNull(timerView.layout).getEllipsisCount(0))
+                }
+                // Verify configuration preview produces the identical timer reading with 0 broadcasts and 0 launches.
+                val controller = Robolectric.buildActivity(Activity::class.java).setup()
+                try {
+                    val activity = controller.get()
+                    val resConfig = Configuration(activity.resources.configuration).apply {
+                        setLocales(LocaleList.forLanguageTags("en"))
+                        this.fontScale = fontScale
+                        uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or
+                            if (colorMode == AppColorMode.DARK) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
+                    }
+                    val previewCtx = WidgetPreviewComposer.previewContext(activity.createConfigurationContext(resConfig))
+                    val provider = AppWidgetProviderInfo().apply {
+                        this.provider = ComponentName(activity, DeviceStatusWidgetReceiver::class.java)
+                    }
+                    ReflectionHelpers.setField(provider, "providerInfo", ActivityInfo().apply {
+                        packageName = activity.packageName
+                        this.name = provider.provider.className
+                        applicationInfo = activity.applicationInfo
+                    })
+                    val pending = ArrayDeque<Runnable>()
+                    val host = createConfigurationPreviewHost(activity, 9, provider, pending::addLast)
+                    activity.setContentView(host, ViewGroup.LayoutParams(size.width.value.toInt(), size.height.value.toInt()))
+                    val broadcastsBefore = shadowOf(activity.application).broadcastIntents.size
+                    host.updateAppWidget(composeConfigurationPreview(previewCtx, configuration, snapshot, size))
+                    while (pending.isNotEmpty()) pending.removeFirst().run()
+                    shadowOf(Looper.getMainLooper()).idle()
+                    host.measure(View.MeasureSpec.makeMeasureSpec(size.width.value.toInt(), View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(size.height.value.toInt(), View.MeasureSpec.EXACTLY))
+                    host.layout(0, 0, size.width.value.toInt(), size.height.value.toInt())
+                    host.viewTreeObserver.dispatchOnPreDraw()
+                    val previewTexts = texts(host).map { it.text.toString() }
+                    assertTrue("Preview displays matching timer meaning ($expectedTimerText): $previewTexts",
+                        previewTexts.contains(expectedTimerText))
+                    descendants(host).filter { fullyVisible(it) }.forEach {
+                        assertFalse(it.performClick())
+                    }
+                    assertNull(shadowOf(activity.application).nextStartedActivity)
+                    assertEquals(broadcastsBefore, shadowOf(activity.application).broadcastIntents.size)
+                } finally {
+                    controller.pause().stop().destroy()
+                }
+            }
+        } finally {
+            RuntimeEnvironment.setFontScale(1f)
+            java.util.TimeZone.setDefault(previousTz)
+            android.provider.Settings.System.putString(app.contentResolver, android.provider.Settings.System.TIME_12_24, previous24h)
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h891dp-mdpi")
+    fun configurationPickerReachesGenericTimerAndExplicitPresetsWithZeroEmissions() = runBlocking {
+        val previousTz = java.util.TimeZone.getDefault()
+        val previous24h = android.provider.Settings.System.getString(app.contentResolver, android.provider.Settings.System.TIME_12_24)
+        java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("UTC"))
+        android.provider.Settings.System.putString(app.contentResolver, android.provider.Settings.System.TIME_12_24, "24")
+        RuntimeEnvironment.setFontScale(2f)
+        try {
+            assertEquals(2f, app.resources.configuration.fontScale, 0f)
+            AppStrings.initialize(app)
+            val sentAt = 1_777_669_200_000L
+            val nowMs = sentAt + 15 * AC_TIMER_MILLIS_PER_MINUTE
+            val profile = airConditioner.copy(
+                acSettings = AcSettings(
+                    powerOn = true,
+                    temperature = 26,
+                    timerMinutes = 90,
+                    timerSentAtEpochMs = sentAt,
+                    timerTargetPowerOn = false
+                )
+            )
+            val commands = WidgetCommands.choices(profile)
+            val snapshot = WidgetSnapshot(
+                loaded = true,
+                profiles = listOf(profile),
+                commands = mapOf(profile.id to commands),
+                fontScale = 2f,
+                localeTags = "en",
+                evaluatedAtEpochMs = nowMs
+            )
+            val initial = WidgetConfiguration(
+                WidgetKind.STATUS,
+                profile.id,
+                listOf(WidgetShortcut(profile.id, WidgetCommands.POWER))
+            )
+            val preset60 = WidgetShortcut(profile.id, WidgetCommands.timerPresetId(60))
+            val updated = initial.copy(shortcuts = initial.shortcuts + preset60)
+            val size = DpSize(152.dp, 240.dp)
+            val initialPreview = composeConfigurationPreview(app, initial, snapshot, size)
+            val updatedPreview = composeConfigurationPreview(app, updated, snapshot, size)
+            val component = ComponentName(app, DeviceStatusWidgetReceiver::class.java)
+            val provider = AppWidgetProviderInfo().apply { this.provider = component }
+            ReflectionHelpers.setField(provider, "providerInfo", ActivityInfo().apply {
+                packageName = app.packageName
+                name = component.className
+                applicationInfo = app.applicationInfo
+            })
+            val manager = AppWidgetManager.getInstance(app)
+            shadowOf(manager).addInstalledProvider(provider)
+            shadowOf(manager).bindAppWidgetId(44, component)
+            val broadcastsBefore = shadowOf(app).broadcastIntents.size
+            var draft by mutableStateOf(initial)
+            var saves = 0
+            compose.setContent {
+                IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                    WidgetConfigurationContent(
+                        widgetId = 44,
+                        kind = WidgetKind.STATUS,
+                        snapshot = snapshot,
+                        currentDraft = draft,
+                        preview = WidgetPreview(size, if (draft == initial) initialPreview else updatedPreview),
+                        saving = false,
+                        error = null,
+                        onChange = { draft = it },
+                        onCancel = {},
+                        onSave = { saves++ },
+                        onRetry = {},
+                        onAddRemote = {}
+                    )
+                }
+            }
+            compose.onNodeWithText(app.getString(R.string.widget_add_shortcut)).performScrollTo().performClick()
+            val inDialog = hasAnyAncestor(isDialog())
+            compose.onNode(hasText(app.getString(R.string.widget_timer_open_app_hint)) and inDialog)
+                .performScrollTo().assertIsDisplayed()
+            val presetLabel = app.getString(
+                R.string.widget_timer_preset_label,
+                org.qinyan.rimoat.i18n.localizedTimerDurationLabel(60, app)
+            )
+            compose.onNode(hasText(presetLabel) and inDialog).performScrollTo().performClick().assertIsOn()
+            compose.waitForIdle()
+            compose.onNode(isDialog()).captureScreenshot(
+                "src/test/screenshots/widget_expressive_timer_picker_large_before.webp",
+                roborazziOptions = options
+            )
+            compose.onNode(hasText(app.getString(R.string.widget_done)) and inDialog).performClick()
+            compose.onNode(isDialog()).assertDoesNotExist()
+            compose.runOnIdle { assertEquals(updated, draft) }
+            compose.onNodeWithText(presetLabel).performScrollTo().assertIsDisplayed()
+            compose.onRoot().captureScreenshot(
+                "src/test/screenshots/widget_expressive_timer_config_large_after.webp",
+                roborazziOptions = options
+            )
+            assertNull(shadowOf(app).nextStartedActivity)
+            assertEquals(broadcastsBefore, shadowOf(app).broadcastIntents.size)
+            compose.onNodeWithText(app.getString(R.string.widget_done)).performClick()
+            compose.runOnIdle { assertEquals(1, saves) }
+        } finally {
+            RuntimeEnvironment.setFontScale(1f)
+            java.util.TimeZone.setDefault(previousTz)
+            android.provider.Settings.System.putString(app.contentResolver, android.provider.Settings.System.TIME_12_24, previous24h)
         }
     }
 
@@ -610,6 +979,22 @@ class WidgetExpressiveRoborazziTest {
         } finally {
             controller.pause().stop().destroy()
         }
+    }
+
+    private fun assertTimerActivityTarget(root: ViewGroup, remoteId: String) {
+        val pendingIntentTag = root.resources.getIdentifier("pending_intent_tag", "id", "android")
+        val timerTargets = descendants(root).filter { view ->
+            val pendingIntent = view.getTag(pendingIntentTag) as? PendingIntent ?: return@filter false
+            if (!shadowOf(pendingIntent).isActivity) return@filter false
+            val intent = shadowOf(pendingIntent).savedIntent
+            intent.action == "org.qinyan.rimoat.OPEN_WIDGET" &&
+                intent.getStringExtra("widget_destination") == "timer" &&
+                intent.getStringExtra("widget_remote_id") == remoteId
+        }
+        assertEquals("Generic timer shortcut opens app timer flow without SendWidgetCommand", 1, timerTargets.size)
+        val target = timerTargets.single()
+        assertTrue("Timer action width remains at least 48dp", target.width >= 48)
+        assertTrue("Timer action height remains at least 48dp", target.height >= 48)
     }
 
     private fun assertAllConfiguredCommandTargets(root: ViewGroup, configuration: WidgetConfiguration) {

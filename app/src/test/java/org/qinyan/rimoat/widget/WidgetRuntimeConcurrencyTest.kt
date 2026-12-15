@@ -11,8 +11,10 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancelAndJoin
@@ -23,6 +25,8 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -38,16 +42,24 @@ import org.qinyan.rimoat.transmitterManager
 import org.qinyan.rimoat.learnerManager
 import org.qinyan.rimoat.widgets
 import org.qinyan.rimoat.applicationScope
+import org.qinyan.rimoat.data.AC_TIMER_MILLIS_PER_MINUTE
 import org.qinyan.rimoat.data.AcAction
 import org.qinyan.rimoat.data.AcMode
 import org.qinyan.rimoat.data.AcSettings
+import org.qinyan.rimoat.data.AcSignalEncoder
+import org.qinyan.rimoat.data.AcSignalStore
+import org.qinyan.rimoat.data.AcTimerOptions
+import org.qinyan.rimoat.data.AcTimerRecordState
 import org.qinyan.rimoat.data.ConflictChoice
 import org.qinyan.rimoat.data.DeviceCategory
 import org.qinyan.rimoat.data.RemoteBackup
 import org.qinyan.rimoat.data.RemoteButton
 import org.qinyan.rimoat.data.RemoteCommandExecutor
+import org.qinyan.rimoat.data.RemoteCommandJournal
 import org.qinyan.rimoat.data.RemoteProfile
+import org.qinyan.rimoat.data.ThemePreferences
 import org.qinyan.rimoat.hardware.FakeConsumerIrManager
+import org.qinyan.rimoat.hardware.IrSignal
 import org.qinyan.rimoat.hardware.TransmitterType
 import org.qinyan.rimoat.hardware.audio.FakeAudioTrackShadow
 import org.qinyan.rimoat.i18n.UiText
@@ -56,6 +68,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.AudioDeviceInfoBuilder
 import java.io.IOException
@@ -616,6 +629,441 @@ class WidgetRuntimeConcurrencyTest {
             assertEquals(22, app.repository.getRemote(acProfile.id)!!.acSettings.temperature)
         } finally {
             app.repository.beforeWriteForTest = null
+            irHardware.resetTransmissions()
+            app.transmitterManager.release()
+            app.learnerManager.unregisterReceiver()
+            app.applicationScope.coroutineContext[Job]!!.cancelAndJoin()
+        }
+    }
+
+    private class TimerCapableTestEncoder : AcSignalEncoder {
+        val encodedCommands = CopyOnWriteArrayList<Pair<AcAction, Int>>()
+        var beforeEncode: suspend (AcAction, Int) -> Unit = { _, _ -> }
+
+        override suspend fun protocolFor(sourceRemoteId: String): Int? = null
+        override suspend fun supportedModes(protocol: Int): List<AcMode> = listOf(AcMode.COOL, AcMode.HEAT)
+
+        override suspend fun availableActions(protocol: Int): Set<AcAction> = buildSet {
+            add(AcAction.POWER_ON)
+            add(AcAction.POWER_OFF)
+            add(AcAction.TEMP_UP)
+            add(AcAction.TEMP_DOWN)
+            add(AcAction.MODE)
+            add(AcAction.FAN)
+            add(AcAction.SWING)
+            if (AcTimerOptions.forProtocol(protocol, powerOn = true).isNotEmpty() ||
+                AcTimerOptions.forProtocol(protocol, powerOn = false).isNotEmpty()
+            ) {
+                add(AcAction.TIMER)
+            }
+        }
+
+        override suspend fun supportsAction(protocol: Int, settings: AcSettings, action: AcAction): Boolean {
+            if (action !in availableActions(protocol)) return false
+            if (action == AcAction.TIMER) return AcTimerOptions.supports(protocol, settings)
+            return true
+        }
+
+        override suspend fun encode(protocol: Int, settings: AcSettings, action: AcAction): List<IrSignal.Raw> {
+            beforeEncode(action, settings.timerMinutes)
+            encodedCommands += action to settings.timerMinutes
+            return listOf(IrSignal.Raw(38_000, intArrayOf(9000, 4500, 560, 560 + settings.timerMinutes)))
+        }
+    }
+
+    @Test
+    @Config(shadows = [PickerMetadataShadow::class, FakeConsumerIrManager::class])
+    fun timerPresetTransmitsExactMinutesWhileGenericZeroAndProtocolSwitchesEmitZeroSignals(): Unit = runBlocking {
+        val app = RuntimeEnvironment.getApplication() as IrRemoteApplication
+        val consumerIr = requireNotNull(app.getSystemService(ConsumerIrManager::class.java))
+        val irHardware = Shadow.extract<FakeConsumerIrManager>(consumerIr).apply {
+            resetTransmissions()
+            hasEmitter = true
+        }
+        val testScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            app.transmitterManager.refreshHardware()
+            app.transmitterManager.selectTransmitterType(TransmitterType.BUILT_IN)
+            app.repository.awaitLoaded()
+
+            var fakeClock = 1_777_669_200_000L // 2026-05-01 21:00:00 UTC
+            val encoder = TimerCapableTestEncoder()
+            val journal = RemoteCommandJournal()
+            val executor = RemoteCommandExecutor.create(
+                repository = app.repository,
+                encoder = encoder,
+                transmitterManager = app.transmitterManager,
+                journal = journal,
+                invalidationScope = testScope,
+                nowMillis = { fakeClock }
+            )
+            val runtime = WidgetRuntime(
+                app = app,
+                applicationScope = testScope,
+                repository = app.repository,
+                commands = executor,
+                themePreferences = app.graph.get<ThemePreferences>(),
+                transmitterManager = app.transmitterManager,
+                acSignals = app.graph.get<AcSignalStore>()
+            ).apply {
+                nowMillis = { fakeClock }
+                availableActionsForProtocol = encoder::availableActions
+                updateWidgetById = {}
+                updateAllWidgets = {}
+            }
+
+            val legacyTimerButton = RemoteButton("legacy_timer", AcAction.TIMER.label, acAction = AcAction.TIMER)
+            val acProfile = RemoteProfile(
+                id = "ac_timer_exec",
+                name = "Bedroom AC",
+                category = DeviceCategory.AC,
+                acProtocolId = 670,
+                acSettings = AcSettings(powerOn = true, temperature = 26, timerMinutes = 0),
+                buttons = listOf(legacyTimerButton)
+            )
+            app.repository.saveRemote(acProfile)
+            runtime.start()
+            runtime.awaitReady()
+
+            val genericTimer = WidgetShortcut(acProfile.id, WidgetCommands.TIMER)
+            val legacyTimer = WidgetShortcut(acProfile.id, legacyTimerButton.id)
+            val preset30 = WidgetShortcut(acProfile.id, WidgetCommands.timerPresetId(30))
+            val preset60 = WidgetShortcut(acProfile.id, WidgetCommands.timerPresetId(60))
+            runtime.save(
+                41,
+                WidgetConfiguration(
+                    kind = WidgetKind.STATUS,
+                    remoteId = acProfile.id,
+                    shortcuts = listOf(WidgetShortcut(acProfile.id, WidgetCommands.POWER), genericTimer, legacyTimer, preset30, preset60)
+                )
+            )
+            withTimeout(5_000) {
+                runtime.state.first { snapshot ->
+                    val ids = snapshot.commands[acProfile.id].orEmpty().map { it.id }
+                    WidgetCommands.TIMER in ids && WidgetCommands.timerPresetId(60) in ids
+                }
+            }
+            assertEquals("Startup and refresh emit zero IR signals", 0, irHardware.transmitCount)
+
+            // 1) Explicit valid preset transmits exact 60 minutes once and commits timestamp + direction.
+            runtime.perform(41, preset60)
+            assertEquals(1, irHardware.transmitCount)
+            assertEquals(listOf(AcAction.TIMER to 60), encoder.encodedCommands.toList())
+            val committed = app.repository.getRemote(acProfile.id)!!.acSettings
+            assertEquals(60, committed.timerMinutes)
+            assertEquals(fakeClock, committed.timerSentAtEpochMs)
+            assertEquals(false, committed.timerTargetPowerOn)
+            assertFalse(committed.timerStateUncertain)
+
+            // 2) Generic @ac:TIMER and legacy dynamic timer button emit 0 IR signals and keep existing timer untouched.
+            fakeClock += 5 * AC_TIMER_MILLIS_PER_MINUTE
+            runtime.perform(41, genericTimer)
+            assertEquals(1, irHardware.transmitCount)
+            assertEquals(UiText.Resource(R.string.widget_timer_open_in_app), runtime.feedback.value[41]?.text)
+            assertEquals(committed, app.repository.getRemote(acProfile.id)!!.acSettings)
+
+            runtime.perform(41, legacyTimer)
+            assertEquals(1, irHardware.transmitCount)
+            assertEquals(UiText.Resource(R.string.widget_timer_open_in_app), runtime.feedback.value[41]?.text)
+            assertEquals(committed, app.repository.getRemote(acProfile.id)!!.acSettings)
+
+            // 3) Zero-value timer shortcuts emit 0 IR signals and never cancel the active timer.
+            runtime.perform(41, WidgetShortcut(acProfile.id, "@ac:TIMER:0"))
+            runtime.perform(41, WidgetShortcut(acProfile.id, WidgetCommands.TIMER, timerMinutes = 0))
+            assertEquals(1, irHardware.transmitCount)
+            assertEquals(committed, app.repository.getRemote(acProfile.id)!!.acSettings)
+
+            // 4) Switching protocol 670 -> 647 (hourly only) rejects 30m with 0 IR while 60m still works.
+            app.repository.saveRemote(app.repository.getRemote(acProfile.id)!!.copy(acProtocolId = 647))
+            runtime.perform(41, preset30)
+            assertEquals(1, irHardware.transmitCount)
+            assertEquals(UiText.Resource(R.string.widget_button_unavailable), runtime.feedback.value[41]?.text)
+
+            runtime.perform(41, preset60)
+            assertEquals(2, irHardware.transmitCount)
+            assertEquals(listOf(AcAction.TIMER to 60, AcAction.TIMER to 60), encoder.encodedCommands.toList())
+
+            // 5) Switching to protocol 27 (no timer support) rejects 60m with 0 IR.
+            app.repository.saveRemote(app.repository.getRemote(acProfile.id)!!.copy(acProtocolId = 27))
+            runtime.perform(41, preset60)
+            assertEquals(2, irHardware.transmitCount)
+            assertEquals(UiText.Resource(R.string.widget_button_unavailable), runtime.feedback.value[41]?.text)
+
+            // 6) Power-on-only protocol 673 rejects 60m when powered off with 0 IR.
+            app.repository.saveRemote(
+                app.repository.getRemote(acProfile.id)!!.copy(
+                    acProtocolId = 673,
+                    acSettings = AcSettings(powerOn = false, temperature = 26)
+                )
+            )
+            runtime.perform(41, preset60)
+            assertEquals(2, irHardware.transmitCount)
+            assertEquals(UiText.Resource(R.string.msg_timer_unsupported), runtime.feedback.value[41]?.text)
+        } finally {
+            testScope.coroutineContext[Job]!!.cancelAndJoin()
+            irHardware.resetTransmissions()
+            app.transmitterManager.release()
+            app.learnerManager.unregisterReceiver()
+            app.applicationScope.coroutineContext[Job]!!.cancelAndJoin()
+        }
+    }
+
+    @Test
+    @Config(shadows = [PickerMetadataShadow::class, FakeConsumerIrManager::class])
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun timerFreshnessReevaluatesOnColdStartDataUpdateRefreshAndPreviewWithZeroTransmissions(): Unit = runBlocking {
+        val app = RuntimeEnvironment.getApplication() as IrRemoteApplication
+        val consumerIr = requireNotNull(app.getSystemService(ConsumerIrManager::class.java))
+        val irHardware = Shadow.extract<FakeConsumerIrManager>(consumerIr).apply {
+            resetTransmissions()
+            hasEmitter = true
+        }
+        val testScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val coldStartScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            app.transmitterManager.refreshHardware()
+            app.transmitterManager.selectTransmitterType(TransmitterType.BUILT_IN)
+            app.repository.awaitLoaded()
+
+            var fakeClock = 1_777_669_200_000L // 2026-05-01 21:00:00 UTC
+            val encoder = TimerCapableTestEncoder()
+            val journal = RemoteCommandJournal()
+            val executor = RemoteCommandExecutor.create(
+                repository = app.repository,
+                encoder = encoder,
+                transmitterManager = app.transmitterManager,
+                journal = journal,
+                invalidationScope = testScope,
+                nowMillis = { fakeClock }
+            )
+            val runtime = WidgetRuntime(
+                app = app,
+                applicationScope = testScope,
+                repository = app.repository,
+                commands = executor,
+                themePreferences = app.graph.get<ThemePreferences>(),
+                transmitterManager = app.transmitterManager,
+                acSignals = app.graph.get<AcSignalStore>()
+            ).apply {
+                nowMillis = { fakeClock }
+                availableActionsForProtocol = encoder::availableActions
+                updateWidgetById = {}
+                updateAllWidgets = {}
+            }
+
+            val acProfile = RemoteProfile(
+                id = "ac_timer_fresh",
+                name = "Study AC",
+                category = DeviceCategory.AC,
+                acProtocolId = 670,
+                acSettings = AcSettings(powerOn = true, temperature = 26)
+            )
+            app.repository.saveRemote(acProfile)
+            runtime.start()
+            runtime.awaitReady()
+
+            val preset60 = WidgetShortcut(acProfile.id, WidgetCommands.timerPresetId(60))
+            val config = WidgetConfiguration(WidgetKind.STATUS, acProfile.id, listOf(WidgetShortcut(acProfile.id, WidgetCommands.POWER), preset60))
+            runtime.save(42, config)
+            withTimeout(5_000) {
+                runtime.state.first { it.commands[acProfile.id]?.any { cmd -> cmd.id == preset60.buttonId } == true }
+            }
+
+            // Send 60-minute timer at 21:00 -> ActiveWithEta (ETA 22:00).
+            runtime.perform(42, preset60)
+            assertEquals(1, irHardware.transmitCount)
+            withTimeout(5_000) {
+                runtime.state.first { snapshot ->
+                    val current = snapshot.profiles.first { it.id == acProfile.id }
+                    widgetAcTimerRecordState(current, snapshot) is AcTimerRecordState.ActiveWithEta
+                }
+            }
+
+            // 1) Normal refresh past ETA (22:05) re-evaluates to PastEstimatedTime with 0 new IR emissions.
+            fakeClock += 65 * AC_TIMER_MILLIS_PER_MINUTE
+            runtime.updateWidget(42)
+            assertEquals(1, irHardware.transmitCount)
+            val afterRefresh = runtime.state.value
+            val refreshedProfile = afterRefresh.profiles.first { it.id == acProfile.id }
+            assertTrue(widgetAcTimerRecordState(refreshedProfile, afterRefresh) is AcTimerRecordState.PastEstimatedTime)
+
+            // 2) Configuration preview emits 0 new IR signals while reflecting the same expired state.
+            composeConfigurationPreview(app, config, afterRefresh, DpSize(280.dp, 240.dp))
+            assertEquals(1, irHardware.transmitCount)
+
+            // 3) Data update after a fresh timer expires re-evaluates to PastEstimatedTime with 0 new IR emissions.
+            fakeClock = 1_777_669_200_000L + 10 * AC_TIMER_MILLIS_PER_MINUTE
+            runtime.perform(42, preset60)
+            assertEquals(2, irHardware.transmitCount)
+            fakeClock += 65 * AC_TIMER_MILLIS_PER_MINUTE
+            app.repository.saveRemote(app.repository.getRemote(acProfile.id)!!.copy(room = "Guest Room"))
+            withTimeout(5_000) {
+                runtime.state.first { snapshot ->
+                    val current = snapshot.profiles.first { it.id == acProfile.id }
+                    current.room == "Guest Room" &&
+                        widgetAcTimerRecordState(current, snapshot) is AcTimerRecordState.PastEstimatedTime
+                }
+            }
+            assertEquals(2, irHardware.transmitCount)
+
+            // 4) Cold start in a fresh WidgetRuntime instance evaluates PastEstimatedTime immediately with 0 IR.
+            val coldRuntime = WidgetRuntime(
+                app = app,
+                applicationScope = coldStartScope,
+                repository = app.repository,
+                commands = executor,
+                themePreferences = app.graph.get<ThemePreferences>(),
+                transmitterManager = app.transmitterManager,
+                acSignals = app.graph.get<AcSignalStore>()
+            ).apply {
+                nowMillis = { fakeClock }
+                availableActionsForProtocol = encoder::availableActions
+                updateWidgetById = {}
+                updateAllWidgets = {}
+            }
+            coldRuntime.start()
+            coldRuntime.awaitReady()
+            val coldSnapshot = coldRuntime.state.value
+            val coldProfile = coldSnapshot.profiles.first { it.id == acProfile.id }
+            assertTrue(widgetAcTimerRecordState(coldProfile, coldSnapshot) is AcTimerRecordState.PastEstimatedTime)
+            assertEquals(2, irHardware.transmitCount)
+        } finally {
+            coldStartScope.coroutineContext[Job]!!.cancelAndJoin()
+            testScope.coroutineContext[Job]!!.cancelAndJoin()
+            irHardware.resetTransmissions()
+            app.transmitterManager.release()
+            app.learnerManager.unregisterReceiver()
+            app.applicationScope.coroutineContext[Job]!!.cancelAndJoin()
+        }
+    }
+
+    @Test
+    @Config(shadows = [PickerMetadataShadow::class, FakeConsumerIrManager::class])
+    fun timerSimulationRapidDuplicateTapsAndNonTimerUncertaintyMaintainExactTransmissionCounts(): Unit = runBlocking {
+        val app = RuntimeEnvironment.getApplication() as IrRemoteApplication
+        val consumerIr = requireNotNull(app.getSystemService(ConsumerIrManager::class.java))
+        val irHardware = Shadow.extract<FakeConsumerIrManager>(consumerIr).apply {
+            resetTransmissions()
+            hasEmitter = true
+        }
+        val testScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            app.transmitterManager.refreshHardware()
+            app.transmitterManager.mockTransmitter.simulateDelayMs = 0
+            app.transmitterManager.selectTransmitterType(TransmitterType.BUILT_IN)
+            app.repository.awaitLoaded()
+
+            var fakeClock = 1_777_669_200_000L
+            val encoder = TimerCapableTestEncoder()
+            val journal = RemoteCommandJournal()
+            val executor = RemoteCommandExecutor.create(
+                repository = app.repository,
+                encoder = encoder,
+                transmitterManager = app.transmitterManager,
+                journal = journal,
+                invalidationScope = testScope,
+                nowMillis = { fakeClock }
+            )
+            val runtime = WidgetRuntime(
+                app = app,
+                applicationScope = testScope,
+                repository = app.repository,
+                commands = executor,
+                themePreferences = app.graph.get<ThemePreferences>(),
+                transmitterManager = app.transmitterManager,
+                acSignals = app.graph.get<AcSignalStore>()
+            ).apply {
+                nowMillis = { fakeClock }
+                availableActionsForProtocol = encoder::availableActions
+                updateWidgetById = {}
+                updateAllWidgets = {}
+            }
+
+            val acProfile = RemoteProfile(
+                id = "ac_timer_sim_dup",
+                name = "Living Room AC",
+                category = DeviceCategory.AC,
+                acProtocolId = 670,
+                acSettings = AcSettings(powerOn = true, temperature = 26)
+            )
+            app.repository.saveRemote(acProfile)
+            runtime.start()
+            runtime.awaitReady()
+
+            val preset60 = WidgetShortcut(acProfile.id, WidgetCommands.timerPresetId(60))
+            val preset120 = WidgetShortcut(acProfile.id, WidgetCommands.timerPresetId(120))
+            val tempUp = WidgetShortcut(acProfile.id, WidgetCommands.PREFIX + AcAction.TEMP_UP.name)
+            runtime.save(
+                43,
+                WidgetConfiguration(WidgetKind.STATUS, acProfile.id, listOf(preset60, preset120, tempUp))
+            )
+            withTimeout(5_000) {
+                runtime.state.first { it.commands[acProfile.id]?.any { cmd -> cmd.id == preset120.buttonId } == true }
+            }
+
+            // 1) Concurrent duplicate taps on preset60 emit exactly 1 IR transmission (second tap dropped while busy).
+            val entered = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            encoder.beforeEncode = { _, _ ->
+                if (!entered.isCompleted) {
+                    entered.complete(Unit)
+                    release.await()
+                }
+            }
+            withTimeout(5_000) {
+                val first = async(Dispatchers.Default) { runtime.perform(43, preset60) }
+                entered.await()
+                runtime.perform(43, preset60) // concurrent duplicate tap must not queue or emit
+                release.complete(Unit)
+                first.await()
+            }
+            encoder.beforeEncode = { _, _ -> }
+            assertEquals(1, irHardware.transmitCount)
+            assertEquals(listOf(AcAction.TIMER to 60), encoder.encodedCommands.toList())
+
+            // 2) Sequential duplicate tap sends a fresh 60m frame (never accumulates to 120m or cancels to 0).
+            fakeClock += 10 * AC_TIMER_MILLIS_PER_MINUTE
+            runtime.perform(43, preset60)
+            assertEquals(2, irHardware.transmitCount)
+            assertEquals(listOf(AcAction.TIMER to 60, AcAction.TIMER to 60), encoder.encodedCommands.toList())
+            assertEquals(fakeClock, app.repository.getRemote(acProfile.id)!!.acSettings.timerSentAtEpochMs)
+
+            // 3) Simulated mode sends 120m into demoSettings with 0 physical IR emissions and preserves real 60m.
+            app.transmitterManager.setForceMockMode(true)
+            withTimeout(5_000) { runtime.state.first { it.simulated } }
+            runtime.perform(43, preset120)
+            assertEquals(2, irHardware.transmitCount)
+            assertEquals(60, app.repository.getRemote(acProfile.id)!!.acSettings.timerMinutes)
+            withTimeout(5_000) {
+                runtime.state.first { snapshot ->
+                    val current = snapshot.profiles.first { it.id == acProfile.id }
+                    val state = widgetAcTimerRecordState(current, snapshot)
+                    state is AcTimerRecordState.ActiveWithEta && state.durationMinutes == 120
+                }
+            }
+
+            // Switch back to real channel -> widget returns to real 60m timer.
+            app.transmitterManager.setForceMockMode(false)
+            withTimeout(5_000) {
+                runtime.state.first { snapshot ->
+                    val current = snapshot.profiles.first { it.id == acProfile.id }
+                    val state = widgetAcTimerRecordState(current, snapshot)
+                    !snapshot.simulated && state is AcTimerRecordState.ActiveWithEta && state.durationMinutes == 60
+                }
+            }
+
+            // 4) Non-timer command (TEMP_UP) sends timerMinutes=0 and marks timer state Uncertain.
+            runtime.perform(43, tempUp)
+            assertEquals(3, irHardware.transmitCount)
+            assertEquals(AcAction.TEMP_UP to 0, encoder.encodedCommands.last())
+            withTimeout(5_000) {
+                runtime.state.first { snapshot ->
+                    val current = snapshot.profiles.first { it.id == acProfile.id }
+                    widgetAcTimerRecordState(current, snapshot) is AcTimerRecordState.Uncertain
+                }
+            }
+        } finally {
+            testScope.coroutineContext[Job]!!.cancelAndJoin()
             irHardware.resetTransmissions()
             app.transmitterManager.release()
             app.learnerManager.unregisterReceiver()

@@ -67,7 +67,13 @@ internal fun RemoteWidgetContent(kind: WidgetKind, widgetId: Int, snapshot: Widg
                 context.getString(statusTitle),
                 context.getString(if (settings.powerOn) R.string.widget_on else R.string.widget_off), settings.temperature,
                 localizedLabel(settings.mode, context), localizedLabel(settings.fanSpeed, context))
-            context.getString(R.string.widget_open_remote_status, profile.name, status)
+            val timerPresentation = widgetAcTimerPresentation(profile, snapshot, context, compact = false)
+            val fullStatus = if (timerPresentation != null) {
+                context.getString(R.string.widget_status_with_timer, status, timerPresentation.accessibleDescription)
+            } else {
+                status
+            }
+            context.getString(R.string.widget_open_remote_status, profile.name, fullStatus)
         }
         else -> context.getString(R.string.widget_open_remote, profile?.name ?: context.getString(R.string.widget_category_remote))
     }

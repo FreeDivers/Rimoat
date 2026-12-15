@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_timer_eta_off">%1$s 关机</string>
+    <string name="widget_timer_eta_on">%1$s 开机</string>
+    <string name="widget_timer_past_time">已过 %1$s</string>
+    <string name="widget_timer_simulated_label">模拟 %1$s</string>
+    <string name="widget_timer_simulated_description">模拟定时：%1$s</string>
+    <string name="widget_timer_preset_label">定时 %1$s</string>
+    <string name="widget_timer_open_app_hint">打开遥控器设置定时</string>
+    <string name="widget_timer_preset_hint">直接发送预设时长</string>
+    <string name="widget_timer_open_in_app">请在应用内设置定时</string>
+    <string name="widget_status_with_timer">%1$s，%2$s</string>
+</resources>
