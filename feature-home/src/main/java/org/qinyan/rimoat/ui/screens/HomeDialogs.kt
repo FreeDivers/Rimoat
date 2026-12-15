@@ -30,6 +30,8 @@ import org.qinyan.rimoat.i18n.asString
 import org.qinyan.rimoat.ui.components.TransmitterSelectionBottomSheet
 import org.qinyan.rimoat.ui.components.openStorageSettings
 import org.qinyan.rimoat.ui.components.showAppError
+import org.qinyan.rimoat.ui.learning.LearningReceiverDialog
+import org.qinyan.rimoat.ui.learning.receiverTypes
 import org.qinyan.rimoat.ui.screens.settings.BackupSavedDialog
 import org.qinyan.rimoat.ui.screens.settings.RemoteExportFormat
 import org.qinyan.rimoat.ui.screens.settings.RemoteExportFormatDialog
@@ -43,6 +45,7 @@ internal class HomeDialogs {
         private set
     var pendingExportRemoteId by mutableStateOf<String?>(null)
     var showTransmitterSheet by mutableStateOf(false)
+    var showReceiverDialog by mutableStateOf(false)
 
     fun editName(id: String?) {
         editingRoomId = null
@@ -56,13 +59,22 @@ internal class HomeDialogs {
 
     companion object {
         val Saver = listSaver<HomeDialogs, Any?>(
-            save = { listOf(it.editingNameId, it.editingRoomId, it.pendingExportRemoteId, it.showTransmitterSheet) },
+            save = {
+                listOf(
+                    it.editingNameId,
+                    it.editingRoomId,
+                    it.pendingExportRemoteId,
+                    it.showTransmitterSheet,
+                    it.showReceiverDialog
+                )
+            },
             restore = { values ->
                 HomeDialogs().apply {
                     editingNameId = values[0] as String?
                     editingRoomId = values[1] as String?
                     pendingExportRemoteId = values[2] as String?
                     showTransmitterSheet = values[3] as Boolean
+                    showReceiverDialog = values.getOrNull(4) as? Boolean ?: false
                 }
             }
         )
@@ -102,8 +114,11 @@ internal fun HomeDialogs.Render(
         }
     }
     val backupError by backupViewModel.errorAppMessage.collectAsStateWithLifecycle()
+    val backupInlineError by backupViewModel.errorMessage.collectAsStateWithLifecycle()
+    val pendingImport by backupViewModel.pendingImport.collectAsStateWithLifecycle()
+    val transferBusy by backupViewModel.transferBusy.collectAsStateWithLifecycle()
     val storageError by viewModel.storageError.collectAsStateWithLifecycle()
-    val activeError = errorAppMessage ?: backupError ?: storageError
+    val activeError = errorAppMessage ?: backupError.takeIf { pendingImport == null } ?: storageError
     LaunchedEffect(screenActive, activeError, editingKey) {
         if (screenActive && editingKey == null) activeError?.let { appError ->
             val result = snackbar.showAppError(context, appError)
@@ -229,6 +244,32 @@ internal fun HomeDialogs.Render(
                 transmitterManager = viewModel.transmitterManager,
                 sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
                 onDismissRequest = { showTransmitterSheet = false }
+            )
+        }
+        if (showReceiverDialog) {
+            val usbDevices by viewModel.transmitterManager.usbDevices.collectAsStateWithLifecycle()
+            val receiverDevices = remember(usbDevices) {
+                usbDevices.filter { it.transmitterType in receiverTypes }
+            }
+            LearningReceiverDialog(
+                devices = receiverDevices,
+                onPermission = viewModel.transmitterManager::requestUsbPermission,
+                onUse = {
+                    viewModel.setLearnerForceMockMode(false)
+                    showReceiverDialog = false
+                },
+                onDismiss = { showReceiverDialog = false }
+            )
+        }
+        pendingImport?.let { document ->
+            MigrationImportDialog(
+                document = document,
+                existingIds = allRemotes.map { it.id }.toSet(),
+                busy = transferBusy,
+                onDismiss = backupViewModel::cancelImport,
+                onImport = backupViewModel::commitImport,
+                dynamicColorSupported = backupViewModel.isDynamicColorSupported,
+                errorMessage = backupInlineError?.asString()
             )
         }
     }

@@ -15,19 +15,23 @@ import org.qinyan.rimoat.hardware.TransmitterType
 import org.qinyan.rimoat.hardware.UsbAccessState
 import org.qinyan.rimoat.ui.HapticHelper
 import org.qinyan.rimoat.ui.motion.MotionAlertDialog
+import org.qinyan.rimoat.ui.theme.SilenceWindowClickSounds
 import org.qinyan.rimoat.ui.theme.Spacing
 
-internal val receiverTypes = setOf(TransmitterType.USB_TIQIAA, TransmitterType.USB_ELKSMART)
+val receiverTypes = setOf(TransmitterType.USB_TIQIAA, TransmitterType.USB_ELKSMART)
 
 @Composable
-internal fun LearningReceiverDialog(
+fun LearningReceiverDialog(
     devices: List<UsbAccessState>, onPermission: (String) -> Unit, onUse: () -> Unit, onDismiss: () -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
     val context = LocalContext.current
     MotionAlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.learning_select_receiver)) },
+        title = {
+            SilenceWindowClickSounds()
+            Text(stringResource(R.string.learning_select_receiver))
+        },
         text = {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(Spacing.small)) {

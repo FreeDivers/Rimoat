@@ -12,11 +12,17 @@ import org.qinyan.rimoat.data.RemoteProfile
 import org.qinyan.rimoat.data.RemoteRepository
 import org.qinyan.rimoat.hardware.IrTransmitterManager
 import org.qinyan.rimoat.hardware.TransmitterType
+import org.qinyan.rimoat.hardware.learning.IrLearnerManager
+import org.qinyan.rimoat.hardware.learning.LearnerType
+import org.qinyan.rimoat.ui.screens.HomeHardwareState
+import org.qinyan.rimoat.ui.screens.resolveHomeHardwareState
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
@@ -50,7 +56,8 @@ class RemoteListViewModel(
     private val loadPopularBrands: suspend (Int) -> List<IrBrand> = { emptyList() },
     private val brandSearchDebounceMs: Long = 150L,
     val homeCardSubtitleMode: StateFlow<HomeCardSubtitleMode> =
-        MutableStateFlow(HomeCardSubtitleMode.ROOM_AND_BRAND)
+        MutableStateFlow(HomeCardSubtitleMode.ROOM_AND_BRAND),
+    val learnerManager: IrLearnerManager? = null
 ) : OperationViewModel() {
 
     private val _searchQuery = MutableStateFlow("")
@@ -82,8 +89,81 @@ class RemoteListViewModel(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), repository.remotes.value)
     val storageError = repository.errorAppMessage
+    val isRepositoryLoaded: StateFlow<Boolean> = repository.isLoaded
+    val repositoryLoadError: StateFlow<AppError?> = repository.loadError
     fun clearStorageError() = repository.clearError()
     fun reportError(message: UiText) = setOperationError(AppError.Resource(message))
+    fun retryLoadRemotes() {
+        performStorageOperation {
+            repository.loadAllRemotes()
+        }
+    }
+    fun setLearnerForceMockMode(forced: Boolean) {
+        learnerManager?.setForceMockMode(forced)
+    }
+    fun refreshHardware(fromForegroundResume: Boolean = false) {
+        viewModelScope.launch(Dispatchers.IO) {
+            transmitterManager.refreshHardware(fromForegroundResume = fromForegroundResume)
+            learnerManager?.scanUsbDevices()
+        }
+    }
+
+    private fun computeCurrentHardwareState(): HomeHardwareState {
+        val audioOutput = transmitterManager.audioTransmitter.output.value
+        val rawAvailable = transmitterManager.availableTransmitters.value.map { it.type }.toSet() - TransmitterType.AUDIO
+        val availableTypes = if (audioOutput.confirmed) rawAvailable + TransmitterType.AUDIO else rawAvailable
+        val learner = learnerManager
+        return resolveHomeHardwareState(
+            transmitterCheckComplete = transmitterManager.isInitialCheckComplete.value,
+            channelChoice = transmitterManager.channelChoice.value,
+            activeTransmitterType = transmitterManager.transmitterType.value,
+            isActiveTransmitterReady = transmitterManager.isReady.value,
+            availableTransmitterTypes = availableTypes,
+            usbDevices = transmitterManager.usbDevices.value,
+            audioOutput = audioOutput,
+            serialSettings = transmitterManager.serialSettings.value,
+            serialSettingsLoaded = transmitterManager.serialSettingsLoaded.value,
+            learnerCheckComplete = learner?.isInitialCheckComplete?.value
+                ?: transmitterManager.isInitialCheckComplete.value,
+            hasLearnerManager = learner != null,
+            learnerType = learner?.learnerType?.value ?: LearnerType.NONE,
+            isLearnerAvailable = learner?.isAvailable?.value ?: false,
+            learnerForceMock = learner?.forceMockMode?.value ?: false
+        )
+    }
+
+    private val hardwareFlows: List<Flow<*>> = buildList {
+        add(transmitterManager.isInitialCheckComplete)
+        add(transmitterManager.channelChoice)
+        add(transmitterManager.transmitterType)
+        add(transmitterManager.isReady)
+        add(transmitterManager.availableTransmitters)
+        add(transmitterManager.usbDevices)
+        add(transmitterManager.audioTransmitter.output)
+        add(transmitterManager.serialSettings)
+        add(transmitterManager.serialSettingsLoaded)
+        if (learnerManager != null) {
+            add(learnerManager.isInitialCheckComplete)
+            add(learnerManager.learnerType)
+            add(learnerManager.isAvailable)
+            add(learnerManager.forceMockMode)
+        }
+    }
+
+    val homeHardwareState: StateFlow<HomeHardwareState> = combine(hardwareFlows) {
+        computeCurrentHardwareState()
+    }.distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), computeCurrentHardwareState())
+
+    init {
+        if (learnerManager != null) {
+            viewModelScope.launch(Dispatchers.IO) {
+                transmitterManager.usbDevices.drop(1).collect {
+                    learnerManager.scanUsbDevices()
+                }
+            }
+        }
+    }
 
     private val _recentFirst = MutableStateFlow(false)
     val recentFirst = _recentFirst.asStateFlow()

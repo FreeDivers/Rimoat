@@ -5,6 +5,7 @@ import java.io.File
 import kotlinx.coroutines.*
 import org.qinyan.rimoat.data.AcSignalStore
 import org.qinyan.rimoat.hardware.IrTransmitterManager
+import org.qinyan.rimoat.hardware.learning.IrLearnerManager
 import org.qinyan.rimoat.ui.learning.WizardDrafts
 import org.qinyan.rimoat.widget.WidgetRuntime
 
@@ -14,7 +15,8 @@ internal class AppStartup(
     private val shortcuts: ShortcutSync,
     private val widgets: WidgetRuntime,
     private val acSignals: AcSignalStore,
-    private val transmitterManager: IrTransmitterManager
+    private val transmitterManager: IrTransmitterManager,
+    private val learnerManager: IrLearnerManager
 ) {
     fun start() {
         shortcuts.start()
@@ -42,7 +44,10 @@ internal class AppStartup(
     fun onResume(justCreatedProcess: Boolean) {
         refreshWidgets()
         if (!justCreatedProcess) {
-            applicationScope.launch { transmitterManager.refreshHardware(fromForegroundResume = true) }
+            applicationScope.launch {
+                transmitterManager.refreshHardware(fromForegroundResume = true)
+                learnerManager.scanUsbDevices()
+            }
             shortcuts.refresh()
         }
     }

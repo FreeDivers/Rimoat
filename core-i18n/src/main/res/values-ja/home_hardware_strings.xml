@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="home_empty_action_restore_backup">バックアップを復元</string>
+    <string name="home_load_failed_title">保存済みのリモコンを読み込めません</string>
+    <string name="home_hardware_tx_label">赤外線送信</string>
+    <string name="home_hardware_rx_label">赤外線学習</string>
+    <string name="home_hardware_status_checking">ハードウェアを確認中…</string>
+    <string name="home_hardware_tx_ready_channel">送信可能（%1$s）</string>
+    <string name="home_hardware_tx_waiting_permission">許可待ち（システムの確認待ち）</string>
+    <string name="home_hardware_tx_permission_required">許可待ち（USB アクセサリを検出）</string>
+    <string name="home_hardware_tx_permission_denied">許可待ち（USB 権限が拒否されました）</string>
+    <string name="home_hardware_tx_serial_config_required">設定が必要（USB シリアルモジュール）</string>
+    <string name="home_hardware_tx_audio_unconfirmed">デモのみ（イヤホンまたは未確認アダプター）</string>
+    <string name="home_hardware_tx_audio_multiple">デモのみ（複数のオーディオ出力を検出）</string>
+    <string name="home_hardware_tx_selected_disconnected">選択中の送信チャンネルが未接続</string>
+    <string name="home_hardware_tx_demo_selected">デモのみ（手動で有効）</string>
+    <string name="home_hardware_tx_demo_no_hardware">デモのみ（送信機なし）</string>
+    <string name="home_hardware_rx_ready_channel">受信可能（%1$s）</string>
+    <string name="home_hardware_rx_waiting_permission">許可待ち（システムの確認待ち）</string>
+    <string name="home_hardware_rx_permission_required">許可待ち（USB 受信機を検出）</string>
+    <string name="home_hardware_rx_permission_denied">許可待ち（受信機の権限が拒否されました）</string>
+    <string name="home_hardware_rx_demo_selected">デモのみ（手動で有効）</string>
+    <string name="home_hardware_rx_demo_no_hardware">デモのみ（受信機なし）</string>
+    <string name="home_hardware_next_checking">赤外線の送受信機能を確認しています…</string>
+    <string name="home_hardware_next_both_ready">次の手順：ブランドコードの一致、リモコンの学習、またはバックアップの復元ができます。</string>
+    <string name="home_hardware_next_tx_only">次の手順：リモコンの一致やバックアップ復元がすぐに行えます。ボタンの学習には USB 受信機が必要です。</string>
+    <string name="home_hardware_next_rx_only">次の手順：実機リモコンの学習やバックアップ復元が行えます。家電の操作には赤外線送信機が必要です。</string>
+    <string name="home_hardware_next_usb_denied">次の手順：赤外線を使用するには USB アクセサリを再許可するか、バックアップを復元してください。</string>
+    <string name="home_hardware_next_usb_permission">次の手順：USB アクセサリを許可すると赤外線機能を使えます。バックアップの復元も可能です。</string>
+    <string name="home_hardware_next_usb_waiting">次の手順：システムダイアログで USB アクセスを許可してください。</string>
+    <string name="home_hardware_next_serial_setup">次の手順：送信チャンネル設定で USB シリアルモジュールを設定してください。</string>
+    <string name="home_hardware_next_audio_unconfirmed">次の手順：通常のイヤホンでは赤外線を送信できません。専用アダプターの場合のみ送信チャンネル設定で確認してください。</string>
+    <string name="home_hardware_next_channel_disconnected">次の手順：選択したアクセサリを再接続するか、送信チャンネル設定で自動選択に戻してください。</string>
+    <string name="home_hardware_next_demo_manual">次の手順：デモモードでは実際の赤外線を送信しません。ハードウェアを使うには送信チャンネルを切り替えてください。</string>
+    <string name="home_hardware_next_no_hardware">次の手順：外付け赤外線アクセサリを接続するか、デモで一致・学習・バックアップ復元をお試しください。</string>
+    <string name="home_hardware_action_channel">送信チャンネル設定</string>
+    <string name="home_hardware_action_authorize_usb">USB アクセサリを許可</string>
+    <string name="home_hardware_action_reauthorize_usb">USB アクセサリを再許可</string>
+    <string name="home_hardware_action_confirm_audio">オーディオ赤外線アダプターを確認</string>
+    <string name="home_hardware_action_select_receiver">受信機を選択</string>
+</resources>

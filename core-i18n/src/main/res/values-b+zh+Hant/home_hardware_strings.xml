@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="home_empty_action_restore_backup">還原備份</string>
+    <string name="home_load_failed_title">無法讀取已儲存的遙控器</string>
+    <string name="home_hardware_tx_label">紅外線發射</string>
+    <string name="home_hardware_rx_label">紅外線學習</string>
+    <string name="home_hardware_status_checking">尚未偵測完成…</string>
+    <string name="home_hardware_tx_ready_channel">可發射（%1$s）</string>
+    <string name="home_hardware_tx_waiting_permission">待授權（等待系統確認）</string>
+    <string name="home_hardware_tx_permission_required">待授權（偵測到 USB 配件）</string>
+    <string name="home_hardware_tx_permission_denied">待授權（USB 授權被拒）</string>
+    <string name="home_hardware_tx_serial_config_required">待設定（USB 序列埠模組）</string>
+    <string name="home_hardware_tx_audio_unconfirmed">僅示範（已連耳機或未確認音訊頭）</string>
+    <string name="home_hardware_tx_audio_multiple">僅示範（偵測到多個音訊輸出）</string>
+    <string name="home_hardware_tx_selected_disconnected">所選發射通道未連接</string>
+    <string name="home_hardware_tx_demo_selected">僅示範（已手動開啟）</string>
+    <string name="home_hardware_tx_demo_no_hardware">僅示範（未偵測到發射器）</string>
+    <string name="home_hardware_rx_ready_channel">可接收（%1$s）</string>
+    <string name="home_hardware_rx_waiting_permission">待授權（等待系統確認）</string>
+    <string name="home_hardware_rx_permission_required">待授權（偵測到 USB 接收器）</string>
+    <string name="home_hardware_rx_permission_denied">待授權（接收器授權被拒）</string>
+    <string name="home_hardware_rx_demo_selected">僅示範（已手動開啟）</string>
+    <string name="home_hardware_rx_demo_no_hardware">僅示範（無紅外線接收器）</string>
+    <string name="home_hardware_next_checking">正在偵測紅外線發射與接收能力，請稍候。</string>
+    <string name="home_hardware_next_both_ready">下一步：可直接配對品牌碼庫、學習實體遙控器，或還原備份。</string>
+    <string name="home_hardware_next_tx_only">下一步：可直接配對遙控器或還原備份；學習實體按鍵需連接 USB 接收器。</string>
+    <string name="home_hardware_next_rx_only">下一步：可先學習實體遙控器或還原備份；控制電器需連接紅外線發射器。</string>
+    <string name="home_hardware_next_usb_denied">下一步：重新授權 USB 配件以啟用紅外線硬體，或先還原備份。</string>
+    <string name="home_hardware_next_usb_permission">下一步：授權 USB 配件即可啟用紅外線硬體，也可先配對或還原備份。</string>
+    <string name="home_hardware_next_usb_waiting">下一步：請在系統彈窗中確認 USB 授權。</string>
+    <string name="home_hardware_next_serial_setup">下一步：在發射通道設定中設定 USB 序列埠模組即可發射。</string>
+    <string name="home_hardware_next_audio_unconfirmed">下一步：一般耳機無法發射紅外線；若接入的是音訊紅外線發射頭，請在發射通道中確認。</string>
+    <string name="home_hardware_next_channel_disconnected">下一步：請重新連接所選配件，或在發射通道中切回自動選擇。</string>
+    <string name="home_hardware_next_demo_manual">下一步：目前為手動示範模式，可在發射通道切回硬體，或先還原備份。</string>
+    <string name="home_hardware_next_no_hardware">下一步：連接外接紅外線配件即可收發，也可先體驗配對、學習或還原備份。</string>
+    <string name="home_hardware_action_channel">發射通道設定</string>
+    <string name="home_hardware_action_authorize_usb">授權 USB 配件</string>
+    <string name="home_hardware_action_reauthorize_usb">重新授權 USB 配件</string>
+    <string name="home_hardware_action_confirm_audio">確認音訊紅外線配件</string>
+    <string name="home_hardware_action_select_receiver">選擇接收器</string>
+</resources>

@@ -17,7 +17,7 @@ import kotlinx.coroutines.CancellationException
 class BackupViewModel(
     private val repository: RemoteRepository,
     private val backupFiles: BackupFileStore?,
-    private val isDynamicColorSupported: Boolean
+    val isDynamicColorSupported: Boolean
 ) : OperationViewModel() {
     val allRemotes = repository.remotes
     private val _pendingImport = MutableStateFlow<ImportDocument?>(null)

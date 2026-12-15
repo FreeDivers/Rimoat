@@ -44,6 +44,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
@@ -280,18 +281,30 @@ class HomeSearchAndFabMenuRoborazziTest {
                 )
             }
         }
+        compose.waitUntil(5_000) {
+            Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            vm.home.isRepositoryLoaded.value &&
+                vm.home.homeHardwareState.value.transmit !is HomeTransmitCapability.Checking
+        }
+        compose.waitForIdle()
         compose.onNodeWithText(app.getString(R.string.app_name)).assertIsDisplayed()
         compose.onNodeWithContentDescription(app.getString(R.string.control_channel_settings)).assertIsDisplayed()
         compose.onNodeWithContentDescription(app.getString(R.string.screen_settings)).assertIsDisplayed()
         compose.onAllNodesWithTag("home_floating_toolbar").assertCountEquals(0)
         compose.onAllNodesWithTag("home_search_bar").assertCountEquals(0)
         compose.onAllNodesWithTag("home_fab_toggle").assertCountEquals(0)
+        compose.onNodeWithTag("home_hardware_card").assertIsDisplayed()
+        compose.onNodeWithTag("home_hardware_transmit_row").assertIsDisplayed()
+        compose.onNodeWithTag("home_hardware_receive_row").assertIsDisplayed()
 
         val matchNode = compose.onNodeWithTag("home_empty_match_button").assertIsDisplayed()
         val learnNode = compose.onNodeWithTag("home_empty_learn_button").assertIsDisplayed()
+        val restoreNode = compose.onNodeWithTag("home_empty_restore_backup_button").assertIsDisplayed()
         val matchBounds = matchNode.fetchSemanticsNode().boundsInRoot
         val learnBounds = learnNode.fetchSemanticsNode().boundsInRoot
+        val restoreBounds = restoreNode.fetchSemanticsNode().boundsInRoot
         assertTrue("Expected side-by-side buttons on 411dp width", matchBounds.right <= learnBounds.left)
+        assertTrue("Expected secondary restore backup action below primary pair", restoreBounds.top >= matchBounds.bottom)
         capture("empty_portrait_light")
 
         matchNode.performClick()
@@ -316,14 +329,27 @@ class HomeSearchAndFabMenuRoborazziTest {
                 )
             }
         }
+        compose.waitUntil(5_000) {
+            Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            vm.home.isRepositoryLoaded.value &&
+                vm.home.homeHardwareState.value.transmit !is HomeTransmitCapability.Checking
+        }
+        compose.waitForIdle()
         compose.onNodeWithText(app.getString(R.string.app_name)).assertIsDisplayed()
         compose.onAllNodesWithTag("home_floating_toolbar").assertCountEquals(0)
         compose.onAllNodesWithTag("home_fab_toggle").assertCountEquals(0)
-        val matchBounds = compose.onNodeWithTag("home_empty_match_button").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        val learnBounds = compose.onNodeWithTag("home_empty_learn_button").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        compose.onNodeWithTag("home_hardware_card").assertIsDisplayed()
+        val matchNode = compose.onNodeWithTag("home_empty_match_button").performScrollTo().assertIsDisplayed()
+        val learnNode = compose.onNodeWithTag("home_empty_learn_button").performScrollTo().assertIsDisplayed()
+        val restoreNode = compose.onNodeWithTag("home_empty_restore_backup_button").performScrollTo().assertIsDisplayed()
+        val matchBounds = matchNode.fetchSemanticsNode().boundsInRoot
+        val learnBounds = learnNode.fetchSemanticsNode().boundsInRoot
+        val restoreBounds = restoreNode.fetchSemanticsNode().boundsInRoot
         assertTrue("Expected stacked buttons on 320dp + 200% fontScale", matchBounds.bottom <= learnBounds.top)
+        assertTrue("Expected restore backup below stacked buttons", learnBounds.bottom <= restoreBounds.top)
         assertTrue(matchBounds.height >= 48f)
         assertTrue(learnBounds.height >= 48f)
+        assertTrue(restoreBounds.height >= 48f)
         capture("empty_narrow_320_dark_200")
     }
 

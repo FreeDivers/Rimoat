@@ -83,6 +83,8 @@ class RemoteRepository(
     val errorAppMessage: StateFlow<AppError?> = _errorAppMessage.asStateFlow()
     private val _errorMessage = MutableStateFlow<UiText?>(null)
     val errorMessage: StateFlow<UiText?> = _errorMessage.asStateFlow()
+    private val _loadError = MutableStateFlow<AppError?>(null)
+    val loadError: StateFlow<AppError?> = _loadError.asStateFlow()
 
     private fun setRepositoryError(error: AppError?) {
         _errorAppMessage.value = error
@@ -115,9 +117,11 @@ class RemoteRepository(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                setRepositoryError(
-                    e.toAppError(R.string.msg_storage_unavailable).wrapped(R.string.msg_remote_load_failed)
-                )
+                val err = e.toAppError(R.string.msg_storage_unavailable).wrapped(R.string.msg_remote_load_failed)
+                setRepositoryError(err)
+                if (_remotes.value.isEmpty()) {
+                    _loadError.value = err
+                }
             } finally {
                 _isLoaded.value = true
                 initialLoad.complete(Unit)
@@ -200,6 +204,7 @@ class RemoteRepository(
             setRepositoryError(null)
             try {
                 val migration = ensureMigratedLocked()
+                var unreadableRemoteError: AppError? = migration.unreadableRemoteError
                 val db = requireDatabase()
                 val rows = db.remoteDao().getAllChunkedRows()
                 val list = mutableListOf<RemoteProfile>()
@@ -247,9 +252,9 @@ class RemoteRepository(
                     } catch (e: CancellationException) {
                         throw e
                     } catch (_: Exception) {
-                        setRepositoryError(
-                            AppError.Resource(UiText.resource(R.string.msg_remote_file_unreadable, row.id))
-                        )
+                        val err = AppError.Resource(UiText.resource(R.string.msg_remote_file_unreadable, row.id))
+                        if (unreadableRemoteError == null) unreadableRemoteError = err
+                        setRepositoryError(err)
                     }
                 }
 
@@ -273,6 +278,7 @@ class RemoteRepository(
                 invalidated += (previousVersions.keys - nextVersions.keys)
                 _instanceVersions.value = nextVersions
                 _remotes.value = sorted
+                _loadError.value = if (sorted.isEmpty()) unreadableRemoteError else null
                 _isLoaded.value = true
                 refreshRoomsLocked(db)
                 notifyProfilesInvalidated(invalidated)
@@ -280,9 +286,11 @@ class RemoteRepository(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                setRepositoryError(
-                    e.toAppError(R.string.msg_storage_unavailable).wrapped(R.string.msg_remote_load_failed)
-                )
+                val err = e.toAppError(R.string.msg_storage_unavailable).wrapped(R.string.msg_remote_load_failed)
+                setRepositoryError(err)
+                if (_remotes.value.isEmpty()) {
+                    _loadError.value = err
+                }
                 throw e
             }
         }
@@ -310,6 +318,7 @@ class RemoteRepository(
             }
             _instanceVersions.value = _instanceVersions.value + (updated.id to nextInstanceVersion.getAndIncrement())
             _remotes.value = (_remotes.value.filter { it.id != updated.id } + updated).sortedRemotes()
+            _loadError.value = null
             refreshRoomsLocked(db)
             notifyProfilesInvalidated(setOf(updated.id))
         }
@@ -626,6 +635,7 @@ class RemoteRepository(
             }
             _instanceVersions.value = _instanceVersions.value + (normalized.id to nextInstanceVersion.getAndIncrement())
             _remotes.value = (_remotes.value.filter { it.id != normalized.id } + normalized).sortedRemotes()
+            _loadError.value = null
             refreshRoomsLocked(db)
             notifyProfilesInvalidated(setOf(normalized.id))
         }
@@ -741,7 +751,11 @@ class RemoteRepository(
                 updatedVersions[id] = nextInstanceVersion.getAndIncrement()
             }
             _instanceVersions.value = updatedVersions
-            _remotes.value = (_remotes.value.filter { it.id !in replacements } + planned).sortedRemotes()
+            val nextRemotes = (_remotes.value.filter { it.id !in replacements } + planned).sortedRemotes()
+            _remotes.value = nextRemotes
+            if (nextRemotes.isNotEmpty()) {
+                _loadError.value = null
+            }
             refreshRoomsLocked(db)
             notifyProfilesInvalidated(replacements.keys)
             BackupImportResult(plan.summary, roomsAdded, preferencesApplied = selected != null)

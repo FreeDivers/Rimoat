@@ -712,6 +712,14 @@ internal fun MigrationToggle(
     )
 }
 
+@androidx.annotation.StringRes
+fun HomeCardSubtitleMode.labelRes(): Int = when (this) {
+    HomeCardSubtitleMode.ROOM_AND_BRAND -> R.string.home_card_subtitle_room_and_brand
+    HomeCardSubtitleMode.ROOM_ONLY -> R.string.home_card_subtitle_room_only
+    HomeCardSubtitleMode.BRAND_ONLY -> R.string.home_card_subtitle_brand_only
+    HomeCardSubtitleMode.NONE -> R.string.home_card_subtitle_none
+}
+
 @Preview(showBackground = true)
 @Preview(showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
