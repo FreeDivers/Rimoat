@@ -71,6 +71,7 @@ import org.qinyan.rimoat.AppScreen
 import org.qinyan.rimoat.NAV_VIEW_MODEL_STORE_KEY
 import org.qinyan.rimoat.navContentKey
 import org.qinyan.rimoat.data.AppColorMode
+import org.qinyan.rimoat.data.ButtonKey
 import org.qinyan.rimoat.data.DeviceCategory
 import org.qinyan.rimoat.data.RemoteButton
 import org.qinyan.rimoat.data.RemoteProfile
@@ -90,6 +91,8 @@ import org.qinyan.rimoat.ui.theme.ProvideExpressiveCanvas
 import org.qinyan.rimoat.ui.viewmodel.AddRemoteStep
 import org.qinyan.rimoat.ui.viewmodel.AddRemoteUiState
 import org.qinyan.rimoat.ui.viewmodel.AddRemoteViewModel
+import org.qinyan.rimoat.ui.viewmodel.PairingObservation
+import org.qinyan.rimoat.ui.viewmodel.PairingResult
 import org.qinyan.rimoat.ui.viewmodel.RemoteListViewModel
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
@@ -406,6 +409,121 @@ class ConfirmRemoteInteractionRoborazziTest {
             transmitter.release()
             scope.cancel()
         }
+    }
+
+    @Test
+    fun confirmShowsPartialMatchSummaryForValidInvalidAndUntestedKeysAndAllowsSave() {
+        AppStrings.initialize(app)
+        val tvCategory = IrCategory(1, "电视", "TV", "tv")
+        val model = IrRemoteModel("R_tv_10_1", 1, "电视", 10, "索尼", "Sony", 1, "TV-1", 7)
+        val power = RemoteButton("tv_power", "电源", builtinLabel = "POWER", key = ButtonKey.POWER, rawPattern = listOf(9000, 4500, 560))
+        val source = RemoteButton("tv_source", "信源", builtinLabel = "SOURCE", key = ButtonKey.SOURCE, rawPattern = listOf(9000, 4500, 620))
+        val up = RemoteButton("tv_up", "上", builtinLabel = "UP", key = ButtonKey.UP, rawPattern = listOf(9000, 4500, 640))
+        val down = RemoteButton("tv_down", "下", builtinLabel = "DOWN", key = ButtonKey.DOWN, rawPattern = listOf(9000, 4500, 650))
+        val left = RemoteButton("tv_left", "左", builtinLabel = "LEFT", key = ButtonKey.LEFT, rawPattern = listOf(9000, 4500, 660))
+        val right = RemoteButton("tv_right", "右", builtinLabel = "RIGHT", key = ButtonKey.RIGHT, rawPattern = listOf(9000, 4500, 670))
+        val ok = RemoteButton("tv_ok", "OK", builtinLabel = "OK", key = ButtonKey.OK, rawPattern = listOf(9000, 4500, 680))
+        val state = AddRemoteUiState(
+            step = AddRemoteStep.CONFIRM,
+            selectedCategory = tvCategory,
+            remotes = listOf(model),
+            primaryTestKey = power,
+            secondaryTestKey = source,
+            allPreviewButtons = listOf(power, source, up, down, left, right, ok),
+            customRemoteName = "客厅索尼电视",
+            room = "客厅",
+            verifiedFunctions = setOf(power.id),
+            observations = mapOf(
+                power.id to PairingObservation(
+                    fingerprint = "",
+                    result = PairingResult.VALID,
+                    sent = true,
+                    signalVersion = power.signalVersion()
+                ),
+                source.id to PairingObservation(
+                    fingerprint = "",
+                    result = PairingResult.INVALID,
+                    sent = true,
+                    signalVersion = source.signalVersion()
+                )
+            )
+        )
+        var saves = 0
+        compose.setContent {
+            IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                ProvideExpressiveCanvas {
+                    Surface(Modifier.fillMaxSize(), color = ExpressiveSurface.canvas) {
+                        ConfirmRemoteView(state = state, onNameChange = {}, onSave = { saves++ })
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithTag("confirm_match_summary_card").assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.match_summary_title)).assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.match_summary_verified_count, 1)).assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.match_summary_invalid_count, 1)).assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.match_summary_untested_count, 5)).assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.match_summary_invalid_keys, "信源")).assertIsDisplayed()
+        capture("partial_match_summary_light")
+
+        compose.onNodeWithText(app.getString(R.string.screen_save)).performScrollTo().performClick()
+        assertEquals(1, saves)
+    }
+
+    @Test
+    @Config(qualifiers = "zh-rCN-w320dp-h568dp-port-mdpi")
+    fun confirmPartialMatchSummaryNarrowDarkLargeTextStaysScrollableAndSaveable() {
+        RuntimeEnvironment.setFontScale(2f)
+        AppStrings.initialize(app)
+        val tvCategory = IrCategory(1, "电视", "TV", "tv")
+        val model = IrRemoteModel("R_tv_10_1", 1, "电视", 10, "索尼", "Sony", 1, "TV-1", 7)
+        val power = RemoteButton("tv_power", "电源", builtinLabel = "POWER", key = ButtonKey.POWER, rawPattern = listOf(9000, 4500, 560))
+        val source = RemoteButton("tv_source", "信源", builtinLabel = "SOURCE", key = ButtonKey.SOURCE, rawPattern = listOf(9000, 4500, 620))
+        val up = RemoteButton("tv_up", "上", builtinLabel = "UP", key = ButtonKey.UP, rawPattern = listOf(9000, 4500, 640))
+        val down = RemoteButton("tv_down", "下", builtinLabel = "DOWN", key = ButtonKey.DOWN, rawPattern = listOf(9000, 4500, 650))
+        val left = RemoteButton("tv_left", "左", builtinLabel = "LEFT", key = ButtonKey.LEFT, rawPattern = listOf(9000, 4500, 660))
+        val right = RemoteButton("tv_right", "右", builtinLabel = "RIGHT", key = ButtonKey.RIGHT, rawPattern = listOf(9000, 4500, 670))
+        val ok = RemoteButton("tv_ok", "OK", builtinLabel = "OK", key = ButtonKey.OK, rawPattern = listOf(9000, 4500, 680))
+        val state = AddRemoteUiState(
+            step = AddRemoteStep.CONFIRM,
+            selectedCategory = tvCategory,
+            remotes = listOf(model),
+            primaryTestKey = power,
+            secondaryTestKey = source,
+            allPreviewButtons = listOf(power, source, up, down, left, right, ok),
+            customRemoteName = "客厅索尼电视",
+            verifiedFunctions = setOf(power.id),
+            observations = mapOf(
+                power.id to PairingObservation(
+                    fingerprint = "",
+                    result = PairingResult.VALID,
+                    sent = true,
+                    signalVersion = power.signalVersion()
+                ),
+                source.id to PairingObservation(
+                    fingerprint = "",
+                    result = PairingResult.INVALID,
+                    sent = true,
+                    signalVersion = source.signalVersion()
+                )
+            )
+        )
+        var saves = 0
+        compose.setContent {
+            IrRemoteTheme(darkTheme = true, dynamicColor = false) {
+                ProvideExpressiveCanvas {
+                    Surface(Modifier.fillMaxSize(), color = ExpressiveSurface.canvas) {
+                        ConfirmRemoteView(state = state, onNameChange = {}, onSave = { saves++ })
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithTag("confirm_match_summary_card").performScrollTo().assertIsDisplayed()
+        capture("partial_match_summary_narrow_dark_large")
+        compose.onNodeWithText(app.getString(R.string.screen_save)).performScrollTo().performClick()
+        assertEquals(1, saves)
     }
 }
 

@@ -299,9 +299,10 @@ internal class PairingTestSession(
                         )
                     }
                     val prior = uiState.value.observations[button.id]?.takeIf { it.fingerprint == pairingFingerprint(button) }
-                    val localObs = (prior ?: PairingObservation(pairingFingerprint(button))).copy(
+                    val localObs = (prior ?: PairingObservation(pairingFingerprint(button), signalVersion = button.signalVersion())).copy(
                         sent = true,
-                        simulated = receipt.simulated
+                        simulated = receipt.simulated,
+                        signalVersion = button.signalVersion()
                     )
                     progress.recordTransmission(uiState.value, button, simulated = receipt.simulated)
                     if (onSessionFeedbackUpdated != null &&
@@ -358,7 +359,12 @@ internal class PairingTestSession(
         if (!state.canConfirmTest) return
         val modelId = state.currentRemote?.remoteId
         val result = if (responded) PairingResult.VALID else PairingResult.INVALID
-        val localObs = PairingObservation(pairingFingerprint(button), result, sent = true)
+        val localObs = PairingObservation(
+            fingerprint = pairingFingerprint(button),
+            result = result,
+            sent = true,
+            signalVersion = button.signalVersion()
+        )
         progress.recordConfirmedFeedback(state, button, result)
         val confirmedSeq = state.selectedCategory?.id?.let { catId ->
             state.selectedBrand?.brandIdx?.let { brandIdx ->

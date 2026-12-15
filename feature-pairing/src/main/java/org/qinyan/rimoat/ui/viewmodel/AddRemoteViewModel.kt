@@ -16,7 +16,10 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.qinyan.rimoat.data.ButtonMatchConclusion
 import org.qinyan.rimoat.data.LegacyRemoteMigration
+import org.qinyan.rimoat.data.MatchConclusionOutcome
+import org.qinyan.rimoat.data.MatchConclusionProvenance
 import org.qinyan.rimoat.data.RemoteButton
 import org.qinyan.rimoat.data.RemoteProfile
 import org.qinyan.rimoat.data.RemoteRepository
@@ -24,7 +27,10 @@ import org.qinyan.rimoat.data.db.IrBrand
 import org.qinyan.rimoat.data.db.IrCatalog
 import org.qinyan.rimoat.data.db.IrCategory
 import org.qinyan.rimoat.data.db.IrRemoteModel
+import org.qinyan.rimoat.data.isDynamicAcButton
+import org.qinyan.rimoat.data.signalVersionFor
 import org.qinyan.rimoat.data.verifiedFunctionId
+import org.qinyan.rimoat.hardware.CaptureSource
 import org.qinyan.rimoat.hardware.IrSignal
 import org.qinyan.rimoat.hardware.IrTransmitterManager
 import org.qinyan.rimoat.hardware.TransmissionReceipt
@@ -410,8 +416,60 @@ class AddRemoteViewModel(
         saveJob = viewModelScope.launch {
             try {
                 val built = LegacyRemoteMigration.normalizeKeys(irDbRepository.buildRemoteProfile(model, if (state.defaultRemoteName != null) displayedName else state.customRemoteName))
-                val profile = built.copy(room = org.qinyan.rimoat.data.resolveRoomName(state.room, rooms.value), verifiedFunctions = built.buttons
-                    .filter { it.id in state.verifiedFunctions }.map { it.verifiedFunctionId }.distinct())
+                val pairingButtonsById = mergeModelPairingButtons(
+                    state.primaryTestKey,
+                    state.secondaryTestKey,
+                    state.allPreviewButtons
+                ).associateBy { it.id }
+                val buttonsWithConclusions = built.buttons.map { button ->
+                    val observation = state.observations[button.id]
+                    if (observation == null || !observation.isConfirmed) return@map button
+                    if (button.captureSource == CaptureSource.DEMO) return@map button
+                    if (!button.hasSignal && !built.isDynamicAcButton(button)) return@map button
+                    val buttonSignalVersion = built.signalVersionFor(button)
+                    val pairingSourceButton = pairingButtonsById[button.id]
+                    val signalMatches = when {
+                        pairingSourceButton != null ->
+                            built.signalVersionFor(pairingSourceButton) == buttonSignalVersion
+                        observation.signalVersion.isNotBlank() ->
+                            observation.signalVersion == button.signalVersion()
+                        else ->
+                            observation.fingerprint == pairingFingerprint(button)
+                    }
+                    if (!signalMatches) return@map button
+                    val outcome = when (observation.result) {
+                        PairingResult.VALID -> MatchConclusionOutcome.VALID
+                        PairingResult.INVALID -> MatchConclusionOutcome.INVALID
+                        PairingResult.UNTESTED -> return@map button
+                    }
+                    val provenance = if (observation.isDirectConfirmation) {
+                        MatchConclusionProvenance.USER_CONFIRMED
+                    } else {
+                        MatchConclusionProvenance.ALGORITHM_INFERRED
+                    }
+                    button.copy(
+                        matchConclusion = ButtonMatchConclusion(
+                            functionId = button.verifiedFunctionId,
+                            signalVersion = buttonSignalVersion,
+                            outcome = outcome,
+                            provenance = provenance
+                        )
+                    )
+                }
+                val verifiedFunctions = buttonsWithConclusions
+                    .filter { button ->
+                        val conclusion = button.matchConclusion
+                        conclusion != null &&
+                            conclusion.outcome == MatchConclusionOutcome.VALID &&
+                            conclusion.provenance == MatchConclusionProvenance.USER_CONFIRMED
+                    }
+                    .map { it.verifiedFunctionId }
+                    .distinct()
+                val profile = built.copy(
+                    room = org.qinyan.rimoat.data.resolveRoomName(state.room, rooms.value),
+                    buttons = buttonsWithConclusions,
+                    verifiedFunctions = verifiedFunctions
+                )
                 if (epoch != saveEpoch) return@launch
                 remoteRepository.saveRemote(profile)
                 if (epoch != saveEpoch) return@launch

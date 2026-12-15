@@ -78,4 +78,59 @@ data class AddRemoteUiState(
 
     val currentRemote: IrRemoteModel?
         get() = remotes.getOrNull(currentRemoteIndex)
+
+    fun pairingSaveSummary(): PairingSaveSummary {
+        val keys = mergeModelPairingButtons(primaryTestKey, secondaryTestKey, allPreviewButtons)
+            .filter { it.isAvailableForPairing() }
+        if (keys.isEmpty()) return PairingSaveSummary()
+        val userVerified = mutableListOf<RemoteButton>()
+        val userInvalid = mutableListOf<RemoteButton>()
+        val inferredValid = mutableListOf<RemoteButton>()
+        val inferredInvalid = mutableListOf<RemoteButton>()
+        val untested = mutableListOf<RemoteButton>()
+        for (button in keys) {
+            val obs = observations[button.id]
+            val matches = obs != null && obs.isConfirmed && (
+                (obs.signalVersion.isNotBlank() && obs.signalVersion == button.signalVersion()) ||
+                    obs.fingerprint == pairingFingerprint(button)
+                )
+            if (!matches) {
+                untested += button
+                continue
+            }
+            when {
+                obs.isDirectConfirmation && obs.result == PairingResult.VALID -> userVerified += button
+                obs.isDirectConfirmation && obs.result == PairingResult.INVALID -> userInvalid += button
+                obs.isDerived && obs.result == PairingResult.VALID -> inferredValid += button
+                obs.isDerived && obs.result == PairingResult.INVALID -> inferredInvalid += button
+                else -> untested += button
+            }
+        }
+        return PairingSaveSummary(
+            userVerified = userVerified,
+            userInvalid = userInvalid,
+            inferredValid = inferredValid,
+            inferredInvalid = inferredInvalid,
+            untested = untested
+        )
+    }
+}
+
+data class PairingSaveSummary(
+    val userVerified: List<RemoteButton> = emptyList(),
+    val userInvalid: List<RemoteButton> = emptyList(),
+    val inferredValid: List<RemoteButton> = emptyList(),
+    val inferredInvalid: List<RemoteButton> = emptyList(),
+    val untested: List<RemoteButton> = emptyList()
+) {
+    val totalCount: Int
+        get() = userVerified.size + userInvalid.size + inferredValid.size + inferredInvalid.size + untested.size
+    val userVerifiedCount: Int get() = userVerified.size
+    val userInvalidCount: Int get() = userInvalid.size
+    val inferredValidCount: Int get() = inferredValid.size
+    val inferredInvalidCount: Int get() = inferredInvalid.size
+    val inferredCount: Int get() = inferredValid.size + inferredInvalid.size
+    val invalidCount: Int get() = userInvalid.size + inferredInvalid.size
+    val untestedCount: Int get() = untested.size
+    val allInvalid: List<RemoteButton> get() = userInvalid + inferredInvalid
 }

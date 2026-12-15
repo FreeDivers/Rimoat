@@ -26,13 +26,17 @@ import org.qinyan.rimoat.data.AcSignalEncoder
 import org.qinyan.rimoat.data.AcStateChoice
 import org.qinyan.rimoat.data.AcStateCommand
 import org.qinyan.rimoat.data.AcUnavailableReason
+import org.qinyan.rimoat.data.MatchConclusionOutcome
+import org.qinyan.rimoat.data.MatchConclusionProvenance
 import org.qinyan.rimoat.data.RemoteButton
 import org.qinyan.rimoat.data.RemoteCommandExecutor
 import org.qinyan.rimoat.data.RemotePanelLayout
 import org.qinyan.rimoat.data.RemoteProfile
 import org.qinyan.rimoat.data.RemoteRepository
 import org.qinyan.rimoat.data.ResolvedAcControlState
+import org.qinyan.rimoat.data.isDynamicAcButton
 import org.qinyan.rimoat.data.resolveAcControlState
+import org.qinyan.rimoat.data.withUpdatedButtonConclusion
 import org.qinyan.rimoat.data.withoutVerifiedButtons
 import org.qinyan.rimoat.hardware.IrSignal
 import org.qinyan.rimoat.hardware.IrTransmitterManager
@@ -51,6 +55,21 @@ import org.qinyan.rimoat.i18n.wrapped
 typealias AcMode = org.qinyan.rimoat.data.AcMode
 typealias AcFanSpeed = org.qinyan.rimoat.data.AcFanSpeed
 typealias AcControlState = org.qinyan.rimoat.data.AcSettings
+
+enum class MatchReverifyPhase {
+    IDLE,
+    SENDING,
+    AWAITING_CONFIRMATION,
+    DEMO_BLOCKED,
+    SEND_FAILED,
+    SAVING
+}
+
+data class MatchReverifyUiState(
+    val buttonId: String? = null,
+    val phase: MatchReverifyPhase = MatchReverifyPhase.IDLE,
+    val notice: UiText? = null
+)
 
 class RemoteControlViewModel(
     val remoteId: String,
@@ -77,6 +96,13 @@ class RemoteControlViewModel(
     val learningDialogButton: StateFlow<RemoteButton?> = _learningDialogButton.asStateFlow()
     private val _capturedLearningSignal = MutableStateFlow<Pair<String, IrSignal.Raw>?>(null)
     val capturedLearningSignal: StateFlow<Pair<String, IrSignal.Raw>?> = _capturedLearningSignal.asStateFlow()
+
+    private val _reverifyState = MutableStateFlow(MatchReverifyUiState())
+    val reverifyState: StateFlow<MatchReverifyUiState> = _reverifyState.asStateFlow()
+
+    fun clearReverifyState() {
+        _reverifyState.value = MatchReverifyUiState()
+    }
 
     fun toggleLearningMode() {
         _isLearningMode.value = !_isLearningMode.value
@@ -227,7 +253,7 @@ class RemoteControlViewModel(
             try {
                 val updatedButton = button.withLearnedSignal(signal)
                 withContext(NonCancellable) {
-                    repository?.updateButton(remoteId, updatedButton)
+                    repository?.updateButton(remoteId, updatedButton, invalidateConclusion = true)
                 }
                 _manualProfile.value?.let { profile ->
                     val buttons = profile.buttons.toMutableList()
@@ -382,6 +408,7 @@ class RemoteControlViewModel(
         }
         jobsToCancel.forEach { it.cancel() }
         clearFeedback()
+        clearReverifyState()
     }
 
     override fun onCleared() {
@@ -778,5 +805,126 @@ class RemoteControlViewModel(
     fun toggleForceMock() {
         val current = transmitterManager?.forceMockMode?.value ?: return
         transmitterManager.setForceMockMode(!current)
+    }
+
+    fun testReverifyButton(button: RemoteButton) {
+        if (_isLearningMode.value) return
+        val currentPhase = _reverifyState.value.phase
+        if (currentPhase == MatchReverifyPhase.SENDING || currentPhase == MatchReverifyPhase.SAVING) return
+        val profile = currentAuthoritativeProfile()
+        val canSend = button.hasSignal || (profile != null && profile.isDynamicAcButton(button))
+        if (!canSend) {
+            _reverifyState.value = MatchReverifyUiState(
+                buttonId = button.id,
+                phase = MatchReverifyPhase.SEND_FAILED,
+                notice = UiText.Resource(R.string.match_reverify_no_signal)
+            )
+            return
+        }
+        _reverifyState.value = MatchReverifyUiState(
+            buttonId = button.id,
+            phase = MatchReverifyPhase.SENDING
+        )
+        launchSend { beginTransmission ->
+            sendMutex.withLock {
+                _lastSentButton.value = button
+                _isTransmitting.value = true
+                if (repository == null && _manualProfile.value == null) {
+                    adHocButtonForStandaloneSend = button
+                }
+                try {
+                    val result = activeExecutor.executeButton(
+                        remoteId = remoteId,
+                        buttonId = button.id,
+                        owner = feedbackOwner,
+                        beforeTransmission = { beginTransmission() }
+                    )
+                    handleCommandResult(result)
+                    if (_reverifyState.value.buttonId == button.id) {
+                        _reverifyState.value = when {
+                            result == null -> MatchReverifyUiState(
+                                buttonId = button.id,
+                                phase = MatchReverifyPhase.SEND_FAILED,
+                                notice = UiText.Resource(R.string.match_reverify_failed)
+                            )
+                            result.simulated -> MatchReverifyUiState(
+                                buttonId = button.id,
+                                phase = MatchReverifyPhase.DEMO_BLOCKED,
+                                notice = UiText.Resource(R.string.match_reverify_demo_blocked)
+                            )
+                            else -> MatchReverifyUiState(
+                                buttonId = button.id,
+                                phase = MatchReverifyPhase.AWAITING_CONFIRMATION
+                            )
+                        }
+                    }
+                } catch (e: CancellationException) {
+                    if (_reverifyState.value.buttonId == button.id &&
+                        _reverifyState.value.phase == MatchReverifyPhase.SENDING
+                    ) {
+                        _reverifyState.value = MatchReverifyUiState()
+                    }
+                    throw e
+                } catch (e: Exception) {
+                    if (_reverifyState.value.buttonId == button.id) {
+                        _reverifyState.value = MatchReverifyUiState(
+                            buttonId = button.id,
+                            phase = MatchReverifyPhase.SEND_FAILED,
+                            notice = e.toAppError(R.string.match_reverify_failed).message
+                        )
+                    }
+                } finally {
+                    adHocButtonForStandaloneSend = null
+                    _isTransmitting.value = false
+                }
+            }
+        }
+    }
+
+    fun confirmReverifyButton(
+        buttonId: String,
+        responded: Boolean,
+        onConfirmed: () -> Unit = {}
+    ) {
+        val current = _reverifyState.value
+        if (current.buttonId != buttonId ||
+            current.phase != MatchReverifyPhase.AWAITING_CONFIRMATION ||
+            !operationLifetime.isActive
+        ) {
+            return
+        }
+        _reverifyState.value = current.copy(phase = MatchReverifyPhase.SAVING, notice = null)
+        val outcome = if (responded) MatchConclusionOutcome.VALID else MatchConclusionOutcome.INVALID
+        operationScope.launch {
+            try {
+                withContext(NonCancellable) {
+                    repository?.updateButtonMatchConclusion(
+                        remoteId = remoteId,
+                        buttonId = buttonId,
+                        outcome = outcome,
+                        provenance = MatchConclusionProvenance.USER_CONFIRMED
+                    )
+                }
+                if (repository == null) {
+                    _manualProfile.value = _manualProfile.value?.withUpdatedButtonConclusion(
+                        buttonId = buttonId,
+                        outcome = outcome,
+                        provenance = MatchConclusionProvenance.USER_CONFIRMED
+                    )
+                }
+                _reverifyState.value = MatchReverifyUiState()
+                onConfirmed()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (_reverifyState.value.buttonId == buttonId) {
+                    _reverifyState.value = MatchReverifyUiState(
+                        buttonId = buttonId,
+                        phase = MatchReverifyPhase.AWAITING_CONFIRMATION,
+                        notice = e.toAppError(R.string.msg_remote_save_failed).message
+                    )
+                }
+            }
+        }
     }
 }

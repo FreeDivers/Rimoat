@@ -66,7 +66,8 @@ internal fun PortraitRemotePanel(
     explainUnavailable: (RemoteButton, AcUnavailableReason) -> Unit,
     onChildOverlayOpenChanged: (Boolean) -> Unit,
     onEdit: () -> Unit,
-    isPendingConfirmation: Boolean = false
+    isPendingConfirmation: Boolean = false,
+    onInspectInvalidButton: ((RemoteButton) -> Unit)? = null
 ) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val acPanel = profile.hasAcControlPanel()
@@ -85,7 +86,8 @@ internal fun PortraitRemotePanel(
                                 onRepeatButton = { viewModel.repeatButton(it) }, morePage = morePage,
                                 inlineExtensions = inline,
                                 showNumberPad = showNumberPad, onNumberPadChange = onNumberPadChange,
-                                onUnavailable = { explainUnavailable(it, AcUnavailableReason.MISSING_SIGNAL) }
+                                onUnavailable = { explainUnavailable(it, AcUnavailableReason.MISSING_SIGNAL) },
+                                onInspectInvalidButton = onInspectInvalidButton
                             )
                         }
                         acPanel && profile.category == DeviceCategory.AC -> remoteItem("ac_controls") {
@@ -112,7 +114,8 @@ internal fun PortraitRemotePanel(
                                 isTransmitting = isTransmitting,
                                 onRepeatButton = viewModel::repeatButton, morePage = morePage,
                                 onOverlayOpenChanged = onChildOverlayOpenChanged,
-                                isPendingConfirmation = isPendingConfirmation
+                                isPendingConfirmation = isPendingConfirmation,
+                                onInspectInvalidButton = onInspectInvalidButton
                             )
                             if (dynamicAc && (morePage || inline) && !isLearningMode) {
                                 Spacer(Modifier.height(Spacing.large))
@@ -128,7 +131,8 @@ internal fun PortraitRemotePanel(
                                 isLearningMode = isLearningMode,
                                 onRepeatButton = viewModel::repeatButton, morePage = morePage,
                                 inlineExtensions = inline,
-                                onUnavailable = { explainUnavailable(it, AcUnavailableReason.MISSING_SIGNAL) }
+                                onUnavailable = { explainUnavailable(it, AcUnavailableReason.MISSING_SIGNAL) },
+                                onInspectInvalidButton = onInspectInvalidButton
                             )
                         }
                         else -> {
@@ -140,7 +144,8 @@ internal fun PortraitRemotePanel(
                                 onRepeatButton = viewModel::repeatButton, morePage = morePage,
                                 inlineExtensions = inline,
                                 onUnavailable = { explainUnavailable(it, AcUnavailableReason.MISSING_SIGNAL) },
-                                onStartLearning = { viewModel.setLearningMode(true) }, onEdit = onEdit
+                                onStartLearning = { viewModel.setLearningMode(true) }, onEdit = onEdit,
+                                onInspectInvalidButton = onInspectInvalidButton
                             )
                         }
                     }

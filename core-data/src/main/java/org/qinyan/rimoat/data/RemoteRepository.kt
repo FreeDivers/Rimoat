@@ -338,7 +338,11 @@ class RemoteRepository(
         }
     }
 
-    suspend fun updateButton(remoteId: String, updatedButton: RemoteButton) = withContext(Dispatchers.IO) {
+    suspend fun updateButton(
+        remoteId: String,
+        updatedButton: RemoteButton,
+        invalidateConclusion: Boolean = false
+    ) = withContext(Dispatchers.IO) {
         mutex.withLock {
             ensureMigratedLocked()
             val db = requireDatabase()
@@ -348,16 +352,30 @@ class RemoteRepository(
 
             val updatedButtons = current.buttons.toMutableList()
             val index = updatedButtons.indexOfFirst { it.id == updatedButton.id }
-            if (index >= 0) {
-                updatedButtons[index] = updatedButton
+            val existing = if (index >= 0) updatedButtons[index] else null
+            val signalChanged = invalidateConclusion ||
+                existing == null ||
+                current.signalVersionFor(existing) != current.signalVersionFor(updatedButton)
+            val resolvedButton = if (signalChanged) {
+                updatedButton.copy(matchConclusion = null)
             } else {
-                updatedButtons.add(updatedButton)
+                val preservedConclusion = updatedButton.matchConclusion ?: existing.matchConclusion
+                updatedButton.copy(matchConclusion = preservedConclusion)
             }
-            val invalidated = current.withoutVerifiedButtons(listOf(updatedButton))
-            val candidate = invalidated.copy(
+            if (index >= 0) {
+                updatedButtons[index] = resolvedButton
+            } else {
+                updatedButtons.add(resolvedButton)
+            }
+            val baseProfile = if (signalChanged) {
+                current.withoutVerifiedButtons(listOfNotNull(existing, resolvedButton))
+            } else {
+                LegacyRemoteMigration.normalizeKeys(current)
+            }
+            val candidate = baseProfile.copy(
                 buttons = updatedButtons.map { button ->
                     if (button.key != null) button
-                    else button.copy(key = invalidated.buttons.firstOrNull { it.id == button.id }?.key)
+                    else button.copy(key = baseProfile.buttons.firstOrNull { it.id == button.id }?.key)
                 }
             )
             RemoteBackupCodec.validate(candidate)
@@ -381,6 +399,43 @@ class RemoteRepository(
             if (updated.room.isNotBlank() && updated.room !in _rooms.value) {
                 refreshRoomsLocked(db)
             }
+        }
+    }
+
+    suspend fun updateButtonMatchConclusion(
+        remoteId: String,
+        buttonId: String,
+        outcome: MatchConclusionOutcome,
+        provenance: MatchConclusionProvenance = MatchConclusionProvenance.USER_CONFIRMED
+    ) = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            ensureMigratedLocked()
+            val db = requireDatabase()
+            val current = _remotes.value.find { it.id == remoteId }
+                ?: loadSingleRemoteOrNull(db, remoteId)
+                ?: throw UiTextException(UiText.Resource(R.string.msg_remote_missing_save_button))
+            if (current.buttons.none { it.id == buttonId }) {
+                throw UiTextException(UiText.Resource(R.string.msg_remote_missing_save_button))
+            }
+            val candidate = current.withUpdatedButtonConclusion(buttonId, outcome, provenance)
+            RemoteBackupCodec.validate(candidate)
+            val ts = System.currentTimeMillis()
+            val updated = LegacyRemoteMigration.normalizeKeys(candidate).copy(updatedAt = ts)
+            beforeWriteForTest?.invoke()
+            val rowsUpdated = db.remoteDao().updateButtonsAndMetadata(
+                id = updated.id,
+                buttonsJson = RemoteEntityMapper.encodeButtons(updated.buttons),
+                verifiedFunctionsJson = RemoteEntityMapper.encodeVerifiedFunctions(updated.verifiedFunctions),
+                keySchemaVersion = updated.keySchemaVersion,
+                panelLayoutJson = RemoteEntityMapper.encodePanelLayout(updated.panelLayout),
+                applianceType = updated.applianceType?.name,
+                brandIdx = updated.brandIdx,
+                ts = ts
+            )
+            if (rowsUpdated == 0) {
+                throw UiTextException(UiText.Resource(R.string.msg_remote_missing_save_button))
+            }
+            _remotes.value = (_remotes.value.filter { it.id != updated.id } + updated).sortedRemotes()
         }
     }
 

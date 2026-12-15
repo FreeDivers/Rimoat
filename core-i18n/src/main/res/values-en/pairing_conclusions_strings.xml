@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="match_summary_title">Match summary</string>
+    <string name="match_summary_verified_count">Verified %1$d</string>
+    <string name="match_summary_invalid_count">No response %1$d</string>
+    <string name="match_summary_untested_count">Untested %1$d</string>
+    <string name="match_summary_inferred_count">Inferred %1$d</string>
+    <string name="match_summary_invalid_keys">No response: %1$s</string>
+    <string name="match_summary_partial_with_invalid">Partial match can be saved. Re-verify or learn unresponsive keys on the remote.</string>
+    <string name="match_summary_partial_untested">Partial match can be saved. Untested keys can be reviewed on the remote.</string>
+    <string name="match_summary_none_tested">No keys confirmed yet. You can still save and verify keys on the remote.</string>
+    <string name="match_summary_all_verified">All keys verified.</string>
+    <string name="match_list_separator">", "</string>
+    <string name="match_list_more_suffix">+%1$d</string>
+    <string name="match_control_menu_status">Key verification status</string>
+    <string name="match_sheet_title">Key verification status</string>
+    <string name="match_filter_all">All (%1$d)</string>
+    <string name="match_filter_invalid">No response (%1$d)</string>
+    <string name="match_filter_untested">Untested (%1$d)</string>
+    <string name="match_filter_verified">Verified (%1$d)</string>
+    <string name="match_filter_inferred">Inferred (%1$d)</string>
+    <string name="match_section_invalid">Needs attention</string>
+    <string name="match_section_untested">Untested keys</string>
+    <string name="match_section_inferred">Inferred from another code set</string>
+    <string name="match_section_verified">Verified keys</string>
+    <string name="match_state_user_verified">Confirmed working by you</string>
+    <string name="match_state_user_invalid">Confirmed no response by you</string>
+    <string name="match_state_inferred_valid">Inferred working from matching signal</string>
+    <string name="match_state_inferred_invalid">Inferred no response from matching signal</string>
+    <string name="match_state_untested">Not tested yet</string>
+    <string name="match_key_state_invalid">No response during check</string>
+    <string name="match_action_inspect_key">Re-verify or learn</string>
+    <string name="match_action_reverify_send">Test signal</string>
+    <string name="match_action_reverify_sending">Sending test…</string>
+    <string name="match_action_learn_key">Learn this key</string>
+    <string name="match_reverify_prompt">Did %1$s respond?</string>
+    <string name="match_reverify_demo_blocked">Demo mode cannot confirm a key. Switch to a real IR transmitter.</string>
+    <string name="match_reverify_failed">Could not send test signal. Please check your IR transmitter.</string>
+    <string name="match_reverify_no_signal">This key has no saved signal yet. Learn it first.</string>
+    <string name="match_sheet_empty_filter">No keys in this category.</string>
+</resources>

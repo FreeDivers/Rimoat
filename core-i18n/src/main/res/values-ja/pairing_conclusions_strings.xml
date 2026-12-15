@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="match_summary_title">マッチング結果の要約</string>
+    <string name="match_summary_verified_count">有効 %1$d</string>
+    <string name="match_summary_invalid_count">反応なし %1$d</string>
+    <string name="match_summary_untested_count">未テスト %1$d</string>
+    <string name="match_summary_inferred_count">推定 %1$d</string>
+    <string name="match_summary_invalid_keys">反応なしのボタン: %1$s</string>
+    <string name="match_summary_partial_with_invalid">一部一致のまま保存できます。反応しないボタンは後でリモコン画面から再検証または学習できます。</string>
+    <string name="match_summary_partial_untested">一部一致のまま保存できます。未テストのボタンはリモコン画面で確認できます。</string>
+    <string name="match_summary_none_tested">確認済みのボタンはまだありません。このまま保存してリモコン画面で検証できます。</string>
+    <string name="match_summary_all_verified">すべてのボタンが検証済みです。</string>
+    <string name="match_list_separator">、</string>
+    <string name="match_list_more_suffix">ほか%1$d件</string>
+    <string name="match_control_menu_status">ボタンの検証状態</string>
+    <string name="match_sheet_title">ボタンの検証状態</string>
+    <string name="match_filter_all">すべて (%1$d)</string>
+    <string name="match_filter_invalid">反応なし (%1$d)</string>
+    <string name="match_filter_untested">未テスト (%1$d)</string>
+    <string name="match_filter_verified">有効 (%1$d)</string>
+    <string name="match_filter_inferred">推定 (%1$d)</string>
+    <string name="match_section_invalid">要確認のボタン</string>
+    <string name="match_section_untested">未テストのボタン</string>
+    <string name="match_section_inferred">別コードからの推定</string>
+    <string name="match_section_verified">確認済みのボタン</string>
+    <string name="match_state_user_verified">動作確認済み</string>
+    <string name="match_state_user_invalid">反応なしを確認済み</string>
+    <string name="match_state_inferred_valid">同一信号から有効と推定</string>
+    <string name="match_state_inferred_invalid">同一信号から反応なしと推定</string>
+    <string name="match_state_untested">未テスト</string>
+    <string name="match_key_state_invalid">前回の検証で反応なし</string>
+    <string name="match_action_inspect_key">再検証または学習</string>
+    <string name="match_action_reverify_send">テスト信号を送信</string>
+    <string name="match_action_reverify_sending">テスト送信中…</string>
+    <string name="match_action_learn_key">このボタンを学習</string>
+    <string name="match_reverify_prompt">%1$s は反応しましたか？</string>
+    <string name="match_reverify_demo_blocked">デモモードでは検証結果を記録できません。実際の赤外線送信機へ切り替えてください。</string>
+    <string name="match_reverify_failed">テスト信号を送信できませんでした。赤外線送信機を確認してください。</string>
+    <string name="match_reverify_no_signal">このボタンには信号がありません。先に学習してください。</string>
+    <string name="match_sheet_empty_filter">この分類のボタンはありません。</string>
+</resources>

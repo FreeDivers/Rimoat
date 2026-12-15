@@ -1,4 +1,7 @@
-@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+@file:OptIn(
+    androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class,
+    androidx.compose.foundation.layout.ExperimentalLayoutApi::class
+)
 
 package org.qinyan.rimoat.ui.screens
 
@@ -9,6 +12,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -28,10 +32,14 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Cancel
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.MeetingRoom
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledIconButton
@@ -83,11 +91,15 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
 import org.qinyan.rimoat.i18n.asString
+import org.qinyan.rimoat.i18n.localizedButtonLabel
 import org.qinyan.rimoat.ui.components.ExpressiveSegmentedSurface
 import org.qinyan.rimoat.ui.components.ExpressiveShapeTokens
 import org.qinyan.rimoat.ui.components.ExpressiveTextField
 import org.qinyan.rimoat.ui.components.RoomPickerField
+import org.qinyan.rimoat.ui.components.SectionHeader
 import org.qinyan.rimoat.ui.components.getCategoryIcon
 import org.qinyan.rimoat.ui.motion.AppMotion
 import org.qinyan.rimoat.ui.motion.InlineNotice
@@ -98,6 +110,7 @@ import org.qinyan.rimoat.ui.motion.StateSwap
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 import org.qinyan.rimoat.ui.theme.Spacing
 import org.qinyan.rimoat.ui.viewmodel.AddRemoteUiState
+import org.qinyan.rimoat.ui.viewmodel.PairingSaveSummary
 
 // ---------------------------------------------------------------------------
 // Step 4: Name Customization & Save Confirmation
@@ -347,6 +360,16 @@ fun ConfirmRemoteView(
                         trailingContent = { Icon(Icons.Rounded.ChevronRight, contentDescription = null) }
                     )
                 }
+
+                val saveSummary = remember(
+                    state.primaryTestKey,
+                    state.secondaryTestKey,
+                    state.allPreviewButtons,
+                    state.observations
+                ) { state.pairingSaveSummary() }
+                if (saveSummary.totalCount > 0) {
+                    ConfirmMatchSummaryCard(summary = saveSummary)
+                }
             }
 
             Column(
@@ -445,3 +468,147 @@ fun ConfirmRemoteView(
 
 internal fun AddRemoteUiState.displayRemoteName(context: android.content.Context): String =
     defaultRemoteName?.resolve(context)?.take(100) ?: customRemoteName
+
+@Composable
+private fun ConfirmMatchSummaryCard(
+    summary: PairingSaveSummary,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    LocalConfiguration.current
+    val separator = stringResource(R.string.match_list_separator)
+    val invalidLabels = remember(summary.allInvalid, context, separator) {
+        if (summary.allInvalid.isEmpty()) {
+            null
+        } else {
+            val preview = summary.allInvalid.take(4).map { localizedButtonLabel(it, context) }
+            val extra = summary.allInvalid.size - preview.size
+            if (extra > 0) {
+                preview.joinToString(separator) + " " + context.getString(R.string.match_list_more_suffix, extra)
+            } else {
+                preview.joinToString(separator)
+            }
+        }
+    }
+    val statusNoteRes = when {
+        summary.invalidCount > 0 -> R.string.match_summary_partial_with_invalid
+        summary.userVerifiedCount == 0 && summary.inferredCount == 0 -> R.string.match_summary_none_tested
+        summary.untestedCount > 0 -> R.string.match_summary_partial_untested
+        else -> R.string.match_summary_all_verified
+    }
+    Surface(
+        shape = RoundedCornerShape(ExpressiveShapeTokens.ContentCardRadius),
+        color = ExpressiveSurface.card,
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("confirm_match_summary_card")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(Spacing.large),
+            verticalArrangement = Arrangement.spacedBy(Spacing.small)
+        ) {
+            SectionHeader(stringResource(R.string.match_summary_title))
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.small),
+                verticalArrangement = Arrangement.spacedBy(Spacing.small)
+            ) {
+                MatchSummaryMetricChip(
+                    icon = Icons.Rounded.CheckCircle,
+                    text = stringResource(R.string.match_summary_verified_count, summary.userVerifiedCount),
+                    containerColor = if (summary.userVerifiedCount > 0) {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainer
+                    },
+                    contentColor = if (summary.userVerifiedCount > 0) {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    modifier = Modifier.testTag("confirm_summary_verified")
+                )
+                MatchSummaryMetricChip(
+                    icon = Icons.Rounded.Cancel,
+                    text = stringResource(R.string.match_summary_invalid_count, summary.invalidCount),
+                    containerColor = if (summary.invalidCount > 0) {
+                        MaterialTheme.colorScheme.errorContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainer
+                    },
+                    contentColor = if (summary.invalidCount > 0) {
+                        MaterialTheme.colorScheme.onErrorContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    modifier = Modifier.testTag("confirm_summary_invalid")
+                )
+                MatchSummaryMetricChip(
+                    icon = Icons.Rounded.RadioButtonUnchecked,
+                    text = stringResource(R.string.match_summary_untested_count, summary.untestedCount),
+                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("confirm_summary_untested")
+                )
+                if (summary.inferredCount > 0) {
+                    MatchSummaryMetricChip(
+                        icon = Icons.Rounded.AutoAwesome,
+                        text = stringResource(R.string.match_summary_inferred_count, summary.inferredCount),
+                        containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                        modifier = Modifier.testTag("confirm_summary_inferred")
+                    )
+                }
+            }
+            if (invalidLabels != null) {
+                Text(
+                    text = stringResource(R.string.match_summary_invalid_keys, invalidLabels),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            Text(
+                text = stringResource(statusNoteRes),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+}
+
+@Composable
+private fun MatchSummaryMetricChip(
+    icon: ImageVector,
+    text: String,
+    containerColor: Color,
+    contentColor: Color,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = containerColor,
+        contentColor = contentColor,
+        modifier = modifier
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp)
+            )
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Medium
+            )
+        }
+    }
+}
