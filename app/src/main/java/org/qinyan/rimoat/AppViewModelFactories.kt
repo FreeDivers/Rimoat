@@ -6,6 +6,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import java.io.File
 import org.qinyan.rimoat.data.AcSignalStore
 import org.qinyan.rimoat.data.BackupFileStore
+import org.qinyan.rimoat.data.LaunchPreferences
 import org.qinyan.rimoat.data.RemoteCommandExecutor
 import org.qinyan.rimoat.data.RemoteRepository
 import org.qinyan.rimoat.data.RemoteShortcutManager
@@ -32,6 +33,7 @@ internal class AppViewModelFactories(
     private val transmitterManager: IrTransmitterManager,
     private val learnerManager: IrLearnerManager,
     private val themePreferences: ThemePreferences,
+    private val launchPreferences: LaunchPreferences,
     private val irDatabaseRepository: IrDatabaseRepository,
     private val acSignals: AcSignalStore,
     private val commands: RemoteCommandExecutor,
@@ -62,7 +64,9 @@ internal class AppViewModelFactories(
     val trash by lazy { viewModelFactory { initializer { TrashViewModel(repository) } } }
 
     val settings by lazy {
-        viewModelFactory { initializer { SettingsViewModel(themePreferences, transmitterManager) } }
+        viewModelFactory {
+            initializer { SettingsViewModel(themePreferences, transmitterManager, launchPreferences) }
+        }
     }
 
     val launcherShortcuts by lazy {

@@ -34,10 +34,15 @@ class MainActivity : AppCompatActivity() {
     private val refreshRateController by lazy { DisplayRefreshRateController(this) }
     private val hardwareVolumeKeyDispatcher = HardwareVolumeKeyDispatcher()
     private var widgetDestination by mutableStateOf<AppScreen?>(null)
+    private var coldStartAutoOpenEligible by mutableStateOf(false)
     private var initialColdResumeConsumed = false
 
     private fun readWidgetDestination(intent: Intent?) {
         RemoteShortcutManager.remoteIdFromIntent(intent)?.let {
+            widgetDestination = AppScreen.RemoteControl(it)
+            return
+        }
+        deepLinkRemoteIdFromIntent(intent)?.let {
             widgetDestination = AppScreen.RemoteControl(it)
             return
         }
@@ -53,6 +58,7 @@ class MainActivity : AppCompatActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        coldStartAutoOpenEligible = false
         readWidgetDestination(intent)
     }
 
@@ -100,7 +106,12 @@ class MainActivity : AppCompatActivity() {
         installSplashScreen()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        if (savedInstanceState == null) readWidgetDestination(intent)
+        if (savedInstanceState == null) {
+            readWidgetDestination(intent)
+            coldStartAutoOpenEligible = widgetDestination == null && isNormalColdLaunchIntent(intent)
+        } else {
+            coldStartAutoOpenEligible = false
+        }
 
         val themePreferences = entry.themePreferences
 
@@ -126,11 +137,35 @@ class MainActivity : AppCompatActivity() {
                         AppNavHost(
                             entry = entry,
                             widgetDestination = widgetDestination,
-                            onWidgetDestinationConsumed = { widgetDestination = null }
+                            onWidgetDestinationConsumed = { widgetDestination = null },
+                            allowColdStartAutoOpen = coldStartAutoOpenEligible,
+                            onColdStartAutoOpenConsumed = { coldStartAutoOpenEligible = false }
                         )
                     }
                 }
             }
+        }
+    }
+
+    internal companion object {
+        internal fun deepLinkRemoteIdFromIntent(intent: Intent?): String? {
+            val data = intent?.data ?: return null
+            if (data.scheme != "rimoat" || data.authority != "remote") return null
+            return data.pathSegments.singleOrNull()?.takeIf { it.isNotBlank() }
+        }
+
+        internal fun isNormalColdLaunchIntent(intent: Intent?): Boolean {
+            if (intent == null) return true
+            val action = intent.action
+            if (action != null && action != Intent.ACTION_MAIN) return false
+            if (intent.data != null) return false
+            if (intent.hasExtra("widget_destination") ||
+                intent.hasExtra("widget_remote_id") ||
+                intent.hasExtra(RemoteShortcutManager.EXTRA_REMOTE_ID)
+            ) {
+                return false
+            }
+            return true
         }
     }
 }
