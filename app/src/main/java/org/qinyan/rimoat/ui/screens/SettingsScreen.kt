@@ -692,14 +692,6 @@ private val SettingsHomeCardSubtitleChoices = listOf(
     HomeCardSubtitleMode.NONE to R.string.home_card_subtitle_none
 )
 
-@androidx.annotation.StringRes
-internal fun HomeCardSubtitleMode.labelRes(): Int = when (this) {
-    HomeCardSubtitleMode.ROOM_AND_BRAND -> R.string.home_card_subtitle_room_and_brand
-    HomeCardSubtitleMode.ROOM_ONLY -> R.string.home_card_subtitle_room_only
-    HomeCardSubtitleMode.BRAND_ONLY -> R.string.home_card_subtitle_brand_only
-    HomeCardSubtitleMode.NONE -> R.string.home_card_subtitle_none
-}
-
 @Composable
 private fun currentTransmitterLabel(choice: ChannelChoice): String = stringResource(when (choice) {
     ChannelChoice.Auto -> R.string.control_auto_select

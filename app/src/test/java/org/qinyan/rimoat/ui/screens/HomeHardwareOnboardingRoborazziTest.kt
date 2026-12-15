@@ -1,0 +1,948 @@
+package org.qinyan.rimoat.ui.screens
+
+import android.app.Application
+import android.content.Context
+import android.content.Intent
+import android.hardware.ConsumerIrManager
+import android.hardware.usb.UsbDevice
+import android.hardware.usb.UsbManager
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
+import android.net.Uri
+import android.os.Looper
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.result.ActivityResultRegistry
+import androidx.activity.result.ActivityResultRegistryOwner
+import androidx.activity.result.contract.ActivityResultContract
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoundEffect
+import androidx.compose.ui.platform.SoundEffect
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import androidx.core.app.ActivityOptionsCompat
+import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
+import com.github.takahirom.roborazzi.LosslessWebPImageIoFormat
+import com.github.takahirom.roborazzi.RoborazziOptions
+import com.github.takahirom.roborazzi.captureRoboImage
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.ErrorCollector
+import org.junit.runner.RunWith
+import org.qinyan.rimoat.AppNavHost
+import org.qinyan.rimoat.MainEntryPoint
+import org.qinyan.rimoat.PageViewModelFixture
+import org.qinyan.rimoat.applicationGraph
+import org.qinyan.rimoat.data.BackupFileStore
+import org.qinyan.rimoat.data.DeviceCategory
+import org.qinyan.rimoat.data.RemoteBackup
+import org.qinyan.rimoat.data.RemoteBackupCodec
+import org.qinyan.rimoat.data.RemoteButton
+import org.qinyan.rimoat.data.RemoteProfile
+import org.qinyan.rimoat.data.RemoteRepository
+import org.qinyan.rimoat.data.ThemePreferences
+import org.qinyan.rimoat.hardware.ControllerTestUsbManagerShadow
+import org.qinyan.rimoat.hardware.FakeConsumerIrManager
+import org.qinyan.rimoat.hardware.IrSignal
+import org.qinyan.rimoat.hardware.IrTransmitterManager
+import org.qinyan.rimoat.hardware.TransmitterType
+import org.qinyan.rimoat.hardware.UsbPermissionController
+import org.qinyan.rimoat.hardware.learning.IrLearner
+import org.qinyan.rimoat.hardware.learning.IrLearnerManager
+import org.qinyan.rimoat.hardware.learning.LearnerType
+import org.qinyan.rimoat.hardware.learning.LearningState
+import org.qinyan.rimoat.hardware.learning.UsbDeviceFilter
+import org.qinyan.rimoat.i18n.AppStrings
+import org.qinyan.rimoat.i18n.R
+import org.qinyan.rimoat.testing.collectScreenshotDifference
+import org.qinyan.rimoat.ui.components.HardwareVolumeKeyDispatcher
+import org.qinyan.rimoat.ui.components.LocalHardwareVolumeKeyDispatcher
+import org.qinyan.rimoat.ui.components.LocalThemePreferences
+import org.qinyan.rimoat.ui.theme.IrRemoteTheme
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.LooperMode
+import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.AudioDeviceInfoBuilder
+import org.robolectric.util.ReflectionHelpers
+import java.io.File
+
+@RunWith(RobolectricTestRunner::class)
+@Config(
+    sdk = [35],
+    qualifiers = "zh-rCN-w411dp-h891dp-port-mdpi",
+    application = Application::class,
+    shadows = [FakeConsumerIrManager::class, ControllerTestUsbManagerShadow::class]
+)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@LooperMode(LooperMode.Mode.PAUSED)
+@OptIn(ExperimentalRoborazziApi::class)
+class HomeHardwareOnboardingRoborazziTest {
+    @get:Rule
+    val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @get:Rule
+    val screenshotDifferences = ErrorCollector()
+
+    private val app get() = RuntimeEnvironment.getApplication()
+    private val job = SupervisorJob()
+    private val scope = CoroutineScope(job + Dispatchers.IO)
+    private val managers = mutableListOf<IrTransmitterManager>()
+    private val learners = mutableListOf<IrLearnerManager>()
+    private val repositories = mutableListOf<RemoteRepository>()
+    private val koinGraphs = mutableListOf<org.koin.core.Koin>()
+
+    private lateinit var shadowIr: FakeConsumerIrManager
+    private lateinit var shadowUsb: ControllerTestUsbManagerShadow
+    private lateinit var audioManager: AudioManager
+
+    private val options = RoborazziOptions(
+        recordOptions = RoborazziOptions.RecordOptions(imageIoFormat = LosslessWebPImageIoFormat())
+    )
+
+    @Before
+    fun setUp() {
+        AppStrings.initialize(app)
+        val consumerIr = app.getSystemService(Context.CONSUMER_IR_SERVICE) as ConsumerIrManager
+        shadowIr = Shadow.extract(consumerIr)
+        shadowIr.hasEmitter = false
+
+        val usbManager = app.getSystemService(Context.USB_SERVICE) as UsbManager
+        shadowUsb = Shadow.extract(usbManager)
+        shadowUsb.reset()
+
+        audioManager = app.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        shadowOf(audioManager).setOutputDevices(emptyList())
+        app.getSharedPreferences("rimoat_transmitter", Context.MODE_PRIVATE).edit().clear().commit()
+        cleanStorage()
+    }
+
+    @After
+    fun tearDown() {
+        RuntimeEnvironment.setFontScale(1f)
+        shadowIr.hasEmitter = false
+        shadowUsb.reset()
+        shadowOf(audioManager).setOutputDevices(emptyList())
+        learners.forEach { it.unregisterReceiver() }
+        learners.clear()
+        managers.forEach { it.release() }
+        managers.clear()
+        koinGraphs.forEach { koin ->
+            runCatching { koin.get<IrTransmitterManager>().release() }
+            runCatching { koin.get<IrLearnerManager>().unregisterReceiver() }
+            runCatching { koin.get<RemoteRepository>().close() }
+            runCatching { koin.close() }
+        }
+        koinGraphs.clear()
+        runBlocking { job.cancelAndJoin() }
+        repositories.forEach { it.close() }
+        repositories.clear()
+        cleanStorage()
+    }
+
+    private fun cleanStorage() {
+        val dbFile = app.getDatabasePath("rimoat.db")
+        dbFile.delete()
+        File("${dbFile.path}-wal").delete()
+        File("${dbFile.path}-shm").delete()
+        app.filesDir.resolve("rooms.json").delete()
+        app.filesDir.resolve("remotes").deleteRecursively()
+        app.filesDir.resolve("wizard-drafts").deleteRecursively()
+    }
+
+    private class FakeIrLearner(
+        override val type: LearnerType,
+        available: Boolean = true
+    ) : IrLearner {
+        private val _available = MutableStateFlow(available)
+        override val isAvailable: StateFlow<Boolean> = _available
+        override val state: StateFlow<LearningState> = MutableStateFlow(LearningState.Idle)
+        fun setAvailable(value: Boolean) {
+            _available.value = value
+        }
+        override suspend fun startLearning(timeoutSeconds: Int): Result<IrSignal.Raw> =
+            Result.success(IrSignal.Raw(38000, intArrayOf(9000, 4500, 560, 560)))
+        override fun cancel() {}
+    }
+
+    private fun fakeTiqiaaDevice(
+        deviceName: String = "/dev/bus/usb/001/001",
+        productName: String = "Tiqiaa IR"
+    ): UsbDevice = Shadow.newInstanceOf(UsbDevice::class.java).also { dev ->
+        ReflectionHelpers.setField(dev, "mName", deviceName)
+        ReflectionHelpers.setField(dev, "mVendorId", UsbDeviceFilter.TIQIAA_VID_SILABS)
+        ReflectionHelpers.setField(dev, "mProductId", UsbDeviceFilter.TIQIAA_PID)
+        ReflectionHelpers.setField(dev, "mProductName", productName)
+    }
+
+    private fun createFixture(
+        profiles: List<RemoteProfile> = emptyList(),
+        builtInReceiver: () -> IrLearner? = { null }
+    ): PageViewModelFixture {
+        val repo = RemoteRepository(app, scope).also { repositories += it }
+        runBlocking {
+            repo.awaitLoaded()
+            profiles.forEach { repo.saveRemote(it) }
+        }
+        val tx = IrTransmitterManager(app, scope).also { managers += it }
+        val rx = IrLearnerManager(app, scope) { builtInReceiver() }.also { learners += it }
+        return PageViewModelFixture(
+            repository = repo,
+            transmitterManager = tx,
+            themePreferences = ThemePreferences(app),
+            backupFiles = BackupFileStore(app),
+            learnerManager = rx
+        )
+    }
+
+    private fun capture(name: String, dialog: Boolean = false) {
+        compose.waitForIdle()
+        screenshotDifferences.collectScreenshotDifference {
+            val target = if (dialog) compose.onNode(isDialog()) else compose.onRoot()
+            target.captureRoboImage(
+                "src/test/screenshots/home_hardware_$name.webp",
+                roborazziOptions = options
+            )
+        }
+    }
+
+    @Test
+    fun fakeHardwareMatrixCoversSixCapabilitiesReuseFlowsNoDuplicateRequestsAndHotPlug() {
+        val dynamicReceiver = FakeIrLearner(LearnerType.HUAWEI_OEM, available = false)
+        val vm = createFixture(builtInReceiver = { dynamicReceiver })
+        var clickSounds = 0
+        val sound = object : SoundEffect {
+            override fun playClickSound() {
+                clickSounds++
+            }
+        }
+
+        compose.setContent {
+            CompositionLocalProvider(LocalSoundEffect provides sound) {
+                IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                    RemoteListScreen(
+                        viewModel = vm.home,
+                        onRemoteClick = {},
+                        onAddRemoteClick = {},
+                        onLearnRemoteClick = {},
+                        backupViewModel = vm.homeBackup
+                    )
+                }
+            }
+        }
+
+        fun waitState(predicate: (HomeHardwareState) -> Boolean) {
+            compose.waitUntil(5_000) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                predicate(vm.home.homeHardwareState.value)
+            }
+            compose.waitForIdle()
+        }
+
+        // 1. No hardware -> Demo only for both transmit and receive.
+        waitState {
+            it.transmit == HomeTransmitCapability.DemoNoHardware &&
+                it.receive == HomeReceiveCapability.DemoNoHardware
+        }
+        compose.onNodeWithText(app.getString(R.string.home_hardware_tx_demo_no_hardware)).assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.home_hardware_rx_demo_no_hardware)).assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.home_hardware_next_no_hardware)).assertIsDisplayed()
+        compose.onAllNodesWithTag("home_hardware_action_button").assertCountEquals(0)
+        capture("no_hardware_light")
+
+        // 2. Built-in transmit only -> Ready(BUILT_IN) + DemoNoHardware.
+        shadowIr.hasEmitter = true
+        runBlocking { vm.home.transmitterManager.refreshHardware() }
+        waitState {
+            it.transmit == HomeTransmitCapability.Ready(TransmitterType.BUILT_IN) &&
+                it.receive == HomeReceiveCapability.DemoNoHardware
+        }
+        val builtInReadyText = app.getString(
+            R.string.home_hardware_tx_ready_channel,
+            app.getString(R.string.control_builtin_ir)
+        )
+        compose.onNodeWithText(builtInReadyText).assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.home_hardware_rx_demo_no_hardware)).assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.home_hardware_next_tx_only)).assertIsDisplayed()
+        capture("builtin_tx_only_light")
+
+        // 3. Receive only -> Built-in receiver ready while no emitter is present.
+        shadowIr.hasEmitter = false
+        dynamicReceiver.setAvailable(true)
+        runBlocking { vm.home.transmitterManager.refreshHardware() }
+        waitState {
+            it.transmit == HomeTransmitCapability.DemoNoHardware &&
+                it.receive == HomeReceiveCapability.Ready(LearnerType.HUAWEI_OEM)
+        }
+        val builtInRxReadyText = app.getString(
+            R.string.home_hardware_rx_ready_channel,
+            app.getString(R.string.screen_builtin_receiver)
+        )
+        compose.onNodeWithText(app.getString(R.string.home_hardware_tx_demo_no_hardware)).assertIsDisplayed()
+        compose.onNodeWithText(builtInRxReadyText).assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.home_hardware_next_rx_only)).assertIsDisplayed()
+        capture("rx_only_light")
+        dynamicReceiver.setAvailable(false)
+
+        // 4. Ordinary headphones plugged in -> unconfirmed audio (Demo only), reuses channel sheet + warning dialog.
+        val headset = AudioDeviceInfoBuilder.newBuilder()
+            .setType(AudioDeviceInfo.TYPE_WIRED_HEADSET)
+            .build()
+        shadowOf(audioManager).setOutputDevices(listOf(headset))
+        runBlocking { vm.home.transmitterManager.refreshHardware() }
+        waitState {
+            it.transmit == HomeTransmitCapability.AudioConfirmationRequired(multipleOutputs = false) &&
+                it.receive == HomeReceiveCapability.DemoNoHardware
+        }
+        compose.onNodeWithText(app.getString(R.string.home_hardware_tx_audio_unconfirmed)).assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.home_hardware_next_audio_unconfirmed)).assertIsDisplayed()
+        capture("ordinary_headphones_light")
+
+        // Clicking confirm audio action opens existing TransmitterSelectionBottomSheet -> Audio confirmation dialog.
+        compose.onNodeWithTag("home_hardware_action_button").assertIsDisplayed().performClick()
+        compose.waitForIdle()
+        val audioRow = compose.onNode(
+            hasText(app.getString(R.string.control_audio_ir)) and hasClickAction() and hasAnyAncestor(isDialog())
+        )
+        audioRow.performScrollTo().assertIsDisplayed().performClick()
+        compose.onNodeWithText(app.getString(R.string.audio_ir_message)).assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.control_cancel)).performClick()
+        compose.waitForIdle()
+        assertFalse(vm.home.transmitterManager.audioTransmitter.isReady.value)
+        compose.onNode(hasText(app.getString(R.string.control_done)) and hasAnyAncestor(isDialog())).performClick()
+        compose.waitForIdle()
+
+        // Unplugging headphones immediately refreshes back to No hardware.
+        shadowOf(audioManager).setOutputDevices(emptyList())
+        app.sendBroadcast(Intent(Intent.ACTION_HEADSET_PLUG).putExtra("state", 0))
+        waitState { it.transmit == HomeTransmitCapability.DemoNoHardware }
+
+        // 5. USB transceiver attached without permission -> no automatic duplicate request -> denied -> reauthorized -> both ready.
+        val tiqiaa = fakeTiqiaaDevice()
+        shadowUsb.devices[tiqiaa.deviceName] = tiqiaa
+        shadowUsb.permissions[tiqiaa.deviceName] = false
+        app.sendBroadcast(Intent(UsbManager.ACTION_USB_DEVICE_ATTACHED).setPackage(app.packageName))
+        waitState {
+            it.transmit == HomeTransmitCapability.UsbPermissionRequired &&
+                it.receive == HomeReceiveCapability.UsbPermissionRequired
+        }
+        assertEquals("Empty home screen itself must not auto-request USB permission", 0, shadowUsb.requested.size)
+
+        // Open existing channel sheet via action button and authorize once; pending disables button & hides duplicate action.
+        compose.onNodeWithTag("home_hardware_action_button").assertIsDisplayed().performClick()
+        compose.waitForIdle()
+        compose.onNode(
+            hasText(app.getString(R.string.control_authorize_device)) and hasAnyAncestor(isDialog())
+        ).performScrollTo().performClick()
+        compose.waitForIdle()
+        assertEquals(1, shadowUsb.requested.size)
+        compose.onNode(
+            hasText(app.getString(R.string.control_waiting_permission)) and hasAnyAncestor(isDialog())
+        ).assertIsNotEnabled()
+        compose.onNode(hasText(app.getString(R.string.control_done)) and hasAnyAncestor(isDialog())).performClick()
+        waitState {
+            it.transmit == HomeTransmitCapability.WaitingUsbPermission &&
+                it.receive == HomeReceiveCapability.WaitingUsbPermission
+        }
+        compose.onAllNodesWithTag("home_hardware_action_button").assertCountEquals(0)
+
+        // System denies permission -> Permission denied state shown for both transmit and receive.
+        app.sendBroadcast(Intent(UsbPermissionController.ACTION).setPackage(app.packageName))
+        waitState {
+            it.transmit == HomeTransmitCapability.UsbPermissionDenied &&
+                it.receive == HomeReceiveCapability.UsbPermissionDenied
+        }
+        compose.onNodeWithText(app.getString(R.string.home_hardware_tx_permission_denied)).assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.home_hardware_rx_permission_denied)).assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.home_hardware_next_usb_denied)).assertIsDisplayed()
+        capture("permission_denied_light")
+
+        // 6. When built-in IR is ready and USB receiver permission is denied, action reuses LearningReceiverDialog directly.
+        shadowIr.hasEmitter = true
+        runBlocking { vm.home.transmitterManager.refreshHardware() }
+        waitState {
+            it.transmit == HomeTransmitCapability.Ready(TransmitterType.BUILT_IN) &&
+                it.receive == HomeReceiveCapability.UsbPermissionDenied
+        }
+        compose.onNodeWithTag("home_hardware_action_button").assertIsDisplayed().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText(app.getString(R.string.learning_select_receiver)).assertIsDisplayed()
+        compose.onNode(hasText("Tiqiaa IR") and hasClickAction()).performClick()
+        assertEquals(2, shadowUsb.requested.size)
+        compose.onNodeWithText(app.getString(R.string.screen_close)).performClick()
+        compose.waitForIdle()
+
+        // Grant permission via broadcast -> hot-plug immediately refreshes to Both transmit & receive ready!
+        shadowUsb.permissions[tiqiaa.deviceName] = true
+        app.sendBroadcast(Intent(UsbPermissionController.ACTION).setPackage(app.packageName))
+        waitState {
+            it.transmit == HomeTransmitCapability.Ready(TransmitterType.USB_TIQIAA) &&
+                it.receive == HomeReceiveCapability.Ready(LearnerType.USB_TIQIAA)
+        }
+        val usbTxReadyText = app.getString(
+            R.string.home_hardware_tx_ready_channel,
+            app.getString(R.string.control_tiqiaa)
+        )
+        val usbRxReadyText = app.getString(
+            R.string.home_hardware_rx_ready_channel,
+            app.getString(R.string.control_tiqiaa)
+        )
+        compose.onNodeWithText(usbTxReadyText).assertIsDisplayed()
+        compose.onNodeWithText(usbRxReadyText).assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.home_hardware_next_both_ready)).assertIsDisplayed()
+        capture("both_tx_rx_ready_light")
+        assertEquals(0, clickSounds)
+    }
+
+    @Test
+    fun checkingAndManualDemoStatesRenderAndTransitionSmoothly() {
+        val stateFlow = androidx.compose.runtime.mutableStateOf(
+            HomeHardwareState(
+                transmit = HomeTransmitCapability.Checking,
+                receive = HomeReceiveCapability.Checking,
+                nextStep = org.qinyan.rimoat.i18n.UiText.Resource(R.string.home_hardware_next_checking),
+                action = null
+            )
+        )
+        var channelActions = 0
+        compose.setContent {
+            IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                org.qinyan.rimoat.ui.theme.ProvideExpressiveCanvas {
+                    androidx.compose.material3.Surface(
+                        modifier = androidx.compose.ui.Modifier.fillMaxSize(),
+                        color = org.qinyan.rimoat.ui.theme.ExpressiveSurface.canvas
+                    ) {
+                        HomeFirstUseEmptyState(
+                            hardwareState = stateFlow.value,
+                            wide = false,
+                            actionsEnabled = true,
+                            transferBusy = false,
+                            onMatchRemote = {},
+                            onLearnRemote = {},
+                            onRestoreBackup = {},
+                            onHardwareAction = {
+                                if (it.target == HomeHardwareActionTarget.OPEN_CHANNEL_SHEET) {
+                                    channelActions++
+                                }
+                            }
+                        )
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.onAllNodesWithText(app.getString(R.string.home_hardware_status_checking)).assertCountEquals(2)
+        compose.onNodeWithText(app.getString(R.string.home_hardware_next_checking)).assertIsDisplayed()
+        compose.onAllNodesWithTag("home_hardware_action_button").assertCountEquals(0)
+        capture("checking_light")
+
+        // Transition from Checking -> Manual Demo mode with independent Ready receiver.
+        compose.runOnIdle {
+            stateFlow.value = HomeHardwareState(
+                transmit = HomeTransmitCapability.DemoSelected,
+                receive = HomeReceiveCapability.Ready(LearnerType.HUAWEI_OEM),
+                nextStep = org.qinyan.rimoat.i18n.UiText.Resource(R.string.home_hardware_next_demo_manual),
+                action = HomeHardwareAction(
+                    target = HomeHardwareActionTarget.OPEN_CHANNEL_SHEET,
+                    label = org.qinyan.rimoat.i18n.UiText.Resource(R.string.home_hardware_action_channel)
+                )
+            )
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText(app.getString(R.string.home_hardware_tx_demo_selected)).assertIsDisplayed()
+        compose.onNodeWithText(
+            app.getString(R.string.home_hardware_rx_ready_channel, app.getString(R.string.screen_builtin_receiver))
+        ).assertIsDisplayed()
+        compose.onNodeWithTag("home_hardware_action_button").assertIsDisplayed().performClick()
+        assertEquals(1, channelActions)
+        capture("demo_manual_with_rx_light")
+    }
+
+    @Test
+    fun existingRemotesEmptySearchFilterEmptyAndLoadFailureNeverEnterFirstUsePage() {
+        val repo = RemoteRepository(app, scope).also { repositories += it }
+        runBlocking {
+            repo.awaitLoaded()
+            repo.saveRemote(RemoteProfile("corrupt_1", "客厅电视", category = DeviceCategory.TV))
+        }
+        val db = repo.openDatabaseForTest().openHelper.writableDatabase
+        db.execSQL("UPDATE remotes SET buttonsJson = '{' WHERE id = 'corrupt_1'")
+        runBlocking {
+            assertTrue(repo.loadAllRemotes().isEmpty())
+        }
+
+        val tx = IrTransmitterManager(app, scope).also { managers += it }
+        val rx = IrLearnerManager(app, scope).also { learners += it }
+        val vm = PageViewModelFixture(repo, tx, ThemePreferences(app), BackupFileStore(app), learnerManager = rx)
+
+        compose.setContent {
+            IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                RemoteListScreen(
+                    viewModel = vm.home,
+                    onRemoteClick = {},
+                    onAddRemoteClick = {},
+                    onLearnRemoteClick = {},
+                    backupViewModel = vm.homeBackup
+                )
+            }
+        }
+        compose.waitForIdle()
+
+        // 1. Load failure with 0 readable remotes shows error state, NEVER first-use onboarding (even after snackbar clears).
+        compose.onNodeWithTag("home_load_error_state").assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.home_load_failed_title)).assertIsDisplayed()
+        compose.onAllNodesWithTag("home_first_use_empty").assertCountEquals(0)
+        compose.onAllNodesWithTag("home_hardware_card").assertCountEquals(0)
+        compose.mainClock.advanceTimeBy(10_000)
+        compose.waitForIdle()
+        compose.onNodeWithTag("home_load_error_state").assertIsDisplayed()
+        compose.onAllNodesWithTag("home_first_use_empty").assertCountEquals(0)
+        capture("load_failure_error_state")
+
+        // 2. Repair database row and tap Retry -> transitions straight to existing remotes grid without first-use page.
+        db.execSQL("UPDATE remotes SET buttonsJson = '[]' WHERE id = 'corrupt_1'")
+        compose.onNodeWithTag("home_load_error_retry_button").assertIsDisplayed().performClick()
+        compose.waitUntil(5_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            vm.home.filteredRemotes.value.size == 1
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText("客厅电视").assertIsDisplayed()
+        compose.onAllNodesWithTag("home_first_use_empty").assertCountEquals(0)
+        compose.onAllNodesWithTag("home_hardware_card").assertCountEquals(0)
+
+        // 3. Filter empty (only TV exists, filter to AC) -> shows filter-empty message, NOT first-use page.
+        compose.onNodeWithTag("home_filter_menu_button").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("home_filter_parent_category").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText(app.getString(R.string.screen_category_ac)).performClick()
+        compose.waitUntil(5_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            vm.home.filteredRemotes.value.isEmpty()
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText(app.getString(R.string.screen_filter_empty)).assertIsDisplayed()
+        compose.onAllNodesWithTag("home_first_use_empty").assertCountEquals(0)
+        compose.onAllNodesWithTag("home_hardware_card").assertCountEquals(0)
+
+        // 4. Empty search result -> shows search-empty message, NOT first-use page.
+        compose.onNodeWithTag("home_search_collapsed_input").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("home_search_expanded_input").performTextInput("不存在的设备XYZ")
+        compose.waitUntil(5_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            vm.home.searchQuery.value == "不存在的设备XYZ" && vm.home.searchResults.value.isEmpty()
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText(app.getString(R.string.screen_search_empty)).assertIsDisplayed()
+        compose.onAllNodesWithTag("home_first_use_empty").assertCountEquals(0)
+        compose.onAllNodesWithTag("home_hardware_card").assertCountEquals(0)
+    }
+
+    @Test
+    fun threeEntryPointsBackAndImportSuccessNavigateThroughFullAppNavHost() {
+        shadowIr.hasEmitter = true
+        val koin = applicationGraph(app).also { koinGraphs += it }
+        val entry = koin.get<MainEntryPoint>()
+        runBlocking {
+            entry.repository.awaitLoaded()
+            entry.irDatabaseRepository.getCategories()
+            entry.transmitterManager.refreshHardware()
+            entry.learnerManager.scanUsbDevices()
+        }
+
+        val backupFile = File(app.cacheDir, "home-onboarding-backup.json")
+        val importedRemote = RemoteProfile(
+            id = "imported_living_tv",
+            name = "客厅索尼电视",
+            brand = "索尼",
+            room = "客厅",
+            category = DeviceCategory.TV,
+            buttons = listOf(RemoteButton("power", "电源", rawPattern = listOf(9000, 4500, 560, 560)))
+        )
+        backupFile.writeText(
+            RemoteBackupCodec.encode(RemoteBackup(remotes = listOf(importedRemote), rooms = listOf("客厅")))
+        )
+        val inputUri = Uri.Builder()
+            .scheme("content")
+            .authority("org.qinyan.rimoat.test.homebackup")
+            .appendPath(backupFile.name)
+            .build()
+        shadowOf(app.contentResolver).registerInputStreamSupplier(inputUri) { backupFile.inputStream() }
+        val picker = TestDocumentPicker()
+        val volumeDispatcher = HardwareVolumeKeyDispatcher()
+
+        try {
+            compose.setContent {
+                CompositionLocalProvider(
+                    LocalActivityResultRegistryOwner provides picker,
+                    LocalHardwareVolumeKeyDispatcher provides volumeDispatcher,
+                    LocalThemePreferences provides entry.themePreferences
+                ) {
+                    IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                        AppNavHost(
+                            entry = entry,
+                            widgetDestination = null,
+                            onWidgetDestinationConsumed = {}
+                        )
+                    }
+                }
+            }
+
+            compose.waitUntil(5_000) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                compose.onAllNodesWithTag("home_first_use_empty").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.waitForIdle()
+
+            // Entry 1: Match remote -> navigates to category selection -> top-bar Back returns to first-use empty home.
+            compose.onNodeWithTag("home_empty_match_button").assertIsDisplayed().performClick()
+            compose.waitUntil(15_000) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                compose.onAllNodesWithText(app.getString(R.string.screen_category_tv)).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithContentDescription(app.getString(R.string.screen_back)).performClick()
+            compose.waitUntil(5_000) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                compose.onAllNodesWithTag("home_first_use_empty").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.waitForIdle()
+
+            // Entry 2: Learn remote -> navigates to learning wizard -> system Back returns to first-use empty home.
+            compose.onNodeWithTag("home_empty_learn_button").assertIsDisplayed().performClick()
+            compose.waitUntil(5_000) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                compose.onAllNodesWithText(app.getString(R.string.screen_category_tv)).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+            compose.waitUntil(5_000) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                compose.onAllNodesWithTag("home_first_use_empty").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.waitForIdle()
+
+            // Entry 3: Restore backup -> cancel returns cleanly to first-use empty home; confirm populates grid & navigates.
+            compose.onNodeWithTag("home_empty_restore_backup_button").assertIsDisplayed().performClick()
+            compose.waitForIdle()
+            assertTrue(picker.launchedContract is ActivityResultContracts.OpenDocument)
+            compose.runOnIdle { picker.select(inputUri) }
+            compose.waitUntil(10_000) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                compose.onAllNodesWithText(app.getString(R.string.migration_import_title)).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText(importedRemote.name).assertIsDisplayed()
+            compose.onNodeWithText(app.getString(R.string.cancel)).performClick()
+            compose.waitForIdle()
+            compose.onNodeWithTag("home_first_use_empty").assertIsDisplayed()
+
+            // Re-open Restore backup and commit import.
+            compose.onNodeWithTag("home_empty_restore_backup_button").performClick()
+            compose.waitForIdle()
+            compose.runOnIdle { picker.select(inputUri) }
+            compose.waitUntil(10_000) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                compose.onAllNodesWithText(app.getString(R.string.migration_import_confirm)).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.mainClock.autoAdvance = false
+            try {
+                compose.onNodeWithText(app.getString(R.string.migration_import_confirm)).performClick()
+                val deadline = System.nanoTime() + 15_000_000_000L
+                while (entry.repository.remotes.value.size != 1 || "客厅" !in entry.repository.rooms.value) {
+                    assertTrue("Timed out waiting for backup import commit", System.nanoTime() < deadline)
+                    Shadows.shadowOf(Looper.getMainLooper()).idle()
+                    Thread.sleep(10)
+                }
+                // Let BackupViewModel finish posting pendingImport = null & transferBusy = false on Main,
+                // then advance Compose clock so MigrationImportDialog (and LinearWavyProgressIndicator) unmounts.
+                repeat(5) {
+                    Thread.sleep(10)
+                    Shadows.shadowOf(Looper.getMainLooper()).idle()
+                }
+                repeat(12) {
+                    compose.mainClock.advanceTimeBy(100)
+                    Shadows.shadowOf(Looper.getMainLooper()).idle()
+                }
+            } finally {
+                compose.mainClock.autoAdvance = true
+            }
+            compose.waitForIdle()
+            val importFinishedText = app.resources.getQuantityString(R.plurals.msg_import_finished, 1, 1)
+            compose.onNodeWithText(importFinishedText, substring = true).assertIsDisplayed()
+            assertTrue(
+                "Expected imported remote card after backup restore",
+                compose.onAllNodesWithTag("home_remote_card_${importedRemote.id}").fetchSemanticsNodes().isNotEmpty()
+            )
+            // Dismiss transient import snackbar duration so populated home screenshot is deterministic.
+            compose.mainClock.advanceTimeUntil(10_000) {
+                compose.onAllNodesWithText(importFinishedText, substring = true).fetchSemanticsNodes().isEmpty()
+            }
+            compose.waitForIdle()
+
+            compose.onAllNodesWithTag("home_first_use_empty").assertCountEquals(0)
+            compose.onNodeWithTag("home_floating_toolbar").assertIsDisplayed()
+            compose.onNodeWithTag("home_fab_toggle").assertIsDisplayed()
+            capture("after_backup_import_populated")
+
+            // Tapping the imported remote card navigates to RemoteControlScreen; Back returns to populated home.
+            compose.onNodeWithTag("home_remote_card_${importedRemote.id}").assertIsDisplayed().performClick()
+            compose.waitUntil(5_000) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                compose.onAllNodesWithContentDescription(app.getString(R.string.control_power))
+                    .fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+            compose.waitUntil(5_000) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                compose.onAllNodesWithTag("home_remote_card_${importedRemote.id}").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.mainClock.advanceTimeBy(5_000)
+            compose.waitForIdle()
+            compose.onAllNodesWithTag("home_first_use_empty").assertCountEquals(0)
+        } finally {
+            backupFile.delete()
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-w320dp-h740dp-port-mdpi")
+    fun narrow320LargeFont200AndTalkBackReadingOrderAreAccessible() {
+        RuntimeEnvironment.setFontScale(2f)
+        val tiqiaa = fakeTiqiaaDevice()
+        shadowUsb.devices[tiqiaa.deviceName] = tiqiaa
+        shadowUsb.permissions[tiqiaa.deviceName] = false
+
+        val vm = createFixture()
+        // Record denied state so the contextual hardware action button is also present in the traversal order.
+        vm.home.transmitterManager.requestUsbPermission(tiqiaa.deviceName)
+        app.sendBroadcast(Intent(UsbPermissionController.ACTION).setPackage(app.packageName))
+
+        var actualFontScale = 0f
+        compose.setContent {
+            actualFontScale = LocalDensity.current.fontScale
+            IrRemoteTheme(darkTheme = true, dynamicColor = false) {
+                RemoteListScreen(
+                    viewModel = vm.home,
+                    onRemoteClick = {},
+                    onAddRemoteClick = {},
+                    onLearnRemoteClick = {},
+                    backupViewModel = vm.homeBackup
+                )
+            }
+        }
+
+        compose.waitUntil(5_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            vm.home.homeHardwareState.value.transmit == HomeTransmitCapability.UsbPermissionDenied &&
+                vm.home.homeHardwareState.value.receive == HomeTransmitCapability.UsbPermissionDenied.let { HomeReceiveCapability.UsbPermissionDenied }
+        }
+        compose.waitForIdle()
+        assertEquals(2f, app.resources.configuration.fontScale, 0f)
+        assertEquals(2f, actualFontScale, 0f)
+        capture("narrow_320_en_200_top")
+
+        // Verify semantics properties: heading, polite live regions, and logical top-to-bottom reading order.
+        val headingText = app.getString(R.string.screen_no_saved_remotes)
+        val headingNode = compose.onNodeWithText(headingText)
+            .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+            .fetchSemanticsNode()
+        val txNode = compose.onNodeWithTag("home_hardware_transmit_row")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+            .fetchSemanticsNode()
+        val rxNode = compose.onNodeWithTag("home_hardware_receive_row")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+            .fetchSemanticsNode()
+        val nextNode = compose.onNodeWithTag("home_hardware_next_step")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+            .fetchSemanticsNode()
+
+        // Verify TalkBack reading order inside the empty state:
+        // Heading -> Transmit capability -> Receive capability -> Next step -> Hardware action -> Match -> Learn -> Restore.
+        val rootChildrenOrder = collectSemanticsOrder(compose.onNodeWithTag("home_first_use_empty").fetchSemanticsNode())
+        val expectedTagsOrTexts = listOf(
+            headingText,
+            "home_hardware_transmit_row",
+            "home_hardware_receive_row",
+            "home_hardware_next_step",
+            "home_hardware_action_button",
+            "home_empty_match_button",
+            "home_empty_learn_button",
+            "home_empty_restore_backup_button"
+        )
+        val indices = expectedTagsOrTexts.map { marker ->
+            rootChildrenOrder.indexOfFirst { entry -> entry == marker }
+        }
+        assertTrue(
+            "Expected all empty-state landmarks in semantics tree, got indices=$indices from $rootChildrenOrder",
+            indices.all { it >= 0 }
+        )
+        assertEquals("TalkBack reading order must be strictly monotonic", indices.sorted(), indices)
+        assertTrue(headingNode.boundsInRoot.bottom <= txNode.boundsInRoot.top)
+        assertTrue(txNode.boundsInRoot.bottom <= rxNode.boundsInRoot.top)
+        assertTrue(rxNode.boundsInRoot.bottom <= nextNode.boundsInRoot.top)
+
+        // Scroll to bottom action buttons and verify >= 48dp touch targets and >= 8dp vertical spacing at 320dp + 200%.
+        val minTouchPx = with(compose.density) { 48.dp.toPx() }
+        val minGapPx = with(compose.density) { 8.dp.toPx() } - 1f
+        val hwActionBounds = compose.onNodeWithTag("home_hardware_action_button")
+            .performScrollTo().assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        // Scroll to the bottom once so Match, Learn, and Restore share the same scroll offset when comparing bounds.
+        compose.onNodeWithTag("home_empty_restore_backup_button").performScrollTo()
+        compose.waitForIdle()
+        val matchBounds = compose.onNodeWithTag("home_empty_match_button")
+            .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val learnBounds = compose.onNodeWithTag("home_empty_learn_button")
+            .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val restoreBounds = compose.onNodeWithTag("home_empty_restore_backup_button")
+            .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+
+        assertTrue(hwActionBounds.height >= minTouchPx)
+        assertTrue(matchBounds.height >= minTouchPx)
+        assertTrue(learnBounds.height >= minTouchPx)
+        assertTrue(restoreBounds.height >= minTouchPx)
+        assertTrue("Match and Learn must stack at 320dp + 200%", learnBounds.top - matchBounds.bottom >= minGapPx)
+        assertTrue("Restore must sit >= 8dp below Learn", restoreBounds.top - learnBounds.bottom >= minGapPx)
+        capture("narrow_320_en_200_actions")
+    }
+
+    @Test
+    @Config(qualifiers = "zh-rCN-w891dp-h411dp-land-mdpi")
+    fun landscapeTwoColumnPreservesLogicalTraversalOrderAndAllEntriesVisible() {
+        shadowIr.hasEmitter = true
+        val tiqiaa = fakeTiqiaaDevice()
+        shadowUsb.devices[tiqiaa.deviceName] = tiqiaa
+        shadowUsb.permissions[tiqiaa.deviceName] = true
+        val vm = createFixture()
+
+        compose.setContent {
+            IrRemoteTheme(darkTheme = true, dynamicColor = false, pureBlackBackground = true) {
+                RemoteListScreen(
+                    viewModel = vm.home,
+                    onRemoteClick = {},
+                    onAddRemoteClick = {},
+                    onLearnRemoteClick = {},
+                    backupViewModel = vm.homeBackup
+                )
+            }
+        }
+
+        compose.waitUntil(5_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            vm.home.homeHardwareState.value.transmit == HomeTransmitCapability.Ready(TransmitterType.USB_TIQIAA) &&
+                vm.home.homeHardwareState.value.receive == HomeReceiveCapability.Ready(LearnerType.USB_TIQIAA)
+        }
+        compose.waitForIdle()
+
+        compose.onNodeWithTag("home_hardware_card").assertIsDisplayed()
+        compose.onNodeWithTag("home_empty_match_button").assertIsDisplayed()
+        compose.onNodeWithTag("home_empty_learn_button").assertIsDisplayed()
+        compose.onNodeWithTag("home_empty_restore_backup_button").assertIsDisplayed()
+
+        // Verify traversalIndex order in wide 2-column layout still orders Heading (0f) -> Card (1f) -> Actions (2f).
+        val orderedMarkers = collectSemanticsOrder(compose.onNodeWithTag("home_first_use_empty").fetchSemanticsNode())
+        val expected = listOf(
+            app.getString(R.string.screen_no_saved_remotes),
+            "home_hardware_transmit_row",
+            "home_hardware_receive_row",
+            "home_hardware_next_step",
+            "home_empty_match_button",
+            "home_empty_learn_button",
+            "home_empty_restore_backup_button"
+        )
+        val indices = expected.map { orderedMarkers.indexOf(it) }
+        assertTrue("Expected all landscape markers present: $indices in $orderedMarkers", indices.all { it >= 0 })
+        assertEquals(indices.sorted(), indices)
+        capture("landscape_amoled_both_ready")
+    }
+
+    private fun collectSemanticsOrder(node: SemanticsNode): List<String> {
+        val result = mutableListOf<String>()
+        fun visit(current: SemanticsNode) {
+            if (SemanticsProperties.TestTag in current.config) {
+                result += current.config[SemanticsProperties.TestTag]
+            }
+            if (SemanticsProperties.Text in current.config) {
+                current.config[SemanticsProperties.Text].forEach { annotated -> result += annotated.text }
+            }
+            val sortedChildren = current.children.sortedWith(
+                compareBy<SemanticsNode> {
+                    if (SemanticsProperties.TraversalIndex in it.config) {
+                        it.config[SemanticsProperties.TraversalIndex]
+                    } else {
+                        0f
+                    }
+                }.thenBy { it.positionInRoot.y }
+                    .thenBy { it.positionInRoot.x }
+            )
+            sortedChildren.forEach(::visit)
+        }
+        visit(node)
+        return result
+    }
+
+    private class TestDocumentPicker : ActivityResultRegistryOwner {
+        var launchedContract: ActivityResultContract<*, *>? = null
+            private set
+        private var pendingRequestCode: Int? = null
+
+        override val activityResultRegistry = object : ActivityResultRegistry() {
+            override fun <I, O> onLaunch(
+                requestCode: Int,
+                contract: ActivityResultContract<I, O>,
+                input: I,
+                options: ActivityOptionsCompat?
+            ) {
+                launchedContract = contract
+                pendingRequestCode = requestCode
+            }
+        }
+
+        fun select(uri: Uri) {
+            assertTrue(
+                "ActivityResultRegistry failed to dispatch result",
+                activityResultRegistry.dispatchResult(checkNotNull(pendingRequestCode), uri)
+            )
+        }
+    }
+}

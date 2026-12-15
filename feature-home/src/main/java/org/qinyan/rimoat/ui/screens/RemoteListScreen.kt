@@ -6,6 +6,8 @@ import org.qinyan.rimoat.i18n.R
 import android.content.Context
 import android.view.accessibility.AccessibilityManager
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.fadeIn
@@ -58,6 +60,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import org.qinyan.rimoat.data.DeviceCategory
@@ -81,6 +84,7 @@ internal val HomeOuterHorizontalPadding = 16.dp
 internal val HomeBottomBarMargin = 16.dp
 private val HomeFabToToolbarGap = 12.dp
 private val HomeDefaultFabSize = 56.dp
+private val HomeBackupImportMimeTypes = arrayOf("application/json", "text/plain", "application/octet-stream")
 
 internal class HomeNavigation(
     val onRemoteClick: (String) -> Unit,
@@ -183,6 +187,18 @@ fun RemoteListScreen(
     val recentFirst by viewModel.recentFirst.collectAsStateWithLifecycle()
     val searchPlaceholder = stringResource(R.string.screen_search_short)
     val transferBusy by backupViewModel.transferBusy.collectAsStateWithLifecycle()
+    val importBackupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) backupViewModel.readImport(uri)
+    }
+    var resumedAfterPause by remember { mutableStateOf(false) }
+    LifecycleResumeEffect(viewModel) {
+        if (resumedAfterPause) {
+            viewModel.refreshHardware(fromForegroundResume = true)
+        }
+        onPauseOrDispose {
+            resumedAfterPause = true
+        }
+    }
     val density = LocalDensity.current
     var fabHeightPx by remember { mutableIntStateOf(0) }
     var fabWidthPx by remember { mutableIntStateOf(0) }
@@ -292,7 +308,12 @@ fun RemoteListScreen(
                 HomeRemoteGrid(
                     viewModel, gridState, allRemotes, remotes, selectedCategory, selectedRoom,
                     padding, floatingChromeHeight, navBarBottomPadding, transferBusy,
-                    snapEmptyTransition, wide, dialogs, navigation, flight
+                    snapEmptyTransition, wide, dialogs, navigation, flight,
+                    onRestoreBackup = {
+                        if (!transferBusy) {
+                            importBackupLauncher.launch(HomeBackupImportMimeTypes)
+                        }
+                    }
                 )
             }
 

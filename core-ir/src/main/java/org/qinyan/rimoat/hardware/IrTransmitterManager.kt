@@ -94,6 +94,8 @@ class IrTransmitterManager(
     }
     @Volatile
     private var initialHardwareChecked: Boolean = !deferInitialHardwareCheck
+    private val _isInitialCheckComplete = MutableStateFlow(!deferInitialHardwareCheck)
+    val isInitialCheckComplete: StateFlow<Boolean> = _isInitialCheckComplete.asStateFlow()
 
     val builtInTransmitter: BuiltInIrTransmitter = BuiltInIrTransmitter(appContext, refreshImmediately = !deferInitialHardwareCheck)
     val tiqiaaTransmitter: TiqiaaUsbTransmitter = TiqiaaUsbTransmitter(appContext, refreshImmediately = !deferInitialHardwareCheck)
@@ -209,6 +211,7 @@ class IrTransmitterManager(
         try { audioTransmitter.refreshState() } catch (_: Throwable) {}
         try { builtInTransmitter.checkHardwareAvailability() } catch (_: Throwable) {}
         initialHardwareChecked = true
+        _isInitialCheckComplete.value = true
     }
 
     @Synchronized

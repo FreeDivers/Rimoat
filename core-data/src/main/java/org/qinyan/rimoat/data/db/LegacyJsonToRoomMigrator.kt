@@ -30,7 +30,8 @@ private val AC_SOURCE_ID_REGEX = Regex("^(R_air_\\d+_\\d+)_")
 private val stringListSerializer = ListSerializer(String.serializer())
 
 internal data class LegacyMigrationResult(
-    val migratedRemoteIds: Set<String> = emptySet()
+    val migratedRemoteIds: Set<String> = emptySet(),
+    val unreadableRemoteError: AppError? = null
 )
 
 internal suspend fun inferAcProtocol(
@@ -101,6 +102,7 @@ internal object LegacyJsonToRoomMigrator {
         val cleanupPaths = mutableListOf<String>()
 
         val migratedRemotes = mutableListOf<RemoteProfile>()
+        var firstUnreadableRemoteError: AppError? = null
         val remoteFiles = remotesDir.listFiles { _, name ->
             name.endsWith(".json") && name != ".import-pending.json"
         }.orEmpty().sortedBy { it.name }
@@ -127,7 +129,9 @@ internal object LegacyJsonToRoomMigrator {
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                onWarning(AppError.Resource(UiText.resource(R.string.msg_remote_file_unreadable, file.name)))
+                val err = AppError.Resource(UiText.resource(R.string.msg_remote_file_unreadable, file.name))
+                if (firstUnreadableRemoteError == null) firstUnreadableRemoteError = err
+                onWarning(err)
             }
         }
 
@@ -227,7 +231,10 @@ internal object LegacyJsonToRoomMigrator {
         }
 
         cleanupCommittedLegacyFiles(filesDir, database, uniqueCleanupPaths)
-        return LegacyMigrationResult(migratedRemoteIds = migratedRemotes.mapTo(HashSet()) { it.id })
+        return LegacyMigrationResult(
+            migratedRemoteIds = migratedRemotes.mapTo(HashSet()) { it.id },
+            unreadableRemoteError = firstUnreadableRemoteError
+        )
     }
 
     private fun hasLegacyArtifacts(filesDir: File): Boolean {

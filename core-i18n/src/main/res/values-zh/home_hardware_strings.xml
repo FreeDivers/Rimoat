@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="home_empty_action_restore_backup">恢复备份</string>
+    <string name="home_load_failed_title">无法读取已保存的遥控器</string>
+    <string name="home_hardware_tx_label">红外发射</string>
+    <string name="home_hardware_rx_label">红外学习</string>
+    <string name="home_hardware_status_checking">尚未检测完成…</string>
+    <string name="home_hardware_tx_ready_channel">可发射（%1$s）</string>
+    <string name="home_hardware_tx_waiting_permission">待授权（等待系统确认）</string>
+    <string name="home_hardware_tx_permission_required">待授权（检测到 USB 配件）</string>
+    <string name="home_hardware_tx_permission_denied">待授权（USB 授权被拒）</string>
+    <string name="home_hardware_tx_serial_config_required">待配置（USB 串口模块）</string>
+    <string name="home_hardware_tx_audio_unconfirmed">仅演示（已连耳机或未确认音频头）</string>
+    <string name="home_hardware_tx_audio_multiple">仅演示（检测到多个音频输出）</string>
+    <string name="home_hardware_tx_selected_disconnected">所选发射通道未连接</string>
+    <string name="home_hardware_tx_demo_selected">仅演示（已手动开启）</string>
+    <string name="home_hardware_tx_demo_no_hardware">仅演示（未检测到发射器）</string>
+    <string name="home_hardware_rx_ready_channel">可接收（%1$s）</string>
+    <string name="home_hardware_rx_waiting_permission">待授权（等待系统确认）</string>
+    <string name="home_hardware_rx_permission_required">待授权（检测到 USB 接收器）</string>
+    <string name="home_hardware_rx_permission_denied">待授权（接收器授权被拒）</string>
+    <string name="home_hardware_rx_demo_selected">仅演示（已手动开启）</string>
+    <string name="home_hardware_rx_demo_no_hardware">仅演示（无红外接收器）</string>
+    <string name="home_hardware_next_checking">正在检测红外发射与接收能力，请稍候。</string>
+    <string name="home_hardware_next_both_ready">下一步：可直接匹配品牌码库、学习实体遥控器，或恢复备份。</string>
+    <string name="home_hardware_next_tx_only">下一步：可直接匹配遥控器或恢复备份；学习实体按键需连接 USB 接收器。</string>
+    <string name="home_hardware_next_rx_only">下一步：可先学习实体遥控器或恢复备份；控制电器需连接红外发射器。</string>
+    <string name="home_hardware_next_usb_denied">下一步：重新授权 USB 配件以启用红外硬件，或先恢复备份。</string>
+    <string name="home_hardware_next_usb_permission">下一步：授权 USB 配件即可启用红外硬件，也可先匹配或恢复备份。</string>
+    <string name="home_hardware_next_usb_waiting">下一步：请在系统弹窗中确认 USB 授权。</string>
+    <string name="home_hardware_next_serial_setup">下一步：在发射通道设置中配置 USB 串口模块即可发射。</string>
+    <string name="home_hardware_next_audio_unconfirmed">下一步：普通耳机无法发射红外；若接入的是音频红外发射头，请在发射通道中确认。</string>
+    <string name="home_hardware_next_channel_disconnected">下一步：请重新连接所选配件，或在发射通道中切回自动选择。</string>
+    <string name="home_hardware_next_demo_manual">下一步：当前为手动演示模式，可在发射通道切回硬件，或先恢复备份。</string>
+    <string name="home_hardware_next_no_hardware">下一步：连接外置红外配件即可收发，也可先体验匹配、学习或恢复备份。</string>
+    <string name="home_hardware_action_channel">发射通道设置</string>
+    <string name="home_hardware_action_authorize_usb">授权 USB 配件</string>
+    <string name="home_hardware_action_reauthorize_usb">重新授权 USB 配件</string>
+    <string name="home_hardware_action_confirm_audio">确认音频红外配件</string>
+    <string name="home_hardware_action_select_receiver">选择接收器</string>
+</resources>

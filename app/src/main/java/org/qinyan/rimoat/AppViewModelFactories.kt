@@ -48,7 +48,8 @@ internal class AppViewModelFactories(
                     loadBrands = irDatabaseRepository::getBrandsById,
                     searchCatalogBrands = irDatabaseRepository::searchBrands,
                     loadPopularBrands = irDatabaseRepository::getPopularBrands,
-                    homeCardSubtitleMode = themePreferences.homeCardSubtitleMode
+                    homeCardSubtitleMode = themePreferences.homeCardSubtitleMode,
+                    learnerManager = learnerManager
                 )
             }
         }

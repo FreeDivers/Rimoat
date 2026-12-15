@@ -40,8 +40,18 @@ import kotlinx.coroutines.withContext
 @OptIn(ExperimentalCoroutinesApi::class)
 class IrLearnerManager(
     private val context: Context? = null,
-    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+    private val builtInLearnerProvider: ((Context?) -> IrLearner?)? = null
 ) {
+    constructor(
+        context: Context? = null,
+        scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    ) : this(context, scope, null)
+
+    private data class ResolvedLearnerSnapshot(
+        val learner: IrLearner,
+        val probed: Boolean
+    )
     companion object {
         private const val TAG = "IrLearnerManager"
         const val ACTION_USB_PERMISSION = "org.qinyan.rimoat.USB_PERMISSION"
@@ -72,12 +82,16 @@ class IrLearnerManager(
 
     val mockLearner = MockIrLearner()
     val noHardwareLearner = NoHardwareLearner()
-    private val huaweiLearner: HuaweiIrLearner? by lazy {
-        val app = appContext ?: return@lazy null
-        if (HuaweiIrLearner.isSupported(app)) {
-            HuaweiIrLearner.open(app)
+    private val builtInLearner: IrLearner? by lazy {
+        if (builtInLearnerProvider != null) {
+            builtInLearnerProvider.invoke(appContext)
         } else {
-            null
+            val app = appContext ?: return@lazy null
+            if (HuaweiIrLearner.isSupported(app)) {
+                HuaweiIrLearner.open(app)
+            } else {
+                null
+            }
         }
     }
 
@@ -96,6 +110,7 @@ class IrLearnerManager(
     }
     @Volatile
     private var initialUsbScanDone: Boolean = !deferInitialUsbScan
+    private val _usbScanComplete = MutableStateFlow(!deferInitialUsbScan)
 
     private val usbReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -150,6 +165,7 @@ class IrLearnerManager(
         val manager = usbManager
         if (manager == null) {
             initialUsbScanDone = true
+            _usbScanComplete.value = true
             return
         }
         try {
@@ -185,6 +201,7 @@ class IrLearnerManager(
             logW(TAG, "Error scanning USB devices: ${t.message}")
         } finally {
             initialUsbScanDone = true
+            _usbScanComplete.value = true
         }
     }
 
@@ -197,8 +214,8 @@ class IrLearnerManager(
         if (_forceMockMode.value) return mockLearner
         val usb = _usbLearner.value
         if (usb?.isAvailable?.value == true) return usb
-        val huawei = huaweiLearner
-        if (huawei?.isAvailable?.value == true) return huawei
+        val builtIn = builtInLearner
+        if (builtIn?.isAvailable?.value == true) return builtIn
         return if (isEmulatorOrTestEnvironment()) mockLearner else noHardwareLearner
     }
 
@@ -206,6 +223,27 @@ class IrLearnerManager(
         if (context == null) return true // TestScope or JVM tests without Context
         return HardwareEnvironment.isEmulator()
     }
+
+    private val initialLearnerSnapshot: ResolvedLearnerSnapshot =
+        if (!deferInitialUsbScan && builtInLearnerProvider != null) {
+            ResolvedLearnerSnapshot(resolveLearner(), probed = true)
+        } else {
+            ResolvedLearnerSnapshot(
+                learner = if (isEmulatorOrTestEnvironment()) mockLearner else noHardwareLearner,
+                probed = context == null && builtInLearnerProvider == null
+            )
+        }
+
+    private val resolvedSnapshot: StateFlow<ResolvedLearnerSnapshot> = combine(
+        _forceMockMode,
+        _usbLearner.flatMapLatest { usb -> usb?.isAvailable ?: flowOf(false) },
+        flow { emit(withContext(Dispatchers.IO) { builtInLearner }) }
+            .flatMapLatest { learner -> learner?.isAvailable ?: flowOf(false) }
+    ) { _, _, _ ->
+        withContext(Dispatchers.IO) {
+            ResolvedLearnerSnapshot(learner = resolveLearner(), probed = true)
+        }
+    }.stateIn(scope, SharingStarted.Eagerly, initialLearnerSnapshot)
 
     /**
      * Dynamically resolved active IR learner:
@@ -215,14 +253,9 @@ class IrLearnerManager(
      * 4. If running in Emulator or test environment -> MockIrLearner
      * 5. Physical device with no hardware attached -> NoHardwareLearner
      */
-    val activeLearner: StateFlow<IrLearner> = combine(
-        _forceMockMode,
-        _usbLearner.flatMapLatest { usb -> usb?.isAvailable ?: flowOf(false) },
-        flow { emit(withContext(Dispatchers.IO) { huaweiLearner }) }
-            .flatMapLatest { learner -> learner?.isAvailable ?: flowOf(false) }
-    ) { _, _, _ ->
-        withContext(Dispatchers.IO) { resolveLearner() }
-    }.stateIn(scope, SharingStarted.Eagerly, if (isEmulatorOrTestEnvironment()) mockLearner else noHardwareLearner)
+    val activeLearner: StateFlow<IrLearner> = resolvedSnapshot.flatMapLatest { snapshot ->
+        flowOf(snapshot.learner)
+    }.stateIn(scope, SharingStarted.Eagerly, resolvedSnapshot.value.learner)
 
     val learnerType: StateFlow<LearnerType> = activeLearner.flatMapLatest { learner ->
         MutableStateFlow(learner.type)
@@ -231,6 +264,13 @@ class IrLearnerManager(
     val isAvailable: StateFlow<Boolean> = activeLearner.flatMapLatest { learner ->
         learner.isAvailable
     }.stateIn(scope, SharingStarted.Eagerly, activeLearner.value.isAvailable.value)
+
+    val isInitialCheckComplete: StateFlow<Boolean> = combine(
+        _usbScanComplete,
+        resolvedSnapshot
+    ) { usbDone, snapshot ->
+        usbDone && snapshot.probed
+    }.stateIn(scope, SharingStarted.Eagerly, _usbScanComplete.value && resolvedSnapshot.value.probed)
 
     val state: StateFlow<LearningState> = combine(
         activeLearner,

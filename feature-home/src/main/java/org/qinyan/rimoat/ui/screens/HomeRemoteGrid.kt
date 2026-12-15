@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
+import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -25,6 +26,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.Rect
@@ -40,9 +42,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.first
 import org.qinyan.rimoat.data.DeviceCategory
 import org.qinyan.rimoat.data.RemoteProfile
+import org.qinyan.rimoat.i18n.AppError
 import org.qinyan.rimoat.ui.motion.AppMotion
 import org.qinyan.rimoat.ui.motion.ExpandSection
 import org.qinyan.rimoat.ui.motion.FadeVisibility
+import org.qinyan.rimoat.ui.motion.StateFade
 import org.qinyan.rimoat.ui.theme.Spacing
 import org.qinyan.rimoat.ui.viewmodel.RemoteListViewModel
 import androidx.compose.foundation.lazy.grid.LazyGridState
@@ -55,6 +59,13 @@ private data class FlightTargetMeasurement(
 )
 
 private val HomeWideGridMinCellSize = 172.dp
+
+private sealed interface HomeEmptyOverlayMode {
+    data object Loading : HomeEmptyOverlayMode
+    data class LoadError(val error: AppError) : HomeEmptyOverlayMode
+    data object FilterEmpty : HomeEmptyOverlayMode
+    data object FirstUse : HomeEmptyOverlayMode
+}
 
 @Composable
 internal fun HomeRemoteGrid(
@@ -72,7 +83,8 @@ internal fun HomeRemoteGrid(
     wide: Boolean,
     dialogs: HomeDialogs,
     navigation: HomeNavigation,
-    flight: HomeFlight
+    flight: HomeFlight,
+    onRestoreBackup: () -> Unit = {}
 ) {
     val motion = AppMotion.current
     val currentRemotes by rememberUpdatedState(remotes)
@@ -136,11 +148,21 @@ internal fun HomeRemoteGrid(
         }
     }
 
+    val isRepositoryLoaded by viewModel.isRepositoryLoaded.collectAsStateWithLifecycle()
+    val repositoryLoadError by viewModel.repositoryLoadError.collectAsStateWithLifecycle()
+    val hardwareState by viewModel.homeHardwareState.collectAsStateWithLifecycle()
     val isFilterEmpty = !trulyEmpty && allRemotes.none { remote ->
         (selectedCategory == null || remote.category == selectedCategory) &&
             (selectedRoom == null || remote.room == selectedRoom)
     }
-    val showEmptyState = trulyEmpty || isFilterEmpty
+    val currentOverlayMode: HomeEmptyOverlayMode? = when {
+        !trulyEmpty && isFilterEmpty -> HomeEmptyOverlayMode.FilterEmpty
+        !trulyEmpty -> null
+        !isRepositoryLoaded -> HomeEmptyOverlayMode.Loading
+        repositoryLoadError != null -> HomeEmptyOverlayMode.LoadError(checkNotNull(repositoryLoadError))
+        else -> HomeEmptyOverlayMode.FirstUse
+    }
+    val showEmptyState = currentOverlayMode != null
     var lastObservedShowEmptyState by remember { mutableStateOf(showEmptyState) }
     var emptyOverlaySnapKey by remember { mutableIntStateOf(0) }
     if (lastObservedShowEmptyState != showEmptyState) {
@@ -149,9 +171,11 @@ internal fun HomeRemoteGrid(
             emptyOverlaySnapKey++
         }
     }
-    var displayedEmptyIsSearch by remember { mutableStateOf(isFilterEmpty) }
-    if (showEmptyState) {
-        displayedEmptyIsSearch = isFilterEmpty
+    var displayedOverlayMode by remember {
+        mutableStateOf(currentOverlayMode ?: HomeEmptyOverlayMode.FirstUse)
+    }
+    if (currentOverlayMode != null) {
+        displayedOverlayMode = currentOverlayMode
     }
 
     Column(
@@ -246,21 +270,71 @@ internal fun HomeRemoteGrid(
                             .focusProperties { canFocus = showEmptyState }
                             .then(if (showEmptyState) Modifier else Modifier.clearAndSetSemantics {})
                     ) {
-                        EmptyStateView(
-                            isSearch = displayedEmptyIsSearch,
-                            hasSearchQuery = false,
-                            showAddAction = true,
-                            actionsEnabled = true,
-                            onResetSearch = {
-                                if (showEmptyState) {
-                                    viewModel.selectCategory(null)
-                                    viewModel.selectRoom(null)
-                                    viewModel.setRecentFirst(false)
+                        StateFade(
+                            target = displayedOverlayMode,
+                            contentKey = { it::class },
+                            modifier = Modifier.fillMaxSize(),
+                            enterSpec = motion.defaultEffectsSpec(),
+                            exitSpec = motion.fastEffectsSpec()
+                        ) { mode ->
+                            when (mode) {
+                                HomeEmptyOverlayMode.Loading -> {
+                                    Box(
+                                        modifier = Modifier.fillMaxSize().testTag("home_loading_state"),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        ContainedLoadingIndicator()
+                                    }
                                 }
-                            },
-                            onMatchRemote = { if (showEmptyState) navigation.onAddRemoteClick() },
-                            onLearnRemote = { if (showEmptyState) navigation.onLearnRemoteClick() }
-                        )
+                                is HomeEmptyOverlayMode.LoadError -> {
+                                    HomeLoadErrorState(
+                                        error = mode.error,
+                                        actionsEnabled = showEmptyState,
+                                        transferBusy = transferBusy,
+                                        onRetry = { if (showEmptyState) viewModel.retryLoadRemotes() },
+                                        onRestoreBackup = { if (showEmptyState) onRestoreBackup() }
+                                    )
+                                }
+                                HomeEmptyOverlayMode.FilterEmpty -> {
+                                    EmptyStateView(
+                                        isSearch = true,
+                                        hasSearchQuery = false,
+                                        showAddAction = true,
+                                        actionsEnabled = showEmptyState,
+                                        onResetSearch = {
+                                            if (showEmptyState) {
+                                                viewModel.selectCategory(null)
+                                                viewModel.selectRoom(null)
+                                                viewModel.setRecentFirst(false)
+                                            }
+                                        },
+                                        onMatchRemote = { if (showEmptyState) navigation.onAddRemoteClick() },
+                                        onLearnRemote = { if (showEmptyState) navigation.onLearnRemoteClick() }
+                                    )
+                                }
+                                HomeEmptyOverlayMode.FirstUse -> {
+                                    HomeFirstUseEmptyState(
+                                        hardwareState = hardwareState,
+                                        wide = wide,
+                                        actionsEnabled = showEmptyState,
+                                        transferBusy = transferBusy,
+                                        onMatchRemote = { if (showEmptyState) navigation.onAddRemoteClick() },
+                                        onLearnRemote = { if (showEmptyState) navigation.onLearnRemoteClick() },
+                                        onRestoreBackup = { if (showEmptyState) onRestoreBackup() },
+                                        onHardwareAction = { action ->
+                                            if (showEmptyState) {
+                                                when (action.target) {
+                                                    HomeHardwareActionTarget.OPEN_CHANNEL_SHEET ->
+                                                        dialogs.showTransmitterSheet = true
+                                                    HomeHardwareActionTarget.OPEN_RECEIVER_DIALOG ->
+                                                        dialogs.showReceiverDialog = true
+                                                }
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
