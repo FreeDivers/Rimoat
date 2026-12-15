@@ -55,9 +55,24 @@ import org.qinyan.rimoat.ui.components.*
 import org.qinyan.rimoat.ui.motion.*
 import org.qinyan.rimoat.ui.viewmodel.AddRemoteUiState
 import org.qinyan.rimoat.ui.viewmodel.PairingResult
+import org.qinyan.rimoat.ui.viewmodel.isAvailableForPairing
 
-internal fun pairingKeys(state: AddRemoteUiState): List<RemoteButton> =
-    (listOfNotNull(state.primaryTestKey, state.secondaryTestKey) + state.allPreviewButtons).distinctBy { it.id }
+internal fun pairingKeys(state: AddRemoteUiState): List<RemoteButton> {
+    val preview = state.allPreviewButtons
+    val preferred = listOfNotNull(state.primaryTestKey, state.secondaryTestKey).map { test ->
+        // Keep the original draft identity when the catalog only added display metadata.
+        val actual = preview.firstOrNull { it.id == test.id }
+        if (actual == null || test.copy(key = actual.key, catalogLabel = actual.catalogLabel) == actual) test else actual
+    }
+    return (preferred + preview).distinctBy { it.id }
+}
+
+internal fun recommendedPairingKeys(keys: List<RemoteButton>, ranked: List<String>): List<RemoteButton> {
+    val available = keys.filter { it.isAvailableForPairing() }
+    val byId = available.associateBy { it.id }
+    return (ranked.mapNotNull(byId::get) + available.filter { it.label.toIntOrNull() == null } + available)
+        .distinctBy { it.id }.take(6)
+}
 
 internal fun pairingKeyGroup(button: RemoteButton, context: Context): String = when {
     button.label.toIntOrNull() in 0..9 -> context.getString(R.string.screen_number_keys)
@@ -127,9 +142,9 @@ fun CodeMatchingWizardView(
         ) { page ->
             val pageBusy = page.isSendingTest || page.isLoading
             val keys = remember(page.primaryTestKey, page.secondaryTestKey, page.allPreviewButtons) { pairingKeys(page) }
-            val recommended = remember(keys, page.distinguishingKeys) {
-                (keys.filter { it.id in page.distinguishingKeys } +
-                    keys.filter { it.label.toIntOrNull() == null } + keys).distinctBy { it.id }.take(6)
+            val orderedIds = page.distinguishingKeys.toList()
+            val recommended = remember(keys, orderedIds) {
+                recommendedPairingKeys(keys, orderedIds)
             }
             val measurer = rememberTextMeasurer()
             val style = MaterialTheme.typography.labelLarge
@@ -142,9 +157,9 @@ fun CodeMatchingWizardView(
             }
             BoxWithConstraints(Modifier.fillMaxSize()) {
             val columns = (((maxWidth - Spacing.extraLarge) + Spacing.medium) / (minimumWidth + Spacing.medium)).toInt().coerceIn(1, 3)
-            RemoteControlPages(keys.size > recommended.size, labels = listOf(stringResource(R.string.screen_test_keys), stringResource(R.string.screen_all_keys)),
+            RemoteControlPages(recommended.isNotEmpty() && keys.size > recommended.size, labels = listOf(stringResource(R.string.screen_test_keys), stringResource(R.string.screen_all_keys)),
                 selectedPage = selectedPage, onPageSelected = { selectedPage = it }) { all ->
-                val groups = if (all) keys.groupBy { pairingKeyGroup(it, context) } else linkedMapOf("" to recommended)
+                val groups = if (all || recommended.isEmpty()) keys.groupBy { pairingKeyGroup(it, context) } else linkedMapOf("" to recommended)
                 LazyColumn(
                     Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(
@@ -192,7 +207,7 @@ fun CodeMatchingWizardView(
                                                     button.iconName,
                                                     { onTestKey(button) },
                                                     Modifier.weight(1f),
-                                                    enabled = !pageBusy && button.hasSignal,
+                                                    enabled = !pageBusy && button.isAvailableForPairing(),
                                                     currentState = statusLabel,
                                                     active = isPending,
                                                     isToggle = false,
