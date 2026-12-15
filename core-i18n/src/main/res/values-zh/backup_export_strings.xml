@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="backup_export_room_limit">单个备份最多包含 %1$d 个房间。</string>
+    <string name="backup_export_blocked_title">调整备份范围</string>
+    <string name="backup_export_unreadable_title">部分遥控器无法读取</string>
+    <string name="backup_export_file_unchanged">原目标文件未被修改。</string>
+    <string name="backup_export_summary_remote_limit">当前共有 %1$d 个遥控器，超出单个备份 %2$d 个遥控器的上限。</string>
+    <string name="backup_export_summary_room_limit">当前共有 %1$d 个房间，超出单个备份 %2$d 个房间的上限。</string>
+    <string name="backup_export_summary_size_limit">当前备份大小约 %1$s，超出单个文件 %2$s 的上限。</string>
+    <plurals name="backup_export_summary_unreadable">
+        <item quantity="other">有 %1$d 个遥控器读取失败，无法纳入完整备份，已停止导出。</item>
+    </plurals>
+    <string name="backup_export_summary_single_unreadable">该遥控器记录已损坏或无法读取，无法导出。</string>
+    <string name="backup_export_summary_single_too_large">该遥控器大小约 %1$s，超出单个备份 %2$s 的上限。</string>
+    <string name="backup_export_unreadable_records_header">缺失或无法读取的记录</string>
+    <plurals name="backup_export_unreadable_more">
+        <item quantity="other">另有 %1$d 条无法读取的记录</item>
+    </plurals>
+    <plurals name="backup_export_oversized_single_notice">
+        <item quantity="other">有 %1$d 个遥控器单项超过 8 MB，无法直接写入单个备份文件：%2$s</item>
+    </plurals>
+    <string name="backup_export_options_header">可选导出方式</string>
+    <string name="backup_export_option_batch_title">第 %1$d 批（共 %2$d 批）</string>
+    <string name="backup_export_option_omit_empty_rooms_title">仅导出遥控器与已用房间</string>
+    <string name="backup_export_option_by_room_title">按房间导出：%1$s</string>
+    <string name="backup_export_option_readable_subset_title">仅导出可读遥控器（部分备份）</string>
+    <string name="backup_export_option_detail">%1$d 个遥控器，%2$d 个房间，约 %3$s</string>
+    <string name="backup_export_option_detail_rooms_only">剩余 %1$d 个空房间，约 %2$s</string>
+    <string name="backup_export_option_detail_with_status">%1$s（%2$s）</string>
+    <string name="backup_export_status_exported">已导出</string>
+    <plurals name="backup_export_status_excludes_unreadable">
+        <item quantity="other">不含 %1$d 个损坏项</item>
+    </plurals>
+    <string name="backup_export_saved_part_notice">已保存 %1$s，可继续导出下一批。</string>
+    <string name="backup_export_busy">导出中…</string>
+    <string name="backup_export_no_options_hint">请重新加载数据，或在主页逐个导出单个遥控器。</string>
+    <string name="backup_export_size_kb">%1$s KB</string>
+    <string name="backup_export_size_mb">%1$s MB</string>
+</resources>

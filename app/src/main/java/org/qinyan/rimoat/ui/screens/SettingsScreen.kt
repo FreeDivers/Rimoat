@@ -40,6 +40,7 @@ import org.qinyan.rimoat.ui.components.openStorageSettings
 import org.qinyan.rimoat.ui.components.showAppError
 import org.qinyan.rimoat.ui.components.shortLabelRes
 import org.qinyan.rimoat.hardware.ChannelChoice
+import org.qinyan.rimoat.ui.screens.settings.BackupExportResolutionDialog
 import org.qinyan.rimoat.ui.screens.settings.BackupSavedDialog
 import androidx.compose.material3.Switch
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -130,14 +131,26 @@ internal fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, on
     val displayedTransfer = transferMessage?.asString()
     val transferBusy by backupViewModel.transferBusy.collectAsStateWithLifecycle()
     val pendingImport by backupViewModel.pendingImport.collectAsStateWithLifecycle()
+    val pendingExportResolution by backupViewModel.pendingExportResolution.collectAsStateWithLifecycle()
     val allRemotes by backupViewModel.allRemotes.collectAsStateWithLifecycle()
     val updateState by updateViewModel.state.collectAsStateWithLifecycle()
     var showIrFormats by rememberSaveable { mutableStateOf(false) }
     var showTransmitterSheet by rememberSaveable { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     var exportedUri by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingOptionIdForPicker by rememberSaveable { mutableStateOf<String?>(null) }
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) backupViewModel.export(uri, id = null, includePreferences = true) { exportedUri = uri.toString() }
+    }
+    val exportOptionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        val optionId = pendingOptionIdForPicker
+        pendingOptionIdForPicker = null
+        val option = optionId?.let { id ->
+            backupViewModel.pendingExportResolution.value?.blocked?.options?.firstOrNull { it.id == id }
+        }
+        if (uri != null && option != null) {
+            backupViewModel.exportOption(uri, option) { saved -> exportedUri = saved }
+        }
     }
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) backupViewModel.readImport(uri)
@@ -148,7 +161,7 @@ internal fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, on
     }
 
     // Only the interactive page consumes its feedback during transitions.
-    val activeError = if (pendingImport == null) {
+    val activeError = if (pendingImport == null && pendingExportResolution == null) {
         errorAppMessage ?: errorMessage?.let { org.qinyan.rimoat.i18n.AppError.Resource(it) }
     } else null
     LaunchedEffect(screenActive, activeError) {
@@ -642,6 +655,24 @@ internal fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, on
             })
         exportedUri?.let { saved ->
             BackupSavedDialog(saved, onDismiss = { exportedUri = null }, onError = backupViewModel::reportTransferError)
+        }
+        pendingExportResolution?.let { resolution ->
+            BackupExportResolutionDialog(
+                resolution = resolution,
+                busy = transferBusy,
+                onDismiss = backupViewModel::dismissExportResolution,
+                onExportOption = { option ->
+                    pendingOptionIdForPicker = option.id
+                    exportOptionLauncher.launch(option.suggestedFileName)
+                },
+                onReload = if (resolution.blocked.unreadableRecords.isNotEmpty() || resolution.blocked.options.isEmpty()) {
+                    {
+                        backupViewModel.reloadAndRecheckExport {
+                            exportLauncher.launch("Rimoat-backup.json")
+                        }
+                    }
+                } else null
+            )
         }
         if (showTransmitterSheet) {
             TransmitterSelectionBottomSheet(

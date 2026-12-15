@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="backup_export_room_limit">1 つのバックアップに含められる部屋は最大 %1$d 件です。</string>
+    <string name="backup_export_blocked_title">バックアップ範囲を調整</string>
+    <string name="backup_export_unreadable_title">一部のリモコンを読み込めませんでした</string>
+    <string name="backup_export_file_unchanged">選択したファイルは変更されていません。</string>
+    <string name="backup_export_summary_remote_limit">リモコンが %1$d 件あり、1 ファイルの上限（%2$d 件）を超えています。</string>
+    <string name="backup_export_summary_room_limit">部屋が %1$d 件あり、1 ファイルの上限（%2$d 件）を超えています。</string>
+    <string name="backup_export_summary_size_limit">バックアップサイズは %1$s で、1 ファイルの上限（%2$s）を超えています。</string>
+    <plurals name="backup_export_summary_unreadable">
+        <item quantity="other">%1$d 件のリモコンを読み込めず欠落するため、完全バックアップを中止しました。</item>
+    </plurals>
+    <string name="backup_export_summary_single_unreadable">このリモコンのデータが破損しているため、書き出せません。</string>
+    <string name="backup_export_summary_single_too_large">このリモコンは %1$s あり、バックアップ上限（%2$s）を超えています。</string>
+    <string name="backup_export_unreadable_records_header">読み込めないデータ</string>
+    <plurals name="backup_export_unreadable_more">
+        <item quantity="other">他 %1$d 件の読み込めないデータ</item>
+    </plurals>
+    <plurals name="backup_export_oversized_single_notice">
+        <item quantity="other">%1$d 件のリモコンが単体で 8 MB を超えるため、バックアップに含められません：%2$s</item>
+    </plurals>
+    <string name="backup_export_options_header">書き出し方法を選択</string>
+    <string name="backup_export_option_batch_title">分割 %1$d / %2$d</string>
+    <string name="backup_export_option_omit_empty_rooms_title">リモコンと使用中の部屋のみ書き出す</string>
+    <string name="backup_export_option_by_room_title">部屋ごとに書き出す：%1$s</string>
+    <string name="backup_export_option_readable_subset_title">読み込み可能なリモコンのみ書き出す（部分）</string>
+    <string name="backup_export_option_detail">リモコン %1$d 件、部屋 %2$d 件、約 %3$s</string>
+    <string name="backup_export_option_detail_rooms_only">残りの部屋 %1$d 件、約 %2$s</string>
+    <string name="backup_export_option_detail_with_status">%1$s（%2$s）</string>
+    <string name="backup_export_status_exported">書き出し済み</string>
+    <plurals name="backup_export_status_excludes_unreadable">
+        <item quantity="other">破損 %1$d 件を除く</item>
+    </plurals>
+    <string name="backup_export_saved_part_notice">%1$s を保存しました。次の分割を選択して続行できます。</string>
+    <string name="backup_export_busy">書き出し中…</string>
+    <string name="backup_export_no_options_hint">データを再読み込みするか、ホーム画面からリモコンを個別に書き出してください。</string>
+    <string name="backup_export_size_kb">%1$s KB</string>
+    <string name="backup_export_size_mb">%1$s MB</string>
+</resources>

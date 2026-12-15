@@ -14,6 +14,14 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
 
+data class PendingExportResolution(
+    val blocked: BackupExportPreflight.Blocked,
+    val completedOptionIds: Set<String> = emptySet(),
+    val lastSavedOption: BackupExportOption? = null,
+    val lastSavedUri: String? = null,
+    val inlineError: UiText? = null
+)
+
 class BackupViewModel(
     private val repository: RemoteRepository,
     private val backupFiles: BackupFileStore?,
@@ -22,6 +30,8 @@ class BackupViewModel(
     val allRemotes = repository.remotes
     private val _pendingImport = MutableStateFlow<ImportDocument?>(null)
     val pendingImport = _pendingImport.asStateFlow()
+    private val _pendingExportResolution = MutableStateFlow<PendingExportResolution?>(null)
+    val pendingExportResolution = _pendingExportResolution.asStateFlow()
     private val _transferBusy = MutableStateFlow(false)
     val transferBusy = _transferBusy.asStateFlow()
     private val _transferMessage = MutableStateFlow<UiText?>(null)
@@ -35,9 +45,16 @@ class BackupViewModel(
             clearError()
         }
     }
+    fun dismissExportResolution() {
+        if (!_transferBusy.value && _pendingExportResolution.value != null) {
+            _pendingExportResolution.value = null
+            clearError()
+        }
+    }
     private fun transfer(
         defaultAction: ErrorAction? = null,
         committingImport: Boolean = false,
+        routeErrorToResolution: Boolean = false,
         block: suspend () -> Unit
     ) {
         if (!_transferBusy.compareAndSet(false, true)) return
@@ -47,7 +64,13 @@ class BackupViewModel(
             try { block() }
             catch (e: CancellationException) { throw e }
             catch (_: BackupWriteException) {
-                setOperationError(AppError.Resource(UiText.Resource(R.string.backup_export_write_failed), defaultAction))
+                val writeError = UiText.Resource(R.string.backup_export_write_failed)
+                val resolution = _pendingExportResolution.value
+                if (routeErrorToResolution && resolution != null) {
+                    _pendingExportResolution.value = resolution.copy(inlineError = writeError)
+                } else {
+                    setOperationError(AppError.Resource(writeError, defaultAction))
+                }
             }
             catch (e: Exception) {
                 val error = if (committingImport) {
@@ -56,7 +79,12 @@ class BackupViewModel(
                     e.toAppError(R.string.msg_file_unavailable, defaultAction)
                         .wrapped(R.string.msg_file_operation_failed, defaultAction)
                 }
-                setOperationError(error)
+                val resolution = _pendingExportResolution.value
+                if (routeErrorToResolution && resolution != null) {
+                    _pendingExportResolution.value = resolution.copy(inlineError = error.message)
+                } else {
+                    setOperationError(error)
+                }
             }
             finally { _transferBusy.value = false }
         }
@@ -121,11 +149,92 @@ class BackupViewModel(
     ) {
         lastExportAction = { export(uri, id, preferences, includePreferences, onSaved) }
         transfer(defaultAction = ErrorAction.Retry) {
+            val scope = if (id == null) {
+                BackupExportScope.Full(includePreferences = includePreferences)
+            } else {
+                BackupExportScope.SingleRemote(remoteId = id, includePreferences = includePreferences)
+            }
             val exportedPreferences = preferences ?: if (includePreferences) repository.portablePreferences() else null
-            val text = repository.exportRemotes(id, exportedPreferences)
-            checkNotNull(backupFiles).write(uri, text)
-            lastExportAction = null
-            onSaved()
+            when (val preflight = repository.prepareBackupExport(scope, exportedPreferences)) {
+                is BackupExportPreflight.Ready -> {
+                    checkNotNull(backupFiles).write(uri, preflight.export.text)
+                    lastExportAction = null
+                    _pendingExportResolution.value = null
+                    onSaved()
+                }
+                is BackupExportPreflight.Blocked -> {
+                    lastExportAction = null
+                    if (id == null) {
+                        _pendingExportResolution.value = PendingExportResolution(blocked = preflight)
+                    } else {
+                        setOperationError(AppError.Resource(preflight.summary))
+                    }
+                }
+            }
+        }
+    }
+
+    fun exportOption(
+        uri: android.net.Uri,
+        option: BackupExportOption,
+        onSaved: (String) -> Unit
+    ) {
+        lastExportAction = { exportOption(uri, option, onSaved) }
+        transfer(defaultAction = ErrorAction.Retry, routeErrorToResolution = true) {
+            _pendingExportResolution.value = _pendingExportResolution.value?.copy(inlineError = null)
+            val exportedPreferences = if (option.includesPreferences) repository.portablePreferences() else null
+            when (val preflight = repository.prepareBackupExport(option.scope, exportedPreferences)) {
+                is BackupExportPreflight.Ready -> {
+                    checkNotNull(backupFiles).write(uri, preflight.export.text)
+                    lastExportAction = null
+                    val current = _pendingExportResolution.value
+                    val isMultiPart = option.kind == BackupExportOptionKind.BATCH_PART && (option.partTotal ?: 0) > 1
+                    if (current != null && isMultiPart) {
+                        val updatedCompleted = current.completedOptionIds + option.id
+                        val allBatchParts = current.blocked.options
+                            .filter { it.kind == BackupExportOptionKind.BATCH_PART }
+                            .mapTo(HashSet()) { it.id }
+                        if (allBatchParts.isNotEmpty() && updatedCompleted.containsAll(allBatchParts)) {
+                            _pendingExportResolution.value = null
+                            onSaved(uri.toString())
+                        } else {
+                            _pendingExportResolution.value = current.copy(
+                                completedOptionIds = updatedCompleted,
+                                lastSavedOption = option,
+                                lastSavedUri = uri.toString(),
+                                inlineError = null
+                            )
+                        }
+                    } else {
+                        _pendingExportResolution.value = null
+                        onSaved(uri.toString())
+                    }
+                }
+                is BackupExportPreflight.Blocked -> {
+                    lastExportAction = null
+                    val current = _pendingExportResolution.value
+                    if (current != null) {
+                        _pendingExportResolution.value = current.copy(inlineError = preflight.summary)
+                    } else {
+                        setOperationError(AppError.Resource(preflight.summary))
+                    }
+                }
+            }
+        }
+    }
+
+    fun reloadAndRecheckExport(onReadyToExport: () -> Unit) {
+        transfer(routeErrorToResolution = true) {
+            repository.loadAllRemotes()
+            when (val preflight = repository.prepareBackupExport(BackupExportScope.Full(includePreferences = true))) {
+                is BackupExportPreflight.Ready -> {
+                    _pendingExportResolution.value = null
+                    onReadyToExport()
+                }
+                is BackupExportPreflight.Blocked -> {
+                    _pendingExportResolution.value = PendingExportResolution(blocked = preflight)
+                }
+            }
         }
     }
 
@@ -133,7 +242,7 @@ class BackupViewModel(
         lastExportAction = { exportFlipperIr(uri, id, onSaved) }
         transfer(defaultAction = ErrorAction.Retry) {
             val text = repository.exportFlipperIr(id)
-            checkNotNull(backupFiles).write(uri, text)
+            checkNotNull(backupFiles).write(uri, text, infrared = true)
             lastExportAction = null
             onSaved()
         }
