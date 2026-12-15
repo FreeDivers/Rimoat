@@ -33,4 +33,22 @@ object AcTimerOptions {
 
     fun supports(protocol: Int, settings: AcSettings): Boolean =
         settings.timerMinutes in forProtocol(protocol, settings.powerOn)
+
+    /**
+     * Protocol-level effect of sending a non-timer command while a timer may be active.
+     *
+     * Non-timer frames are encoded with `timerMinutes = 0` so they never implicitly extend a
+     * running timer. Because bundled protocols include both full-state frames and dedicated timer
+     * commands (for example protocol 670's dedicated cancel command) and IR is one-way, hardware
+     * cancellation cannot be guaranteed unless a protocol explicitly proves it.
+     */
+    fun nonTimerActionEffect(
+        protocol: Int,
+        action: AcAction,
+        previousPowerOn: Boolean,
+        nextPowerOn: Boolean
+    ): AcTimerNonTimerEffect {
+        require(action != AcAction.TIMER) { "Timer actions use explicit timer commit transitions" }
+        return AcTimerNonTimerEffect.UNCERTAIN
+    }
 }

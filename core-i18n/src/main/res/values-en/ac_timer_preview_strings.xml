@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ac_timer_yesterday_time">Yesterday %1$s</string>
+    <string name="ac_timer_section_recorded">Last sent timer</string>
+    <string name="ac_timer_section_simulated">Simulated timer</string>
+    <string name="ac_timer_section_saved">Saved timer</string>
+    <string name="ac_timer_section_past">Past estimated time</string>
+    <string name="ac_timer_section_uncertain">Timer status uncertain</string>
+    <string name="ac_timer_section_draft">New setting preview</string>
+    <string name="ac_timer_draft_expected_off">New off preview: %1$s</string>
+    <string name="ac_timer_draft_expected_on">New on preview: %1$s</string>
+    <string name="ac_timer_record_expected_off">Original off ETA: %1$s</string>
+    <string name="ac_timer_record_expected_on">Original on ETA: %1$s</string>
+    <string name="ac_timer_record_sent_meta">Sent %1$s (%2$s)</string>
+    <string name="ac_timer_record_past_off">Past estimated off time: %1$s</string>
+    <string name="ac_timer_record_past_on">Past estimated on time: %1$s</string>
+    <string name="ac_timer_record_past_off_note">Cannot confirm whether the AC turned off</string>
+    <string name="ac_timer_record_past_on_note">Cannot confirm whether the AC turned on</string>
+    <string name="ac_timer_record_unknown_time_off">Off timer: %1$s</string>
+    <string name="ac_timer_record_unknown_time_on">On timer: %1$s</string>
+    <string name="ac_timer_record_unknown_time_note">Send time unavailable; estimated time unknown</string>
+    <string name="ac_timer_record_uncertain_off">Other controls were sent after the off timer</string>
+    <string name="ac_timer_record_uncertain_on">Other controls were sent after the on timer</string>
+    <string name="ac_timer_record_uncertain_generic">Other controls were sent after the timer</string>
+    <string name="ac_timer_record_uncertain_hint">Send a new timer or turn it off to confirm</string>
+    <string name="ac_timer_status_past_short">Past ETA</string>
+    <string name="ac_timer_status_uncertain_short">Uncertain</string>
+    <string name="ac_timer_button_state_active_off">%1$s, off ETA %2$s</string>
+    <string name="ac_timer_button_state_active_on">%1$s, on ETA %2$s</string>
+</resources>

@@ -78,4 +78,29 @@ class AcTimerOptionsTest {
         assertEquals(0, off.apply(AcAction.TIMER, 0).nativeState()[10].toInt())
     }
 
+    @Test fun nonTimerActionsNeverKeepTimerMinutesInProtocolEncodingAndReportUncertainty() {
+        for (protocol in listOf(628, 637, 657, 660, 670, 678)) {
+            for (action in listOf(AcAction.TEMP_UP, AcAction.TEMP_DOWN, AcAction.MODE, AcAction.FAN, AcAction.POWER_OFF)) {
+                assertEquals(
+                    AcTimerNonTimerEffect.UNCERTAIN,
+                    AcTimerOptions.nonTimerActionEffect(protocol, action, previousPowerOn = true, nextPowerOn = action != AcAction.POWER_OFF)
+                )
+            }
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            AcTimerOptions.nonTimerActionEffect(670, AcAction.TIMER, previousPowerOn = true, nextPowerOn = true)
+        }
+        val active = AcSettings(
+            powerOn = true,
+            timerMinutes = 120,
+            timerSentAtEpochMs = 1_794_175_200_000L,
+            timerTargetPowerOn = false
+        )
+        val encodedTemp = active.apply(AcAction.TEMP_UP).forProtocolEncoding(AcAction.TEMP_UP)
+        assertEquals(0, encodedTemp.timerMinutes)
+        assertEquals(0, encodedTemp.nativeState()[10].toInt())
+        assertEquals(0L, encodedTemp.timerSentAtEpochMs)
+        assertTrue(AcTimerOptions.supports(670, active.forProtocolEncoding(AcAction.TIMER)))
+    }
+
 }

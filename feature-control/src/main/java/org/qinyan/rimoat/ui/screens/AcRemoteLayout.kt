@@ -45,10 +45,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import org.qinyan.rimoat.data.AcAction
+import org.qinyan.rimoat.data.AcTimerRecordState
 import org.qinyan.rimoat.data.RemoteButton
 import org.qinyan.rimoat.data.RemoteProfile
+import org.qinyan.rimoat.data.evaluateTimerRecord
+import org.qinyan.rimoat.ui.components.LocalTimerNowMillis
 import org.qinyan.rimoat.ui.components.RemoteButtonVariant
 import org.qinyan.rimoat.ui.components.controlAppearance
+import org.qinyan.rimoat.ui.components.defaultTimerNowMillis
 import org.qinyan.rimoat.ui.components.RemoteButtonView
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 import org.qinyan.rimoat.ui.viewmodel.AcControlState
@@ -163,12 +167,51 @@ internal fun AcRemoteLayout(
         }
     }
 
+    val timerClock = LocalTimerNowMillis.current
+    val readTimerNow: () -> Long = remember(timerClock) {
+        timerClock ?: ::defaultTimerNowMillis
+    }
+    var timerRefreshTick by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    val timerLifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    androidx.compose.runtime.DisposableEffect(timerLifecycle) {
+        var paused = false
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_PAUSE) {
+                paused = true
+            } else if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME && paused) {
+                paused = false
+                timerRefreshTick += 1
+            }
+        }
+        timerLifecycle.addObserver(observer)
+        onDispose { timerLifecycle.removeObserver(observer) }
+    }
+    val hasTimedRecord = acState.timerMinutes > 0 && acState.timerSentAtEpochMs > 0L && !acState.timerStateUncertain
+    val timerNowMs by androidx.compose.runtime.produceState(
+        initialValue = if (hasTimedRecord) readTimerNow() else 0L,
+        key1 = acState,
+        key2 = readTimerNow,
+        key3 = timerRefreshTick
+    ) {
+        if (!hasTimedRecord) return@produceState
+        val currentNow = readTimerNow()
+        value = currentNow
+        val recordState = acState.evaluateTimerRecord(currentNow)
+        if (recordState is AcTimerRecordState.ActiveWithEta) {
+            val waitMs = (recordState.estimatedTriggerEpochMs - currentNow).coerceAtLeast(1L)
+            kotlinx.coroutines.delay(waitMs)
+            value = readTimerNow()
+        }
+    }
     val actions = controls.actions
     val mainActions = remember(actions) { actions.filter { it in AcMainActionSet } }
     val visibleActions = if (inlineExtensions) actions else mainActions
-    val statusLabels = remember(isLearningMode, visibleActions, acState, context) {
+    val statusLabels = remember(isLearningMode, visibleActions, acState, context, timerNowMs) {
         if (isLearningMode) emptyList() else AcStatusChipActions.filter { it !in visibleActions }.mapNotNull { action ->
-            acState.controlAppearance(action, context).takeIf { it.active == true }?.label
+            val appearance = acState.controlAppearance(action, context, nowEpochMs = timerNowMs)
+            val showChip = appearance.active == true ||
+                (action == AcAction.TIMER && acState.evaluateTimerRecord(timerNowMs) !is AcTimerRecordState.None)
+            if (showChip) appearance.label else null
         }
     }
     val temperatureCard: @Composable () -> Unit = {
@@ -242,7 +285,7 @@ internal fun AcRemoteLayout(
     val actionButtons = controls.buttons
     val renderAction: @Composable androidx.compose.foundation.layout.RowScope.(AcAction) -> Unit = { action ->
         val button = actionButtons.getValue(action)
-                val appearance = acState.controlAppearance(action, context)
+                val appearance = acState.controlAppearance(action, context, nowEpochMs = timerNowMs)
                 val recorded = usesRecordedSignal(button)
                 val available = if (recorded) button.hasSignal else
                     action in availableActions && (action != AcAction.TIMER || timerOptions.isNotEmpty())
@@ -366,10 +409,32 @@ internal fun AcRemoteLayout(
         }
     }
     if (showTimer && timerOptions.isNotEmpty()) {
-        org.qinyan.rimoat.ui.components.AcTimerBottomSheet(timerOptions, acState.timerMinutes, acState.powerOn,
-            onDismiss = { showTimer = false }, onSend = { minutes ->
-                onAction(AcAction.TIMER, minutes)
-            })
+        val dismissTimerSheet: () -> Unit = {
+            showTimer = false
+            timerRefreshTick += 1
+        }
+        if (timerClock != null) {
+            org.qinyan.rimoat.ui.components.AcTimerBottomSheet(
+                options = timerOptions,
+                currentMinutes = acState.timerMinutes,
+                powerOn = acState.powerOn,
+                onDismiss = dismissTimerSheet,
+                onSend = { minutes -> onAction(AcAction.TIMER, minutes) },
+                nowMillis = timerClock,
+                committedSettings = acState,
+                isDemonstrating = isDemonstrating
+            )
+        } else {
+            org.qinyan.rimoat.ui.components.AcTimerBottomSheet(
+                options = timerOptions,
+                currentMinutes = acState.timerMinutes,
+                powerOn = acState.powerOn,
+                onDismiss = dismissTimerSheet,
+                onSend = { minutes -> onAction(AcAction.TIMER, minutes) },
+                committedSettings = acState,
+                isDemonstrating = isDemonstrating
+            )
+        }
     }
 
     if (morePage || part == AcLayoutPart.EXTENSIONS) {

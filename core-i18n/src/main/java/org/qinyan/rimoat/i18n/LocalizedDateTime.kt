@@ -52,21 +52,107 @@ fun rememberLocalizedDateTimeFormatter(includeDate: Boolean): java.text.DateForm
     }
 }
 
+/** Relative calendar day bucket comparing a timer instant against the current wall clock. */
+enum class TimerCalendarDay { TODAY, TOMORROW, YESTERDAY, OTHER_DATE }
+
+fun timerCalendarDay(nowEpochMs: Long, targetEpochMs: Long, timeZone: TimeZone): TimerCalendarDay {
+    fun sameDay(a: Calendar, b: Calendar): Boolean =
+        a.get(Calendar.ERA) == b.get(Calendar.ERA) &&
+            a.get(Calendar.YEAR) == b.get(Calendar.YEAR) &&
+            a.get(Calendar.DAY_OF_YEAR) == b.get(Calendar.DAY_OF_YEAR)
+
+    val today = GregorianCalendar(timeZone).apply { timeInMillis = nowEpochMs }
+    val target = GregorianCalendar(timeZone).apply { timeInMillis = targetEpochMs }
+    if (sameDay(today, target)) return TimerCalendarDay.TODAY
+
+    val tomorrow = (today.clone() as GregorianCalendar).apply { add(Calendar.DAY_OF_YEAR, 1) }
+    if (sameDay(tomorrow, target)) return TimerCalendarDay.TOMORROW
+
+    val yesterday = (today.clone() as GregorianCalendar).apply { add(Calendar.DAY_OF_YEAR, -1) }
+    if (sameDay(yesterday, target)) return TimerCalendarDay.YESTERDAY
+
+    return TimerCalendarDay.OTHER_DATE
+}
+
 internal fun timerTargetDayResource(now: Long, minutes: Int, timeZone: TimeZone): Int {
     val today = GregorianCalendar(timeZone).apply { timeInMillis = now }
-    val end = GregorianCalendar(timeZone).apply { timeInMillis = now + minutes * 60_000L }
+    val end = GregorianCalendar(timeZone).apply { timeInMillis = now + minutes.toLong() * 60_000L }
     val sameDay = today.get(Calendar.ERA) == end.get(Calendar.ERA) &&
         today.get(Calendar.YEAR) == end.get(Calendar.YEAR) &&
         today.get(Calendar.DAY_OF_YEAR) == end.get(Calendar.DAY_OF_YEAR)
     return if (sameDay) R.string.control_today_time else R.string.control_tomorrow_time
 }
 
+/**
+ * Formats an absolute [targetEpochMs] relative to [nowEpochMs] using the current application locale,
+ * clock format, and display [TimeZone]. Reusable across Compose panels, sheets, and Glance widgets.
+ */
+fun localizedTimerEpochLabel(
+    context: Context,
+    nowEpochMs: Long,
+    targetEpochMs: Long,
+    timeFormatter: java.text.DateFormat = localizedDateTimeFormatter(context, includeDate = false),
+    dateTimeFormatter: java.text.DateFormat = localizedDateTimeFormatter(
+        context = context,
+        includeDate = true,
+        use24HourClock = DateFormat.is24HourFormat(context),
+        timeZone = timeFormatter.timeZone
+    )
+): String = when (timerCalendarDay(nowEpochMs, targetEpochMs, timeFormatter.timeZone)) {
+    TimerCalendarDay.TODAY -> context.getString(
+        R.string.control_today_time,
+        timeFormatter.format(Date(targetEpochMs))
+    )
+    TimerCalendarDay.TOMORROW -> context.getString(
+        R.string.control_tomorrow_time,
+        timeFormatter.format(Date(targetEpochMs))
+    )
+    TimerCalendarDay.YESTERDAY -> context.getString(
+        R.string.ac_timer_yesterday_time,
+        timeFormatter.format(Date(targetEpochMs))
+    )
+    TimerCalendarDay.OTHER_DATE -> dateTimeFormatter.format(Date(targetEpochMs))
+}
+
+fun localizedTimerEpochLabel(
+    context: Context,
+    nowEpochMs: Long,
+    targetEpochMs: Long,
+    use24HourClock: Boolean,
+    timeZone: TimeZone
+): String = localizedTimerEpochLabel(
+    context = context,
+    nowEpochMs = nowEpochMs,
+    targetEpochMs = targetEpochMs,
+    timeFormatter = localizedDateTimeFormatter(
+        context = context,
+        includeDate = false,
+        use24HourClock = use24HourClock,
+        timeZone = timeZone
+    ),
+    dateTimeFormatter = localizedDateTimeFormatter(
+        context = context,
+        includeDate = true,
+        use24HourClock = use24HourClock,
+        timeZone = timeZone
+    )
+)
+
 fun localizedTimerTargetLabel(
     context: Context,
     now: Long,
     minutes: Int,
-    formatter: java.text.DateFormat = localizedDateTimeFormatter(context, includeDate = false)
-): String = context.getString(
-    timerTargetDayResource(now, minutes, formatter.timeZone),
-    formatter.format(Date(now + minutes * 60_000L))
+    formatter: java.text.DateFormat = localizedDateTimeFormatter(context, includeDate = false),
+    dateTimeFormatter: java.text.DateFormat = localizedDateTimeFormatter(
+        context = context,
+        includeDate = true,
+        use24HourClock = DateFormat.is24HourFormat(context),
+        timeZone = formatter.timeZone
+    )
+): String = localizedTimerEpochLabel(
+    context = context,
+    nowEpochMs = now,
+    targetEpochMs = now + minutes.toLong() * 60_000L,
+    timeFormatter = formatter,
+    dateTimeFormatter = dateTimeFormatter
 )
