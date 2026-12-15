@@ -4,13 +4,20 @@ import org.qinyan.rimoat.i18n.R
 import android.app.Application
 import android.os.SystemClock
 import android.provider.Settings
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.lifecycle.ViewModelStore
 import com.github.takahirom.roborazzi.*
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.After
 import org.junit.Before
@@ -87,19 +94,40 @@ class SkyworthTimer670RoborazziTest {
             acSettings = AcSettings(powerOn = powerOn))
         val sent = mutableListOf<IrSignal>()
         val store = ViewModelStore()
-        val vm = RemoteControlViewModel(profile.id, initialProfile = profile, acSignalEncoder = TimerEncoder(),
-            onTransmitSignal = { sent += it }).also { store.put("remote", it) }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val repository = RemoteRepository(app, scope)
         val prefix = if (powerOn) "skyworth_timer_670_shutdown" else "skyworth_timer_670_startup"
         try {
+            runBlocking {
+                repository.awaitLoaded()
+                repository.saveRemote(profile)
+            }
+            val vm = RemoteControlViewModel(profile.id, repository = repository, initialProfile = profile,
+                acSignalEncoder = TimerEncoder(), onTransmitSignal = { sent += it }).also { store.put("remote", it) }
+            fun assertStoredTimer(minutes: Int) {
+                compose.onNode(isDialog()).assertDoesNotExist()
+                compose.waitUntil(5_000) {
+                    compose.runOnIdle { !vm.isTransmitting.value }
+                }
+                assertNull(vm.operationError.value)
+                assertEquals(minutes, vm.acState.value.timerMinutes)
+                val saved = runBlocking { repository.loadAllRemotes().single { it.id == profile.id } }
+                assertEquals(minutes, saved.acSettings.timerMinutes)
+                assertEquals(powerOn, saved.acSettings.powerOn)
+                assertEquals(saved.acSettings, vm.acState.value)
+                assertTimerState(minutes)
+            }
             compose.setContent {
                 IrRemoteTheme(darkTheme = false, dynamicColor = false) { RemoteControlScreen(vm, onBack = {}) }
             }
             compose.waitUntil(5_000) { AcAction.TIMER in vm.availableAcActions.value }
-            compose.onNodeWithContentDescription(localizedLabel(AcAction.TIMER))
+            timerButton()
                 .performScrollTo().assertIsEnabled().performClick()
             compose.onNodeWithText(app.getString(if (powerOn) R.string.control_timer_off else R.string.control_timer_on))
                 .assertIsDisplayed()
             val expectedTimeResource = if (powerOn) R.string.control_expected_off else R.string.control_expected_on
+            val hour = timerPreset(60)
+            hour.assertIsDisplayed().assertIsEnabled().assertIsSelected()
             compose.onNodeWithText(app.getString(expectedTimeResource,
                 app.getString(R.string.control_today_time, "13:31"))).assertIsDisplayed()
             capture("${prefix}_before", dialog = true)
@@ -137,22 +165,29 @@ class SkyworthTimer670RoborazziTest {
                 compose.mainClock.autoAdvance = true
                 compose.waitForIdle()
             }
-            compose.onNodeWithContentDescription(app.getString(R.string.control_timer_duration))
-                .performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(48f)) }
-            reading.assertTextEquals(localizedTimerDurationLabel(1440))
-            compose.onNodeWithContentDescription(app.getString(R.string.control_extend_timer)).assertIsNotEnabled()
-            compose.onNodeWithText(app.getString(expectedTimeResource,
-                app.getString(R.string.control_tomorrow_time, "12:31"))).assertIsDisplayed()
+            val tomorrow = app.getString(expectedTimeResource, app.getString(R.string.control_tomorrow_time, "12:31"))
+            val confirm = compose.onNodeWithText(app.getString(R.string.control_set_timer))
+            fun assertFullDay() {
+                val duration = localizedTimerDurationLabel(1440, app)
+                reading.assertIsDisplayed().assertTextEquals(duration)
+                slider.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, duration))
+                assertEquals(48f, slider.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current)
+                plus.assertIsDisplayed().assertIsNotEnabled()
+                minus.assertIsDisplayed().assertIsEnabled()
+                hour.assertIsNotSelected()
+                compose.onNodeWithText(tomorrow).assertIsDisplayed()
+                confirm.assertIsDisplayed().assertIsEnabled()
+            }
+            slider.performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(48f)) }
+            assertFullDay()
             assertTrue(sent.isEmpty())
             capture("${prefix}_selected", dialog = true)
-            compose.onNodeWithText(app.getString(R.string.control_set_timer)).assertIsEnabled().performClick()
-            compose.waitUntil(5_000) {
-                vm.acState.value.timerMinutes == 1440 && !vm.isTransmitting.value &&
-                    compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty()
-            }
+            confirm.performClick()
+            assertStoredTimer(1440)
             compose.runOnIdle {
                 val signal = sent.single() as IrSignal.Raw
                 val bytes = SkyworthTimer670Fixture.decode(intArrayOf(signal.frequencyHz) + signal.patternMicros)
+                assertEquals(if (powerOn) 0x20 else 0x40, bytes[3] and 0x60)
                 assertEquals(24, bytes[7])
                 assertEquals(0, bytes[8] and 0x3f)
                 assertEquals(bytes.take(13).sum() and 0xff, bytes[13])
@@ -160,11 +195,67 @@ class SkyworthTimer670RoborazziTest {
                 assertEquals(powerOn, vm.acState.value.powerOn)
                 assertNull(vm.operationError.value)
             }
-            compose.onAllNodesWithText(localizedTimerDurationLabel(1440), useUnmergedTree = true)
-                .onFirst().performScrollTo().assertIsDisplayed()
             capture("${prefix}_sent")
+
+            timerButton().performClick()
+            assertFullDay()
+            hour.performClick().assertIsSelected()
+            reading.assertTextEquals(localizedTimerDurationLabel(60, app))
+            capture("${prefix}_editing", dialog = true)
+            // Dismiss on the scrim without submitting the draft.
+            compose.onNode(isDialog()).performTouchInput { click(Offset(centerX, height * .1f)) }
+            assertStoredTimer(1440)
+            assertEquals(1, sent.size)
+
+            timerButton().performClick()
+            assertFullDay()
+            capture("${prefix}_reopened", dialog = true)
+            slider.performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(0f)) }
+            val disabled = app.getString(R.string.control_disable_timer)
+            reading.assertTextEquals(disabled)
+            slider.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, disabled))
+            assertEquals(0f, slider.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current)
+            minus.assertIsNotEnabled()
+            plus.assertIsEnabled()
+            hour.assertIsNotSelected()
+            compose.onNodeWithText(tomorrow).assertDoesNotExist()
+            confirm.assertDoesNotExist()
+            val disable = compose.onNode(hasText(disabled) and hasClickAction() and hasAnyAncestor(isDialog()))
+            disable.assertIsDisplayed().assertIsEnabled()
+            assertEquals(1, sent.size)
+            capture("${prefix}_zero", dialog = true)
+            disable.performClick()
+            assertStoredTimer(0)
+            assertEquals(2, sent.size)
+            val cancel = sent.last() as IrSignal.Raw
+            assertArrayEquals(SkyworthTimer670Fixture.frame(0, if (powerOn) 0x20 else 0x40),
+                intArrayOf(cancel.frequencyHz) + cancel.patternMicros)
+            capture("${prefix}_disabled")
         } finally {
             compose.runOnIdle { store.clear() }
+            scope.cancel()
+            repository.close()
+        }
+    }
+
+    private fun timerPreset(minutes: Int) = compose.onNode(
+        hasText(localizedTimerDurationLabel(minutes, app)) and
+            SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton) and hasAnyAncestor(isDialog())
+    )
+
+    private fun timerButton(unmerged: Boolean = false) = compose.onNode(
+        hasContentDescription(localizedLabel(AcAction.TIMER, app)) and
+            SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button) and hasClickAction(),
+        useUnmergedTree = unmerged
+    )
+
+    private fun assertTimerState(minutes: Int) {
+        val duration = if (minutes > 0) localizedTimerDurationLabel(minutes, app) else app.getString(R.string.control_disabled)
+        val state = app.getString(R.string.screen_setting_state, app.getString(R.string.screen_setting), duration)
+        timerButton().performScrollTo()
+        for (unmerged in listOf(false, true)) {
+            timerButton(unmerged).assertIsDisplayed().assertIsEnabled()
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, state))
         }
     }
 
