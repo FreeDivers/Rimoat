@@ -48,6 +48,48 @@
 - English
 - 日本語
 
+## 工程结构与本地存储
+
+Rimoat 采用纯离线 11 模块分层架构（见 [settings.gradle.kts](settings.gradle.kts)，依赖方向由 `ModuleBoundaryTest` 校验）：
+
+- **核心层**（自底向上单向依赖）：`:core-model`（领域模型与纯业务单测）、`:core-i18n`（多语言资源与本地化封装）、`:core-ir`（内置/USB/串口/音频发射与红外接收学习）、`:core-data`（Room 数据库、码库查询、备份/撤销与命令执行）、`:core-ui`（MD3E 主题、动效原语与通用组件）。
+- **特性层**（仅依赖核心层，彼此隔离）：`:feature-home`（首页、搜索与筛选）、`:feature-control`（通用/空调遥控面板、状态校准与单键修复）、`:feature-pairing`（离线码库匹配与反馈推荐）、`:feature-learning`（自定义红外学习向导）、`:feature-widget`（Jetpack Glance 桌面小组件与配置页）。
+- **应用入口**：`:app`（Koin 依赖图 `AppModules`、`MainActivity`、Navigation 3 导航、设置页、桌面快捷方式、离线资产 `app/src/main/assets/`、原生 `cpp/` 与集成/Roborazzi 测试）。
+
+本地数据完全保存在设备端，无云端服务：
+
+- **Room 数据库（`rimoat.db`，WAL 模式）**：遥控器、回收站、房间与存储元数据的权威存储；旧版 JSON 文件在首次升级时由 `LegacyJsonToRoomMigrator` 原子迁移入库。
+- **离线只读码库资产**：`app/src/main/assets/` 下的 `catalog_v1.db`、`ac_states.db`、`ac_index.json`、`ac_features.json`（其中 `.db` 与 `.so` 经 Git LFS 跟踪）。
+- **JSON 与轻量偏好**：外部备份（`RemoteBackup` JSON v2，导出前执行与导入一致的容量与往返校验；另支持 Flipper `.ir` / Pronto Hex / LIRC 导入导出）、导入撤销快照（`migration/before-import.json`）、追加式命令日志（`remote-commands.json` + `.log`）、小组件配置（`widgets.json`）、串口配置（`serial_ir.json`）、学习草稿（`wizard-drafts/`）以及 `SharedPreferences`（外观、冷启动、触控板、发射源与 Android 12 及以下语言）。
+
+详细界面规范与外设协议分别见 [DESIGN.md](DESIGN.md) 与 [docs/USB_IR_PROTOCOLS.md](docs/USB_IR_PROTOCOLS.md)。
+
+## 构建与验证
+
+构建环境需要 JDK 21、Android SDK（`compileSdk 37.1`、`minSdk 24`、`targetSdk 35`）、NDK `27.2.12479018`、CMake `3.22.1` 及 Git LFS 资产（克隆后执行 `git lfs pull`）。Windows 下可将 `./gradlew` 替换为 `.\gradlew.bat`：
+
+```bash
+# 构建 Debug APK
+./gradlew :app:assembleDebug --console=plain -q
+
+# 运行纯模块单元测试（例如 core-model）
+./gradlew :core-model:testDebugUnitTest --console=plain -q
+
+# 定向运行应用层单元测试
+./gradlew :app:testDebugUnitTest --tests 'org.qinyan.rimoat.ModuleBoundaryTest' --console=plain -q
+
+# 本地 Roborazzi 无损 WebP 视觉验证（基准图位于本地被忽略的 app/src/test/screenshots/）
+./gradlew :app:verifyRoborazziDebug --tests 'org.qinyan.rimoat.ui.screens.HomeSearchDiscoveryRoborazziTest' --console=plain -q
+
+# 运行与 GitHub Actions PR / 发布门禁一致的核心回归套件（静态审计 + 选定功能单测 + XML 命中校验）
+python -B tools/core_regression_suite.py
+
+# 单独运行静态审计
+python -B tools/audit_i18n.py
+python -B tools/audit_public_files.py
+python -B tools/test_release_workflow.py
+```
+
 ## 参与共建
 
 欢迎通过 [GitHub Issues](https://github.com/FreeDivers/Rimoat/issues) 或 [Pull Requests](https://github.com/FreeDivers/Rimoat/pulls) 为项目提供意见与建议，共同完善 Rimoat。

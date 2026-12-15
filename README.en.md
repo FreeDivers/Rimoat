@@ -48,6 +48,48 @@
 - English
 - 日本語
 
+## Project Architecture & Local Storage
+
+Rimoat is structured as an offline-first 11-module layered Android project (see [settings.gradle.kts](settings.gradle.kts), with layer boundaries enforced by `ModuleBoundaryTest`):
+
+- **Core layers** (strictly bottom-up dependencies): `:core-model` (domain models and pure JVM unit tests), `:core-i18n` (localized string resources and formatting), `:core-ir` (built-in/USB/serial/audio transmitters and IR receiver learning), `:core-data` (Room database, offline catalog queries, backup/undo, and command execution), and `:core-ui` (MD3E theme tokens, motion primitives, and shared components).
+- **Feature layers** (depend only on core layers, isolated from each other): `:feature-home` (library, search, and cascading filters), `:feature-control` (remote/AC panels, AC state calibration, and single-button repair), `:feature-pairing` (offline catalog code matching and recommendation), `:feature-learning` (custom remote learning wizard), and `:feature-widget` (Jetpack Glance home screen widgets and configuration).
+- **Application entry**: `:app` (Koin dependency graph in `AppModules`, `MainActivity`, Navigation 3 `AppNavHost`, Settings, launcher shortcuts, offline assets under `app/src/main/assets/`, native `cpp/`, and integration/Roborazzi tests).
+
+All data stays local on the device with no cloud dependency:
+
+- **Room database (`rimoat.db`, WAL mode)**: authoritative store for remotes, trash, rooms, and storage metadata; legacy file-based JSON data is migrated atomically once via `LegacyJsonToRoomMigrator`.
+- **Bundled read-only offline catalogs**: `catalog_v1.db`, `ac_states.db`, `ac_index.json`, and `ac_features.json` under `app/src/main/assets/` (`.db` and `.so` binaries tracked via Git LFS).
+- **JSON files & lightweight preferences**: external backups (`RemoteBackup` JSON v2 with import-parity export preflight, plus Flipper `.ir` / Pronto Hex / LIRC exchange), import undo snapshots (`migration/before-import.json`), append-only command journal (`remote-commands.json` + `.log`), widget bindings (`widgets.json`), serial IR settings (`serial_ir.json`), learning drafts (`wizard-drafts/`), and `SharedPreferences` (theme/portable prefs, cold-start launch, touchpad, transmitter/USB policy, and Android ≤12 language).
+
+See [DESIGN.md](DESIGN.md) for UI/widget guidelines and [docs/USB_IR_PROTOCOLS.md](docs/USB_IR_PROTOCOLS.md) for external USB/serial IR protocol details.
+
+## Build & Verification
+
+Building requires JDK 21, Android SDK (`compileSdk 37.1`, `minSdk 24`, `targetSdk 35`), NDK `27.2.12479018`, CMake `3.22.1`, and Git LFS assets (`git lfs pull`). On Windows, replace `./gradlew` with `.\gradlew.bat`:
+
+```bash
+# Build Debug APK
+./gradlew :app:assembleDebug --console=plain -q
+
+# Run pure module unit tests (e.g., core-model)
+./gradlew :core-model:testDebugUnitTest --console=plain -q
+
+# Run targeted app unit tests
+./gradlew :app:testDebugUnitTest --tests 'org.qinyan.rimoat.ModuleBoundaryTest' --console=plain -q
+
+# Run local Roborazzi lossless WebP UI verification (baselines live in gitignored app/src/test/screenshots/)
+./gradlew :app:verifyRoborazziDebug --tests 'org.qinyan.rimoat.ui.screens.HomeSearchDiscoveryRoborazziTest' --console=plain -q
+
+# Run the shared CI core regression suite used by PR and tag-release workflows
+python -B tools/core_regression_suite.py
+
+# Run static audits individually
+python -B tools/audit_i18n.py
+python -B tools/audit_public_files.py
+python -B tools/test_release_workflow.py
+```
+
 ## Contributing
 
 Feedback, suggestions, and contributions are welcome via [GitHub Issues](https://github.com/FreeDivers/Rimoat/issues) and [Pull Requests](https://github.com/FreeDivers/Rimoat/pulls).
