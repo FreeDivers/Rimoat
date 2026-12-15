@@ -69,7 +69,7 @@ class HardwareStateRegressionTest {
             val audio = context.receivers.single { it.filter.hasAction(Intent.ACTION_HEADSET_PLUG) }
             assertTrue(audio.flags and ContextCompat.RECEIVER_NOT_EXPORTED != 0)
             audio.receiver.onReceive(context, Intent(Intent.ACTION_HEADSET_PLUG).putExtra("state", 1))
-            assertTrue(manager.audioTransmitter.isReady.value)
+            assertFalse(manager.audioTransmitter.isReady.value)
             audio.receiver.onReceive(context, Intent(Intent.ACTION_HEADSET_PLUG).putExtra("state", 0))
             assertFalse(manager.audioTransmitter.isReady.value)
         } finally {

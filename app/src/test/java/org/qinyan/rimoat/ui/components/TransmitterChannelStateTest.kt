@@ -47,6 +47,22 @@ class TransmitterChannelStateTest {
         assertEquals(ChannelStatus.USB_PERMISSION_REQUIRED, state.status)
     }
 
+    @Test fun audioRequiresOneDetectedOutputAndExplicitConfirmation() {
+        fun audio(available: Boolean, multiple: Boolean = false) = transmitterChannels(
+            if (available) setOf(TransmitterType.AUDIO) else emptySet(),
+            TransmitterType.AUDIO, emptyList(), SerialIrSettings(), true,
+            audioDetected = !multiple, multipleAudioOutputs = multiple
+        ).single { it.type == TransmitterType.AUDIO }
+
+        val pending = audio(available = false)
+        assertTrue(pending.needsAttention)
+        assertTrue(pending.selected)
+        assertFalse(pending.available)
+        assertEquals(ChannelStatus.AUDIO_CONFIRMATION_REQUIRED, pending.status)
+        assertEquals(ChannelStatus.AUDIO_MULTIPLE_OUTPUTS, audio(available = false, multiple = true).status)
+        assertEquals(ChannelStatus.AUDIO_CONNECTED, audio(available = true).status)
+    }
+
     @Test fun aDisconnectedManualChoiceIsNotHiddenAmongCollapsedChannels() {
         val state = channels(selected = TransmitterType.USB_ELKSMART)
             .single { it.type == TransmitterType.USB_ELKSMART }

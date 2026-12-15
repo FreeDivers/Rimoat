@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="audio_ir_pending_heading">音声出力を検出</string>
+    <string name="audio_ir_pending">タップして赤外線アダプターを確認</string>
+    <string name="audio_ir_confirmed">赤外線アダプターを確認済み</string>
+    <string name="audio_ir_title">赤外線アダプターを接続しましたか？</string>
+    <string name="audio_ir_message">専用の音声端子用赤外線アダプターを接続した場合のみ確認してください。通常のイヤホンでは大きな高音が鳴る恐れがあります。確認は今回の接続に限り有効です。</string>
+    <string name="audio_ir_confirm">使用する</string>
+    <string name="audio_ir_confirmation_required">送信チャンネルで赤外線アダプターを確認してから再試行してください</string>
+    <string name="audio_ir_multiple_outputs">他の有線オーディオ機器を取り外してから赤外線アダプターを確認してください</string>
+    <string name="audio_ir_route_changed">音声出力が変わりました。接続を確認し、赤外線アダプターを再度確認してください</string>
+</resources>

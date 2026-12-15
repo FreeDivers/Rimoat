@@ -128,7 +128,7 @@ class SettingsTransmitterRoborazziTest {
             runBlocking { manager.refreshHardware() }
             composeRule.waitUntil(10_000) {
                 manager.transmitterType.value == TransmitterType.BUILT_IN &&
-                    manager.availableTransmitters.value.any { it.type == TransmitterType.AUDIO }
+                    manager.audioTransmitter.output.value.connection != null
             }
             composeRule.setContent {
                 IrRemoteTheme(darkTheme = false, dynamicColor = false) {
@@ -150,9 +150,19 @@ class SettingsTransmitterRoborazziTest {
             assertEquals(TransmitterType.BUILT_IN, manager.currentTransmitterType())
             capture("transmitter_auto_builtin_with_headset", dialog = true)
 
-            composeRule.onNode(hasText(audioLabel) and hasClickAction()).performClick()
+            val audioOption = composeRule.onNode(hasText(audioLabel) and hasClickAction())
+            val confirmLabel = app.getString(R.string.audio_ir_confirm)
+            audioOption.assertIsNotSelected().performScrollTo().performClick()
+            composeRule.onNodeWithText(app.getString(R.string.audio_ir_message)).assertIsDisplayed()
+            captureConfirmation(app, "transmitter_audio_confirmation")
+            composeRule.onNodeWithText(app.getString(R.string.control_cancel)).performClick()
+            assertEquals(ChannelChoice.Auto, manager.channelChoice.value)
+            assertFalse(manager.audioTransmitter.isReady.value)
+            audioOption.performClick()
+            composeRule.onNodeWithText(confirmLabel).assertIsEnabled().performTouchInput { click() }
             composeRule.waitUntil(10_000) { manager.transmitterType.value == TransmitterType.AUDIO }
-            composeRule.onNode(hasText(audioLabel) and hasClickAction()).assertIsSelected()
+            audioOption.assertIsSelected().assert(hasText(app.getString(R.string.audio_ir_confirmed)))
+            assertTrue(manager.audioTransmitter.isReady.value)
             composeRule.onNode(hasText(audioLabel) and !hasClickAction()).assertIsDisplayed()
             assertEquals(TransmitterType.AUDIO, manager.currentTransmitterType())
             capture("transmitter_manual_audio_with_builtin", dialog = true)
@@ -162,7 +172,18 @@ class SettingsTransmitterRoborazziTest {
             composeRule.onNode(hasText(autoLabel) and hasClickAction()).assertIsSelected()
             composeRule.onNode(hasText(builtInLabel) and !hasClickAction()).assertIsDisplayed()
             assertNull(manager.selectedTransmitterType.value)
+            assertFalse(manager.audioTransmitter.isReady.value)
             assertEquals(TransmitterType.BUILT_IN, manager.currentTransmitterType())
+            audioOption.performScrollTo().performClick()
+            shadowOf(audioManager).setOutputDevices(
+                listOf(AudioDeviceInfoBuilder.newBuilder().setType(AudioDeviceInfo.TYPE_USB_HEADSET).build())
+            )
+            runBlocking { manager.refreshHardware() }
+            composeRule.onNodeWithText(confirmLabel).assertIsNotEnabled().performTouchInput { click() }
+            composeRule.onNodeWithText(app.getString(R.string.audio_ir_route_changed)).assertIsDisplayed()
+            assertEquals(ChannelChoice.Auto, manager.channelChoice.value)
+            captureConfirmation(app, "transmitter_audio_connection_changed")
+            composeRule.onNodeWithText(app.getString(R.string.control_cancel)).performClick()
         } finally {
             manager.release()
             runBlocking { scope.coroutineContext[Job]!!.cancelAndJoin() }
@@ -240,13 +261,13 @@ class SettingsTransmitterRoborazziTest {
             composeRule.onNodeWithText(demoLabel).assertIsDisplayed()
             capture("settings_transmitter_after", dialog = false)
 
-            // Switch to an available physical channel and verify Settings updates its displayed value.
+            // Settings must keep the previous choice until explicit confirmation.
             shadowOf(audioManager).setOutputDevices(
                 listOf(AudioDeviceInfoBuilder.newBuilder().setType(AudioDeviceInfo.TYPE_WIRED_HEADSET).build())
             )
             runBlocking { transmitterManager.refreshHardware() }
             composeRule.waitUntil(10_000) {
-                transmitterManager.availableTransmitters.value.any { it.type == TransmitterType.AUDIO }
+                transmitterManager.audioTransmitter.output.value.connection != null
             }
             composeRule.onNodeWithText(channelTitle).performClick()
             composeRule.waitForIdle()
@@ -261,6 +282,8 @@ class SettingsTransmitterRoborazziTest {
                 .performScrollTo()
                 .assertIsDisplayed()
                 .performClick()
+            assertEquals(ChannelChoice.Demo, transmitterManager.channelChoice.value)
+            composeRule.onNodeWithText(app.getString(R.string.audio_ir_confirm)).performClick()
             composeRule.waitUntil(10_000) {
                 transmitterManager.transmitterType.value == TransmitterType.AUDIO
             }
@@ -309,6 +332,64 @@ class SettingsTransmitterRoborazziTest {
             (if (dialog) composeRule.onNode(isDialog()) else composeRule.onRoot()).captureRoboImage(
                 "src/test/screenshots/$name.webp", roborazziOptions = screenshotOptions
             )
+        }
+    }
+
+    private fun captureConfirmation(app: Application, name: String) {
+        screenshotChecks.checkSucceeds {
+            composeRule.onNode(isDialog() and hasAnyDescendant(hasText(app.getString(R.string.audio_ir_title))))
+                .captureRoboImage("src/test/screenshots/$name.webp", roborazziOptions = screenshotOptions)
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-w320dp-h891dp-mdpi")
+    @OptIn(ExperimentalMaterial3Api::class)
+    fun narrowLargeAudioConfirmationStaysReachableAfterReconnectingUsb() {
+        RuntimeEnvironment.setFontScale(2f)
+        val app = RuntimeEnvironment.getApplication()
+        AppStrings.initialize(app)
+        val am = app.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val headset = AudioDeviceInfoBuilder.newBuilder().setType(AudioDeviceInfo.TYPE_USB_HEADSET).build()
+        shadowOf(am).setOutputDevices(listOf(headset))
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val manager = IrTransmitterManager(app, scope)
+        manager.selectTransmitterType(TransmitterType.AUDIO)
+        try {
+            runBlocking { manager.refreshHardware() }
+            composeRule.setContent {
+                IrRemoteTheme(darkTheme = true, dynamicColor = false) {
+                    TransmitterSelectionBottomSheet(manager, rememberModalBottomSheetState(skipPartiallyExpanded = true), {})
+                }
+            }
+            assertEquals(2f, app.resources.configuration.fontScale)
+            val pending = composeRule.onNodeWithText(app.getString(R.string.audio_ir_pending))
+            pending.performScrollTo().assertIsDisplayed().assertIsSelected()
+            capture("transmitter_audio_pending_dark_320_200", dialog = true)
+            pending.performClick()
+            composeRule.onNodeWithText(app.getString(R.string.audio_ir_message)).assertIsDisplayed()
+            val confirm = composeRule.onNodeWithText(app.getString(R.string.audio_ir_confirm))
+            confirm.assertIsDisplayed().assertIsEnabled()
+            composeRule.onNodeWithText(app.getString(R.string.control_cancel)).assertIsDisplayed()
+            captureConfirmation(app, "transmitter_audio_confirmation_dark_320_200")
+            confirm.performClick()
+            composeRule.waitUntil(10_000) { manager.audioTransmitter.isReady.value }
+            composeRule.onNodeWithText(app.getString(R.string.audio_ir_confirmed)).performScrollTo().assertIsSelected()
+            capture("transmitter_audio_confirmed_dark_320_200", dialog = true)
+            shadowOf(am).setOutputDevices(emptyList())
+            runBlocking { manager.refreshHardware() }
+            assertFalse(manager.audioTransmitter.isReady.value)
+            composeRule.waitUntil(10_000) { !manager.isReady.value }
+            composeRule.onNodeWithText(app.getString(R.string.control_current_not_ready)).performScrollTo().assertIsDisplayed()
+            capture("transmitter_audio_unplugged_dark_320_200", dialog = true)
+            shadowOf(am).setOutputDevices(listOf(headset))
+            runBlocking { manager.refreshHardware() }
+            pending.performScrollTo().assertIsDisplayed()
+            assertFalse(manager.audioTransmitter.isReady.value)
+            assertNull(manager.lastTransmitLog.value)
+        } finally {
+            manager.release()
+            runBlocking { scope.coroutineContext[Job]!!.cancelAndJoin() }
         }
     }
 

@@ -44,8 +44,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import org.qinyan.rimoat.hardware.ChannelChoice
 import org.qinyan.rimoat.hardware.IrTransmitterManager
 import org.qinyan.rimoat.hardware.TransmitterType
+import org.qinyan.rimoat.hardware.audio.AudioConnection
 import org.qinyan.rimoat.ui.motion.AppMotion
 import org.qinyan.rimoat.ui.motion.ExpandSection
+import org.qinyan.rimoat.ui.motion.MotionAlertDialog
+import org.qinyan.rimoat.ui.motion.StateSwap
 import org.qinyan.rimoat.ui.motion.ProvideExpandScrollHost
 import org.qinyan.rimoat.ui.motion.animateLayoutChange
 import org.qinyan.rimoat.ui.motion.expandScrollAnchor
@@ -66,6 +69,8 @@ fun TransmitterSelectionBottomSheet(
 ) {
     var showSerialSettings by rememberSaveable { mutableStateOf(false) }
     var showUnavailable by rememberSaveable { mutableStateOf(false) }
+    var pendingAudio by remember(transmitterManager) { mutableStateOf<AudioConnection?>(null) }
+    val audioOutput by transmitterManager.audioTransmitter.output.collectAsStateWithLifecycle()
     val currentActive by transmitterManager.transmitterType.collectAsStateWithLifecycle()
     val ready by transmitterManager.isReady.collectAsStateWithLifecycle()
     val channelChoice by transmitterManager.channelChoice.collectAsStateWithLifecycle()
@@ -78,15 +83,21 @@ fun TransmitterSelectionBottomSheet(
     val context = androidx.compose.ui.platform.LocalContext.current
     val demoSelected = channelChoice == ChannelChoice.Demo
     val automatic = channelChoice == ChannelChoice.Auto
-    val availableTypes = remember(available) { available.map { it.type }.toSet() }
-    val channels = remember(availableTypes, manualSelection, demoSelected, usbDevices, serialSettings, serialSettingsLoaded) {
+    val availableTypes = remember(available, audioOutput) {
+        // Derive both audio rows from the same connection snapshot during hot-plug changes.
+        val types = available.map { it.type }.toSet() - TransmitterType.AUDIO
+        if (audioOutput.confirmed) types + TransmitterType.AUDIO else types
+    }
+    val channels = remember(availableTypes, manualSelection, audioOutput, usbDevices, serialSettings, serialSettingsLoaded) {
         transmitterChannels(
             availableTypes, manualSelection.takeUnless { demoSelected },
-            usbDevices, serialSettings, serialSettingsLoaded
+            usbDevices, serialSettings, serialSettingsLoaded,
+            audioDetected = audioOutput.connection != null, multipleAudioOutputs = audioOutput.multiple
         )
     }
     val usable = channels.filter { it.available }
-    val attention = channels.filter { it.needsAttention }
+    val audioPending = channels.find { it.status == ChannelStatus.AUDIO_CONFIRMATION_REQUIRED }
+    val attention = channels.filter { it.needsAttention && it != audioPending }
     val unavailable = channels.filter { !it.available && !it.needsAttention }
     val inlineSerialSettings = attention.any { it.type == TransmitterType.USB_SERIAL }
     val select: (ChannelChoice) -> Unit = remember(transmitterManager, haptic, context) {
@@ -131,6 +142,19 @@ fun TransmitterSelectionBottomSheet(
                                     onPermission = transmitterManager::requestUsbPermission)
                             }
                         }
+                    }
+                    if (audioPending != null) {
+                        SectionHeader(
+                            text = stringResource(R.string.audio_ir_pending_heading),
+                            modifier = Modifier.padding(start = 4.dp, top = 8.dp)
+                        )
+                        ChannelChoice(
+                            title = stringResource(audioPending.type.titleRes()),
+                            icon = channelIcon(audioPending.type),
+                            selected = audioPending.selected,
+                            description = stringResource(audioPending.status.labelRes),
+                            onClick = { pendingAudio = audioOutput.connection }
+                        )
                     }
                     SectionHeader(
                         text = stringResource(R.string.control_demo_heading),
@@ -254,6 +278,60 @@ fun TransmitterSelectionBottomSheet(
     if (showSerialSettings) {
         SerialIrSettingsDialog(transmitterManager) { showSerialSettings = false }
     }
+    pendingAudio?.let { connection ->
+        AudioAccessoryDialog(
+            valid = connection === audioOutput.connection,
+            onConfirm = {
+                org.qinyan.rimoat.ui.HapticHelper.performSelection(haptic, context)
+                transmitterManager.confirmAudioAccessory(connection)
+            },
+            onDismiss = { pendingAudio = null }
+        )
+    }
+}
+
+@Composable
+private fun AudioAccessoryDialog(valid: Boolean, onConfirm: suspend () -> Boolean, onDismiss: () -> Unit) {
+    var confirming by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    MotionAlertDialog(
+        onDismissRequest = { if (!confirming) onDismiss() },
+        title = {
+            SilenceWindowClickSounds()
+            Text(stringResource(R.string.audio_ir_title))
+        },
+        text = {
+            StateSwap(target = valid, modifier = Modifier.verticalScroll(rememberScrollState())) { current ->
+                Text(
+                    stringResource(if (current) R.string.audio_ir_message else R.string.audio_ir_route_changed),
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    if (!confirming && valid) {
+                        confirming = true
+                        scope.launch {
+                            try { if (onConfirm()) onDismiss() } finally { confirming = false }
+                        }
+                    }
+                },
+                enabled = valid && !confirming,
+                modifier = Modifier.heightIn(min = 48.dp),
+                shapes = ButtonDefaults.shapes()
+            ) { Text(stringResource(R.string.audio_ir_confirm)) }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                enabled = !confirming,
+                modifier = Modifier.heightIn(min = 48.dp),
+                shapes = ButtonDefaults.shapes()
+            ) { Text(stringResource(R.string.control_cancel)) }
+        }
+    )
 }
 
 @Composable

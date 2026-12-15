@@ -8,7 +8,9 @@ import org.qinyan.rimoat.hardware.serial.SerialIrModule
 import org.qinyan.rimoat.hardware.serial.SerialIrSettings
 
 internal enum class ChannelStatus(@param:StringRes val labelRes: Int) {
-    AUDIO_CONNECTED(R.string.control_audio_connected),
+    AUDIO_CONNECTED(R.string.audio_ir_confirmed),
+    AUDIO_CONFIRMATION_REQUIRED(R.string.audio_ir_pending),
+    AUDIO_MULTIPLE_OUTPUTS(R.string.audio_ir_multiple_outputs),
     AVAILABLE(R.string.control_available),
     WAITING_PERMISSION(R.string.control_waiting_system_permission),
     PERMISSION_DENIED(R.string.control_permission_denied),
@@ -29,7 +31,10 @@ internal data class TransmitterChannelState(
     val devices: List<UsbAccessState>
 ) {
     // An unplugged manual selection must remain visible so the user can recover.
-    val needsAttention: Boolean get() = !available && (selected || devices.isNotEmpty())
+    val needsAttention: Boolean get() = !available && (
+        selected || devices.isNotEmpty() || status == ChannelStatus.AUDIO_CONFIRMATION_REQUIRED ||
+            status == ChannelStatus.AUDIO_MULTIPLE_OUTPUTS
+        )
 }
 
 internal fun transmitterChannels(
@@ -37,7 +42,9 @@ internal fun transmitterChannels(
     selectedType: TransmitterType?,
     usbDevices: List<UsbAccessState>,
     serialSettings: SerialIrSettings,
-    serialSettingsLoaded: Boolean
+    serialSettingsLoaded: Boolean,
+    audioDetected: Boolean = false,
+    multipleAudioOutputs: Boolean = false
 ): List<TransmitterChannelState> = listOf(
     TransmitterType.USB_TIQIAA,
     TransmitterType.USB_ELKSMART,
@@ -50,6 +57,8 @@ internal fun transmitterChannels(
     val devices = usbDevices.filter { it.transmitterType == type }
     val status = when {
         available && type == TransmitterType.AUDIO -> ChannelStatus.AUDIO_CONNECTED
+        type == TransmitterType.AUDIO && multipleAudioOutputs -> ChannelStatus.AUDIO_MULTIPLE_OUTPUTS
+        type == TransmitterType.AUDIO && audioDetected -> ChannelStatus.AUDIO_CONFIRMATION_REQUIRED
         available -> ChannelStatus.AVAILABLE
         devices.any { it.pending } -> ChannelStatus.WAITING_PERMISSION
         devices.any { it.denied } -> ChannelStatus.PERMISSION_DENIED

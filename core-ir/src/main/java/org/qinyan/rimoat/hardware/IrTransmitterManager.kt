@@ -10,7 +10,11 @@ import android.content.IntentFilter
 import android.hardware.usb.UsbManager
 import android.util.Log
 import androidx.core.content.ContextCompat
+import org.qinyan.rimoat.hardware.audio.AudioConnection
 import org.qinyan.rimoat.hardware.audio.AudioIrTransmitter
+import org.qinyan.rimoat.i18n.ErrorAction
+import org.qinyan.rimoat.i18n.UiText
+import org.qinyan.rimoat.i18n.UiTextCarryable
 import org.qinyan.rimoat.hardware.serial.UsbSerialTransmitter
 import org.qinyan.rimoat.hardware.usb.ElkSmartUsbTransmitter
 import org.qinyan.rimoat.hardware.usb.TiqiaaUsbTransmitter
@@ -34,6 +38,10 @@ import kotlinx.coroutines.sync.withLock
 
 enum class TransmitFailureReason(@param:StringRes val labelRes: Int) {
     TRANSMITTER_CHANGED(R.string.msg_transmitter_changed),
+    AUDIO_CONFIRMATION_REQUIRED(R.string.audio_ir_confirmation_required),
+    AUDIO_OUTPUT_MISSING(R.string.msg_audio_output_missing),
+    AUDIO_MULTIPLE_OUTPUTS(R.string.audio_ir_multiple_outputs),
+    AUDIO_ROUTE_CHANGED(R.string.audio_ir_route_changed),
     NO_SIGNALS(R.string.msg_no_signals),
     USB_LEARNING_ACTIVE(R.string.msg_usb_learning_active),
     PERMISSION_DENIED(R.string.error_permission_denied),
@@ -52,6 +60,11 @@ data class TransmitLog(
 )
 
 data class TransmissionReceipt(val simulated: Boolean)
+
+internal class TransmitRouteException(val reason: TransmitFailureReason) : IllegalStateException(), UiTextCarryable {
+    override val uiText = UiText.Resource(reason.labelRes)
+    override val action = ErrorAction.OpenTransmitter
+}
 
 sealed interface ChannelChoice {
     data object Auto : ChannelChoice
@@ -126,6 +139,10 @@ class IrTransmitterManager(
 
     init {
         registerReceivers()
+        scope.launch(Dispatchers.IO) {
+            try { audioTransmitter.watchOutputs(scope) }
+            catch (e: Exception) { Log.w("IrTransmitterManager", "Audio device callback unavailable", e) }
+        }
         if (deferInitialHardwareCheck) {
             scope.launch(Dispatchers.IO) { awaitInitialHardwareCheck() }
         }
@@ -158,11 +175,8 @@ class IrTransmitterManager(
             val aReceiver = object : BroadcastReceiver() {
                 override fun onReceive(ctx: Context?, intent: Intent?) {
                     val state = intent?.getIntExtra("state", -1) ?: -1
-                    if (state == 1) {
-                        audioTransmitter.updateHeadsetPlugged(true)
-                    } else if (state == 0) {
-                        audioTransmitter.updateHeadsetPlugged(false)
-                    }
+                    if (state == 0) audioTransmitter.invalidate()
+                    scope.launch(Dispatchers.IO) { audioTransmitter.refreshState() }
                 }
             }
             ContextCompat.registerReceiver(appContext, aReceiver, audioFilter, ContextCompat.RECEIVER_NOT_EXPORTED)
@@ -212,6 +226,14 @@ class IrTransmitterManager(
         applyChannelChoice(choice == ChannelChoice.Demo, (choice as? ChannelChoice.Hardware)?.type)
     }
 
+    suspend fun confirmAudioAccessory(connection: AudioConnection): Boolean = withContext(Dispatchers.IO) {
+        synchronized(this@IrTransmitterManager) {
+            if (!audioTransmitter.confirm(connection)) return@synchronized false
+            applyChannelChoice(false, TransmitterType.AUDIO)
+            true
+        }
+    }
+
     private fun choiceFor(forced: Boolean, type: TransmitterType?): ChannelChoice = when {
         forced -> ChannelChoice.Demo
         type == null -> ChannelChoice.Auto
@@ -220,6 +242,7 @@ class IrTransmitterManager(
     }
 
     private fun applyChannelChoice(forced: Boolean, type: TransmitterType?) {
+        if (forced || type != TransmitterType.AUDIO) audioTransmitter.clearConfirmation()
         preferences?.edit()?.putBoolean("force_mock", forced)?.putString("selected_type", type?.name)?.apply()
         // Routing and channel pickers observe one complete choice. The legacy fields
         // retain manual selection when callers temporarily enable simulation.
@@ -254,8 +277,8 @@ class IrTransmitterManager(
      * 3. Priority Auto-resolution:
      *    - Supported USB dongles, then serial IR modules
      *    - Native BuiltIn IR
-     *    - 3.5mm Audio IR
      *    - Fallback -> MockIrTransmitter
+     * Audio is manual-only. A saved preference identifies a channel, never an accessory.
      */
     private fun resolveActiveTransmitter(): IrTransmitter {
         val choice = _channelChoice.value
@@ -263,7 +286,6 @@ class IrTransmitterManager(
         val tiqiaaReady = tiqiaaTransmitter.isReady.value
         val elkSmartReady = elkSmartTransmitter.isReady.value
         val serialReady = usbSerialTransmitter.isReady.value
-        val audioReady = audioTransmitter.isReady.value
         val builtInReady = builtInTransmitter.isReady.value
 
         if (choice == ChannelChoice.Demo) return mockTransmitter
@@ -281,7 +303,6 @@ class IrTransmitterManager(
             elkSmartReady -> elkSmartTransmitter
             serialReady -> usbSerialTransmitter
             builtInReady -> builtInTransmitter
-            audioReady -> audioTransmitter
             else -> mockTransmitter
         }
     }
@@ -341,6 +362,19 @@ class IrTransmitterManager(
     suspend fun transmitWithReceipt(
         signals: List<IrSignal>, ownerId: String? = null, expectedType: TransmitterType? = null,
         beforeTransmission: suspend () -> Unit = {}
+    ): Result<TransmissionReceipt> {
+        // A later confirmation must not authorize a send already queued behind another command.
+        val requested = _channelChoice.value
+        return transmitOnRoute(signals, ownerId, expectedType, requested, audioTransmitter.confirmedConnection, beforeTransmission)
+    }
+
+    private suspend fun transmitOnRoute(
+        signals: List<IrSignal>,
+        ownerId: String?,
+        expectedType: TransmitterType?,
+        requested: ChannelChoice,
+        connection: AudioConnection?,
+        beforeTransmission: suspend () -> Unit
     ): Result<TransmissionReceipt> = withContext(Dispatchers.IO) {
         transmitMutex.withLock {
             awaitInitialHardwareCheck()
@@ -348,8 +382,8 @@ class IrTransmitterManager(
             // may still be waiting for its dispatcher after a user changes the
             // channel; a send must never use the previous route in that window.
             val transmitter = resolveActiveTransmitter()
-            if (expectedType != null && transmitter.type != expectedType) {
-                val error = IllegalStateException(AppStrings.get(R.string.msg_transmitter_changed))
+            if (requested != _channelChoice.value || (expectedType != null && transmitter.type != expectedType)) {
+                val error = TransmitRouteException(TransmitFailureReason.TRANSMITTER_CHANGED)
                 signals.firstOrNull()?.let { _lastTransmitLog.value = TransmitLog(
                     transmitterType = transmitter.type, signal = it, isSuccess = false,
                     errorMessage = error.message, ownerId = ownerId,
@@ -372,7 +406,7 @@ class IrTransmitterManager(
                 // Run only after waiting for the global/USB locks, before any physical frame.
                 beforeTransmission()
                 for ((index, signal) in signals.withIndex()) {
-                    val result = transmitOne(transmitter, signal, ownerId)
+                    val result = transmitOne(transmitter, signal, ownerId, connection)
                     if (result.isFailure) return@withLock Result.failure(result.exceptionOrNull()!!)
                     if (index < signals.lastIndex) delay(100)
                 }
@@ -387,13 +421,22 @@ class IrTransmitterManager(
         }
     }
 
-    private suspend fun transmitOne(transmitter: IrTransmitter, signal: IrSignal, ownerId: String?): Result<Unit> {
+    private suspend fun transmitOne(
+        transmitter: IrTransmitter, signal: IrSignal, ownerId: String?, connection: AudioConnection?
+    ): Result<Unit> {
         try {
             val patternHash = (signal as? IrSignal.Raw)?.patternMicros?.contentHashCode()
             android.util.Log.d("IrTransmitterManager", "Routing signal to ${transmitter.type}: $signal, patternHash=$patternHash")
         } catch (_: Throwable) {}
 
-        val result = try { transmitter.transmit(signal) }
+        val result = try {
+            when {
+                resolveActiveTransmitter() !== transmitter ->
+                    Result.failure(TransmitRouteException(TransmitFailureReason.TRANSMITTER_CHANGED))
+                transmitter === audioTransmitter -> audioTransmitter.transmit(signal, connection)
+                else -> transmitter.transmit(signal)
+            }
+        }
         catch (e: CancellationException) { throw e }
         catch (e: Exception) { Result.failure(e) }
 
@@ -410,6 +453,7 @@ class IrTransmitterManager(
             ownerId = ownerId,
             failureReason = result.exceptionOrNull()?.let { error ->
                 when (error) {
+                    is TransmitRouteException -> error.reason
                     is SecurityException -> TransmitFailureReason.PERMISSION_DENIED
                     else -> TransmitFailureReason.HARDWARE_ERROR
                 }
@@ -421,6 +465,7 @@ class IrTransmitterManager(
     }
 
     fun release() {
+        audioTransmitter.release()
         if (usbPermissionsLazy.isInitialized()) {
             try { usbPermissionsLazy.value.close() } catch (_: Exception) {}
         }

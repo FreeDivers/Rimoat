@@ -27,6 +27,7 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.qinyan.rimoat.hardware.audio.FakeAudioTrackShadow
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
@@ -35,7 +36,7 @@ import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.AudioDeviceInfoBuilder
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = Application::class, shadows = [FakeConsumerIrManager::class])
+@Config(sdk = [35], application = Application::class, shadows = [FakeConsumerIrManager::class, FakeAudioTrackShadow::class])
 @OptIn(ExperimentalCoroutinesApi::class)
 class IrTransmitterManagerMultiSourceTest {
     @org.junit.Before
@@ -103,7 +104,9 @@ class IrTransmitterManagerMultiSourceTest {
         try {
             manager.refreshHardware()
             assertTrue(manager.builtInTransmitter.isReady.value)
-            assertTrue(manager.audioTransmitter.isReady.value)
+            assertNotNull(manager.audioTransmitter.output.value.connection)
+            assertFalse(manager.audioTransmitter.isReady.value)
+            assertFalse(manager.audioTransmitter in manager.availableTransmitters.value)
             assertEquals(TransmitterType.BUILT_IN, manager.currentTransmitterType())
             assertEquals(TransmitterType.BUILT_IN, manager.activeTransmitter.value.type)
 
@@ -128,11 +131,13 @@ class IrTransmitterManagerMultiSourceTest {
         val manager = IrTransmitterManager(app, scope)
         try {
             manager.refreshHardware()
-            manager.selectTransmitterType(TransmitterType.AUDIO)
+            assertTrue(manager.confirmAudioAccessory(requireNotNull(manager.audioTransmitter.output.value.connection)))
+            assertTrue(manager.audioTransmitter.isReady.value)
             assertEquals(TransmitterType.AUDIO, manager.currentTransmitterType())
             assertEquals(TransmitterType.AUDIO, manager.activeTransmitter.value.type)
 
             manager.selectTransmitterType(null)
+            assertFalse(manager.audioTransmitter.isReady.value)
             assertEquals(TransmitterType.BUILT_IN, manager.currentTransmitterType())
             assertEquals(TransmitterType.BUILT_IN, manager.activeTransmitter.value.type)
         } finally {
@@ -142,16 +147,78 @@ class IrTransmitterManagerMultiSourceTest {
     }
 
     @Test
-    fun autoFallsBackToWiredAudioWhenBuiltInIrIsUnavailable() = runTest {
+    fun regularHeadsetsOnlyAllowSimulationAndManualSelectionDoesNotConfirmAnAccessory() = runTest {
         val app = configureWiredAudio(hasEmitter = false)
+        FakeAudioTrackShadow.resetCounts()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
-        val manager = IrTransmitterManager(app, scope)
+        var confirmations = 0
+        val manager = IrTransmitterManager(app, scope) { confirmations++ }
+        try {
+            manager.mockTransmitter.simulateDelayMs = 0
+            val am = app.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            val signals = listOf(IrSignal.Nec(0, 1))
+            for (type in listOf(AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_USB_HEADSET)) {
+                shadowOf(am).setOutputDevices(listOf(AudioDeviceInfoBuilder.newBuilder().setType(type).build()))
+                manager.setChannelChoice(ChannelChoice.Auto)
+                manager.refreshHardware()
+                assertFalse(manager.builtInTransmitter.isReady.value)
+                assertFalse(manager.audioTransmitter.isReady.value)
+                assertEquals(TransmitterType.MOCK, manager.currentTransmitterType())
+                assertEquals(TransmitterType.MOCK, manager.activeTransmitter.value.type)
+                assertTrue(manager.transmitWithReceipt(signals).getOrThrow().simulated)
+                manager.selectTransmitterType(TransmitterType.AUDIO)
+                assertFalse(manager.isReady.value)
+                assertTrue(manager.transmitWithReceipt(signals, "widget:1").isFailure)
+                assertEquals(TransmitFailureReason.AUDIO_CONFIRMATION_REQUIRED, manager.lastTransmitLog.value?.failureReason)
+                assertEquals("widget:1", manager.lastTransmitLog.value?.ownerId)
+            }
+            assertEquals(0, confirmations)
+            assertEquals(0, FakeAudioTrackShadow.writeCount.get())
+        } finally {
+            manager.release()
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun reconnectNeedsFreshConfirmationAndNeverReplaysAWaitingSend() = runBlocking {
+        val app = configureWiredAudio(hasEmitter = false)
+        val am = app.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        shadowOf(am).setStreamMaxVolume(15)
+        am.setStreamVolume(AudioManager.STREAM_MUSIC, 10, 0)
+        shadowOf(am).setNextFocusRequestResponse(AudioManager.AUDIOFOCUS_REQUEST_GRANTED)
+        FakeAudioTrackShadow.resetCounts()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        var confirmations = 0
+        val manager = IrTransmitterManager(app, scope) { confirmations++ }
         try {
             manager.refreshHardware()
-            assertFalse(manager.builtInTransmitter.isReady.value)
-            assertTrue(manager.audioTransmitter.isReady.value)
-            assertEquals(TransmitterType.AUDIO, manager.currentTransmitterType())
-            assertEquals(TransmitterType.AUDIO, manager.activeTransmitter.value.type)
+            val original = requireNotNull(manager.audioTransmitter.output.value.connection)
+            assertTrue(manager.confirmAudioAccessory(original))
+            val signals = listOf(IrSignal.Nec(0, 1))
+            assertFalse(manager.transmitWithReceipt(signals).getOrThrow().simulated)
+            val headset = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).single()
+            val stale = manager.transmitWithReceipt(signals, "widget:1", TransmitterType.AUDIO) {
+                shadowOf(am).removeOutputDevice(headset, true)
+                manager.refreshHardware()
+                assertFalse(manager.audioTransmitter.isReady.value)
+                shadowOf(am).addOutputDevice(headset, true)
+                manager.refreshHardware()
+                assertFalse(manager.confirmAudioAccessory(original))
+                assertFalse(manager.audioTransmitter.isReady.value)
+                assertTrue(manager.confirmAudioAccessory(requireNotNull(manager.audioTransmitter.output.value.connection)))
+            }
+            assertTrue(stale.isFailure)
+            assertEquals(1, FakeAudioTrackShadow.writeCount.get())
+            assertEquals(1, confirmations)
+            assertFalse(manager.transmitWithReceipt(signals).getOrThrow().simulated)
+            assertEquals(2, FakeAudioTrackShadow.writeCount.get())
+            assertEquals(2, confirmations)
+            val switched = manager.transmitWithReceipt(signals) { manager.setChannelChoice(ChannelChoice.Auto) }
+            assertTrue(switched.isFailure)
+            assertEquals(TransmitFailureReason.TRANSMITTER_CHANGED, manager.lastTransmitLog.value?.failureReason)
+            assertEquals(2, FakeAudioTrackShadow.writeCount.get())
+            assertEquals(2, confirmations)
         } finally {
             manager.release()
             scope.cancel()
@@ -201,15 +268,20 @@ class IrTransmitterManagerMultiSourceTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val manager = IrTransmitterManager(app, scope)
         try {
-            manager.setChannelChoice(ChannelChoice.Hardware(TransmitterType.AUDIO))
+            manager.refreshHardware()
+            assertTrue(manager.confirmAudioAccessory(requireNotNull(manager.audioTransmitter.output.value.connection)))
             manager.setForceMockMode(true)
             assertEquals(ChannelChoice.Demo, manager.channelChoice.value)
             manager.setForceMockMode(false)
             assertEquals(ChannelChoice.Hardware(TransmitterType.AUDIO), manager.channelChoice.value)
             val restored = IrTransmitterManager(app, scope)
             try {
+                restored.refreshHardware()
                 assertEquals(manager.channelChoice.value, restored.channelChoice.value)
                 assertEquals(TransmitterType.AUDIO, restored.currentTransmitterType())
+                assertFalse(restored.isReady.value)
+                assertTrue(restored.transmitWithReceipt(listOf(IrSignal.Nec(0, 1))).isFailure)
+                assertEquals(TransmitFailureReason.AUDIO_CONFIRMATION_REQUIRED, restored.lastTransmitLog.value?.failureReason)
             } finally { restored.release() }
         } finally {
             manager.release()

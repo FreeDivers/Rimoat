@@ -224,8 +224,14 @@ class ScreenRotationRoborazziTest {
 
         // Simulate external audio IR transmitter plugged in and active
         transmitterManager.setForceMockMode(false)
-        transmitterManager.audioTransmitter.updateHeadsetPlugged(true)
-        transmitterManager.selectTransmitterType(TransmitterType.AUDIO)
+        val audioManager = app.getSystemService(android.media.AudioManager::class.java)
+        val headset = org.robolectric.shadows.AudioDeviceInfoBuilder.newBuilder()
+            .setType(android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES).build()
+        org.robolectric.Shadows.shadowOf(requireNotNull(audioManager)).setOutputDevices(listOf(headset))
+        runBlocking {
+            transmitterManager.refreshHardware()
+            check(transmitterManager.confirmAudioAccessory(requireNotNull(transmitterManager.audioTransmitter.output.value.connection)))
+        }
 
         val sampleRemote = RemoteProfile(
             id = "rotation_tv",
