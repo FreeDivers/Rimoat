@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.first
+import org.qinyan.rimoat.data.ApplianceType
 import org.qinyan.rimoat.data.DeviceCategory
 import org.qinyan.rimoat.data.RemoteProfile
 import org.qinyan.rimoat.i18n.AppError
@@ -49,6 +50,7 @@ import org.qinyan.rimoat.ui.motion.FadeVisibility
 import org.qinyan.rimoat.ui.motion.StateFade
 import org.qinyan.rimoat.ui.theme.Spacing
 import org.qinyan.rimoat.ui.viewmodel.RemoteListViewModel
+import org.qinyan.rimoat.ui.viewmodel.matchesHomeFilters
 import androidx.compose.foundation.lazy.grid.LazyGridState
 
 private data class FlightTargetMeasurement(
@@ -84,6 +86,7 @@ internal fun HomeRemoteGrid(
     dialogs: HomeDialogs,
     navigation: HomeNavigation,
     flight: HomeFlight,
+    selectedApplianceType: ApplianceType? = null,
     onRestoreBackup: () -> Unit = {}
 ) {
     val motion = AppMotion.current
@@ -152,8 +155,12 @@ internal fun HomeRemoteGrid(
     val repositoryLoadError by viewModel.repositoryLoadError.collectAsStateWithLifecycle()
     val hardwareState by viewModel.homeHardwareState.collectAsStateWithLifecycle()
     val isFilterEmpty = !trulyEmpty && allRemotes.none { remote ->
-        (selectedCategory == null || remote.category == selectedCategory) &&
-            (selectedRoom == null || remote.room == selectedRoom)
+        matchesHomeFilters(
+            remote = remote,
+            selectedCategory = selectedCategory,
+            selectedApplianceType = selectedApplianceType,
+            selectedRoom = selectedRoom
+        )
     }
     val currentOverlayMode: HomeEmptyOverlayMode? = when {
         !trulyEmpty && isFilterEmpty -> HomeEmptyOverlayMode.FilterEmpty
@@ -303,9 +310,7 @@ internal fun HomeRemoteGrid(
                                         actionsEnabled = showEmptyState,
                                         onResetSearch = {
                                             if (showEmptyState) {
-                                                viewModel.selectCategory(null)
-                                                viewModel.selectRoom(null)
-                                                viewModel.setRecentFirst(false)
+                                                viewModel.resetFilters()
                                             }
                                         },
                                         onMatchRemote = { if (showEmptyState) navigation.onAddRemoteClick() },

@@ -22,6 +22,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalContext
@@ -104,9 +105,10 @@ internal fun HomeSearchSession.SearchLifecycle(
         }
         wasSearchVisible = isSearchDialogVisible
     }
-    DisposableEffect(context) {
+    val latestContext by rememberUpdatedState(context)
+    DisposableEffect(Unit) {
         onDispose {
-            val isConfigChange = context.findActivity()?.isChangingConfigurations == true
+            val isConfigChange = latestContext.findActivity()?.isChangingConfigurations == true
             if (!isConfigChange && (wasSearchVisible || isSearchDialogVisible || searchBarState.targetValue == SearchBarValue.Expanded)) {
                 clearSearchSession(viewModel, textFieldState)
             }
@@ -163,7 +165,9 @@ internal fun clearSearchSession(viewModel: RemoteListViewModel, textFieldState: 
     if (viewModel.searchQuery.value.isNotEmpty()) {
         viewModel.setSearchQuery("")
     }
-    if (viewModel.selectedSearchFilters.value.isNotEmpty()) {
+    if (viewModel.selectedSearchFilters.value.isNotEmpty() ||
+        viewModel.selectedSearchApplianceTypes.value.isNotEmpty()
+    ) {
         viewModel.clearSearchFilters()
     }
     if (viewModel.activeSearchRoom.value != null) {

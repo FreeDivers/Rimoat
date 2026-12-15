@@ -1,0 +1,4 @@
+<resources>
+    <string name="home_filter_subtype_under_category">%1$s, under %2$s</string>
+    <string name="home_search_chip_appliance_type_desc">Filter by %1$s</string>
+</resources>

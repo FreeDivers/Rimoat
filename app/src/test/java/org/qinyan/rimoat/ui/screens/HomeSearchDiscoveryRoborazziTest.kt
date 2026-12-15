@@ -3,31 +3,44 @@ package org.qinyan.rimoat.ui.screens
 import org.qinyan.rimoat.testing.attachTestReceiver
 import org.qinyan.rimoat.i18n.R
 import android.app.Application
+import android.content.res.Configuration
 import android.os.Looper
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.ViewModelStore
+import java.util.Locale
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.LosslessWebPImageIoFormat
 import com.github.takahirom.roborazzi.RoborazziOptions
@@ -41,6 +54,8 @@ import kotlinx.serialization.json.Json
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.ErrorCollector
@@ -484,5 +499,397 @@ class HomeSearchDiscoveryRoborazziTest {
         compose.onNodeWithTag("home_search_chip_remotes").assertIsNotSelected()
         compose.onNodeWithTag("home_search_chip_brands").assertIsNotSelected()
         capture("dark_chips")
+    }
+
+    @Test
+    fun applianceTypeFilterMenuAndSearchIsolateSubtypesRestoreFocusAndPreserveNames() {
+        AppStrings.initialize(app)
+        val remotesDir = app.filesDir.resolve("remotes").apply {
+            deleteRecursively()
+            mkdirs()
+        }
+        val stb = RemoteProfile(
+            id = "stb_1",
+            name = "客厅盒子",
+            brand = "小米",
+            brandIdx = 483,
+            room = "客厅",
+            category = DeviceCategory.TV,
+            applianceType = ApplianceType.SET_TOP_BOX
+        )
+        val tv = RemoteProfile(
+            id = "tv_1",
+            name = "客厅电视",
+            brand = "索尼",
+            brandIdx = 59,
+            room = "客厅",
+            category = DeviceCategory.TV,
+            applianceType = ApplianceType.TV
+        )
+        val cam = RemoteProfile(
+            id = "cam_1",
+            name = "书房快门",
+            brand = "佳能",
+            room = "书房",
+            category = DeviceCategory.CUSTOM,
+            applianceType = ApplianceType.CAMERA,
+            isFavorite = true
+        )
+        val emptyCustom = RemoteProfile(
+            id = "custom_1",
+            name = "书房万能",
+            room = "书房",
+            category = DeviceCategory.CUSTOM,
+            applianceType = null
+        )
+        listOf(stb, tv, cam, emptyCustom).forEachIndexed { index, profile ->
+            remotesDir.resolve("${profile.id}.json").writeText(
+                Json.encodeToString(RemoteProfile.serializer(), profile.copy(updatedAt = index.toLong()))
+            )
+        }
+        val repository = RemoteRepository(app, scope)
+        runBlocking { repository.awaitLoaded() }
+        val manager = IrTransmitterManager(app, scope).also { managers += it }
+        val homeVm = RemoteListViewModel(
+            repository = repository,
+            transmitterManager = manager,
+            brandSearchDebounceMs = 0L
+        )
+        val backupVm = BackupViewModel(repository, BackupFileStore(app), ThemePreferences(app).isDynamicColorSupported)
+
+        compose.setContent {
+            IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                RemoteListScreen(
+                    viewModel = homeVm,
+                    onRemoteClick = {},
+                    onAddRemoteClick = {},
+                    backupViewModel = backupVm
+                )
+            }
+        }
+
+        compose.waitUntil(5_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            homeVm.filteredRemotes.value.size == 4
+        }
+
+        // 1. Home cascading menu exposes only actually existing specific types under broad categories.
+        compose.onNodeWithTag("home_filter_menu_button").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("home_filter_parent_category").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("home_filter_appliance_stb").assertIsDisplayed()
+        compose.onNodeWithTag("home_filter_appliance_cam").assertIsDisplayed()
+        compose.onAllNodesWithTag("home_filter_appliance_dvd").assertCountEquals(0)
+        compose.onAllNodesWithTag("home_filter_appliance_ipt").assertCountEquals(0)
+        compose.onAllNodesWithTag("home_filter_appliance_box").assertCountEquals(0)
+        compose.onAllNodesWithTag("home_filter_appliance_light").assertCountEquals(0)
+        capture("appliance_filter_menu")
+
+        // Select SET_TOP_BOX -> isolates from same-room TV and shows clean subtitle without U+00B7.
+        compose.onNodeWithTag("home_filter_appliance_stb").performClick()
+        compose.waitUntil(5_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            homeVm.filteredRemotes.value.map { it.id } == listOf("stb_1")
+        }
+        compose.onNodeWithText("客厅盒子").assertIsDisplayed()
+        compose.onNodeWithText("客厅电视").assertDoesNotExist()
+        val expectedTypeSubtitle = app.getString(
+            R.string.home_subtitle_filtered,
+            app.getString(R.string.screen_category_set_top_box),
+            app.getString(R.string.screen_remote_count, 1)
+        )
+        assertFalse(expectedTypeSubtitle.contains('\u00B7'))
+        compose.onNodeWithText(expectedTypeSubtitle).assertIsDisplayed()
+
+        // Add room scope "客厅" -> still keeps ONLY "客厅盒子" and excludes same-room "客厅电视".
+        compose.onNodeWithTag("home_filter_menu_button").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("home_filter_parent_room").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("客厅").performClick()
+        compose.waitUntil(5_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            homeVm.selectedRoom.value == "客厅" && homeVm.filteredRemotes.value.map { it.id } == listOf("stb_1")
+        }
+        val expectedRoomTypeSubtitle = app.getString(
+            R.string.home_subtitle_filtered,
+            app.getString(R.string.home_subtitle_filtered, "客厅", app.getString(R.string.screen_category_set_top_box)),
+            app.getString(R.string.screen_remote_count, 1)
+        )
+        assertFalse(expectedRoomTypeSubtitle.contains('\u00B7'))
+        compose.onNodeWithText(expectedRoomTypeSubtitle).assertIsDisplayed()
+        capture("appliance_filtered_home")
+
+        // Reset via cascading menu clears room, category, and specific appliance type.
+        compose.onNodeWithTag("home_filter_menu_button").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("home_filter_reset_item").performClick()
+        compose.waitUntil(5_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            homeVm.selectedRoom.value == null &&
+                homeVm.selectedCategory.value == null &&
+                homeVm.selectedApplianceType.value == null &&
+                homeVm.filteredRemotes.value.size == 4
+        }
+
+        // 2. Full-screen search: searching "机顶盒" and "客厅盒子" each hit once, excluding same-room TV.
+        compose.onNodeWithTag("home_search_collapsed_input").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("home_search_expanded_input").assertIsFocused()
+        compose.onNodeWithTag("home_search_chip_appliance_stb").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("home_search_chip_appliance_cam").performScrollTo().assertIsDisplayed()
+
+        compose.onNodeWithTag("home_search_expanded_input").performTextInput("机顶盒")
+        compose.waitUntil(5_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            homeVm.searchResults.value.map { it.id } == listOf("stb_1")
+        }
+        compose.onAllNodes(hasText("客厅盒子") and hasAnyAncestor(hasTestTag("home_search_results"))).assertCountEquals(1)
+        compose.onAllNodes(hasText("客厅电视") and hasAnyAncestor(hasTestTag("home_search_results"))).assertCountEquals(0)
+        capture("search_query_set_top_box")
+
+        compose.onNodeWithTag("home_search_expanded_input").performTextClearance()
+        compose.onNodeWithTag("home_search_expanded_input").performTextInput("客厅盒子")
+        compose.waitUntil(5_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            homeVm.searchResults.value.map { it.id } == listOf("stb_1")
+        }
+        compose.onAllNodes(hasText("客厅盒子") and hasAnyAncestor(hasTestTag("home_search_results"))).assertCountEquals(1)
+
+        // Clear query and click specific appliance type chips in search.
+        compose.onNodeWithTag("home_search_expanded_input").performTextClearance()
+        compose.onNodeWithTag("home_search_chip_appliance_stb").performScrollTo().performClick()
+        compose.waitUntil(5_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            homeVm.selectedSearchApplianceTypes.value == setOf(ApplianceType.SET_TOP_BOX) &&
+                homeVm.searchResults.value.map { it.id } == listOf("stb_1")
+        }
+        compose.onNodeWithTag("home_search_chip_appliance_stb").assertIsSelected()
+        compose.onAllNodes(hasText("客厅电视") and hasAnyAncestor(hasTestTag("home_search_results"))).assertCountEquals(0)
+        capture("search_chip_set_top_box")
+
+        // Switch chip to Camera -> isolates camera from empty-type custom remote.
+        compose.onNodeWithTag("home_search_chip_appliance_stb").performScrollTo().performClick()
+        compose.onNodeWithTag("home_search_chip_appliance_cam").performScrollTo().performClick()
+        compose.waitUntil(5_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            homeVm.selectedSearchApplianceTypes.value == setOf(ApplianceType.CAMERA) &&
+                homeVm.searchResults.value.map { it.id } == listOf("cam_1")
+        }
+        compose.onAllNodes(hasText("书房快门") and hasAnyAncestor(hasTestTag("home_search_results"))).assertCountEquals(1)
+        compose.onAllNodes(hasText("书房万能") and hasAnyAncestor(hasTestTag("home_search_results"))).assertCountEquals(0)
+
+        // Close search via back button -> clears query & chips, restores focus cleanly, preserves saved names.
+        compose.onNodeWithContentDescription(app.getString(R.string.screen_back)).performClick()
+        compose.waitUntil(5_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            homeVm.searchQuery.value.isEmpty() &&
+                homeVm.selectedSearchFilters.value.isEmpty() &&
+                homeVm.selectedSearchApplianceTypes.value.isEmpty()
+        }
+        compose.waitForIdle()
+        compose.onAllNodesWithTag("home_search_expanded_input").assertCountEquals(0)
+        compose.onNodeWithTag("home_search_collapsed_input").assertIsNotFocused()
+        assertEquals("客厅盒子", repository.remotes.value.first { it.id == "stb_1" }.name)
+    }
+
+    @Test
+    fun applianceSearchUpdatesDynamicallyOnLocaleChangeWithoutMutatingNames() {
+        AppStrings.initialize(app)
+        val remotesDir = app.filesDir.resolve("remotes").apply {
+            deleteRecursively()
+            mkdirs()
+        }
+        val stb = RemoteProfile(
+            id = "stb_1",
+            name = "客厅盒子",
+            room = "客厅",
+            category = DeviceCategory.TV,
+            applianceType = ApplianceType.SET_TOP_BOX
+        )
+        val cam = RemoteProfile(
+            id = "cam_1",
+            name = "书房快门",
+            room = "书房",
+            category = DeviceCategory.CUSTOM,
+            applianceType = ApplianceType.CAMERA
+        )
+        listOf(stb, cam).forEachIndexed { index, profile ->
+            remotesDir.resolve("${profile.id}.json").writeText(
+                Json.encodeToString(RemoteProfile.serializer(), profile.copy(updatedAt = index.toLong()))
+            )
+        }
+        val repository = RemoteRepository(app, scope)
+        runBlocking { repository.awaitLoaded() }
+        val manager = IrTransmitterManager(app, scope).also { managers += it }
+        val homeVm = RemoteListViewModel(
+            repository = repository,
+            transmitterManager = manager,
+            brandSearchDebounceMs = 0L
+        )
+        val backupVm = BackupViewModel(repository, BackupFileStore(app), ThemePreferences(app).isDynamicColorSupported)
+        var currentLocale by mutableStateOf(Locale.forLanguageTag("zh-CN"))
+
+        compose.setContent {
+            val activity = compose.activity
+            val localizedConfig = Configuration(app.resources.configuration).apply {
+                setLocale(currentLocale)
+            }
+            val localizedContext = app.createConfigurationContext(localizedConfig)
+            CompositionLocalProvider(
+                LocalConfiguration provides localizedConfig,
+                LocalContext provides localizedContext,
+                LocalResources provides localizedContext.resources,
+                LocalActivityResultRegistryOwner provides activity,
+                LocalOnBackPressedDispatcherOwner provides activity
+            ) {
+                IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                    RemoteListScreen(
+                        viewModel = homeVm,
+                        onRemoteClick = {},
+                        onAddRemoteClick = {},
+                        backupViewModel = backupVm
+                    )
+                }
+            }
+        }
+
+        compose.waitUntil(5_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            homeVm.filteredRemotes.value.size == 2
+        }
+
+        compose.onNodeWithTag("home_search_collapsed_input").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("home_search_expanded_input").performTextInput("机顶盒")
+        compose.waitUntil(5_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            homeVm.searchResults.value.map { it.id } == listOf("stb_1")
+        }
+
+        // Switch live locale to English: Chinese type label stops matching, English label and chips match.
+        compose.runOnIdle { currentLocale = Locale.ENGLISH }
+        compose.waitUntil(5_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            homeVm.searchQuery.value == "机顶盒" && homeVm.searchResults.value.isEmpty()
+        }
+        compose.onNode(hasText("Set-top box") and hasAnyAncestor(hasTestTag("home_search_filter_chips")))
+            .performScrollTo()
+            .assertIsDisplayed()
+        compose.onNodeWithTag("home_search_expanded_input").performTextClearance()
+        compose.onNodeWithTag("home_search_expanded_input").performTextInput("Set-top box")
+        compose.waitUntil(5_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            homeVm.searchResults.value.map { it.id } == listOf("stb_1")
+        }
+        compose.onAllNodes(hasText("客厅盒子") and hasAnyAncestor(hasTestTag("home_search_results"))).assertCountEquals(1)
+
+        // Tap English specific type chip and then close search via localized Back button.
+        compose.onNodeWithTag("home_search_expanded_input").performTextClearance()
+        compose.onNode(hasText("Set-top box") and hasAnyAncestor(hasTestTag("home_search_filter_chips")))
+            .performScrollTo()
+            .performClick()
+        compose.waitUntil(5_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            homeVm.searchResults.value.map { it.id } == listOf("stb_1")
+        }
+        val englishContext = app.createConfigurationContext(
+            Configuration(app.resources.configuration).apply { setLocale(Locale.ENGLISH) }
+        )
+        compose.onNodeWithContentDescription(englishContext.getString(R.string.screen_back)).performClick()
+        compose.waitUntil(5_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            homeVm.searchQuery.value.isEmpty() && homeVm.selectedSearchApplianceTypes.value.isEmpty()
+        }
+        compose.waitForIdle()
+        compose.onNodeWithTag("home_search_collapsed_input").assertIsNotFocused()
+        assertEquals("客厅盒子", repository.remotes.value.first { it.id == "stb_1" }.name)
+    }
+
+    @Test
+    @Config(qualifiers = "zh-rCN-w360dp-h800dp-port-mdpi")
+    fun largeFont200ApplianceFilterMenuAndSearchChipsRemainReadableAndClickable() {
+        RuntimeEnvironment.setFontScale(2f)
+        AppStrings.initialize(app)
+        val remotesDir = app.filesDir.resolve("remotes").apply {
+            deleteRecursively()
+            mkdirs()
+        }
+        val profiles = listOf(
+            RemoteProfile("stb_1", "客厅盒子", brand = "小米", room = "客厅", category = DeviceCategory.TV, applianceType = ApplianceType.SET_TOP_BOX),
+            RemoteProfile("tv_1", "客厅电视", brand = "索尼", room = "客厅", category = DeviceCategory.TV, applianceType = ApplianceType.TV),
+            RemoteProfile("box_1", "卧室盒子", brand = "当贝", room = "卧室", category = DeviceCategory.TV, applianceType = ApplianceType.STREAMING_BOX),
+            RemoteProfile("cam_1", "书房快门", brand = "佳能", room = "书房", category = DeviceCategory.CUSTOM, applianceType = ApplianceType.CAMERA, isFavorite = true)
+        )
+        profiles.forEachIndexed { index, profile ->
+            remotesDir.resolve("${profile.id}.json").writeText(
+                Json.encodeToString(RemoteProfile.serializer(), profile.copy(updatedAt = index.toLong()))
+            )
+        }
+        val repository = RemoteRepository(app, scope)
+        runBlocking { repository.awaitLoaded() }
+        val manager = IrTransmitterManager(app, scope).also { managers += it }
+        val homeVm = RemoteListViewModel(
+            repository = repository,
+            transmitterManager = manager,
+            brandSearchDebounceMs = 0L
+        )
+        val backupVm = BackupViewModel(repository, BackupFileStore(app), ThemePreferences(app).isDynamicColorSupported)
+
+        compose.setContent {
+            IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                RemoteListScreen(
+                    viewModel = homeVm,
+                    onRemoteClick = {},
+                    onAddRemoteClick = {},
+                    backupViewModel = backupVm
+                )
+            }
+        }
+
+        compose.waitUntil(5_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            homeVm.filteredRemotes.value.size == 4
+        }
+        assertEquals(2f, app.resources.configuration.fontScale, 0f)
+
+        // Open cascading filter menu at 200% font scale and verify specific subtype selection.
+        compose.onNodeWithTag("home_filter_menu_button").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("home_filter_parent_category").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("home_filter_appliance_stb").performScrollTo().assertIsDisplayed()
+        capture("large_font_filter_menu")
+
+        compose.onNodeWithTag("home_filter_appliance_stb").performClick()
+        compose.waitUntil(5_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            homeVm.filteredRemotes.value.map { it.id } == listOf("stb_1")
+        }
+        compose.onNodeWithText("客厅盒子").assertIsDisplayed()
+
+        // Reset filters and open full-screen search at 200% font scale.
+        compose.onNodeWithTag("home_filter_menu_button").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("home_filter_reset_item").performClick()
+        compose.waitUntil(5_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            homeVm.selectedApplianceType.value == null && homeVm.filteredRemotes.value.size == 4
+        }
+
+        compose.onNodeWithTag("home_search_collapsed_input").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("home_search_chip_appliance_stb").performScrollTo().performClick()
+        compose.waitUntil(5_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            homeVm.selectedSearchApplianceTypes.value == setOf(ApplianceType.SET_TOP_BOX) &&
+                homeVm.searchResults.value.map { it.id } == listOf("stb_1")
+        }
+        compose.onNodeWithTag("home_search_chip_appliance_stb").assertIsSelected()
+        compose.onAllNodes(hasText("客厅盒子") and hasAnyAncestor(hasTestTag("home_search_results"))).assertCountEquals(1)
+        capture("large_font_search_chips")
+
+        assertTrue(homeVm.allRemotes.value.first { it.id == "stb_1" }.name == "客厅盒子")
     }
 }

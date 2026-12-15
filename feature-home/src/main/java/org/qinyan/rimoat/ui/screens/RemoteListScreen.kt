@@ -63,6 +63,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
+import org.qinyan.rimoat.data.ApplianceType
 import org.qinyan.rimoat.data.DeviceCategory
 import org.qinyan.rimoat.data.db.IrBrand
 import org.qinyan.rimoat.i18n.homeLabelRes
@@ -72,6 +73,7 @@ import org.qinyan.rimoat.ui.components.ExpressivePageTopBar
 import org.qinyan.rimoat.ui.components.HardwareStatusButton
 import org.qinyan.rimoat.ui.components.rememberContentTopAppBarScrollBehavior
 import org.qinyan.rimoat.ui.components.rememberWideLayout
+import org.qinyan.rimoat.ui.learning.labelRes
 import org.qinyan.rimoat.ui.motion.AppMotion
 import org.qinyan.rimoat.ui.motion.ProvideScopedLifecycle
 import org.qinyan.rimoat.ui.motion.isLifecycleResumed
@@ -155,12 +157,27 @@ fun RemoteListScreen(
         }
     }
     val selectedCategory by viewModel.selectedCategory.collectAsStateWithLifecycle()
+    val selectedApplianceType by viewModel.selectedApplianceType.collectAsStateWithLifecycle()
+    val specificApplianceTypesByCategory by viewModel.availableSpecificApplianceTypes.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
-    val categoryLabels = remember(configuration, context) {
+    val localeKey = configuration.locales.toLanguageTags()
+    val categoryLabels = remember(localeKey, context) {
         DeviceCategory.entries.associateWith { context.getString(it.homeLabelRes) }
     }
-    LaunchedEffect(categoryLabels) { viewModel.setCategoryLabels(categoryLabels) }
+    val applianceTypeLabels = remember(localeKey, context) {
+        ApplianceType.entries.associateWith { context.getString(it.labelRes) }
+    }
+    val favoriteLabel = remember(localeKey, context) {
+        context.getString(R.string.screen_favorited)
+    }
+    LaunchedEffect(categoryLabels, applianceTypeLabels, favoriteLabel) {
+        viewModel.setSearchLabels(
+            categories = categoryLabels,
+            applianceTypes = applianceTypeLabels,
+            favorite = favoriteLabel
+        )
+    }
     val transmitterType by viewModel.transmitterType.collectAsStateWithLifecycle()
     val isHardwareReady by viewModel.isHardwareReady.collectAsStateWithLifecycle()
     val isForceMock by viewModel.isForceMock.collectAsStateWithLifecycle()
@@ -238,7 +255,8 @@ fun RemoteListScreen(
         filteredCount = remotes.size,
         selectedRoom = selectedRoom,
         selectedCategory = selectedCategory,
-        recentFirst = recentFirst
+        recentFirst = recentFirst,
+        selectedApplianceType = selectedApplianceType
     )
 
     ProvideExpressiveCanvas {
@@ -309,6 +327,7 @@ fun RemoteListScreen(
                     viewModel, gridState, allRemotes, remotes, selectedCategory, selectedRoom,
                     padding, floatingChromeHeight, navBarBottomPadding, transferBusy,
                     snapEmptyTransition, wide, dialogs, navigation, flight,
+                    selectedApplianceType = selectedApplianceType,
                     onRestoreBackup = {
                         if (!transferBusy) {
                             importBackupLauncher.launch(HomeBackupImportMimeTypes)
@@ -359,11 +378,7 @@ fun RemoteListScreen(
                                 onSelectRoom = viewModel::selectRoom,
                                 onSelectCategory = viewModel::selectCategory,
                                 onSetRecentFirst = viewModel::setRecentFirst,
-                                onResetFilters = {
-                                    viewModel.selectRoom(null)
-                                    viewModel.selectCategory(null)
-                                    viewModel.setRecentFirst(false)
-                                },
+                                onResetFilters = viewModel::resetFilters,
                                 maxAvailableWidth = toolbarMaxWidth,
                                 wide = wide,
                                 dismissMenusSignal = dismissMenus,
@@ -374,7 +389,10 @@ fun RemoteListScreen(
                                 isSearchDialogVisibleOnScreen = { search.isSearchDialogDrawn },
                                 isSearchDialogHoldingForIme = { search.isHoldingDialogForIme },
                                 onSearchBoundsChanged = { search.collapsedSearchBounds = it },
-                                onSearchMetricsChanged = { search.collapsedSearchMetrics = it }
+                                onSearchMetricsChanged = { search.collapsedSearchMetrics = it },
+                                selectedApplianceType = selectedApplianceType,
+                                specificApplianceTypesByCategory = specificApplianceTypesByCategory,
+                                onSelectApplianceType = viewModel::selectApplianceType
                             )
                         }
                     }
