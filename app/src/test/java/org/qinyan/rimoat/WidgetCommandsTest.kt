@@ -441,4 +441,257 @@ class WidgetCommandsTest {
         )
         assertFalse(file.readText().contains("direction_上"))
     }
+
+    @Test fun timerChoicesExposeGenericAndValidPresetsOnlyForSupportedProtocols() {
+        val ac670 = ac().copy(id = "ac670", acProtocolId = 670)
+        val choices670 = WidgetCommands.choices(ac670)
+        assertEquals(listOf("@ac:power", "@ac:MODE", "@ac:TEMP_DOWN", "@ac:TEMP_UP"), choices670.take(4).map { it.id })
+        assertTrue(choices670.any { it.id == WidgetCommands.TIMER && it.timerMinutes == null })
+        assertEquals(
+            listOf(30, 60, 120, 240),
+            choices670.mapNotNull { it.timerMinutes }
+        )
+
+        val ac647 = ac().copy(id = "ac647", acProtocolId = 647)
+        val choices647 = WidgetCommands.choices(ac647)
+        assertTrue(choices647.any { it.id == WidgetCommands.TIMER })
+        assertEquals(listOf(60, 120, 240, 480), choices647.mapNotNull { it.timerMinutes })
+
+        val ac673 = ac().copy(id = "ac673", acProtocolId = 673)
+        assertEquals(listOf(60, 120, 240), WidgetCommands.choices(ac673).mapNotNull { it.timerMinutes })
+
+        // Protocol 27 has no timer options in AcTimerOptions, so dynamic timer choices and unlearned timer buttons are hidden.
+        val unlearnedTimer = RemoteButton("timer_btn", AcAction.TIMER.label, acAction = AcAction.TIMER)
+        val ac27 = ac().copy(acProtocolId = 27, buttons = listOf(unlearnedTimer))
+        val choices27 = WidgetCommands.choices(ac27)
+        assertTrue(choices27.none { it.id == WidgetCommands.TIMER || it.timerMinutes != null || it.id == unlearnedTimer.id })
+
+        // Static AC and TV never synthesize dynamic timer entries, while learned raw buttons remain available.
+        val learnedTimer = RemoteButton("raw_timer", "Timer", rawPattern = listOf(9000, 4500, 560), acAction = AcAction.TIMER, isLearned = true)
+        val staticAc = ac670.copy(useStaticAcButtons = true, buttons = listOf(learnedTimer))
+        assertEquals(listOf("raw_timer"), WidgetCommands.choices(staticAc).map { it.id })
+
+        // Default shortcut selection never auto-binds an explicit timer preset.
+        val onlyTimerChoices = choices670.filter { it.id == WidgetCommands.TIMER || it.timerMinutes != null }
+        assertEquals(WidgetCommands.TIMER, WidgetCommands.default(ac670, onlyTimerChoices)?.buttonId)
+    }
+
+    @Test fun timerShortcutExecutionIntentSeparatesGenericExplicitPresetsInvalidAndLearned() {
+        val unlearnedTimer = RemoteButton("legacy_timer", AcAction.TIMER.label, acAction = AcAction.TIMER)
+        val learnedTimer = RemoteButton("learned_timer", "Learned Timer", rawPattern = listOf(9000, 4500, 560), acAction = AcAction.TIMER, isLearned = true)
+        val profile = ac().copy(id = "ac670", acProtocolId = 670, buttons = listOf(unlearnedTimer, learnedTimer))
+        val choices = WidgetCommands.choices(profile)
+        val settings = profile.acSettings
+
+        // Generic dynamic timer shortcuts open the app's timer setup flow instead of emitting IR.
+        assertEquals(
+            WidgetShortcutIntent.OpenTimerConfig(profile.id),
+            WidgetCommands.resolveExecutionIntent(WidgetShortcut(profile.id, WidgetCommands.TIMER), profile, choices, settings)
+        )
+        assertEquals(
+            WidgetShortcutIntent.OpenTimerConfig(profile.id),
+            WidgetCommands.resolveExecutionIntent(WidgetShortcut(profile.id, unlearnedTimer.id), profile, choices, settings)
+        )
+
+        // Explicit valid presets (standard, custom protocol-supported, and field-based) emit exact minutes.
+        assertEquals(
+            WidgetShortcutIntent.TransmitAc(AcStateCommand.PerformAction(AcAction.TIMER, 60)),
+            WidgetCommands.resolveExecutionIntent(WidgetShortcut(profile.id, WidgetCommands.timerPresetId(60)), profile, choices, settings)
+        )
+        assertEquals(
+            WidgetShortcutIntent.TransmitAc(AcStateCommand.PerformAction(AcAction.TIMER, 90)),
+            WidgetCommands.resolveExecutionIntent(WidgetShortcut(profile.id, WidgetCommands.timerPresetId(90)), profile, choices, settings)
+        )
+        assertEquals(
+            WidgetShortcutIntent.TransmitAc(AcStateCommand.PerformAction(AcAction.TIMER, 120)),
+            WidgetCommands.resolveExecutionIntent(WidgetShortcut(profile.id, WidgetCommands.TIMER, timerMinutes = 120), profile, choices, settings)
+        )
+
+        // Learned raw timer button still replays its raw IR signal.
+        assertEquals(
+            WidgetShortcutIntent.TransmitButton(learnedTimer.id),
+            WidgetCommands.resolveExecutionIntent(WidgetShortcut(profile.id, learnedTimer.id), profile, choices, settings)
+        )
+
+        // Zero, negative, out-of-range, malformed, conflicting, or non-timer preset values are always rejected.
+        val invalidShortcuts = listOf(
+            WidgetShortcut(profile.id, "@ac:TIMER:0"),
+            WidgetShortcut(profile.id, WidgetCommands.TIMER, timerMinutes = 0),
+            WidgetShortcut(profile.id, "@ac:TIMER:-30"),
+            WidgetShortcut(profile.id, WidgetCommands.TIMER, timerMinutes = -15),
+            WidgetShortcut(profile.id, "@ac:TIMER:1441"),
+            WidgetShortcut(profile.id, "@ac:TIMER:abc"),
+            WidgetShortcut(profile.id, "@ac:TIMER:060"),
+            WidgetShortcut(profile.id, "@ac:TIMER:60", timerMinutes = 30),
+            WidgetShortcut(profile.id, "@ac:TEMP_UP", timerMinutes = 60),
+            WidgetShortcut(profile.id, learnedTimer.id, timerMinutes = 60)
+        )
+        for (bad in invalidShortcuts) {
+            assertTrue("Malformed shortcut must be Unavailable: $bad",
+                WidgetCommands.resolveExecutionIntent(bad, profile, choices, settings) is WidgetShortcutIntent.Unavailable)
+            assertFalse("Malformed shortcut must not be enabled: $bad",
+                widgetCommandEnabled(bad, profile, null, false))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            WidgetConfiguration(WidgetKind.SINGLE, profile.id, listOf(WidgetShortcut(profile.id, "@ac:TIMER:0"))).validate()
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            WidgetConfiguration(WidgetKind.SINGLE, profile.id, listOf(WidgetShortcut(profile.id, WidgetCommands.TIMER, timerMinutes = 0))).validate()
+        }
+    }
+
+    @Test fun timerShortcutsRevalidateOnProtocolAndPowerStateChanges() {
+        val preset30 = WidgetShortcut("ac", WidgetCommands.timerPresetId(30))
+        val preset60 = WidgetShortcut("ac", WidgetCommands.timerPresetId(60))
+        val generic = WidgetShortcut("ac", WidgetCommands.TIMER)
+
+        // Switching 670 -> 647 (hourly only) invalidates 30m while keeping 60m and generic entry.
+        val ac647 = ac().copy(acProtocolId = 647)
+        val choices647 = WidgetCommands.choices(ac647)
+        assertTrue(WidgetCommands.resolveExecutionIntent(preset30, ac647, choices647, ac647.acSettings) is WidgetShortcutIntent.Unavailable)
+        assertFalse(widgetCommandEnabled(preset30, ac647, null, false))
+        assertEquals(
+            WidgetShortcutIntent.TransmitAc(AcStateCommand.PerformAction(AcAction.TIMER, 60)),
+            WidgetCommands.resolveExecutionIntent(preset60, ac647, choices647, ac647.acSettings)
+        )
+        assertEquals(
+            WidgetShortcutIntent.OpenTimerConfig("ac"),
+            WidgetCommands.resolveExecutionIntent(generic, ac647, choices647, ac647.acSettings)
+        )
+
+        // Switching to protocol 27 (no timer support) invalidates all dynamic timer bindings.
+        val ac27 = ac().copy(acProtocolId = 27)
+        val choices27 = WidgetCommands.choices(ac27)
+        assertTrue(WidgetCommands.resolveExecutionIntent(generic, ac27, choices27, ac27.acSettings) is WidgetShortcutIntent.Unavailable)
+        assertTrue(WidgetCommands.resolveExecutionIntent(preset60, ac27, choices27, ac27.acSettings) is WidgetShortcutIntent.Unavailable)
+        assertFalse(widgetCommandEnabled(generic, ac27, null, false))
+        assertFalse(widgetCommandEnabled(preset60, ac27, null, false))
+
+        // Power-on-only protocol 673 disables explicit preset when power is off (both real and simulated).
+        val ac673On = ac().copy(acProtocolId = 673, acSettings = AcSettings(powerOn = true))
+        val ac673Off = ac().copy(acProtocolId = 673, acSettings = AcSettings(powerOn = false))
+        val choices673 = WidgetCommands.choices(ac673On)
+        assertTrue(widgetCommandEnabled(preset60, ac673On, null, false))
+        assertFalse(widgetCommandEnabled(preset60, ac673Off, null, false))
+        assertTrue(WidgetCommands.resolveExecutionIntent(preset60, ac673Off, choices673, ac673Off.acSettings) is WidgetShortcutIntent.Unavailable)
+        val simOffRecord = RemoteCommandRecord(demoBase = ac673On.acSettings, demoSettings = ac673Off.acSettings, simulated = true)
+        assertFalse(widgetCommandEnabled(preset60, ac673On, simOffRecord, simulated = true))
+
+        // Protocol 657 allows 30m only when powered off.
+        val ac657On = ac().copy(acProtocolId = 657, acSettings = AcSettings(powerOn = true))
+        val ac657Off = ac().copy(acProtocolId = 657, acSettings = AcSettings(powerOn = false))
+        assertFalse(widgetCommandEnabled(preset30, ac657On, null, false))
+        assertTrue(widgetCommandEnabled(preset30, ac657Off, null, false))
+    }
+
+    @Test fun widgetStorePreservesLegacyTimerBindingsAndIsolatesInvalidZeroPreset() = runBlocking {
+        val json = """
+            {
+              "configurations": {
+                "1": {
+                  "kind": "STATUS",
+                  "remoteId": "ac",
+                  "shortcuts": [
+                    {"remoteId": "ac", "buttonId": "@ac:TIMER"},
+                    {"remoteId": "ac", "buttonId": "legacy_timer"}
+                  ]
+                },
+                "2": {
+                  "kind": "PANEL",
+                  "shortcuts": [
+                    {"remoteId": "ac", "buttonId": "@ac:TIMER:60"},
+                    {"remoteId": "ac", "buttonId": "@ac:TIMER", "timerMinutes": 90}
+                  ]
+                },
+                "3": {
+                  "kind": "SINGLE",
+                  "remoteId": "ac",
+                  "shortcuts": [{"remoteId": "ac", "buttonId": "@ac:TIMER:0"}]
+                },
+                "4": {
+                  "kind": "SINGLE",
+                  "remoteId": "ac",
+                  "shortcuts": [{"remoteId": "ac", "buttonId": "@ac:TIMER", "timerMinutes": 0}]
+                }
+              },
+              "completedRestores": []
+            }
+        """.trimIndent()
+        val file = File(temporary.newFolder(), "widgets.json").apply { writeText(json) }
+        val store = WidgetStore(file)
+        store.load()
+
+        assertEquals(setOf(1, 2), store.configurations.value.keys)
+        assertEquals(
+            listOf(WidgetShortcut("ac", "@ac:TIMER", null), WidgetShortcut("ac", "legacy_timer", null)),
+            store.configurations.value.getValue(1).shortcuts
+        )
+        assertEquals(
+            listOf(WidgetShortcut("ac", "@ac:TIMER:60", null), WidgetShortcut("ac", "@ac:TIMER", 90)),
+            store.configurations.value.getValue(2).shortcuts
+        )
+    }
+
+    @Test fun widgetTimerFreshnessKeyTracksActiveExpiredUnknownUncertainAndSimulatedTransitions() {
+        val utc = java.util.TimeZone.getTimeZone("UTC")
+        val sentAt = 1_777_669_200_000L // 2026-05-01 21:00:00 UTC
+        val activeNow = sentAt + 15 * AC_TIMER_MILLIS_PER_MINUTE
+        val stillActiveNow = sentAt + 45 * AC_TIMER_MILLIS_PER_MINUTE
+        val expiredNow = sentAt + 95 * AC_TIMER_MILLIS_PER_MINUTE
+        val baseAc = ac().copy(
+            id = "ac670",
+            acProtocolId = 670,
+            acSettings = AcSettings(
+                powerOn = true,
+                temperature = 26,
+                timerMinutes = 90,
+                timerSentAtEpochMs = sentAt,
+                timerTargetPowerOn = false
+            )
+        )
+        val snapshotActive = WidgetSnapshot(loaded = true, profiles = listOf(baseAc), evaluatedAtEpochMs = activeNow)
+        val snapshotStillActive = snapshotActive.copy(evaluatedAtEpochMs = stillActiveNow)
+        val snapshotExpired = snapshotActive.copy(evaluatedAtEpochMs = expiredNow)
+        val snapshotUnknown = snapshotActive.copy(
+            profiles = listOf(baseAc.copy(acSettings = baseAc.acSettings.copy(timerSentAtEpochMs = 0L)))
+        )
+        val snapshotUncertain = snapshotActive.copy(
+            profiles = listOf(baseAc.copy(acSettings = AcSettings(powerOn = true, timerMinutes = 0, timerStateUncertain = true, timerTargetPowerOn = false)))
+        )
+        val snapshotZero = snapshotActive.copy(
+            profiles = listOf(baseAc.copy(acSettings = AcSettings(powerOn = true, timerMinutes = 0)))
+        )
+        val simRecord = RemoteCommandRecord(
+            demoBase = baseAc.acSettings,
+            demoSettings = AcSettings(powerOn = true, timerMinutes = 120, timerSentAtEpochMs = sentAt, timerTargetPowerOn = false),
+            simulated = true
+        )
+        val snapshotSimulated = snapshotActive.copy(records = mapOf(baseAc.id to simRecord), simulated = true)
+
+        assertTrue(widgetAcTimerRecordState(baseAc, snapshotActive) is AcTimerRecordState.ActiveWithEta)
+        assertTrue(widgetAcTimerRecordState(baseAc, snapshotExpired) is AcTimerRecordState.PastEstimatedTime)
+        assertTrue(widgetAcTimerRecordState(snapshotUnknown.profiles.single(), snapshotUnknown) is AcTimerRecordState.ActiveUnknownTimestamp)
+        assertTrue(widgetAcTimerRecordState(snapshotUncertain.profiles.single(), snapshotUncertain) is AcTimerRecordState.Uncertain)
+        assertEquals(AcTimerRecordState.None, widgetAcTimerRecordState(snapshotZero.profiles.single(), snapshotZero))
+        val simState = widgetAcTimerRecordState(baseAc, snapshotSimulated) as AcTimerRecordState.ActiveWithEta
+        assertEquals(120, simState.durationMinutes)
+
+        // Same active timer on same day keeps the same preview freshness key; expiry/simulated/clock-format changes invalidate it.
+        assertEquals(
+            widgetTimerFreshnessKey(snapshotActive, utc, use24HourClock = true),
+            widgetTimerFreshnessKey(snapshotStillActive, utc, use24HourClock = true)
+        )
+        assertNotEquals(
+            widgetTimerFreshnessKey(snapshotActive, utc, use24HourClock = true),
+            widgetTimerFreshnessKey(snapshotExpired, utc, use24HourClock = true)
+        )
+        assertNotEquals(
+            widgetTimerFreshnessKey(snapshotActive, utc, use24HourClock = true),
+            widgetTimerFreshnessKey(snapshotSimulated, utc, use24HourClock = true)
+        )
+        assertNotEquals(
+            widgetTimerFreshnessKey(snapshotActive, utc, use24HourClock = true),
+            widgetTimerFreshnessKey(snapshotActive, utc, use24HourClock = false)
+        )
+    }
 }

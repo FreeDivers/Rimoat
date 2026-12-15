@@ -55,8 +55,16 @@ internal fun widgetImage(vector: ImageVector): ImageProvider {
 
 internal fun widgetCommandVector(profile: RemoteProfile?, command: WidgetCommand, state: WidgetSnapshot, context: Context? = null): ImageVector {
     val action = widgetAcAction(profile, command)
-    if (profile?.isWidgetDynamicAc == true && action != null) {
-        return widgetAcSettings(profile, state).controlAppearance(action, context).icon
+    val learnedButton = profile?.buttons?.firstOrNull { it.id == command.id }?.isLearned == true
+    if (profile?.isWidgetDynamicAc == true && action != null && !learnedButton) {
+        if (action == org.qinyan.rimoat.data.AcAction.TIMER && command.timerMinutes != null) {
+            return Icons.Rounded.Timer
+        }
+        return widgetAcSettings(profile, state).controlAppearance(
+            action,
+            context,
+            nowEpochMs = widgetEvaluationNowMillis(state)
+        ).icon
     }
     val button = profile?.buttons?.firstOrNull { it.id == command.id }
     val icon = if (button != null) resolveButtonIcon(button)

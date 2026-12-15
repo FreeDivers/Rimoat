@@ -27,6 +27,7 @@ open class RemoteAppWidget(private val kind: WidgetKind) : GlanceAppWidget(error
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val widgets = context.widgetEntry.widgets
         widgets.awaitReady()
+        widgets.refreshEvaluationTime()
         val widgetId = GlanceAppWidgetManager(context).getAppWidgetId(id)
         provideContent {
             val snapshot by widgets.state.collectAsState()
@@ -70,11 +71,16 @@ class SendWidgetCommand : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
         val remote = parameters[remoteKey] ?: return
         val button = parameters[buttonKey] ?: return
-        context.widgetEntry.widgets.perform(GlanceAppWidgetManager(context).getAppWidgetId(glanceId), WidgetShortcut(remote, button))
+        val timerMinutes = parameters[timerMinutesKey]
+        context.widgetEntry.widgets.perform(
+            GlanceAppWidgetManager(context).getAppWidgetId(glanceId),
+            WidgetShortcut(remote, button, timerMinutes)
+        )
     }
     companion object {
         val remoteKey = ActionParameters.Key<String>("remote")
         val buttonKey = ActionParameters.Key<String>("button")
+        val timerMinutesKey = ActionParameters.Key<Int>("timer_minutes")
     }
 }
 

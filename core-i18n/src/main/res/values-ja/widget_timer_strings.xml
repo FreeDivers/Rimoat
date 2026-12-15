@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_timer_eta_off">%1$s 切</string>
+    <string name="widget_timer_eta_on">%1$s 入</string>
+    <string name="widget_timer_past_time">%1$s 経過</string>
+    <string name="widget_timer_simulated_label">デモ %1$s</string>
+    <string name="widget_timer_simulated_description">シミュレーションタイマー：%1$s</string>
+    <string name="widget_timer_preset_label">タイマー %1$s</string>
+    <string name="widget_timer_open_app_hint">アプリでタイマー設定</string>
+    <string name="widget_timer_preset_hint">設定時間を直接送信</string>
+    <string name="widget_timer_open_in_app">アプリでタイマーを設定してください</string>
+    <string name="widget_status_with_timer">%1$s、%2$s</string>
+</resources>

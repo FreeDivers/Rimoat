@@ -36,6 +36,7 @@ internal fun WidgetConfigurationScreen(widgets: WidgetRuntime, widgetId: Int, ki
     val scope = rememberCoroutineScope()
     LaunchedEffect(widgetId) {
         widgets.awaitReady()
+        widgets.refreshEvaluationTime()
         if (draft == null) change(widgets.store.configurations.value[widgetId] ?: WidgetConfiguration(kind))
     }
     val currentDraft = draft
@@ -55,7 +56,14 @@ internal fun WidgetConfigurationScreen(widgets: WidgetRuntime, widgetId: Int, ki
                             throw UiTextException(UiText.Resource(R.string.widget_select_shortcut))
                         }
                         currentDraft.shortcuts.forEach { shortcut ->
-                            if (widgets.state.value.commands[shortcut.remoteId].orEmpty().none { it.id == shortcut.buttonId }) {
+                            val latest = widgets.state.value
+                            val profile = latest.profiles.firstOrNull { it.id == shortcut.remoteId }
+                            val resolved = WidgetCommands.resolveCommand(
+                                profile = profile,
+                                choices = latest.commands[shortcut.remoteId].orEmpty(),
+                                shortcut = shortcut
+                            )
+                            if (resolved == null) {
                                 throw UiTextException(UiText.Resource(R.string.widget_selected_button_changed))
                             }
                         }

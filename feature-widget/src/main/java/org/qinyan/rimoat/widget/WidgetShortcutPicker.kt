@@ -59,7 +59,7 @@ internal fun WidgetShortcutPicker(
             val commands = snapshot.commands[profile.id].orEmpty()
             val primary = WidgetCommands.default(profile, commands, context)
             val keys = if (kind == WidgetKind.SINGLE) listOfNotNull(primary) else
-                (listOfNotNull(primary) + commands.take(6).map { WidgetShortcut(profile.id, it.id) }).distinct().take(6)
+                (listOfNotNull(primary) + commands.filterNot { it.timerMinutes != null }.take(6).map { WidgetShortcut(profile.id, it.id) }).distinct().take(6)
             change(currentDraft.copy(remoteId = profile.id, shortcuts = keys))
             onDismissRemote()
         }
@@ -165,9 +165,12 @@ internal fun WidgetShortcutPicker(
                     val checked = shortcut in selection.shortcuts
                     val enabled = checked || selection.shortcuts.size < WidgetConfiguration.MAX_SHORTCUTS
                     val clickLabel = stringResource(R.string.widget_select_shortcut)
+                    val hint = command.pickerHint(profile, context)
                     if (multiple) {
                         ExpressiveCheckboxRow(
                             title = command.displayLabel(profile, context),
+                            description = hint,
+                            descriptionMaxLines = 2,
                             checked = checked,
                             onCheckedChange = {
                                 val keys = if (checked) selection.shortcuts - shortcut else
@@ -192,14 +195,15 @@ internal fun WidgetShortcutPicker(
                                 onDismissShortcut()
                             },
                             onClickLabel = clickLabel,
-                            minHeight = 56.dp,
+                            minHeight = if (hint != null) 64.dp else 56.dp,
                             containerColor = ExpressiveSurface.dialogCard,
                             contentColor = if (enabled) {
                                 MaterialTheme.colorScheme.onSurface
                             } else {
                                 MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
                             },
-                            headlineContent = { Text(command.displayLabel(profile, context)) }
+                            headlineContent = { Text(command.displayLabel(profile, context)) },
+                            supportingContent = hint?.let { text -> { Text(text) } }
                         )
                     }
                 }

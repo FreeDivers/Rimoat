@@ -40,7 +40,8 @@ data class WidgetSnapshot(
     val localeTags: String = "",
     val sending: Boolean = false,
     val pendingAcSaves: Map<String, PendingAcSave> = emptyMap(),
-    val profileVersions: Map<String, Long> = emptyMap()
+    val profileVersions: Map<String, Long> = emptyMap(),
+    val evaluatedAtEpochMs: Long = 0L
 )
 
 internal fun WidgetSnapshot.withRepositoryError(error: UiText?): WidgetSnapshot =
@@ -74,7 +75,9 @@ class WidgetRuntime(
     private data class DisplayConfig(
         val fontScale: Float,
         val isRtl: Boolean,
-        val localeTags: String
+        val localeTags: String,
+        val timeZoneId: String,
+        val is24HourFormat: Boolean
     )
 
     val store = WidgetStore(File(app.filesDir, "widgets.json"))
@@ -89,8 +92,14 @@ class WidgetRuntime(
     private val observationLock = Any()
     private val observationMutex = Mutex()
     private var observation: Job? = null
-    private val actions = mutableMapOf<Int, Set<AcAction>>()
+    private val actions = java.util.concurrent.ConcurrentHashMap<Int, Set<AcAction>>()
     private val cachedCommands = mutableMapOf<String, Pair<CommandCacheKey, List<WidgetCommand>>>()
+    internal var nowMillis: () -> Long = System::currentTimeMillis
+    internal var availableActionsForProtocol: suspend (Int) -> Set<AcAction> = acSignals::availableActions
+        set(value) {
+            field = value
+            actions.clear()
+        }
     internal var updateDebounceMs: Long = 50L
     internal var updateWidgetById: suspend (Int) -> Unit = ::defaultUpdateWidget
     internal var updateAllWidgets: suspend () -> Unit = ::defaultUpdateAll
@@ -110,12 +119,23 @@ class WidgetRuntime(
     }
 
     private fun readDisplayConfig(): DisplayConfig {
-        val current = AppLanguage.wrap(app).resources.configuration
+        val localized = AppLanguage.wrap(app)
+        val current = localized.resources.configuration
         return DisplayConfig(
             fontScale = current.fontScale,
             isRtl = current.layoutDirection == android.view.View.LAYOUT_DIRECTION_RTL,
-            localeTags = current.locales.toLanguageTags()
+            localeTags = current.locales.toLanguageTags(),
+            timeZoneId = java.util.TimeZone.getDefault().id,
+            is24HourFormat = android.text.format.DateFormat.is24HourFormat(localized)
         )
+    }
+
+    /** Re-evaluates timer freshness against the current wall clock without emitting IR or polling. */
+    fun refreshEvaluationTime() {
+        val now = nowMillis()
+        _state.update { current ->
+            if (current.loaded) current.copy(evaluatedAtEpochMs = now) else current
+        }
     }
 
     private fun requestUpdateAll() {
@@ -180,7 +200,7 @@ class WidgetRuntime(
                                 val availableActions = if (profile.isWidgetDynamicAc) {
                                     try {
                                         val protocol = requireNotNull(profile.acProtocolId)
-                                        actions[protocol] ?: acSignals.availableActions(protocol).also { actions[protocol] = it }
+                                        actions[protocol] ?: availableActionsForProtocol(protocol).also { actions[protocol] = it }
                                     }
                                     catch (e: CancellationException) { throw e }
                                     catch (_: Exception) { emptySet() }
@@ -206,7 +226,7 @@ class WidgetRuntime(
                         }.combine(sending) { snapshot, isSending ->
                             snapshot.copy(sending = isSending)
                         }.collect { snapshot ->
-                            _state.value = snapshot
+                            _state.value = snapshot.copy(evaluatedAtEpochMs = nowMillis())
                             _feedback.update { current ->
                                 current.filterValues { entry ->
                                     if (!entry.persistenceOnly) true
@@ -261,9 +281,15 @@ class WidgetRuntime(
         updateWidget(id)
     }
 
-    suspend fun updateAll() = updateAllWidgets()
+    suspend fun updateAll() {
+        refreshEvaluationTime()
+        updateAllWidgets()
+    }
 
-    suspend fun updateWidget(widgetId: Int) = updateWidgetById(widgetId)
+    suspend fun updateWidget(widgetId: Int) {
+        refreshEvaluationTime()
+        updateWidgetById(widgetId)
+    }
 
     private suspend fun defaultUpdateWidget(widgetId: Int) {
         val manager = runCatching { AppWidgetManager.getInstance(app) }.getOrNull() ?: return
@@ -321,8 +347,43 @@ class WidgetRuntime(
             }
             val profile = repository.getRemote(shortcut.remoteId)
                 ?: throw UiTextException(UiText.Resource(R.string.widget_remote_removed))
-            if (state.value.commands[profile.id].orEmpty().none { it.id == shortcut.buttonId }) {
-                throw UiTextException(UiText.Resource(R.string.widget_button_unavailable))
+            val isSimulated = transmitterManager.transmitterType.value == TransmitterType.MOCK ||
+                transmitterManager.forceMockMode.value
+            val liveSettings = if (profile.isWidgetDynamicAc) {
+                widgetAcSettings(
+                    profile = profile,
+                    record = commands.journal.records.value[profile.id],
+                    simulated = isSimulated,
+                    pendingSave = commands.pendingAcSaves.value[profile.id],
+                    instanceVersion = repository.remoteInstanceVersion(profile.id)
+                )
+            } else null
+            val availableActions = if (profile.isWidgetDynamicAc) {
+                try {
+                    val protocol = requireNotNull(profile.acProtocolId)
+                    actions[protocol] ?: availableActionsForProtocol(protocol).also { actions[protocol] = it }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    emptySet()
+                }
+            } else emptySet()
+            val availableCommands = WidgetCommands.choices(profile, availableActions)
+            val executionIntent = WidgetCommands.resolveExecutionIntent(
+                shortcut = shortcut,
+                profile = profile,
+                choices = availableCommands,
+                settings = liveSettings
+            )
+            when (executionIntent) {
+                is WidgetShortcutIntent.Unavailable -> {
+                    throw UiTextException(UiText.Resource(executionIntent.reasonRes))
+                }
+                is WidgetShortcutIntent.OpenTimerConfig -> {
+                    throw UiTextException(UiText.Resource(R.string.widget_timer_open_in_app))
+                }
+                is WidgetShortcutIntent.TransmitAc,
+                is WidgetShortcutIntent.TransmitButton -> Unit
             }
             _feedback.update { it + (widgetId to WidgetFeedback(UiText.Resource(R.string.widget_sending), busy = true)) }
             updateWidget(widgetId)
@@ -331,26 +392,24 @@ class WidgetRuntime(
                     throw UiTextException(UiText.Resource(R.string.widget_shortcut_changed))
                 }
             }
-            val result = if (shortcut.buttonId.startsWith(WidgetCommands.PREFIX)) {
-                val acCommand = if (shortcut.buttonId == WidgetCommands.POWER) {
-                    AcStateCommand.TogglePower
-                } else {
-                    val action = AcAction.valueOf(shortcut.buttonId.removePrefix(WidgetCommands.PREFIX))
-                    if (action == AcAction.TEMP_UP || action == AcAction.TEMP_DOWN) {
-                        AcStateCommand.StepTemperature(action)
-                    } else {
-                        AcStateCommand.PerformAction(action)
-                    }
-                }
-                commands.executeAcCommand(
+            val result = when (executionIntent) {
+                is WidgetShortcutIntent.TransmitAc -> commands.executeAcCommand(
                     remoteId = profile.id,
-                    command = acCommand,
+                    command = executionIntent.command,
                     owner = "widget:$widgetId",
                     rejectIfBusy = true,
                     beforeTransmission = validateBinding
                 )
-            } else commands.executeButton(profile.id, shortcut.buttonId, "widget:$widgetId", rejectIfBusy = true,
-                beforeTransmission = validateBinding)
+                is WidgetShortcutIntent.TransmitButton -> commands.executeButton(
+                    profile.id,
+                    executionIntent.buttonId,
+                    "widget:$widgetId",
+                    rejectIfBusy = true,
+                    beforeTransmission = validateBinding
+                )
+                is WidgetShortcutIntent.OpenTimerConfig,
+                is WidgetShortcutIntent.Unavailable -> null
+            }
             _feedback.update {
                 val warning = result?.warning
                 if (warning != null) {
