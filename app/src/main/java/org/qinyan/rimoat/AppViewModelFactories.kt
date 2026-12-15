@@ -104,7 +104,8 @@ internal class AppViewModelFactories(
                 transmitterManager = transmitterManager,
                 learnerManager = learnerManager,
                 acSignalEncoder = acSignals,
-                commandExecutor = commands
+                commandExecutor = commands,
+                irCatalog = irDatabaseRepository
             )
         }
     }

@@ -847,6 +847,21 @@ class RemoteCommandExecutor(
         }
     }
 
+    /** Sends temporary trial signals under the shared transmitter lock without mutating repository or journal state. */
+    suspend fun transmitEphemeralSignals(
+        signals: List<IrSignal>,
+        owner: String? = null,
+        rejectIfBusy: Boolean = false,
+        beforeTransmission: suspend () -> Unit = {}
+    ): TransmissionReceipt = locked(rejectIfBusy) {
+        requireState(signals.isNotEmpty(), R.string.msg_no_signals)
+        val selectedRoute = route()
+        transmit(signals, owner, selectedRoute) {
+            requireState(route() == selectedRoute, R.string.msg_transmitter_changed)
+            beforeTransmission()
+        }
+    }
+
     suspend fun executeAcCommand(
         remoteId: String,
         command: AcStateCommand,

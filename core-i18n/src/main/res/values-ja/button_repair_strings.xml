@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="button_repair_entry_action">このボタンを修復</string>
+    <string name="button_repair_dialog_title">%1$s を修復</string>
+    <string name="button_repair_section_signals">試す信号を選択</string>
+    <string name="button_repair_option_original">元のボタン信号</string>
+    <string name="button_repair_option_original_sub">現在保存されている信号を再試行</string>
+    <string name="button_repair_option_candidate">同ブランド候補 %1$d</string>
+    <plurals name="button_repair_candidate_support_count">
+        <item quantity="other">このブランドの%1$d件のコードセットで使用</item>
+    </plurals>
+    <string name="button_repair_option_learned">新しく学習した信号</string>
+    <string name="button_repair_option_learned_sub">赤外線受信機で取得済み、テスト後に保存</string>
+    <string name="button_repair_loading_candidates">同ブランドの候補信号を検索中…</string>
+    <string name="button_repair_empty_no_candidates">同じカテゴリ・ブランドのコード一覧に他の異なる信号は見つかりませんでした。</string>
+    <string name="button_repair_empty_ambiguous_function">このボタンの機能が一意に特定できないため、自動候補は表示されません。</string>
+    <string name="button_repair_empty_no_brand">このリモコンはブランドコード一覧に紐付いていないため、候補を検索できません。</string>
+    <string name="button_repair_candidates_load_failed">同ブランド候補の読み込みに失敗しました: %1$s</string>
+    <string name="button_repair_reload_candidates">候補を再検索</string>
+    <string name="button_repair_action_trial_original">元の信号を再送信</string>
+    <string name="button_repair_action_trial_candidate">この信号をテスト送信</string>
+    <string name="button_repair_action_trial_sending">テスト送信中…</string>
+    <string name="button_repair_demo_blocked">デモ送信ではボタンの確認や置換はできません。実際の赤外線送信機へ切り替えてください。</string>
+    <string name="button_repair_send_failed">テスト送信に失敗しました。赤外線送信機を確認して再試行してください。</string>
+    <string name="button_repair_confirm_original_prompt">元の信号で %1$s は反応しましたか？</string>
+    <string name="button_repair_confirm_replace_prompt">%1$s は反応しましたか？確認するとこのボタンのみ置き換えます。</string>
+    <string name="button_repair_action_no_response">反応なし</string>
+    <string name="button_repair_action_keep_verified">反応あり・有効にする</string>
+    <string name="button_repair_action_save_replace">反応あり・置換して保存</string>
+    <string name="button_repair_action_saving">保存中…</string>
+    <string name="button_repair_advanced_next_candidate">次の候補信号へ切り替えました。続けて試せます。</string>
+    <string name="button_repair_no_more_candidates">同ブランドの候補はすべて試しました。赤外線受信機で再学習するか、別のコードセットをお試しください。</string>
+    <string name="button_repair_learned_ready_to_test">信号を取得しました。実送信テストで確認してから置き換えてください。</string>
+    <string name="button_repair_use_captured_signal">テストに使う</string>
+    <string name="button_repair_section_relearn">赤外線受信機で再学習</string>
+    <string name="button_repair_action_relearn">実機受信機で再学習</string>
+    <string name="button_repair_receiver_ready_hint">赤外線受信機が接続されています。元のリモコンから信号を取得し、テスト後に置き換えられます。</string>
+    <string name="button_repair_no_receiver_title">赤外線受信機が検出されません</string>
+    <string name="button_repair_receiver_demo_active">受信機がデモモードになっています</string>
+    <string name="button_repair_no_receiver_steps">再学習するには対応するUSB赤外線受信機を接続してください。元の信号の再試行、送信機の切替、別コードセットの再選択も行えます。</string>
+    <string name="button_repair_action_exit_demo_receiver">受信デモを終了</string>
+    <string name="button_repair_action_refresh_receiver">受信機を再確認</string>
+    <string name="button_repair_action_switch_transmitter">送信機を切り替え</string>
+    <string name="button_repair_action_return_library">リモコン一覧へ戻る</string>
+    <string name="button_repair_conflict_remote_deleted">保存前にこのリモコンが削除されたため、変更は保存されませんでした。</string>
+    <string name="button_repair_conflict_button_deleted">保存前にこのボタンが削除されたため、元の設定を保持しました。</string>
+    <string name="button_repair_conflict_button_modified">修復中にこのボタンが別の操作で変更されたため、上書きせず中止しました。</string>
+    <string name="button_repair_conflict_stateful_ac">状態連動エアコン操作は専用のエアコン制御フローを使用します。</string>
+    <string name="button_repair_save_failed">ボタン修復の保存に失敗しました。元の設定は保持されています: %1$s</string>
+    <string name="button_repair_action_reload_button">現在のボタンを再読み込み</string>
+</resources>

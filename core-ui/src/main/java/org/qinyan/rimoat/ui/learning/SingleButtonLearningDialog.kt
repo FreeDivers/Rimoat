@@ -101,7 +101,8 @@ fun SingleButtonLearningDialog(
     isSaving: Boolean = false,
     saveError: UiText? = null,
     initialCapturedSignal: IrSignal.Raw? = null,
-    onCaptureChanged: (IrSignal.Raw?) -> Unit = {}
+    onCaptureChanged: (IrSignal.Raw?) -> Unit = {},
+    @androidx.annotation.StringRes confirmButtonLabelRes: Int = R.string.screen_save_button
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
@@ -313,7 +314,8 @@ fun SingleButtonLearningDialog(
         },
         onDismiss = {
             if (!isSaving) { cancelTest(); cancelLearning(); onDismissRequest() }
-        }
+        },
+        confirmButtonLabelRes = confirmButtonLabelRes
     )
 }
 
@@ -338,7 +340,8 @@ fun SingleButtonLearningDialogContent(
     receiveConfirmed: Boolean = false,
     testFeedbackError: Boolean = false,
     learningErrorMessage: UiText? = null,
-    learningNotice: UiText? = null
+    learningNotice: UiText? = null,
+    @androidx.annotation.StringRes confirmButtonLabelRes: Int = R.string.screen_save_button
 ) {
     val density = LocalDensity.current
     val direction = LocalLayoutDirection.current
@@ -362,6 +365,7 @@ fun SingleButtonLearningDialogContent(
         animateSize = false
     ) {
         Surface(shape = AlertDialogDefaults.shape, color = AlertDialogDefaults.containerColor) {
+            org.qinyan.rimoat.ui.theme.SilenceWindowClickSounds()
             Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Text(
                     stringResource(R.string.screen_learn_button_title, buttonLabel),
@@ -481,7 +485,7 @@ fun SingleButtonLearningDialogContent(
                                     ExpressiveButtonLoadingIndicator()
                                     Spacer(Modifier.width(8.dp))
                                 }
-                                Text(stringResource(if (isSaving) R.string.screen_saving_progress else R.string.screen_save_button))
+                                Text(stringResource(if (isSaving) R.string.screen_saving_progress else confirmButtonLabelRes))
                             }
                         }
                         is LearningState.Listening -> TextButton(onCancelLearning, shapes = ButtonDefaults.shapes(),
