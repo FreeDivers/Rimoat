@@ -17,7 +17,10 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.qinyan.rimoat.data.*
 import org.qinyan.rimoat.data.db.*
+import org.qinyan.rimoat.hardware.CaptureSource
 import org.qinyan.rimoat.hardware.IrTransmitterManager
+import org.qinyan.rimoat.ui.screens.recommendedPairingKeys
+import org.qinyan.rimoat.ui.screens.pairingKeys
 import org.qinyan.rimoat.ui.viewmodel.*
 import org.qinyan.rimoat.ui.components.isPowerKey
 import org.robolectric.RobolectricTestRunner
@@ -257,6 +260,124 @@ class PairingProgressTest {
         assertTrue(distinguishingPairingKeys(listOf(first), listOf(different.copy(sourceKeyType = 2))).isEmpty())
         assertTrue(distinguishingPairingKeys(listOf(first.copy(sourceKeyType = -100)),
             listOf(different.copy(sourceKeyType = -100, label = "菜单"))).isEmpty())
+    }
+
+    @Test fun recommendationsSplitAllKnownCandidatesRegardlessOfCatalogOrder() {
+        val candidates = (1..4).associate { number ->
+            fun key(key: ButtonKey, pulse: Int) = RemoteButton("r${number}_${key.name}", key.name,
+                key = key, sourceSlot = "slot$number", rawPattern = listOf(9000, 4500, pulse))
+            "r$number" to listOf(
+                key(ButtonKey.POWER, 560), key(ButtonKey.VOLUME_UP, 570),
+                key(ButtonKey.OK, if (number == 4) 580 else 590),
+                key(ButtonKey.SOURCE, if (number > 2) 600 else 610)
+            )
+        }
+        val first = candidates.getValue("r1")
+        val other = candidates.getValue("r2")
+        assertNotEquals(pairingFingerprint(first.first()), pairingFingerprint(other.first()))
+        for (input in listOf(candidates, candidates.entries.reversed().associate { it.toPair() },
+            candidates.entries.shuffled(kotlin.random.Random(7)).associate { it.toPair() })) {
+            val index = groupPairingSignals(input)
+            val groups = index.getValue("r1")
+            val source = groups.getValue("r1_SOURCE")
+            assertEquals(setOf("r1", "r2"), source.same)
+            assertEquals(setOf("r3", "r4"), source.different)
+            assertTrue(source.unknown.isEmpty())
+            assertEquals(2, source.groupCount)
+            assertEquals(4L, source.separatedPairs)
+            assertEquals(3L, groups.getValue("r1_OK").separatedPairs)
+            for (button in first.take(2)) {
+                assertEquals(1, groups.getValue(button.id).groupCount)
+                assertEquals(input.keys, groups.getValue(button.id).same)
+            }
+            for ((modelId, keys) in candidates) {
+                val ranked = rankPairingKeys(keys, index.getValue(modelId))
+                assertEquals(listOf("${modelId}_SOURCE", "${modelId}_OK"), ranked)
+                assertEquals(listOf(keys[3], keys[2], keys[0], keys[1]), recommendedPairingKeys(keys, ranked))
+            }
+        }
+    }
+
+    @Test fun identitiesAndMissingDataNeverCountAsDifferentSignals() {
+        val source = RemoteButton("source", "Source", key = ButtonKey.SOURCE, rawPattern = listOf(9000, 4500, 560))
+        val changed = source.copy(id = "changed", rawPattern = listOf(9000, 4500, 580))
+        val candidates = mapOf(
+            "known" to listOf(source),
+            "alsoKnown" to listOf(source.copy(id = "input", label = "Input", iconName = "input",
+                sourceSlot = "1", captureSource = CaptureSource.HARDWARE)),
+            "missing" to emptyList(),
+            "unloaded" to null,
+            "partial" to listOf(changed.copy(rawPattern = emptyList())),
+            "demo" to listOf(changed.copy(captureSource = CaptureSource.DEMO)),
+            "stateful" to listOf(changed.copy(acAction = AcAction.POWER_ON)),
+            "duplicate" to listOf(changed, source.copy(label = "Input")),
+            "sameName" to listOf(changed, source.copy(key = ButtonKey.MENU)),
+            "otherFunction" to listOf(changed.copy(key = ButtonKey.MENU)),
+            "unidentified" to listOf(changed.copy(key = null, sourceKeyType = -1))
+        )
+        val group = groupPairingSignals(candidates).getValue("known").getValue(source.id)
+        assertEquals(setOf("known", "alsoKnown"), group.same)
+        assertTrue(group.different.isEmpty())
+        assertEquals(candidates.keys - group.same, group.unknown)
+        assertEquals(0L, group.separatedPairs)
+        val anonymous = source.copy(key = null)
+        assertTrue(distinguishingPairingKeys(listOf(anonymous), listOf(changed.copy(key = null))).isEmpty())
+        val disabled = source.copy(id = "disabled", rawPattern = emptyList())
+        val keys = listOf(disabled, source) + (1..6).map { source.copy(id = "digit$it", label = it.toString()) }
+        assertEquals(keys.drop(1).take(6), recommendedPairingKeys(keys, listOf(disabled.id, source.id, source.id)))
+    }
+
+    @Test fun recommendationUsesThePreviewSignalAndKeepsStatefulKeysOutsideTheComparison() {
+        val source = RemoteButton("source", "Source", key = ButtonKey.SOURCE, rawPattern = listOf(9000, 4500, 560))
+        val disabled = source.copy(id = "empty", rawPattern = emptyList())
+        val demo = source.copy(id = "demo", captureSource = CaptureSource.DEMO)
+        val invalid = source.copy(id = "invalid", alternateRawPattern = listOf(0))
+        val acKey = source.copy(id = "ac", key = ButtonKey.POWER_ON, acAction = AcAction.POWER_ON)
+        val preview = listOf(source, disabled, demo, invalid, acKey)
+        val state = AddRemoteUiState(primaryTestKey = source.copy(rawPattern = listOf(9000, 4500, 570)),
+            secondaryTestKey = source.copy(id = disabled.id), allPreviewButtons = preview)
+        assertEquals(preview, pairingKeys(state))
+        assertEquals(listOf(source, acKey), recommendedPairingKeys(pairingKeys(state), preview.map { it.id }))
+        assertTrue(recommendedPairingKeys(listOf(disabled, demo, invalid), emptyList()).isEmpty())
+        assertFalse(acKey.isStaticPairingKey())
+    }
+
+    @Test fun commonBalancedRecommendationsStayAheadOfDigits() {
+        val candidates = (1..4).associate { i ->
+            "model$i" to listOf(
+                RemoteButton("number", "0", key = ButtonKey.DIGIT_0,
+                    rawPattern = listOf(9000, 4500, if (i < 3) 560 else 570)),
+                RemoteButton("power", "Power", key = ButtonKey.POWER,
+                    rawPattern = listOf(9000, 4500, if (i < 4) 580 else 590))
+            )
+        }
+        val ranked = rankPairingKeys(candidates.getValue("model1"), groupPairingSignals(candidates).getValue("model1"))
+        assertEquals(listOf("power", "number"), ranked)
+    }
+
+    @Test fun groupsUseOrderedPressCyclesIncludingCarriersAndNecParameters() {
+        val a = listOf(9000, 4500, 560)
+        val b = listOf(9000, 4500, 570)
+        val base = RemoteButton("power", "Power", key = ButtonKey.POWER, rawPattern = a, alternateRawPattern = b)
+        val nec = base.copy(signalType = SignalType.NEC, necAddress = 1, necCommand = 2,
+            rawPattern = emptyList(), alternateRawPattern = emptyList())
+        val signals = listOf(
+            base, base.copy(frequencyHz = 40000), base.copy(alternateFrequencyHz = 40000),
+            base.copy(alternateRawPattern = a), base.copy(rawPattern = b, alternateRawPattern = a),
+            base.copy(alternateRawPattern = emptyList()), nec, nec.copy(necAddress = 3),
+            nec.copy(necCommand = 4), nec.copy(necExtended = true)
+        )
+        val candidates = signals.mapIndexed { index, key -> "model$index" to listOf(key) }.toMap()
+        val index = groupPairingSignals(candidates)
+        for ((remoteId, groups) in index) {
+            val group = groups.getValue(base.id)
+            assertEquals(signals.size, group.groupCount)
+            assertEquals(setOf(remoteId), group.same)
+            assertEquals(candidates.keys - remoteId, group.different)
+        }
+        val single = base.copy(alternateRawPattern = emptyList())
+        assertTrue(distinguishingPairingKeys(listOf(single), listOf(single.copy(alternateFrequencyHz = 40000))).isEmpty())
+        assertTrue(distinguishingPairingKeys(listOf(base), listOf(base.copy(alternateRawPattern = listOf(0)))).isEmpty())
     }
 
     @Test fun coldEntryAlwaysStartsAtCategoryEvenIfStaleDiskDraftExists() = runTest {

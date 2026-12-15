@@ -19,6 +19,8 @@ import org.junit.runner.RunWith
 import org.qinyan.rimoat.data.*
 import org.qinyan.rimoat.data.db.*
 import org.qinyan.rimoat.hardware.IrTransmitterManager
+import org.qinyan.rimoat.hardware.IrSignal
+import org.qinyan.rimoat.hardware.TransmissionReceipt
 import org.qinyan.rimoat.i18n.AppStrings
 import org.qinyan.rimoat.i18n.localizedButtonLabel
 import org.qinyan.rimoat.ui.theme.IrRemoteTheme
@@ -56,6 +58,118 @@ class CodeMatchingSwitchRoborazziTest {
         RemoteButton("${prefix}_back", "返回", key = ButtonKey.BACK, iconName = "back", rawPattern = listOf(9000, 4500, 620)),
         RemoteButton("${prefix}_ch_up", "频道+", key = ButtonKey.CHANNEL_UP, iconName = "channel_up", rawPattern = listOf(9000, 4500, 630))
     )
+
+    @Test
+    fun balancedSourceRanksFirstAndUsesOriginalButtonWhenSwitchingSchemes() {
+        AppStrings.initialize(app)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val store = ViewModelStore()
+        val category = IrCategory(1, "电视", "TV", "tv")
+        val brand = IrBrand(1, "示例", "Example", "example", 4)
+        val models = (1..4).map { IrRemoteModel("tv_$it", 1, "电视", 1, "示例", "Example", it, "方案$it", 10) }
+        val buttons = models.associate { model ->
+            val id = model.remoteId
+            id to buttonsFor(id) + listOf(
+                RemoteButton("${id}_ok", "OK", key = ButtonKey.OK,
+                    rawPattern = listOf(9000, 4500, if (model.modelId == 4) 640 else 650)),
+                RemoteButton("${id}_source", "信源", key = ButtonKey.SOURCE, iconName = "input",
+                    rawPattern = listOf(9000, 4500, if (model.modelId > 2) 660 else 670))
+            )
+        }
+        val catalog = object : IrCatalog {
+            override suspend fun getCategories() = listOf(category)
+            override suspend fun getCategoriesForBrand(brandIdx: Int) = listOf(category)
+            override suspend fun getBrandsForCategory(categoryId: Int, searchQuery: String) = listOf(brand)
+            override suspend fun getRemotesForBrand(categoryId: Int, brandIdx: Int) = models
+            override suspend fun getTestKeysForRemote(remoteId: String) = buttons.getValue(remoteId).let { it[0] to it[1] }
+            override suspend fun buildRemoteProfile(model: IrRemoteModel, customName: String?) =
+                RemoteProfile(model.remoteId, model.modelName, buttons = buttons.getValue(model.remoteId))
+        }
+        val manager = IrTransmitterManager(app, scope)
+        val repo = RemoteRepository(app, scope)
+        val received = mutableListOf<IrSignal>()
+        val release = CompletableDeferred<Unit>()
+        val vm = AddRemoteViewModel(catalog, repo, manager, initialBrand = brand) { signals, _ ->
+            received.addAll(signals)
+            release.await()
+            Result.success(TransmissionReceipt(simulated = false))
+        }.also { store.put("add", it) }
+        try {
+            compose.setContent {
+                IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                    AddRemoteScreen(viewModel = vm, onBack = {}, onRemoteCreated = {})
+                }
+            }
+            compose.waitUntil(5_000) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                vm.uiState.value.step == AddRemoteStep.WIZARD && !vm.uiState.value.isLoading
+            }
+            compose.waitForIdle()
+            val first = buttons.getValue("tv_1")
+            fun node(button: RemoteButton) = compose.onNodeWithContentDescription(localizedButtonLabel(button, app))
+            val source = node(first.last())
+            val ok = node(first[first.lastIndex - 1])
+            val power = node(first.first())
+            val next = compose.onNodeWithContentDescription(app.getString(R.string.screen_next_code))
+            assertEquals(models, vm.uiState.value.remotes)
+            assertEquals(first, vm.uiState.value.allPreviewButtons)
+            assertEquals(listOf("tv_1_source", "tv_1_ok"), vm.uiState.value.distinguishingKeys.toList())
+            assertTrue(source.assertIsDisplayed().fetchSemanticsNode().boundsInRoot.left < ok.fetchSemanticsNode().boundsInRoot.left)
+            assertTrue(ok.fetchSemanticsNode().boundsInRoot.left < power.fetchSemanticsNode().boundsInRoot.left)
+            compose.onRoot().captureRoboImage("src/test/screenshots/code_matching_ranked_before.webp",
+                roborazziOptions = screenshotOptions)
+            source.performClick()
+            compose.waitUntil(5_000) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                received.isNotEmpty()
+            }
+            assertEquals(listOf(first.last().toIrSignal()), received)
+            assertEquals(first.last(), vm.uiState.value.testedButton)
+            source.assertIsNotEnabled()
+            next.assertIsNotEnabled()
+            release.complete(Unit)
+            compose.waitUntil(5_000) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                vm.uiState.value.canConfirmTest && !vm.uiState.value.isSendingTest
+            }
+            compose.onNodeWithText(app.getString(R.string.screen_responded)).performClick()
+            compose.waitForIdle()
+            assertEquals(setOf("tv_1_source"), vm.uiState.value.verifiedFunctions)
+            compose.onRoot().captureRoboImage("src/test/screenshots/code_matching_ranked_confirmed.webp",
+                roborazziOptions = screenshotOptions)
+            compose.onNodeWithText(app.getString(R.string.screen_all_keys)).performClick()
+            compose.waitForIdle()
+            node(first[7]).assertIsDisplayed().performClick()
+            compose.waitUntil(5_000) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                received.size == 2 && vm.uiState.value.canConfirmTest && !vm.uiState.value.isSendingTest
+            }
+            assertEquals(first[7].toIrSignal(), received.last())
+            assertEquals("tv_1_ch_up", vm.uiState.value.testedButton?.id)
+            compose.onNodeWithText(app.getString(R.string.screen_responded)).performClick()
+            compose.onNodeWithText(app.getString(R.string.screen_test_keys)).performClick()
+            repeat(2) {
+                next.assertIsEnabled().performClick()
+                compose.waitForIdle()
+            }
+            assertEquals(models[2], vm.uiState.value.currentRemote)
+            assertEquals(listOf("tv_3_source", "tv_3_ok"), vm.uiState.value.distinguishingKeys.toList())
+            assertTrue(vm.uiState.value.verifiedFunctions.isEmpty())
+            source.performClick()
+            compose.waitUntil(5_000) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                received.size == 3 && !vm.uiState.value.isSendingTest
+            }
+            assertEquals(buttons.getValue("tv_3").last().toIrSignal(), received.last())
+            assertEquals("tv_3_source", vm.uiState.value.testedButton?.id)
+        } finally {
+            release.complete(Unit)
+            compose.runOnIdle { store.clear() }
+            manager.release()
+            scope.cancel()
+            repo.close()
+        }
+    }
 
     @Test
     fun switchingSchemeStaysEnabledDuringFastLoadAndPreservesAllKeysTabOnReturn() {

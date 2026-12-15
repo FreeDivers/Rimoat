@@ -106,11 +106,10 @@ internal class PairingModelSelection(
                 val restoredIndex = remotes.indexOfFirst { it.remoteId == saved?.remoteId }.coerceAtLeast(0)
                 val firstRemote = remotes[restoredIndex]
                 val prepared = modelCache.prepare(firstRemote, remotes)
-                val (primaryKey, secondaryKey, previewKeys, distinctions) = prepared
+                val (primaryKey, secondaryKey, previewKeys) = prepared
 
                 val defaultName = UiText.resource(R.string.screen_default_remote_name, brand.displayText, category.displayText)
                 if (epoch != loadEpoch) return@launch
-                modelCache[firstRemote.remoteId] = prepared
                 val allKeys = previewKeys + listOfNotNull(primaryKey, secondaryKey)
                 finishLoading()
                 uiState.update {
@@ -126,7 +125,7 @@ internal class PairingModelSelection(
                         defaultRemoteName = defaultName.takeIf { saved?.name.isNullOrBlank() },
                         verifiedFunctions = progressStore.verifiedFor(it, firstRemote.remoteId, allKeys, brand.brandIdx),
                         observations = progressStore.observationsFor(it, firstRemote.remoteId, allKeys, brand.brandIdx),
-                        distinguishingKeys = distinctions,
+                        distinguishingKeys = prepared.distinguishingKeys.toSet(),
                         testedButton = null,
                         canConfirmTest = false,
                         isLoading = false,
@@ -164,7 +163,7 @@ internal class PairingModelSelection(
                 currentRemoteIndex = newIndex,
                 verifiedFunctions = progressStore.verifiedFor(it, remoteId, allKeys),
                 observations = progressStore.observationsFor(it, remoteId, allKeys),
-                distinguishingKeys = data.distinguishingKeys,
+                distinguishingKeys = data.distinguishingKeys.toSet(),
                 testedButton = null,
                 canConfirmTest = false,
                 primaryTestKey = data.primaryTestKey,
@@ -198,7 +197,6 @@ internal class PairingModelSelection(
             try {
                 val prepared = modelCache.prepare(model, remotes)
                 if (epoch != loadEpoch) return@launch
-                modelCache[model.remoteId] = prepared
                 finishLoading()
                 applyPreparedModel(newIndex, model.remoteId, prepared)
             } catch (e: CancellationException) { throw e }

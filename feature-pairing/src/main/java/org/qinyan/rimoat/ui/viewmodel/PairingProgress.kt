@@ -38,21 +38,8 @@ data class PairingObservation(
 
 /** Only compare complete, independent static signals for the same unambiguous function. */
 internal fun distinguishingPairingKeys(current: List<RemoteButton>, other: List<RemoteButton>): Set<String> {
-    // Negative catalog IDs also encode shapes/colours, so never infer a function from them.
-    // Require the original function label too; aliases with no reviewed mapping are not guessed.
-    fun identity(button: RemoteButton) = "${button.sourceKeyType?.takeIf { it >= 0 }}:${button.label}"
-    val currentGroups = current.filter { it.hasSignal && it.acAction == null }.groupBy(::identity)
-    val otherGroups = other.filter { it.hasSignal && it.acAction == null }.groupBy(::identity)
-    return currentGroups.mapNotNull { (key, buttons) ->
-        val ours = buttons.singleOrNull() ?: return@mapNotNull null
-        val theirs = otherGroups[key]?.singleOrNull() ?: return@mapNotNull null
-        val equal = ours.signalType == theirs.signalType && ours.frequencyHz == theirs.frequencyHz &&
-            ours.rawPattern == theirs.rawPattern && ours.necAddress == theirs.necAddress &&
-            ours.necCommand == theirs.necCommand && ours.necExtended == theirs.necExtended &&
-            ours.alternateRawPattern == theirs.alternateRawPattern &&
-            ours.alternateFrequencyHz == theirs.alternateFrequencyHz
-        ours.id.takeUnless { equal }
-    }.toSet()
+    val groups = groupPairingSignals(mapOf("current" to current, "other" to other))
+    return rankPairingKeys(current, groups.getValue("current")).toSet()
 }
 
 private val HEX_DIGITS = "0123456789abcdef".toCharArray()
