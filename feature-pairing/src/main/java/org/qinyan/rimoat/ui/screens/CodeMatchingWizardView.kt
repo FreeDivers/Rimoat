@@ -52,14 +52,20 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import org.qinyan.rimoat.data.AcUnavailableReason
 import org.qinyan.rimoat.data.RemoteButton
 import org.qinyan.rimoat.data.ButtonKey
+import org.qinyan.rimoat.i18n.labelRes
 import org.qinyan.rimoat.i18n.localizedButtonLabel
+import org.qinyan.rimoat.i18n.localizedTimerDurationLabel
 import org.qinyan.rimoat.ui.HapticHelper
 import org.qinyan.rimoat.ui.components.*
 import org.qinyan.rimoat.ui.motion.*
+import org.qinyan.rimoat.ui.viewmodel.AcTrialDisplayState
+import org.qinyan.rimoat.ui.viewmodel.AcTrialStatus
 import org.qinyan.rimoat.ui.viewmodel.AddRemoteUiState
 import org.qinyan.rimoat.ui.viewmodel.PairingCandidateStatus
 import org.qinyan.rimoat.ui.viewmodel.PairingResult
@@ -157,6 +163,9 @@ fun CodeMatchingWizardView(
     val currentPendingLabel = state.pendingNoResponseButton?.let { localizedButtonLabel(it, context) }
     var lastPendingLabel by remember { mutableStateOf<String?>(null) }
     if (currentPendingLabel != null) lastPendingLabel = currentPendingLabel
+    val currentAcTrial = state.acTrialState
+    var lastAcTrial by remember { mutableStateOf<AcTrialDisplayState?>(null) }
+    if (currentAcTrial != null) lastAcTrial = currentAcTrial
 
     val navigation: @Composable (androidx.compose.ui.unit.Dp) -> Unit = { maxDetailsHeight ->
         Surface(
@@ -239,6 +248,21 @@ fun CodeMatchingWizardView(
                     Modifier.fillMaxWidth()
                 }
                 Column(detailsModifier) {
+                    ExpandSection(
+                        visible = currentAcTrial != null,
+                        compact = true
+                    ) {
+                        val shownTrial = currentAcTrial ?: lastAcTrial
+                        if (shownTrial != null) {
+                            AcTrialStatusCard(
+                                trial = shownTrial,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = Spacing.small, vertical = Spacing.compact)
+                            )
+                        }
+                    }
+
                     ExpandSection(
                         visible = recommendedLabel != null || statusNotice != null,
                         compact = true
@@ -442,11 +466,20 @@ fun CodeMatchingWizardView(
                                                             (page.isSendingTest || page.canConfirmTest)
                                                         val isValid = result == PairingResult.VALID && !isPending
                                                         val isInvalid = result == PairingResult.INVALID && !isPending
-                                                        val statusLabel = stringResource(when (result) {
-                                                            PairingResult.VALID -> R.string.pairing_result_valid
-                                                            PairingResult.INVALID -> R.string.pairing_result_invalid
-                                                            else -> R.string.pairing_result_untested
-                                                        })
+                                                        val acBoundaryReason = button.acAction?.let { action ->
+                                                            page.acTrialState?.settings?.temperatureBoundaryReason(action)
+                                                        }
+                                                        val statusLabel = when (acBoundaryReason) {
+                                                            AcUnavailableReason.TEMPERATURE_MINIMUM ->
+                                                                stringResource(R.string.control_reason_temperature_minimum)
+                                                            AcUnavailableReason.TEMPERATURE_MAXIMUM ->
+                                                                stringResource(R.string.control_reason_temperature_maximum)
+                                                            else -> stringResource(when (result) {
+                                                                PairingResult.VALID -> R.string.pairing_result_valid
+                                                                PairingResult.INVALID -> R.string.pairing_result_invalid
+                                                                else -> R.string.pairing_result_untested
+                                                            })
+                                                        }
                                                         val showBadge = isValid || isInvalid
                                                         var lastBadgeResult by remember {
                                                             mutableStateOf(result.takeIf { it == PairingResult.VALID || it == PairingResult.INVALID })
@@ -457,7 +490,7 @@ fun CodeMatchingWizardView(
                                                             button.iconName,
                                                             { onTestKey(button) },
                                                             Modifier.weight(1f),
-                                                            enabled = !pageBusy && button.isAvailableForPairing(),
+                                                            enabled = !pageBusy && button.isAvailableForPairing() && acBoundaryReason == null,
                                                             currentState = statusLabel,
                                                             active = isPending,
                                                             isToggle = false,
@@ -540,7 +573,11 @@ fun CodeMatchingWizardView(
         )
     } else {
         BoxWithConstraints(Modifier.fillMaxSize()) {
-            val maxDetailsHeight = (maxHeight * 0.36f).coerceAtLeast(132.dp)
+            val maxDetailsHeight = if (state.acTrialState != null) {
+                (maxHeight * 0.48f).coerceAtLeast(172.dp)
+            } else {
+                (maxHeight * 0.36f).coerceAtLeast(132.dp)
+            }
             Column(Modifier.fillMaxSize()) {
                 navigation(maxDetailsHeight)
                 Box(Modifier.weight(1f).fillMaxWidth()) { keysContent() }
@@ -738,6 +775,132 @@ fun CodeMatchingActions(state: AddRemoteUiState, onMatched: () -> Unit, onConfir
     } else {
         ExpressiveDockedActionBar {
             actionContent()
+        }
+    }
+}
+
+@Composable
+private fun AcTrialStatusCard(
+    trial: AcTrialDisplayState,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val motion = AppMotion.current
+    val settings = trial.settings
+    val isTargetSetting = trial.status == AcTrialStatus.SENT_UNCONFIRMED ||
+        trial.status == AcTrialStatus.CONFIRMED_EFFECTIVE ||
+        trial.status == AcTrialStatus.SIMULATED
+    val statusText = stringResource(
+        when (trial.status) {
+            AcTrialStatus.INITIAL -> if (trial.simulated) {
+                R.string.pairing_ac_trial_status_initial_demo
+            } else {
+                R.string.pairing_ac_trial_status_initial
+            }
+            AcTrialStatus.SENT_UNCONFIRMED -> R.string.pairing_ac_trial_status_sent
+            AcTrialStatus.CONFIRMED_EFFECTIVE -> R.string.pairing_ac_trial_status_confirmed
+            AcTrialStatus.NO_RESPONSE -> R.string.pairing_ac_trial_status_no_response
+            AcTrialStatus.SIMULATED -> R.string.pairing_ac_trial_status_simulated
+        }
+    )
+    val fanLabel = stringResource(R.string.control_fan_label, stringResource(settings.fanSpeed.labelRes))
+    val summaryText = if (settings.powerOn) {
+        val modeLabel = stringResource(settings.mode.labelRes)
+        if (settings.timerMinutes > 0) {
+            stringResource(
+                if (isTargetSetting) R.string.pairing_ac_trial_target_on_timer else R.string.pairing_ac_trial_current_on_timer,
+                settings.temperature,
+                modeLabel,
+                fanLabel,
+                localizedTimerDurationLabel(settings.timerMinutes, context)
+            )
+        } else {
+            stringResource(
+                if (isTargetSetting) R.string.pairing_ac_trial_target_on else R.string.pairing_ac_trial_current_on,
+                settings.temperature,
+                modeLabel,
+                fanLabel
+            )
+        }
+    } else {
+        if (settings.timerMinutes > 0) {
+            stringResource(
+                if (isTargetSetting) R.string.pairing_ac_trial_target_off_timer else R.string.pairing_ac_trial_current_off_timer,
+                localizedTimerDurationLabel(settings.timerMinutes, context)
+            )
+        } else {
+            stringResource(
+                if (isTargetSetting) R.string.pairing_ac_trial_target_off else R.string.pairing_ac_trial_current_off
+            )
+        }
+    }
+    val statusKey = trial.status to trial.simulated
+
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = modifier.testTag("pairing_ac_trial_card")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = Spacing.medium, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(Spacing.compact)
+        ) {
+            StateFade(
+                target = statusKey to statusText,
+                contentKey = { it.first },
+                enterSpec = motion.fastEffectsSpec(),
+                exitSpec = motion.fastEffectsSpec()
+            ) { (key, label) ->
+                val (status, simulated) = key
+                val containerColor = when {
+                    status == AcTrialStatus.CONFIRMED_EFFECTIVE -> MaterialTheme.colorScheme.primaryContainer
+                    status == AcTrialStatus.NO_RESPONSE -> MaterialTheme.colorScheme.errorContainer
+                    status == AcTrialStatus.SIMULATED || simulated -> MaterialTheme.colorScheme.tertiaryContainer
+                    status == AcTrialStatus.SENT_UNCONFIRMED -> MaterialTheme.colorScheme.surfaceContainerHighest
+                    else -> MaterialTheme.colorScheme.surfaceContainerHigh
+                }
+                val contentColor = when {
+                    status == AcTrialStatus.CONFIRMED_EFFECTIVE -> MaterialTheme.colorScheme.onPrimaryContainer
+                    status == AcTrialStatus.NO_RESPONSE -> MaterialTheme.colorScheme.onErrorContainer
+                    status == AcTrialStatus.SIMULATED || simulated -> MaterialTheme.colorScheme.onTertiaryContainer
+                    status == AcTrialStatus.SENT_UNCONFIRMED -> MaterialTheme.colorScheme.onSurface
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                }
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = containerColor,
+                    contentColor = contentColor
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier
+                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                            .testTag("pairing_ac_trial_status")
+                            .semantics { liveRegion = LiveRegionMode.Polite }
+                    )
+                }
+            }
+            StateSwap(
+                target = summaryText,
+                compact = true,
+                enterSpec = motion.fastEffectsSpec(),
+                exitSpec = motion.fastEffectsSpec(),
+                modifier = Modifier.fillMaxWidth()
+            ) { text ->
+                Text(
+                    text = text,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("pairing_ac_trial_summary")
+                        .semantics { liveRegion = LiveRegionMode.Polite }
+                )
+            }
         }
     }
 }

@@ -16,9 +16,14 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.qinyan.rimoat.data.*
+import org.qinyan.rimoat.data.AcMode
 import org.qinyan.rimoat.data.db.*
 import org.qinyan.rimoat.hardware.CaptureSource
+import org.qinyan.rimoat.hardware.IrSignal
 import org.qinyan.rimoat.hardware.IrTransmitterManager
+import org.qinyan.rimoat.hardware.TransmissionReceipt
+import org.qinyan.rimoat.i18n.R
+import org.qinyan.rimoat.i18n.UiText
 import org.qinyan.rimoat.ui.screens.recommendedPairingKeys
 import org.qinyan.rimoat.ui.screens.pairingKeys
 import org.qinyan.rimoat.ui.viewmodel.*
@@ -947,6 +952,490 @@ class PairingProgressTest {
                     "staticRanked=${staticRankedPresses.values.sum()}$staticRankedPresses " +
                     "feedbackDriven=${feedbackDrivenPresses.values.sum()}$feedbackDrivenPresses"
             )
+        } finally { cleanupTestResources(store, managerRef, repoRef, dir) }
+    }
+
+    private data class RecordedAcEncode(
+        val protocol: Int,
+        val settings: AcSettings,
+        val action: AcAction
+    )
+
+    private class RecordingAcEncoder(
+        private val protocols: Map<String, Int>,
+        private val modesByProtocol: Map<Int, List<AcMode>>,
+        private val rejectTempInModes: Set<AcMode> = setOf(AcMode.FAN)
+    ) : AcSignalEncoder {
+        val encoded = mutableListOf<RecordedAcEncode>()
+
+        override suspend fun protocolFor(sourceRemoteId: String): Int? = protocols[sourceRemoteId]
+
+        override suspend fun supportedModes(protocol: Int): List<AcMode> =
+            modesByProtocol[protocol] ?: listOf(AcMode.COOL, AcMode.HEAT)
+
+        override suspend fun availableActions(protocol: Int): Set<AcAction> = setOf(
+            AcAction.POWER_ON,
+            AcAction.POWER_OFF,
+            AcAction.TEMP_UP,
+            AcAction.TEMP_DOWN,
+            AcAction.MODE,
+            AcAction.FAN,
+            AcAction.TIMER
+        )
+
+        override suspend fun supportsAction(protocol: Int, settings: AcSettings, action: AcAction): Boolean {
+            if ((action == AcAction.TEMP_UP || action == AcAction.TEMP_DOWN) && settings.mode in rejectTempInModes) {
+                return false
+            }
+            if (action == AcAction.TIMER && !AcTimerOptions.supports(protocol, settings)) {
+                return false
+            }
+            return true
+        }
+
+        override suspend fun encode(protocol: Int, settings: AcSettings, action: AcAction): List<IrSignal.Raw> {
+            encoded += RecordedAcEncode(protocol, settings, action)
+            val marker = protocol * 10_000 +
+                (if (settings.powerOn) 1_000 else 0) +
+                settings.temperature * 10 +
+                (settings.counter and 1)
+            val first = IrSignal.Raw(38000, intArrayOf(9000, 4500, marker, settings.mode.nativeValue + 100, action.ordinal + 200))
+            return if (action == AcAction.POWER_ON) {
+                val second = IrSignal.Raw(38000, intArrayOf(9000, 4500, marker + 1, settings.mode.nativeValue + 100, action.ordinal + 200))
+                listOf(first, second)
+            } else {
+                listOf(first)
+            }
+        }
+    }
+
+    private class AcPairingCatalog(
+        val encoder: RecordingAcEncoder
+    ) : IrCatalog {
+        val category = IrCategory(2, "空调", "Air conditioner", "ac")
+        val brand = IrBrand(10, "示例空调", "ExampleAC", "shilikongtiao", 2)
+        val models = listOf(
+            IrRemoteModel("ac_1", 2, "空调", 10, "示例空调", "ExampleAC", 1, "方案1", 7),
+            IrRemoteModel("ac_2", 2, "空调", 10, "示例空调", "ExampleAC", 2, "方案2", 7)
+        )
+
+        fun buttonsFor(remoteId: String): List<RemoteButton> {
+            fun acBtn(action: AcAction, key: ButtonKey, icon: String? = null) = RemoteButton(
+                id = "${remoteId}_ac_${action.name.lowercase()}",
+                label = action.label,
+                key = key,
+                iconName = icon,
+                sourceKeyType = action.keyType,
+                acAction = action,
+                rawPattern = listOf(9000, 4500, 560)
+            )
+            return listOf(
+                acBtn(AcAction.POWER_ON, ButtonKey.POWER_ON, "power"),
+                acBtn(AcAction.TEMP_UP, ButtonKey.TEMPERATURE_UP, "keyboard_arrow_up"),
+                acBtn(AcAction.POWER_OFF, ButtonKey.POWER_OFF, "power"),
+                acBtn(AcAction.TEMP_DOWN, ButtonKey.TEMPERATURE_DOWN, "keyboard_arrow_down"),
+                acBtn(AcAction.MODE, ButtonKey.MODE, "tune"),
+                acBtn(AcAction.FAN, ButtonKey.FAN_SPEED, "air"),
+                acBtn(AcAction.TIMER, ButtonKey.TIMER, "timer")
+            )
+        }
+
+        override suspend fun getCategories() = listOf(category)
+        override suspend fun getCategoriesForBrand(brandIdx: Int) = listOf(category)
+        override suspend fun getBrandsForCategory(categoryId: Int, searchQuery: String) = listOf(brand)
+        override suspend fun getRemotesForBrand(categoryId: Int, brandIdx: Int) = models
+        override suspend fun getTestKeysForRemote(remoteId: String): Pair<RemoteButton?, RemoteButton?> {
+            val keys = buttonsFor(remoteId)
+            return keys[0] to keys[1]
+        }
+        override suspend fun buildRemoteProfile(model: IrRemoteModel, customName: String?): RemoteProfile {
+            val protocol = encoder.protocolFor(model.remoteId)
+            return RemoteProfile(
+                id = "saved_${model.remoteId}",
+                name = customName?.takeIf { it.isNotBlank() } ?: model.modelName,
+                brand = model.brandCn,
+                brandIdx = model.brandIdx,
+                category = DeviceCategory.AC,
+                sourceRemoteId = model.remoteId,
+                acProtocolId = protocol,
+                buttons = buttonsFor(model.remoteId)
+            )
+        }
+        override suspend fun initialAcTrialSettings(model: IrRemoteModel): AcSettings? {
+            val protocol = encoder.protocolFor(model.remoteId) ?: return null
+            val modes = encoder.supportedModes(protocol)
+            val initialMode = if (AcMode.COOL in modes || modes.isEmpty()) AcMode.COOL else modes.first()
+            return AcSettings(mode = initialMode)
+        }
+        override suspend fun prepareAcTrialStep(
+            model: IrRemoteModel,
+            button: RemoteButton,
+            currentSettings: AcSettings
+        ): AcTrialStepResult {
+            val action = checkNotNull(button.acAction)
+            val protocol = checkNotNull(encoder.protocolFor(model.remoteId))
+            return prepareStatefulAcTrialStep(encoder, protocol, currentSettings, action)
+        }
+    }
+
+    @Test fun acPairingAdvancesIncrementallyWithSharedRulesCandidateIsolationAndFormalDataIsolation() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val dir = Files.createTempDirectory("pairing_ac_incremental_").toFile()
+        val context = createTestContext(dir)
+        val store = ViewModelStore()
+        var repoRef: RemoteRepository? = null
+        var managerRef: IrTransmitterManager? = null
+        try {
+            val encoder = RecordingAcEncoder(
+                protocols = mapOf("ac_1" to 628, "ac_2" to 637),
+                modesByProtocol = mapOf(
+                    628 to listOf(AcMode.COOL, AcMode.HEAT, AcMode.FAN),
+                    637 to listOf(AcMode.HEAT, AcMode.AUTO)
+                )
+            )
+            val catalog = AcPairingCatalog(encoder)
+            val repo = RemoteRepository(context, backgroundScope).also { repoRef = it }
+            repo.awaitLoaded()
+            val formalRemote = RemoteProfile(
+                id = "existing_formal_ac",
+                name = "Bedroom AC",
+                category = DeviceCategory.AC,
+                sourceRemoteId = "ac_1",
+                acProtocolId = 628,
+                acSettings = AcSettings(temperature = 22, mode = AcMode.HEAT, counter = 1)
+            )
+            repo.saveRemote(formalRemote)
+            val formalBaseline = checkNotNull(repo.getRemote(formalRemote.id))
+            val manager = IrTransmitterManager(context, backgroundScope).also { managerRef = it }
+
+            // Direct IrDatabaseRepository stateful trial path reuses advanceAcState & counter parity.
+            val dbRepo = IrDatabaseRepository(context, encoder)
+            val directBtn = catalog.buttonsFor("ac_1").single { it.acAction == AcAction.TEMP_UP }
+            val step1 = dbRepo.prepareAcTrialStep(catalog.models[0], directBtn, AcSettings(temperature = 26, counter = 0))
+            assertTrue(step1 is AcTrialStepResult.Ready)
+            step1 as AcTrialStepResult.Ready
+            assertEquals(27, step1.targetSettings.temperature)
+            assertEquals(0, step1.targetSettings.counter)
+            assertEquals(1, step1.committedSettings.counter)
+            val blockedMax = dbRepo.prepareAcTrialStep(catalog.models[0], directBtn, AcSettings(temperature = 30, counter = 1))
+            assertTrue(blockedMax is AcTrialStepResult.Blocked)
+            assertEquals(AcUnavailableReason.TEMPERATURE_MAXIMUM, (blockedMax as AcTrialStepResult.Blocked).reason)
+            encoder.encoded.clear()
+
+            val transmitted = mutableListOf<List<IrSignal>>()
+            val vm = AddRemoteViewModel(catalog, repo, manager, initialBrand = catalog.brand) { signals, _ ->
+                transmitted += signals
+                Result.success(TransmissionReceipt(simulated = false))
+            }.also { store.put("ac_vm", it) }
+
+            awaitUiState(vm) { it.step == AddRemoteStep.WIZARD && !it.isLoading }
+            assertEquals(0, transmitted.size)
+            assertEquals(AcSettings(temperature = 26, mode = AcMode.COOL), vm.uiState.value.acTrialState?.settings)
+            assertEquals(AcTrialStatus.INITIAL, vm.uiState.value.acTrialState?.status)
+
+            val ac1Buttons = catalog.buttonsFor("ac_1")
+            fun ac1Key(action: AcAction) = ac1Buttons.single { it.acAction == action }
+
+            // Consecutive Up, Up, Down from 26°C -> encoder receives 27, 28, 27°C with alternating counter 0, 1, 0.
+            pressAndWait(vm, ac1Key(AcAction.TEMP_UP))
+            assertEquals(27, vm.uiState.value.acTrialState?.settings?.temperature)
+            assertEquals(AcTrialStatus.SENT_UNCONFIRMED, vm.uiState.value.acTrialState?.status)
+            assertTrue(vm.uiState.value.canConfirmTest)
+            assertTrue(vm.uiState.value.verifiedFunctions.isEmpty())
+            // User confirms effective -> status distinguishes confirmed from sent without re-transmitting.
+            vm.confirmTest(true)
+            runCurrent()
+            assertEquals(1, transmitted.size)
+            assertEquals(AcTrialStatus.CONFIRMED_EFFECTIVE, vm.uiState.value.acTrialState?.status)
+            assertEquals(setOf(ac1Key(AcAction.TEMP_UP).id), vm.uiState.value.verifiedFunctions)
+
+            pressAndWait(vm, ac1Key(AcAction.TEMP_UP))
+            assertEquals(28, vm.uiState.value.acTrialState?.settings?.temperature)
+            assertEquals(AcTrialStatus.SENT_UNCONFIRMED, vm.uiState.value.acTrialState?.status)
+
+            pressAndWait(vm, ac1Key(AcAction.TEMP_DOWN))
+            assertEquals(27, vm.uiState.value.acTrialState?.settings?.temperature)
+            assertEquals(AcTrialStatus.SENT_UNCONFIRMED, vm.uiState.value.acTrialState?.status)
+
+            assertEquals(listOf(27, 28, 27), encoder.encoded.map { it.settings.temperature })
+            assertEquals(listOf(0, 1, 0), encoder.encoded.map { it.settings.counter })
+            assertEquals(listOf(AcAction.TEMP_UP, AcAction.TEMP_UP, AcAction.TEMP_DOWN), encoder.encoded.map { it.action })
+            assertEquals(3, transmitted.size)
+
+            // Supported modes (COOL -> HEAT -> FAN), action restriction in FAN, POWER_OFF, and 2-frame POWER_ON parity.
+            pressAndWait(vm, ac1Key(AcAction.MODE))
+            assertEquals(AcMode.HEAT, encoder.encoded.last().settings.mode)
+            assertEquals(AcMode.HEAT, vm.uiState.value.acTrialState?.settings?.mode)
+            pressAndWait(vm, ac1Key(AcAction.MODE))
+            assertEquals(AcMode.FAN, encoder.encoded.last().settings.mode)
+            val transmitsBeforeRestricted = transmitted.size
+            pressAndWait(vm, ac1Key(AcAction.TEMP_UP))
+            assertEquals(transmitsBeforeRestricted, transmitted.size)
+            assertEquals(AcMode.FAN, vm.uiState.value.acTrialState?.settings?.mode)
+            assertEquals(27, vm.uiState.value.acTrialState?.settings?.temperature)
+            assertNotNull(vm.uiState.value.error)
+
+            pressAndWait(vm, ac1Key(AcAction.MODE))
+            assertEquals(AcMode.COOL, encoder.encoded.last().settings.mode)
+            pressAndWait(vm, ac1Key(AcAction.POWER_OFF))
+            assertFalse(encoder.encoded.last().settings.powerOn)
+            assertEquals(false, vm.uiState.value.acTrialState?.settings?.powerOn)
+            val counterAfterOff = checkNotNull(vm.uiState.value.acTrialState?.settings?.counter)
+            pressAndWait(vm, ac1Key(AcAction.POWER_ON))
+            assertTrue(encoder.encoded.last().settings.powerOn)
+            assertEquals(2, transmitted.last().size)
+            assertEquals((counterAfterOff + 2) and 1, vm.uiState.value.acTrialState?.settings?.counter)
+
+            // Switch to new candidate ac_2: 0 auto-transmits, starts from ac_2 initial mode (HEAT, 26°C).
+            val transmitsBeforeSwitch = transmitted.size
+            vm.nextModel()
+            awaitUiState(vm) { it.currentRemote?.remoteId == "ac_2" && !it.isLoading }
+            assertEquals(transmitsBeforeSwitch, transmitted.size)
+            assertEquals(AcSettings(temperature = 26, mode = AcMode.HEAT), vm.uiState.value.acTrialState?.settings)
+            assertEquals(AcTrialStatus.INITIAL, vm.uiState.value.acTrialState?.status)
+
+            val ac2TempUp = catalog.buttonsFor("ac_2").single { it.acAction == AcAction.TEMP_UP }
+            pressAndWait(vm, ac2TempUp)
+            assertEquals(637, encoder.encoded.last().protocol)
+            assertEquals(27, encoder.encoded.last().settings.temperature)
+            assertEquals(AcMode.HEAT, encoder.encoded.last().settings.mode)
+            assertEquals(0, encoder.encoded.last().settings.counter)
+
+            // Switch back to ac_1: 0 auto-transmits, restores ac_1's session trial state.
+            val transmitsBeforeReturn = transmitted.size
+            vm.prevModel()
+            awaitUiState(vm) { it.currentRemote?.remoteId == "ac_1" && !it.isLoading }
+            assertEquals(transmitsBeforeReturn, transmitted.size)
+            assertEquals(27, vm.uiState.value.acTrialState?.settings?.temperature)
+            assertEquals(AcMode.COOL, vm.uiState.value.acTrialState?.settings?.mode)
+            assertTrue(vm.uiState.value.acTrialState?.settings?.powerOn == true)
+
+            // Before save confirmation, formal repository data is completely isolated and untouched.
+            assertEquals(listOf(formalBaseline), repo.remotes.value)
+            vm.proceedToConfirm()
+            runCurrent()
+            assertEquals(listOf(formalBaseline), repo.remotes.value)
+            assertEquals(transmitsBeforeReturn, transmitted.size)
+
+            // Back from CONFIRM -> WIZARD keeps session trial state without auto-transmitting.
+            assertTrue(vm.handleBack())
+            runCurrent()
+            assertEquals(AddRemoteStep.WIZARD, vm.uiState.value.step)
+            assertEquals(27, vm.uiState.value.acTrialState?.settings?.temperature)
+            assertEquals(transmitsBeforeReturn, transmitted.size)
+
+            // Confirm save writes only the new remote; existing formal remote stays untouched.
+            vm.proceedToConfirm()
+            runCurrent()
+            var saved: RemoteProfile? = null
+            vm.saveRemote("Living Room AC") { saved = it }
+            withContext(Dispatchers.Default) {
+                withTimeout(10_000) { while (saved == null) delay(10) }
+            }
+            runCurrent()
+            assertEquals("saved_ac_1", saved?.id)
+            assertEquals(formalBaseline, repo.getRemote("existing_formal_ac"))
+            assertEquals(22, repo.getRemote("existing_formal_ac")?.acSettings?.temperature)
+        } finally { cleanupTestResources(store, managerRef, repoRef, dir) }
+    }
+
+    @Test fun acPairingGuardsFailureCancellationStaleCallbackRetryUpperBoundDemoAndExit() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val dir = Files.createTempDirectory("pairing_ac_guards_").toFile()
+        val context = createTestContext(dir)
+        val store = ViewModelStore()
+        var repoRef: RemoteRepository? = null
+        var managerRef: IrTransmitterManager? = null
+        try {
+            val encoder = RecordingAcEncoder(
+                protocols = mapOf("ac_1" to 628, "ac_2" to 637),
+                modesByProtocol = mapOf(
+                    628 to listOf(AcMode.COOL, AcMode.HEAT),
+                    637 to listOf(AcMode.COOL, AcMode.HEAT)
+                )
+            )
+            val catalog = AcPairingCatalog(encoder)
+            val repo = RemoteRepository(context, backgroundScope).also { repoRef = it }
+            repo.awaitLoaded()
+            val manager = IrTransmitterManager(context, backgroundScope).also { managerRef = it }
+
+            var sendMode = "fail"
+            var lateEntered: CompletableDeferred<Unit>? = null
+            var lateGate: CompletableDeferred<Result<TransmissionReceipt>>? = null
+            var transmitCalls = 0
+            val handle = SavedStateHandle()
+            fun createVm(key: String, savedHandle: SavedStateHandle = handle) = AddRemoteViewModel(
+                catalog, repo, manager, savedHandle
+            ) { _, _ ->
+                transmitCalls++
+                when (sendMode) {
+                    "fail" -> Result.failure(java.io.IOException("tx_error"))
+                    "late" -> {
+                        lateEntered?.complete(Unit)
+                        val gate = checkNotNull(lateGate)
+                        withContext(NonCancellable) { gate.await() }
+                    }
+                    "mock" -> Result.success(TransmissionReceipt(simulated = true))
+                    else -> Result.success(TransmissionReceipt(simulated = false))
+                }
+            }.also { store.put(key, it) }
+
+            val vm = createVm("live")
+            awaitUiState(vm) { !it.isLoading && it.categories.isNotEmpty() }
+            vm.selectCategory(catalog.category)
+            awaitUiState(vm) { !it.isLoading && it.brands.isNotEmpty() }
+            vm.selectBrand(catalog.brand)
+            awaitUiState(vm) { it.step == AddRemoteStep.WIZARD && !it.isLoading }
+
+            val ac1TempUp = catalog.buttonsFor("ac_1").single { it.acAction == AcAction.TEMP_UP }
+            val ac1PowerOff = catalog.buttonsFor("ac_1").single { it.acAction == AcAction.POWER_OFF }
+
+            // 1. Failed send must not advance temperature or counter.
+            pressAndWait(vm, ac1TempUp)
+            assertEquals(1, transmitCalls)
+            assertEquals(26, vm.uiState.value.acTrialState?.settings?.temperature)
+            assertEquals(0, vm.uiState.value.acTrialState?.settings?.counter)
+            assertEquals(AcTrialStatus.INITIAL, vm.uiState.value.acTrialState?.status)
+            assertFalse(vm.uiState.value.canConfirmTest)
+
+            // Subsequent successful send still targets 27°C with counter 0.
+            sendMode = "real"
+            pressAndWait(vm, ac1TempUp)
+            assertEquals(27, encoder.encoded.last().settings.temperature)
+            assertEquals(0, encoder.encoded.last().settings.counter)
+            assertEquals(27, vm.uiState.value.acTrialState?.settings?.temperature)
+            assertEquals(1, vm.uiState.value.acTrialState?.settings?.counter)
+            assertEquals(AcTrialStatus.SENT_UNCONFIRMED, vm.uiState.value.acTrialState?.status)
+
+            // 2. Cancelled / stale late callback must not advance state or counter.
+            sendMode = "late"
+            lateEntered = CompletableDeferred()
+            lateGate = CompletableDeferred()
+            vm.testSignal(ac1TempUp)
+            withContext(Dispatchers.Default) {
+                withTimeout(5_000) {
+                    while (!lateEntered!!.isCompleted) {
+                        runCurrent()
+                        delay(5)
+                    }
+                }
+            }
+            assertTrue(vm.uiState.value.isSendingTest)
+            vm.onScreenStopped()
+            runCurrent()
+            assertFalse(vm.uiState.value.isSendingTest)
+            vm.nextModel()
+            awaitUiState(vm) { it.currentRemote?.remoteId == "ac_2" && !it.isLoading }
+            lateGate.complete(Result.success(TransmissionReceipt(simulated = false)))
+            runCurrent()
+            assertEquals(26, vm.uiState.value.acTrialState?.settings?.temperature)
+            assertEquals(AcTrialStatus.INITIAL, vm.uiState.value.acTrialState?.status)
+            vm.prevModel()
+            awaitUiState(vm) { it.currentRemote?.remoteId == "ac_1" && !it.isLoading }
+            assertEquals(27, vm.uiState.value.acTrialState?.settings?.temperature)
+            assertEquals(1, vm.uiState.value.acTrialState?.settings?.counter)
+            assertFalse(vm.uiState.value.canConfirmTest)
+
+            // 3. No response reverts baseline while keeping counter parity, allowing retry of the same target.
+            sendMode = "real"
+            pressAndWait(vm, ac1TempUp)
+            assertEquals(28, encoder.encoded.last().settings.temperature)
+            assertEquals(1, encoder.encoded.last().settings.counter)
+            vm.confirmTest(false)
+            runCurrent()
+            assertEquals(AcTrialStatus.NO_RESPONSE, vm.uiState.value.acTrialState?.status)
+            assertEquals(27, vm.uiState.value.acTrialState?.settings?.temperature)
+            assertEquals(0, vm.uiState.value.acTrialState?.settings?.counter)
+            assertEquals(ac1TempUp, vm.uiState.value.pendingNoResponseButton)
+
+            vm.retryNoResponse()
+            awaitUiState(vm) { !it.isSendingTest && it.canConfirmTest }
+            assertEquals(28, encoder.encoded.last().settings.temperature)
+            assertEquals(0, encoder.encoded.last().settings.counter)
+            assertEquals(AcTrialStatus.SENT_UNCONFIRMED, vm.uiState.value.acTrialState?.status)
+            vm.confirmTest(true)
+            runCurrent()
+            assertEquals(AcTrialStatus.CONFIRMED_EFFECTIVE, vm.uiState.value.acTrialState?.status)
+
+            // 4. Upper bound (30°C): reaching 30°C allows retry on no-response, then blocks further TEMP_UP without sending.
+            pressAndWait(vm, ac1TempUp) // 29°C
+            pressAndWait(vm, ac1TempUp) // 30°C
+            assertEquals(30, encoder.encoded.last().settings.temperature)
+            vm.confirmTest(false)
+            runCurrent()
+            assertEquals(29, vm.uiState.value.acTrialState?.settings?.temperature)
+            vm.retryNoResponse()
+            awaitUiState(vm) { !it.isSendingTest && it.canConfirmTest }
+            assertEquals(30, encoder.encoded.last().settings.temperature)
+            vm.confirmTest(true)
+            runCurrent()
+            assertEquals(30, vm.uiState.value.acTrialState?.settings?.temperature)
+            val callsAtMax = transmitCalls
+            val encodedAtMax = encoder.encoded.size
+            vm.testSignal(ac1TempUp)
+            runCurrent()
+            assertEquals(callsAtMax, transmitCalls)
+            assertEquals(encodedAtMax, encoder.encoded.size)
+            assertEquals(UiText.Resource(R.string.control_reason_temperature_maximum), vm.uiState.value.error)
+
+            // 5. Real vs simulated channel isolation: switching channels never auto-transmits or leaks state.
+            sendMode = "mock"
+            manager.setForceMockMode(true)
+            runCurrent()
+            assertEquals(callsAtMax, transmitCalls)
+            assertEquals(26, vm.uiState.value.acTrialState?.settings?.temperature)
+            assertEquals(true, vm.uiState.value.acTrialState?.simulated)
+            assertEquals(AcTrialStatus.INITIAL, vm.uiState.value.acTrialState?.status)
+
+            pressAndWait(vm, ac1TempUp)
+            assertEquals(27, encoder.encoded.last().settings.temperature)
+            assertEquals(0, encoder.encoded.last().settings.counter)
+            assertEquals(AcTrialStatus.SIMULATED, vm.uiState.value.acTrialState?.status)
+            assertFalse(vm.uiState.value.canConfirmTest)
+
+            val callsAfterMock = transmitCalls
+            sendMode = "real"
+            manager.setForceMockMode(false)
+            runCurrent()
+            assertEquals(callsAfterMock, transmitCalls)
+            assertEquals(30, vm.uiState.value.acTrialState?.settings?.temperature)
+            assertEquals(false, vm.uiState.value.acTrialState?.simulated)
+            assertEquals(AcTrialStatus.CONFIRMED_EFFECTIVE, vm.uiState.value.acTrialState?.status)
+
+            // Power off does not auto-resend on switch or back.
+            pressAndWait(vm, ac1PowerOff)
+            assertEquals(false, vm.uiState.value.acTrialState?.settings?.powerOn)
+            val callsAfterPowerOff = transmitCalls
+
+            // 6. Back out of wizard and re-enter resets ephemeral AC trial state with 0 auto-transmits.
+            assertTrue(vm.handleBack())
+            runCurrent()
+            assertEquals(AddRemoteStep.BRAND, vm.uiState.value.step)
+            assertNull(vm.uiState.value.acTrialState)
+            assertEquals(callsAfterPowerOff, transmitCalls)
+
+            vm.selectBrand(catalog.brand)
+            awaitUiState(vm) { it.step == AddRemoteStep.WIZARD && !it.isLoading }
+            assertEquals(callsAfterPowerOff, transmitCalls)
+            assertEquals(26, vm.uiState.value.acTrialState?.settings?.temperature)
+            assertEquals(true, vm.uiState.value.acTrialState?.settings?.powerOn)
+            assertEquals(AcTrialStatus.INITIAL, vm.uiState.value.acTrialState?.status)
+
+            // 7. Process/re-entry restoration starts ephemeral AC trial fresh with 0 auto-transmits.
+            pressAndWait(vm, ac1TempUp)
+            val callsBeforeReentry = transmitCalls
+            val serialized = checkNotNull(handle.get<String>("pairing_progress"))
+            val recreated = createVm("recreated", SavedStateHandle(mapOf("pairing_progress" to serialized)))
+            awaitUiState(recreated) { it.step == AddRemoteStep.WIZARD && !it.isLoading }
+            assertEquals(callsBeforeReentry, transmitCalls)
+            assertEquals(26, recreated.uiState.value.acTrialState?.settings?.temperature)
+            assertEquals(AcTrialStatus.INITIAL, recreated.uiState.value.acTrialState?.status)
+
+            // 8. Full reset and re-entry resets ephemeral AC trial state with 0 auto-transmits.
+            vm.reset()
+            awaitUiState(vm) { it.step == AddRemoteStep.CATEGORY && !it.isLoading }
+            assertNull(vm.uiState.value.acTrialState)
+            assertEquals(callsBeforeReentry, transmitCalls)
         } finally { cleanupTestResources(store, managerRef, repoRef, dir) }
     }
 

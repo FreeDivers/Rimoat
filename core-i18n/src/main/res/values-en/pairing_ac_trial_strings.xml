@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pairing_ac_trial_status_initial">Initial trial setting</string>
+    <string name="pairing_ac_trial_status_initial_demo">Simulated trial (initial)</string>
+    <string name="pairing_ac_trial_status_sent">Sent, awaiting confirmation</string>
+    <string name="pairing_ac_trial_status_confirmed">Confirmed effective</string>
+    <string name="pairing_ac_trial_status_no_response">No response, retry available</string>
+    <string name="pairing_ac_trial_status_simulated">Simulated trial</string>
+    <string name="pairing_ac_trial_current_on">Current setting: %1$d°C, %2$s, %3$s</string>
+    <string name="pairing_ac_trial_current_on_timer">Current setting: %1$d°C, %2$s, %3$s, timer %4$s</string>
+    <string name="pairing_ac_trial_current_off">Current setting: Off</string>
+    <string name="pairing_ac_trial_current_off_timer">Current setting: Off, timer %1$s</string>
+    <string name="pairing_ac_trial_target_on">Target setting: %1$d°C, %2$s, %3$s</string>
+    <string name="pairing_ac_trial_target_on_timer">Target setting: %1$d°C, %2$s, %3$s, timer %4$s</string>
+    <string name="pairing_ac_trial_target_off">Target setting: Off</string>
+    <string name="pairing_ac_trial_target_off_timer">Target setting: Off, timer %1$s</string>
+</resources>

@@ -2,8 +2,18 @@ package org.qinyan.rimoat.data.db
 
 import org.qinyan.rimoat.i18n.R
 import org.qinyan.rimoat.i18n.AppStrings
+import org.qinyan.rimoat.i18n.UiText
+import org.qinyan.rimoat.i18n.UiTextException
+import org.qinyan.rimoat.i18n.labelRes
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
+import org.qinyan.rimoat.data.AcAction
+import org.qinyan.rimoat.data.AcMode
+import org.qinyan.rimoat.data.AcSettings
+import org.qinyan.rimoat.data.AcSignalEncoder
+import org.qinyan.rimoat.data.AcStateCommand
+import org.qinyan.rimoat.data.AcTimerOptions
+import org.qinyan.rimoat.data.AcUnavailableReason
 import org.qinyan.rimoat.data.ApplianceType
 import org.qinyan.rimoat.data.DeviceCategory
 import org.qinyan.rimoat.data.RemoteButton
@@ -11,6 +21,7 @@ import org.qinyan.rimoat.data.RemoteProfile
 import org.qinyan.rimoat.data.SignalType
 import org.qinyan.rimoat.data.CatalogUpgrade
 import org.qinyan.rimoat.data.LegacyRemoteMigration
+import org.qinyan.rimoat.data.advanceAcState
 import org.qinyan.rimoat.data.expandSearchQueries
 import org.qinyan.rimoat.data.matchingJapaneseBrandIds
 import kotlinx.coroutines.Dispatchers
@@ -25,6 +36,84 @@ import kotlinx.serialization.json.*
 import java.util.UUID
 import kotlin.math.abs
 
+sealed interface AcTrialStepResult {
+    data class Ready(
+        val baseSettings: AcSettings,
+        val targetSettings: AcSettings,
+        val committedSettings: AcSettings,
+        val action: AcAction,
+        val signals: List<org.qinyan.rimoat.hardware.IrSignal>
+    ) : AcTrialStepResult
+
+    data class Blocked(
+        val reason: AcUnavailableReason,
+        val message: UiText
+    ) : AcTrialStepResult
+}
+
+/** Shared stateful AC transition and encoding helper for pairing trials, aligned with formal control. */
+suspend fun prepareStatefulAcTrialStep(
+    encoder: AcSignalEncoder,
+    protocol: Int,
+    base: AcSettings,
+    action: AcAction
+): AcTrialStepResult {
+    val command = when (action) {
+        AcAction.TEMP_UP, AcAction.TEMP_DOWN -> AcStateCommand.StepTemperature(action)
+        AcAction.TIMER -> {
+            val options = AcTimerOptions.forProtocol(protocol, base.powerOn)
+            val timerMinutes = when {
+                options.isEmpty() -> 60
+                base.timerMinutes > 0 -> 0
+                60 in options -> 60
+                else -> options.firstOrNull { it > 0 } ?: 0
+            }
+            AcStateCommand.PerformAction(AcAction.TIMER, timerMinutes)
+        }
+        else -> AcStateCommand.PerformAction(action)
+    }
+    val stepped = advanceAcState(base, protocol, command, encoder)
+    if (stepped == null) {
+        val reason = base.temperatureBoundaryReason(action)
+            ?: AcUnavailableReason.STATE_RESTRICTED
+        val messageRes = when (reason) {
+            AcUnavailableReason.TEMPERATURE_MINIMUM -> R.string.control_reason_temperature_minimum
+            AcUnavailableReason.TEMPERATURE_MAXIMUM -> R.string.control_reason_temperature_maximum
+            else -> R.string.msg_action_unsupported
+        }
+        return AcTrialStepResult.Blocked(reason = reason, message = UiText.Resource(messageRes))
+    }
+    val (transformed, resolvedAction) = stepped
+    val next = if (resolvedAction == AcAction.TIMER) transformed else transformed.copy(timerMinutes = 0)
+    if (resolvedAction == AcAction.TIMER && !AcTimerOptions.supports(protocol, next)) {
+        throw UiTextException(UiText.Resource(R.string.msg_timer_unsupported))
+    }
+    if (next.powerOn && next.mode !in encoder.supportedModes(protocol)) {
+        throw UiTextException(UiText.Resource(R.string.msg_mode_unsupported))
+    }
+    if (!encoder.supportsAction(protocol, next, resolvedAction)) {
+        throw UiTextException(
+            if (resolvedAction == AcAction.TEMP_UP || resolvedAction == AcAction.TEMP_DOWN) {
+                UiText.resource(R.string.msg_mode_no_temperature, UiText.Resource(next.mode.labelRes))
+            } else {
+                UiText.Resource(R.string.msg_action_unsupported)
+            }
+        )
+    }
+    val signals = encoder.encode(protocol, next, resolvedAction)
+    if (signals.isEmpty()) {
+        throw UiTextException(UiText.Resource(R.string.msg_ac_no_signals))
+    }
+    val committed = next.copy(counter = (next.counter + signals.size) and 1)
+    return AcTrialStepResult.Ready(
+        baseSettings = base,
+        targetSettings = next,
+        committedSettings = committed,
+        action = resolvedAction,
+        signals = signals
+    )
+}
+
 interface IrCatalog {
     suspend fun getCategories(): List<IrCategory>
     suspend fun getBrandsForCategory(categoryId: Int, searchQuery: String = ""): List<IrBrand>
@@ -32,6 +121,39 @@ interface IrCatalog {
     suspend fun getTestKeysForRemote(remoteId: String): Pair<RemoteButton?, RemoteButton?>
     suspend fun buildRemoteProfile(model: IrRemoteModel, customName: String? = null): RemoteProfile
     suspend fun testSignalsFor(model: IrRemoteModel, button: RemoteButton): List<org.qinyan.rimoat.hardware.IrSignal> = listOf(button.toIrSignal())
+    suspend fun initialAcTrialSettings(model: IrRemoteModel): AcSettings? = null
+    suspend fun prepareAcTrialStep(
+        model: IrRemoteModel,
+        button: RemoteButton,
+        currentSettings: AcSettings
+    ): AcTrialStepResult {
+        val action = button.acAction ?: throw UiTextException(UiText.Resource(R.string.msg_ac_function_missing))
+        currentSettings.temperatureBoundaryReason(action)?.let { reason ->
+            return AcTrialStepResult.Blocked(
+                reason = reason,
+                message = UiText.Resource(
+                    if (reason == AcUnavailableReason.TEMPERATURE_MINIMUM) {
+                        R.string.control_reason_temperature_minimum
+                    } else {
+                        R.string.control_reason_temperature_maximum
+                    }
+                )
+            )
+        }
+        val target = currentSettings.apply(action, if (action == AcAction.TIMER) 60 else 0)
+        val signals = testSignalsFor(model, button)
+        if (signals.isEmpty()) {
+            throw UiTextException(UiText.Resource(R.string.msg_ac_no_signals))
+        }
+        val committed = target.copy(counter = (target.counter + signals.size) and 1)
+        return AcTrialStepResult.Ready(
+            baseSettings = currentSettings,
+            targetSettings = target,
+            committedSettings = committed,
+            action = action,
+            signals = signals
+        )
+    }
     suspend fun searchBrands(searchQuery: String, limit: Int = 20): List<IrBrand> = emptyList()
     suspend fun getPopularBrands(limit: Int = 20): List<IrBrand> = emptyList()
     suspend fun getCategoriesForBrand(brandIdx: Int): List<IrCategory> = emptyList()
@@ -399,12 +521,33 @@ class IrDatabaseRepository(
         Pair(primaryButton, secondaryButton)
     }
 
+    override suspend fun initialAcTrialSettings(model: IrRemoteModel): AcSettings? {
+        val encoder = acSignals ?: return null
+        val protocol = encoder.protocolFor(model.remoteId) ?: return null
+        val modes = runCatching { encoder.supportedModes(protocol) }.getOrDefault(emptyList())
+        val initialMode = if (AcMode.COOL in modes || modes.isEmpty()) AcMode.COOL else modes.first()
+        return AcSettings(mode = initialMode)
+    }
+
+    override suspend fun prepareAcTrialStep(
+        model: IrRemoteModel,
+        button: RemoteButton,
+        currentSettings: AcSettings
+    ): AcTrialStepResult {
+        val action = button.acAction ?: throw UiTextException(UiText.Resource(R.string.msg_ac_function_missing))
+        val encoder = acSignals ?: throw UiTextException(UiText.Resource(R.string.msg_ac_encoder_missing))
+        val protocol = encoder.protocolFor(model.remoteId)
+            ?: throw UiTextException(UiText.Resource(R.string.msg_ac_protocol_missing))
+        return prepareStatefulAcTrialStep(encoder, protocol, currentSettings, action)
+    }
+
     override suspend fun testSignalsFor(model: IrRemoteModel, button: RemoteButton): List<org.qinyan.rimoat.hardware.IrSignal> {
-        val action = button.acAction ?: return listOf(button.toIrSignal())
-        val encoder = acSignals ?: error(AppStrings.get(R.string.msg_ac_encoder_missing))
-        val protocol = encoder.protocolFor(model.remoteId) ?: error(AppStrings.get(R.string.msg_ac_protocol_missing))
-        return encoder.encode(protocol, org.qinyan.rimoat.data.AcSettings().apply(action,
-            if (action == org.qinyan.rimoat.data.AcAction.TIMER) 60 else 0), action)
+        if (button.acAction == null) return listOf(button.toIrSignal())
+        val initial = initialAcTrialSettings(model) ?: AcSettings()
+        return when (val step = prepareAcTrialStep(model, button, initial)) {
+            is AcTrialStepResult.Ready -> step.signals
+            is AcTrialStepResult.Blocked -> throw UiTextException(step.message)
+        }
     }
 
     override suspend fun buildRemoteProfile(

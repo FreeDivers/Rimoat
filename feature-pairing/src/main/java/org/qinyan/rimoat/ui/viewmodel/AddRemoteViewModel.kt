@@ -9,6 +9,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
@@ -22,6 +23,7 @@ import org.qinyan.rimoat.data.RemoteRepository
 import org.qinyan.rimoat.data.db.IrBrand
 import org.qinyan.rimoat.data.db.IrCatalog
 import org.qinyan.rimoat.data.db.IrCategory
+import org.qinyan.rimoat.data.db.IrRemoteModel
 import org.qinyan.rimoat.data.verifiedFunctionId
 import org.qinyan.rimoat.hardware.IrSignal
 import org.qinyan.rimoat.hardware.IrTransmitterManager
@@ -40,9 +42,7 @@ class AddRemoteViewModel(
     val transmitterManager: IrTransmitterManager,
     private val savedStateHandle: SavedStateHandle = SavedStateHandle(),
     private val initialBrand: IrBrand? = null,
-    transmitSignals: suspend (List<IrSignal>, String) -> Result<TransmissionReceipt> = { signals, owner ->
-        transmitterManager.transmitWithReceipt(signals, owner)
-    }
+    transmitSignals: (suspend (List<IrSignal>, String) -> Result<TransmissionReceipt>)? = null
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(AddRemoteUiState(isLoading = true, room = savedStateHandle["remote_room"] ?: ""))
@@ -69,14 +69,38 @@ class AddRemoteViewModel(
     private val saving: Boolean get() = _uiState.value.isSaving
     private val selection: PairingModelSelection = PairingModelSelection(
         viewModelScope, _uiState, irDbRepository, progressStore,
-        onRetry = { retryAction = it }, checkpoint = ::checkpoint, clearFeedback = { clearFeedback() }
+        onRetry = { retryAction = it },
+        checkpoint = ::checkpoint,
+        clearFeedback = { clearFeedback() },
+        prepareAcTrial = ::prepareAcTrial,
+        currentAcTrialState = ::currentAcTrialState,
+        onFeedbackUndone = ::onFeedbackUndone
     )
     private val tests: PairingTestSession = PairingTestSession(
-        viewModelScope, _uiState, transmitterManager, irDbRepository, progressStore,
+        scope = viewModelScope,
+        uiState = _uiState,
+        transmitterManager = transmitterManager,
+        irDbRepository = irDbRepository,
+        progress = progressStore,
         onSessionFeedbackUpdated = { pending -> selection.applySessionFeedback(pending) },
-        transmitSignals = transmitSignals
+        usesDefaultTransmitter = transmitSignals == null,
+        transmitOnRoute = if (transmitSignals == null) {
+            { signals, owner, route -> transmitterManager.transmitWithReceipt(signals, owner, expectedType = route) }
+        } else {
+            null
+        },
+        transmitSignals = transmitSignals ?: { signals, owner -> transmitterManager.transmitWithReceipt(signals, owner) }
     )
     val lastTransmitLog: StateFlow<org.qinyan.rimoat.hardware.TransmitLog?> = tests.lastTransmitLog
+
+    private suspend fun prepareAcTrial(model: IrRemoteModel, buttons: List<RemoteButton>) =
+        tests.prepareModelAcTrial(model, buttons)
+
+    private fun currentAcTrialState(model: IrRemoteModel, buttons: List<RemoteButton>): AcTrialDisplayState? =
+        tests.displayStateFor(model, buttons)
+
+    private fun onFeedbackUndone(remoteId: String, sequence: Long) =
+        tests.onFeedbackUndone(remoteId, sequence)
 
     private fun cancelLoad(): Int {
         selection.cancelLoad()
@@ -95,6 +119,16 @@ class AddRemoteViewModel(
             startFromBrand(initialBrand)
         } else {
             loadCategories()
+        }
+        viewModelScope.launch {
+            combine(
+                transmitterManager.transmitterType,
+                transmitterManager.forceMockMode
+            ) { _, _ -> tests.activeChannelSimulatedSync() }
+                .distinctUntilChanged()
+                .collect { simulated ->
+                    tests.syncAcTrialDisplayForCurrentModel(simulatedOverride = simulated)
+                }
         }
         viewModelScope.launch {
             uiState
@@ -180,7 +214,7 @@ class AddRemoteViewModel(
         restoring = false
         progressStore.clear()
         selection.reset()
-        tests.resetPressCounts()
+        tests.resetSession()
         saveEpoch++
         saveJob?.cancel()
         saveJob = null
@@ -270,6 +304,7 @@ class AddRemoteViewModel(
         checkpoint()
         restoring = false
         selection.reset()
+        tests.resetSession()
         val epoch = cancelLoad()
         _uiState.update { AddRemoteUiState(categories = it.categories, selectedCategory = category,
             step = AddRemoteStep.BRAND, isLoading = true, sessionRevision = it.sessionRevision, room = it.room) }
@@ -327,6 +362,7 @@ class AddRemoteViewModel(
         restoring = false
         checkpoint()
         onScreenStopped()
+        tests.resetSession()
         cancelLoad()
         selection.selectBrand(category, brand, restoredStep) { selectBrand(brand, restoredStep) }
     }
@@ -383,9 +419,9 @@ class AddRemoteViewModel(
                 progressStore.clear()
                 selection.reset()
                 savedStateHandle.remove<String>("remote_room")
-                tests.resetPressCounts()
+                tests.resetSession()
                 clearFeedback()
-                _uiState.update { it.copy(isLoading = false, isSaving = false) }
+                _uiState.update { it.copy(isLoading = false, isSaving = false, acTrialState = null) }
                 onSaved(profile)
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
@@ -423,10 +459,11 @@ class AddRemoteViewModel(
                 pendingNoResponseButton = null,
                 canUndoFeedback = false,
                 canRestoreCandidates = false,
+                acTrialState = null,
                 customRemoteName = ""
             )
         }
-        tests.resetPressCounts()
+        tests.resetSession()
         selectBrand(brand)
     }
 
@@ -436,7 +473,7 @@ class AddRemoteViewModel(
         restoring = false
         progressStore.clear()
         selection.reset()
-        tests.resetPressCounts()
+        tests.resetSession()
         saveEpoch++
         saveJob?.cancel()
         saveJob = null
@@ -480,27 +517,31 @@ class AddRemoteViewModel(
         return when (current) {
             AddRemoteStep.CONFIRM -> {
                 _uiState.update { it.copy(step = AddRemoteStep.WIZARD) }
+                tests.syncAcTrialDisplayForCurrentModel()
                 true
             }
             AddRemoteStep.WIZARD -> {
                 onScreenStopped()
                 selection.reset()
+                tests.resetSession()
                 val state = _uiState.value
                 if (state.lockedBrand != null) {
                     if (state.categories.size <= 1) {
+                        _uiState.update { it.copy(acTrialState = null) }
                         false
                     } else {
                         _uiState.update {
                             it.copy(
                                 step = AddRemoteStep.CATEGORY,
                                 selectedCategory = null,
-                                testedButton = null
+                                testedButton = null,
+                                acTrialState = null
                             )
                         }
                         true
                     }
                 } else {
-                    _uiState.update { it.copy(step = AddRemoteStep.BRAND, testedButton = null) }
+                    _uiState.update { it.copy(step = AddRemoteStep.BRAND, testedButton = null, acTrialState = null) }
                     true
                 }
             }

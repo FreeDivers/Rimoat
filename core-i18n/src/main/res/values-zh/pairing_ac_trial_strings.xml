@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pairing_ac_trial_status_initial">初始试按设定</string>
+    <string name="pairing_ac_trial_status_initial_demo">模拟试按（初始）</string>
+    <string name="pairing_ac_trial_status_sent">已发送，待确认生效</string>
+    <string name="pairing_ac_trial_status_confirmed">已确认生效</string>
+    <string name="pairing_ac_trial_status_no_response">上次无响应，可重试</string>
+    <string name="pairing_ac_trial_status_simulated">模拟试按</string>
+    <string name="pairing_ac_trial_current_on">当前设定：%1$d°C，%2$s，%3$s</string>
+    <string name="pairing_ac_trial_current_on_timer">当前设定：%1$d°C，%2$s，%3$s，定时 %4$s</string>
+    <string name="pairing_ac_trial_current_off">当前设定：关机</string>
+    <string name="pairing_ac_trial_current_off_timer">当前设定：关机，定时 %1$s</string>
+    <string name="pairing_ac_trial_target_on">目标设定：%1$d°C，%2$s，%3$s</string>
+    <string name="pairing_ac_trial_target_on_timer">目标设定：%1$d°C，%2$s，%3$s，定时 %4$s</string>
+    <string name="pairing_ac_trial_target_off">目标设定：关机</string>
+    <string name="pairing_ac_trial_target_off_timer">目标设定：关机，定时 %1$s</string>
+</resources>
