@@ -42,6 +42,7 @@ import org.qinyan.rimoat.ui.components.shortLabelRes
 import org.qinyan.rimoat.hardware.ChannelChoice
 import org.qinyan.rimoat.ui.screens.settings.BackupExportResolutionDialog
 import org.qinyan.rimoat.ui.screens.settings.BackupSavedDialog
+import org.qinyan.rimoat.ui.screens.settings.BackupUndoImportDialog
 import androidx.compose.material3.Switch
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -61,6 +62,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import org.qinyan.rimoat.ui.components.rememberContentTopAppBarScrollBehavior
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
@@ -73,6 +75,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import org.qinyan.rimoat.data.AppColorMode
+import org.qinyan.rimoat.data.BackupImportUndoStatus
 import org.qinyan.rimoat.data.ExternalUsbPermissionMode
 import org.qinyan.rimoat.data.HomeCardSubtitleMode
 import org.qinyan.rimoat.data.ScreenRotationCondition
@@ -132,6 +135,8 @@ internal fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, on
     val transferBusy by backupViewModel.transferBusy.collectAsStateWithLifecycle()
     val pendingImport by backupViewModel.pendingImport.collectAsStateWithLifecycle()
     val pendingExportResolution by backupViewModel.pendingExportResolution.collectAsStateWithLifecycle()
+    val undoImportStatus by backupViewModel.undoImportStatus.collectAsStateWithLifecycle()
+    val pendingUndoImport by backupViewModel.pendingUndoImport.collectAsStateWithLifecycle()
     val allRemotes by backupViewModel.allRemotes.collectAsStateWithLifecycle()
     val updateState by updateViewModel.state.collectAsStateWithLifecycle()
     var showIrFormats by rememberSaveable { mutableStateOf(false) }
@@ -161,7 +166,7 @@ internal fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, on
     }
 
     // Only the interactive page consumes its feedback during transitions.
-    val activeError = if (pendingImport == null && pendingExportResolution == null) {
+    val activeError = if (pendingImport == null && pendingExportResolution == null && pendingUndoImport == null) {
         errorAppMessage ?: errorMessage?.let { org.qinyan.rimoat.i18n.AppError.Resource(it) }
     } else null
     LaunchedEffect(screenActive, activeError) {
@@ -407,6 +412,18 @@ internal fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, on
                         SettingsAction(stringResource(R.string.migration_ir_import), Icons.Rounded.FileDownload, enabled = !transferBusy,
                             index = index, count = count,
                             onClick = { showIrFormats = true })
+                    }
+                    if (undoImportStatus !is BackupImportUndoStatus.None) {
+                        item { index, count ->
+                            SettingsAction(
+                                title = stringResource(R.string.backup_undo_action_title),
+                                icon = Icons.AutoMirrored.Rounded.Undo,
+                                enabled = !transferBusy,
+                                index = index,
+                                count = count,
+                                onClick = backupViewModel::requestUndoLastImport
+                            )
+                        }
                     }
                 } }
                 item("rotation") { SettingsSection(stringResource(R.string.settings_group_rotation)) {
@@ -672,6 +689,14 @@ internal fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, on
                         }
                     }
                 } else null
+            )
+        }
+        pendingUndoImport?.let { pending ->
+            BackupUndoImportDialog(
+                pending = pending,
+                busy = transferBusy,
+                onDismiss = backupViewModel::dismissUndoImport,
+                onConfirm = backupViewModel::confirmUndoLastImport
             )
         }
         if (showTransmitterSheet) {

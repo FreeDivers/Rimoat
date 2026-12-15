@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="backup_undo_action_title">前回のインポートを取り消す</string>
+    <string name="backup_undo_dialog_title">前回のインポートを取り消す</string>
+    <string name="backup_undo_imported_at">インポート日時：%1$s</string>
+    <string name="backup_undo_snapshot_at">スナップショット日時：%1$s</string>
+    <string name="backup_undo_recoverable_header">元に戻す内容</string>
+    <plurals name="backup_undo_restore_overwritten_count">
+        <item quantity="other">上書きされたリモコン %1$d 件を復元</item>
+    </plurals>
+    <plurals name="backup_undo_remove_added_count">
+        <item quantity="other">新規インポートされたリモコン %1$d 件を削除</item>
+    </plurals>
+    <plurals name="backup_undo_remove_copied_count">
+        <item quantity="other">コピー作成されたリモコン %1$d 件を削除</item>
+    </plurals>
+    <plurals name="backup_undo_remove_rooms_count">
+        <item quantity="other">未使用のインポート済み部屋 %1$d 件を削除</item>
+    </plurals>
+    <string name="backup_undo_restore_preferences_detail">設定を復元：%1$s</string>
+    <plurals name="backup_undo_items_more">
+        <item quantity="other">他 %1$d 件</item>
+    </plurals>
+    <string name="backup_undo_preserve_new_data_note">このインポート後に作成したリモコン、部屋、設定はそのまま残ります。</string>
+    <string name="backup_undo_conflicts_header">競合と保護されるデータ</string>
+    <string name="backup_undo_conflicts_protected_note">インポート後に変更または削除された項目は、現在のデータを保護するため変更されません。</string>
+    <string name="backup_undo_conflict_overwritten_edited">%1$s はインポート後に編集されたため保持されます。</string>
+    <string name="backup_undo_conflict_overwritten_deleted">%1$s はインポート後に削除されたため復元されません。</string>
+    <string name="backup_undo_conflict_overwritten_missing_before">%1$s はインポート前のデータを読み込めないため保持されます。</string>
+    <string name="backup_undo_conflict_added_edited">%1$s はインポート後に編集されたため削除されません。</string>
+    <string name="backup_undo_conflict_added_deleted">%1$s はインポート後にすでに削除されています。</string>
+    <string name="backup_undo_conflict_id_collision">%1$s は同じ ID の別のリモコンに置き換わっているため保持されます。</string>
+    <string name="backup_undo_conflict_unreadable">%1$s は読み込めないためそのまま保持されます。</string>
+    <string name="backup_undo_conflict_room_in_use">部屋「%1$s」は残るリモコンで使用中のため保持されます。</string>
+    <string name="backup_undo_conflict_room_removed">部屋「%1$s」はすでに削除されています。</string>
+    <string name="backup_undo_conflict_preference_changed">%1$s はインポート後に変更されたため保持されます。</string>
+    <string name="backup_undo_pref_dynamic_colors">ダイナミックカラー</string>
+    <string name="backup_undo_pref_pure_black">純黒の背景</string>
+    <string name="backup_undo_pref_volume_key_mapping">音量キー割り当て</string>
+    <string name="backup_undo_pref_home_card_subtitle">ホームカードのサブタイトル</string>
+    <string name="backup_undo_nothing_safe">前回のインポートから未変更の項目は残っていません。現在のデータは保護されています。</string>
+    <string name="backup_undo_legacy_unscoped_title">旧形式のスナップショットは自動取り消しできません</string>
+    <string name="backup_undo_legacy_unscoped_body">この復元用スナップショットには前回のインポート範囲が記録されていません（記録：リモコン %1$d 件、部屋 %2$d 件）。既存データの消去を防ぐため、自動取り消しを中止しました。</string>
+    <string name="backup_undo_legacy_unscoped_error">旧形式のスナップショットには有効な変更範囲がないため、自動取り消しできません。</string>
+    <string name="backup_undo_corrupted_title">復元用スナップショットが破損しています</string>
+    <string name="backup_undo_corrupted_body">スナップショットの整合性検証に失敗したため取り消せません。現在のデータは変更されていません。</string>
+    <string name="backup_undo_snapshot_corrupted">復元用スナップショットが破損しているか不完全です。</string>
+    <string name="backup_undo_uncommitted_title">スナップショットが前回のインポートと一致しません</string>
+    <string name="backup_undo_uncommitted_body">保存されているスナップショットは確定済みのインポート記録と一致しません。現在のデータを保護するため取り消しを中止しました。</string>
+    <string name="backup_undo_snapshot_uncommitted">復元用スナップショットが前回の確定済みインポートと一致しません。</string>
+    <string name="backup_undo_unavailable">取り消せるインポート記録はありません。</string>
+    <string name="backup_undo_already_applied_or_changed">前回のインポートはすでに取り消されたか、別のインポートで更新されています。</string>
+    <string name="backup_undo_state_changed">取り消しの準備中にデータが変更されました。最新の内容を確認してやり直してください。</string>
+    <string name="backup_undo_failed">前回のインポートを取り消せませんでした。現在のデータは変更されていません。</string>
+    <string name="backup_undo_confirm">取り消す</string>
+    <string name="backup_undo_busy">取り消し中…</string>
+    <plurals name="backup_undo_done_restored">
+        <item quantity="other">上書きされたリモコン %1$d 件を復元しました。</item>
+    </plurals>
+    <plurals name="backup_undo_done_removed">
+        <item quantity="other">インポートされたリモコン %1$d 件を削除しました。</item>
+    </plurals>
+    <plurals name="backup_undo_done_rooms">
+        <item quantity="other">インポートされた部屋 %1$d 件を削除しました。</item>
+    </plurals>
+    <string name="backup_undo_done_preferences">インポート前の設定を復元しました。</string>
+    <plurals name="backup_undo_done_protected">
+        <item quantity="other">競合する %1$d 件を保護してスキップしました。</item>
+    </plurals>
+    <string name="backup_undo_done_summary_fallback">前回のインポートを取り消しました。</string>
+    <string name="backup_undo_list_join">%1$s、%2$s</string>
+</resources>

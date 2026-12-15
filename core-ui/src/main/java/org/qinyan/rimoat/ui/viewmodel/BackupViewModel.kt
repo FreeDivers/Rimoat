@@ -22,16 +22,24 @@ data class PendingExportResolution(
     val inlineError: UiText? = null
 )
 
+data class PendingUndoImport(
+    val preview: BackupImportUndoPreview,
+    val inlineError: UiText? = null
+)
+
 class BackupViewModel(
     private val repository: RemoteRepository,
     private val backupFiles: BackupFileStore?,
     val isDynamicColorSupported: Boolean
 ) : OperationViewModel() {
     val allRemotes = repository.remotes
+    val undoImportStatus = repository.undoImportStatus
     private val _pendingImport = MutableStateFlow<ImportDocument?>(null)
     val pendingImport = _pendingImport.asStateFlow()
     private val _pendingExportResolution = MutableStateFlow<PendingExportResolution?>(null)
     val pendingExportResolution = _pendingExportResolution.asStateFlow()
+    private val _pendingUndoImport = MutableStateFlow<PendingUndoImport?>(null)
+    val pendingUndoImport = _pendingUndoImport.asStateFlow()
     private val _transferBusy = MutableStateFlow(false)
     val transferBusy = _transferBusy.asStateFlow()
     private val _transferMessage = MutableStateFlow<UiText?>(null)
@@ -51,10 +59,24 @@ class BackupViewModel(
             clearError()
         }
     }
+    fun dismissUndoImport() {
+        if (!_transferBusy.value && _pendingUndoImport.value != null) {
+            _pendingUndoImport.value = null
+            clearError()
+        }
+    }
+    fun refreshUndoImportStatus() {
+        if (_transferBusy.value) return
+        viewModelScope.launch {
+            runCatching { repository.refreshUndoImportStatus() }
+        }
+    }
     private fun transfer(
         defaultAction: ErrorAction? = null,
         committingImport: Boolean = false,
+        committingUndo: Boolean = false,
         routeErrorToResolution: Boolean = false,
+        routeErrorToUndo: Boolean = false,
         block: suspend () -> Unit
     ) {
         if (!_transferBusy.compareAndSet(false, true)) return
@@ -73,21 +95,72 @@ class BackupViewModel(
                 }
             }
             catch (e: Exception) {
-                val error = if (committingImport) {
-                    e.toAppError(R.string.backup_import_failed)
-                } else {
-                    e.toAppError(R.string.msg_file_unavailable, defaultAction)
+                val error = when {
+                    committingImport -> e.toAppError(R.string.backup_import_failed)
+                    committingUndo -> e.toAppError(R.string.backup_undo_failed)
+                    else -> e.toAppError(R.string.msg_file_unavailable, defaultAction)
                         .wrapped(R.string.msg_file_operation_failed, defaultAction)
                 }
                 val resolution = _pendingExportResolution.value
-                if (routeErrorToResolution && resolution != null) {
-                    _pendingExportResolution.value = resolution.copy(inlineError = error.message)
-                } else {
-                    setOperationError(error)
+                val undo = _pendingUndoImport.value
+                when {
+                    routeErrorToResolution && resolution != null -> {
+                        _pendingExportResolution.value = resolution.copy(inlineError = error.message)
+                    }
+                    routeErrorToUndo && undo != null -> {
+                        val refreshed = runCatching { repository.prepareUndoLastImport() }.getOrNull()
+                        _pendingUndoImport.value = if (refreshed != null && refreshed !is BackupImportUndoPreview.None) {
+                            PendingUndoImport(preview = refreshed, inlineError = error.message)
+                        } else {
+                            undo.copy(inlineError = error.message)
+                        }
+                    }
+                    else -> setOperationError(error)
                 }
             }
             finally { _transferBusy.value = false }
         }
+    }
+    fun requestUndoLastImport() = transfer(committingUndo = true) {
+        val preview = repository.prepareUndoLastImport()
+        if (preview is BackupImportUndoPreview.None) {
+            _pendingUndoImport.value = null
+            setOperationError(AppError.Resource(UiText.Resource(R.string.backup_undo_unavailable)))
+        } else {
+            _pendingUndoImport.value = PendingUndoImport(preview = preview)
+        }
+    }
+    fun confirmUndoLastImport() {
+        val current = _pendingUndoImport.value ?: return
+        val expected = current.preview as? BackupImportUndoPreview.Ready ?: return
+        if (!expected.canCommit) return
+        transfer(committingUndo = true, routeErrorToUndo = true) {
+            _pendingUndoImport.value = current.copy(inlineError = null)
+            val result = repository.undoLastImport(expectedPreview = expected)
+            _pendingUndoImport.value = null
+            _transferMessage.value = result.message()
+        }
+    }
+    private fun BackupImportUndoResult.message(): UiText {
+        val lines = buildList {
+            if (remotesRestored > 0) {
+                add(UiText.plural(R.plurals.backup_undo_done_restored, remotesRestored, remotesRestored))
+            }
+            if (totalRemotesRemoved > 0) {
+                add(UiText.plural(R.plurals.backup_undo_done_removed, totalRemotesRemoved, totalRemotesRemoved))
+            }
+            if (roomsRemoved > 0) {
+                add(UiText.plural(R.plurals.backup_undo_done_rooms, roomsRemoved, roomsRemoved))
+            }
+            if (preferencesRestored) {
+                add(UiText.Resource(R.string.backup_undo_done_preferences))
+            }
+            if (skippedConflicts.isNotEmpty()) {
+                add(UiText.plural(R.plurals.backup_undo_done_protected, skippedConflicts.size, skippedConflicts.size))
+            }
+        }
+        return lines.reduceOrNull { first, next -> UiText.resource(R.string.backup_import_lines, first, next) }
+            ?: UiText.Resource(R.string.backup_undo_done_summary_fallback)
     }
     fun readImport(uri: android.net.Uri) = transfer {
         _pendingImport.value = checkNotNull(backupFiles).readDocument(uri)

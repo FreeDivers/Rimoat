@@ -12,6 +12,9 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.qinyan.rimoat.data.*
+import org.qinyan.rimoat.i18n.R
+import org.qinyan.rimoat.i18n.UiText
+import org.qinyan.rimoat.i18n.UiTextException
 import org.qinyan.rimoat.testing.AppStringsResourceRule
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
@@ -438,7 +441,7 @@ class MigrationRegressionTest {
 
     @Test fun externalImportsStillRejectProfileAndRoomCountsBeforeAnyWrites() = storage { repo, dir, _ ->
         repo.saveRemote(remote)
-        repo.importBackup(RemoteBackup(remotes = emptyList()), emptyMap())
+        repo.importBackup(RemoteBackup(remotes = emptyList(), rooms = listOf("Baseline room")), emptyMap())
         val beforeRemotes = snapshotRemoteRows(repo)
         val beforeRooms = snapshotRoomRows(repo)
         val beforeTrash = snapshotTrashCount(repo)
@@ -477,7 +480,14 @@ class MigrationRegressionTest {
     @Test fun recoverySnapshotKeepsCurrentPortablePreferencesWhenImportDoesNotChangeThem() = storage { repo, _, prefs ->
         prefs.values["use_dynamic_color"] = true
         prefs.values["pure_black_background"] = false
-        repo.importBackup(RemoteBackup(remotes = emptyList(), preferences = PortablePreferences(false, true)), emptyMap())
+        repo.importBackup(
+            RemoteBackup(
+                remotes = emptyList(),
+                rooms = listOf("Imported room"),
+                preferences = PortablePreferences(false, true)
+            ),
+            emptyMap()
+        )
 
         assertEquals(PortablePreferences(true, false, false, HomeCardSubtitleMode.ROOM_AND_BRAND), repo.readRecoverySnapshot().preferences)
         assertEquals(PortablePreferences(true, false, false, HomeCardSubtitleMode.ROOM_AND_BRAND), repo.portablePreferences())
@@ -610,5 +620,325 @@ class MigrationRegressionTest {
             }.isFailure
         )
         assertEquals(HomeCardSubtitleMode.BRAND_ONLY.name, prefs.values["home_card_subtitle_mode"])
+    }
+
+    @Test fun consecutiveImportsUndoOnlyLatestAndFailedOrNoOpSecondPreservesFirst() = storage { repo, dir, prefs ->
+        repo.saveRemote(remote)
+        val originalBase = checkNotNull(repo.getRemote(remote.id))
+        prefs.values["use_dynamic_color"] = false
+        prefs.values["pure_black_background"] = false
+        prefs.values["volume_key_mapping"] = false
+
+        val firstIncoming = remote.copy(id = "first_import_remote", name = "First Imported", room = "RoomOne")
+        val firstResult = repo.importBackupWithResult(
+            RemoteBackup(remotes = listOf(firstIncoming), rooms = listOf("RoomOne")),
+            emptyMap(),
+            PortablePreferences(pureBlack = true)
+        )
+        assertEquals(1, firstResult.summary.newRemotes)
+        assertTrue(firstResult.preferencesApplied)
+        val firstStatus = repo.undoImportStatus.value as BackupImportUndoStatus.Available
+        val snapshotAfterFirst = File(dir, "migration/before-import.json").readBytes()
+
+        // Zero-change import (all conflicts kept, existing room, unchanged preference) must not clobber first undo.
+        val noOpResult = repo.importBackupWithResult(
+            RemoteBackup(remotes = listOf(firstIncoming.copy(name = "Ignored")), rooms = listOf("RoomOne")),
+            mapOf(firstIncoming.id to ConflictChoice.KEEP),
+            PortablePreferences(pureBlack = true)
+        )
+        assertEquals(0, noOpResult.summary.written)
+        assertEquals(0, noOpResult.roomsAdded)
+        assertFalse(noOpResult.preferencesApplied)
+        assertEquals(firstStatus, repo.undoImportStatus.value)
+        assertArrayEquals(snapshotAfterFirst, File(dir, "migration/before-import.json").readBytes())
+
+        // Failed second import (preference commit fails) must roll back and keep first undo intact.
+        prefs.failNextCommit = true
+        val failingSecond = RemoteBackup(
+            remotes = listOf(remote.copy(name = "Failed Overwrite"), remote.copy(id = "failed_add", room = "FailedRoom")),
+            rooms = listOf("FailedRoom")
+        )
+        assertTrue(
+            runCatching {
+                repo.importBackupWithResult(
+                    failingSecond,
+                    mapOf(remote.id to ConflictChoice.OVERWRITE),
+                    PortablePreferences(dynamicColors = true)
+                )
+            }.isFailure
+        )
+        assertFalse(File(dir, "migration/before-import.staged.json").exists())
+        assertEquals(firstStatus, repo.undoImportStatus.value)
+        assertArrayEquals(snapshotAfterFirst, File(dir, "migration/before-import.json").readBytes())
+        assertEquals(originalBase, repo.getRemote(remote.id))
+        assertNull(repo.getRemote("failed_add"))
+        assertFalse("FailedRoom" in repo.rooms.value)
+
+        // Failed second import (SQLite trigger abort) also preserves first undo.
+        val db = repo.openDatabaseForTest().openHelper.writableDatabase
+        db.execSQL(
+            """CREATE TRIGGER reject_second_import BEFORE INSERT ON remotes WHEN NEW.id = 'failed_add'
+               BEGIN SELECT RAISE(ABORT, 'Simulated DB failure'); END"""
+        )
+        assertTrue(
+            runCatching {
+                repo.importBackupWithResult(failingSecond, mapOf(remote.id to ConflictChoice.OVERWRITE))
+            }.isFailure
+        )
+        db.execSQL("DROP TRIGGER reject_second_import")
+        assertFalse(File(dir, "migration/before-import.staged.json").exists())
+        assertEquals(firstStatus, repo.undoImportStatus.value)
+        assertArrayEquals(snapshotAfterFirst, File(dir, "migration/before-import.json").readBytes())
+
+        // Committed second import supersedes first undo scope: overwrites base, copies firstIncoming, adds second_new.
+        val secondIncoming = RemoteBackup(
+            remotes = listOf(
+                remote.copy(name = "Overwritten By Second", room = "RoomTwo"),
+                firstIncoming.copy(name = "Copied Source"),
+                remote.copy(id = "second_import_remote", name = "Second Imported", room = "RoomTwo")
+            ),
+            rooms = listOf("RoomTwo")
+        )
+        val secondResult = repo.importBackupWithResult(
+            secondIncoming,
+            mapOf(
+                remote.id to ConflictChoice.OVERWRITE,
+                firstIncoming.id to ConflictChoice.COPY
+            ),
+            PortablePreferences(dynamicColors = true)
+        )
+        assertEquals(1, secondResult.summary.overwritten)
+        assertEquals(1, secondResult.summary.copied)
+        assertEquals(1, secondResult.summary.newRemotes)
+        val secondStatus = repo.undoImportStatus.value as BackupImportUndoStatus.Available
+        assertNotEquals(firstStatus.transactionId, secondStatus.transactionId)
+
+        // Undo reverts ONLY the second import while preserving the first import's remote, room, and preference.
+        val undoResult = repo.undoLastImport()
+        assertEquals(secondStatus.transactionId, undoResult.transactionId)
+        assertEquals(1, undoResult.remotesRestored)
+        assertEquals(1, undoResult.addedRemotesRemoved)
+        assertEquals(1, undoResult.copiedRemotesRemoved)
+        assertEquals(1, undoResult.roomsRemoved)
+        assertTrue(undoResult.preferencesRestored)
+        assertEquals(listOf(UndoPreferenceField.DYNAMIC_COLORS), undoResult.restoredPreferenceFields)
+        assertTrue(undoResult.skippedConflicts.isEmpty())
+
+        assertEquals(originalBase, repo.getRemote(remote.id))
+        assertEquals(firstIncoming, repo.getRemote(firstIncoming.id))
+        assertNull(repo.getRemote("second_import_remote"))
+        assertEquals(2, repo.remotes.value.size)
+        assertTrue("RoomOne" in repo.rooms.value)
+        assertFalse("RoomTwo" in repo.rooms.value)
+        assertEquals(
+            PortablePreferences(false, true, false, HomeCardSubtitleMode.ROOM_AND_BRAND),
+            repo.portablePreferences()
+        )
+        assertEquals(BackupImportUndoStatus.None, repo.undoImportStatus.value)
+
+        // Duplicate undo is rejected cleanly without touching stored data.
+        val duplicateError = runCatching { repo.undoLastImport() }.exceptionOrNull()
+        assertTrue(duplicateError is UiTextException)
+        assertEquals(UiText.Resource(R.string.backup_undo_unavailable), (duplicateError as UiTextException).uiText)
+        assertEquals(2, repo.loadAllRemotes().size)
+    }
+
+    @Test fun processRestartReconcilesInterruptedImportAndUndoWritesAndPreventsDuplicateUndo() = storage { repo, dir, prefs ->
+        repo.saveRemote(remote)
+        val originalBase = checkNotNull(repo.getRemote(remote.id))
+        val incoming = remote.copy(id = "restart_added", name = "Restart Added", room = "RestartRoom")
+
+        // Simulate crash immediately after DB commit and before staged snapshot is promoted.
+        repo.afterImportDbCommitForTest = { throw IllegalStateException("Simulated crash after import DB commit") }
+        assertTrue(
+            runCatching {
+                repo.importBackupWithResult(
+                    RemoteBackup(remotes = listOf(incoming), rooms = listOf("RestartRoom")),
+                    emptyMap(),
+                    PortablePreferences(volumeKeyMapping = true)
+                )
+            }.isFailure
+        )
+        repo.afterImportDbCommitForTest = null
+        assertTrue(File(dir, "migration/before-import.staged.json").exists())
+        assertFalse(File(dir, "migration/before-import.json").exists())
+
+        // Cold restart reconciles staged snapshot into before-import.json and restores full undo capability.
+        val scope1 = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val restarted1 = RemoteRepository(testContext(dir, prefs), scope1)
+        try {
+            restarted1.awaitLoaded()
+            assertFalse(File(dir, "migration/before-import.staged.json").exists())
+            assertTrue(File(dir, "migration/before-import.json").exists())
+            assertTrue(restarted1.undoImportStatus.value is BackupImportUndoStatus.Available)
+            assertEquals(listOf(originalBase), restarted1.readRecoverySnapshot().remotes)
+
+            // Leave a truncated pre-commit staged file from a hypothetical later crash; restart must discard it.
+            File(dir, "migration/before-import.staged.json").writeText("{truncated-staged")
+        } finally {
+            scope1.coroutineContext[Job]!!.cancelAndJoin()
+            restarted1.close()
+        }
+
+        val scope2 = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val restarted2 = RemoteRepository(testContext(dir, prefs), scope2)
+        try {
+            restarted2.awaitLoaded()
+            assertFalse(File(dir, "migration/before-import.staged.json").exists())
+            assertTrue(restarted2.undoImportStatus.value is BackupImportUndoStatus.Available)
+
+            // Simulate crash immediately after undo DB commit and before deleting before-import.json.
+            restarted2.afterUndoDbCommitForTest = { throw IllegalStateException("Simulated crash after undo DB commit") }
+            assertTrue(runCatching { restarted2.undoLastImport() }.isFailure)
+            restarted2.afterUndoDbCommitForTest = null
+            assertTrue(File(dir, "migration/before-import.json").exists())
+        } finally {
+            scope2.coroutineContext[Job]!!.cancelAndJoin()
+            restarted2.close()
+        }
+
+        // Next process restart sees the undone marker, cleans up stale snapshot, and prevents duplicate undo.
+        val scope3 = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val restarted3 = RemoteRepository(testContext(dir, prefs), scope3)
+        try {
+            restarted3.awaitLoaded()
+            assertFalse(File(dir, "migration/before-import.json").exists())
+            assertEquals(BackupImportUndoStatus.None, restarted3.undoImportStatus.value)
+            assertEquals(listOf(originalBase), restarted3.remotes.value)
+            assertFalse("RestartRoom" in restarted3.rooms.value)
+            assertEquals(false, restarted3.portablePreferences().volumeKeyMapping)
+            assertTrue(runCatching { restarted3.undoLastImport() }.isFailure)
+        } finally {
+            scope3.coroutineContext[Job]!!.cancelAndJoin()
+            restarted3.close()
+        }
+    }
+
+    @Test fun undoPreferenceOrDbFailureRollsBackAtomicallyAndRecoversOnRetry() = storage { repo, dir, prefs ->
+        repo.saveRemote(remote)
+        val originalBase = checkNotNull(repo.getRemote(remote.id))
+        prefs.values["use_dynamic_color"] = false
+        prefs.values["pure_black_background"] = false
+
+        repo.importBackupWithResult(
+            RemoteBackup(
+                remotes = listOf(
+                    remote.copy(name = "Replaced Name"),
+                    remote.copy(id = "undo_retry_added", name = "Added Remote", room = "AddedRoom")
+                ),
+                rooms = listOf("AddedRoom")
+            ),
+            mapOf(remote.id to ConflictChoice.OVERWRITE),
+            PortablePreferences(dynamicColors = true, pureBlack = true)
+        )
+
+        val rowsBeforeFailedUndo = snapshotRemoteRows(repo)
+        val roomsBeforeFailedUndo = snapshotRoomRows(repo)
+        val metaBeforeFailedUndo = snapshotMetaRows(repo)
+        val snapshotBytesBeforeFailedUndo = File(dir, "migration/before-import.json").readBytes()
+
+        // Preference commit failure during undo must roll back Room rows, rooms, meta marker, and snapshot.
+        prefs.failNextCommit = true
+        assertTrue(runCatching { repo.undoLastImport() }.isFailure)
+
+        assertEquals(rowsBeforeFailedUndo, snapshotRemoteRows(repo))
+        assertEquals(roomsBeforeFailedUndo, snapshotRoomRows(repo))
+        assertEquals(metaBeforeFailedUndo, snapshotMetaRows(repo))
+        assertArrayEquals(snapshotBytesBeforeFailedUndo, File(dir, "migration/before-import.json").readBytes())
+        assertEquals(true, prefs.values["use_dynamic_color"])
+        assertEquals(true, prefs.values["pure_black_background"])
+        assertTrue(repo.undoImportStatus.value is BackupImportUndoStatus.Available)
+
+        // Retry after transient failure resolves must succeed cleanly and persist across cold restart.
+        val result = repo.undoLastImport()
+        assertEquals(1, result.remotesRestored)
+        assertEquals(1, result.addedRemotesRemoved)
+        assertEquals(1, result.roomsRemoved)
+        assertTrue(result.preferencesRestored)
+        assertEquals(listOf(originalBase), repo.remotes.value)
+        assertFalse("AddedRoom" in repo.rooms.value)
+        assertEquals(false, prefs.values["use_dynamic_color"])
+        assertEquals(false, prefs.values["pure_black_background"])
+        assertFalse(File(dir, "migration/before-import.json").exists())
+
+        val coldScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val cold = RemoteRepository(testContext(dir, prefs), coldScope)
+        try {
+            cold.awaitLoaded()
+            assertEquals(listOf(originalBase), cold.remotes.value)
+            assertEquals(listOf("Occupied"), cold.rooms.value)
+            assertEquals(BackupImportUndoStatus.None, cold.undoImportStatus.value)
+        } finally {
+            coldScope.coroutineContext[Job]!!.cancelAndJoin()
+            cold.close()
+        }
+    }
+
+    @Test fun legacyUnscopedCorruptedAndUncommittedSnapshotsAreBlockedWithoutModifyingData() = storage { repo, dir, prefs ->
+        repo.saveRemote(remote)
+        val saved = checkNotNull(repo.getRemote(remote.id))
+        val baselineRows = snapshotRemoteRows(repo)
+        val baselineRooms = snapshotRoomRows(repo)
+        val snapshotFile = File(dir, "migration/before-import.json").apply { parentFile!!.mkdirs() }
+
+        // 1. Legacy unscoped before-import.json (no undoRecord): readRecoverySnapshot works, undo refuses blind wipe.
+        val legacyBackup = RemoteBackup(
+            remotes = listOf(remote.copy(id = "older_only", name = "Older Remote")),
+            rooms = listOf("OlderRoom")
+        )
+        snapshotFile.writeText(RemoteBackupCodec.encodeRecoverySnapshot(legacyBackup))
+        assertEquals(legacyBackup, repo.readRecoverySnapshot())
+        val legacyPreview = repo.prepareUndoLastImport()
+        assertTrue(legacyPreview is BackupImportUndoPreview.LegacyUnscoped)
+        assertTrue(repo.undoImportStatus.value is BackupImportUndoStatus.LegacyUnscoped)
+        val legacyError = runCatching { repo.undoLastImport() }.exceptionOrNull()
+        assertTrue(legacyError is UiTextException)
+        assertEquals(UiText.Resource(R.string.backup_undo_legacy_unscoped_error), (legacyError as UiTextException).uiText)
+        assertEquals(baselineRows, snapshotRemoteRows(repo))
+        assertEquals(baselineRooms, snapshotRoomRows(repo))
+
+        // 2. Corrupted snapshot JSON is blocked without touching data.
+        snapshotFile.writeText("{corrupted-json")
+        val corruptPreview = repo.prepareUndoLastImport()
+        assertTrue(corruptPreview is BackupImportUndoPreview.Corrupted)
+        assertEquals(BackupImportUndoStatus.Corrupted, repo.undoImportStatus.value)
+        assertTrue(runCatching { repo.undoLastImport() }.isFailure)
+        assertEquals(baselineRows, snapshotRemoteRows(repo))
+        assertEquals(baselineRooms, snapshotRoomRows(repo))
+
+        // 3. Valid structured snapshot whose transactionId is not committed in storage_meta is blocked.
+        val fakeAdded = remote.copy(id = "ghost_remote", name = "Ghost")
+        val uncommittedText = RemoteBackupCodec.encodeRecoverySnapshotDocument(
+            RecoverySnapshotDocument(
+                exportedAt = 1_700_000_000_000L,
+                remotes = listOf(saved),
+                rooms = listOf(saved.room),
+                preferences = repo.portablePreferences(),
+                undoRecord = BackupImportUndoRecord(
+                    transactionId = "uncommitted-tx-id",
+                    committedAt = 1_700_000_000_000L,
+                    addedRemotes = listOf(
+                        AddedRemoteUndoEntry(
+                            id = fakeAdded.id,
+                            name = fakeAdded.name,
+                            room = fakeAdded.room,
+                            committedFingerprint = RemoteBackupCodec.profileUndoFingerprint(fakeAdded)
+                        )
+                    )
+                )
+            )
+        )
+        snapshotFile.writeText(uncommittedText)
+        val uncommittedPreview = repo.prepareUndoLastImport()
+        assertEquals(BackupImportUndoPreview.UncommittedOrMismatched, uncommittedPreview)
+        assertEquals(BackupImportUndoStatus.UncommittedOrMismatched, repo.undoImportStatus.value)
+        val uncommittedError = runCatching { repo.undoLastImport() }.exceptionOrNull()
+        assertTrue(uncommittedError is UiTextException)
+        assertEquals(
+            UiText.Resource(R.string.backup_undo_snapshot_uncommitted),
+            (uncommittedError as UiTextException).uiText
+        )
+        assertEquals(baselineRows, snapshotRemoteRows(repo))
+        assertEquals(baselineRooms, snapshotRoomRows(repo))
     }
 }
