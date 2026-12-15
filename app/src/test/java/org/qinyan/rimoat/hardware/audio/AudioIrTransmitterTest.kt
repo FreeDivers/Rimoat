@@ -4,13 +4,19 @@ import android.app.Application
 import android.content.Context
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
+import android.media.AudioRouting
 import android.media.AudioTrack
 import android.os.Build
+import android.os.Handler
+import androidx.lifecycle.SavedStateHandle
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -25,19 +31,29 @@ import org.qinyan.rimoat.data.AcMode
 import org.qinyan.rimoat.data.AcSettings
 import org.qinyan.rimoat.data.AcSignalEncoder
 import org.qinyan.rimoat.data.DeviceCategory
+import org.qinyan.rimoat.data.RemoteButton
 import org.qinyan.rimoat.data.RemoteCommandExecutor
 import org.qinyan.rimoat.data.RemoteCommandJournal
 import org.qinyan.rimoat.data.RemoteProfile
+import org.qinyan.rimoat.data.db.IrDatabaseRepository
+import org.qinyan.rimoat.data.db.IrRemoteModel
 import org.qinyan.rimoat.hardware.IrSignal
 import org.qinyan.rimoat.hardware.IrTransmitterManager
+import org.qinyan.rimoat.hardware.TransmitFailureReason
+import org.qinyan.rimoat.hardware.TransmitRouteException
 import org.qinyan.rimoat.hardware.TransmitterType
 import org.qinyan.rimoat.i18n.AppStrings
+import org.qinyan.rimoat.ui.viewmodel.AddRemoteStep
+import org.qinyan.rimoat.ui.viewmodel.AddRemoteUiState
+import org.qinyan.rimoat.ui.viewmodel.PairingProgressStore
+import org.qinyan.rimoat.ui.viewmodel.PairingTestSession
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
+import org.robolectric.annotation.RealObject
 import org.robolectric.shadows.AudioDeviceInfoBuilder
 import org.robolectric.shadows.ShadowAudioTrack
 import java.io.File
@@ -45,8 +61,30 @@ import java.util.concurrent.atomic.AtomicInteger
 
 @Implements(AudioTrack::class)
 class FakeAudioTrackShadow : ShadowAudioTrack() {
+    @RealObject private lateinit var track: AudioTrack
+    private var preferred: AudioDeviceInfo? = null
+
+    @Implementation
+    override fun addOnRoutingChangedListener(listener: AudioRouting.OnRoutingChangedListener, handler: Handler?) {
+        deliverRouteChange = { listener.onRoutingChanged(track) }
+    }
+
+    @Implementation
+    fun setPreferredDevice(device: AudioDeviceInfo): Boolean {
+        preferred = device
+        return true
+    }
+
+    @Implementation
+    override fun getRoutedDevice(): AudioDeviceInfo? = routeOverride ?: preferred
+
+    @Implementation
+    fun getBufferSizeInFrames() = 256
+
     @Implementation
     fun write(audioData: ShortArray, offsetInShorts: Int, sizeInShorts: Int): Int {
+        writeCount.incrementAndGet()
+        onWrite?.invoke()
         return sizeInShorts
     }
 
@@ -66,11 +104,19 @@ class FakeAudioTrackShadow : ShadowAudioTrack() {
     }
 
     companion object {
+        var deliverRouteChange: (() -> Unit)? = null
+        var onWrite: (() -> Unit)? = null
+        var routeOverride: AudioDeviceInfo? = null
+        val writeCount = AtomicInteger(0)
         val playCount = AtomicInteger(0)
         val stopCount = AtomicInteger(0)
         val releaseCount = AtomicInteger(0)
 
         fun resetCounts() {
+            deliverRouteChange = null
+            onWrite = null
+            routeOverride = null
+            writeCount.set(0)
             playCount.set(0)
             stopCount.set(0)
             releaseCount.set(0)
@@ -114,35 +160,120 @@ class AudioIrTransmitterTest {
 
     private fun sampleSignal() = IrSignal.Raw(38000, intArrayOf(1000, 1000))
 
+    private fun confirmedTransmitter(): AudioIrTransmitter = AudioIrTransmitter(app).also {
+        assertTrue(it.confirm(requireNotNull(it.output.value.connection)))
+    }
+
     @Test
-    fun detectsWiredAndUsbHeadsetOutputDevices() {
+    fun detectsWiredAndUsbHeadsetOutputDevicesWithoutWritingAudio() = runBlocking {
         val transmitter = AudioIrTransmitter(app, refreshImmediately = false)
 
         setOutputDeviceTypes(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, AudioDeviceInfo.TYPE_BLUETOOTH_A2DP)
         transmitter.refreshState()
         assertFalse("Speaker and Bluetooth should not mark audio IR ready", transmitter.isReady.value)
 
-        setOutputDeviceTypes(AudioDeviceInfo.TYPE_WIRED_HEADSET)
-        transmitter.refreshState()
-        assertTrue("TYPE_WIRED_HEADSET should mark audio IR ready", transmitter.isReady.value)
-
-        setOutputDeviceTypes(AudioDeviceInfo.TYPE_WIRED_HEADPHONES)
-        transmitter.refreshState()
-        assertTrue("TYPE_WIRED_HEADPHONES should mark audio IR ready", transmitter.isReady.value)
-
-        setOutputDeviceTypes(AudioDeviceInfo.TYPE_USB_HEADSET)
-        transmitter.refreshState()
-        assertTrue("TYPE_USB_HEADSET should mark audio IR ready", transmitter.isReady.value)
+        assertNull(transmitter.output.value.connection)
+        for (type in listOf(AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_USB_HEADSET)) {
+            setOutputDeviceTypes(type)
+            transmitter.refreshState()
+            assertNotNull(transmitter.output.value.connection)
+            assertFalse(transmitter.isReady.value)
+            assertTrue(transmitter.transmit(sampleSignal()).isFailure)
+        }
+        assertNull(shadowOf(audioManager).lastAudioFocusRequest)
+        assertEquals(0, FakeAudioTrackShadow.writeCount.get())
+        assertEquals(0, FakeAudioTrackShadow.playCount.get())
 
         setOutputDeviceTypes()
         transmitter.refreshState()
         assertFalse("Empty output device list should mark audio IR not ready", transmitter.isReady.value)
+        assertNull(transmitter.output.value.connection)
+    }
+
+    @Test
+    fun changingDevicesAndReconnectingInvalidatesEvenPreviouslyConfirmedOutput() = runBlocking {
+        val transmitter = confirmedTransmitter()
+        val original = requireNotNull(transmitter.output.value.connection)
+        setOutputDeviceTypes(AudioDeviceInfo.TYPE_USB_HEADSET)
+        assertTrue(transmitter.transmit(sampleSignal()).isFailure)
+        assertFalse(transmitter.confirm(original))
+        val usb = requireNotNull(transmitter.output.value.connection)
+        assertTrue(transmitter.confirm(usb))
+        setOutputDeviceTypes()
+        assertTrue(transmitter.transmit(sampleSignal()).isFailure)
+        setOutputDeviceTypes(AudioDeviceInfo.TYPE_USB_HEADSET)
+        assertFalse(transmitter.confirm(usb))
+        assertTrue(transmitter.transmit(sampleSignal()).isFailure)
+        assertEquals(0, FakeAudioTrackShadow.writeCount.get())
+        assertTrue(transmitter.confirm(requireNotNull(transmitter.output.value.connection)))
+        transmitter.transmit(sampleSignal()).getOrThrow()
+        assertEquals(1, FakeAudioTrackShadow.writeCount.get())
+    }
+
+    @Test
+    fun removalCallbackRevokesConfirmationEvenIfAndroidReusesTheSamePort() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val transmitter = confirmedTransmitter()
+        try {
+            transmitter.watchOutputs(scope)
+            val previous = requireNotNull(transmitter.output.value.connection)
+            val headset = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).single()
+            shadowOf(audioManager).removeOutputDevice(headset, true)
+            shadowOf(audioManager).addOutputDevice(headset, true)
+            withTimeout(5_000) {
+                transmitter.output.first { it.connection != null && it.connection !== previous }
+            }
+            assertFalse(transmitter.isReady.value)
+            assertFalse(transmitter.confirm(previous))
+            assertTrue(transmitter.transmit(sampleSignal()).isFailure)
+            assertEquals(0, FakeAudioTrackShadow.writeCount.get())
+        } finally {
+            transmitter.release()
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun ambiguousOutputsOrWrongSystemRouteNeverReceiveIrPcm() = runBlocking {
+        val transmitter = confirmedTransmitter()
+        setOutputDeviceTypes(AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_USB_HEADSET)
+        assertTrue(transmitter.transmit(sampleSignal()).isFailure)
+        assertTrue(transmitter.output.value.multiple)
+        assertFalse(transmitter.isReady.value)
+        setOutputDeviceTypes(AudioDeviceInfo.TYPE_WIRED_HEADSET)
+        transmitter.refreshState()
+        assertTrue(transmitter.confirm(requireNotNull(transmitter.output.value.connection)))
+        FakeAudioTrackShadow.routeOverride = AudioDeviceInfoBuilder.newBuilder().setType(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER).build()
+        val failure = transmitter.transmit(sampleSignal()).exceptionOrNull()
+        assertEquals(TransmitFailureReason.AUDIO_ROUTE_CHANGED, (failure as TransmitRouteException).reason)
+        assertFalse(transmitter.isReady.value)
+        assertEquals(0, FakeAudioTrackShadow.writeCount.get())
+    }
+
+    @Test
+    fun onlyRouteChangesDuringPlaybackInvalidateConfirmation() = runBlocking {
+        val transmitter = confirmedTransmitter()
+        val speaker = AudioDeviceInfoBuilder.newBuilder().setType(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER).build()
+        fun briefReroute() {
+            FakeAudioTrackShadow.routeOverride = speaker
+            requireNotNull(FakeAudioTrackShadow.deliverRouteChange).invoke()
+            FakeAudioTrackShadow.routeOverride = null
+        }
+        transmitter.transmit(sampleSignal()).getOrThrow()
+        briefReroute()
+        assertTrue(transmitter.isReady.value)
+        FakeAudioTrackShadow.onWrite = ::briefReroute
+        val interrupted = transmitter.transmit(sampleSignal()).exceptionOrNull()
+        assertEquals(TransmitFailureReason.AUDIO_ROUTE_CHANGED, (interrupted as TransmitRouteException).reason)
+        assertFalse(transmitter.isReady.value)
+        assertTrue(transmitter.transmit(sampleSignal()).isFailure)
+        assertEquals(2, FakeAudioTrackShadow.writeCount.get())
     }
 
     @Test
     fun rejectsTransmissionWhenMediaVolumeIsZero() = runBlocking {
         audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0)
-        val transmitter = AudioIrTransmitter(app)
+        val transmitter = confirmedTransmitter()
 
         val result = transmitter.transmit(sampleSignal())
 
@@ -156,7 +287,7 @@ class AudioIrTransmitterTest {
     fun rejectsTransmissionWhenMediaStreamIsMuted() = runBlocking {
         audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, 10, 0)
         shadowOf(audioManager).setIsStreamMute(AudioManager.STREAM_MUSIC, true)
-        val transmitter = AudioIrTransmitter(app)
+        val transmitter = confirmedTransmitter()
 
         val result = transmitter.transmit(sampleSignal())
 
@@ -168,11 +299,12 @@ class AudioIrTransmitterTest {
 
     @Test
     fun requestsTransientExclusiveAudioFocusAndAbandonsAfterPlayback() = runBlocking {
-        val transmitter = AudioIrTransmitter(app)
+        val transmitter = confirmedTransmitter()
 
         val result = transmitter.transmit(sampleSignal())
 
         assertTrue("Expected success with audible volume and granted focus: ${result.exceptionOrNull()}", result.isSuccess)
+        assertEquals(1, FakeAudioTrackShadow.writeCount.get())
         assertEquals(1, FakeAudioTrackShadow.playCount.get())
         val shadow = shadowOf(audioManager)
         val requested = shadow.lastAudioFocusRequest
@@ -186,7 +318,7 @@ class AudioIrTransmitterTest {
     @Test
     fun failsWhenAudioFocusIsDenied() = runBlocking {
         shadowOf(audioManager).setNextFocusRequestResponse(AudioManager.AUDIOFOCUS_REQUEST_FAILED)
-        val transmitter = AudioIrTransmitter(app)
+        val transmitter = confirmedTransmitter()
 
         val result = transmitter.transmit(sampleSignal())
 
@@ -199,7 +331,7 @@ class AudioIrTransmitterTest {
     @Test
     @Config(sdk = [Build.VERSION_CODES.N], shadows = [FakeAudioTrackShadow::class])
     fun requestsAndAbandonsLegacyAudioFocusOnApi24() = runBlocking {
-        val transmitter = AudioIrTransmitter(app)
+        val transmitter = confirmedTransmitter()
 
         val result = transmitter.transmit(sampleSignal())
 
@@ -214,8 +346,51 @@ class AudioIrTransmitterTest {
     }
 
     @Test
-    fun zeroVolumeRejectionDoesNotRecordSuccessOrCommitAcState() = runBlocking {
-        audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0)
+    fun pairingCanOnlyConfirmAnExplicitlyAuthorizedAudioSend() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val manager = IrTransmitterManager(app, scope)
+        try {
+            manager.refreshHardware()
+            manager.mockTransmitter.simulateDelayMs = 0
+            val key = RemoteButton("power", "Power", rawPattern = listOf(9000, 4500, 560))
+            val state = MutableStateFlow(AddRemoteUiState(
+                step = AddRemoteStep.WIZARD,
+                remotes = listOf(IrRemoteModel("tv", 1, "TV", 1, "A", "A", 1, "Model", 1))
+            ))
+            val pairing = PairingTestSession(
+                scope, state, manager, IrDatabaseRepository(app), PairingProgressStore(SavedStateHandle())
+            ) { signals, owner -> manager.transmitWithReceipt(signals, owner) }
+            suspend fun tryButton(): AddRemoteUiState {
+                pairing.testSignal(key)
+                return withTimeout(5_000) { state.first { !it.isSendingTest } }
+            }
+
+            val simulated = tryButton()
+            assertTrue(simulated.observations.getValue(key.id).simulated)
+            assertFalse(simulated.canConfirmTest)
+            assertNull(simulated.testedButton)
+            manager.selectTransmitterType(TransmitterType.AUDIO)
+            val blocked = tryButton()
+            assertFalse(blocked.canConfirmTest)
+            assertNull(blocked.testedButton)
+            pairing.confirmTest(true)
+            assertTrue(state.value.verifiedFunctions.isEmpty())
+            assertEquals(0, FakeAudioTrackShadow.writeCount.get())
+            assertTrue(manager.confirmAudioAccessory(requireNotNull(manager.audioTransmitter.output.value.connection)))
+            assertFalse(state.value.canConfirmTest)
+            assertEquals(0, FakeAudioTrackShadow.writeCount.get())
+            val sent = tryButton()
+            assertTrue(sent.canConfirmTest)
+            assertEquals(key, sent.testedButton)
+            assertEquals(1, FakeAudioTrackShadow.writeCount.get())
+        } finally {
+            manager.release()
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun unconfirmedAndMutedAudioDoNotRecordSuccessOrCommitAcState() = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val manager = IrTransmitterManager(app, scope)
         try {
@@ -251,13 +426,20 @@ class AudioIrTransmitterTest {
                 journal = journal
             )
 
-            val execution = runCatching {
+            suspend fun changeTemperature() = runCatching {
                 executor.changeAc("ac-audio") { state, _ ->
                     state.copy(temperature = state.temperature + 1) to AcAction.TEMP_UP
                 }
             }
 
-            assertTrue("Command execution should fail when media volume is 0", execution.isFailure)
+            assertTrue(changeTemperature().isFailure)
+            assertEquals(TransmitFailureReason.AUDIO_CONFIRMATION_REQUIRED, manager.lastTransmitLog.value?.failureReason)
+            assertTrue(journal.records.value.isEmpty())
+            assertEquals(0, committedCount)
+            assertEquals(initialSettings, currentProfile.acSettings)
+            assertTrue(manager.confirmAudioAccessory(requireNotNull(manager.audioTransmitter.output.value.connection)))
+            audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0)
+            assertTrue("Command execution should fail when media volume is 0", changeTemperature().isFailure)
             assertEquals("AC settings must not be committed on rejected audio send", 0, committedCount)
             assertEquals(initialSettings, currentProfile.acSettings)
             assertTrue("Command journal must not record a rejected send", journal.records.value.isEmpty())
@@ -265,6 +447,22 @@ class AudioIrTransmitterTest {
             assertNotNull(log)
             assertEquals(TransmitterType.AUDIO, log!!.transmitterType)
             assertFalse("Last transmit log must not be marked successful", log.isSuccess)
+            assertEquals(0, FakeAudioTrackShadow.writeCount.get())
+            audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, 10, 0)
+            manager.selectTransmitterType(null)
+            manager.mockTransmitter.simulateDelayMs = 0
+            assertTrue(changeTemperature().getOrThrow()!!.simulated)
+            assertTrue(journal.records.value.getValue("ac-audio").simulated)
+            assertEquals(27, journal.records.value.getValue("ac-audio").demoSettings?.temperature)
+            assertEquals(initialSettings, currentProfile.acSettings)
+            assertEquals(0, committedCount)
+            assertEquals(0, FakeAudioTrackShadow.writeCount.get())
+            assertTrue(manager.confirmAudioAccessory(requireNotNull(manager.audioTransmitter.output.value.connection)))
+            assertFalse(changeTemperature().getOrThrow()!!.simulated)
+            assertEquals(1, FakeAudioTrackShadow.writeCount.get())
+            assertEquals(1, committedCount)
+            assertEquals(27, currentProfile.acSettings.temperature)
+            assertFalse(journal.records.value.getValue("ac-audio").simulated)
         } finally {
             manager.release()
             scope.cancel()

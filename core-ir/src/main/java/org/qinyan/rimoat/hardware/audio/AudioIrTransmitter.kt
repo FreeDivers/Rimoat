@@ -4,23 +4,46 @@ import org.qinyan.rimoat.i18n.R
 import org.qinyan.rimoat.i18n.AppStrings
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioFocusRequest
 import android.media.AudioFormat
 import android.media.AudioManager
+import android.media.AudioRouting
 import android.media.AudioTrack
 import android.os.Build
 import android.util.Log
 import org.qinyan.rimoat.hardware.IrProtocolEncoder
 import org.qinyan.rimoat.hardware.IrSignal
 import org.qinyan.rimoat.hardware.IrTransmitter
+import org.qinyan.rimoat.hardware.TransmitFailureReason
+import org.qinyan.rimoat.hardware.TransmitRouteException
 import org.qinyan.rimoat.hardware.TransmitterType
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+/** Identity is scoped to one uninterrupted connection, even if Android reuses the port ID. */
+class AudioConnection internal constructor(internal val device: AudioDeviceInfo)
+
+data class AudioOutputState(
+    val connection: AudioConnection? = null,
+    val multiple: Boolean = false,
+    val confirmed: Boolean = false
+)
+
+private fun AudioDeviceInfo.isWiredOutput(): Boolean = when (type) {
+    AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES -> true
+    else -> Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && type == AudioDeviceInfo.TYPE_USB_HEADSET
+}
+
+private fun AudioDeviceInfo.matches(other: AudioDeviceInfo): Boolean =
+    id == other.id && type == other.type && (Build.VERSION.SDK_INT < Build.VERSION_CODES.P || address == other.address)
 
 /**
  * IR transmitter for 3.5mm headphone jack accessories.
@@ -38,30 +61,100 @@ class AudioIrTransmitter(
 
     private val _isReady = MutableStateFlow(false)
     override val isReady: StateFlow<Boolean> = _isReady.asStateFlow()
+    private val _output = MutableStateFlow(AudioOutputState())
+    val output = _output.asStateFlow()
+    internal val confirmedConnection: AudioConnection?
+        get() = output.value.takeIf { it.confirmed }?.connection
+    private var callback: AudioDeviceCallback? = null
+    private var released = false
 
     init {
         if (refreshImmediately) refreshState()
     }
 
-    fun updateHeadsetPlugged(plugged: Boolean) {
-        _isReady.value = plugged
-    }
-
-    fun refreshState() {
-        val am = audioManager
-        if (am == null) {
-            _isReady.value = false
-            return
-        }
-        val isPlugged = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any { device ->
-            when (device.type) {
-                AudioDeviceInfo.TYPE_WIRED_HEADSET,
-                AudioDeviceInfo.TYPE_WIRED_HEADPHONES -> true
-                else -> Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-                    device.type == AudioDeviceInfo.TYPE_USB_HEADSET
+    @Synchronized
+    internal fun watchOutputs(scope: CoroutineScope) {
+        val manager = audioManager ?: return
+        if (released || callback != null) return
+        val observer = object : AudioDeviceCallback() {
+            override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) {
+                if (addedDevices.any { it.isWiredOutput() }) scope.launch(Dispatchers.IO) { refreshState() }
+            }
+            override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) {
+                val current = output.value.connection
+                if (current != null && removedDevices.any { it.matches(current.device) }) invalidate(current)
+                if (removedDevices.any { it.isWiredOutput() }) scope.launch(Dispatchers.IO) { refreshState() }
             }
         }
-        _isReady.value = isPlugged
+        manager.registerAudioDeviceCallback(observer, null)
+        callback = observer
+    }
+
+    @Synchronized
+    internal fun release() {
+        released = true
+        invalidate()
+        callback?.let { runCatching { audioManager?.unregisterAudioDeviceCallback(it) } }
+        callback = null
+    }
+
+    @Synchronized
+    internal fun invalidate(expected: AudioConnection? = null) {
+        if (expected != null && expected !== output.value.connection) return
+        updateOutput(AudioOutputState())
+    }
+
+    @Synchronized
+    internal fun clearConfirmation() {
+        val current = confirmedConnection ?: return
+        updateOutput(AudioOutputState(AudioConnection(current.device)))
+    }
+
+    @Synchronized
+    fun refreshState() {
+        if (released) return
+        val devices = try {
+            audioManager?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)?.filter { it.isWiredOutput() }.orEmpty()
+        } catch (_: Exception) {
+            emptyList()
+        }
+        val device = devices.singleOrNull()
+        if (device != null && output.value.connection?.device?.matches(device) == true) return
+        updateOutput(AudioOutputState(device?.let(::AudioConnection), multiple = devices.size > 1))
+    }
+
+    private fun updateOutput(state: AudioOutputState) {
+        _output.value = state
+        _isReady.value = state.confirmed
+    }
+
+    @Synchronized
+    internal fun confirm(connection: AudioConnection): Boolean {
+        refreshState()
+        if (connection !== output.value.connection) return false
+        updateOutput(AudioOutputState(connection, confirmed = true))
+        return true
+    }
+
+    private fun invalidRoute(): TransmitRouteException {
+        val current = output.value
+        return TransmitRouteException(when {
+            current.multiple -> TransmitFailureReason.AUDIO_MULTIPLE_OUTPUTS
+            current.connection == null -> TransmitFailureReason.AUDIO_OUTPUT_MISSING
+            current.confirmed -> TransmitFailureReason.TRANSMITTER_CHANGED
+            else -> TransmitFailureReason.AUDIO_CONFIRMATION_REQUIRED
+        })
+    }
+
+    private fun AudioTrack.routesTo(connection: AudioConnection): Boolean {
+        val routed = if (Build.VERSION.SDK_INT >= 36) routedDevices.singleOrNull() else routedDevice
+        return routed?.matches(connection.device) == true
+    }
+
+    @Synchronized
+    private fun rejectRoute(connection: AudioConnection): Result<Unit> {
+        if (confirmedConnection === connection) clearConfirmation()
+        return Result.failure(TransmitRouteException(TransmitFailureReason.AUDIO_ROUTE_CHANGED))
     }
 
     private fun isMediaOutputMuted(am: AudioManager): Boolean {
@@ -112,11 +205,13 @@ class AudioIrTransmitter(
         }
     }
 
-    override suspend fun transmit(signal: IrSignal): Result<Unit> = withContext(Dispatchers.IO) {
+    override suspend fun transmit(signal: IrSignal): Result<Unit> = transmit(signal, confirmedConnection)
+
+    internal suspend fun transmit(signal: IrSignal, connection: AudioConnection?): Result<Unit> = withContext(Dispatchers.IO) {
         refreshState()
         val am = audioManager
-        if (!_isReady.value || am == null) {
-            return@withContext Result.failure(IllegalStateException(AppStrings.get(R.string.msg_audio_output_missing)))
+        if (connection == null || confirmedConnection !== connection || am == null) {
+            return@withContext Result.failure(invalidRoute())
         }
         if (isMediaOutputMuted(am)) {
             return@withContext Result.failure(IllegalStateException(AppStrings.get(R.string.msg_audio_volume_muted)))
@@ -139,8 +234,6 @@ class AudioIrTransmitter(
             return@withContext Result.failure(IllegalArgumentException(AppStrings.get(R.string.msg_audio_pcm_empty)))
         }
 
-        val bufferSizeBytes = pcm.size * 2
-
         val attributes = AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_MEDIA)
             .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
@@ -156,33 +249,48 @@ class AudioIrTransmitter(
             ?: return@withContext Result.failure(IllegalStateException(AppStrings.get(R.string.msg_audio_focus_denied)))
 
         var track: AudioTrack? = null
+        val routingLock = Any()
+        var monitoring = true
+        val listener = AudioRouting.OnRoutingChangedListener { routing ->
+            synchronized(routingLock) {
+                // Android may deliver an already queued callback after the track is released.
+                if (monitoring && routing is AudioTrack && !routing.routesTo(connection)) {
+                    rejectRoute(connection)
+                    runCatching { routing.pause(); routing.flush() }
+                }
+            }
+        }
 
         try {
             track = AudioTrack(
                 attributes,
                 format,
-                bufferSizeBytes,
-                AudioTrack.MODE_STATIC,
+                maxOf(pcm.size * 2, AudioTrack.getMinBufferSize(format.sampleRate, format.channelMask, format.encoding)),
+                AudioTrack.MODE_STREAM,
                 AudioManager.AUDIO_SESSION_ID_GENERATE
             )
-
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                track.setVolume(1.0f)
-            } else {
-                @Suppress("DEPRECATION")
-                track.setStereoVolume(1.0f, 1.0f)
+            if (confirmedConnection !== connection || !track.setPreferredDevice(connection.device)) {
+                return@withContext rejectRoute(connection)
             }
 
-            val written = track.write(pcm, 0, pcm.size)
-            if (written != pcm.size) {
-                return@withContext Result.failure(IllegalStateException(AppStrings.get(R.string.msg_audio_write_incomplete, (written).toString(), (pcm.size).toString())))
-            }
-
-            Log.d(TAG, "Playing ultrasonic IR audio: ${pcm.size} samples, duration ~${AudioPcmBuilder.calculatePlaybackDurationMs(pcm.size)}ms")
+            // Android exposes the actual route only after play(). Start with an empty stream.
+            track.addOnRoutingChangedListener(listener, null)
             track.play()
+            refreshState()
+            if (confirmedConnection !== connection || !track.routesTo(connection)) {
+                return@withContext rejectRoute(connection)
+            }
 
-            val durationMs = AudioPcmBuilder.calculatePlaybackDurationMs(pcm.size)
-            delay(durationMs + 60L) // Wait for playback to fully drain
+            // Short signals need trailing silence to reach the streaming start threshold.
+            val samples = if (pcm.size < track.bufferSizeInFrames * 2) pcm.copyOf(track.bufferSizeInFrames * 2) else pcm
+            val written = track.write(samples, 0, samples.size)
+            if (written != samples.size) {
+                return@withContext Result.failure(IllegalStateException(AppStrings.get(R.string.msg_audio_write_incomplete, written.toString(), samples.size.toString())))
+            }
+
+            delay(AudioPcmBuilder.calculatePlaybackDurationMs(samples.size) + 60L)
+            refreshState()
+            if (confirmedConnection !== connection || !track.routesTo(connection)) return@withContext rejectRoute(connection)
 
             Result.success(Unit)
         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
@@ -190,6 +298,9 @@ class AudioIrTransmitter(
             Log.e(TAG, "AudioTrack IR transmit error: ${e.message}", e)
             Result.failure(e)
         } finally {
+            synchronized(routingLock) { monitoring = false }
+            try { track?.removeOnRoutingChangedListener(listener) } catch (_: Exception) {}
+            try { track?.pause(); track?.flush() } catch (_: Exception) {}
             try { track?.stop() } catch (_: Exception) {}
             try { track?.release() } catch (_: Exception) {}
             focusHandle.abandon()

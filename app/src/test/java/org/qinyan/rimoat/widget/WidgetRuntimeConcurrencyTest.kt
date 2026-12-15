@@ -3,6 +3,8 @@ package org.qinyan.rimoat.widget
 import org.qinyan.rimoat.i18n.R
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -11,6 +13,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -31,10 +34,14 @@ import org.qinyan.rimoat.applicationScope
 import org.qinyan.rimoat.data.DeviceCategory
 import org.qinyan.rimoat.data.RemoteButton
 import org.qinyan.rimoat.data.RemoteProfile
+import org.qinyan.rimoat.hardware.TransmitterType
+import org.qinyan.rimoat.hardware.audio.FakeAudioTrackShadow
+import org.qinyan.rimoat.i18n.UiText
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.AudioDeviceInfoBuilder
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -44,6 +51,62 @@ import kotlin.concurrent.thread
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = IrRemoteApplication::class, shadows = [PickerMetadataShadow::class])
 class WidgetRuntimeConcurrencyTest {
+    @Test
+    @Config(shadows = [PickerMetadataShadow::class, FakeAudioTrackShadow::class])
+    fun widgetRequiresFreshAudioConfirmationAndNeverReplaysOnReconnect() = runBlocking {
+        val app = RuntimeEnvironment.getApplication() as IrRemoteApplication
+        val am = requireNotNull(app.getSystemService(AudioManager::class.java))
+        val headset = AudioDeviceInfoBuilder.newBuilder().setType(AudioDeviceInfo.TYPE_USB_HEADSET).build()
+        shadowOf(am).setOutputDevices(listOf(headset))
+        shadowOf(am).setStreamMaxVolume(15)
+        am.setStreamVolume(AudioManager.STREAM_MUSIC, 10, 0)
+        shadowOf(am).setNextFocusRequestResponse(AudioManager.AUDIOFOCUS_REQUEST_GRANTED)
+        FakeAudioTrackShadow.resetCounts()
+        val manager = app.transmitterManager
+        try {
+            val profile = RemoteProfile(
+                id = "tv_audio", name = "TV", category = DeviceCategory.TV,
+                buttons = listOf(RemoteButton("power", "Power", rawPattern = listOf(9000, 4500, 560)))
+            )
+            val shortcut = WidgetShortcut(profile.id, "power")
+            manager.refreshHardware()
+            manager.selectTransmitterType(TransmitterType.AUDIO)
+            app.repository.awaitLoaded()
+            app.repository.saveRemote(profile)
+            app.widgets.awaitReady()
+            app.widgets.updateWidgetById = {}
+            app.widgets.save(12, WidgetConfiguration(WidgetKind.SINGLE, profile.id, listOf(shortcut)))
+            withTimeout(5_000) { app.widgets.state.first { it.commands[profile.id]?.any { key -> key.id == "power" } == true } }
+
+            app.widgets.perform(12, shortcut)
+            assertEquals(UiText.Resource(R.string.audio_ir_confirmation_required), app.widgets.feedback.value[12]?.text)
+            assertNull(app.widgets.state.value.records[profile.id])
+            assertEquals(0, FakeAudioTrackShadow.writeCount.get())
+            assertTrue(manager.confirmAudioAccessory(requireNotNull(manager.audioTransmitter.output.value.connection)))
+            assertEquals(0, FakeAudioTrackShadow.writeCount.get())
+            app.widgets.perform(12, shortcut)
+            assertNull(app.widgets.feedback.value[12])
+            val record = withTimeout(5_000) {
+                app.widgets.state.first { it.records[profile.id] != null }.records.getValue(profile.id)
+            }
+            assertFalse(record.simulated)
+            assertEquals(1, FakeAudioTrackShadow.writeCount.get())
+            shadowOf(am).setOutputDevices(emptyList())
+            manager.refreshHardware()
+            shadowOf(am).setOutputDevices(listOf(headset))
+            manager.refreshHardware()
+            app.widgets.perform(12, shortcut)
+            assertEquals(UiText.Resource(R.string.audio_ir_confirmation_required), app.widgets.feedback.value[12]?.text)
+            assertEquals(record, app.widgets.state.value.records[profile.id])
+            assertEquals(1, FakeAudioTrackShadow.writeCount.get())
+        } finally {
+            manager.release()
+            app.learnerManager.unregisterReceiver()
+            app.applicationScope.coroutineContext[Job]!!.cancelAndJoin()
+            FakeAudioTrackShadow.resetCounts()
+        }
+    }
+
     @Test fun concurrentStartNeverLeaksDuplicateObservationsOrCorruptsCache() {
         val app = RuntimeEnvironment.getApplication() as IrRemoteApplication
         try {
