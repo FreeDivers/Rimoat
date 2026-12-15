@@ -8,10 +8,22 @@ import org.robolectric.annotation.Implements
 @Implements(ConsumerIrManager::class)
 class FakeConsumerIrManager {
     var hasEmitter: Boolean = false
+    var transmitFailure: RuntimeException? = null
+    var transmitCount: Int = 0
+        private set
+    val transmittedPatterns: MutableList<IntArray> = mutableListOf()
     var lastFrequency: Int? = null
         private set
     var lastPattern: IntArray? = null
         private set
+
+    fun resetTransmissions() {
+        transmitCount = 0
+        transmittedPatterns.clear()
+        lastFrequency = null
+        lastPattern = null
+        transmitFailure = null
+    }
 
     @Implementation
     @Suppress("UNUSED_PARAMETER")
@@ -22,7 +34,11 @@ class FakeConsumerIrManager {
 
     @Implementation
     protected fun transmit(carrierFrequency: Int, pattern: IntArray) {
+        transmitFailure?.let { throw it }
+        transmitCount += 1
+        val copy = pattern.copyOf()
+        transmittedPatterns += copy
         lastFrequency = carrierFrequency
-        lastPattern = pattern.copyOf()
+        lastPattern = copy
     }
 }

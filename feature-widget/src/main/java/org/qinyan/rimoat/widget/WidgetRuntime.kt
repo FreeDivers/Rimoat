@@ -18,8 +18,13 @@ import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-data class WidgetFeedback(val text: UiText, val error: Boolean = false, val busy: Boolean = false,
-                          val shortcut: WidgetShortcut? = null)
+data class WidgetFeedback(
+    val text: UiText,
+    val error: Boolean = false,
+    val busy: Boolean = false,
+    val shortcut: WidgetShortcut? = null,
+    val persistenceOnly: Boolean = false
+)
 data class WidgetSnapshot(
     val loaded: Boolean = false,
     val profiles: List<RemoteProfile> = emptyList(),
@@ -33,7 +38,9 @@ data class WidgetSnapshot(
     val isRtl: Boolean = false,
     val error: UiText? = null,
     val localeTags: String = "",
-    val sending: Boolean = false
+    val sending: Boolean = false,
+    val pendingAcSaves: Map<String, PendingAcSave> = emptyMap(),
+    val profileVersions: Map<String, Long> = emptyMap()
 )
 
 internal fun WidgetSnapshot.withRepositoryError(error: UiText?): WidgetSnapshot =
@@ -131,11 +138,39 @@ class WidgetRuntime(
                         val appearance = combine(themePreferences.useDynamicColor, themePreferences.colorMode) { dynamic, mode ->
                             dynamic to mode
                         }
-                        combine(relevantProfiles, store.configurations, commands.journal.records,
-                            appearance, transmitterManager.transmitterType) { profiles, configurations, records, colors, type ->
-                            WidgetSnapshot(true, profiles, configurations, records = records,
-                                simulated = type == TransmitterType.MOCK, dynamicColor = colors.first, colorMode = colors.second,
-                                error = if (profiles.isEmpty()) repository.errorMessage.value else null)
+                        val simulatedFlow = combine(
+                            transmitterManager.transmitterType,
+                            transmitterManager.forceMockMode
+                        ) { type, forced ->
+                            type == TransmitterType.MOCK || forced
+                        }
+                        val commandState = combine(
+                            commands.journal.records,
+                            commands.pendingAcSaves,
+                            repository.instanceVersions
+                        ) { records, pendingSaves, versions ->
+                            Triple(records, pendingSaves, versions)
+                        }
+                        combine(
+                            relevantProfiles,
+                            store.configurations,
+                            commandState,
+                            appearance,
+                            simulatedFlow
+                        ) { profiles, configurations, cmdState, colors, isSimulated ->
+                            val (records, pendingSaves, versions) = cmdState
+                            WidgetSnapshot(
+                                loaded = true,
+                                profiles = profiles,
+                                configurations = configurations,
+                                records = records,
+                                simulated = isSimulated,
+                                dynamicColor = colors.first,
+                                colorMode = colors.second,
+                                error = if (profiles.isEmpty()) repository.errorMessage.value else null,
+                                pendingAcSaves = pendingSaves,
+                                profileVersions = versions
+                            )
                         }.combine(repository.errorMessage) { snapshot, error -> snapshot.withRepositoryError(error) }
                         .mapLatest { snapshot ->
                             val currentIds = snapshot.profiles.mapTo(HashSet()) { it.id }
@@ -172,6 +207,22 @@ class WidgetRuntime(
                             snapshot.copy(sending = isSending)
                         }.collect { snapshot ->
                             _state.value = snapshot
+                            _feedback.update { current ->
+                                current.filterValues { entry ->
+                                    if (!entry.persistenceOnly) true
+                                    else {
+                                        val rid = entry.shortcut?.remoteId ?: return@filterValues false
+                                        val profile = snapshot.profiles.firstOrNull { it.id == rid }
+                                        profile != null && widgetAcResolution(
+                                            profile = profile,
+                                            record = snapshot.records[rid],
+                                            simulated = snapshot.simulated,
+                                            pendingSave = snapshot.pendingAcSaves[rid],
+                                            instanceVersion = snapshot.profileVersions[rid]
+                                        ).pendingSave
+                                    }
+                                }
+                            }
                             ready.complete(Unit)
                             requestUpdateAll()
                         }
@@ -241,6 +292,18 @@ class WidgetRuntime(
         }
     }
 
+    suspend fun retryPendingSave(remoteId: String): Boolean {
+        awaitReady()
+        val saved = commands.retryPendingAcSave(remoteId)
+        if (saved) {
+            _feedback.update { current ->
+                current.filterValues { !(it.persistenceOnly && it.shortcut?.remoteId == remoteId) }
+            }
+            requestUpdateAll()
+        }
+        return saved
+    }
+
     suspend fun perform(widgetId: Int, shortcut: WidgetShortcut) {
         awaitReady()
         if (!actionMutex.tryLock()) {
@@ -269,28 +332,30 @@ class WidgetRuntime(
                 }
             }
             val result = if (shortcut.buttonId.startsWith(WidgetCommands.PREFIX)) {
-                commands.changeAc(profile.id, owner = "widget:$widgetId", rejectIfBusy = true,
-                    beforeTransmission = validateBinding) { base, protocol ->
-                    if (shortcut.buttonId == WidgetCommands.POWER) {
-                        val action = if (base.powerOn) AcAction.POWER_OFF else AcAction.POWER_ON
-                        base.apply(action) to action
+                val acCommand = if (shortcut.buttonId == WidgetCommands.POWER) {
+                    AcStateCommand.TogglePower
+                } else {
+                    val action = AcAction.valueOf(shortcut.buttonId.removePrefix(WidgetCommands.PREFIX))
+                    if (action == AcAction.TEMP_UP || action == AcAction.TEMP_DOWN) {
+                        AcStateCommand.StepTemperature(action)
                     } else {
-                        val action = AcAction.valueOf(shortcut.buttonId.removePrefix(WidgetCommands.PREFIX))
-                        if (base.temperatureBoundaryReason(action) != null) return@changeAc null
-                        val next = if (action == AcAction.MODE) {
-                            val modes = acSignals.supportedModes(protocol)
-                            if (modes.isEmpty()) throw UiTextException(UiText.Resource(R.string.widget_no_modes))
-                            base.copy(mode = modes[(modes.indexOf(base.mode) + 1) % modes.size], powerOn = true)
-                        } else base.apply(action)
-                        next to action
+                        AcStateCommand.PerformAction(action)
                     }
                 }
+                commands.executeAcCommand(
+                    remoteId = profile.id,
+                    command = acCommand,
+                    owner = "widget:$widgetId",
+                    rejectIfBusy = true,
+                    beforeTransmission = validateBinding
+                )
             } else commands.executeButton(profile.id, shortcut.buttonId, "widget:$widgetId", rejectIfBusy = true,
                 beforeTransmission = validateBinding)
             _feedback.update {
                 val warning = result?.warning
-                if (warning != null) it + (widgetId to WidgetFeedback(warning, error = true, shortcut = shortcut))
-                else it - widgetId
+                if (warning != null) {
+                    it + (widgetId to WidgetFeedback(warning, error = true, shortcut = shortcut, persistenceOnly = true))
+                } else it - widgetId
             }
         } catch (e: CancellationException) {
             _feedback.update { it + (widgetId to WidgetFeedback(UiText.Resource(R.string.widget_interrupted), error = true, shortcut = shortcut)) }

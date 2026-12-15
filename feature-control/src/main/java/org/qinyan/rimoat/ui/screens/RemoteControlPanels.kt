@@ -47,6 +47,7 @@ internal fun RemoteControlPanels(
     val unavailableReasons by viewModel.acUnavailableReasons.collectAsStateWithLifecycle()
     val isDemonstrating by viewModel.isDemonstrating.collectAsStateWithLifecycle()
     val isTransmitting by viewModel.isTransmitting.collectAsStateWithLifecycle()
+    val isPendingConfirmation by viewModel.isAcStatePendingConfirmation.collectAsStateWithLifecycle()
 
     ProvideStandardMotionScheme {
         androidx.compose.runtime.key(profile.id) {
@@ -84,7 +85,8 @@ internal fun RemoteControlPanels(
                             singleConfiguredKey = profile.buttons.size == 1,
                             primaryScroll = primaryScroll, secondaryScroll = secondaryScroll, controls = controls,
                             onStartLearning = { viewModel.setLearningMode(true) }, onEdit = onEdit,
-                            onOverlayOpenChanged = onChildOverlayOpenChanged
+                            onOverlayOpenChanged = onChildOverlayOpenChanged,
+                            isPendingConfirmation = isPendingConfirmation
                         )
                     } else {
                         PortraitRemotePanel(
@@ -105,7 +107,8 @@ internal fun RemoteControlPanels(
                             moreListState = moreListState,
                             explainUnavailable = explainUnavailable,
                             onChildOverlayOpenChanged = onChildOverlayOpenChanged,
-                            onEdit = onEdit
+                            onEdit = onEdit,
+                            isPendingConfirmation = isPendingConfirmation
                         )
                     }
                 }

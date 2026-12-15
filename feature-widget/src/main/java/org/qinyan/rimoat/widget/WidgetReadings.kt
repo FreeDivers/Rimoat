@@ -63,16 +63,31 @@ internal fun IndependentReading(profile: RemoteProfile, snapshot: WidgetSnapshot
 internal fun AcReading(profile: RemoteProfile, snapshot: WidgetSnapshot, compact: Boolean = false,
                       expanded: Boolean = false, showMode: Boolean = true) {
     val context = LocalContext.current
-    val settings = widgetAcSettings(profile, snapshot.records[profile.id], snapshot.simulated)
-    val label = if (settings.powerOn) context.getString(R.string.widget_temperature_short,
-        java.text.NumberFormat.getIntegerInstance(context.resources.configuration.locales[0]).format(settings.temperature))
-        else context.getString(R.string.widget_off)
+    val settings = widgetAcSettings(profile, snapshot)
+    val pendingConfirmation = widgetAcPendingConfirmation(profile, snapshot)
+    val label = when {
+        pendingConfirmation -> context.getString(R.string.ac_recovery_widget_pending_confirmation)
+        settings.powerOn -> context.getString(R.string.widget_temperature_short,
+            java.text.NumberFormat.getIntegerInstance(context.resources.configuration.locales[0]).format(settings.temperature))
+        else -> context.getString(R.string.widget_off)
+    }
+    val labelFontSize = if (pendingConfirmation) {
+        if (compact) 14.sp else if (LocalWidgetFontScale.current >= WidgetLayoutSpec.LargeFontScale) 16.sp else 20.sp
+    } else if (compact && LocalWidgetFontScale.current >= WidgetLayoutSpec.LargeFontScale) 16.sp
+    else if (compact) 20.sp
+    else if (LocalWidgetFontScale.current >= WidgetLayoutSpec.LargeFontScale) 24.sp
+    else 36.sp
+    val labelColor = if (pendingConfirmation) GlanceTheme.colors.error else GlanceTheme.colors.primary
     Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(label, style = TextStyle(color = GlanceTheme.colors.primary, fontWeight = FontWeight.Bold,
-                fontSize = if (compact && LocalWidgetFontScale.current >= WidgetLayoutSpec.LargeFontScale) 16.sp else if (compact) 20.sp else if (LocalWidgetFontScale.current >= WidgetLayoutSpec.LargeFontScale) 24.sp else 36.sp),
+            Text(label, style = TextStyle(color = labelColor, fontWeight = FontWeight.Bold,
+                fontSize = labelFontSize),
                 maxLines = 1, modifier = GlanceModifier.semantics {
-                    contentDescription = if (settings.powerOn) context.getString(R.string.widget_set_temperature, settings.temperature) else context.getString(R.string.widget_power_off)
+                    contentDescription = when {
+                        pendingConfirmation -> context.getString(R.string.ac_recovery_status_pending_confirmation)
+                        settings.powerOn -> context.getString(R.string.widget_set_temperature, settings.temperature)
+                        else -> context.getString(R.string.widget_power_off)
+                    }
                 })
             if (showMode) {
                 Spacer(GlanceModifier.width(8.dp))

@@ -1,0 +1,4 @@
+<resources>
+    <string name="ac_recovery_status_pending_confirmation">Pending confirmation</string>
+    <string name="ac_recovery_widget_pending_confirmation">Pending</string>
+</resources>

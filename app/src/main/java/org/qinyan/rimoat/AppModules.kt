@@ -44,17 +44,12 @@ private fun storageModule() = module {
     singleOf(::RemoteShortcutManager)
     single { RemoteCommandJournal(File(get<Context>().filesDir, "remote-commands.json")) }
     single {
-        val repository = get<RemoteRepository>()
-        val transmitterManager = get<IrTransmitterManager>()
-        RemoteCommandExecutor(
-            readProfile = { id -> repository.awaitLoaded(); repository.getRemote(id) },
-            commitSettings = repository::updateAcSettings,
+        RemoteCommandExecutor.create(
+            repository = get(),
             encoder = get<AcSignalStore>(),
-            route = transmitterManager::currentTransmitterTypeAfterCheck,
-            transmit = { signals, owner, route, before ->
-                transmitterManager.transmitWithReceipt(signals, owner, route, before).getOrThrow()
-            },
-            journal = get()
+            transmitterManager = get(),
+            journal = get(),
+            invalidationScope = get()
         )
     }
 }

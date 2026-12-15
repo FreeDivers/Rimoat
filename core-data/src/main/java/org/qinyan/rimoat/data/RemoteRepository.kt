@@ -36,7 +36,9 @@ import org.qinyan.rimoat.i18n.toAppError
 import org.qinyan.rimoat.i18n.wrapped
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 class RemoteRepository(
     private val context: Context,
@@ -58,8 +60,24 @@ class RemoteRepository(
     internal var beforeWriteForTest: (() -> Unit)? = null
 
     private val mutex = Mutex()
+    private val nextInstanceVersion = AtomicLong(1L)
+    private val _instanceVersions = MutableStateFlow<Map<String, Long>>(emptyMap())
+    val instanceVersions: StateFlow<Map<String, Long>> = _instanceVersions.asStateFlow()
+    private val profileInvalidationListeners = CopyOnWriteArrayList<(Set<String>) -> Unit>()
     private val _remotes = MutableStateFlow<List<RemoteProfile>>(emptyList())
     val remotes: StateFlow<List<RemoteProfile>> = _remotes.asStateFlow()
+
+    fun remoteInstanceVersion(id: String): Long? = _instanceVersions.value[id]
+
+    fun addProfileInvalidationListener(listener: (Set<String>) -> Unit) {
+        profileInvalidationListeners.add(listener)
+    }
+
+    private fun notifyProfilesInvalidated(ids: Set<String>) {
+        if (ids.isNotEmpty()) {
+            profileInvalidationListeners.forEach { listener -> listener(ids) }
+        }
+    }
 
     private val _errorAppMessage = MutableStateFlow<AppError?>(null)
     val errorAppMessage: StateFlow<AppError?> = _errorAppMessage.asStateFlow()
@@ -236,9 +254,28 @@ class RemoteRepository(
                 }
 
                 val sorted = list.sortedRemotes()
+                val previousById = _remotes.value.associateBy { it.id }
+                val previousVersions = _instanceVersions.value
+                val nextVersions = HashMap<String, Long>(sorted.size)
+                val invalidated = mutableSetOf<String>()
+                for (profile in sorted) {
+                    val previous = previousById[profile.id]
+                    val existingVersion = previousVersions[profile.id]
+                    if (previous != null && existingVersion != null &&
+                        RemoteAcBaseStamp.from(previous) == RemoteAcBaseStamp.from(profile)
+                    ) {
+                        nextVersions[profile.id] = existingVersion
+                    } else {
+                        nextVersions[profile.id] = nextInstanceVersion.getAndIncrement()
+                        if (previous != null) invalidated += profile.id
+                    }
+                }
+                invalidated += (previousVersions.keys - nextVersions.keys)
+                _instanceVersions.value = nextVersions
                 _remotes.value = sorted
                 _isLoaded.value = true
                 refreshRoomsLocked(db)
+                notifyProfilesInvalidated(invalidated)
                 sorted
             } catch (e: CancellationException) {
                 throw e
@@ -271,8 +308,10 @@ class RemoteRepository(
                     db.roomDao().insertIgnore(RoomEntity(name = updated.room))
                 }
             }
+            _instanceVersions.value = _instanceVersions.value + (updated.id to nextInstanceVersion.getAndIncrement())
             _remotes.value = (_remotes.value.filter { it.id != updated.id } + updated).sortedRemotes()
             refreshRoomsLocked(db)
+            notifyProfilesInvalidated(setOf(updated.id))
         }
     }
 
@@ -345,16 +384,32 @@ class RemoteRepository(
                 val removed = db.remoteDao().deleteById(id)
                 checkUiText(removed == 1, R.string.msg_delete_failed)
             }
+            _instanceVersions.value = _instanceVersions.value - id
             _remotes.value = _remotes.value.filter { it.id != id }
+            notifyProfilesInvalidated(setOf(id))
             true
         }
     }
 
-    suspend fun updateAcSettings(id: String, settings: AcSettings) = withContext(Dispatchers.IO) {
+    suspend fun updateAcSettings(id: String, settings: AcSettings) =
+        updateAcSettingsChecked(id = id, settings = settings)
+
+    suspend fun updateAcSettingsChecked(
+        id: String,
+        settings: AcSettings,
+        expectedInstanceVersion: Long? = null,
+        expectedCurrentSettings: AcSettings? = null
+    ) = withContext(Dispatchers.IO) {
         mutex.withLock {
             ensureMigratedLocked()
             val current = _remotes.value.find { it.id == id }
                 ?: throw UiTextException(UiText.Resource(R.string.msg_remote_missing))
+            if (expectedInstanceVersion != null && _instanceVersions.value[id] != expectedInstanceVersion) {
+                throw UiTextException(UiText.Resource(R.string.msg_remote_changed))
+            }
+            if (expectedCurrentSettings != null && current.acSettings != expectedCurrentSettings) {
+                throw UiTextException(UiText.Resource(R.string.msg_remote_changed))
+            }
             RemoteBackupCodec.validateAcSettings(settings)
             val ts = System.currentTimeMillis()
             beforeWriteForTest?.invoke()
@@ -569,8 +624,10 @@ class RemoteRepository(
                 val removed = db.trashRemoteDao().deleteByEntryId(candidate.entryId)
                 checkUiText(removed == 1, R.string.msg_restore_cleanup_failed)
             }
+            _instanceVersions.value = _instanceVersions.value + (normalized.id to nextInstanceVersion.getAndIncrement())
             _remotes.value = (_remotes.value.filter { it.id != normalized.id } + normalized).sortedRemotes()
             refreshRoomsLocked(db)
+            notifyProfilesInvalidated(setOf(normalized.id))
         }
     }
 
@@ -679,8 +736,14 @@ class RemoteRepository(
             val roomsAdded = db.commitBackupImport(context, planned, existing, backup.rooms, selected, currentPreferences)
 
             val replacements = planned.associateBy { it.id }
+            val updatedVersions = _instanceVersions.value.toMutableMap()
+            for (id in replacements.keys) {
+                updatedVersions[id] = nextInstanceVersion.getAndIncrement()
+            }
+            _instanceVersions.value = updatedVersions
             _remotes.value = (_remotes.value.filter { it.id !in replacements } + planned).sortedRemotes()
             refreshRoomsLocked(db)
+            notifyProfilesInvalidated(replacements.keys)
             BackupImportResult(plan.summary, roomsAdded, preferencesApplied = selected != null)
         }
     }

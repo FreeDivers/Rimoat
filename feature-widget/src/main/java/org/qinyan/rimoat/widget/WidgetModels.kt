@@ -121,17 +121,71 @@ fun DeviceCategory.widgetLabel(context: Context? = null): String = when (this) {
     DeviceCategory.CUSTOM -> widgetString(context, R.string.widget_category_remote)
 }
 
-fun widgetAcSettings(profile: RemoteProfile, record: RemoteCommandRecord?, simulated: Boolean): AcSettings =
-    if (simulated && record?.demoBase == profile.acSettings) record.demoSettings ?: profile.acSettings else profile.acSettings
+fun widgetAcResolution(
+    profile: RemoteProfile,
+    record: RemoteCommandRecord?,
+    simulated: Boolean,
+    pendingSave: PendingAcSave? = null,
+    instanceVersion: Long? = null
+): ResolvedAcControlState = resolveAcControlState(
+    profile = profile,
+    simulated = simulated,
+    record = record,
+    pendingSave = pendingSave,
+    instanceVersion = instanceVersion
+)
 
-fun widgetCommandEnabled(shortcut: WidgetShortcut, profile: RemoteProfile?, record: RemoteCommandRecord?, simulated: Boolean): Boolean {
+fun widgetAcSettings(
+    profile: RemoteProfile,
+    record: RemoteCommandRecord?,
+    simulated: Boolean,
+    pendingSave: PendingAcSave? = null,
+    instanceVersion: Long? = null
+): AcSettings = widgetAcResolution(profile, record, simulated, pendingSave, instanceVersion).settings
+
+fun widgetAcSettings(profile: RemoteProfile, snapshot: WidgetSnapshot): AcSettings =
+    widgetAcSettings(
+        profile = profile,
+        record = snapshot.records[profile.id],
+        simulated = snapshot.simulated,
+        pendingSave = snapshot.pendingAcSaves[profile.id],
+        instanceVersion = snapshot.profileVersions[profile.id]
+    )
+
+fun widgetAcPendingConfirmation(profile: RemoteProfile, snapshot: WidgetSnapshot): Boolean =
+    widgetAcResolution(
+        profile = profile,
+        record = snapshot.records[profile.id],
+        simulated = snapshot.simulated,
+        pendingSave = snapshot.pendingAcSaves[profile.id],
+        instanceVersion = snapshot.profileVersions[profile.id]
+    ).pendingConfirmation
+
+fun widgetCommandEnabled(
+    shortcut: WidgetShortcut,
+    profile: RemoteProfile?,
+    record: RemoteCommandRecord?,
+    simulated: Boolean,
+    pendingSave: PendingAcSave? = null,
+    instanceVersion: Long? = null
+): Boolean {
     if (profile == null) return false
     if (!profile.isWidgetDynamicAc) return true
     val action = if (shortcut.buttonId.startsWith(WidgetCommands.PREFIX))
         AcAction.entries.firstOrNull { it.name == shortcut.buttonId.removePrefix(WidgetCommands.PREFIX) }
         else profile.buttons.firstOrNull { it.id == shortcut.buttonId }?.acAction
-    return action == null || widgetAcSettings(profile, record, simulated).temperatureBoundaryReason(action) == null
+    return action == null || widgetAcSettings(profile, record, simulated, pendingSave, instanceVersion).temperatureBoundaryReason(action) == null
 }
+
+fun widgetCommandEnabled(shortcut: WidgetShortcut, profile: RemoteProfile?, snapshot: WidgetSnapshot): Boolean =
+    widgetCommandEnabled(
+        shortcut = shortcut,
+        profile = profile,
+        record = snapshot.records[shortcut.remoteId],
+        simulated = snapshot.simulated,
+        pendingSave = snapshot.pendingAcSaves[shortcut.remoteId],
+        instanceVersion = snapshot.profileVersions[shortcut.remoteId]
+    )
 
 fun lastCommand(profile: RemoteProfile, record: RemoteCommandRecord?, simulated: Boolean): WidgetCommand? {
     // Independent IR codes do not report volume, fan speed or appliance power. Show the actual command.

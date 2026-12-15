@@ -2,16 +2,29 @@ package org.qinyan.rimoat
 
 import org.qinyan.rimoat.i18n.R
 import android.app.Application
+import android.content.ContextWrapper
+import android.hardware.ConsumerIrManager
 import org.qinyan.rimoat.testing.AppStringsResourceRule
 import org.qinyan.rimoat.data.*
+import org.qinyan.rimoat.hardware.FakeConsumerIrManager
 import org.qinyan.rimoat.hardware.IrSignal
+import org.qinyan.rimoat.hardware.IrTransmitterManager
+import org.qinyan.rimoat.hardware.TransmitterType
+import org.qinyan.rimoat.i18n.ErrorAction
 import org.qinyan.rimoat.i18n.UiText
 import org.qinyan.rimoat.ui.viewmodel.RemoteControlViewModel
+import org.qinyan.rimoat.widget.WidgetSnapshot
+import org.qinyan.rimoat.widget.widgetAcPendingConfirmation
+import org.qinyan.rimoat.widget.widgetAcSettings
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.*
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -24,11 +37,15 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.shadow.api.Shadow
 import java.io.File
+import java.io.IOException
+import java.nio.file.Files
+import java.util.concurrent.atomic.AtomicInteger
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = Application::class)
+@Config(sdk = [35], application = Application::class, shadows = [FakeConsumerIrManager::class])
 class RemoteControlViewModelTest {
     @get:org.junit.Rule val strings = AppStringsResourceRule()
 
@@ -424,6 +441,516 @@ class RemoteControlViewModelTest {
         )
         assertEquals(org.qinyan.rimoat.i18n.ErrorAction.Reload, acErr.action)
         assertTrue(acVm.operationError.value !is UiText.Dynamic)
+    }
+
+    private fun isolatedTestContext(dir: File): ContextWrapper {
+        val base = RuntimeEnvironment.getApplication()
+        return object : ContextWrapper(base) {
+            override fun getApplicationContext() = this
+            override fun getFilesDir() = dir
+            override fun getDatabasePath(name: String): File =
+                File(dir, "db/$name").apply { parentFile?.mkdirs() }
+        }
+    }
+
+    private suspend fun awaitCondition(timeoutMs: Long = 5_000, predicate: suspend () -> Boolean) {
+        withContext(Dispatchers.Default) {
+            withTimeout(timeoutMs) {
+                while (!predicate()) {
+                    dispatcher.scheduler.advanceUntilIdle()
+                    delay(10)
+                }
+            }
+        }
+        dispatcher.scheduler.advanceUntilIdle()
+    }
+
+    @Test
+    fun saveFailureAdvancesFrom26To27Then28AcrossExecutorPanelRepositoryAndWidget() = runBlocking {
+        val dir = Files.createTempDirectory("ac-save-fail-advance-").toFile()
+        val context = isolatedTestContext(dir)
+        val consumerIr = checkNotNull(context.getSystemService(ConsumerIrManager::class.java))
+        val irHardware = Shadow.extract<FakeConsumerIrManager>(consumerIr).apply {
+            resetTransmissions()
+            hasEmitter = true
+        }
+        val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val manager = IrTransmitterManager(context, ioScope)
+        var repoRef: RemoteRepository? = null
+        try {
+            manager.refreshHardware()
+            manager.selectTransmitterType(TransmitterType.BUILT_IN)
+            val encoder = RecordingEncoder()
+            val repo = RemoteRepository(context, ioScope, acSignals = encoder).also { repoRef = it }
+            repo.awaitLoaded()
+            val initial = profile(AcSettings(temperature = 26, mode = AcMode.COOL))
+            repo.saveRemote(initial)
+
+            val journalFile = File(dir, "remote-commands.json")
+            val journal = RemoteCommandJournal(journalFile)
+            val executor = RemoteCommandExecutor.create(
+                repository = repo,
+                encoder = encoder,
+                transmitterManager = manager,
+                journal = journal,
+                invalidationScope = ioScope
+            )
+            val vm = tracked(
+                RemoteControlViewModel(
+                    remoteId = initial.id,
+                    repository = repo,
+                    transmitterManager = manager,
+                    initialProfile = repo.getRemote(initial.id),
+                    acSignalEncoder = encoder,
+                    commandExecutor = executor
+                )
+            )
+            fun currentWidgetSnapshot() = WidgetSnapshot(
+                loaded = true,
+                profiles = repo.remotes.value,
+                records = journal.records.value,
+                simulated = false,
+                pendingAcSaves = executor.pendingAcSaves.value,
+                profileVersions = repo.instanceVersions.value
+            )
+
+            // 1) 26°C -> 27°C: make the first persistence write fail after physical transmission.
+            var remainingWriteFailures = 1
+            repo.beforeWriteForTest = {
+                if (remainingWriteFailures > 0) {
+                    remainingWriteFailures -= 1
+                    throw IOException("Simulated disk write failure")
+                }
+            }
+            vm.increaseTemp()
+            awaitCondition { !vm.isTransmitting.value && irHardware.transmitCount == 1 }
+
+            assertEquals(listOf(27), encoder.requests.map { it.first.temperature })
+            assertEquals(1, irHardware.transmitCount)
+            assertEquals(27, vm.acState.value.temperature)
+            assertTrue(vm.hasPendingAcSave.value)
+            assertEquals(ErrorAction.Retry, vm.operationAppError.value?.action)
+            assertEquals(26, repo.getRemote(initial.id)!!.acSettings.temperature)
+            assertEquals(27, widgetAcSettings(repo.getRemote(initial.id)!!, currentWidgetSnapshot()).temperature)
+
+            // 2) Next Temp Up must advance from sent 27°C to 28°C (not repeat 27°C from stale 26°C in repository).
+            vm.increaseTemp()
+            awaitCondition {
+                !vm.isTransmitting.value &&
+                    irHardware.transmitCount == 2 &&
+                    repo.getRemote(initial.id)?.acSettings?.temperature == 28
+            }
+
+            assertEquals(listOf(27, 28), encoder.requests.map { it.first.temperature })
+            assertEquals(2, irHardware.transmitCount)
+            assertEquals(28, vm.acState.value.temperature)
+            assertFalse(vm.hasPendingAcSave.value)
+            assertNull(vm.operationAppError.value)
+            assertEquals(28, repo.getRemote(initial.id)!!.acSettings.temperature)
+            assertEquals(28, widgetAcSettings(repo.getRemote(initial.id)!!, currentWidgetSnapshot()).temperature)
+
+            // Verify cold persistence in Room SQLite remains 28°C.
+            val coldScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+            var coldRepo: RemoteRepository? = null
+            try {
+                coldRepo = RemoteRepository(context, coldScope, acSignals = encoder)
+                coldRepo.awaitLoaded()
+                assertEquals(28, coldRepo.getRemote(initial.id)!!.acSettings.temperature)
+            } finally {
+                coldScope.coroutineContext[Job]?.cancelAndJoin()
+                coldRepo?.close()
+            }
+        } finally {
+            withContext(NonCancellable) {
+                clearViewModelsAndAwait(stores, dispatcher)
+                manager.release()
+                ioScope.coroutineContext[Job]?.cancelAndJoin()
+                repoRef?.close()
+                irHardware.resetTransmissions()
+                dir.deleteRecursively()
+            }
+        }
+    }
+
+    @Test
+    fun retryPersistsWithoutRetransmittingHandlesRepeatedTapsAndNeverOverwritesNewerSuccess() = runBlocking {
+        val dir = Files.createTempDirectory("ac-retry-isolation-").toFile()
+        val context = isolatedTestContext(dir)
+        val consumerIr = checkNotNull(context.getSystemService(ConsumerIrManager::class.java))
+        val irHardware = Shadow.extract<FakeConsumerIrManager>(consumerIr).apply {
+            resetTransmissions()
+            hasEmitter = true
+        }
+        val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val manager = IrTransmitterManager(context, ioScope)
+        var repoRef: RemoteRepository? = null
+        try {
+            manager.refreshHardware()
+            manager.selectTransmitterType(TransmitterType.BUILT_IN)
+            val encoder = RecordingEncoder()
+            val repo = RemoteRepository(context, ioScope, acSignals = encoder).also { repoRef = it }
+            repo.awaitLoaded()
+            val initial = profile(AcSettings(temperature = 26, mode = AcMode.COOL))
+            repo.saveRemote(initial)
+
+            val journal = RemoteCommandJournal(File(dir, "remote-commands.json"))
+            val executor = RemoteCommandExecutor.create(
+                repository = repo,
+                encoder = encoder,
+                transmitterManager = manager,
+                journal = journal,
+                invalidationScope = ioScope
+            )
+            val vm = tracked(
+                RemoteControlViewModel(
+                    remoteId = initial.id,
+                    repository = repo,
+                    transmitterManager = manager,
+                    initialProfile = repo.getRemote(initial.id),
+                    acSignalEncoder = encoder,
+                    commandExecutor = executor
+                )
+            )
+
+            // Both 26->27 and 27->28 fail persistence, then repeated retry taps persist 28°C once with 0 extra sends.
+            var failWrites = true
+            val writeAttempts = AtomicInteger(0)
+            repo.beforeWriteForTest = {
+                writeAttempts.incrementAndGet()
+                if (failWrites) throw IOException("Storage unavailable")
+            }
+            vm.increaseTemp()
+            awaitCondition { !vm.isTransmitting.value && irHardware.transmitCount == 1 }
+            val firstSeq = checkNotNull(executor.pendingAcSaves.value[initial.id]).sequence
+
+            vm.increaseTemp()
+            awaitCondition { !vm.isTransmitting.value && irHardware.transmitCount == 2 }
+            val secondSeq = checkNotNull(executor.pendingAcSaves.value[initial.id]).sequence
+            assertTrue(secondSeq > firstSeq)
+            assertEquals(28, vm.acState.value.temperature)
+            assertEquals(26, repo.getRemote(initial.id)!!.acSettings.temperature)
+
+            // Stale retry token from 27°C must not overwrite pending 28°C.
+            failWrites = false
+            writeAttempts.set(0)
+            assertFalse(executor.retryPendingAcSave(initial.id, expectedSequence = firstSeq))
+            assertEquals(0, writeAttempts.get())
+            assertEquals(26, repo.getRemote(initial.id)!!.acSettings.temperature)
+
+            // Repeated retry clicks persist 28°C once and never emit IR.
+            vm.retrySaveAcSettings()
+            vm.retrySaveAcSettings()
+            vm.retrySaveAcSettings()
+            awaitCondition { !vm.hasPendingAcSave.value && repo.getRemote(initial.id)?.acSettings?.temperature == 28 }
+
+            assertEquals(2, irHardware.transmitCount)
+            assertEquals(1, writeAttempts.get())
+            assertEquals(28, vm.acState.value.temperature)
+            assertEquals(28, repo.getRemote(initial.id)!!.acSettings.temperature)
+            assertNull(vm.operationAppError.value)
+
+            // Subsequent successful command 28->29°C cannot be rolled back by a stale retry of sequence 2.
+            vm.increaseTemp()
+            awaitCondition { !vm.isTransmitting.value && irHardware.transmitCount == 3 }
+            assertEquals(29, repo.getRemote(initial.id)!!.acSettings.temperature)
+            assertFalse(executor.retryPendingAcSave(initial.id, expectedSequence = secondSeq))
+            vm.retrySaveAcSettings()
+            dispatcher.scheduler.advanceUntilIdle()
+            assertEquals(3, irHardware.transmitCount)
+            assertEquals(29, repo.getRemote(initial.id)!!.acSettings.temperature)
+            assertEquals(29, vm.acState.value.temperature)
+        } finally {
+            withContext(NonCancellable) {
+                clearViewModelsAndAwait(stores, dispatcher)
+                manager.release()
+                ioScope.coroutineContext[Job]?.cancelAndJoin()
+                repoRef?.close()
+                irHardware.resetTransmissions()
+                dir.deleteRecursively()
+            }
+        }
+    }
+
+    @Test
+    fun hardwareFailureJournalOnlyFailureAndMockSwitchKeepRealAndSimulatedStatesIsolated() = runBlocking {
+        val dir = Files.createTempDirectory("ac-failure-modes-").toFile()
+        val context = isolatedTestContext(dir)
+        val consumerIr = checkNotNull(context.getSystemService(ConsumerIrManager::class.java))
+        val irHardware = Shadow.extract<FakeConsumerIrManager>(consumerIr).apply {
+            resetTransmissions()
+            hasEmitter = true
+        }
+        val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val manager = IrTransmitterManager(context, ioScope)
+        var repoRef: RemoteRepository? = null
+        try {
+            manager.refreshHardware()
+            manager.mockTransmitter.simulateDelayMs = 0
+            manager.selectTransmitterType(TransmitterType.BUILT_IN)
+            val encoder = RecordingEncoder()
+            val repo = RemoteRepository(context, ioScope, acSignals = encoder).also { repoRef = it }
+            repo.awaitLoaded()
+            val initial = profile(AcSettings(temperature = 26, mode = AcMode.COOL))
+            repo.saveRemote(initial)
+
+            val journalFile = File(dir, "journal-dir/remote-commands.json").apply { parentFile?.mkdirs() }
+            val journal = RemoteCommandJournal(journalFile)
+            journal.load()
+            val executor = RemoteCommandExecutor.create(
+                repository = repo,
+                encoder = encoder,
+                transmitterManager = manager,
+                journal = journal,
+                invalidationScope = ioScope
+            )
+            val vm = tracked(
+                RemoteControlViewModel(
+                    remoteId = initial.id,
+                    repository = repo,
+                    transmitterManager = manager,
+                    initialProfile = repo.getRemote(initial.id),
+                    acSignalEncoder = encoder,
+                    commandExecutor = executor
+                )
+            )
+
+            // 1) Hardware transmission failure must not advance state or create pending save.
+            irHardware.transmitFailure = IllegalStateException("Emitter hardware fault")
+            vm.increaseTemp()
+            awaitCondition { !vm.isTransmitting.value && vm.operationError.value != null }
+            assertEquals(0, irHardware.transmitCount)
+            assertEquals(26, vm.acState.value.temperature)
+            assertEquals(26, repo.getRemote(initial.id)!!.acSettings.temperature)
+            assertFalse(vm.hasPendingAcSave.value)
+            assertNull(journal.records.value[initial.id])
+            vm.clearOperationError()
+            irHardware.transmitFailure = null
+
+            // 2) Journal-only write failure: physical send + repository save succeed, surfaces record warning without Retry.
+            assertTrue(journalFile.delete() || !journalFile.exists())
+            assertTrue(journalFile.mkdir()) // Directory blocks journal file write while Room SQLite remains writable.
+            vm.increaseTemp()
+            awaitCondition {
+                !vm.isTransmitting.value &&
+                    irHardware.transmitCount == 1 &&
+                    repo.getRemote(initial.id)?.acSettings?.temperature == 27
+            }
+            assertEquals(27, vm.acState.value.temperature)
+            assertEquals(27, repo.getRemote(initial.id)!!.acSettings.temperature)
+            assertFalse(vm.hasPendingAcSave.value)
+            assertEquals(UiText.Resource(R.string.msg_sent_record_failed), vm.operationError.value)
+            assertNull(vm.operationAppError.value?.action)
+            assertTrue(journalFile.delete())
+            vm.clearOperationError()
+
+            // 3) Pending real save (27->28°C) survives switching to MOCK simulation (28->29°C) and back to BUILT_IN.
+            var failDb = true
+            repo.beforeWriteForTest = { if (failDb) throw IOException("DB locked") }
+            vm.increaseTemp()
+            awaitCondition { !vm.isTransmitting.value && irHardware.transmitCount == 2 }
+            assertEquals(28, vm.acState.value.temperature)
+            assertEquals(27, repo.getRemote(initial.id)!!.acSettings.temperature)
+            assertTrue(vm.hasPendingAcSave.value)
+
+            manager.setForceMockMode(true)
+            awaitCondition { vm.isDemonstrating.value }
+            assertEquals(28, vm.acState.value.temperature)
+            vm.increaseTemp() // Simulated 28 -> 29°C
+            awaitCondition { !vm.isTransmitting.value && vm.acState.value.temperature == 29 }
+            assertEquals(2, irHardware.transmitCount) // Zero physical IR emitted in MOCK mode
+            assertEquals(27, repo.getRemote(initial.id)!!.acSettings.temperature)
+
+            manager.setForceMockMode(false)
+            awaitCondition { !vm.isDemonstrating.value && vm.acState.value.temperature == 28 }
+            assertTrue(vm.hasPendingAcSave.value)
+
+            failDb = false
+            vm.retrySaveAcSettings()
+            awaitCondition { !vm.hasPendingAcSave.value && repo.getRemote(initial.id)?.acSettings?.temperature == 28 }
+            assertEquals(2, irHardware.transmitCount)
+            assertEquals(28, vm.acState.value.temperature)
+            assertEquals(28, repo.getRemote(initial.id)!!.acSettings.temperature)
+        } finally {
+            withContext(NonCancellable) {
+                clearViewModelsAndAwait(stores, dispatcher)
+                manager.release()
+                ioScope.coroutineContext[Job]?.cancelAndJoin()
+                repoRef?.close()
+                irHardware.resetTransmissions()
+                dir.deleteRecursively()
+            }
+        }
+    }
+
+    @Test
+    fun deleteImportReplacementAndColdProcessUncertainStateValidateIdentityAndNeverAutoTransmit() = runBlocking {
+        val dir = Files.createTempDirectory("ac-identity-recreate-").toFile()
+        val context = isolatedTestContext(dir)
+        val consumerIr = checkNotNull(context.getSystemService(ConsumerIrManager::class.java))
+        val irHardware = Shadow.extract<FakeConsumerIrManager>(consumerIr).apply {
+            resetTransmissions()
+            hasEmitter = true
+        }
+        val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val manager = IrTransmitterManager(context, ioScope)
+        var repoRef: RemoteRepository? = null
+        try {
+            manager.refreshHardware()
+            manager.selectTransmitterType(TransmitterType.BUILT_IN)
+            val encoder = RecordingEncoder()
+            val repo = RemoteRepository(context, ioScope, acSignals = encoder).also { repoRef = it }
+            repo.awaitLoaded()
+            val initial = profile(AcSettings(temperature = 26, mode = AcMode.COOL))
+            repo.saveRemote(initial)
+
+            val journalFile = File(dir, "remote-commands.json")
+            val journal = RemoteCommandJournal(journalFile)
+            val executor = RemoteCommandExecutor.create(
+                repository = repo,
+                encoder = encoder,
+                transmitterManager = manager,
+                journal = journal,
+                invalidationScope = ioScope
+            )
+            val vm = tracked(
+                RemoteControlViewModel(
+                    remoteId = initial.id,
+                    repository = repo,
+                    transmitterManager = manager,
+                    initialProfile = repo.getRemote(initial.id),
+                    acSignalEncoder = encoder,
+                    commandExecutor = executor
+                )
+            )
+
+            // 1) Import replacement invalidates pending save even if imported remote also carries 26°C.
+            var failDb = true
+            repo.beforeWriteForTest = { if (failDb) throw IOException("DB write failed") }
+            vm.increaseTemp()
+            awaitCondition { !vm.isTransmitting.value && irHardware.transmitCount == 1 }
+            val preImportSeq = checkNotNull(executor.pendingAcSaves.value[initial.id]).sequence
+            assertEquals(27, vm.acState.value.temperature)
+
+            failDb = false
+            val importedReplacement = initial.copy(
+                name = "导入空调",
+                acSettings = AcSettings(temperature = 24, mode = AcMode.HEAT)
+            )
+            repo.importBackup(
+                RemoteBackup(remotes = listOf(importedReplacement)),
+                mapOf(initial.id to ConflictChoice.OVERWRITE)
+            )
+            awaitCondition { !vm.hasPendingAcSave.value && vm.acState.value.temperature == 24 }
+            assertFalse(executor.retryPendingAcSave(initial.id, expectedSequence = preImportSeq))
+            vm.retrySaveAcSettings()
+            dispatcher.scheduler.advanceUntilIdle()
+            assertEquals(24, repo.getRemote(initial.id)!!.acSettings.temperature)
+            assertEquals(AcMode.HEAT, repo.getRemote(initial.id)!!.acSettings.mode)
+
+            // 2) Delete + restore invalidates pending save and rejects stale retry against restored version.
+            failDb = true
+            vm.increaseTemp() // 24 -> 25°C sent, DB fails
+            awaitCondition { !vm.isTransmitting.value && irHardware.transmitCount == 2 }
+            val preDeleteSeq = checkNotNull(executor.pendingAcSaves.value[initial.id]).sequence
+            assertEquals(25, vm.acState.value.temperature)
+
+            failDb = false
+            assertTrue(repo.deleteRemote(initial.id))
+            awaitCondition { !vm.hasPendingAcSave.value && repo.getRemote(initial.id) == null }
+            repo.restoreDeleted(initial.id)
+            awaitCondition { repo.getRemote(initial.id) != null && vm.acState.value.temperature == 24 }
+            assertFalse(executor.retryPendingAcSave(initial.id, expectedSequence = preDeleteSeq))
+            assertEquals(24, repo.getRemote(initial.id)!!.acSettings.temperature)
+
+            // 3) Simulate process crash while transmission outcome / post-send persistence was left uncertain on disk.
+            val currentRestored = checkNotNull(repo.getRemote(initial.id))
+            journal.record(
+                initial.id,
+                RemoteCommandRecord(
+                    label = AcAction.TEMP_UP.label,
+                    sentAt = System.currentTimeMillis(),
+                    acStateUncertain = true,
+                    uncertainAcBaseStamp = RemoteAcBaseStamp.from(currentRestored)
+                )
+            )
+            clearViewModelsAndAwait(stores, dispatcher)
+            repo.close()
+            repoRef = null
+
+            val coldTxCountBeforeRestart = irHardware.transmitCount
+            val coldScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+            var coldRepo: RemoteRepository? = null
+            try {
+                val repo2 = RemoteRepository(context, coldScope, acSignals = encoder).also { coldRepo = it }
+                repo2.awaitLoaded()
+                val journal2 = RemoteCommandJournal(journalFile)
+                journal2.load()
+                val executor2 = RemoteCommandExecutor.create(
+                    repository = repo2,
+                    encoder = encoder,
+                    transmitterManager = manager,
+                    journal = journal2,
+                    invalidationScope = coldScope
+                )
+                val vm2 = tracked(
+                    RemoteControlViewModel(
+                        remoteId = initial.id,
+                        repository = repo2,
+                        transmitterManager = manager,
+                        initialProfile = repo2.getRemote(initial.id),
+                        acSignalEncoder = encoder,
+                        commandExecutor = executor2
+                    )
+                )
+                vm2.onVisible()
+                awaitCondition { vm2.isAcStatePendingConfirmation.value }
+
+                val coldWidgetSnapshot = WidgetSnapshot(
+                    loaded = true,
+                    profiles = repo2.remotes.value,
+                    records = journal2.records.value,
+                    simulated = false,
+                    pendingAcSaves = executor2.pendingAcSaves.value,
+                    profileVersions = repo2.instanceVersions.value
+                )
+                // Must explicitly mark state pending confirmation on both panel and widget, with ZERO auto-transmission.
+                assertEquals(coldTxCountBeforeRestart, irHardware.transmitCount)
+                assertTrue(vm2.isAcStatePendingConfirmation.value)
+                assertTrue(widgetAcPendingConfirmation(repo2.getRemote(initial.id)!!, coldWidgetSnapshot))
+
+                // User explicitly triggers a command -> sends once, persists, and clears pending confirmation.
+                vm2.increaseTemp()
+                awaitCondition {
+                    !vm2.isTransmitting.value &&
+                        !vm2.isAcStatePendingConfirmation.value &&
+                        repo2.getRemote(initial.id)?.acSettings?.temperature == 25
+                }
+                assertEquals(coldTxCountBeforeRestart + 1, irHardware.transmitCount)
+                assertFalse(vm2.isAcStatePendingConfirmation.value)
+                assertFalse(
+                    widgetAcPendingConfirmation(
+                        repo2.getRemote(initial.id)!!,
+                        coldWidgetSnapshot.copy(
+                            profiles = repo2.remotes.value,
+                            records = journal2.records.value
+                        )
+                    )
+                )
+            } finally {
+                clearViewModelsAndAwait(stores, dispatcher)
+                coldScope.coroutineContext[Job]?.cancelAndJoin()
+                coldRepo?.close()
+            }
+        } finally {
+            withContext(NonCancellable) {
+                clearViewModelsAndAwait(stores, dispatcher)
+                manager.release()
+                ioScope.coroutineContext[Job]?.cancelAndJoin()
+                repoRef?.close()
+                irHardware.resetTransmissions()
+                dir.deleteRecursively()
+            }
+        }
     }
 
 }

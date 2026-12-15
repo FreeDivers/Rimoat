@@ -116,7 +116,8 @@ internal fun AcRemoteLayout(
     unavailableReasons: Map<AcAction, AcUnavailableReason> = emptyMap(),
     onUnavailable: (RemoteButton, AcUnavailableReason) -> Unit = { _, _ -> },
     controls: AcPanelControls = rememberAcPanelControls(profile, availableActions, isLearningMode),
-    onOverlayOpenChanged: (Boolean) -> Unit = {}
+    onOverlayOpenChanged: (Boolean) -> Unit = {},
+    isPendingConfirmation: Boolean = false
 ) {
     val staticAc = profile.useStaticAcButtons || profile.acProtocolId == null
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -216,6 +217,7 @@ internal fun AcRemoteLayout(
         canDecrease = isLearningMode || AcAction.TEMP_DOWN !in headerReasons,
         canIncrease = isLearningMode || AcAction.TEMP_UP !in headerReasons,
         isTransmitting = isTransmitting,
+        isPendingConfirmation = isPendingConfirmation,
         canTogglePower = isLearningMode || powerAction !in headerReasons,
         isLearningMode = isLearningMode,
         onDecrease = { click(tempDownBtn, onTempDown) },
@@ -225,7 +227,13 @@ internal fun AcRemoteLayout(
         onUnavailable = { action -> headerReasons[action]?.let { onUnavailable(key(action), it) } },
         statusLabels = statusLabels,
         statusSummary = stringResource(R.string.control_ac_status,
-            stringResource(if (isDemonstrating) R.string.control_simulation_setting else R.string.control_target_temp),
+            stringResource(
+                when {
+                    isDemonstrating -> R.string.control_simulation_setting
+                    isPendingConfirmation -> R.string.ac_recovery_status_pending_confirmation
+                    else -> R.string.control_target_temp
+                }
+            ),
             stringResource(if (acState.powerOn) R.string.control_enabled else R.string.control_disabled), acState.temperature,
             stringResource(acState.mode.labelRes), stringResource(acState.fanSpeed.labelRes))
     )

@@ -65,7 +65,8 @@ internal fun PortraitRemotePanel(
     moreListState: LazyListState,
     explainUnavailable: (RemoteButton, AcUnavailableReason) -> Unit,
     onChildOverlayOpenChanged: (Boolean) -> Unit,
-    onEdit: () -> Unit
+    onEdit: () -> Unit,
+    isPendingConfirmation: Boolean = false
 ) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val acPanel = profile.hasAcControlPanel()
@@ -110,7 +111,8 @@ internal fun PortraitRemotePanel(
                                 isLearningMode = isLearningMode,
                                 isTransmitting = isTransmitting,
                                 onRepeatButton = viewModel::repeatButton, morePage = morePage,
-                                onOverlayOpenChanged = onChildOverlayOpenChanged
+                                onOverlayOpenChanged = onChildOverlayOpenChanged,
+                                isPendingConfirmation = isPendingConfirmation
                             )
                             if (dynamicAc && (morePage || inline) && !isLearningMode) {
                                 Spacer(Modifier.height(Spacing.large))

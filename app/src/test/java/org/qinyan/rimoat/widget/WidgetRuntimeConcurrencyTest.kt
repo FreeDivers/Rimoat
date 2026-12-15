@@ -3,8 +3,13 @@ package org.qinyan.rimoat.widget
 import org.qinyan.rimoat.i18n.R
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
+import android.hardware.ConsumerIrManager
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
+import android.os.Looper
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -25,23 +30,35 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.qinyan.rimoat.AppScreen
 import org.qinyan.rimoat.IrRemoteApplication
+import org.qinyan.rimoat.MainEntryPoint
 import org.qinyan.rimoat.repository
 import org.qinyan.rimoat.transmitterManager
 import org.qinyan.rimoat.learnerManager
 import org.qinyan.rimoat.widgets
 import org.qinyan.rimoat.applicationScope
+import org.qinyan.rimoat.data.AcAction
+import org.qinyan.rimoat.data.AcMode
+import org.qinyan.rimoat.data.AcSettings
+import org.qinyan.rimoat.data.ConflictChoice
 import org.qinyan.rimoat.data.DeviceCategory
+import org.qinyan.rimoat.data.RemoteBackup
 import org.qinyan.rimoat.data.RemoteButton
+import org.qinyan.rimoat.data.RemoteCommandExecutor
 import org.qinyan.rimoat.data.RemoteProfile
+import org.qinyan.rimoat.hardware.FakeConsumerIrManager
 import org.qinyan.rimoat.hardware.TransmitterType
 import org.qinyan.rimoat.hardware.audio.FakeAudioTrackShadow
 import org.qinyan.rimoat.i18n.UiText
+import org.qinyan.rimoat.ui.viewmodel.RemoteControlViewModel
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.AudioDeviceInfoBuilder
+import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -366,10 +383,243 @@ class WidgetRuntimeConcurrencyTest {
                 assertTrue("Expected coalesced updateAll calls (actual=${updateAllCount.get()})",
                     updateAllCount.get() in 1..2)
             }
+            } finally {
+                app.transmitterManager.release()
+                app.learnerManager.unregisterReceiver()
+                runBlocking { app.applicationScope.coroutineContext[Job]!!.cancelAndJoin() }
+            }
+        }
+
+    @Test
+    @Config(shadows = [PickerMetadataShadow::class, FakeConsumerIrManager::class])
+    fun productionExecutorAdvancesWidgetAndPanelFrom26To27To28WhenFirstSaveFails() = runBlocking {
+        val app = RuntimeEnvironment.getApplication() as IrRemoteApplication
+        val consumerIr = requireNotNull(app.getSystemService(ConsumerIrManager::class.java))
+        val irHardware = Shadow.extract<FakeConsumerIrManager>(consumerIr).apply {
+            resetTransmissions()
+            hasEmitter = true
+        }
+        val vmStore = ViewModelStore()
+        val owner = object : ViewModelStoreOwner {
+            override val viewModelStore: ViewModelStore = vmStore
+        }
+        try {
+            app.transmitterManager.refreshHardware()
+            app.transmitterManager.selectTransmitterType(TransmitterType.BUILT_IN)
+            app.repository.awaitLoaded()
+
+            val acProfile = RemoteProfile(
+                id = "ac_prod_sync",
+                name = "Living Room AC",
+                category = DeviceCategory.AC,
+                acProtocolId = 27,
+                acSettings = AcSettings(temperature = 26, mode = AcMode.COOL)
+            )
+            app.repository.saveRemote(acProfile)
+            app.widgets.awaitReady()
+            app.widgets.updateWidgetById = {}
+            app.widgets.updateAllWidgets = {}
+
+            val tempUpShortcut = WidgetShortcut(acProfile.id, WidgetCommands.PREFIX + AcAction.TEMP_UP.name)
+            val powerShortcut = WidgetShortcut(acProfile.id, WidgetCommands.POWER)
+            app.widgets.save(
+                31,
+                WidgetConfiguration(
+                    kind = WidgetKind.STATUS,
+                    remoteId = acProfile.id,
+                    shortcuts = listOf(powerShortcut, tempUpShortcut)
+                )
+            )
+            withTimeout(5_000) {
+                app.widgets.state.first {
+                    it.commands[acProfile.id]?.any { cmd -> cmd.id == tempUpShortcut.buttonId } == true
+                }
+            }
+
+            // Instantiate foreground RemoteControlViewModel through production AppViewModelFactories.
+            val mainEntry = app.graph.get<MainEntryPoint>()
+            val vm = ViewModelProvider(
+                owner,
+                mainEntry.factories.remoteControl(AppScreen.RemoteControl(acProfile.id))
+            )[RemoteControlViewModel::class.java]
+
+            // 1) First Temp Up (26°C -> 27°C) via widget: physical send succeeds, repository write fails.
+            var failWrites = true
+            app.repository.beforeWriteForTest = {
+                if (failWrites) throw IOException("SQLite write failure")
+            }
+            app.widgets.perform(31, tempUpShortcut)
+
+            assertEquals(1, irHardware.transmitCount)
+            val firstPattern = checkNotNull(irHardware.lastPattern)
+            assertEquals(UiText.Resource(R.string.msg_sent_settings_failed), app.widgets.feedback.value[31]?.text)
+            assertTrue(app.widgets.feedback.value[31]?.persistenceOnly == true)
+
+            withTimeout(5_000) {
+                app.widgets.state.first { snapshot ->
+                    val current = snapshot.profiles.first { it.id == acProfile.id }
+                    widgetAcSettings(current, snapshot).temperature == 27
+                }
+            }
+            withTimeout(5_000) {
+                while (vm.acState.value.temperature != 27) {
+                    shadowOf(Looper.getMainLooper()).idle()
+                    delay(10)
+                }
+            }
+            assertEquals(27, vm.acState.value.temperature)
+            assertEquals(26, app.repository.getRemote(acProfile.id)!!.acSettings.temperature)
+
+            // 2) Second Temp Up (27°C -> 28°C): continues from pending 27°C rather than stale 26°C.
+            app.widgets.perform(31, tempUpShortcut)
+
+            assertEquals(2, irHardware.transmitCount)
+            val secondPattern = checkNotNull(irHardware.lastPattern)
+            assertFalse("28°C frame must differ from 27°C frame", firstPattern.contentEquals(secondPattern))
+
+            withTimeout(5_000) {
+                app.widgets.state.first { snapshot ->
+                    val current = snapshot.profiles.first { it.id == acProfile.id }
+                    widgetAcSettings(current, snapshot).temperature == 28
+                }
+            }
+            withTimeout(5_000) {
+                while (vm.acState.value.temperature != 28) {
+                    shadowOf(Looper.getMainLooper()).idle()
+                    delay(10)
+                }
+            }
+            assertEquals(28, vm.acState.value.temperature)
+            assertEquals(26, app.repository.getRemote(acProfile.id)!!.acSettings.temperature)
+
+            // 3) Persistence recovers -> retry persists 28°C without any extra transmission and clears widget warning.
+            failWrites = false
+            assertTrue(app.widgets.retryPendingSave(acProfile.id))
+            assertEquals(2, irHardware.transmitCount)
+            assertEquals(28, app.repository.getRemote(acProfile.id)!!.acSettings.temperature)
+            withTimeout(5_000) {
+                app.widgets.state.first { snapshot ->
+                    val current = snapshot.profiles.first { it.id == acProfile.id }
+                    current.acSettings.temperature == 28 && snapshot.pendingAcSaves[acProfile.id] == null
+                }
+            }
+            shadowOf(Looper.getMainLooper()).idle()
+            assertNull(app.widgets.feedback.value[31])
+            assertEquals(28, vm.acState.value.temperature)
+            assertEquals(
+                28,
+                widgetAcSettings(
+                    app.repository.getRemote(acProfile.id)!!,
+                    app.widgets.state.value
+                ).temperature
+            )
         } finally {
+            app.repository.beforeWriteForTest = null
+            vmStore.clear()
+            irHardware.resetTransmissions()
             app.transmitterManager.release()
             app.learnerManager.unregisterReceiver()
-            runBlocking { app.applicationScope.coroutineContext[Job]!!.cancelAndJoin() }
+            app.applicationScope.coroutineContext[Job]!!.cancelAndJoin()
+        }
+    }
+
+    @Test
+    @Config(shadows = [PickerMetadataShadow::class, FakeConsumerIrManager::class])
+    fun widgetSimulationAndImportReplacementRespectVersionChecksWithoutStaleOverwrite() = runBlocking {
+        val app = RuntimeEnvironment.getApplication() as IrRemoteApplication
+        val consumerIr = requireNotNull(app.getSystemService(ConsumerIrManager::class.java))
+        val irHardware = Shadow.extract<FakeConsumerIrManager>(consumerIr).apply {
+            resetTransmissions()
+            hasEmitter = true
+        }
+        try {
+            app.transmitterManager.refreshHardware()
+            app.transmitterManager.mockTransmitter.simulateDelayMs = 0
+            app.transmitterManager.selectTransmitterType(TransmitterType.BUILT_IN)
+            app.repository.awaitLoaded()
+
+            val acProfile = RemoteProfile(
+                id = "ac_version_guard",
+                name = "Study AC",
+                category = DeviceCategory.AC,
+                acProtocolId = 27,
+                acSettings = AcSettings(temperature = 26, mode = AcMode.COOL)
+            )
+            app.repository.saveRemote(acProfile)
+            app.widgets.awaitReady()
+            app.widgets.updateWidgetById = {}
+            app.widgets.updateAllWidgets = {}
+
+            val tempUpShortcut = WidgetShortcut(acProfile.id, WidgetCommands.PREFIX + AcAction.TEMP_UP.name)
+            app.widgets.save(
+                32,
+                WidgetConfiguration(
+                    kind = WidgetKind.SINGLE,
+                    remoteId = acProfile.id,
+                    shortcuts = listOf(tempUpShortcut)
+                )
+            )
+            withTimeout(5_000) {
+                app.widgets.state.first {
+                    it.commands[acProfile.id]?.any { cmd -> cmd.id == tempUpShortcut.buttonId } == true
+                }
+            }
+
+            // Physical send 26 -> 27°C with DB failure.
+            var failWrites = true
+            app.repository.beforeWriteForTest = {
+                if (failWrites) throw IOException("Write blocked")
+            }
+            app.widgets.perform(32, tempUpShortcut)
+            assertEquals(1, irHardware.transmitCount)
+            val executor = app.graph.get<RemoteCommandExecutor>()
+            val staleSequence = checkNotNull(executor.pendingAcSaves.value[acProfile.id]).sequence
+
+            // Switch to simulation mode on widget: simulated 27 -> 28°C does not emit physical IR or drop real pending 27°C.
+            app.transmitterManager.setForceMockMode(true)
+            withTimeout(5_000) { app.widgets.state.first { it.simulated } }
+            app.widgets.perform(32, tempUpShortcut)
+            assertEquals(1, irHardware.transmitCount)
+            withTimeout(5_000) {
+                app.widgets.state.first { snapshot ->
+                    val current = snapshot.profiles.first { it.id == acProfile.id }
+                    widgetAcSettings(current, snapshot).temperature == 28
+                }
+            }
+
+            // Switch back to physical channel: widget reading returns to pending real 27°C.
+            app.transmitterManager.setForceMockMode(false)
+            withTimeout(5_000) {
+                app.widgets.state.first { snapshot ->
+                    val current = snapshot.profiles.first { it.id == acProfile.id }
+                    !snapshot.simulated && widgetAcSettings(current, snapshot).temperature == 27
+                }
+            }
+
+            // Import backup replacing the same remote ID with 22°C HEAT -> invalidates stale pending 27°C.
+            failWrites = false
+            val imported = acProfile.copy(acSettings = AcSettings(temperature = 22, mode = AcMode.HEAT))
+            app.repository.importBackup(
+                RemoteBackup(remotes = listOf(imported)),
+                mapOf(acProfile.id to ConflictChoice.OVERWRITE)
+            )
+            withTimeout(5_000) {
+                app.widgets.state.first { snapshot ->
+                    val current = snapshot.profiles.first { it.id == acProfile.id }
+                    widgetAcSettings(current, snapshot).temperature == 22 &&
+                        snapshot.pendingAcSaves[acProfile.id] == null
+                }
+            }
+            assertFalse(executor.retryPendingAcSave(acProfile.id, expectedSequence = staleSequence))
+            assertFalse(app.widgets.retryPendingSave(acProfile.id))
+            assertEquals(1, irHardware.transmitCount)
+            assertEquals(22, app.repository.getRemote(acProfile.id)!!.acSettings.temperature)
+        } finally {
+            app.repository.beforeWriteForTest = null
+            irHardware.resetTransmissions()
+            app.transmitterManager.release()
+            app.learnerManager.unregisterReceiver()
+            app.applicationScope.coroutineContext[Job]!!.cancelAndJoin()
         }
     }
 }

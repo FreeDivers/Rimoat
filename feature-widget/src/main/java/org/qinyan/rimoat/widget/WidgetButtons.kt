@@ -48,7 +48,7 @@ internal fun ShortcutIcon(id: Int, shortcut: WidgetShortcut, state: WidgetSnapsh
     val context = LocalContext.current
     val command = state.commands[shortcut.remoteId].orEmpty().firstOrNull { it.id == shortcut.buttonId }
     val profile = state.profiles.firstOrNull { it.id == shortcut.remoteId }
-    val enabled = !busy && widgetCommandEnabled(shortcut, profile, state.records[shortcut.remoteId], state.simulated)
+    val enabled = !busy && widgetCommandEnabled(shortcut, profile, state)
     val controlSurface = if (nested) LocalWidgetSurfaces.current.nestedControl else LocalWidgetSurfaces.current.container
     if (command == null) {
         SquareIconButton(widgetImage(Icons.Rounded.Edit), LocalContext.current.getString(R.string.widget_reselect_button),
@@ -58,16 +58,20 @@ internal fun ShortcutIcon(id: Int, shortcut: WidgetShortcut, state: WidgetSnapsh
     } else {
         val acAction = widgetAcAction(profile, command)
         val appearance = if (profile?.isWidgetDynamicAc == true && acAction != null)
-            widgetAcSettings(profile, state.records[profile.id], state.simulated).controlAppearance(acAction, context) else null
+            widgetAcSettings(profile, state).controlAppearance(acAction, context) else null
         val power = command.isPower(profile)
         val active = appearance?.active == true
         val failure = LocalWidgetFeedback.current?.takeIf { it.error && it.shortcut == shortcut }
         val stateLabel = if (acAction == AcAction.TIMER && profile != null) {
-            val minutes = widgetAcSettings(profile, state.records[profile.id], state.simulated).timerMinutes
+            val minutes = widgetAcSettings(profile, state).timerMinutes
             if (minutes > 0) localizedTimerDurationLabel(minutes, context) else context.getString(R.string.widget_off)
         } else appearance?.state
+        val failureDescription = failure?.let {
+            if (it.persistenceOnly) it.text.resolve(context)
+            else context.getString(R.string.widget_failure_retry, it.text.resolve(context))
+        }
         val description = widgetShortcutDescription(context, profile, command.displayLabel(profile, context), stateLabel,
-            failure?.let { context.getString(R.string.widget_failure_retry, it.text.resolve(context)) })
+            failureDescription)
         WidgetActionIcon(widgetImage(if (failure != null) Icons.Rounded.ErrorOutline else widgetCommandVector(profile, command, state, context)),
             description,
             shortcutAction(shortcut), enabled = enabled,

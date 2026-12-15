@@ -13,6 +13,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Science
@@ -70,7 +71,8 @@ fun AcTemperatureCard(
     unavailableDescriptions: Map<AcAction, String> = emptyMap(),
     onUnavailable: ((AcAction) -> Unit)? = null,
     statusLabels: List<String> = emptyList(),
-    isTransmitting: Boolean = false
+    isTransmitting: Boolean = false,
+    isPendingConfirmation: Boolean = false
 ) {
     EnsureSilentInteraction {
     ProvideStandardMotionScheme {
@@ -85,7 +87,14 @@ fun AcTemperatureCard(
     val powerAction = if (powerOn) AcAction.POWER_OFF else AcAction.POWER_ON
     val density = LocalDensity.current
     val measurer = rememberTextMeasurer()
-    val settingLabel = stringResource(if (isDemonstrating) R.string.control_simulation_setting else R.string.control_target_temp)
+    val showPendingConfirmation = isPendingConfirmation && !isDemonstrating
+    val settingLabel = stringResource(
+        when {
+            isDemonstrating -> R.string.control_simulation_setting
+            showPendingConfirmation -> R.string.ac_recovery_status_pending_confirmation
+            else -> R.string.control_target_temp
+        }
+    )
     val titleStyle = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium)
     val digitsStyle = MaterialTheme.typography.displayLarge.copy(fontFeatureSettings = "tnum")
     val unitStyle = MaterialTheme.typography.headlineSmall
@@ -115,11 +124,24 @@ fun AcTemperatureCard(
                     Surface(
                         modifier = Modifier.clearAndSetSemantics { contentDescription = settingLabel },
                         shape = CircleShape,
-                        color = if (isDemonstrating) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-                        contentColor = if (isDemonstrating) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                        color = when {
+                            isDemonstrating -> MaterialTheme.colorScheme.tertiaryContainer
+                            showPendingConfirmation -> MaterialTheme.colorScheme.errorContainer
+                            else -> MaterialTheme.colorScheme.surfaceContainerHigh
+                        },
+                        contentColor = when {
+                            isDemonstrating -> MaterialTheme.colorScheme.onTertiaryContainer
+                            showPendingConfirmation -> MaterialTheme.colorScheme.onErrorContainer
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        }
                     ) {
                         if (iconTitle) Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
-                            Icon(if (isDemonstrating) Icons.Rounded.Science else Icons.Rounded.Thermostat,
+                            val badgeIcon = when {
+                                isDemonstrating -> Icons.Rounded.Science
+                                showPendingConfirmation -> Icons.AutoMirrored.Rounded.HelpOutline
+                                else -> Icons.Rounded.Thermostat
+                            }
+                            Icon(badgeIcon,
                                 contentDescription = null, modifier = Modifier.size(24.dp))
                         } else Text(
                             text = settingLabel,
@@ -197,7 +219,7 @@ fun AcTemperatureCard(
                         val digits: @Composable RowScope.() -> Unit = {
                             Text(value.toString(), style = digitsStyle, maxLines = 1, softWrap = false,
                                 modifier = Modifier.alignByBaseline(),
-                                color = if (powerOn) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                                color = if (powerOn && !showPendingConfirmation) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         val unit: @Composable RowScope.() -> Unit = {
                             Text(unitLabel, style = unitStyle, maxLines = 1, softWrap = false,

@@ -62,7 +62,9 @@ internal fun rememberConfigurationPreview(widgetId: Int, configuration: WidgetCo
             profiles = if (ids.isEmpty()) snapshot.profiles.take(1) else snapshot.profiles.filter { it.id in ids },
             configurations = mapOf(-1 to value),
             commands = snapshot.commands.filterKeys { it in ids },
-            records = snapshot.records.filterKeys { it in ids }
+            records = snapshot.records.filterKeys { it in ids },
+            pendingAcSaves = snapshot.pendingAcSaves.filterKeys { it in ids },
+            profileVersions = snapshot.profileVersions.filterKeys { it in ids }
         )
     } }
     val previewKey = remember(configuration, selected, availableSize, device.uiMode, device.fontScale,
@@ -120,6 +122,9 @@ internal fun configurationPreviewKey(
     // Receipts have a timestamp rather than a revision counter. Include their small state
     // payload as well so two operations in the same millisecond cannot share a stale preview.
     Json.encodeToString(snapshot?.records),
+    Json.encodeToString(snapshot?.pendingAcSaves?.mapValues { (_, pending) ->
+        listOf(pending.sequence.toString(), Json.encodeToString(pending.settings))
+    }),
     snapshot?.loaded.toString(), snapshot?.simulated.toString(), snapshot?.dynamicColor.toString(),
     snapshot?.colorMode.toString(), snapshot?.fontScale.toString(), snapshot?.isRtl.toString(),
     snapshot?.localeTags.orEmpty(), snapshot?.sending.toString(), (snapshot?.error != null).toString()
