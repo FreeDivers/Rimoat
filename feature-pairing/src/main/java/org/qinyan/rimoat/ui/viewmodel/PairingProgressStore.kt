@@ -226,7 +226,8 @@ internal class PairingProgressStore(private val savedStateHandle: SavedStateHand
                     sent = true,
                     simulated = false,
                     derivedFrom = null,
-                    sequence = record.sequence
+                    sequence = record.sequence,
+                    signalVersion = button.signalVersion()
                 )
             } else {
                 val group = signalGroupsByRemote[record.remoteId]?.get(record.buttonId) ?: continue
@@ -245,7 +246,8 @@ internal class PairingProgressStore(private val savedStateHandle: SavedStateHand
                         fingerprint = record.fingerprint,
                         sequence = record.sequence
                     ),
-                    sequence = record.sequence
+                    sequence = record.sequence,
+                    signalVersion = targetButton.signalVersion()
                 )
             }
         }
@@ -408,7 +410,8 @@ internal class PairingProgressStore(private val savedStateHandle: SavedStateHand
             fingerprint = pairingFingerprint(button),
             result = PairingResult.UNTESTED,
             sent = true,
-            simulated = simulated
+            simulated = simulated,
+            signalVersion = button.signalVersion()
         )
         updateBrandProgress(key) { brand ->
             val modelObservations = brand.observations[modelId].orEmpty()
@@ -447,7 +450,8 @@ internal class PairingProgressStore(private val savedStateHandle: SavedStateHand
                 fingerprint = fp,
                 result = PairingResult.UNTESTED,
                 sent = true,
-                simulated = false
+                simulated = false,
+                signalVersion = button.signalVersion()
             )
             val modelObservations = normalized.observations[modelId].orEmpty() + (button.id to unconfirmedTransmission)
             normalized.copy(

@@ -647,6 +647,12 @@ object RemoteBackupCodec {
         profile.buttons.forEach { button ->
             requireUiText(button.captureSource != CaptureSource.DEMO, R.string.learning_demo_preview)
             requireUiText(button.label.isNotBlank() && button.label.length <= 100 && button.id.length in 1..200, R.string.msg_button_id_invalid)
+            button.matchConclusion?.let { conclusion ->
+                requireUiText(
+                    conclusion.functionId.length <= 200 && conclusion.signalVersion.length <= 128,
+                    R.string.msg_button_id_invalid
+                )
+            }
             requireUiText(button.row in 0..256 && button.col in 0..32 && button.spanCol in 1..32, R.string.msg_button_layout_invalid)
             requireUiText(
                 button.alternateFrequencyHz in 1000..1_000_000 && button.alternateRawPattern.size <= 20000 &&

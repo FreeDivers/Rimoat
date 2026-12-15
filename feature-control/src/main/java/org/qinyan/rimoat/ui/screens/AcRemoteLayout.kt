@@ -49,6 +49,7 @@ import org.qinyan.rimoat.data.AcTimerRecordState
 import org.qinyan.rimoat.data.RemoteButton
 import org.qinyan.rimoat.data.RemoteProfile
 import org.qinyan.rimoat.data.evaluateTimerRecord
+import org.qinyan.rimoat.data.resolveMatchConclusion
 import org.qinyan.rimoat.ui.components.LocalTimerNowMillis
 import org.qinyan.rimoat.ui.components.RemoteButtonVariant
 import org.qinyan.rimoat.ui.components.controlAppearance
@@ -121,7 +122,8 @@ internal fun AcRemoteLayout(
     onUnavailable: (RemoteButton, AcUnavailableReason) -> Unit = { _, _ -> },
     controls: AcPanelControls = rememberAcPanelControls(profile, availableActions, isLearningMode),
     onOverlayOpenChanged: (Boolean) -> Unit = {},
-    isPendingConfirmation: Boolean = false
+    isPendingConfirmation: Boolean = false,
+    onInspectInvalidButton: ((RemoteButton) -> Unit)? = null
 ) {
     val staticAc = profile.useStaticAcButtons || profile.acProtocolId == null
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -289,16 +291,18 @@ internal fun AcRemoteLayout(
                 val recorded = usesRecordedSignal(button)
                 val available = if (recorded) button.hasSignal else
                     action in availableActions && (action != AcAction.TIMER || timerOptions.isNotEmpty())
+                val isInvalid = !isLearningMode && available && profile.resolveMatchConclusion(button).isInvalid
                 val scope = rememberCoroutineScope()
                 val showChoices = openChoiceAction == action
                 var choices by remember(action) { mutableStateOf(emptyList<org.qinyan.rimoat.data.AcStateChoice>()) }
-                val canSelect = !recorded && !isLearningMode && available && org.qinyan.rimoat.data.AcStateChoice.forAction(action).isNotEmpty()
+                val canSelect = !recorded && !isLearningMode && available && !isInvalid && org.qinyan.rimoat.data.AcStateChoice.forAction(action).isNotEmpty()
                 Box(Modifier.weight(1f), contentAlignment = Alignment.TopCenter) {
                 RemoteButtonView(
                     label = if (recorded || isLearningMode || !available) stringResource(action.labelRes) else appearance.label,
                     icon = appearance.icon,
                     accessibilityLabel = stringResource(action.labelRes),
                     currentState = when {
+                        isInvalid -> stringResource(R.string.match_key_state_invalid)
                         isLearningMode || recorded && available -> null
                         recorded -> stringResource(R.string.control_reason_missing_signal)
                         !available -> stringResource((unavailableReasons[action] ?: AcUnavailableReason.CAPABILITY_UNAVAILABLE).messageResource())
@@ -306,16 +310,22 @@ internal fun AcRemoteLayout(
                     },
                     active = appearance.active.takeUnless { recorded },
                     isToggle = !recorded && appearance.active != null && action != AcAction.TIMER,
-                    onClick = { click(button) {
-                        when (action) {
-                            AcAction.MODE -> onCycleMode()
-                            AcAction.FAN -> onCycleWind()
-                            AcAction.TIMER -> {
-                                showTimer = true
+                    onClick = {
+                        if (isInvalid && onInspectInvalidButton != null) {
+                            onInspectInvalidButton(button)
+                        } else {
+                            click(button) {
+                                when (action) {
+                                    AcAction.MODE -> onCycleMode()
+                                    AcAction.FAN -> onCycleWind()
+                                    AcAction.TIMER -> {
+                                        showTimer = true
+                                    }
+                                    else -> onAction(action, 0)
+                                }
                             }
-                            else -> onAction(action, 0)
                         }
-                    } },
+                    },
                     onLongClick = onLearnButton?.let { learn -> { learn(button) } },
                     onSelectState = if (canSelect) ({ scope.launch {
                         choices = onLoadChoices(action)
@@ -323,11 +333,12 @@ internal fun AcRemoteLayout(
                     } }) else null,
                     isLearningMode = isLearningMode,
                     enabled = isLearningMode || available,
-                    showSelectionEntry = !recorded && org.qinyan.rimoat.data.AcStateChoice.forAction(action).isNotEmpty(),
+                    showSelectionEntry = !recorded && !isInvalid && org.qinyan.rimoat.data.AcStateChoice.forAction(action).isNotEmpty(),
                     onUnavailable = if (!available && !isLearningMode) ({
                         onUnavailable(button, if (recorded) AcUnavailableReason.MISSING_SIGNAL else
                             unavailableReasons[action] ?: AcUnavailableReason.CAPABILITY_UNAVAILABLE)
-                    }) else null
+                    }) else null,
+                    badge = if (isInvalid) ({ ControlPanelInvalidKeyBadge(Modifier.align(Alignment.TopEnd)) }) else null
                 )
                 ExpressiveDropdownMenu(
                     expanded = showChoices && !isLearningMode && isLifecycleResumed(),
@@ -356,13 +367,24 @@ internal fun AcRemoteLayout(
     val renderExtensionButton: @Composable androidx.compose.foundation.layout.RowScope.(RemoteButton) -> Unit = { button ->
         val action = button.acAction
         if (action != null && action in actions) renderAction(action)
-        else RemoteButtonView(localizedAcRawButtonLabel(button), button.iconName, { onSendButton(button) },
-            modifier = Modifier.weight(1f), enabled = isLearningMode || button.hasSignal,
-            onUnavailable = { onUnavailable(button, AcUnavailableReason.MISSING_SIGNAL) },
-            onRepeat = onRepeatButton?.let { { it(button) } },
-            onLongClick = onLearnButton?.let { { it(button) } }, isLearningMode = isLearningMode,
-            buttonId = button.id, builtinLabel = button.builtinLabel, buttonKey = button.key,
-            throttleRepeat = isTransmitting)
+        else {
+            val isInvalid = !isLearningMode && button.hasSignal && profile.resolveMatchConclusion(button).isInvalid
+            RemoteButtonView(
+                localizedAcRawButtonLabel(button), button.iconName,
+                onClick = {
+                    if (isInvalid && onInspectInvalidButton != null) onInspectInvalidButton(button)
+                    else onSendButton(button)
+                },
+                modifier = Modifier.weight(1f), enabled = isLearningMode || button.hasSignal,
+                currentState = if (isInvalid) stringResource(R.string.match_key_state_invalid) else null,
+                onUnavailable = { onUnavailable(button, AcUnavailableReason.MISSING_SIGNAL) },
+                onRepeat = if (isInvalid && onInspectInvalidButton != null) null else onRepeatButton?.let { { it(button) } },
+                onLongClick = onLearnButton?.let { { it(button) } }, isLearningMode = isLearningMode,
+                buttonId = button.id, builtinLabel = button.builtinLabel, buttonKey = button.key,
+                badge = if (isInvalid) ({ ControlPanelInvalidKeyBadge(Modifier.align(Alignment.TopEnd)) }) else null,
+                throttleRepeat = isTransmitting
+            )
+        }
     }
     if (part == AcLayoutPart.TEMPERATURE) {
         temperatureCard()

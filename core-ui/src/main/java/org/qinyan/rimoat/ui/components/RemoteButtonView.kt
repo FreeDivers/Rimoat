@@ -70,7 +70,8 @@ fun RemoteButtonView(
     containerColor: Color? = null,
     contentColor: Color? = null,
     badge: (@Composable BoxScope.() -> Unit)? = null,
-    throttleRepeat: Boolean = false
+    throttleRepeat: Boolean = false,
+    extraAccessibilityActions: List<CustomAccessibilityAction> = emptyList()
 ) {
     EnsureSilentInteraction {
     ProvideStandardMotionScheme {
@@ -111,10 +112,16 @@ fun RemoteButtonView(
             if (enabled && !isLearningMode && onSelectState != null) {
                 onLongClick(selectActionLabel, controller.selectState)
             }
-            if (enabled && !isLearningMode && onRepeat != null) {
-                customActions = listOf(CustomAccessibilityAction(
-                    repeatActionLabel
-                ) { controller.accessibleRepeat() })
+            if (enabled && !isLearningMode) {
+                val actions = buildList {
+                    if (onRepeat != null) {
+                        add(CustomAccessibilityAction(repeatActionLabel) { controller.accessibleRepeat() })
+                    }
+                    addAll(extraAccessibilityActions)
+                }
+                if (actions.isNotEmpty()) {
+                    customActions = actions
+                }
             }
         }
     val resolvedIcon = remember(icon, iconName, buttonKey) {

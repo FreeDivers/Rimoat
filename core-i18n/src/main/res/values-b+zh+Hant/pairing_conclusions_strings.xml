@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="match_summary_title">配對結果摘要</string>
+    <string name="match_summary_verified_count">有效 %1$d</string>
+    <string name="match_summary_invalid_count">無效 %1$d</string>
+    <string name="match_summary_untested_count">未測試 %1$d</string>
+    <string name="match_summary_inferred_count">推斷 %1$d</string>
+    <string name="match_summary_invalid_keys">無回應按鍵：%1$s</string>
+    <string name="match_summary_partial_with_invalid">允許部分配對儲存，稍後可在遙控面板重新驗證或學習無效鍵。</string>
+    <string name="match_summary_partial_untested">允許部分配對儲存，未測試按鍵可在遙控面板查看。</string>
+    <string name="match_summary_none_tested">尚未確認按鍵，仍可儲存並在遙控面板逐項驗證。</string>
+    <string name="match_summary_all_verified">全部按鍵皆已驗證。</string>
+    <string name="match_list_separator">、</string>
+    <string name="match_list_more_suffix">等 %1$d 個</string>
+    <string name="match_control_menu_status">按鍵驗證狀態</string>
+    <string name="match_sheet_title">按鍵驗證狀態</string>
+    <string name="match_filter_all">全部 (%1$d)</string>
+    <string name="match_filter_invalid">無效 (%1$d)</string>
+    <string name="match_filter_untested">未測試 (%1$d)</string>
+    <string name="match_filter_verified">有效 (%1$d)</string>
+    <string name="match_filter_inferred">推斷 (%1$d)</string>
+    <string name="match_section_invalid">待處理無效鍵</string>
+    <string name="match_section_untested">未測試按鍵</string>
+    <string name="match_section_inferred">演算法推斷有效</string>
+    <string name="match_section_verified">已確認有效</string>
+    <string name="match_state_user_verified">已親自確認有效</string>
+    <string name="match_state_user_invalid">已親自確認無效</string>
+    <string name="match_state_inferred_valid">由相同訊號推斷有效</string>
+    <string name="match_state_inferred_invalid">由相同訊號推斷無效</string>
+    <string name="match_state_untested">尚未測試</string>
+    <string name="match_key_state_invalid">上次驗證無效</string>
+    <string name="match_action_inspect_key">重新驗證或學習</string>
+    <string name="match_action_reverify_send">傳送測試訊號</string>
+    <string name="match_action_reverify_sending">正在傳送測試…</string>
+    <string name="match_action_learn_key">學習此按鍵</string>
+    <string name="match_reverify_prompt">%1$s 是否有回應？</string>
+    <string name="match_reverify_demo_blocked">示範模式無法寫入驗證結論，請切換至真實紅外線發射器。</string>
+    <string name="match_reverify_failed">測試訊號傳送失敗，請檢查紅外線發射器。</string>
+    <string name="match_reverify_no_signal">此按鍵暫無可用訊號，請先學習。</string>
+    <string name="match_sheet_empty_filter">目前分類暫無按鍵。</string>
+</resources>

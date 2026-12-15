@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="match_summary_title">匹配结果摘要</string>
+    <string name="match_summary_verified_count">有效 %1$d</string>
+    <string name="match_summary_invalid_count">无效 %1$d</string>
+    <string name="match_summary_untested_count">未测试 %1$d</string>
+    <string name="match_summary_inferred_count">推断 %1$d</string>
+    <string name="match_summary_invalid_keys">无响应按键：%1$s</string>
+    <string name="match_summary_partial_with_invalid">允许部分匹配保存，稍后可在遥控面板重新验证或学习无效键。</string>
+    <string name="match_summary_partial_untested">允许部分匹配保存，未测试按键可在遥控面板查看。</string>
+    <string name="match_summary_none_tested">尚未确认按键，仍可保存并在遥控面板逐项验证。</string>
+    <string name="match_summary_all_verified">全部按键均已验证。</string>
+    <string name="match_list_separator">、</string>
+    <string name="match_list_more_suffix">等 %1$d 个</string>
+    <string name="match_control_menu_status">按键验证状态</string>
+    <string name="match_sheet_title">按键验证状态</string>
+    <string name="match_filter_all">全部 (%1$d)</string>
+    <string name="match_filter_invalid">无效 (%1$d)</string>
+    <string name="match_filter_untested">未测试 (%1$d)</string>
+    <string name="match_filter_verified">有效 (%1$d)</string>
+    <string name="match_filter_inferred">推断 (%1$d)</string>
+    <string name="match_section_invalid">待处理无效键</string>
+    <string name="match_section_untested">未测试按键</string>
+    <string name="match_section_inferred">算法推断有效</string>
+    <string name="match_section_verified">已确认有效</string>
+    <string name="match_state_user_verified">已亲自确认有效</string>
+    <string name="match_state_user_invalid">已亲自确认无效</string>
+    <string name="match_state_inferred_valid">由相同信号推断有效</string>
+    <string name="match_state_inferred_invalid">由相同信号推断无效</string>
+    <string name="match_state_untested">尚未测试</string>
+    <string name="match_key_state_invalid">上次验证无效</string>
+    <string name="match_action_inspect_key">重新验证或学习</string>
+    <string name="match_action_reverify_send">发送测试信号</string>
+    <string name="match_action_reverify_sending">正在发送测试…</string>
+    <string name="match_action_learn_key">学习此按键</string>
+    <string name="match_reverify_prompt">%1$s 是否有响应？</string>
+    <string name="match_reverify_demo_blocked">演示模式无法写入验证结论，请切换到真实红外发射器。</string>
+    <string name="match_reverify_failed">测试信号发送失败，请检查红外发射器。</string>
+    <string name="match_reverify_no_signal">此按键暂无可用信号，请先学习。</string>
+    <string name="match_sheet_empty_filter">当前分类暂无按键。</string>
+</resources>

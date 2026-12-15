@@ -21,6 +21,28 @@ enum class SignalType {
 }
 
 @Serializable
+enum class MatchConclusionOutcome {
+    UNTESTED,
+    VALID,
+    INVALID
+}
+
+@Serializable
+enum class MatchConclusionProvenance {
+    UNVERIFIED,
+    USER_CONFIRMED,
+    ALGORITHM_INFERRED
+}
+
+@Serializable
+data class ButtonMatchConclusion(
+    val functionId: String,
+    val signalVersion: String,
+    val outcome: MatchConclusionOutcome = MatchConclusionOutcome.UNTESTED,
+    val provenance: MatchConclusionProvenance = MatchConclusionProvenance.UNVERIFIED
+)
+
+@Serializable
 data class RemoteProfile(
     val id: String,
     val name: String,
@@ -81,7 +103,8 @@ data class RemoteButton(
     val key: ButtonKey? = null,
     /** Semantic catalog labels are resolved while loading, before presentation. */
     val catalogLabel: CatalogLabelMetadata? = null,
-    val captureSource: CaptureSource? = null
+    val captureSource: CaptureSource? = null,
+    val matchConclusion: ButtonMatchConclusion? = null
 ) {
     val hasSignal: Boolean
         get() = when (signalType) {
@@ -121,8 +144,68 @@ data class RemoteButton(
             necCommand = null,
             necExtended = false,
             alternateRawPattern = emptyList(),
-            isLearned = true
+            isLearned = true,
+            matchConclusion = null
         )
     }
+
+    /** Stable fingerprint of signal-bearing fields only; unaffected by renames, layout moves, or locale. */
+    fun signalVersion(
+        acProtocolId: Int? = null,
+        useStaticAcButtons: Boolean = false
+    ): String {
+        val payload = buildString {
+            append("v1|")
+            if (acAction != null && !isLearned && !useStaticAcButtons && acProtocolId != null) {
+                append("ac:")
+                append(acProtocolId)
+                append(':')
+                append(acAction.name)
+                append('|')
+            }
+            append(signalType.name)
+            append('|')
+            append(if (isLearned) '1' else '0')
+            append('|')
+            when (signalType) {
+                SignalType.NEC -> {
+                    append(necAddress ?: -1)
+                    append(':')
+                    append(necCommand ?: -1)
+                    append(':')
+                    append(if (necExtended) '1' else '0')
+                }
+                SignalType.RAW -> {
+                    append(frequencyHz)
+                    append(':')
+                    rawPattern.forEachIndexed { index, value ->
+                        if (index > 0) append(',')
+                        append(value)
+                    }
+                    if (alternateRawPattern.isNotEmpty()) {
+                        append("|alt:")
+                        append(alternateFrequencyHz)
+                        append(':')
+                        alternateRawPattern.forEachIndexed { index, value ->
+                            if (index > 0) append(',')
+                            append(value)
+                        }
+                    }
+                }
+            }
+        }
+        val digest = java.security.MessageDigest
+            .getInstance("SHA-256")
+            .digest(payload.toByteArray(Charsets.UTF_8))
+        val chars = CharArray(16)
+        for (i in 0 until 8) {
+            val byte = digest[i].toInt() and 0xFF
+            chars[i * 2] = SIGNAL_VERSION_HEX_DIGITS[byte ushr 4]
+            chars[i * 2 + 1] = SIGNAL_VERSION_HEX_DIGITS[byte and 0x0F]
+        }
+        return String(chars)
+    }
 }
+
+private val SIGNAL_VERSION_HEX_DIGITS = "0123456789abcdef".toCharArray()
 

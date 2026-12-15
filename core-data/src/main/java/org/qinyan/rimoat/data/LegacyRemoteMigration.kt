@@ -35,7 +35,8 @@ object LegacyRemoteMigration {
         val step1 = if (learnedProfile.keySchemaVersion < 1) normalizeSemanticKeys(learnedProfile) else learnedProfile
         val migrated = if (step1.keySchemaVersion < KEY_SCHEMA_VERSION) migrateDirectionIds(step1) else step1
         val buttons = migrated.buttons.map(::normalizeCatalogLabel)
-        return if (buttons == migrated.buttons) migrated else migrated.copy(buttons = buttons)
+        val labeled = if (buttons == migrated.buttons) migrated else migrated.copy(buttons = buttons)
+        return normalizeProfileMatchConclusions(labeled)
     }
 
     private fun normalizeSemanticKeys(profile: RemoteProfile): RemoteProfile {
@@ -46,7 +47,13 @@ object LegacyRemoteMigration {
             } else {
                 LegacyLabelMap.key(button.label) ?: LegacyLabelMap.catalogAlias(button)
             }
-            button.copy(key = key)
+            val updated = button.copy(key = key)
+            val conclusion = updated.matchConclusion
+            if (conclusion != null && conclusion.functionId != updated.verifiedFunctionId) {
+                updated.copy(matchConclusion = conclusion.copy(functionId = updated.verifiedFunctionId))
+            } else {
+                updated
+            }
         }
         val verified = profile.verifiedFunctions.flatMap { value ->
             val matches = profile.buttons.mapIndexedNotNull { index, button ->
@@ -96,8 +103,14 @@ object LegacyRemoteMigration {
             } else if (emittedTargets.add(migratedId)) {
                 val winner = winners.getValue(migratedId).value
                 val resolvedKey = winner.key ?: directionKey
-                if (winner.id == migratedId && winner.key == resolvedKey) winner
+                val migratedWinner = if (winner.id == migratedId && winner.key == resolvedKey) winner
                 else winner.copy(id = migratedId, key = resolvedKey)
+                val conclusion = migratedWinner.matchConclusion
+                if (conclusion != null && conclusion.functionId != migratedWinner.verifiedFunctionId) {
+                    migratedWinner.copy(matchConclusion = conclusion.copy(functionId = migratedWinner.verifiedFunctionId))
+                } else {
+                    migratedWinner
+                }
             } else {
                 null
             }
@@ -118,13 +131,19 @@ object LegacyRemoteMigration {
             val builtin = button.builtinLabel
             if (!button.isLearned || builtin == null) return@map button
             val key = button.key ?: LegacyLabelMap.key(builtin) ?: return@map button
-            button.copy(
+            val updated = button.copy(
                 key = key,
                 builtinLabel = key.name,
                 acAction = button.acAction ?: if (profile.category == DeviceCategory.AC && profile.useStaticAcButtons) {
                     LegacyLabelMap.wizardAcAction(builtin)
                 } else null
             )
+            val conclusion = updated.matchConclusion
+            if (conclusion != null && conclusion.functionId != updated.verifiedFunctionId) {
+                updated.copy(matchConclusion = conclusion.copy(functionId = updated.verifiedFunctionId))
+            } else {
+                updated
+            }
         }
         if (buttons == profile.buttons) return profile
         val verified = profile.verifiedFunctions.flatMap { value ->

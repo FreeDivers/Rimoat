@@ -54,7 +54,8 @@ data class PairingObservation(
     val sent: Boolean = false,
     val simulated: Boolean = false,
     val derivedFrom: PairingObservationOrigin? = null,
-    val sequence: Long = 0L
+    val sequence: Long = 0L,
+    val signalVersion: String = ""
 ) {
     val isConfirmed: Boolean
         get() = !simulated && (result == PairingResult.VALID || result == PairingResult.INVALID)
@@ -86,7 +87,7 @@ private val HEX_DIGITS = "0123456789abcdef".toCharArray()
 internal fun pairingFingerprint(button: RemoteButton): String {
     val digest = java.security.MessageDigest
         .getInstance("SHA-256")
-        .digest(Json.encodeToString(button.copy(catalogLabel = null)).toByteArray(Charsets.UTF_8))
+        .digest(Json.encodeToString(button.copy(catalogLabel = null, matchConclusion = null)).toByteArray(Charsets.UTF_8))
     val chars = CharArray(16)
     for (i in 0 until 8) {
         val byte = digest[i].toInt() and 0xFF

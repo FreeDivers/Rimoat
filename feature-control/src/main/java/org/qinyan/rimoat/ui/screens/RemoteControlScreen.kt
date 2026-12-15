@@ -47,6 +47,7 @@ import kotlinx.coroutines.launch
 import org.qinyan.rimoat.data.AcUnavailableReason
 import org.qinyan.rimoat.data.RemoteButton
 import org.qinyan.rimoat.data.RemoteTouchpadPreferences
+import org.qinyan.rimoat.data.hasMatchInspectionContext
 import org.qinyan.rimoat.i18n.AppError
 import org.qinyan.rimoat.i18n.ErrorAction
 import org.qinyan.rimoat.i18n.R
@@ -167,6 +168,7 @@ private fun RemoteControlContent(
         onDispose {
             if (hostActivity?.isChangingConfigurations != true) {
                 viewModel.setLearningMode(false)
+                viewModel.clearReverifyState()
                 if (viewModel.learningDialogButton.value != null) viewModel.dismissLearningDialog()
             }
         }
@@ -174,6 +176,7 @@ private fun RemoteControlContent(
     val isLearningMode by viewModel.isLearningMode.collectAsStateWithLifecycle()
     val learningDialogButton by viewModel.learningDialogButton.collectAsStateWithLifecycle()
     val capturedLearningSignal by viewModel.capturedLearningSignal.collectAsStateWithLifecycle()
+    val reverifyState by viewModel.reverifyState.collectAsStateWithLifecycle()
     val operationError by viewModel.operationError.collectAsStateWithLifecycle()
     val operationAppError by viewModel.operationAppError.collectAsStateWithLifecycle()
     val panelSaveError by viewModel.panelSaveError.collectAsStateWithLifecycle()
@@ -183,6 +186,8 @@ private fun RemoteControlContent(
     val snackbarHostState = remember { androidx.compose.material3.SnackbarHostState() }
     val feedbackScope = rememberCoroutineScope()
     var showTransmitterSheet by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var showMatchSummarySheet by androidx.compose.runtime.saveable.rememberSaveable(viewModel.remoteId) { mutableStateOf(false) }
+    var inspectedMatchButtonId by androidx.compose.runtime.saveable.rememberSaveable(viewModel.remoteId) { mutableStateOf<String?>(null) }
     var unavailableDetail by remember { mutableStateOf<UnavailableControl?>(null) }
     var menuExpanded by remember { mutableStateOf(false) }
     var childOverlayCount by remember { mutableIntStateOf(0) }
@@ -208,6 +213,8 @@ private fun RemoteControlContent(
     val hasActiveOverlay = externalOverlayActive ||
         learningDialogButton != null ||
         showTransmitterSheet ||
+        showMatchSummarySheet ||
+        inspectedMatchButtonId != null ||
         unavailableDetail != null ||
         menuExpanded ||
         childOverlayCount > 0
@@ -239,6 +246,34 @@ private fun RemoteControlContent(
                 remote?.id?.let { touchpadPrefs.setEnabled(it, false) }
                 viewModel.setLearningMode(true)
                 viewModel.startLearningButton(button)
+            }
+        )
+    }
+    val inspectedMatchButton = remember(remote, inspectedMatchButtonId) {
+        val targetId = inspectedMatchButtonId ?: return@remember null
+        remote?.buttons?.firstOrNull { it.id == targetId }
+    }
+    if (screenActive && inspectedMatchButton != null && remote != null) {
+        MatchKeyActionDialog(
+            profile = remote!!,
+            button = inspectedMatchButton,
+            reverifyState = reverifyState,
+            onTestSend = { viewModel.testReverifyButton(inspectedMatchButton) },
+            onConfirm = { responded ->
+                viewModel.confirmReverifyButton(inspectedMatchButton.id, responded) {
+                    org.qinyan.rimoat.ui.HapticHelper.performSaveSuccess(haptic, context)
+                    inspectedMatchButtonId = null
+                }
+            },
+            onLearn = {
+                viewModel.clearReverifyState()
+                inspectedMatchButtonId = null
+                remote?.id?.let { touchpadPrefs.setEnabled(it, false) }
+                viewModel.startLearningButton(inspectedMatchButton)
+            },
+            onDismiss = {
+                viewModel.clearReverifyState()
+                inspectedMatchButtonId = null
             }
         )
     }
@@ -286,6 +321,7 @@ private fun RemoteControlContent(
                 }
             },
             topBar = {
+                val hasMatchInspection = remote?.hasMatchInspectionContext() == true
                 RemoteControlTopBar(
                     remote = remote,
                     onBack = onBack,
@@ -302,7 +338,13 @@ private fun RemoteControlContent(
                         viewModel.setLearningMode(enabled)
                     },
                     menuExpanded = menuExpanded && screenActive,
-                    onMenuChange = { menuExpanded = it }
+                    onMenuChange = { menuExpanded = it },
+                    onInspectMatchResults = if (hasMatchInspection) {
+                        {
+                            viewModel.setLearningMode(false)
+                            showMatchSummarySheet = true
+                        }
+                    } else null
                 ) {
                     val transmitFeedback by viewModel.lastTransmitLog.collectAsStateWithLifecycle()
                     HardwareStatusButton(
@@ -400,7 +442,11 @@ private fun RemoteControlContent(
                         transmitterType = transmitterType,
                         explainUnavailable = explainUnavailable,
                         onChildOverlayOpenChanged = onChildOverlayOpenChanged,
-                        onEdit = onEdit
+                        onEdit = onEdit,
+                        onInspectInvalidButton = { button ->
+                            viewModel.clearReverifyState()
+                            inspectedMatchButtonId = button.id
+                        }
                     )
                 }
             }
@@ -412,6 +458,19 @@ private fun RemoteControlContent(
             transmitterManager = viewModel.transmitterManager,
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             onDismissRequest = { showTransmitterSheet = false }
+        )
+    }
+
+    if (screenActive && showMatchSummarySheet && remote != null) {
+        MatchConclusionsBottomSheet(
+            profile = remote!!,
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            onDismiss = { showMatchSummarySheet = false },
+            onSelectButton = { button ->
+                showMatchSummarySheet = false
+                viewModel.clearReverifyState()
+                inspectedMatchButtonId = button.id
+            }
         )
     }
 }

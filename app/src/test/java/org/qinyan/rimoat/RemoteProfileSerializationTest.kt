@@ -131,10 +131,50 @@ class RemoteProfileSerializationTest {
         assertEquals(0, old.keySchemaVersion)
         assertEquals(null, old.brandIdx)
         assertEquals(null, old.buttons.single().key)
+        assertEquals(null, old.buttons.single().matchConclusion)
         val updated = old.copy(keySchemaVersion = 1, brandIdx = 42,
             buttons = listOf(old.buttons.single().copy(key = org.qinyan.rimoat.data.ButtonKey.POWER)))
         assertEquals(updated, json.decodeFromString<RemoteProfile>(json.encodeToString(RemoteProfile.serializer(), updated)))
         assertEquals("电源", updated.buttons.single().builtinLabel)
+    }
+
+    @Test fun matchConclusionRoundTripsAndSignalVersionTracksOnlySignalPayload() {
+        val button = RemoteButton(
+            id = "tv_power",
+            label = "电源",
+            key = org.qinyan.rimoat.data.ButtonKey.POWER,
+            row = 0,
+            col = 0,
+            rawPattern = listOf(9000, 4500, 560, 560)
+        )
+        val baseVersion = button.signalVersion()
+        assertEquals(baseVersion, button.copy(label = "客厅开关", row = 3, col = 2, iconName = "custom").signalVersion())
+        assertTrue(baseVersion != button.copy(rawPattern = listOf(9000, 4500, 560, 1690)).signalVersion())
+        assertTrue(baseVersion != button.copy(frequencyHz = 40000).signalVersion())
+
+        val concluded = button.copy(
+            matchConclusion = org.qinyan.rimoat.data.ButtonMatchConclusion(
+                functionId = "POWER",
+                signalVersion = baseVersion,
+                outcome = org.qinyan.rimoat.data.MatchConclusionOutcome.VALID,
+                provenance = org.qinyan.rimoat.data.MatchConclusionProvenance.USER_CONFIRMED
+            )
+        )
+        val profile = RemoteProfile(
+            id = "tv_1",
+            name = "TV",
+            category = DeviceCategory.TV,
+            buttons = listOf(concluded),
+            verifiedFunctions = listOf("POWER"),
+            updatedAt = 1L
+        )
+        val decoded = json.decodeFromString(RemoteProfile.serializer(), json.encodeToString(RemoteProfile.serializer(), profile))
+        assertEquals(profile, decoded)
+        assertEquals(concluded.matchConclusion, decoded.buttons.single().matchConclusion)
+
+        val relearned = concluded.withLearnedSignal(IrSignal.Raw(38000, intArrayOf(9000, 4500, 560, 1690)))
+        assertEquals(null, relearned.matchConclusion)
+        assertTrue(relearned.signalVersion() != baseVersion)
     }
 
 }

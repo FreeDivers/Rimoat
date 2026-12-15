@@ -149,7 +149,8 @@ internal fun LandscapeRemotePanel(
     onStartLearning: () -> Unit = {},
     onEdit: () -> Unit = {},
     onOverlayOpenChanged: (Boolean) -> Unit = {},
-    isPendingConfirmation: Boolean = false
+    isPendingConfirmation: Boolean = false,
+    onInspectInvalidButton: ((RemoteButton) -> Unit)? = null
 ) {
     val acPanel = profile.hasAcControlPanel()
     val dynamicAc = acPanel && !profile.useStaticAcButtons && profile.acProtocolId != null
@@ -167,7 +168,8 @@ internal fun LandscapeRemotePanel(
             onRepeatButton = onRepeatButton, part = part, unavailableReasons = unavailableReasons,
             onUnavailable = onUnavailable,
             onOverlayOpenChanged = onOverlayOpenChanged,
-            isPendingConfirmation = isPendingConfirmation
+            isPendingConfirmation = isPendingConfirmation,
+            onInspectInvalidButton = onInspectInvalidButton
         )
     }
     CompositionLocalProvider(LocalCompactRemoteButtons provides true) {
@@ -269,13 +271,17 @@ internal fun LandscapeRemotePanel(
                             )
                         }
                         val button = profile.buttons.single()
-                        RemoteButtonView(
-                            localizedButtonLabel(button), button.iconName, { onSendButton(button) },
+                        ControlPanelStandaloneButton(
+                            profile = profile,
+                            button = button,
+                            onSendButton = onSendButton,
+                            onLearnButton = onLearnButton,
+                            isLearningMode = isLearningMode,
+                            onRepeatButton = onRepeatButton,
+                            onUnavailable = explain,
+                            onInspectInvalidButton = onInspectInvalidButton,
                             diameter = 72.dp,
-                            variant = if (button.isPowerKey()) RemoteButtonVariant.POWER else RemoteButtonVariant.STANDARD,
-                            enabled = isLearningMode || button.hasSignal, isLearningMode = isLearningMode,
-                            onLongClick = { onLearnButton(button) }, onRepeat = { onRepeatButton(button) },
-                            onUnavailable = { explain(button) }, buttonId = button.id, builtinLabel = button.builtinLabel, buttonKey = button.key
+                            variant = if (button.isPowerKey()) RemoteButtonVariant.POWER else RemoteButtonVariant.STANDARD
                         )
                     }
                 }
@@ -289,7 +295,7 @@ internal fun LandscapeRemotePanel(
             TwoPaneLayout(primary = {
                 PanelScroll("remote_primary", primaryScroll) {
                     if (split.primary.isEmpty()) RemoteIdentity(profile, transmitterType)
-                    else PrimaryRemoteControls(paneProfile, split.primary, onSendButton, onLearnButton, isLearningMode, onRepeatButton, explain)
+                    else PrimaryRemoteControls(paneProfile, split.primary, onSendButton, onLearnButton, isLearningMode, onRepeatButton, explain, onInspectInvalidButton)
                 }
             }, secondary = {
                 BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -299,8 +305,22 @@ internal fun LandscapeRemotePanel(
                         MeasuredPanelSections(availableHeight, hasCommon = split.common.isNotEmpty(), common = {
                             if (split.common.isNotEmpty()) {
                                 RemoteKeyCard {
-                                    RemoteFunctionGrid(split.common, onSendButton, onLearnButton, isLearningMode, onRepeatButton,
-                                        onUnavailable = explain)
+                                    RemoteFunctionGrid(
+                                        split.common, onSendButton, onLearnButton, isLearningMode, onRepeatButton,
+                                        buttonContent = { button ->
+                                            ControlPanelGridButton(
+                                                profile = paneProfile,
+                                                button = button,
+                                                onSendButton = onSendButton,
+                                                onLearnButton = onLearnButton,
+                                                isLearningMode = isLearningMode,
+                                                onRepeatButton = onRepeatButton,
+                                                onUnavailable = explain,
+                                                onInspectInvalidButton = onInspectInvalidButton
+                                            )
+                                        },
+                                        onUnavailable = explain
+                                    )
                                 }
                             }
                         }) { remainingHeight ->
@@ -322,14 +342,29 @@ internal fun LandscapeRemotePanel(
                                                         )
                                                         ExpandSection(visible = showNumberPad, revealOnExpand = true, anchor = numpadAnchor) {
                                                             Box(Modifier.padding(top = 16.dp)) {
-                                                                NumberGrid(split.numbers, onSendButton, onLearnButton, isLearningMode, onRepeatButton, explain)
+                                                                NumberGrid(paneProfile, split.numbers, onSendButton, onLearnButton, isLearningMode, onRepeatButton, explain, onInspectInvalidButton)
                                                             }
                                                         }
                                                     }
                                                 }
                                                 if (page == 1) {
-                                                    RemoteFunctionGroups(split.extensions, onSendButton, onLearnButton, isLearningMode, onRepeatButton,
-                                                        preserveOrder = profile.panelLayout.order.isNotEmpty(), onUnavailable = explain)
+                                                    RemoteFunctionGroups(
+                                                        split.extensions, onSendButton, onLearnButton, isLearningMode, onRepeatButton,
+                                                        buttonContent = { button ->
+                                                            ControlPanelGridButton(
+                                                                profile = paneProfile,
+                                                                button = button,
+                                                                onSendButton = onSendButton,
+                                                                onLearnButton = onLearnButton,
+                                                                isLearningMode = isLearningMode,
+                                                                onRepeatButton = onRepeatButton,
+                                                                onUnavailable = explain,
+                                                                onInspectInvalidButton = onInspectInvalidButton
+                                                            )
+                                                        },
+                                                        preserveOrder = profile.panelLayout.order.isNotEmpty(),
+                                                        onUnavailable = explain
+                                                    )
                                                 }
                                             }
                                         }
@@ -344,13 +379,28 @@ internal fun LandscapeRemotePanel(
                                                 )
                                                 ExpandSection(visible = showNumberPad, revealOnExpand = true, anchor = numpadAnchor) {
                                                     Box(Modifier.padding(top = 16.dp)) {
-                                                        NumberGrid(split.numbers, onSendButton, onLearnButton, isLearningMode, onRepeatButton, explain)
+                                                        NumberGrid(paneProfile, split.numbers, onSendButton, onLearnButton, isLearningMode, onRepeatButton, explain, onInspectInvalidButton)
                                                     }
                                                 }
                                             }
                                         }
-                                        RemoteFunctionGroups(split.extensions, onSendButton, onLearnButton, isLearningMode, onRepeatButton,
-                                            preserveOrder = profile.panelLayout.order.isNotEmpty(), onUnavailable = explain)
+                                        RemoteFunctionGroups(
+                                            split.extensions, onSendButton, onLearnButton, isLearningMode, onRepeatButton,
+                                            buttonContent = { button ->
+                                                ControlPanelGridButton(
+                                                    profile = paneProfile,
+                                                    button = button,
+                                                    onSendButton = onSendButton,
+                                                    onLearnButton = onLearnButton,
+                                                    isLearningMode = isLearningMode,
+                                                    onRepeatButton = onRepeatButton,
+                                                    onUnavailable = explain,
+                                                    onInspectInvalidButton = onInspectInvalidButton
+                                                )
+                                            },
+                                            preserveOrder = profile.panelLayout.order.isNotEmpty(),
+                                            onUnavailable = explain
+                                        )
                                     }
                                 }
                             }
@@ -449,7 +499,8 @@ private fun RemoteIdentity(profile: RemoteProfile, transmitterType: TransmitterT
 
 @Composable
 private fun PrimaryRemoteControls(profile: RemoteProfile, buttons: List<RemoteButton>, onSend: (RemoteButton) -> Unit,
-    onLearn: (RemoteButton) -> Unit, learning: Boolean, onRepeat: (RemoteButton) -> Unit, onUnavailable: (RemoteButton) -> Unit) {
+    onLearn: (RemoteButton) -> Unit, learning: Boolean, onRepeat: (RemoteButton) -> Unit, onUnavailable: (RemoteButton) -> Unit,
+    onInspectInvalidButton: ((RemoteButton) -> Unit)? = null) {
     val directions = if (profile.category == DeviceCategory.TV) tvStandardButtons(profile).dpad
     else genericDirectionButtons(buttons)
     val useDpad = directions.isNotEmpty() && (profile.category == DeviceCategory.TV || directions.keys.containsAll(DpadDirection.cardinal))
@@ -475,14 +526,30 @@ private fun PrimaryRemoteControls(profile: RemoteProfile, buttons: List<RemoteBu
     val remaining = buttons.filter { it.id !in dpadKeys }
     if (remaining.isNotEmpty()) {
         RemoteKeyCard {
-            RemoteFunctionGrid(remaining, onSend, onLearn, learning, onRepeat, onUnavailable = onUnavailable)
+            RemoteFunctionGrid(
+                remaining, onSend, onLearn, learning, onRepeat,
+                buttonContent = { button ->
+                    ControlPanelGridButton(
+                        profile = profile,
+                        button = button,
+                        onSendButton = onSend,
+                        onLearnButton = onLearn,
+                        isLearningMode = learning,
+                        onRepeatButton = onRepeat,
+                        onUnavailable = onUnavailable,
+                        onInspectInvalidButton = onInspectInvalidButton
+                    )
+                },
+                onUnavailable = onUnavailable
+            )
         }
     }
 }
 
 @Composable
-private fun NumberGrid(buttons: List<RemoteButton>, onSend: (RemoteButton) -> Unit, onLearn: (RemoteButton) -> Unit,
-    learning: Boolean, onRepeat: (RemoteButton) -> Unit, onUnavailable: (RemoteButton) -> Unit) {
+private fun NumberGrid(profile: RemoteProfile, buttons: List<RemoteButton>, onSend: (RemoteButton) -> Unit, onLearn: (RemoteButton) -> Unit,
+    learning: Boolean, onRepeat: (RemoteButton) -> Unit, onUnavailable: (RemoteButton) -> Unit,
+    onInspectInvalidButton: ((RemoteButton) -> Unit)? = null) {
     Surface(
         shape = ExpressiveShapeTokens.NumberPad,
         color = ExpressiveSurface.card,
@@ -494,9 +561,18 @@ private fun NumberGrid(buttons: List<RemoteButton>, onSend: (RemoteButton) -> Un
                 buttons.sortedBy { if (remoteButtonNumber(it) == 0) 10 else remoteButtonNumber(it) ?: 0 }.chunked(columns).forEach { row ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally)) {
                         row.forEach { button ->
-                            RemoteButtonView(localizedButtonLabel(button), onClick = { onSend(button) }, modifier = Modifier.width(56.dp), diameter = 56.dp,
-                                enabled = learning || button.hasSignal, isLearningMode = learning, onRepeat = { onRepeat(button) },
-                                onLongClick = { onLearn(button) }, onUnavailable = { onUnavailable(button) })
+                            ControlPanelStandaloneButton(
+                                profile = profile,
+                                button = button,
+                                onSendButton = onSend,
+                                onLearnButton = onLearn,
+                                isLearningMode = learning,
+                                onRepeatButton = onRepeat,
+                                onUnavailable = onUnavailable,
+                                onInspectInvalidButton = onInspectInvalidButton,
+                                modifier = Modifier.width(56.dp),
+                                diameter = 56.dp
+                            )
                         }
                     }
                 }
