@@ -11,6 +11,7 @@ import org.qinyan.rimoat.i18n.requireUiText
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.*
+import java.security.MessageDigest
 import java.util.UUID
 
 @Serializable
@@ -58,6 +59,13 @@ data class BackupImportResult(val summary: ImportSummary, val roomsAdded: Int, v
 fun importSummary(backup: RemoteBackup, existing: Set<String>, choices: Map<String, ConflictChoice>): ImportSummary =
     BackupImportPlan(backup.remotes, existing, choices).summary
 
+internal enum class PlannedImportAction { ADD, COPY, OVERWRITE }
+
+internal data class MaterializedImportItem(
+    val profile: RemoteProfile,
+    val action: PlannedImportAction
+)
+
 /** Preview and persistence share decisions. Only a write allocates IDs or localizes copy names. */
 internal class BackupImportPlan(
     profiles: List<RemoteProfile>,
@@ -88,17 +96,224 @@ internal class BackupImportPlan(
         copied = steps.count { it.second == Action.COPY }
     )
 
-    fun materialize(): List<RemoteProfile> = steps.mapNotNull { (profile, action) ->
+    fun materializeDetailed(): List<MaterializedImportItem> = steps.mapNotNull { (profile, action) ->
         when (action) {
             Action.KEEP -> null
-            Action.ADD, Action.OVERWRITE -> profile
+            Action.ADD -> MaterializedImportItem(profile, PlannedImportAction.ADD)
+            Action.OVERWRITE -> MaterializedImportItem(profile, PlannedImportAction.OVERWRITE)
             Action.COPY -> {
                 val suffix = AppStrings.get(R.string.msg_copy_suffix)
                 val limit = if (copyAll) minOf(95, 100 - suffix.length) else 100 - suffix.length
-                profile.copy(id = UUID.randomUUID().toString(), name = profile.name.take(limit) + suffix, lastUsedAt = 0)
+                val copied = profile.copy(
+                    id = UUID.randomUUID().toString(),
+                    name = profile.name.take(limit) + suffix,
+                    lastUsedAt = 0
+                )
+                MaterializedImportItem(copied, PlannedImportAction.COPY)
             }
         }
     }
+
+    fun materialize(): List<RemoteProfile> = materializeDetailed().map { it.profile }
+}
+
+/**
+ * Computes only the preference fields that actually differ from [current], returning
+ * `(previousValues, appliedValues)` with matching non-null fields, or `null to null` if unchanged.
+ */
+internal fun diffPortablePreferences(
+    current: PortablePreferences,
+    selected: PortablePreferences?
+): Pair<PortablePreferences?, PortablePreferences?> {
+    if (selected == null || !selected.hasAny()) return null to null
+    val dynamicChanged = selected.dynamicColors != null && selected.dynamicColors != current.dynamicColors
+    val pureBlackChanged = selected.pureBlack != null && selected.pureBlack != current.pureBlack
+    val volumeChanged = selected.volumeKeyMapping != null && selected.volumeKeyMapping != current.volumeKeyMapping
+    val subtitleChanged = selected.homeCardSubtitleMode != null &&
+        selected.homeCardSubtitleMode != current.homeCardSubtitleMode
+    if (!dynamicChanged && !pureBlackChanged && !volumeChanged && !subtitleChanged) return null to null
+    val previous = PortablePreferences(
+        dynamicColors = if (dynamicChanged) current.dynamicColors else null,
+        pureBlack = if (pureBlackChanged) current.pureBlack else null,
+        volumeKeyMapping = if (volumeChanged) current.volumeKeyMapping else null,
+        homeCardSubtitleMode = if (subtitleChanged) current.homeCardSubtitleMode else null
+    )
+    val applied = PortablePreferences(
+        dynamicColors = if (dynamicChanged) selected.dynamicColors else null,
+        pureBlack = if (pureBlackChanged) selected.pureBlack else null,
+        volumeKeyMapping = if (volumeChanged) selected.volumeKeyMapping else null,
+        homeCardSubtitleMode = if (subtitleChanged) selected.homeCardSubtitleMode else null
+    )
+    return previous to applied
+}
+
+@Serializable
+data class OverwrittenRemoteUndoEntry(
+    val id: String,
+    val beforeName: String,
+    val beforeFingerprint: String,
+    val afterName: String,
+    val afterFingerprint: String,
+    val beforeAvailable: Boolean = true,
+    val afterCategory: DeviceCategory? = null
+)
+
+@Serializable
+data class AddedRemoteUndoEntry(
+    val id: String,
+    val name: String,
+    val room: String = "",
+    val wasCopy: Boolean = false,
+    val committedFingerprint: String,
+    val category: DeviceCategory? = null
+)
+
+@Serializable
+data class BackupImportUndoRecord(
+    val schemaVersion: Int = CURRENT_SCHEMA_VERSION,
+    val transactionId: String,
+    val committedAt: Long,
+    val overwrittenRemotes: List<OverwrittenRemoteUndoEntry> = emptyList(),
+    val addedRemotes: List<AddedRemoteUndoEntry> = emptyList(),
+    val addedRooms: List<String> = emptyList(),
+    val previousPreferences: PortablePreferences? = null,
+    val appliedPreferences: PortablePreferences? = null,
+    val keptCount: Int = 0
+) {
+    fun hasRecordedChanges(): Boolean =
+        overwrittenRemotes.isNotEmpty() ||
+            addedRemotes.isNotEmpty() ||
+            addedRooms.isNotEmpty() ||
+            appliedPreferences?.hasAny() == true
+
+    companion object {
+        const val CURRENT_SCHEMA_VERSION = 1
+    }
+}
+
+@Serializable
+internal data class RecoverySnapshotDocument(
+    val format: String = "rimoat.backup",
+    val version: Int = 2,
+    val exportedAt: Long = System.currentTimeMillis(),
+    val remotes: List<RemoteProfile>,
+    val rooms: List<String> = emptyList(),
+    val preferences: PortablePreferences? = null,
+    val undoRecord: BackupImportUndoRecord? = null
+) {
+    fun toRemoteBackup(): RemoteBackup = RemoteBackup(
+        format = format,
+        version = version,
+        exportedAt = exportedAt,
+        remotes = remotes,
+        rooms = rooms,
+        preferences = preferences
+    )
+}
+
+enum class UndoPreferenceField {
+    DYNAMIC_COLORS,
+    PURE_BLACK,
+    VOLUME_KEY_MAPPING,
+    HOME_CARD_SUBTITLE_MODE
+}
+
+enum class BackupImportUndoConflictKind {
+    OVERWRITTEN_REMOTE_EDITED,
+    OVERWRITTEN_REMOTE_DELETED,
+    OVERWRITTEN_BEFORE_UNAVAILABLE,
+    ADDED_REMOTE_EDITED,
+    ADDED_REMOTE_DELETED,
+    ID_COLLISION,
+    UNREADABLE_CURRENT_RECORD,
+    ROOM_IN_USE,
+    ROOM_ALREADY_REMOVED,
+    PREFERENCE_CHANGED
+}
+
+data class BackupImportUndoConflict(
+    val kind: BackupImportUndoConflictKind,
+    val remoteId: String? = null,
+    val displayName: String? = null,
+    val roomName: String? = null,
+    val preferenceField: UndoPreferenceField? = null
+)
+
+sealed interface BackupImportUndoStatus {
+    data object None : BackupImportUndoStatus
+
+    data class Available(
+        val transactionId: String,
+        val committedAt: Long,
+        val overwrittenCount: Int,
+        val addedCount: Int,
+        val copiedCount: Int,
+        val addedRoomCount: Int,
+        val preferencesChanged: Boolean
+    ) : BackupImportUndoStatus
+
+    data class LegacyUnscoped(val snapshotAt: Long) : BackupImportUndoStatus
+
+    data object Corrupted : BackupImportUndoStatus
+
+    data object UncommittedOrMismatched : BackupImportUndoStatus
+}
+
+sealed interface BackupImportUndoPreview {
+    data object None : BackupImportUndoPreview
+
+    data class LegacyUnscoped(
+        val snapshotAt: Long,
+        val snapshotRemoteCount: Int,
+        val snapshotRoomCount: Int
+    ) : BackupImportUndoPreview
+
+    data class Corrupted(val detail: UiText) : BackupImportUndoPreview
+
+    data object UncommittedOrMismatched : BackupImportUndoPreview
+
+    data class Ready(
+        val transactionId: String,
+        val committedAt: Long,
+        val remotesToRestore: List<RemoteProfile>,
+        val remotesToRemove: List<AddedRemoteUndoEntry>,
+        val roomsToRemove: List<String>,
+        val preferencesToRestore: PortablePreferences?,
+        val restoredPreferenceFields: List<UndoPreferenceField>,
+        val conflicts: List<BackupImportUndoConflict>,
+        val expectedCommittedFingerprints: Map<String, String>
+    ) : BackupImportUndoPreview {
+        val addedToRemoveCount: Int get() = remotesToRemove.count { !it.wasCopy }
+        val copiedToRemoveCount: Int get() = remotesToRemove.count { it.wasCopy }
+        val canCommit: Boolean
+            get() = remotesToRestore.isNotEmpty() ||
+                remotesToRemove.isNotEmpty() ||
+                roomsToRemove.isNotEmpty() ||
+                preferencesToRestore?.hasAny() == true
+
+        fun matchesActionScope(other: Ready): Boolean =
+            transactionId == other.transactionId &&
+                remotesToRestore.map { it.id }.toSet() == other.remotesToRestore.map { it.id }.toSet() &&
+                remotesToRemove.map { it.id }.toSet() == other.remotesToRemove.map { it.id }.toSet() &&
+                roomsToRemove.toSet() == other.roomsToRemove.toSet() &&
+                preferencesToRestore == other.preferencesToRestore &&
+                expectedCommittedFingerprints == other.expectedCommittedFingerprints
+    }
+}
+
+data class BackupImportUndoResult(
+    val transactionId: String,
+    val remotesRestored: Int,
+    val addedRemotesRemoved: Int,
+    val copiedRemotesRemoved: Int,
+    val roomsRemoved: Int,
+    val preferencesRestored: Boolean,
+    val restoredPreferenceFields: List<UndoPreferenceField>,
+    val skippedConflicts: List<BackupImportUndoConflict>
+) {
+    val totalRemotesRemoved: Int get() = addedRemotesRemoved + copiedRemotesRemoved
+    val totalChangesApplied: Int
+        get() = remotesRestored + totalRemotesRemoved + roomsRemoved + if (preferencesRestored) 1 else 0
 }
 
 data class ValidatedBackupExport(
@@ -263,7 +478,111 @@ object RemoteBackupCodec {
         snapshotJson.encodeToString(RemoteBackup.serializer(), backup)
 
     internal fun decodeRecoverySnapshot(text: String): RemoteBackup =
-        snapshotJson.decodeFromString(RemoteBackup.serializer(), text).also(::validateContents)
+        decodeRecoverySnapshotDocument(text).toRemoteBackup()
+
+    internal fun encodeRecoverySnapshotDocument(document: RecoverySnapshotDocument): String =
+        snapshotJson.encodeToString(RecoverySnapshotDocument.serializer(), document)
+
+    internal fun decodeRecoverySnapshotDocument(text: String): RecoverySnapshotDocument {
+        val document = try {
+            snapshotJson.decodeFromString(RecoverySnapshotDocument.serializer(), text)
+        } catch (e: UiTextArgumentException) {
+            throw e
+        } catch (e: SerializationException) {
+            throw UiTextArgumentException(UiText.Resource(R.string.backup_undo_snapshot_corrupted), e)
+        } catch (e: IllegalArgumentException) {
+            throw UiTextArgumentException(UiText.Resource(R.string.backup_undo_snapshot_corrupted), e)
+        }
+        validateContents(document.toRemoteBackup())
+        document.undoRecord?.let { validateUndoRecord(document, it) }
+        return document
+    }
+
+    internal fun profileUndoFingerprint(profile: RemoteProfile): String {
+        val canonical = profile.copy(lastUsedAt = 0L)
+        val encoded = snapshotJson.encodeToString(RemoteProfile.serializer(), canonical)
+        val digest = MessageDigest.getInstance("SHA-256").digest(encoded.toByteArray(Charsets.UTF_8))
+        return digest.joinToString("") { "%02x".format(it) }
+    }
+
+    private fun validateUndoRecord(document: RecoverySnapshotDocument, record: BackupImportUndoRecord) {
+        val idPattern = Regex("[A-Za-z0-9_-]{1,128}")
+        requireUiText(
+            record.schemaVersion == BackupImportUndoRecord.CURRENT_SCHEMA_VERSION,
+            R.string.backup_undo_snapshot_corrupted
+        )
+        requireUiText(
+            record.transactionId.isNotBlank() && record.transactionId.length <= 128 && record.committedAt > 0L,
+            R.string.backup_undo_snapshot_corrupted
+        )
+        requireUiText(record.hasRecordedChanges(), R.string.backup_undo_snapshot_corrupted)
+
+        val overwrittenIds = record.overwrittenRemotes.map { it.id }
+        val addedIds = record.addedRemotes.map { it.id }
+        requireUiText(
+            overwrittenIds.distinct().size == overwrittenIds.size &&
+                addedIds.distinct().size == addedIds.size &&
+                overwrittenIds.none { it in addedIds.toSet() },
+            R.string.backup_undo_snapshot_corrupted
+        )
+
+        val snapshotRemotesById = document.remotes.associateBy { it.id }
+        for (entry in record.overwrittenRemotes) {
+            requireUiText(
+                entry.id.matches(idPattern) &&
+                    entry.beforeName.isNotBlank() &&
+                    entry.afterName.isNotBlank() &&
+                    entry.afterFingerprint.isNotBlank(),
+                R.string.backup_undo_snapshot_corrupted
+            )
+            if (entry.beforeAvailable) {
+                val beforeProfile = snapshotRemotesById[entry.id]
+                requireUiText(
+                    beforeProfile != null &&
+                        entry.beforeFingerprint.isNotBlank() &&
+                        profileUndoFingerprint(beforeProfile) == entry.beforeFingerprint,
+                    R.string.backup_undo_snapshot_corrupted
+                )
+            }
+        }
+        for (entry in record.addedRemotes) {
+            requireUiText(
+                entry.id.matches(idPattern) &&
+                    entry.name.isNotBlank() &&
+                    entry.name.length <= 100 &&
+                    entry.room.length <= 60 &&
+                    entry.committedFingerprint.isNotBlank(),
+                R.string.backup_undo_snapshot_corrupted
+            )
+        }
+        requireUiText(
+            record.addedRooms.all { it.isNotBlank() && it.length <= 60 } &&
+                record.addedRooms.distinct().size == record.addedRooms.size,
+            R.string.backup_undo_snapshot_corrupted
+        )
+
+        val prevPrefs = record.previousPreferences
+        val appliedPrefs = record.appliedPreferences
+        if (prevPrefs != null || appliedPrefs != null) {
+            requireUiText(
+                prevPrefs != null && appliedPrefs != null && appliedPrefs.hasAny(),
+                R.string.backup_undo_snapshot_corrupted
+            )
+            val prev = checkNotNull(prevPrefs)
+            val applied = checkNotNull(appliedPrefs)
+            requireUiText(
+                (prev.dynamicColors != null) == (applied.dynamicColors != null) &&
+                    (prev.dynamicColors == null || prev.dynamicColors != applied.dynamicColors) &&
+                    (prev.pureBlack != null) == (applied.pureBlack != null) &&
+                    (prev.pureBlack == null || prev.pureBlack != applied.pureBlack) &&
+                    (prev.volumeKeyMapping != null) == (applied.volumeKeyMapping != null) &&
+                    (prev.volumeKeyMapping == null || prev.volumeKeyMapping != applied.volumeKeyMapping) &&
+                    (prev.homeCardSubtitleMode != null) == (applied.homeCardSubtitleMode != null) &&
+                    (prev.homeCardSubtitleMode == null || prev.homeCardSubtitleMode != applied.homeCardSubtitleMode),
+                R.string.backup_undo_snapshot_corrupted
+            )
+        }
+    }
 
     fun decode(text: String): List<RemoteProfile> = decodeBackup(text).remotes
     fun decodeBackup(text: String): RemoteBackup {

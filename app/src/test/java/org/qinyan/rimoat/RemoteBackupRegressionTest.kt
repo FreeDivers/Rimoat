@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.ContextWrapper
 import android.content.SharedPreferences
 import android.net.Uri
+import android.os.Looper
 import kotlinx.coroutines.*
 import kotlinx.serialization.json.Json
 import org.junit.Assert.*
@@ -12,12 +13,16 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.qinyan.rimoat.data.*
 import org.qinyan.rimoat.hardware.CaptureSource
+import org.qinyan.rimoat.hardware.IrTransmitterManager
 import org.qinyan.rimoat.hardware.learning.IrSignalSanitizer
 import org.qinyan.rimoat.hardware.learning.MockIrLearner
 import org.qinyan.rimoat.i18n.R
 import org.qinyan.rimoat.i18n.UiText
 import org.qinyan.rimoat.i18n.UiTextArgumentException
+import org.qinyan.rimoat.i18n.UiTextException
 import org.qinyan.rimoat.testing.AppStringsResourceRule
+import org.qinyan.rimoat.widget.WidgetRuntime
+import kotlinx.coroutines.flow.first
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows
@@ -1268,4 +1273,259 @@ class RemoteBackupRegressionTest {
             assertEquals(0, opens.get())
             assertEquals("KEEP-ME", sentinelFile.readText())
         }
+
+    @Test
+    fun undoLastImportSurgicallyRestoresOverwrittenRemovesUntouchedAndProtectsPostImportChanges() =
+        withIsolatedRepoPair { repo, prefs, _, _, _ ->
+            prefs.values["use_dynamic_color"] = false
+            prefs.values["pure_black_background"] = false
+            prefs.values["volume_key_mapping"] = false
+            prefs.values["home_card_subtitle_mode"] = HomeCardSubtitleMode.ROOM_AND_BRAND.name
+
+            val ovClean = richTvProfile(id = "ov_clean", room = "原客厅")
+            val ovEdited = richTvProfile(id = "ov_edited", room = "原客厅").copy(name = "原主卧电视")
+            val ovDeleted = richTvProfile(id = "ov_deleted", room = "原客厅").copy(name = "原次卧电视")
+            val copySource = richAcProfile(id = "copy_source", room = "原主卧")
+            val keptLocal = profile.copy(id = "kept_local", name = "本地保留空调", room = "原主卧")
+            listOf(ovClean, ovEdited, ovDeleted, copySource, keptLocal).forEach { repo.saveRemote(it) }
+
+            val savedOvClean = checkNotNull(repo.getRemote(ovClean.id))
+            val savedCopySource = checkNotNull(repo.getRemote(copySource.id))
+            val savedKeptLocal = checkNotNull(repo.getRemote(keptLocal.id))
+
+            val incomingBackup = RemoteBackup(
+                remotes = listOf(
+                    ovClean.copy(name = "导入覆盖电视", room = "导入空房"),
+                    ovEdited.copy(name = "导入后被改名电视", room = "原客厅"),
+                    ovDeleted.copy(name = "导入后被删除电视", room = "原客厅"),
+                    copySource.copy(name = "导入复制空调", room = "导入空房"),
+                    keptLocal.copy(name = "不应覆盖本地"),
+                    profile.copy(id = "add_clean", name = "导入未编辑新增", room = "导入空房"),
+                    profile.copy(id = "add_edited", name = "导入后编辑新增", room = "导入空房"),
+                    profile.copy(id = "add_deleted", name = "导入后删除新增", room = "导入空房"),
+                    profile.copy(id = "add_collision", name = "导入后冲突新增", category = DeviceCategory.TV, room = "导入空房")
+                ),
+                rooms = listOf("导入空房", "新建占用房", "编辑占用房")
+            )
+            val importResult = repo.importBackupWithResult(
+                backup = incomingBackup,
+                choices = mapOf(
+                    ovClean.id to ConflictChoice.OVERWRITE,
+                    ovEdited.id to ConflictChoice.OVERWRITE,
+                    ovDeleted.id to ConflictChoice.OVERWRITE,
+                    copySource.id to ConflictChoice.COPY,
+                    keptLocal.id to ConflictChoice.KEEP
+                ),
+                preferences = PortablePreferences(
+                    dynamicColors = true,
+                    pureBlack = true,
+                    volumeKeyMapping = true
+                )
+            )
+            assertEquals(3, importResult.summary.overwritten)
+            assertEquals(1, importResult.summary.copied)
+            assertEquals(4, importResult.summary.newRemotes)
+            assertEquals(1, importResult.summary.kept)
+            assertTrue(importResult.preferencesApplied)
+
+            val copiedId = repo.remotes.value.single {
+                it.id !in setOf(
+                    ovClean.id, ovEdited.id, ovDeleted.id, copySource.id, keptLocal.id,
+                    "add_clean", "add_edited", "add_deleted", "add_collision"
+                )
+            }.id
+
+            // Simulate post-import user activity: new remote, edits, deletions, ID collision, manual pref edit.
+            val brandNewPostImport = profile.copy(id = "brand_new_post", name = "导入后新建遥控", room = "新建占用房")
+            repo.saveRemote(brandNewPostImport)
+            repo.updateName(ovEdited.id, "手工改名电视")
+            repo.deleteRemote(ovDeleted.id)
+            repo.updateDetails("add_edited", "手工编辑新增", "编辑占用房")
+            repo.deleteRemote("add_deleted")
+            repo.deleteRemote("add_collision")
+            val collidedNew = richAcProfile(id = "add_collision", room = "新建占用房").copy(name = "同名ID新空调")
+            repo.saveRemote(collidedNew)
+            // Merely marking recent use must not falsely block undo of an untouched imported remote.
+            repo.markUsed("add_clean")
+            // Manually revert pureBlack after import so undo protects it as a preference conflict.
+            prefs.values["pure_black_background"] = false
+
+            val invalidatedBatches = mutableListOf<Set<String>>()
+            repo.addProfileInvalidationListener { invalidatedBatches += it }
+            val ovCleanVersionBeforeUndo = checkNotNull(repo.remoteInstanceVersion(ovClean.id))
+
+            val preview = repo.prepareUndoLastImport() as BackupImportUndoPreview.Ready
+            assertTrue(preview.canCommit)
+            assertEquals(setOf(ovClean.id), preview.remotesToRestore.map { it.id }.toSet())
+            assertEquals(setOf("add_clean", copiedId), preview.remotesToRemove.map { it.id }.toSet())
+            assertEquals(listOf("导入空房"), preview.roomsToRemove)
+            assertEquals(
+                listOf(UndoPreferenceField.DYNAMIC_COLORS, UndoPreferenceField.VOLUME_KEY_MAPPING),
+                preview.restoredPreferenceFields
+            )
+            val conflictKinds = preview.conflicts.map { it.kind }.toSet()
+            assertTrue(BackupImportUndoConflictKind.OVERWRITTEN_REMOTE_EDITED in conflictKinds)
+            assertTrue(BackupImportUndoConflictKind.OVERWRITTEN_REMOTE_DELETED in conflictKinds)
+            assertTrue(BackupImportUndoConflictKind.ADDED_REMOTE_EDITED in conflictKinds)
+            assertTrue(BackupImportUndoConflictKind.ADDED_REMOTE_DELETED in conflictKinds)
+            assertTrue(BackupImportUndoConflictKind.ID_COLLISION in conflictKinds)
+            assertTrue(BackupImportUndoConflictKind.ROOM_IN_USE in conflictKinds)
+            assertTrue(BackupImportUndoConflictKind.PREFERENCE_CHANGED in conflictKinds)
+
+            val undoResult = repo.undoLastImport(expectedPreview = preview)
+            assertEquals(1, undoResult.remotesRestored)
+            assertEquals(1, undoResult.addedRemotesRemoved)
+            assertEquals(1, undoResult.copiedRemotesRemoved)
+            assertEquals(1, undoResult.roomsRemoved)
+            assertTrue(undoResult.preferencesRestored)
+
+            // Untouched overwritten item restored; untouched added & copied items removed.
+            assertEquals(savedOvClean, repo.getRemote(ovClean.id))
+            assertNull(repo.getRemote("add_clean"))
+            assertNull(repo.getRemote(copiedId))
+
+            // Protected items and post-import newly created data remain completely intact.
+            assertEquals("导入后新建遥控", repo.getRemote(brandNewPostImport.id)?.name)
+            assertEquals("手工改名电视", repo.getRemote(ovEdited.id)?.name)
+            assertNull(repo.getRemote(ovDeleted.id))
+            assertEquals("手工编辑新增", repo.getRemote("add_edited")?.name)
+            assertEquals("编辑占用房", repo.getRemote("add_edited")?.room)
+            assertNull(repo.getRemote("add_deleted"))
+            assertEquals("同名ID新空调", repo.getRemote("add_collision")?.name)
+            assertEquals(DeviceCategory.AC, repo.getRemote("add_collision")?.category)
+            assertEquals(savedCopySource, repo.getRemote(copySource.id))
+            assertEquals(savedKeptLocal, repo.getRemote(keptLocal.id))
+
+            // Rooms: unused imported room removed; rooms still used by new/edited remotes kept.
+            assertFalse("导入空房" in repo.rooms.value)
+            assertTrue("新建占用房" in repo.rooms.value)
+            assertTrue("编辑占用房" in repo.rooms.value)
+            assertTrue("原客厅" in repo.rooms.value)
+
+            // Preferences: untouched imported preferences restored; manually edited preference protected.
+            assertEquals(
+                PortablePreferences(
+                    dynamicColors = false,
+                    pureBlack = false,
+                    volumeKeyMapping = false,
+                    homeCardSubtitleMode = HomeCardSubtitleMode.ROOM_AND_BRAND
+                ),
+                repo.portablePreferences()
+            )
+
+            // Invalidation & version bump fired for exact affected remote IDs.
+            assertEquals(setOf(ovClean.id, "add_clean", copiedId), invalidatedBatches.flatten().toSet())
+            assertTrue(checkNotNull(repo.remoteInstanceVersion(ovClean.id)) > ovCleanVersionBeforeUndo)
+            assertNull(repo.remoteInstanceVersion("add_clean"))
+            assertNull(repo.remoteInstanceVersion(copiedId))
+
+            // Calling undo again fails cleanly (no duplicate undo).
+            val duplicate = runCatching { repo.undoLastImport() }.exceptionOrNull()
+            assertTrue(duplicate is UiTextException)
+            assertEquals(UiText.Resource(R.string.backup_undo_unavailable), (duplicate as UiTextException).uiText)
+        }
+
+    @Test
+    fun undoLastImportRefreshesWidgetsAndHomeFlowsWithZeroIrTransmissions() = runBlocking {
+        val dir = Files.createTempDirectory("rimoat-undo-widget-").toFile()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val app = RuntimeEnvironment.getApplication()
+        val isolated = object : ContextWrapper(app) {
+            override fun getFilesDir() = dir
+        }
+        val themePrefs = ThemePreferences(isolated)
+        themePrefs.setUseDynamicColor(false)
+        themePrefs.setPureBlackBackground(false)
+        val transmitterManager = IrTransmitterManager(isolated, scope)
+        val repository = RemoteRepository(isolated, scope)
+        val acSignals = AcSignalStore(isolated)
+        val commands = RemoteCommandExecutor.create(
+            repository = repository,
+            encoder = acSignals,
+            transmitterManager = transmitterManager,
+            invalidationScope = scope
+        )
+        val widgets = WidgetRuntime(
+            app = isolated,
+            applicationScope = scope,
+            repository = repository,
+            commands = commands,
+            themePreferences = themePrefs,
+            transmitterManager = transmitterManager,
+            acSignals = acSignals
+        )
+        val widgetUpdates = AtomicInteger(0)
+        widgets.updateDebounceMs = 0L
+        widgets.updateAllWidgets = { widgetUpdates.incrementAndGet() }
+
+        try {
+            repository.awaitLoaded()
+            val originalAc = richAcProfile(id = "widget_ac", room = "卧室")
+            repository.saveRemote(originalAc)
+            widgets.start()
+            withTimeout(5_000) {
+                widgets.state.first { it.loaded && it.profiles.any { p -> p.id == originalAc.id } }
+            }
+
+            val replacedAc = originalAc.copy(
+                name = "导入后空调",
+                acSettings = originalAc.acSettings.copy(temperature = 27)
+            )
+            val addedTv = richTvProfile(id = "widget_added_tv", room = "客房")
+            repository.importBackupWithResult(
+                backup = RemoteBackup(remotes = listOf(replacedAc, addedTv), rooms = listOf("客房")),
+                choices = mapOf(originalAc.id to ConflictChoice.OVERWRITE),
+                preferences = PortablePreferences(dynamicColors = true)
+            )
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            withTimeout(5_000) {
+                while (true) {
+                    Shadows.shadowOf(Looper.getMainLooper()).idle()
+                    val snapshot = widgets.state.value
+                    if (snapshot.dynamicColor &&
+                        snapshot.profiles.any { it.id == addedTv.id } &&
+                        snapshot.profiles.firstOrNull { it.id == originalAc.id }?.acSettings?.temperature == 27
+                    ) break
+                    delay(10)
+                }
+            }
+
+            val updatesBeforeUndo = widgetUpdates.get()
+            val invalidated = mutableSetOf<String>()
+            repository.addProfileInvalidationListener { invalidated += it }
+
+            val undoResult = repository.undoLastImport()
+            assertEquals(1, undoResult.remotesRestored)
+            assertEquals(1, undoResult.addedRemotesRemoved)
+            assertTrue(undoResult.preferencesRestored)
+
+            withTimeout(5_000) {
+                while (true) {
+                    Shadows.shadowOf(Looper.getMainLooper()).idle()
+                    val snapshot = widgets.state.value
+                    if (!snapshot.dynamicColor &&
+                        snapshot.profiles.none { it.id == addedTv.id } &&
+                        snapshot.profiles.firstOrNull { it.id == originalAc.id }?.name == originalAc.name &&
+                        snapshot.profiles.firstOrNull { it.id == originalAc.id }?.acSettings?.temperature == 23 &&
+                        widgetUpdates.get() > updatesBeforeUndo
+                    ) break
+                    delay(10)
+                }
+            }
+
+            assertTrue(widgetUpdates.get() > updatesBeforeUndo)
+            assertEquals(setOf(originalAc.id, addedTv.id), invalidated)
+            assertEquals(listOf(originalAc.id), repository.remotes.value.map { it.id })
+            assertEquals(false, themePrefs.useDynamicColor.value)
+            assertEquals(0, transmitterManager.mockTransmitter.transmitCount.value)
+        } finally {
+            themePrefs.setUseDynamicColor(false)
+            themePrefs.setPureBlackBackground(false)
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            transmitterManager.release()
+            scope.coroutineContext[Job]!!.cancelAndJoin()
+            repository.close()
+            dir.deleteRecursively()
+        }
+    }
 }

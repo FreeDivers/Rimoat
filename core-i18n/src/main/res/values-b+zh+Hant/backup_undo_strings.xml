@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="backup_undo_action_title">復原上次匯入</string>
+    <string name="backup_undo_dialog_title">復原上次匯入</string>
+    <string name="backup_undo_imported_at">匯入時間：%1$s</string>
+    <string name="backup_undo_snapshot_at">快照時間：%1$s</string>
+    <string name="backup_undo_recoverable_header">可還原內容</string>
+    <plurals name="backup_undo_restore_overwritten_count">
+        <item quantity="other">還原 %1$d 個被覆寫的遙控器</item>
+    </plurals>
+    <plurals name="backup_undo_remove_added_count">
+        <item quantity="other">移除 %1$d 個本次新增的遙控器</item>
+    </plurals>
+    <plurals name="backup_undo_remove_copied_count">
+        <item quantity="other">移除 %1$d 個本次複製的遙控器</item>
+    </plurals>
+    <plurals name="backup_undo_remove_rooms_count">
+        <item quantity="other">移除 %1$d 個未使用的匯入房間</item>
+    </plurals>
+    <string name="backup_undo_restore_preferences_detail">還原偏好設定：%1$s</string>
+    <plurals name="backup_undo_items_more">
+        <item quantity="other">另有 %1$d 項</item>
+    </plurals>
+    <string name="backup_undo_preserve_new_data_note">匯入後新建的遙控器、房間與設定將保持不變。</string>
+    <string name="backup_undo_conflicts_header">衝突與受保護資料</string>
+    <string name="backup_undo_conflicts_protected_note">匯入後已更動或刪除的項目將維持現狀，以保護目前資料。</string>
+    <string name="backup_undo_conflict_overwritten_edited">%1$s 在匯入後已編輯，將保留目前版本。</string>
+    <string name="backup_undo_conflict_overwritten_deleted">%1$s 在匯入後已刪除，不會重新還原。</string>
+    <string name="backup_undo_conflict_overwritten_missing_before">%1$s 缺少可讀的匯入前記錄，將保留目前版本。</string>
+    <string name="backup_undo_conflict_added_edited">%1$s 在匯入後已編輯，不會被移除。</string>
+    <string name="backup_undo_conflict_added_deleted">%1$s 在匯入後已被刪除。</string>
+    <string name="backup_undo_conflict_id_collision">%1$s 的 ID 已被其他遙控器使用，將保留目前資料。</string>
+    <string name="backup_undo_conflict_unreadable">%1$s 目前無法讀取，將維持現狀。</string>
+    <string name="backup_undo_conflict_room_in_use">房間「%1$s」仍有其他遙控器使用，將予以保留。</string>
+    <string name="backup_undo_conflict_room_removed">房間「%1$s」已被移除。</string>
+    <string name="backup_undo_conflict_preference_changed">%1$s 在匯入後已修改，將保留目前設定。</string>
+    <string name="backup_undo_pref_dynamic_colors">動態配色</string>
+    <string name="backup_undo_pref_pure_black">純黑背景</string>
+    <string name="backup_undo_pref_volume_key_mapping">音量鍵對應</string>
+    <string name="backup_undo_pref_home_card_subtitle">首頁卡片副標題</string>
+    <string name="backup_undo_nothing_safe">上次匯入的內容均已變動或移除，沒有可安全復原的項目，目前資料未受影響。</string>
+    <string name="backup_undo_legacy_unscoped_title">舊快照不支援自動復原</string>
+    <string name="backup_undo_legacy_unscoped_body">此復原快照未記錄上次匯入的具體變更範圍（記錄含 %1$d 個遙控器、%2$d 個房間）。為避免清空並覆寫現有資料，已停止自動復原。</string>
+    <string name="backup_undo_legacy_unscoped_error">舊版復原快照缺少可信的匯入變更範圍，無法自動復原。</string>
+    <string name="backup_undo_corrupted_title">復原快照已損壞</string>
+    <string name="backup_undo_corrupted_body">復原快照未通過完整性驗證，無法執行還原。目前資料未被修改。</string>
+    <string name="backup_undo_snapshot_corrupted">復原快照已損壞或不完整。</string>
+    <string name="backup_undo_uncommitted_title">快照與上次匯入記錄不一致</string>
+    <string name="backup_undo_uncommitted_body">目前快照無法對應已成功提交的匯入操作，為保護現有資料已阻止自動復原。</string>
+    <string name="backup_undo_snapshot_uncommitted">復原快照無法對應上次已提交的匯入操作。</string>
+    <string name="backup_undo_unavailable">目前沒有可復原的已提交匯入記錄。</string>
+    <string name="backup_undo_already_applied_or_changed">上次匯入已復原或已被新的匯入記錄取代。</string>
+    <string name="backup_undo_state_changed">準備復原期間資料已變動，請確認最新變更範圍後再試。</string>
+    <string name="backup_undo_failed">復原上次匯入失敗，目前資料未被修改。</string>
+    <string name="backup_undo_confirm">確認復原</string>
+    <string name="backup_undo_busy">正在復原…</string>
+    <plurals name="backup_undo_done_restored">
+        <item quantity="other">已還原 %1$d 個被覆寫的遙控器。</item>
+    </plurals>
+    <plurals name="backup_undo_done_removed">
+        <item quantity="other">已移除 %1$d 個本次匯入的遙控器。</item>
+    </plurals>
+    <plurals name="backup_undo_done_rooms">
+        <item quantity="other">已移除 %1$d 個匯入房間。</item>
+    </plurals>
+    <string name="backup_undo_done_preferences">已還原匯入前的偏好設定。</string>
+    <plurals name="backup_undo_done_protected">
+        <item quantity="other">已保護並略過 %1$d 個衝突項。</item>
+    </plurals>
+    <string name="backup_undo_done_summary_fallback">已復原上次匯入。</string>
+    <string name="backup_undo_list_join">%1$s、%2$s</string>
+</resources>

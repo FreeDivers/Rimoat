@@ -11,6 +11,7 @@ import androidx.activity.result.ActivityResultRegistryOwner
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.key
 import androidx.compose.ui.test.*
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.runtime.mutableStateOf
@@ -68,6 +69,7 @@ import java.io.File
 import java.io.IOException
 import java.io.OutputStream
 import java.nio.file.Files
+import java.util.TimeZone
 import java.util.concurrent.atomic.AtomicInteger
 
 @RunWith(RobolectricTestRunner::class)
@@ -1372,6 +1374,345 @@ class SettingsBackupRoborazziTest {
         return uri to opens
     }
 
+    @Test
+    fun undoLastImportShowsPreviewWithConflictsProtectsManualEditsAndZeroTransmissions() =
+        withFixedUndoTimeZone {
+        withIsolatedExportScreen { app, repo, fixture, _, _ ->
+            repo.clockForTest = { FIXED_UNDO_TIMESTAMP_MS }
+            val origTv = RemoteProfile(
+                id = "undo_orig_tv",
+                name = "原客厅电视",
+                category = DeviceCategory.TV,
+                room = "客厅",
+                buttons = listOf(RemoteButton("pwr", "电源", rawPattern = listOf(9000, 4500, 560)))
+            )
+            fixture.settings.setPureBlackBackground(false)
+            fixture.settings.setVolumeKeyMapping(false)
+            runBlocking {
+                repo.saveRemote(origTv)
+                repo.importBackupWithResult(
+                    backup = RemoteBackup(
+                        remotes = listOf(
+                            origTv.copy(name = "导入覆盖电视"),
+                            RemoteProfile(
+                                id = "undo_added_ac",
+                                name = "导入客房空调",
+                                category = DeviceCategory.AC,
+                                room = "导入客房",
+                                buttons = listOf(RemoteButton("pwr", "电源", rawPattern = listOf(9000, 4500, 560)))
+                            ),
+                            RemoteProfile(
+                                id = "undo_edited_fan",
+                                name = "导入卧室风扇",
+                                category = DeviceCategory.FAN,
+                                room = "客厅",
+                                buttons = listOf(RemoteButton("pwr", "电源", rawPattern = listOf(9000, 4500, 560)))
+                            )
+                        ),
+                        rooms = listOf("导入客房")
+                    ),
+                    choices = mapOf(origTv.id to ConflictChoice.OVERWRITE),
+                    preferences = PortablePreferences(pureBlack = true, volumeKeyMapping = true)
+                )
+                repo.updateName("undo_edited_fan", "手工修改风扇")
+                repo.saveRemote(
+                    RemoteProfile(
+                        id = "undo_post_new",
+                        name = "新建投影仪",
+                        category = DeviceCategory.PROJECTOR,
+                        room = "客厅",
+                        buttons = listOf(RemoteButton("pwr", "电源", rawPattern = listOf(9000, 4500, 560)))
+                    )
+                )
+            }
+            fixture.settings.setVolumeKeyMapping(false)
+            composeRule.waitForIdle()
+
+            val undoAction = app.getString(R.string.backup_undo_action_title)
+            composeRule.onNode(hasScrollAction()).performScrollToNode(hasText(undoAction))
+            composeRule.onNodeWithText(undoAction).performScrollTo().assertIsDisplayed()
+            captureUndoScreen("settings_row")
+
+            composeRule.onNodeWithText(undoAction).performClick()
+            awaitTransfer(fixture)
+
+            composeRule.onNode(
+                hasText(app.getString(R.string.backup_undo_dialog_title)) and hasAnyAncestor(isDialog())
+            ).assertIsDisplayed()
+            composeRule.onNodeWithText(app.getString(R.string.backup_undo_recoverable_header)).assertIsDisplayed()
+            composeRule.onNode(hasScrollAction() and hasAnyAncestor(isDialog()))
+                .performScrollToNode(hasText(app.getString(R.string.backup_undo_conflict_added_edited, "手工修改风扇")))
+            composeRule.onNodeWithText(app.getString(R.string.backup_undo_conflicts_header)).assertIsDisplayed()
+            composeRule.onNodeWithText(
+                app.getString(R.string.backup_undo_conflict_added_edited, "手工修改风扇")
+            ).assertIsDisplayed()
+            composeRule.onNodeWithText(app.getString(R.string.backup_undo_confirm)).assertIsDisplayed().assertIsEnabled()
+            captureUndoDialog("preview_conflicts")
+
+            composeRule.onNodeWithText(app.getString(R.string.backup_undo_confirm)).performClick()
+            awaitTransfer(fixture)
+
+            composeRule.onNode(isDialog()).assertDoesNotExist()
+            composeRule.onNodeWithText(undoAction).assertDoesNotExist()
+            assertEquals("原客厅电视", runBlocking { repo.getRemote(origTv.id) }?.name)
+            assertNull(runBlocking { repo.getRemote("undo_added_ac") })
+            assertEquals("手工修改风扇", runBlocking { repo.getRemote("undo_edited_fan") }?.name)
+            assertEquals("新建投影仪", runBlocking { repo.getRemote("undo_post_new") }?.name)
+            assertFalse("导入客房" in repo.rooms.value)
+            assertFalse(fixture.settings.pureBlackBackground.value)
+            assertFalse(fixture.settings.volumeKeyMapping.value)
+            assertEquals(0, fixture.settings.transmitterManager.mockTransmitter.transmitCount.value)
+            captureUndoScreen("after")
+        }
+        }
+
+    @Test
+    fun undoLastImportSurvivesFailedSecondImportProcessRecreationAndUndoRetry() = withFixedUndoTimeZone {
+        val app = RuntimeEnvironment.getApplication()
+        AppStrings.initialize(app)
+        val rootDir = Files.createTempDirectory("rimoat-settings-undo-restart-").toFile()
+        val filesDir = File(rootDir, "files").apply { mkdirs() }
+        val isolatedContext = object : ContextWrapper(app) {
+            override fun getFilesDir() = filesDir
+        }
+        val scope1 = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val repo1 = RemoteRepository(isolatedContext, scope1)
+        val scope2 = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        var repo2: RemoteRepository? = null
+        val picker = TestDocumentPicker()
+        val themePrefs = ThemePreferences(app)
+        themePrefs.setPureBlackBackground(false)
+
+        try {
+            repo1.clockForTest = { FIXED_UNDO_TIMESTAMP_MS }
+            runBlocking {
+                repo1.awaitLoaded()
+                repo1.saveRemote(
+                    RemoteProfile(
+                        id = "keep_base_tv",
+                        name = "旧客厅电视",
+                        category = DeviceCategory.TV,
+                        room = "客厅",
+                        buttons = listOf(RemoteButton("pwr", "电源", rawPattern = listOf(9000, 4500, 560)))
+                    )
+                )
+                repo1.importBackupWithResult(
+                    backup = RemoteBackup(
+                        remotes = listOf(
+                            RemoteProfile(
+                                id = "first_batch_ac",
+                                name = "第一批空调",
+                                category = DeviceCategory.AC,
+                                room = "一楼",
+                                buttons = listOf(RemoteButton("pwr", "电源", rawPattern = listOf(9000, 4500, 560)))
+                            )
+                        ),
+                        rooms = listOf("一楼")
+                    ),
+                    choices = emptyMap(),
+                    preferences = PortablePreferences(pureBlack = true)
+                )
+            }
+
+            val fixture1 = PageViewModelFixture(
+                repository = repo1,
+                transmitterManager = IrTransmitterManager(app, scope1),
+                themePreferences = themePrefs,
+                backupFiles = BackupFileStore(app)
+            )
+            val activeFixture = mutableStateOf(fixture1)
+            val generation = mutableStateOf(0)
+            composeRule.setContent {
+                IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                    CompositionLocalProvider(LocalActivityResultRegistryOwner provides picker) {
+                        key(generation.value) {
+                            SettingsScreen(
+                                viewModel = activeFixture.value.settings,
+                                onBack = {},
+                                backupViewModel = activeFixture.value.backup
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Second import fails via SQLite trigger and must preserve first import's undo record.
+            val db1 = repo1.openDatabaseForTest().openHelper.writableDatabase
+            db1.execSQL(
+                """CREATE TRIGGER reject_second_ui_import BEFORE INSERT ON remotes WHEN NEW.id = 'second_fail'
+                   BEGIN SELECT RAISE(ABORT, 'Import aborted'); END"""
+            )
+            val failingBackup = RemoteBackupCodec.encode(
+                listOf(
+                    RemoteProfile(
+                        id = "second_fail",
+                        name = "失败导入电视",
+                        category = DeviceCategory.TV,
+                        buttons = listOf(RemoteButton("pwr", "电源", rawPattern = listOf(9000, 4500, 560)))
+                    )
+                )
+            )
+            openImport(fixture1, picker, failingBackup)
+            composeRule.onNodeWithText(app.getString(R.string.migration_import_confirm)).performClick()
+            awaitTransfer(fixture1)
+            composeRule.onNodeWithText(app.getString(R.string.backup_import_failed)).assertIsDisplayed()
+            composeRule.onNodeWithText(app.getString(R.string.cancel)).performClick()
+            composeRule.waitForIdle()
+            db1.execSQL("DROP TRIGGER reject_second_ui_import")
+
+            // Simulate process recreation with a brand-new repository and ViewModel fixture on the same filesDir.
+            runBlocking { scope1.coroutineContext[Job]!!.cancelAndJoin() }
+            repo1.close()
+
+            val recreatedRepo = RemoteRepository(isolatedContext, scope2).also { repo2 = it }
+            runBlocking { recreatedRepo.awaitLoaded() }
+            val fixture2 = PageViewModelFixture(
+                repository = recreatedRepo,
+                transmitterManager = IrTransmitterManager(app, scope2),
+                themePreferences = themePrefs,
+                backupFiles = BackupFileStore(app)
+            )
+            composeRule.runOnIdle {
+                activeFixture.value = fixture2
+                generation.value = 1
+            }
+            composeRule.waitForIdle()
+
+            val undoAction = app.getString(R.string.backup_undo_action_title)
+            composeRule.onNode(hasScrollAction()).performScrollToNode(hasText(undoAction))
+            composeRule.onNodeWithText(undoAction).performScrollTo().assertIsDisplayed().performClick()
+            awaitTransfer(fixture2)
+            composeRule.onNode(
+                hasText(app.getString(R.string.backup_undo_dialog_title)) and hasAnyAncestor(isDialog())
+            ).assertIsDisplayed()
+
+            // First undo commit fails via SQLite trigger; dialog stays open with inline error and snapshot remains intact.
+            val db2 = recreatedRepo.openDatabaseForTest().openHelper.writableDatabase
+            db2.execSQL(
+                """CREATE TRIGGER reject_undo_delete BEFORE DELETE ON remotes WHEN OLD.id = 'first_batch_ac'
+                   BEGIN SELECT RAISE(ABORT, 'Undo interrupted'); END"""
+            )
+            composeRule.onNodeWithText(app.getString(R.string.backup_undo_confirm)).assertIsEnabled().performClick()
+            awaitTransfer(fixture2)
+            composeRule.onNodeWithText(app.getString(R.string.backup_undo_failed)).assertIsDisplayed()
+            assertEquals("第一批空调", runBlocking { recreatedRepo.getRemote("first_batch_ac") }?.name)
+            assertTrue(themePrefs.pureBlackBackground.value)
+            captureUndoDialog("failed_retry")
+
+            // Drop trigger and retry undo from the same dialog -> succeeds cleanly.
+            db2.execSQL("DROP TRIGGER reject_undo_delete")
+            composeRule.onNodeWithText(app.getString(R.string.backup_undo_confirm)).assertIsEnabled().performClick()
+            awaitTransfer(fixture2)
+
+            composeRule.onNode(isDialog()).assertDoesNotExist()
+            composeRule.onNodeWithText(undoAction).assertDoesNotExist()
+            assertNull(runBlocking { recreatedRepo.getRemote("first_batch_ac") })
+            assertEquals("旧客厅电视", runBlocking { recreatedRepo.getRemote("keep_base_tv") }?.name)
+            assertFalse("一楼" in recreatedRepo.rooms.value)
+            assertFalse(themePrefs.pureBlackBackground.value)
+            assertEquals(0, fixture2.settings.transmitterManager.mockTransmitter.transmitCount.value)
+        } finally {
+            runBlocking { scope1.coroutineContext[Job]!!.cancelAndJoin() }
+            repo1.close()
+            runBlocking { scope2.coroutineContext[Job]!!.cancelAndJoin() }
+            repo2?.close()
+            rootDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "zh-rCN-w320dp-h640dp-mdpi")
+    fun legacyUnscopedAndCorruptedSnapshotsAreBlockedAtLargeFont() = withFixedUndoTimeZone {
+        RuntimeEnvironment.setFontScale(2f)
+        withIsolatedExportScreen { app, repo, fixture, _, _ ->
+            val currentRemote = RemoteProfile(
+                id = "protected_current_tv",
+                name = "当前客厅电视",
+                category = DeviceCategory.TV,
+                room = "客厅",
+                buttons = listOf(RemoteButton("pwr", "电源", rawPattern = listOf(9000, 4500, 560)))
+            )
+            runBlocking { repo.saveRemote(currentRemote) }
+
+            // 1. Legacy unscoped snapshot without committed scope metadata.
+            val snapshotFile = File(repo.appFilesDir, "migration/before-import.json").apply {
+                parentFile!!.mkdirs()
+                writeText(
+                    RemoteBackupCodec.encodeRecoverySnapshot(
+                        RemoteBackup(
+                            exportedAt = FIXED_UNDO_TIMESTAMP_MS,
+                            remotes = listOf(currentRemote.copy(id = "old_snapshot_only", name = "旧快照遥控器")),
+                            rooms = listOf("旧房间")
+                        )
+                    )
+                )
+            }
+            runBlocking { repo.refreshUndoImportStatus() }
+            composeRule.waitForIdle()
+
+            val undoAction = app.getString(R.string.backup_undo_action_title)
+            composeRule.onNode(hasScrollAction()).performScrollToNode(hasText(undoAction))
+            composeRule.onNodeWithText(undoAction).performScrollTo().assertIsDisplayed().performClick()
+            awaitTransfer(fixture)
+
+            assertEquals(2f, ShadowDialog.getLatestDialog().context.resources.configuration.fontScale, 0f)
+            composeRule.onNodeWithText(app.getString(R.string.backup_undo_legacy_unscoped_title)).assertIsDisplayed()
+            composeRule.onNodeWithText(app.getString(R.string.backup_undo_confirm)).assertDoesNotExist()
+            composeRule.onNodeWithText(app.getString(R.string.screen_done)).assertIsDisplayed().assertIsEnabled()
+            captureUndoDialog("legacy_large_font")
+
+            composeRule.onNodeWithText(app.getString(R.string.screen_done)).performClick()
+            composeRule.waitForIdle()
+            assertEquals(listOf(currentRemote.id), repo.remotes.value.map { it.id })
+
+            // 2. Corrupted snapshot is also blocked while protecting current data.
+            snapshotFile.writeText("{corrupted-snapshot")
+            runBlocking { repo.refreshUndoImportStatus() }
+            composeRule.waitForIdle()
+
+            composeRule.onNodeWithText(undoAction).performScrollTo().assertIsDisplayed().performClick()
+            awaitTransfer(fixture)
+
+            composeRule.onNodeWithText(app.getString(R.string.backup_undo_corrupted_title)).assertIsDisplayed()
+            composeRule.onNodeWithText(app.getString(R.string.backup_undo_confirm)).assertDoesNotExist()
+            composeRule.onNodeWithText(app.getString(R.string.screen_done)).assertIsDisplayed().assertIsEnabled()
+            captureUndoDialog("corrupted_large_font")
+
+            composeRule.onNodeWithText(app.getString(R.string.screen_done)).performClick()
+            composeRule.waitForIdle()
+            assertEquals(listOf(currentRemote.id), repo.remotes.value.map { it.id })
+            assertEquals(0, fixture.settings.transmitterManager.mockTransmitter.transmitCount.value)
+        }
+    }
+
+    private fun withFixedUndoTimeZone(block: () -> Unit) {
+        val original = TimeZone.getDefault()
+        TimeZone.setDefault(TimeZone.getTimeZone("Asia/Shanghai"))
+        try {
+            block()
+        } finally {
+            TimeZone.setDefault(original)
+        }
+    }
+
+    private fun captureUndoDialog(name: String) {
+        screenshotDifferences.collectScreenshotDifference {
+            composeRule.onNode(isDialog()).captureToImage().asAndroidBitmap().captureRoboImage(
+                "src/test/screenshots/undo_import_$name.webp",
+                roborazziOptions = screenshotOptions
+            )
+        }
+    }
+
+    private fun captureUndoScreen(name: String) {
+        screenshotDifferences.collectScreenshotDifference {
+            composeRule.onRoot().captureRoboImage(
+                "src/test/screenshots/undo_import_$name.webp",
+                roborazziOptions = screenshotOptions
+            )
+        }
+    }
+
     private fun captureExportResolution(name: String) {
         screenshotDifferences.collectScreenshotDifference {
             composeRule.onNode(isDialog()).captureToImage().asAndroidBitmap().captureRoboImage(
@@ -1430,5 +1771,9 @@ class SettingsBackupRoborazziTest {
                 activityResultRegistry.dispatchResult(checkNotNull(pendingRequestCode), uri)
             )
         }
+    }
+
+    private companion object {
+        const val FIXED_UNDO_TIMESTAMP_MS = 1_767_268_800_000L
     }
 }
