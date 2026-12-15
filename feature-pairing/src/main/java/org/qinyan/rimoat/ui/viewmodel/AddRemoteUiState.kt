@@ -2,11 +2,29 @@ package org.qinyan.rimoat.ui.viewmodel
 
 import org.qinyan.rimoat.i18n.ErrorAction
 import org.qinyan.rimoat.i18n.UiText
+import org.qinyan.rimoat.data.AcAction
+import org.qinyan.rimoat.data.AcSettings
 import org.qinyan.rimoat.data.RemoteButton
 import org.qinyan.rimoat.data.db.IrBrand
 import org.qinyan.rimoat.data.db.IrCategory
 import org.qinyan.rimoat.data.db.IrRemoteModel
 import org.qinyan.rimoat.ui.screens.BrandIndexGroup
+
+enum class AcTrialStatus {
+    INITIAL,
+    SENT_UNCONFIRMED,
+    CONFIRMED_EFFECTIVE,
+    NO_RESPONSE,
+    SIMULATED
+}
+
+data class AcTrialDisplayState(
+    val settings: AcSettings,
+    val status: AcTrialStatus = AcTrialStatus.INITIAL,
+    val simulated: Boolean = false,
+    val lastAction: AcAction? = null,
+    val lastTargetSettings: AcSettings? = null
+)
 
 @kotlinx.serialization.Serializable
 enum class AddRemoteStep {
@@ -52,6 +70,7 @@ data class AddRemoteUiState(
     val pendingNoResponseButton: RemoteButton? = null,
     val canUndoFeedback: Boolean = false,
     val canRestoreCandidates: Boolean = false,
+    val acTrialState: AcTrialDisplayState? = null,
     val sessionRevision: Int = 0
 ) {
     val verifiedCount: Int

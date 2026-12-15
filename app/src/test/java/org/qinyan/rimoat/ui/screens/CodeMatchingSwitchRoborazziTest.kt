@@ -23,8 +23,10 @@ import org.qinyan.rimoat.hardware.IrTransmitterManager
 import org.qinyan.rimoat.hardware.IrSignal
 import org.qinyan.rimoat.hardware.TransmissionReceipt
 import org.qinyan.rimoat.i18n.AppStrings
+import org.qinyan.rimoat.i18n.labelRes
 import org.qinyan.rimoat.i18n.localizedButtonLabel
 import org.qinyan.rimoat.ui.theme.IrRemoteTheme
+import org.qinyan.rimoat.ui.viewmodel.AcTrialStatus
 import org.qinyan.rimoat.ui.viewmodel.AddRemoteStep
 import org.qinyan.rimoat.ui.viewmodel.AddRemoteViewModel
 import org.qinyan.rimoat.ui.viewmodel.PairingCandidateStatus
@@ -564,6 +566,353 @@ class CodeMatchingSwitchRoborazziTest {
             }
             compose.onRoot().captureRoboImage(
                 "src/test/screenshots/code_matching_feedback_narrow_large.webp",
+                roborazziOptions = screenshotOptions
+            )
+        } finally {
+            RuntimeEnvironment.setFontScale(1f)
+            compose.runOnIdle { store.clear() }
+            manager.release()
+            scope.cancel()
+            repo.close()
+        }
+    }
+
+    private fun createAcWizardFixture(): Triple<IrBrand, IrCatalog, MutableList<Pair<AcSettings, AcAction>>> {
+        val category = IrCategory(2, "空调", "Air conditioner", "ac")
+        val brand = IrBrand(20, "示例空调", "ExampleAC", "shilikongtiao", 2)
+        val models = listOf(
+            IrRemoteModel("ac_1", 2, "空调", 20, "示例空调", "ExampleAC", 1, "方案1", 6),
+            IrRemoteModel("ac_2", 2, "空调", 20, "示例空调", "ExampleAC", 2, "方案2", 6)
+        )
+        val encodedCalls = mutableListOf<Pair<AcSettings, AcAction>>()
+        val encoder = object : AcSignalEncoder {
+            override suspend fun protocolFor(sourceRemoteId: String): Int? = when (sourceRemoteId) {
+                "ac_1" -> 628
+                "ac_2" -> 637
+                else -> null
+            }
+
+            override suspend fun supportedModes(protocol: Int): List<AcMode> =
+                listOf(AcMode.COOL, AcMode.HEAT, AcMode.FAN)
+
+            override suspend fun supportsAction(protocol: Int, settings: AcSettings, action: AcAction): Boolean =
+                !((action == AcAction.TEMP_UP || action == AcAction.TEMP_DOWN) && settings.mode == AcMode.FAN)
+
+            override suspend fun encode(protocol: Int, settings: AcSettings, action: AcAction): List<IrSignal.Raw> {
+                encodedCalls += settings to action
+                val marker = protocol * 10_000 +
+                    (if (settings.powerOn) 1_000 else 0) +
+                    settings.temperature * 10 +
+                    (settings.counter and 1)
+                return listOf(IrSignal.Raw(38000, intArrayOf(9000, 4500, marker)))
+            }
+        }
+        fun acButtonsFor(remoteId: String): List<RemoteButton> = listOf(
+            RemoteButton("${remoteId}_power_on", "开机", key = ButtonKey.POWER_ON, iconName = "power",
+                sourceKeyType = AcAction.POWER_ON.keyType, acAction = AcAction.POWER_ON, rawPattern = listOf(9000, 4500, 560)),
+            RemoteButton("${remoteId}_temp_up", "升温", key = ButtonKey.TEMPERATURE_UP, iconName = "keyboard_arrow_up",
+                sourceKeyType = AcAction.TEMP_UP.keyType, acAction = AcAction.TEMP_UP, rawPattern = listOf(9000, 4500, 561)),
+            RemoteButton("${remoteId}_power_off", "关机", key = ButtonKey.POWER_OFF, iconName = "power",
+                sourceKeyType = AcAction.POWER_OFF.keyType, acAction = AcAction.POWER_OFF, rawPattern = listOf(9000, 4500, 562)),
+            RemoteButton("${remoteId}_temp_down", "降温", key = ButtonKey.TEMPERATURE_DOWN, iconName = "keyboard_arrow_down",
+                sourceKeyType = AcAction.TEMP_DOWN.keyType, acAction = AcAction.TEMP_DOWN, rawPattern = listOf(9000, 4500, 563)),
+            RemoteButton("${remoteId}_mode", "模式", key = ButtonKey.MODE, iconName = "tune",
+                sourceKeyType = AcAction.MODE.keyType, acAction = AcAction.MODE, rawPattern = listOf(9000, 4500, 564)),
+            RemoteButton("${remoteId}_fan", "风速", key = ButtonKey.FAN_SPEED, iconName = "air",
+                sourceKeyType = AcAction.FAN.keyType, acAction = AcAction.FAN, rawPattern = listOf(9000, 4500, 565))
+        )
+        val catalog = object : IrCatalog {
+            override suspend fun getCategories() = listOf(category)
+            override suspend fun getCategoriesForBrand(brandIdx: Int) = listOf(category)
+            override suspend fun getBrandsForCategory(categoryId: Int, searchQuery: String) = listOf(brand)
+            override suspend fun getRemotesForBrand(categoryId: Int, brandIdx: Int) = models
+            override suspend fun getTestKeysForRemote(remoteId: String) = acButtonsFor(remoteId).let { it[0] to it[1] }
+            override suspend fun buildRemoteProfile(model: IrRemoteModel, customName: String?) =
+                RemoteProfile(
+                    id = "saved_${model.remoteId}",
+                    name = customName?.takeIf { it.isNotBlank() } ?: model.modelName,
+                    category = DeviceCategory.AC,
+                    sourceRemoteId = model.remoteId,
+                    acProtocolId = encoder.protocolFor(model.remoteId),
+                    buttons = acButtonsFor(model.remoteId)
+                )
+            override suspend fun initialAcTrialSettings(model: IrRemoteModel): AcSettings? =
+                if (encoder.protocolFor(model.remoteId) != null) AcSettings() else null
+            override suspend fun prepareAcTrialStep(
+                model: IrRemoteModel,
+                button: RemoteButton,
+                currentSettings: AcSettings
+            ): AcTrialStepResult = prepareStatefulAcTrialStep(
+                encoder = encoder,
+                protocol = checkNotNull(encoder.protocolFor(model.remoteId)),
+                base = currentSettings,
+                action = checkNotNull(button.acAction)
+            )
+        }
+        return Triple(brand, catalog, encodedCalls)
+    }
+
+    @Test
+    fun acPairingDisplaysTargetSettingDistinguishesConfirmationHandlesRetryUpperBoundDemoAndCandidateSwitch() {
+        AppStrings.initialize(app)
+        val tempDir = Files.createTempDirectory("roborazzi_ac_pairing_").toFile()
+        val isolatedContext = object : android.content.ContextWrapper(app) {
+            override fun getApplicationContext(): android.content.Context = this
+            override fun getFilesDir() = tempDir
+            override fun getDatabasePath(name: String) = java.io.File(tempDir, "db/$name").apply { parentFile?.mkdirs() }
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val store = ViewModelStore()
+        val (brand, catalog, encodedCalls) = createAcWizardFixture()
+        val manager = IrTransmitterManager(isolatedContext, scope)
+        val repo = RemoteRepository(isolatedContext, scope)
+        val transmitted = mutableListOf<List<IrSignal>>()
+        val vm = AddRemoteViewModel(catalog, repo, manager, initialBrand = brand) { signals, _ ->
+            transmitted += signals
+            Result.success(TransmissionReceipt(simulated = manager.forceMockMode.value))
+        }.also { store.put("ac_wizard", it) }
+
+        try {
+            compose.setContent {
+                IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                    AddRemoteScreen(viewModel = vm, onBack = {}, onRemoteCreated = {})
+                }
+            }
+            compose.waitUntil(5_000) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                vm.uiState.value.step == AddRemoteStep.WIZARD && !vm.uiState.value.isLoading
+            }
+            compose.waitForIdle()
+
+            val coolLabel = app.getString(AcMode.COOL.labelRes)
+            val autoFanLabel = app.getString(R.string.control_fan_label, app.getString(AcFanSpeed.AUTO.labelRes))
+            fun currentOnText(temp: Int) = app.getString(R.string.pairing_ac_trial_current_on, temp, coolLabel, autoFanLabel)
+            fun targetOnText(temp: Int) = app.getString(R.string.pairing_ac_trial_target_on, temp, coolLabel, autoFanLabel)
+
+            val buttons = vm.uiState.value.allPreviewButtons
+            val tempUpLabel = localizedButtonLabel(buttons.single { it.acAction == AcAction.TEMP_UP }, app)
+            val tempDownLabel = localizedButtonLabel(buttons.single { it.acAction == AcAction.TEMP_DOWN }, app)
+            val powerOffLabel = localizedButtonLabel(buttons.single { it.acAction == AcAction.POWER_OFF }, app)
+            val nextLabel = app.getString(R.string.screen_next_code)
+            val prevLabel = app.getString(R.string.screen_previous_code)
+
+            // Initial display shows 26°C baseline with 0 transmissions.
+            assertEquals(0, transmitted.size)
+            compose.onNodeWithTag("pairing_ac_trial_status")
+                .assertIsDisplayed()
+                .assertTextEquals(app.getString(R.string.pairing_ac_trial_status_initial))
+            compose.onNodeWithTag("pairing_ac_trial_summary")
+                .assertIsDisplayed()
+                .assertTextEquals(currentOnText(26))
+            compose.onRoot().captureRoboImage(
+                "src/test/screenshots/code_matching_ac_trial_initial.webp",
+                roborazziOptions = screenshotOptions
+            )
+
+            // 1. Tap Temp Up -> encodes 27°C, shows Sent awaiting confirmation (not confirmed yet).
+            compose.onNodeWithContentDescription(tempUpLabel).performClick()
+            compose.waitUntil(5_000) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                transmitted.size == 1 && !vm.uiState.value.isSendingTest && vm.uiState.value.canConfirmTest
+            }
+            compose.waitForIdle()
+            assertEquals(27, encodedCalls.last().first.temperature)
+            assertEquals(628 * 10_000 + 1_000 + 27 * 10 + 0, (transmitted.last().single() as IrSignal.Raw).patternMicros[2])
+            compose.onNodeWithTag("pairing_ac_trial_status")
+                .assertTextEquals(app.getString(R.string.pairing_ac_trial_status_sent))
+            compose.onNodeWithTag("pairing_ac_trial_summary")
+                .assertTextEquals(targetOnText(27))
+            compose.onRoot().captureRoboImage(
+                "src/test/screenshots/code_matching_ac_trial_sent_unconfirmed.webp",
+                roborazziOptions = screenshotOptions
+            )
+
+            // Confirm Responded -> status clearly updates to Confirmed effective without extra transmit.
+            compose.onNodeWithText(app.getString(R.string.screen_responded)).performClick()
+            compose.waitForIdle()
+            assertEquals(1, transmitted.size)
+            compose.onNodeWithTag("pairing_ac_trial_status")
+                .assertTextEquals(app.getString(R.string.pairing_ac_trial_status_confirmed))
+            compose.onNodeWithTag("pairing_ac_trial_summary")
+                .assertTextEquals(targetOnText(27))
+            compose.onRoot().captureRoboImage(
+                "src/test/screenshots/code_matching_ac_trial_confirmed.webp",
+                roborazziOptions = screenshotOptions
+            )
+
+            // 2. Tap Temp Up again -> 28°C, then Temp Down -> 27°C (checks 27, 28, 27°C sequence).
+            compose.onNodeWithContentDescription(tempUpLabel).performClick()
+            compose.waitUntil(5_000) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                transmitted.size == 2 && !vm.uiState.value.isSendingTest
+            }
+            compose.waitForIdle()
+            compose.onNodeWithTag("pairing_ac_trial_summary").assertTextEquals(targetOnText(28))
+
+            compose.onNodeWithContentDescription(tempDownLabel).performClick()
+            compose.waitUntil(5_000) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                transmitted.size == 3 && !vm.uiState.value.isSendingTest
+            }
+            compose.waitForIdle()
+            assertEquals(listOf(27, 28, 27), encodedCalls.map { it.first.temperature })
+            assertEquals(listOf(0, 1, 0), encodedCalls.map { it.first.counter })
+            compose.onNodeWithTag("pairing_ac_trial_summary").assertTextEquals(targetOnText(27))
+
+            // 3. Mark No response on 27°C -> reverts displayed baseline to 28°C and allows Retry.
+            compose.onNodeWithText(app.getString(R.string.screen_no_response)).performClick()
+            compose.waitForIdle()
+            compose.onNodeWithTag("pairing_ac_trial_status")
+                .assertTextEquals(app.getString(R.string.pairing_ac_trial_status_no_response))
+            compose.onNodeWithTag("pairing_ac_trial_summary")
+                .assertTextEquals(currentOnText(28))
+            compose.onNodeWithTag("pairing_retry_no_response").assertIsDisplayed().performClick()
+            compose.waitUntil(5_000) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                transmitted.size == 4 && !vm.uiState.value.isSendingTest && vm.uiState.value.canConfirmTest
+            }
+            compose.waitForIdle()
+            assertEquals(27, encodedCalls.last().first.temperature)
+            assertEquals(1, encodedCalls.last().first.counter)
+            compose.onNodeWithTag("pairing_ac_trial_summary").assertTextEquals(targetOnText(27))
+            compose.onNodeWithText(app.getString(R.string.screen_responded)).performClick()
+            compose.waitForIdle()
+
+            // 4. Step up to 30°C upper bound -> Temp Up disables and sends nothing further.
+            repeat(3) { step ->
+                val expectedCount = 5 + step
+                compose.onNodeWithContentDescription(tempUpLabel).performClick()
+                compose.waitUntil(5_000) {
+                    Shadows.shadowOf(Looper.getMainLooper()).idle()
+                    transmitted.size == expectedCount && !vm.uiState.value.isSendingTest
+                }
+                compose.waitForIdle()
+            }
+            assertEquals(30, encodedCalls.last().first.temperature)
+            compose.onNodeWithTag("pairing_ac_trial_summary").assertTextEquals(targetOnText(30))
+            compose.onNodeWithContentDescription(tempUpLabel).assertIsNotEnabled()
+            assertEquals(7, transmitted.size)
+
+            // 5. Tap Power Off -> encodes powerOn=false and shows Target setting: Off.
+            compose.onNodeWithContentDescription(powerOffLabel).performClick()
+            compose.waitUntil(5_000) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                transmitted.size == 8 && !vm.uiState.value.isSendingTest
+            }
+            compose.waitForIdle()
+            assertFalse(encodedCalls.last().first.powerOn)
+            compose.onNodeWithTag("pairing_ac_trial_summary")
+                .assertTextEquals(app.getString(R.string.pairing_ac_trial_target_off))
+
+            // 6. Switch to candidate 2 (starts fresh at 26°C, 0 auto-transmits), then back to candidate 1 (restores Off).
+            compose.onNodeWithContentDescription(nextLabel).performClick()
+            compose.waitUntil(5_000) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                vm.uiState.value.currentRemote?.remoteId == "ac_2" && !vm.uiState.value.isLoading
+            }
+            compose.waitForIdle()
+            assertEquals(8, transmitted.size)
+            compose.onNodeWithTag("pairing_ac_trial_status")
+                .assertTextEquals(app.getString(R.string.pairing_ac_trial_status_initial))
+            compose.onNodeWithTag("pairing_ac_trial_summary").assertTextEquals(currentOnText(26))
+
+            compose.onNodeWithContentDescription(prevLabel).performClick()
+            compose.waitUntil(5_000) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                vm.uiState.value.currentRemote?.remoteId == "ac_1" && !vm.uiState.value.isLoading
+            }
+            compose.waitForIdle()
+            assertEquals(8, transmitted.size)
+            compose.onNodeWithTag("pairing_ac_trial_summary")
+                .assertTextEquals(app.getString(R.string.pairing_ac_trial_target_off))
+
+            // 7. Demo channel isolates state (starts at 26°C, shows simulated status, cannot confirm, 0 auto-transmits).
+            compose.runOnIdle { manager.setForceMockMode(true) }
+            compose.waitUntil(5_000) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                vm.uiState.value.acTrialState?.simulated == true
+            }
+            compose.waitForIdle()
+            assertEquals(8, transmitted.size)
+            compose.onNodeWithTag("pairing_ac_trial_status")
+                .assertTextEquals(app.getString(R.string.pairing_ac_trial_status_initial_demo))
+            compose.onNodeWithTag("pairing_ac_trial_summary").assertTextEquals(currentOnText(26))
+
+            compose.onNodeWithContentDescription(tempUpLabel).performClick()
+            compose.waitUntil(5_000) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                transmitted.size == 9 && !vm.uiState.value.isSendingTest
+            }
+            compose.waitForIdle()
+            assertEquals(27, encodedCalls.last().first.temperature)
+            assertFalse(vm.uiState.value.canConfirmTest)
+            assertEquals(AcTrialStatus.SIMULATED, vm.uiState.value.acTrialState?.status)
+            compose.onNodeWithTag("pairing_ac_trial_status")
+                .assertTextEquals(app.getString(R.string.pairing_ac_trial_status_simulated))
+            compose.onNodeWithTag("pairing_ac_trial_summary").assertTextEquals(targetOnText(27))
+            compose.onRoot().captureRoboImage(
+                "src/test/screenshots/code_matching_ac_trial_demo.webp",
+                roborazziOptions = screenshotOptions
+            )
+
+            // Switch back to real channel -> restores real candidate state with 0 auto-transmits.
+            compose.runOnIdle { manager.setForceMockMode(false) }
+            compose.waitUntil(5_000) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                vm.uiState.value.acTrialState?.simulated == false
+            }
+            compose.waitForIdle()
+            assertEquals(9, transmitted.size)
+            compose.onNodeWithTag("pairing_ac_trial_summary")
+                .assertTextEquals(app.getString(R.string.pairing_ac_trial_target_off))
+        } finally {
+            compose.runOnIdle { store.clear() }
+            manager.release()
+            scope.cancel()
+            repo.close()
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "zh-rCN-w320dp-h640dp-port-mdpi")
+    fun acPairingTrialSummaryRemainsReadableAtNarrowWidthAndDoubleFontScale() {
+        RuntimeEnvironment.setFontScale(2f)
+        AppStrings.initialize(app)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val store = ViewModelStore()
+        val (brand, catalog, _) = createAcWizardFixture()
+        val manager = IrTransmitterManager(app, scope)
+        val repo = RemoteRepository(app, scope)
+        val vm = AddRemoteViewModel(catalog, repo, manager, initialBrand = brand) { _, _ ->
+            Result.success(TransmissionReceipt(simulated = false))
+        }.also { store.put("ac_narrow", it) }
+
+        try {
+            compose.setContent {
+                IrRemoteTheme(darkTheme = true, dynamicColor = false) {
+                    AddRemoteScreen(viewModel = vm, onBack = {}, onRemoteCreated = {})
+                }
+            }
+            compose.waitUntil(5_000) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                vm.uiState.value.step == AddRemoteStep.WIZARD && !vm.uiState.value.isLoading
+            }
+            compose.waitForIdle()
+            val tempUpLabel = localizedButtonLabel(
+                vm.uiState.value.allPreviewButtons.single { it.acAction == AcAction.TEMP_UP },
+                app
+            )
+            compose.onNodeWithContentDescription(tempUpLabel).performClick()
+            compose.waitUntil(5_000) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                vm.uiState.value.canConfirmTest && !vm.uiState.value.isSendingTest
+            }
+            compose.waitForIdle()
+            compose.onNodeWithTag("pairing_ac_trial_status").assertIsDisplayed()
+            compose.onNodeWithTag("pairing_ac_trial_summary").assertIsDisplayed()
+            compose.onRoot().captureRoboImage(
+                "src/test/screenshots/code_matching_ac_trial_narrow_large.webp",
                 roborazziOptions = screenshotOptions
             )
         } finally {

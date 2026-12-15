@@ -10,6 +10,7 @@ import org.qinyan.rimoat.data.RemoteButton
 import org.qinyan.rimoat.data.db.IrBrand
 import org.qinyan.rimoat.data.db.IrCatalog
 import org.qinyan.rimoat.data.db.IrCategory
+import org.qinyan.rimoat.data.db.IrRemoteModel
 import org.qinyan.rimoat.i18n.ErrorAction
 import org.qinyan.rimoat.i18n.R
 import org.qinyan.rimoat.i18n.UiText
@@ -25,7 +26,10 @@ internal class PairingModelSelection(
     private val progressStore: PairingProgressStore,
     private val onRetry: (() -> Unit) -> Unit,
     private val checkpoint: () -> Unit,
-    private val clearFeedback: () -> Unit
+    private val clearFeedback: () -> Unit,
+    private val prepareAcTrial: suspend (IrRemoteModel, List<RemoteButton>) -> Unit = { _, _ -> },
+    private val currentAcTrialState: (IrRemoteModel, List<RemoteButton>) -> AcTrialDisplayState? = { _, _ -> null },
+    private val onFeedbackUndone: (remoteId: String, sequence: Long) -> Unit = { _, _ -> }
 ) {
     private val modelCache = PairingModelCache(irDbRepository)
     private var pendingModelIndex: Int? = null
@@ -146,8 +150,9 @@ internal class PairingModelSelection(
                 val (primaryKey, secondaryKey, previewKeys) = prepared
 
                 val defaultName = UiText.resource(R.string.screen_default_remote_name, brand.displayText, category.displayText)
-                if (epoch != loadEpoch) return@launch
                 val allKeys = mergeModelPairingButtons(primaryKey, secondaryKey, previewKeys)
+                prepareAcTrial(firstRemote, allKeys)
+                if (epoch != loadEpoch) return@launch
                 val eval = progressStore.evaluateSession(
                     categoryId = category.id,
                     brandIdx = brand.brandIdx,
@@ -157,6 +162,7 @@ internal class PairingModelSelection(
                     loadedButtonsByRemote = modelCache.loadedButtons,
                     signalGroupsByRemote = modelCache.allSignalGroups
                 )
+                val acTrial = currentAcTrialState(firstRemote, allKeys)
                 finishLoading()
                 uiState.update {
                     it.copy(
@@ -180,6 +186,7 @@ internal class PairingModelSelection(
                         pendingNoResponseButton = null,
                         canUndoFeedback = eval.canUndoFeedback,
                         canRestoreCandidates = eval.canRestoreCandidates,
+                        acTrialState = acTrial,
                         testedButton = null,
                         canConfirmTest = false,
                         isLoading = false,
@@ -250,6 +257,7 @@ internal class PairingModelSelection(
         if (state.isSendingTest || state.isSaving || busy || state.isLoading) return false
         val undone = progressStore.undoLastFeedback(state, modelCache.loadedButtons) ?: return false
         clearFeedback()
+        onFeedbackUndone(undone.remoteId, undone.sequence)
         uiState.update {
             it.copy(
                 testedButton = null,
@@ -277,18 +285,19 @@ internal class PairingModelSelection(
         return true
     }
 
-    private fun applyPreparedModel(newIndex: Int, remoteId: String, data: PreparedModelData) {
+    private fun applyPreparedModel(newIndex: Int, model: IrRemoteModel, data: PreparedModelData) {
         val allKeys = mergeModelPairingButtons(
             data.primaryTestKey,
             data.secondaryTestKey,
             data.allPreviewButtons
         )
+        val acTrial = currentAcTrialState(model, allKeys)
         uiState.update { state ->
             val eval = progressStore.evaluateSession(
                 categoryId = state.selectedCategory?.id,
                 brandIdx = state.selectedBrand?.brandIdx,
                 remotes = state.remotes,
-                currentRemoteId = remoteId,
+                currentRemoteId = model.remoteId,
                 currentButtons = allKeys,
                 loadedButtonsByRemote = modelCache.loadedButtons,
                 signalGroupsByRemote = modelCache.allSignalGroups
@@ -306,6 +315,7 @@ internal class PairingModelSelection(
                 pendingNoResponseButton = null,
                 canUndoFeedback = eval.canUndoFeedback,
                 canRestoreCandidates = eval.canRestoreCandidates,
+                acTrialState = acTrial,
                 testedButton = null,
                 canConfirmTest = false,
                 primaryTestKey = data.primaryTestKey,
@@ -334,7 +344,7 @@ internal class PairingModelSelection(
         clearFeedback()
         modelCache[model.remoteId]?.let { cached ->
             cancelLoad()
-            applyPreparedModel(newIndex, model.remoteId, cached)
+            applyPreparedModel(newIndex, model, cached)
             return
         }
 
@@ -343,9 +353,15 @@ internal class PairingModelSelection(
         loadJob = scope.launch {
             try {
                 val prepared = modelCache.prepare(model, remotes)
+                val allKeys = mergeModelPairingButtons(
+                    prepared.primaryTestKey,
+                    prepared.secondaryTestKey,
+                    prepared.allPreviewButtons
+                )
+                prepareAcTrial(model, allKeys)
                 if (epoch != loadEpoch) return@launch
                 finishLoading()
-                applyPreparedModel(newIndex, model.remoteId, prepared)
+                applyPreparedModel(newIndex, model, prepared)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
