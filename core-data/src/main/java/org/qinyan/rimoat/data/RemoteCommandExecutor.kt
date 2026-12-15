@@ -73,6 +73,21 @@ data class RemoteAcBaseStamp(
 }
 
 @Serializable
+enum class AcSettingProvenance {
+    INITIAL_DEFAULT,
+    REAL_SENT,
+    LOCALLY_CALIBRATED,
+    SENT_PENDING_SAVE,
+    PENDING_CONFIRMATION,
+    SIMULATED
+}
+
+data class AcRealSendRecord(
+    val settings: AcSettings,
+    val sentAtEpochMs: Long
+)
+
+@Serializable
 data class RemoteCommandRecord(
     val label: String = "",
     val sentAt: Long = 0,
@@ -85,7 +100,11 @@ data class RemoteCommandRecord(
     val acStateUncertain: Boolean = false,
     val uncertainAcBaseStamp: RemoteAcBaseStamp? = null,
     val toggles: Map<String, Int> = emptyMap(),
-    val buttonId: String? = null
+    val buttonId: String? = null,
+    val lastRealAcSettings: AcSettings? = null,
+    val lastRealAcSentAt: Long = 0L,
+    val lastRealAcIdentity: RemoteAcBaseStamp? = null,
+    val demoSentAt: Long = 0L
 )
 
 data class PendingAcSave(
@@ -101,8 +120,35 @@ data class ResolvedAcControlState(
     val settings: AcSettings,
     val realSettings: AcSettings,
     val pendingSave: Boolean,
-    val pendingConfirmation: Boolean
+    val pendingConfirmation: Boolean,
+    val provenance: AcSettingProvenance = AcSettingProvenance.INITIAL_DEFAULT,
+    val realProvenance: AcSettingProvenance = AcSettingProvenance.INITIAL_DEFAULT,
+    val provenanceTimestampEpochMs: Long = 0L,
+    val realProvenanceTimestampEpochMs: Long = 0L,
+    val lastRealSend: AcRealSendRecord? = null,
+    val hasSimulatedChanges: Boolean = false,
+    val simulatedSentAtEpochMs: Long = 0L
 )
+
+private fun resolvePersistedRealSend(
+    profile: RemoteProfile,
+    validJournalRealSend: AcRealSendRecord?
+): AcRealSendRecord? {
+    val persisted = profile.acSettings
+    return when (persisted.settingOrigin) {
+        AcSettingOrigin.REAL_SEND -> {
+            val sentAt = persisted.lastRealSentAtEpochMs.takeIf { it > 0L }
+                ?: profile.lastSentAt.takeIf { it > 0L }
+                ?: 0L
+            if (sentAt > 0L) AcRealSendRecord(persisted, sentAt) else validJournalRealSend
+        }
+        AcSettingOrigin.LOCAL_CALIBRATION -> validJournalRealSend
+        AcSettingOrigin.DEFAULT -> {
+            if (profile.lastSentAt > 0L) AcRealSendRecord(persisted, profile.lastSentAt)
+            else null
+        }
+    }
+}
 
 /** Shared effective AC state resolution for the command executor, foreground panel, and widgets. */
 fun resolveAcControlState(
@@ -117,7 +163,9 @@ fun resolveAcControlState(
             settings = AcSettings(),
             realSettings = AcSettings(),
             pendingSave = false,
-            pendingConfirmation = false
+            pendingConfirmation = false,
+            provenance = if (simulated) AcSettingProvenance.SIMULATED else AcSettingProvenance.INITIAL_DEFAULT,
+            realProvenance = AcSettingProvenance.INITIAL_DEFAULT
         )
     }
     val validInMemoryPending = pendingSave?.takeIf { pending ->
@@ -132,25 +180,104 @@ fun resolveAcControlState(
     } else null
     val realSettings = validInMemoryPending?.settings ?: validJournalPending ?: profile.acSettings
     val hasPendingSave = validInMemoryPending != null || validJournalPending != null
+    val isStatefulAc = !profile.useStaticAcButtons && profile.acProtocolId != null
     val uncertain = !simulated &&
         !hasPendingSave &&
-        !profile.useStaticAcButtons &&
-        profile.acProtocolId != null &&
+        isStatefulAc &&
         record?.acStateUncertain == true &&
         (record.uncertainAcBaseStamp == null || record.uncertainAcBaseStamp.matches(profile))
-    val effectiveSettings = if (simulated) {
-        val demoValid = record?.demoSettings != null &&
-            record.demoBase == realSettings &&
-            (record.demoBaseStamp == null || record.demoBaseStamp.matchesIdentity(profile))
-        if (demoValid) record?.demoSettings ?: realSettings else realSettings
-    } else {
-        realSettings
+
+    // Read reliable stateful AC send snapshots only; never substitute unrelated static button sentAt.
+    val validJournalRealSend = if (isStatefulAc &&
+        record?.lastRealAcSettings != null &&
+        record.lastRealAcSentAt > 0L &&
+        (record.lastRealAcIdentity == null || record.lastRealAcIdentity.matchesIdentity(profile))
+    ) {
+        AcRealSendRecord(
+            settings = record.lastRealAcSettings,
+            sentAtEpochMs = record.lastRealAcSentAt
+        )
+    } else null
+
+    val realProvenance: AcSettingProvenance
+    val realTimestamp: Long
+    val lastRealSend: AcRealSendRecord?
+
+    when {
+        !isStatefulAc -> {
+            realProvenance = AcSettingProvenance.INITIAL_DEFAULT
+            realTimestamp = 0L
+            lastRealSend = null
+        }
+        hasPendingSave -> {
+            realProvenance = AcSettingProvenance.SENT_PENDING_SAVE
+            realTimestamp = realSettings.lastRealSentAtEpochMs.takeIf { it > 0L }
+                ?: validJournalRealSend?.sentAtEpochMs
+                ?: 0L
+            lastRealSend = if (realTimestamp > 0L) {
+                AcRealSendRecord(settings = realSettings, sentAtEpochMs = realTimestamp)
+            } else {
+                validJournalRealSend
+            }
+        }
+        uncertain -> {
+            realProvenance = AcSettingProvenance.PENDING_CONFIRMATION
+            val priorReal = resolvePersistedRealSend(profile, validJournalRealSend)
+            realTimestamp = priorReal?.sentAtEpochMs
+                ?: profile.acSettings.calibratedAtEpochMs.takeIf {
+                    profile.acSettings.settingOrigin == AcSettingOrigin.LOCAL_CALIBRATION && it > 0L
+                }
+                ?: 0L
+            lastRealSend = priorReal
+        }
+        realSettings.settingOrigin == AcSettingOrigin.LOCAL_CALIBRATION -> {
+            realProvenance = AcSettingProvenance.LOCALLY_CALIBRATED
+            realTimestamp = realSettings.calibratedAtEpochMs.takeIf { it > 0L } ?: 0L
+            lastRealSend = validJournalRealSend
+        }
+        realSettings.settingOrigin == AcSettingOrigin.REAL_SEND -> {
+            realProvenance = AcSettingProvenance.REAL_SENT
+            val sentAt = realSettings.lastRealSentAtEpochMs.takeIf { it > 0L }
+                ?: profile.lastSentAt.takeIf { it > 0L }
+                ?: 0L
+            realTimestamp = sentAt
+            lastRealSend = if (sentAt > 0L) AcRealSendRecord(settings = realSettings, sentAtEpochMs = sentAt) else null
+        }
+        profile.lastSentAt > 0L -> {
+            // Backward compatibility with profiles persisted before AcSettingOrigin existed.
+            realProvenance = AcSettingProvenance.REAL_SENT
+            realTimestamp = profile.lastSentAt
+            lastRealSend = AcRealSendRecord(settings = realSettings, sentAtEpochMs = profile.lastSentAt)
+        }
+        else -> {
+            realProvenance = AcSettingProvenance.INITIAL_DEFAULT
+            realTimestamp = 0L
+            lastRealSend = null
+        }
     }
+
+    val demoValid = simulated &&
+        record?.demoSettings != null &&
+        record.demoBase == realSettings &&
+        (record.demoBaseStamp == null || record.demoBaseStamp.matchesIdentity(profile))
+    val effectiveSettings = if (demoValid) record!!.demoSettings!! else realSettings
+    val demoSentAt = if (demoValid) record!!.demoSentAt.takeIf { it > 0L } ?: 0L else 0L
+
+    val topProvenance = if (simulated) AcSettingProvenance.SIMULATED else realProvenance
+    val topTimestamp = if (simulated) demoSentAt else realTimestamp
+
     return ResolvedAcControlState(
         settings = effectiveSettings,
         realSettings = realSettings,
         pendingSave = hasPendingSave,
-        pendingConfirmation = uncertain
+        pendingConfirmation = uncertain,
+        provenance = topProvenance,
+        realProvenance = realProvenance,
+        provenanceTimestampEpochMs = topTimestamp,
+        realProvenanceTimestampEpochMs = realTimestamp,
+        lastRealSend = lastRealSend,
+        hasSimulatedChanges = demoValid,
+        simulatedSentAtEpochMs = demoSentAt
     )
 }
 
@@ -165,6 +292,7 @@ sealed interface AcStateCommand {
     data class PerformAction(val action: AcAction, val timerMinutes: Int = 0) : AcStateCommand
     data class SelectChoice(val choice: AcStateChoice) : AcStateCommand
     data class ApplyPreset(val settings: AcSettings) : AcStateCommand
+    data class ApplyTarget(val settings: AcSettings) : AcStateCommand
 }
 
 /** Shared state transition rules for foreground controls, widgets, and tests. */
@@ -223,6 +351,23 @@ suspend fun advanceAcState(
             throw UiTextException(UiText.Resource(R.string.msg_mode_unsupported))
         }
         val action = if (command.settings.powerOn) AcAction.POWER_ON else AcAction.POWER_OFF
+        command.settings.copy(counter = base.counter) to action
+    }
+    is AcStateCommand.ApplyTarget -> {
+        if (command.settings.powerOn && command.settings.mode !in encoder.supportedModes(protocol)) {
+            throw UiTextException(UiText.Resource(R.string.msg_mode_unsupported))
+        }
+        val available = encoder.availableActions(protocol)
+        val action = if (command.settings.powerOn) {
+            when {
+                AcAction.POWER_ON in available -> AcAction.POWER_ON
+                AcAction.MODE in available -> AcAction.MODE
+                AcAction.TEMP_UP in available -> AcAction.TEMP_UP
+                else -> AcAction.POWER_ON
+            }
+        } else {
+            AcAction.POWER_OFF
+        }
         command.settings.copy(counter = base.counter) to action
     }
 }
@@ -670,7 +815,8 @@ class RemoteCommandExecutor(
     val journal: RemoteCommandJournal = RemoteCommandJournal(),
     private val readInstanceVersion: suspend (String) -> Long? = { null },
     private val commitCheckedSettings: (suspend (String, AcSettings, Long?, AcSettings?) -> Unit)? = null,
-    private val nowMillis: () -> Long = System::currentTimeMillis
+    private val nowMillis: () -> Long = System::currentTimeMillis,
+    private val commitCalibratedSettings: (suspend (String, AcSettings, Long?, AcSettings?) -> Unit)? = null
 ) {
     private val mutex = Mutex()
     private val nextSaveSequence = AtomicLong(0L)
@@ -695,10 +841,14 @@ class RemoteCommandExecutor(
                         demoSettings = null,
                         demoBase = null,
                         demoBaseStamp = null,
+                        demoSentAt = 0L,
                         pendingAcSettings = null,
                         pendingAcBaseStamp = null,
                         acStateUncertain = false,
-                        uncertainAcBaseStamp = null
+                        uncertainAcBaseStamp = null,
+                        lastRealAcSettings = null,
+                        lastRealAcSentAt = 0L,
+                        lastRealAcIdentity = null
                     )
                     if (cleaned != existing) {
                         if (cleaned.buttonId == null && cleaned.toggles.isEmpty()) {
@@ -710,6 +860,84 @@ class RemoteCommandExecutor(
                 }
             }
         }
+    }
+
+    /**
+     * Updates local AC settings to match the physical appliance state without emitting any IR signal
+     * and without fabricating a new real-transmission timestamp.
+     */
+    suspend fun calibrateAcLocally(
+        remoteId: String,
+        targetSettings: AcSettings
+    ): AcSettings = locked(rejectIfBusy = false) {
+        journal.load()
+        val profile = readProfile(remoteId) ?: failWith(R.string.msg_remote_removed)
+        requireState(!profile.useStaticAcButtons, R.string.msg_use_learned_buttons)
+        val protocol = profile.acProtocolId ?: failWith(R.string.msg_remote_no_state_control)
+        if (targetSettings.powerOn && encoder != null) {
+            requireState(targetSettings.mode in encoder.supportedModes(protocol), R.string.msg_mode_unsupported)
+        }
+        val initialVersion = readInstanceVersion(profile.id)
+        val persistedBaseStamp = RemoteAcBaseStamp.from(profile)
+        val oldRecord = journal.records.value[profile.id]
+        val resolvedBefore = resolveAcControlState(
+            profile = profile,
+            simulated = false,
+            record = oldRecord,
+            pendingSave = _pendingAcSaves.value[profile.id],
+            instanceVersion = initialVersion
+        )
+        val calibratedAtEpochMs = nowMillis()
+        val calibrated = targetSettings.copy(
+            counter = resolvedBefore.realSettings.counter,
+            timerMinutes = 0,
+            timerSentAtEpochMs = 0L,
+            timerTargetPowerOn = null,
+            timerStateUncertain = false,
+            settingOrigin = AcSettingOrigin.LOCAL_CALIBRATION,
+            lastRealSentAtEpochMs = 0L,
+            calibratedAtEpochMs = calibratedAtEpochMs
+        )
+
+        withContext(NonCancellable) {
+            commitCalibratedAuthoritativeSettings(
+                remoteId = profile.id,
+                settings = calibrated,
+                expectedInstanceVersion = initialVersion,
+                expectedBaseSettings = persistedBaseStamp.acSettings
+            )
+            dropInMemoryPendingSaves(setOf(profile.id))
+
+            val preservedRealSend = resolvedBefore.lastRealSend
+            val baseRecord = oldRecord ?: RemoteCommandRecord()
+            val updatedRecord = baseRecord.copy(
+                demoSettings = null,
+                demoBase = null,
+                demoBaseStamp = null,
+                demoSentAt = 0L,
+                pendingAcSettings = null,
+                pendingAcBaseStamp = null,
+                acStateUncertain = false,
+                uncertainAcBaseStamp = null,
+                lastRealAcSettings = preservedRealSend?.settings ?: baseRecord.lastRealAcSettings,
+                lastRealAcSentAt = preservedRealSend?.sentAtEpochMs ?: baseRecord.lastRealAcSentAt,
+                lastRealAcIdentity = if (preservedRealSend != null) persistedBaseStamp else baseRecord.lastRealAcIdentity
+            )
+            if (updatedRecord != oldRecord) {
+                runCatching {
+                    val hasRetainedData = updatedRecord.buttonId != null ||
+                        updatedRecord.toggles.isNotEmpty() ||
+                        updatedRecord.lastRealAcSettings != null ||
+                        updatedRecord.lastRealAcSentAt > 0L
+                    if (hasRetainedData) {
+                        journal.record(profile.id, updatedRecord)
+                    } else if (oldRecord != null) {
+                        journal.remove(profile.id)
+                    }
+                }
+            }
+        }
+        calibrated
     }
 
     /** Persist the latest already-transmitted AC settings without emitting any IR signal. */
@@ -931,7 +1159,7 @@ class RemoteCommandExecutor(
         if (next.powerOn) {
             requireState(next.mode in activeEncoder.supportedModes(protocol), R.string.msg_mode_unsupported)
         }
-        if (!activeEncoder.supportsAction(protocol, next, action)) {
+        if (action !in activeEncoder.availableActions(protocol) || !activeEncoder.supportsAction(protocol, next, action)) {
             throw UiTextException(
                 if (action == AcAction.TEMP_UP || action == AcAction.TEMP_DOWN) {
                     UiText.resource(R.string.msg_mode_no_temperature, UiText.Resource(next.mode.labelRes))
@@ -986,13 +1214,26 @@ class RemoteCommandExecutor(
         }
 
         val sentAtEpochMs = nowMillis()
-        val committed = commitAcTimerRecord(
+        val baseCommitted = commitAcTimerRecord(
             previous = resolved.settings,
             encoded = next.copy(counter = (next.counter + signals.size) and 1),
             protocol = protocol,
             action = action,
             sentAtEpochMs = sentAtEpochMs
         )
+        val committed = if (receipt.simulated) {
+            baseCommitted.copy(
+                settingOrigin = AcSettingOrigin.DEFAULT,
+                lastRealSentAtEpochMs = 0L,
+                calibratedAtEpochMs = 0L
+            )
+        } else {
+            baseCommitted.copy(
+                settingOrigin = AcSettingOrigin.REAL_SEND,
+                lastRealSentAtEpochMs = sentAtEpochMs,
+                calibratedAtEpochMs = 0L
+            )
+        }
         var warning: UiText? = null
         var persistenceError: AppError? = null
         var saveSequence: Long? = null
@@ -1011,7 +1252,8 @@ class RemoteCommandExecutor(
                             buttonId = null,
                             demoSettings = committed,
                             demoBase = resolved.realSettings,
-                            demoBaseStamp = persistedBaseStamp
+                            demoBaseStamp = persistedBaseStamp,
+                            demoSentAt = sentAtEpochMs
                         )
                     )
                 } catch (_: Exception) {
@@ -1051,10 +1293,14 @@ class RemoteCommandExecutor(
                         demoSettings = null,
                         demoBase = null,
                         demoBaseStamp = null,
+                        demoSentAt = 0L,
                         pendingAcSettings = null,
                         pendingAcBaseStamp = null,
                         acStateUncertain = false,
-                        uncertainAcBaseStamp = null
+                        uncertainAcBaseStamp = null,
+                        lastRealAcSettings = committed,
+                        lastRealAcSentAt = sentAtEpochMs,
+                        lastRealAcIdentity = persistedBaseStamp
                     )
                 } else {
                     baseRecord.copy(
@@ -1065,10 +1311,14 @@ class RemoteCommandExecutor(
                         demoSettings = null,
                         demoBase = null,
                         demoBaseStamp = null,
+                        demoSentAt = 0L,
                         pendingAcSettings = committed,
                         pendingAcBaseStamp = persistedBaseStamp,
                         acStateUncertain = false,
-                        uncertainAcBaseStamp = null
+                        uncertainAcBaseStamp = null,
+                        lastRealAcSettings = committed,
+                        lastRealAcSentAt = sentAtEpochMs,
+                        lastRealAcIdentity = persistedBaseStamp
                     )
                 }
                 try {
@@ -1104,6 +1354,17 @@ class RemoteCommandExecutor(
         val versionMatches = expectedInstanceVersion == null || latestVersion == null || latestVersion == expectedInstanceVersion
         requireState(versionMatches && latest.acSettings == expectedBaseSettings, R.string.msg_remote_changed)
         commitSettings(remoteId, settings)
+    }
+
+    private suspend fun commitCalibratedAuthoritativeSettings(
+        remoteId: String,
+        settings: AcSettings,
+        expectedInstanceVersion: Long?,
+        expectedBaseSettings: AcSettings
+    ) {
+        val calibrationCommit = commitCalibratedSettings
+            ?: failWith(R.string.msg_storage_unavailable)
+        calibrationCommit(remoteId, settings, expectedInstanceVersion, expectedBaseSettings)
     }
 
     private suspend fun clearJournalPendingLocked(remoteId: String, record: RemoteCommandRecord?) {
@@ -1170,7 +1431,8 @@ class RemoteCommandExecutor(
                 journal = journal,
                 readInstanceVersion = { id -> repository.awaitLoaded(); repository.remoteInstanceVersion(id) },
                 commitCheckedSettings = repository::updateAcSettingsChecked,
-                nowMillis = nowMillis
+                nowMillis = nowMillis,
+                commitCalibratedSettings = repository::calibrateAcSettingsChecked
             )
             repository.addProfileInvalidationListener { ids ->
                 executor.dropInMemoryPendingSaves(ids)

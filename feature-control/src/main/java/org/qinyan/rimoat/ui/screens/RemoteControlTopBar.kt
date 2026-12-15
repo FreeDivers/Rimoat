@@ -23,6 +23,7 @@ import androidx.compose.material.icons.rounded.Done
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FactCheck
 import androidx.compose.material.icons.rounded.TouchApp
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import org.qinyan.rimoat.ui.components.ActionIconButton
@@ -49,6 +50,7 @@ internal fun RemoteControlTopBar(
     menuExpanded: Boolean,
     onMenuChange: (Boolean) -> Unit,
     onInspectMatchResults: (() -> Unit)? = null,
+    onCalibrateAc: (() -> Unit)? = null,
     hardwareStatus: @Composable () -> Unit
 ) {
     ExpressiveCompactTopBar(
@@ -114,23 +116,38 @@ internal fun RemoteControlTopBar(
                 }
                 ExpressiveDropdownMenu(expanded = menuExpanded,
                     onDismissRequest = { onMenuChange(false) }) {
-                    val itemCount = if (onInspectMatchResults != null) 3 else 2
-                    ExpressiveMenuItem(onClick = { onMenuChange(false); onEdit() },
+                    val itemCount = 2 +
+                        (if (onCalibrateAc != null) 1 else 0) +
+                        (if (onInspectMatchResults != null) 1 else 0)
+                    var itemIndex = 0
+                    ExpressiveMenuItem(
+                        onClick = { onMenuChange(false); onEdit() },
                         text = { Text(stringResource(R.string.control_edit_panel)) },
                         leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
-                        index = 0, count = itemCount)
+                        index = itemIndex++,
+                        count = itemCount
+                    )
+                    if (onCalibrateAc != null) {
+                        ExpressiveMenuItem(
+                            onClick = { onMenuChange(false); onCalibrateAc() },
+                            text = { Text(stringResource(R.string.ac_source_menu_calibrate)) },
+                            leadingIcon = { Icon(Icons.Rounded.Tune, contentDescription = null) },
+                            index = itemIndex++,
+                            count = itemCount
+                        )
+                    }
                     if (onInspectMatchResults != null) {
                         ExpressiveMenuItem(
                             onClick = { onMenuChange(false); onInspectMatchResults() },
                             text = { Text(stringResource(R.string.match_control_menu_status)) },
                             leadingIcon = { Icon(Icons.Rounded.FactCheck, contentDescription = null) },
-                            index = 1,
+                            index = itemIndex++,
                             count = itemCount
                         )
                     }
                     ScreenRotationMenuItem(
                         onDismiss = { onMenuChange(false) },
-                        index = if (onInspectMatchResults != null) 2 else 1,
+                        index = itemIndex,
                         count = itemCount
                     )
                 }

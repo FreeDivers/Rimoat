@@ -34,7 +34,8 @@ internal fun RemoteControlPanels(
     explainUnavailable: (RemoteButton, AcUnavailableReason) -> Unit,
     onChildOverlayOpenChanged: (Boolean) -> Unit,
     onEdit: () -> Unit,
-    onInspectInvalidButton: ((RemoteButton) -> Unit)? = null
+    onInspectInvalidButton: ((RemoteButton) -> Unit)? = null,
+    onOpenAcSyncSheet: (() -> Unit)? = null
 ) {
     val wide = rememberWideLayout()
     var selectedControlPage by androidx.compose.runtime.saveable.rememberSaveable(viewModel.remoteId) { mutableStateOf(0) }
@@ -43,6 +44,7 @@ internal fun RemoteControlPanels(
     val secondaryScroll = rememberScrollState()
     val regularListState = androidx.compose.foundation.lazy.rememberLazyListState()
     val moreListState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val resolvedAcState by viewModel.resolvedAcState.collectAsStateWithLifecycle()
     val acState by viewModel.acState.collectAsStateWithLifecycle()
     val availableAcActions by viewModel.availableAcActions.collectAsStateWithLifecycle()
     val unavailableReasons by viewModel.acUnavailableReasons.collectAsStateWithLifecycle()
@@ -88,7 +90,10 @@ internal fun RemoteControlPanels(
                             onStartLearning = { viewModel.setLearningMode(true) }, onEdit = onEdit,
                             onOverlayOpenChanged = onChildOverlayOpenChanged,
                             isPendingConfirmation = isPendingConfirmation,
-                            onInspectInvalidButton = onInspectInvalidButton
+                            onInspectInvalidButton = onInspectInvalidButton,
+                            resolvedAcState = resolvedAcState,
+                            onOpenAcSyncSheet = onOpenAcSyncSheet,
+                            onRetryPendingAcSave = viewModel::retrySaveAcSettings
                         )
                     } else {
                         PortraitRemotePanel(
@@ -111,7 +116,10 @@ internal fun RemoteControlPanels(
                             onChildOverlayOpenChanged = onChildOverlayOpenChanged,
                             onEdit = onEdit,
                             isPendingConfirmation = isPendingConfirmation,
-                            onInspectInvalidButton = onInspectInvalidButton
+                            onInspectInvalidButton = onInspectInvalidButton,
+                            resolvedAcState = resolvedAcState,
+                            onOpenAcSyncSheet = onOpenAcSyncSheet,
+                            onRetryPendingAcSave = viewModel::retrySaveAcSettings
                         )
                     }
                 }

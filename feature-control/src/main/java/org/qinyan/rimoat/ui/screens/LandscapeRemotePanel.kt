@@ -150,7 +150,10 @@ internal fun LandscapeRemotePanel(
     onEdit: () -> Unit = {},
     onOverlayOpenChanged: (Boolean) -> Unit = {},
     isPendingConfirmation: Boolean = false,
-    onInspectInvalidButton: ((RemoteButton) -> Unit)? = null
+    onInspectInvalidButton: ((RemoteButton) -> Unit)? = null,
+    resolvedAcState: ResolvedAcControlState? = null,
+    onOpenAcSyncSheet: (() -> Unit)? = null,
+    onRetryPendingAcSave: (() -> Unit)? = null
 ) {
     val acPanel = profile.hasAcControlPanel()
     val dynamicAc = acPanel && !profile.useStaticAcButtons && profile.acProtocolId != null
@@ -169,7 +172,10 @@ internal fun LandscapeRemotePanel(
             onUnavailable = onUnavailable,
             onOverlayOpenChanged = onOverlayOpenChanged,
             isPendingConfirmation = isPendingConfirmation,
-            onInspectInvalidButton = onInspectInvalidButton
+            onInspectInvalidButton = onInspectInvalidButton,
+            resolvedAcState = resolvedAcState,
+            onOpenSyncSheet = onOpenAcSyncSheet,
+            onRetryPendingSave = onRetryPendingAcSave
         )
     }
     CompositionLocalProvider(LocalCompactRemoteButtons provides true) {

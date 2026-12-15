@@ -15,9 +15,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Science
+import androidx.compose.material.icons.rounded.Sensors
+import androidx.compose.material.icons.rounded.SyncProblem
 import androidx.compose.material.icons.rounded.Thermostat
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -31,6 +35,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.SoundEffectOnInteraction
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -54,7 +59,15 @@ import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 import org.qinyan.rimoat.ui.theme.ProvideStandardMotionScheme
 import org.qinyan.rimoat.ui.theme.RemotePowerColors
 
-@OptIn(ExperimentalLayoutApi::class)
+enum class AcProvenanceTone {
+    NEUTRAL,
+    REAL_SENT,
+    CALIBRATED,
+    SIMULATED,
+    WARNING
+}
+
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun AcTemperatureCard(
     temperature: Int,
@@ -72,7 +85,16 @@ fun AcTemperatureCard(
     onUnavailable: ((AcAction) -> Unit)? = null,
     statusLabels: List<String> = emptyList(),
     isTransmitting: Boolean = false,
-    isPendingConfirmation: Boolean = false
+    isPendingConfirmation: Boolean = false,
+    provenanceBadgeLabel: String? = null,
+    provenanceTone: AcProvenanceTone? = null,
+    provenanceDetail: String? = null,
+    provenanceSecondaryDetail: String? = null,
+    onOpenSyncSheet: (() -> Unit)? = null,
+    syncActionLabel: String? = null,
+    syncActionShortLabel: String? = null,
+    syncStateDescription: String? = null,
+    onRetryPendingSave: (() -> Unit)? = null
 ) {
     EnsureSilentInteraction {
     ProvideStandardMotionScheme {
@@ -88,13 +110,18 @@ fun AcTemperatureCard(
     val density = LocalDensity.current
     val measurer = rememberTextMeasurer()
     val showPendingConfirmation = isPendingConfirmation && !isDemonstrating
-    val settingLabel = stringResource(
+    val settingLabel = provenanceBadgeLabel ?: stringResource(
         when {
             isDemonstrating -> R.string.control_simulation_setting
             showPendingConfirmation -> R.string.ac_recovery_status_pending_confirmation
             else -> R.string.control_target_temp
         }
     )
+    val resolvedTone = provenanceTone ?: when {
+        isDemonstrating -> AcProvenanceTone.SIMULATED
+        showPendingConfirmation -> AcProvenanceTone.WARNING
+        else -> AcProvenanceTone.NEUTRAL
+    }
     val titleStyle = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium)
     val digitsStyle = MaterialTheme.typography.displayLarge.copy(fontFeatureSettings = "tnum")
     val unitStyle = MaterialTheme.typography.headlineSmall
@@ -122,24 +149,32 @@ fun AcTemperatureCard(
                 val iconTitle = titleWidth + 72.dp + 8.dp > innerWidth
                 val title: @Composable () -> Unit = {
                     Surface(
-                        modifier = Modifier.clearAndSetSemantics { contentDescription = settingLabel },
+                        modifier = Modifier
+                            .testTag("ac_provenance_badge")
+                            .clearAndSetSemantics { contentDescription = settingLabel },
                         shape = CircleShape,
-                        color = when {
-                            isDemonstrating -> MaterialTheme.colorScheme.tertiaryContainer
-                            showPendingConfirmation -> MaterialTheme.colorScheme.errorContainer
-                            else -> MaterialTheme.colorScheme.surfaceContainerHigh
+                        color = when (resolvedTone) {
+                            AcProvenanceTone.SIMULATED -> MaterialTheme.colorScheme.tertiaryContainer
+                            AcProvenanceTone.WARNING -> MaterialTheme.colorScheme.errorContainer
+                            AcProvenanceTone.REAL_SENT -> MaterialTheme.colorScheme.primaryContainer
+                            AcProvenanceTone.CALIBRATED -> MaterialTheme.colorScheme.secondaryContainer
+                            AcProvenanceTone.NEUTRAL -> MaterialTheme.colorScheme.surfaceContainerHigh
                         },
-                        contentColor = when {
-                            isDemonstrating -> MaterialTheme.colorScheme.onTertiaryContainer
-                            showPendingConfirmation -> MaterialTheme.colorScheme.onErrorContainer
-                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        contentColor = when (resolvedTone) {
+                            AcProvenanceTone.SIMULATED -> MaterialTheme.colorScheme.onTertiaryContainer
+                            AcProvenanceTone.WARNING -> MaterialTheme.colorScheme.onErrorContainer
+                            AcProvenanceTone.REAL_SENT -> MaterialTheme.colorScheme.onPrimaryContainer
+                            AcProvenanceTone.CALIBRATED -> MaterialTheme.colorScheme.onSecondaryContainer
+                            AcProvenanceTone.NEUTRAL -> MaterialTheme.colorScheme.onSurfaceVariant
                         }
                     ) {
                         if (iconTitle) Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
-                            val badgeIcon = when {
-                                isDemonstrating -> Icons.Rounded.Science
-                                showPendingConfirmation -> Icons.AutoMirrored.Rounded.HelpOutline
-                                else -> Icons.Rounded.Thermostat
+                            val badgeIcon = when (resolvedTone) {
+                                AcProvenanceTone.SIMULATED -> Icons.Rounded.Science
+                                AcProvenanceTone.WARNING -> if (showPendingConfirmation) Icons.AutoMirrored.Rounded.HelpOutline else Icons.Rounded.SyncProblem
+                                AcProvenanceTone.REAL_SENT -> Icons.Rounded.Sensors
+                                AcProvenanceTone.CALIBRATED -> Icons.Rounded.Tune
+                                AcProvenanceTone.NEUTRAL -> Icons.Rounded.Thermostat
                             }
                             Icon(badgeIcon,
                                 contentDescription = null, modifier = Modifier.size(24.dp))
@@ -235,6 +270,138 @@ fun AcTemperatureCard(
                 } else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween) {
                     decrease(); readout(); increase()
+                }
+            }
+            val showProvenanceStrip = !isLearningMode && (provenanceDetail != null || onOpenSyncSheet != null)
+            var lastProvenanceDetail by remember { mutableStateOf(provenanceDetail) }
+            if (provenanceDetail != null) lastProvenanceDetail = provenanceDetail
+            val shownProvenanceDetail = provenanceDetail ?: lastProvenanceDetail
+            ExpandSection(visible = showProvenanceStrip) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                    val stripLabel = syncActionLabel ?: settingLabel
+                    val stripState = syncStateDescription ?: shownProvenanceDetail ?: settingLabel
+                    val shortCue = syncActionShortLabel ?: stringResource(R.string.ac_source_action_open_short)
+                    val showShortCueText = remember(shortCue, innerWidth, density, measurer) {
+                        val cueWidth = with(density) {
+                            measurer.measure(shortCue, titleStyle, maxLines = 1).size.width.toDp()
+                        }
+                        innerWidth >= 240.dp && cueWidth <= innerWidth * 0.32f
+                    }
+                    val stripContent: @Composable () -> Unit = {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                shownProvenanceDetail?.let { detail ->
+                                    Text(
+                                        text = detail,
+                                        style = MaterialTheme.typography.bodySmall.copy(
+                                            fontWeight = FontWeight.Medium,
+                                            fontFeatureSettings = "tnum"
+                                        ),
+                                        color = if (resolvedTone == AcProvenanceTone.WARNING) {
+                                            MaterialTheme.colorScheme.error
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurface
+                                        }
+                                    )
+                                }
+                                var lastSecondaryDetail by remember { mutableStateOf(provenanceSecondaryDetail) }
+                                if (provenanceSecondaryDetail != null) lastSecondaryDetail = provenanceSecondaryDetail
+                                ExpandSection(visible = provenanceSecondaryDetail != null, compact = true) {
+                                    lastSecondaryDetail?.let { secondary ->
+                                        Text(
+                                            text = secondary,
+                                            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                            if (onOpenSyncSheet != null) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Tune,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    if (showShortCueText) {
+                                        Text(
+                                            text = shortCue,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Medium,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            maxLines = 1
+                                        )
+                                    }
+                                    Icon(
+                                        imageVector = Icons.Rounded.ChevronRight,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    if (onOpenSyncSheet != null) {
+                        Surface(
+                            onClick = onOpenSyncSheet,
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("ac_provenance_strip")
+                                .semantics(mergeDescendants = true) {
+                                    contentDescription = stripLabel
+                                    stateDescription = stripState
+                                    role = Role.Button
+                                }
+                        ) {
+                            stripContent()
+                        }
+                    } else {
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("ac_provenance_strip")
+                                .semantics(mergeDescendants = true) {
+                                    contentDescription = stripLabel
+                                    stateDescription = stripState
+                                }
+                        ) {
+                            stripContent()
+                        }
+                    }
+                    ExpandSection(visible = onRetryPendingSave != null, compact = true) {
+                        onRetryPendingSave?.let { retry ->
+                            FilledTonalButton(
+                                onClick = retry,
+                                shapes = ButtonDefaults.shapes(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("ac_card_retry_save")
+                            ) {
+                                Text(stringResource(R.string.ac_source_action_retry_save))
+                            }
+                        }
+                    }
                 }
             }
             var lastStatusLabels by remember { mutableStateOf(statusLabels) }

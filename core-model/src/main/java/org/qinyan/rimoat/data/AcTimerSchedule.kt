@@ -170,22 +170,28 @@ fun previewAcTimerDraft(
 }
 
 /**
- * Strips UI/record-only timer metadata before protocol encoding and enforces `timerMinutes = 0` on
- * non-timer actions so no protocol frame can implicitly extend a previous timer.
+ * Strips UI/record-only timer and provenance metadata before protocol encoding and enforces
+ * `timerMinutes = 0` on non-timer actions so no protocol frame can implicitly extend a previous timer.
  */
 fun AcSettings.forProtocolEncoding(action: AcAction): AcSettings =
     if (action == AcAction.TIMER) {
         copy(
             timerSentAtEpochMs = 0L,
             timerTargetPowerOn = if (timerMinutes > 0) !powerOn else null,
-            timerStateUncertain = false
+            timerStateUncertain = false,
+            settingOrigin = AcSettingOrigin.DEFAULT,
+            lastRealSentAtEpochMs = 0L,
+            calibratedAtEpochMs = 0L
         )
     } else {
         copy(
             timerMinutes = 0,
             timerSentAtEpochMs = 0L,
             timerTargetPowerOn = null,
-            timerStateUncertain = false
+            timerStateUncertain = false,
+            settingOrigin = AcSettingOrigin.DEFAULT,
+            lastRealSentAtEpochMs = 0L,
+            calibratedAtEpochMs = 0L
         )
     }
 

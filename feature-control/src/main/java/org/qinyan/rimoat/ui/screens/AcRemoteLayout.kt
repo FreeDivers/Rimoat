@@ -28,8 +28,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Air
+import androidx.compose.material.icons.rounded.Science
+import androidx.compose.material.icons.rounded.Sensors
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -39,17 +45,25 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import org.qinyan.rimoat.ui.components.ExpressiveDropdownMenu
 import org.qinyan.rimoat.ui.components.ExpressiveSelectableMenuItem
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import org.qinyan.rimoat.data.AcAction
+import org.qinyan.rimoat.data.AcSettingProvenance
 import org.qinyan.rimoat.data.AcTimerRecordState
 import org.qinyan.rimoat.data.RemoteButton
 import org.qinyan.rimoat.data.RemoteProfile
+import org.qinyan.rimoat.data.ResolvedAcControlState
 import org.qinyan.rimoat.data.evaluateTimerRecord
 import org.qinyan.rimoat.data.resolveMatchConclusion
+import org.qinyan.rimoat.i18n.rememberLocalizedDateTimeFormatter
 import org.qinyan.rimoat.ui.components.LocalTimerNowMillis
 import org.qinyan.rimoat.ui.components.RemoteButtonVariant
 import org.qinyan.rimoat.ui.components.controlAppearance
@@ -123,7 +137,10 @@ internal fun AcRemoteLayout(
     controls: AcPanelControls = rememberAcPanelControls(profile, availableActions, isLearningMode),
     onOverlayOpenChanged: (Boolean) -> Unit = {},
     isPendingConfirmation: Boolean = false,
-    onInspectInvalidButton: ((RemoteButton) -> Unit)? = null
+    onInspectInvalidButton: ((RemoteButton) -> Unit)? = null,
+    resolvedAcState: ResolvedAcControlState? = null,
+    onOpenSyncSheet: (() -> Unit)? = null,
+    onRetryPendingSave: (() -> Unit)? = null
 ) {
     val staticAc = profile.useStaticAcButtons || profile.acProtocolId == null
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -216,12 +233,99 @@ internal fun AcRemoteLayout(
             if (showChip) appearance.label else null
         }
     }
+    val timeFormatter = rememberLocalizedDateTimeFormatter(includeDate = false)
+    val dateTimeFormatter = rememberLocalizedDateTimeFormatter(includeDate = true)
+    val effectiveResolvedState = resolvedAcState ?: ResolvedAcControlState(
+        settings = acState,
+        realSettings = acState,
+        pendingSave = false,
+        pendingConfirmation = isPendingConfirmation,
+        provenance = when {
+            isDemonstrating -> AcSettingProvenance.SIMULATED
+            isPendingConfirmation -> AcSettingProvenance.PENDING_CONFIRMATION
+            else -> AcSettingProvenance.INITIAL_DEFAULT
+        }
+    )
+    val provenanceNowMs = remember(effectiveResolvedState, readTimerNow, timerRefreshTick) {
+        readTimerNow()
+    }
+    val provenancePresentation = remember(
+        staticAc,
+        effectiveResolvedState,
+        provenanceNowMs,
+        context,
+        timeFormatter,
+        dateTimeFormatter
+    ) {
+        if (staticAc) null
+        else buildAcProvenancePresentation(
+            context = context,
+            resolved = effectiveResolvedState,
+            nowEpochMs = provenanceNowMs,
+            timeFormatter = timeFormatter,
+            dateTimeFormatter = dateTimeFormatter
+        )
+    }
     val temperatureCard: @Composable () -> Unit = {
     if (staticAc) {
         Surface(shape = RoundedCornerShape(28.dp), color = ExpressiveSurface.card,
             modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                val staticBadgeLabel = stringResource(
+                    if (isDemonstrating) R.string.ac_source_badge_simulated
+                    else R.string.ac_source_badge_static_keys
+                )
+                val staticDetailLabel = stringResource(
+                    if (isDemonstrating) R.string.ac_source_detail_static_keys_demo
+                    else R.string.ac_source_detail_static_keys
+                )
+                val staticAccessibleState = stringResource(
+                    R.string.ac_source_a11y_state_with_detail,
+                    staticBadgeLabel,
+                    staticDetailLabel
+                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("ac_static_source_status")
+                        .semantics(mergeDescendants = true) {
+                            stateDescription = staticAccessibleState
+                        },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = if (isDemonstrating) MaterialTheme.colorScheme.tertiaryContainer
+                        else MaterialTheme.colorScheme.surfaceContainerHigh,
+                        contentColor = if (isDemonstrating) MaterialTheme.colorScheme.onTertiaryContainer
+                        else MaterialTheme.colorScheme.onSurfaceVariant
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (isDemonstrating) Icons.Rounded.Science else Icons.Rounded.Sensors,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = staticBadgeLabel,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    }
+                    Text(
+                        text = staticDetailLabel,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+                }
                 val powers = listOf(key(AcAction.POWER_ON)) + listOfNotNull(
                     acButtonForAction(profile, AcAction.POWER_OFF)?.let { key(AcAction.POWER_OFF) }
                 )
@@ -255,6 +359,7 @@ internal fun AcRemoteLayout(
             }
         }
     } else {
+    val presentation = checkNotNull(provenancePresentation)
     org.qinyan.rimoat.ui.components.AcTemperatureCard(
         temperature = acState.temperature,
         powerOn = acState.powerOn,
@@ -271,16 +376,25 @@ internal fun AcRemoteLayout(
         unavailableDescriptions = headerReasons.mapValues { stringResource(it.value.messageResource()) },
         onUnavailable = { action -> headerReasons[action]?.let { onUnavailable(key(action), it) } },
         statusLabels = statusLabels,
-        statusSummary = stringResource(R.string.control_ac_status,
-            stringResource(
-                when {
-                    isDemonstrating -> R.string.control_simulation_setting
-                    isPendingConfirmation -> R.string.ac_recovery_status_pending_confirmation
-                    else -> R.string.control_target_temp
-                }
-            ),
-            stringResource(if (acState.powerOn) R.string.control_enabled else R.string.control_disabled), acState.temperature,
-            stringResource(acState.mode.labelRes), stringResource(acState.fanSpeed.labelRes))
+        statusSummary = stringResource(
+            R.string.control_ac_status,
+            presentation.badgeLabel,
+            stringResource(if (acState.powerOn) R.string.control_enabled else R.string.control_disabled),
+            acState.temperature,
+            stringResource(acState.mode.labelRes),
+            stringResource(acState.fanSpeed.labelRes)
+        ),
+        provenanceBadgeLabel = presentation.badgeLabel,
+        provenanceTone = presentation.tone,
+        provenanceDetail = presentation.detailLine,
+        provenanceSecondaryDetail = presentation.secondaryDetailLine,
+        onOpenSyncSheet = onOpenSyncSheet,
+        syncActionLabel = stringResource(R.string.ac_source_action_open_a11y),
+        syncActionShortLabel = stringResource(R.string.ac_source_action_open_short),
+        syncStateDescription = presentation.accessibleState,
+        onRetryPendingSave = onRetryPendingSave?.takeIf {
+            effectiveResolvedState.pendingSave && !isDemonstrating
+        }
     )
     }
     }

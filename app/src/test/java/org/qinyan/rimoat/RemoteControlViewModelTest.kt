@@ -6,6 +6,7 @@ import android.content.ContextWrapper
 import android.hardware.ConsumerIrManager
 import org.qinyan.rimoat.testing.AppStringsResourceRule
 import org.qinyan.rimoat.data.*
+import org.qinyan.rimoat.hardware.BuiltInIrTransmitter
 import org.qinyan.rimoat.hardware.FakeConsumerIrManager
 import org.qinyan.rimoat.hardware.IrSignal
 import org.qinyan.rimoat.hardware.IrTransmitterManager
@@ -951,6 +952,453 @@ class RemoteControlViewModelTest {
                 dir.deleteRecursively()
             }
         }
+    }
+
+    @Test
+    fun provenanceStaticButtonIsolationLocalCalibrationAndProtocol670ActiveSendOrder() = runBlocking {
+        val dir = Files.createTempDirectory("ac-provenance-p670-").toFile()
+        val context = isolatedTestContext(dir)
+        val consumerIr = checkNotNull(context.getSystemService(ConsumerIrManager::class.java))
+        val irHardware = Shadow.extract<FakeConsumerIrManager>(consumerIr).apply {
+            resetTransmissions()
+            hasEmitter = true
+        }
+        val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val manager = IrTransmitterManager(context, ioScope)
+        val signalStore = AcSignalStore(RuntimeEnvironment.getApplication())
+        var repoRef: RemoteRepository? = null
+        var clockMs = 1_794_175_200_000L // 2026-11-08T22:00:00Z
+        try {
+            manager.refreshHardware()
+            manager.selectTransmitterType(TransmitterType.BUILT_IN)
+            val repo = RemoteRepository(context, ioScope, acSignals = signalStore).also { repoRef = it }
+            repo.awaitLoaded()
+            val staticExtraButton = RemoteButton(
+                id = "learned_extra_light",
+                label = "灯光",
+                signalType = SignalType.RAW,
+                frequencyHz = 38_000,
+                rawPattern = listOf(9000, 4500, 560, 1690),
+                isLearned = true
+            )
+            val initial = RemoteProfile(
+                id = "ac_p670",
+                name = "客厅空调",
+                category = DeviceCategory.AC,
+                sourceRemoteId = "R_air_58_1",
+                acProtocolId = 670,
+                acSettings = AcSettings(powerOn = true, temperature = 26, mode = AcMode.COOL, fanSpeed = AcFanSpeed.AUTO),
+                buttons = listOf(staticExtraButton)
+            )
+            repo.saveRemote(initial)
+
+            val journalFile = File(dir, "remote-commands.json")
+            val journal = RemoteCommandJournal(journalFile)
+            val executor = RemoteCommandExecutor.create(
+                repository = repo,
+                encoder = signalStore,
+                transmitterManager = manager,
+                journal = journal,
+                invalidationScope = ioScope,
+                nowMillis = { clockMs }
+            )
+            val vm = tracked(
+                RemoteControlViewModel(
+                    remoteId = initial.id,
+                    repository = repo,
+                    transmitterManager = manager,
+                    initialProfile = repo.getRemote(initial.id),
+                    acSignalEncoder = signalStore,
+                    commandExecutor = executor,
+                    timerNowMillis = { clockMs }
+                )
+            )
+            awaitCondition { AcAction.POWER_ON in vm.protocolDeclaredAcActions.value }
+
+            // 1. Initial default: no real send record, no timestamp.
+            assertEquals(AcSettingProvenance.INITIAL_DEFAULT, vm.resolvedAcState.value.provenance)
+            assertNull(vm.resolvedAcState.value.lastRealSend)
+            assertEquals(0L, repo.getRemote(initial.id)!!.lastSentAt)
+
+            // 2. Pressing an unrelated learned static button must NEVER become the AC setting's real-send time.
+            val tStaticBefore = clockMs + 60_000L
+            clockMs = tStaticBefore
+            vm.sendButton(staticExtraButton)
+            awaitCondition { !vm.isTransmitting.value && irHardware.transmitCount == 1 }
+            assertEquals(tStaticBefore, journal.records.value[initial.id]?.sentAt)
+            assertEquals(staticExtraButton.id, journal.records.value[initial.id]?.buttonId)
+            assertEquals(AcSettingProvenance.INITIAL_DEFAULT, vm.resolvedAcState.value.provenance)
+            assertNull(vm.resolvedAcState.value.lastRealSend)
+            assertEquals(0L, repo.getRemote(initial.id)!!.lastSentAt)
+
+            // 3. Real stateful AC send records authoritative REAL_SENT provenance + timestamp.
+            val tRealSend = clockMs + 120_000L
+            clockMs = tRealSend
+            vm.increaseTemp()
+            awaitCondition { !vm.isTransmitting.value && irHardware.transmitCount == 2 }
+            assertEquals(AcSettingProvenance.REAL_SENT, vm.resolvedAcState.value.provenance)
+            assertEquals(tRealSend, vm.resolvedAcState.value.provenanceTimestampEpochMs)
+            assertEquals(27, vm.resolvedAcState.value.lastRealSend?.settings?.temperature)
+            assertEquals(tRealSend, vm.resolvedAcState.value.lastRealSend?.sentAtEpochMs)
+            assertEquals(tRealSend, repo.getRemote(initial.id)!!.lastSentAt)
+
+            // 4. Subsequent unrelated static button press must NOT overwrite the AC real-send timestamp.
+            val tStaticAfter = clockMs + 120_000L
+            clockMs = tStaticAfter
+            vm.sendButton(staticExtraButton)
+            awaitCondition { !vm.isTransmitting.value && irHardware.transmitCount == 3 }
+            assertEquals(tStaticAfter, journal.records.value[initial.id]?.sentAt)
+            assertEquals(AcSettingProvenance.REAL_SENT, vm.resolvedAcState.value.provenance)
+            assertEquals(tRealSend, vm.resolvedAcState.value.provenanceTimestampEpochMs)
+            assertEquals(tRealSend, vm.resolvedAcState.value.lastRealSend?.sentAtEpochMs)
+
+            // 5. Simulate OEM remote changing AC to 22°C -> local calibration emits ZERO IR and never fabricates lastSentAt.
+            val tCalibrate = clockMs + 180_000L
+            clockMs = tCalibrate
+            val calibratedTarget = vm.acState.value.copy(temperature = 22, powerOn = true, mode = AcMode.COOL)
+            vm.calibrateAcSettingsLocally(calibratedTarget)
+            awaitCondition { !vm.isCalibratingAc.value && vm.acState.value.temperature == 22 }
+            assertEquals(3, irHardware.transmitCount)
+            assertEquals(AcSettingProvenance.LOCALLY_CALIBRATED, vm.resolvedAcState.value.provenance)
+            assertEquals(tCalibrate, vm.resolvedAcState.value.provenanceTimestampEpochMs)
+            assertEquals(AcSettingOrigin.LOCAL_CALIBRATION, repo.getRemote(initial.id)!!.acSettings.settingOrigin)
+            assertEquals(tRealSend, repo.getRemote(initial.id)!!.lastSentAt)
+            // Prior real send (27°C at tRealSend) remains distinguishable from locally calibrated 22°C.
+            assertEquals(27, vm.resolvedAcState.value.lastRealSend?.settings?.temperature)
+            assertEquals(tRealSend, vm.resolvedAcState.value.lastRealSend?.sentAtEpochMs)
+
+            // 6. Cold restart preserves LOCALLY_CALIBRATED + prior real-send reference with ZERO emissions.
+            clearViewModelsAndAwait(stores, dispatcher)
+            repo.close()
+            repoRef = null
+
+            val coldScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+            var coldRepo: RemoteRepository? = null
+            try {
+                val repo2 = RemoteRepository(context, coldScope, acSignals = signalStore).also { coldRepo = it }
+                repo2.awaitLoaded()
+                val journal2 = RemoteCommandJournal(journalFile)
+                journal2.load()
+                val executor2 = RemoteCommandExecutor.create(
+                    repository = repo2,
+                    encoder = signalStore,
+                    transmitterManager = manager,
+                    journal = journal2,
+                    invalidationScope = coldScope,
+                    nowMillis = { clockMs }
+                )
+                val vm2 = tracked(
+                    RemoteControlViewModel(
+                        remoteId = initial.id,
+                        repository = repo2,
+                        transmitterManager = manager,
+                        initialProfile = repo2.getRemote(initial.id),
+                        acSignalEncoder = signalStore,
+                        commandExecutor = executor2,
+                        timerNowMillis = { clockMs }
+                    )
+                )
+                awaitCondition { AcAction.POWER_ON in vm2.protocolDeclaredAcActions.value }
+                assertEquals(3, irHardware.transmitCount)
+                assertEquals(AcSettingProvenance.LOCALLY_CALIBRATED, vm2.resolvedAcState.value.provenance)
+                assertEquals(22, vm2.acState.value.temperature)
+                assertEquals(27, vm2.resolvedAcState.value.lastRealSend?.settings?.temperature)
+                assertEquals(tRealSend, vm2.resolvedAcState.value.lastRealSend?.sentAtEpochMs)
+
+                // 7. User actively sends target setting (23°C, COOL, HIGH, powerOn=true) -> 1 command submission,
+                // Protocol 670 dual-frame order [POWER_ON wake, TEMP_UP restore].
+                val tActiveSend = clockMs + 180_000L
+                clockMs = tActiveSend
+                val targetSettings = vm2.acState.value.copy(
+                    powerOn = true,
+                    temperature = 23,
+                    mode = AcMode.COOL,
+                    fanSpeed = AcFanSpeed.HIGH
+                )
+                val expectedDualFrames = signalStore.encode(
+                    670,
+                    targetSettings.copy(counter = vm2.acState.value.counter).forProtocolEncoding(AcAction.POWER_ON),
+                    AcAction.POWER_ON
+                )
+                assertEquals(2, expectedDualFrames.size)
+                val countBeforeActive = irHardware.transmitCount
+                vm2.sendAcTargetSettings(targetSettings)
+                awaitCondition { !vm2.isTransmitting.value && irHardware.transmitCount == countBeforeActive + 2 }
+                assertEquals(countBeforeActive + 2, irHardware.transmitCount)
+                assertArrayEquals(
+                    BuiltInIrTransmitter.sanitizeAndValidate(expectedDualFrames[0].frequencyHz, expectedDualFrames[0].patternMicros).getOrThrow().second,
+                    irHardware.transmittedPatterns[countBeforeActive]
+                )
+                assertArrayEquals(
+                    BuiltInIrTransmitter.sanitizeAndValidate(expectedDualFrames[1].frequencyHz, expectedDualFrames[1].patternMicros).getOrThrow().second,
+                    irHardware.transmittedPatterns[countBeforeActive + 1]
+                )
+                assertEquals(AcSettingProvenance.REAL_SENT, vm2.resolvedAcState.value.provenance)
+                assertEquals(23, vm2.acState.value.temperature)
+                assertEquals(AcFanSpeed.HIGH, vm2.acState.value.fanSpeed)
+                assertEquals(tActiveSend, vm2.resolvedAcState.value.provenanceTimestampEpochMs)
+                assertEquals(tActiveSend, repo2.getRemote(initial.id)!!.lastSentAt)
+
+                // 8. Explicit Power Off (1 frame) and Explicit Power On (2 ordered frames) follow Protocol 670.
+                val tOff = clockMs + 60_000L
+                clockMs = tOff
+                val countBeforeOff = irHardware.transmitCount
+                vm2.sendExplicitAcPower(powerOn = false)
+                awaitCondition { !vm2.isTransmitting.value && irHardware.transmitCount == countBeforeOff + 1 }
+                assertFalse(vm2.acState.value.powerOn)
+                assertEquals(AcSettingProvenance.REAL_SENT, vm2.resolvedAcState.value.provenance)
+                assertEquals(tOff, repo2.getRemote(initial.id)!!.lastSentAt)
+
+                val tOn = clockMs + 60_000L
+                clockMs = tOn
+                val countBeforeOn = irHardware.transmitCount
+                val expectedPowerOnFrames = signalStore.encode(
+                    670,
+                    vm2.acState.value.copy(powerOn = true).forProtocolEncoding(AcAction.POWER_ON),
+                    AcAction.POWER_ON
+                )
+                vm2.sendExplicitAcPower(powerOn = true)
+                awaitCondition { !vm2.isTransmitting.value && irHardware.transmitCount == countBeforeOn + 2 }
+                assertTrue(vm2.acState.value.powerOn)
+                assertArrayEquals(
+                    BuiltInIrTransmitter.sanitizeAndValidate(expectedPowerOnFrames[0].frequencyHz, expectedPowerOnFrames[0].patternMicros).getOrThrow().second,
+                    irHardware.transmittedPatterns[countBeforeOn]
+                )
+                assertArrayEquals(
+                    BuiltInIrTransmitter.sanitizeAndValidate(expectedPowerOnFrames[1].frequencyHz, expectedPowerOnFrames[1].patternMicros).getOrThrow().second,
+                    irHardware.transmittedPatterns[countBeforeOn + 1]
+                )
+                assertEquals(tOn, repo2.getRemote(initial.id)!!.lastSentAt)
+            } finally {
+                clearViewModelsAndAwait(stores, dispatcher)
+                coldScope.coroutineContext[Job]?.cancelAndJoin()
+                coldRepo?.close()
+            }
+        } finally {
+            withContext(NonCancellable) {
+                clearViewModelsAndAwait(stores, dispatcher)
+                manager.release()
+                ioScope.coroutineContext[Job]?.cancelAndJoin()
+                repoRef?.close()
+                signalStore.closeDatabaseForTest()
+                irHardware.resetTransmissions()
+                dir.deleteRecursively()
+            }
+        }
+    }
+
+    @Test
+    fun failedSendChannelSwitchRestoreAndStaticAcNeverFabricateResponseOrSendTime() = runBlocking {
+        val dir = Files.createTempDirectory("ac-provenance-guards-").toFile()
+        val context = isolatedTestContext(dir)
+        val consumerIr = checkNotNull(context.getSystemService(ConsumerIrManager::class.java))
+        val irHardware = Shadow.extract<FakeConsumerIrManager>(consumerIr).apply {
+            resetTransmissions()
+            hasEmitter = true
+        }
+        val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val manager = IrTransmitterManager(context, ioScope)
+        var repoRef: RemoteRepository? = null
+        var clockMs = 1_794_175_200_000L
+        try {
+            manager.refreshHardware()
+            manager.mockTransmitter.simulateDelayMs = 0
+            manager.selectTransmitterType(TransmitterType.BUILT_IN)
+            val encoder = RecordingEncoder()
+            val repo = RemoteRepository(context, ioScope, acSignals = encoder).also { repoRef = it }
+            repo.awaitLoaded()
+
+            val acProfile = profile(AcSettings(powerOn = true, temperature = 26, mode = AcMode.COOL))
+            val staticProfile = RemoteProfile(
+                id = "static_ac",
+                name = "学习空调",
+                category = DeviceCategory.AC,
+                useStaticAcButtons = true,
+                buttons = listOf(
+                    RemoteButton(
+                        id = "static_power",
+                        label = "电源",
+                        key = ButtonKey.POWER,
+                        acAction = AcAction.POWER_ON,
+                        rawPattern = listOf(9000, 4500, 560, 560),
+                        isLearned = true
+                    )
+                )
+            )
+            repo.saveRemote(acProfile)
+            repo.saveRemote(staticProfile)
+
+            val journal = RemoteCommandJournal(File(dir, "remote-commands.json"))
+            val executor = RemoteCommandExecutor.create(
+                repository = repo,
+                encoder = encoder,
+                transmitterManager = manager,
+                journal = journal,
+                invalidationScope = ioScope,
+                nowMillis = { clockMs }
+            )
+            val vm = tracked(
+                RemoteControlViewModel(
+                    remoteId = acProfile.id,
+                    repository = repo,
+                    transmitterManager = manager,
+                    initialProfile = repo.getRemote(acProfile.id),
+                    acSignalEncoder = encoder,
+                    commandExecutor = executor,
+                    timerNowMillis = { clockMs }
+                )
+            )
+
+            // 1. Local calibration on an unsent remote keeps lastSentAt == 0 and lastRealSend == null.
+            val tCal = clockMs + 60_000L
+            clockMs = tCal
+            vm.calibrateAcSettingsLocally(AcSettings(powerOn = true, temperature = 24, mode = AcMode.COOL))
+            awaitCondition { !vm.isCalibratingAc.value && vm.acState.value.temperature == 24 }
+            assertEquals(0, irHardware.transmitCount)
+            assertEquals(AcSettingProvenance.LOCALLY_CALIBRATED, vm.resolvedAcState.value.provenance)
+            assertEquals(tCal, vm.resolvedAcState.value.provenanceTimestampEpochMs)
+            assertNull(vm.resolvedAcState.value.lastRealSend)
+            assertEquals(0L, repo.getRemote(acProfile.id)!!.lastSentAt)
+
+            // 2. Failed hardware send never fabricates response, timestamp, or state change.
+            clockMs += 60_000L
+            irHardware.transmitFailure = IllegalStateException("IR busy")
+            vm.sendAcTargetSettings(AcSettings(powerOn = true, temperature = 21, mode = AcMode.COOL))
+            awaitCondition { !vm.isTransmitting.value && vm.acSyncNotice.value != null }
+            assertEquals(0, irHardware.transmitCount)
+            assertEquals(24, vm.acState.value.temperature)
+            assertEquals(AcSettingProvenance.LOCALLY_CALIBRATED, vm.resolvedAcState.value.provenance)
+            assertNull(vm.resolvedAcState.value.lastRealSend)
+            assertEquals(0L, repo.getRemote(acProfile.id)!!.lastSentAt)
+            irHardware.transmitFailure = null
+            vm.clearAcSyncNotice()
+
+            // 3. Channel switch to MOCK and simulated send never overwrite calibrated real state or lastSentAt.
+            manager.setForceMockMode(true)
+            awaitCondition { vm.isDemonstrating.value }
+            clockMs += 60_000L
+            vm.sendAcTargetSettings(AcSettings(powerOn = true, temperature = 20, mode = AcMode.COOL))
+            awaitCondition { !vm.isTransmitting.value && vm.acState.value.temperature == 20 }
+            assertEquals(0, irHardware.transmitCount)
+            assertEquals(AcSettingProvenance.SIMULATED, vm.resolvedAcState.value.provenance)
+            assertTrue(vm.resolvedAcState.value.hasSimulatedChanges)
+            assertNull(vm.resolvedAcState.value.lastRealSend)
+            assertEquals(24, repo.getRemote(acProfile.id)!!.acSettings.temperature)
+            assertEquals(0L, repo.getRemote(acProfile.id)!!.lastSentAt)
+
+            // Switching back to BUILT_IN restores calibrated 24°C with 0 IR emissions.
+            manager.setForceMockMode(false)
+            awaitCondition { !vm.isDemonstrating.value && vm.acState.value.temperature == 24 }
+            assertEquals(0, irHardware.transmitCount)
+            assertEquals(AcSettingProvenance.LOCALLY_CALIBRATED, vm.resolvedAcState.value.provenance)
+            assertNull(vm.resolvedAcState.value.lastRealSend)
+
+            // 4. Real send succeeds physically but DB write fails -> SENT_PENDING_SAVE; retry saves with original time.
+            val tSentPending = clockMs + 60_000L
+            clockMs = tSentPending
+            var failDb = true
+            repo.beforeWriteForTest = { if (failDb) throw IOException("Disk full") }
+            vm.sendAcTargetSettings(AcSettings(powerOn = true, temperature = 25, mode = AcMode.COOL))
+            awaitCondition { !vm.isTransmitting.value && irHardware.transmitCount == 1 }
+            assertEquals(AcSettingProvenance.SENT_PENDING_SAVE, vm.resolvedAcState.value.provenance)
+            assertEquals(tSentPending, vm.resolvedAcState.value.provenanceTimestampEpochMs)
+            assertTrue(vm.hasPendingAcSave.value)
+
+            clockMs = tSentPending + 300_000L
+            failDb = false
+            vm.retrySaveAcSettings()
+            awaitCondition { !vm.hasPendingAcSave.value && repo.getRemote(acProfile.id)?.acSettings?.temperature == 25 }
+            assertEquals(1, irHardware.transmitCount)
+            assertEquals(AcSettingProvenance.REAL_SENT, vm.resolvedAcState.value.provenance)
+            assertEquals(tSentPending, vm.resolvedAcState.value.provenanceTimestampEpochMs)
+            assertEquals(tSentPending, repo.getRemote(acProfile.id)!!.lastSentAt)
+
+            // 5. Delete + restore from trash emits 0 IR and never fabricates a newer send timestamp.
+            clockMs += 600_000L
+            assertTrue(repo.deleteRemote(acProfile.id))
+            awaitCondition { repo.getRemote(acProfile.id) == null }
+            repo.restoreDeleted(acProfile.id)
+            awaitCondition { repo.getRemote(acProfile.id) != null }
+            assertEquals(1, irHardware.transmitCount)
+            assertEquals(tSentPending, repo.getRemote(acProfile.id)!!.lastSentAt)
+            assertEquals(tSentPending, vm.resolvedAcState.value.provenanceTimestampEpochMs)
+
+            // 6. Static learned-button AC remote rejects stateful calibration and emits 0 IR.
+            val staticVm = tracked(
+                RemoteControlViewModel(
+                    remoteId = staticProfile.id,
+                    repository = repo,
+                    transmitterManager = manager,
+                    initialProfile = repo.getRemote(staticProfile.id),
+                    acSignalEncoder = encoder,
+                    commandExecutor = executor,
+                    timerNowMillis = { clockMs }
+                )
+            )
+            staticVm.sendButton(staticProfile.buttons.single())
+            awaitCondition { !staticVm.isTransmitting.value && irHardware.transmitCount == 2 }
+            assertNull(staticVm.resolvedAcState.value.lastRealSend)
+            assertEquals(0L, repo.getRemote(staticProfile.id)!!.lastSentAt)
+
+            staticVm.calibrateAcSettingsLocally(AcSettings(powerOn = true, temperature = 22))
+            awaitCondition { !staticVm.isCalibratingAc.value && staticVm.acSyncNotice.value != null }
+            assertEquals(2, irHardware.transmitCount)
+            assertEquals(0L, repo.getRemote(staticProfile.id)!!.lastSentAt)
+            assertNull(staticVm.resolvedAcState.value.lastRealSend)
+        } finally {
+            withContext(NonCancellable) {
+                clearViewModelsAndAwait(stores, dispatcher)
+                manager.release()
+                ioScope.coroutineContext[Job]?.cancelAndJoin()
+                repoRef?.close()
+                irHardware.resetTransmissions()
+                dir.deleteRecursively()
+            }
+        }
+    }
+
+    @Test
+    fun explicitPowerAndSupportedModesFollowProtocolDeclaredCapabilities() = runBlocking {
+        val restrictedEncoder = object : AcSignalEncoder {
+            val requests = mutableListOf<Pair<AcSettings, AcAction>>()
+            override suspend fun protocolFor(sourceRemoteId: String) = 27
+            override suspend fun supportedModes(protocol: Int) = listOf(AcMode.COOL, AcMode.FAN)
+            override suspend fun availableActions(protocol: Int) = setOf(
+                AcAction.POWER_ON,
+                AcAction.TEMP_UP,
+                AcAction.TEMP_DOWN,
+                AcAction.MODE,
+                AcAction.FAN
+            )
+            override suspend fun encode(protocol: Int, settings: AcSettings, action: AcAction): List<IrSignal.Raw> {
+                requests += settings to action
+                return listOf(IrSignal.Raw(patternMicros = intArrayOf(9000, 4500, 560, 560)))
+            }
+        }
+        val vm = tracked(
+            RemoteControlViewModel(
+                remoteId = "ac",
+                initialProfile = profile(),
+                acSignalEncoder = restrictedEncoder
+            )
+        )
+        dispatcher.scheduler.advanceUntilIdle()
+        assertEquals(listOf(AcMode.COOL, AcMode.FAN), vm.supportedAcModes.value)
+        assertTrue(AcAction.POWER_ON in vm.protocolDeclaredAcActions.value)
+        assertFalse(AcAction.POWER_OFF in vm.protocolDeclaredAcActions.value)
+
+        // Unsupported explicit POWER_OFF emits zero IR and surfaces a notice without mutating state.
+        vm.sendExplicitAcPower(powerOn = false)
+        dispatcher.scheduler.advanceUntilIdle()
+        assertTrue(restrictedEncoder.requests.isEmpty())
+        assertTrue(vm.acState.value.powerOn)
+        assertNotNull(vm.acSyncNotice.value)
+
+        // Supported explicit POWER_ON submits exactly 1 command.
+        vm.sendExplicitAcPower(powerOn = true)
+        dispatcher.scheduler.advanceUntilIdle()
+        assertEquals(1, restrictedEncoder.requests.size)
+        assertEquals(AcAction.POWER_ON, restrictedEncoder.requests.single().second)
     }
 
 }

@@ -73,6 +73,9 @@ interface RemoteDao {
     @Query("UPDATE remotes SET acSettingsJson = :acSettingsJson, lastSentAt = :ts WHERE id = :id")
     suspend fun updateAcSettings(id: String, acSettingsJson: String, ts: Long): Int
 
+    @Query("UPDATE remotes SET acSettingsJson = :acSettingsJson WHERE id = :id")
+    suspend fun updateAcSettingsOnly(id: String, acSettingsJson: String): Int
+
     @Query("UPDATE remotes SET isFavorite = :isFavorite, updatedAt = :ts WHERE id = :id")
     suspend fun updateFavorite(id: String, isFavorite: Boolean, ts: Long): Int
 

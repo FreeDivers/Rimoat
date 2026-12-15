@@ -8,6 +8,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.qinyan.rimoat.data.AC_TIMER_MILLIS_PER_MINUTE
 import org.qinyan.rimoat.data.AcAction
+import org.qinyan.rimoat.data.AcSettingOrigin
 import org.qinyan.rimoat.data.AcSettings
 import org.qinyan.rimoat.data.AcTimerDirection
 import org.qinyan.rimoat.data.AcTimerDraftPreview
@@ -271,5 +272,35 @@ class AcTimerStateTest {
         assertEquals(plain.stateKey(AcAction.TEMP_UP), uncertain.stateKey(AcAction.TEMP_UP))
         assertTrue(plain.nativeState().contentEquals(uncertain.nativeState()))
         assertEquals(plain.isLegacyState(), uncertain.isLegacyState())
+    }
+
+    @Test
+    fun stateKeyNativeStateAndLegacyFlagIgnoreSettingProvenanceMetadata() {
+        val plain = AcSettings(
+            powerOn = true,
+            temperature = 23,
+            mode = org.qinyan.rimoat.data.AcMode.COOL,
+            fanSpeed = org.qinyan.rimoat.data.AcFanSpeed.HIGH
+        )
+        val realSent = plain.copy(
+            settingOrigin = AcSettingOrigin.REAL_SEND,
+            lastRealSentAtEpochMs = sentAt2200Utc
+        )
+        val locallyCalibrated = plain.copy(
+            settingOrigin = AcSettingOrigin.LOCAL_CALIBRATION,
+            calibratedAtEpochMs = reopenAt2300Utc
+        )
+        for (variant in listOf(realSent, locallyCalibrated)) {
+            assertEquals(plain.stateKey(AcAction.POWER_ON), variant.stateKey(AcAction.POWER_ON))
+            assertEquals(plain.stateKey(AcAction.TEMP_UP), variant.stateKey(AcAction.TEMP_UP))
+            assertTrue(plain.nativeState().contentEquals(variant.nativeState()))
+            assertEquals(plain.isLegacyState(), variant.isLegacyState())
+            assertTrue(plain.hasSameControlValuesAs(variant))
+            val encoded = variant.forProtocolEncoding(AcAction.TEMP_UP)
+            assertEquals(AcSettingOrigin.DEFAULT, encoded.settingOrigin)
+            assertEquals(0L, encoded.lastRealSentAtEpochMs)
+            assertEquals(0L, encoded.calibratedAtEpochMs)
+        }
+        assertFalse(plain.hasSameControlValuesAs(plain.copy(temperature = 24)))
     }
 }
