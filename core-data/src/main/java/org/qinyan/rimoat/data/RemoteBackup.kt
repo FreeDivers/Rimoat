@@ -35,13 +35,65 @@ enum class ImportMode { MERGE, COPIES }
 enum class ConflictChoice { KEEP, OVERWRITE, COPY }
 data class ImportDocument(val backup: RemoteBackup, val skippedSignals: List<SkippedIrSignal> = emptyList())
 data class SkippedIrSignal(val name: String, val protocol: String)
-data class ImportSummary(val added: Int, val conflicts: Int, val skipped: Int, val overwritten: Int)
+/** Added includes copies. Skipped counts only local remotes kept during conflict resolution. */
+data class ImportSummary(
+    val added: Int,
+    val conflicts: Int,
+    val skipped: Int,
+    val overwritten: Int,
+    val copied: Int = conflicts - skipped - overwritten
+) {
+    val newRemotes: Int get() = added - copied
+    val kept: Int get() = skipped
+    val written: Int get() = added + overwritten
+}
 
-fun importSummary(backup: RemoteBackup, existing: Set<String>, choices: Map<String, ConflictChoice>): ImportSummary {
-    val conflicts = backup.remotes.count { it.id in existing }
-    val kept = backup.remotes.count { it.id in existing && choices[it.id] != ConflictChoice.COPY && choices[it.id] != ConflictChoice.OVERWRITE }
-    val overwritten = backup.remotes.count { it.id in existing && choices[it.id] == ConflictChoice.OVERWRITE }
-    return ImportSummary(backup.remotes.size - conflicts + backup.remotes.count { it.id in existing && choices[it.id] == ConflictChoice.COPY }, conflicts, kept, overwritten)
+data class BackupImportResult(val summary: ImportSummary, val roomsAdded: Int, val preferencesApplied: Boolean)
+
+fun importSummary(backup: RemoteBackup, existing: Set<String>, choices: Map<String, ConflictChoice>): ImportSummary =
+    BackupImportPlan(backup.remotes, existing, choices).summary
+
+/** Preview and persistence share decisions. Only a write allocates IDs or localizes copy names. */
+internal class BackupImportPlan(
+    profiles: List<RemoteProfile>,
+    existingIds: Set<String>,
+    choices: Map<String, ConflictChoice>,
+    private val copyAll: Boolean = false
+) {
+    private enum class Action { ADD, COPY, KEEP, OVERWRITE }
+
+    private val steps = profiles.map { profile ->
+        val action = when {
+            copyAll -> Action.COPY
+            profile.id !in existingIds -> Action.ADD
+            else -> when (choices[profile.id] ?: ConflictChoice.KEEP) {
+                ConflictChoice.KEEP -> Action.KEEP
+                ConflictChoice.COPY -> Action.COPY
+                ConflictChoice.OVERWRITE -> Action.OVERWRITE
+            }
+        }
+        profile to action
+    }
+
+    val summary = ImportSummary(
+        added = steps.count { it.second == Action.ADD || it.second == Action.COPY },
+        conflicts = profiles.count { it.id in existingIds },
+        skipped = steps.count { it.second == Action.KEEP },
+        overwritten = steps.count { it.second == Action.OVERWRITE },
+        copied = steps.count { it.second == Action.COPY }
+    )
+
+    fun materialize(): List<RemoteProfile> = steps.mapNotNull { (profile, action) ->
+        when (action) {
+            Action.KEEP -> null
+            Action.ADD, Action.OVERWRITE -> profile
+            Action.COPY -> {
+                val suffix = AppStrings.get(R.string.msg_copy_suffix)
+                val limit = if (copyAll) minOf(95, 100 - suffix.length) else 100 - suffix.length
+                profile.copy(id = UUID.randomUUID().toString(), name = profile.name.take(limit) + suffix, lastUsedAt = 0)
+            }
+        }
+    }
 }
 
 /** Validate the whole document before the repository writes any files. */
@@ -86,17 +138,7 @@ object RemoteBackupCodec {
         backup.remotes.forEach(::validate)
     }
     fun plan(backup: RemoteBackup, existingIds: Set<String>, choices: Map<String, ConflictChoice>): List<RemoteProfile> =
-        backup.remotes.mapNotNull { profile ->
-            if (profile.id !in existingIds) profile else when (choices[profile.id] ?: ConflictChoice.KEEP) {
-                ConflictChoice.KEEP -> null
-                ConflictChoice.OVERWRITE -> profile
-                ConflictChoice.COPY -> copyOf(profile)
-            }
-        }
-    private fun copyOf(profile: RemoteProfile): RemoteProfile {
-        val suffix = AppStrings.get(R.string.msg_copy_suffix)
-        return profile.copy(id = UUID.randomUUID().toString(), name = profile.name.take(100 - suffix.length) + suffix, lastUsedAt = 0)
-    }
+        BackupImportPlan(backup.remotes, existingIds, choices).materialize()
 
     internal fun validateAcSettings(settings: AcSettings) {
         requireUiText(settings.temperature in 16..30, R.string.msg_ac_temperature_invalid)
@@ -131,11 +173,6 @@ object RemoteBackupCodec {
         }
     }
 
-    fun plan(profiles: List<RemoteProfile>, existingIds: Set<String>, mode: ImportMode): List<RemoteProfile> = when (mode) {
-        ImportMode.MERGE -> profiles.filter { it.id !in existingIds }
-        ImportMode.COPIES -> profiles.map {
-            val suffix = AppStrings.get(R.string.msg_copy_suffix)
-            it.copy(id = UUID.randomUUID().toString(), name = it.name.take(minOf(95, 100 - suffix.length)) + suffix, lastUsedAt = 0)
-        }
-    }
+    fun plan(profiles: List<RemoteProfile>, existingIds: Set<String>, mode: ImportMode): List<RemoteProfile> =
+        BackupImportPlan(profiles, existingIds, emptyMap(), copyAll = mode == ImportMode.COPIES).materialize()
 }

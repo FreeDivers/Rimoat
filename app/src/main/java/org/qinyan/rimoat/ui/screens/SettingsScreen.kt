@@ -148,7 +148,9 @@ internal fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, on
     }
 
     // Only the interactive page consumes its feedback during transitions.
-    val activeError = errorAppMessage ?: errorMessage?.let { org.qinyan.rimoat.i18n.AppError.Resource(it) }
+    val activeError = if (pendingImport == null) {
+        errorAppMessage ?: errorMessage?.let { org.qinyan.rimoat.i18n.AppError.Resource(it) }
+    } else null
     LaunchedEffect(screenActive, activeError) {
         if (screenActive) activeError?.let { appError ->
             val result = snackbar.showAppError(context, appError)
@@ -166,7 +168,7 @@ internal fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, on
     }
     LaunchedEffect(screenActive, transferMessage, displayedTransfer) {
         if (screenActive) transferMessage?.let {
-            snackbar.showSnackbar(checkNotNull(displayedTransfer), duration = SnackbarDuration.Short)
+            snackbar.showSnackbar(checkNotNull(displayedTransfer), duration = SnackbarDuration.Long)
             backupViewModel.clearTransferMessage()
         }
     }
@@ -611,7 +613,8 @@ internal fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, on
         pendingImport?.let { document ->
             MigrationImportDialog(document, allRemotes.map { it.id }.toSet(), transferBusy,
                 onDismiss = backupViewModel::cancelImport, onImport = backupViewModel::commitImport,
-                dynamicColorSupported = viewModel.isDynamicColorSupported)
+                dynamicColorSupported = viewModel.isDynamicColorSupported,
+                errorMessage = errorMessage?.asString())
         }
         if (showIrFormats) MotionAlertDialog(onDismissRequest = { showIrFormats = false },
             title = { Text(stringResource(R.string.migration_ir_import)) },

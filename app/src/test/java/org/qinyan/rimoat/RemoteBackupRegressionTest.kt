@@ -192,6 +192,98 @@ class RemoteBackupRegressionTest {
         assertEquals(original, readRemoteRow(repo, profile.id))
     }
 
+    @Test fun mixedDecisionsMatchRowsAndColdReload() = storage { repo, dir, _ ->
+        val local = listOf("keep", "copy", "replace").map { profile.copy(id = it, name = "Local $it") }
+        local.forEach { repo.saveRemote(it) }
+        val originalRows = local.associate { it.id to readRemoteRow(repo, it.id) }
+        val backup = RemoteBackup(
+            remotes = (local + profile.copy(id = "new")).map {
+                it.copy(name = "Incoming ${it.id}", buttons = listOf(it.buttons.single().copy(rawPattern = listOf(700, 400, 500))))
+            },
+            rooms = listOf(profile.room, "Empty")
+        )
+        val choices = mapOf(
+            "keep" to ConflictChoice.KEEP,
+            "copy" to ConflictChoice.COPY,
+            "replace" to ConflictChoice.OVERWRITE
+        )
+        val preview = importSummary(backup, local.map { it.id }.toSet(), choices)
+        val result = repo.importBackupWithResult(backup, choices)
+        assertEquals(preview, result.summary)
+        with(result.summary) {
+            assertEquals(1, newRemotes)
+            assertEquals(1, copied)
+            assertEquals(1, overwritten)
+            assertEquals(1, kept)
+            assertEquals(3, conflicts)
+            assertEquals(2, added)
+            assertEquals(3, written)
+        }
+        assertEquals(1, result.roomsAdded)
+        assertFalse(result.preferencesApplied)
+        val saved = repo.remotes.value.associateBy { it.id }
+        assertEquals(local.size + 2, saved.size)
+        for (id in listOf("keep", "copy")) assertEquals(originalRows[id], readRemoteRow(repo, id))
+        for (id in listOf("replace", "new")) {
+            val incoming = backup.remotes.single { it.id == id }
+            assertEquals(incoming, saved[id])
+            assertEquals(incoming.name, readRemoteRow(repo, id)[1])
+        }
+        val copy = saved.values.single { it.id !in backup.remotes.map(RemoteProfile::id) }
+        assertTrue(copy.name.startsWith("Incoming copy"))
+        assertEquals(copy.name, readRemoteRow(repo, copy.id)[1])
+        assertEquals(backup.remotes[1].buttons, copy.buttons)
+        assertEquals(0L, copy.lastUsedAt)
+        assertEquals(saved, repo.loadAllRemotes().associateBy { it.id })
+        val restartScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val restarted = RemoteRepository(isolatedContext(dir), restartScope)
+        try {
+            restarted.awaitLoaded()
+            assertEquals(saved, restarted.remotes.value.associateBy { it.id })
+            assertEquals(setOf(profile.room, "Empty"), restarted.rooms.value.toSet())
+        } finally {
+            restartScope.coroutineContext.job.cancelAndJoin()
+            restarted.close()
+        }
+    }
+
+    @Test fun missingChoiceKeepsANewConflictAndCopyAllIncludesNonconflictingItems() = storage { repo, _, _ ->
+        val backup = RemoteBackup(remotes = listOf(profile, profile.copy(id = "other")))
+        assertEquals(2, importSummary(backup, emptySet(), emptyMap()).newRemotes)
+        repo.saveRemote(profile.copy(name = "Local"))
+        val local = readRemoteRow(repo, profile.id)
+        val merged = repo.importBackupWithResult(backup, emptyMap())
+        assertEquals(ImportSummary(1, 1, 1, 0), merged.summary)
+        assertEquals(local, readRemoteRow(repo, profile.id))
+        val beforeKept = repo.readRecoverySnapshot()
+        val allKept = repo.importBackupWithResult(backup, emptyMap())
+        assertEquals(ImportSummary(0, 2, 2, 0), allKept.summary)
+        assertEquals(0, allKept.roomsAdded)
+        assertEquals(beforeKept, repo.readRecoverySnapshot())
+        val copies = repo.importBackupWithResult(
+            backup.copy(remotes = listOf(profile, profile.copy(id = "unseen"))), emptyMap(), copyAll = true
+        )
+        assertEquals(ImportSummary(2, 1, 0, 0, copied = 2), copies.summary)
+        assertEquals(0, copies.summary.newRemotes)
+        assertEquals(local, readRemoteRow(repo, profile.id))
+        assertNull(repo.getRemote("unseen"))
+        assertEquals(4, repo.loadAllRemotes().size)
+    }
+
+    @Test fun conflictCreatedWhilePreparingSnapshotCannotBeOverwritten() = storage { repo, _, _ ->
+        val db = repo.openDatabaseForTest().openHelper.writableDatabase
+        repo.saveRemote(profile.copy(id = "source", name = "Local"))
+        repo.beforeWriteForTest = {
+            db.execSQL("UPDATE remotes SET id = ? WHERE id = 'source'", arrayOf(profile.id))
+        }
+        val error = runCatching {
+            repo.importBackupWithResult(RemoteBackup(remotes = listOf(profile)), emptyMap())
+        }.exceptionOrNull()
+        assertTrue(error is org.qinyan.rimoat.i18n.UiTextException)
+        assertEquals("Local", readRemoteRow(repo, profile.id)[1])
+        assertEquals("Local", repo.loadAllRemotes().single().name)
+    }
+
     @Test fun deletedDataCanBeRestoredAfterRestartWithoutLosingSignals() = storage { repo, dir, _ ->
         repo.saveRemote(profile); repo.deleteRemote(profile.id)
         assertNull(repo.getRemote(profile.id))

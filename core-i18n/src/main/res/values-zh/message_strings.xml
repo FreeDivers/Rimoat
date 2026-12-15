@@ -5,7 +5,7 @@
     <string name="msg_storage_unavailable">存储不可用</string>
     <string name="msg_file_unavailable">文件不可用</string>
     <plurals name="msg_import_finished">
-        <item quantity="other">已导入 %1$d 个遥控器，已有配置已保留</item>
+        <item quantity="other">已新增 %1$d 个遥控器。</item>
     </plurals>
     <string name="msg_categories_load_failed">加载品类失败: %1$s</string>
     <string name="msg_brands_load_failed">加载品牌失败: %1$s</string>

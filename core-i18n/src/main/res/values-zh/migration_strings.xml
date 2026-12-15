@@ -24,7 +24,7 @@
         <item quantity="other">冲突：%1$d</item>
     </plurals>
     <plurals name="migration_skipped_count">
-        <item quantity="other">跳过：%1$d</item>
+        <item quantity="other">跳过信号：%1$d</item>
     </plurals>
     <plurals name="migration_overwritten_count">
         <item quantity="other">覆盖：%1$d</item>

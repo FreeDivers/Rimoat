@@ -198,7 +198,7 @@ interface RoomDao {
     suspend fun insertIgnore(entity: RoomEntity): Long
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
-    suspend fun insertIgnoreAll(entities: List<RoomEntity>)
+    suspend fun insertIgnoreAll(entities: List<RoomEntity>): List<Long>
 
     @Query("DELETE FROM rooms WHERE name = :name")
     suspend fun deleteByName(name: String): Int

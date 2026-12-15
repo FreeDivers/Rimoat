@@ -615,9 +615,7 @@ class RemoteRepository(
     suspend fun importRemotes(profiles: List<RemoteProfile>, mode: ImportMode): Int =
         importBackup(
             RemoteBackup(remotes = profiles),
-            profiles.associate {
-                it.id to if (mode == ImportMode.COPIES) ConflictChoice.COPY else ConflictChoice.KEEP
-            },
+            emptyMap(),
             copyAll = mode == ImportMode.COPIES
         )
 
@@ -631,27 +629,40 @@ class RemoteRepository(
         }
     }
 
-    /** Applies profile additions/replacements, rooms, and optional appearance preferences atomically. */
+    /** Number of profiles written, including copies and replacements. */
     suspend fun importBackup(
         backup: RemoteBackup,
         choices: Map<String, ConflictChoice>,
         preferences: PortablePreferences? = null,
         copyAll: Boolean = false
-    ): Int = withContext(Dispatchers.IO) {
+    ): Int = importBackupWithResult(backup, choices, preferences, copyAll).summary.written
+
+    suspend fun importBackupWithResult(
+        backup: RemoteBackup,
+        choices: Map<String, ConflictChoice>,
+        preferences: PortablePreferences? = null,
+        copyAll: Boolean = false
+    ): BackupImportResult = withContext(Dispatchers.IO) {
         RemoteBackupCodec.validateBackup(backup)
         mutex.withLock {
             ensureMigratedLocked()
             val db = requireDatabase()
             val existing = db.remoteDao().getAllIds().toSet()
-            val planned = (
-                if (copyAll) RemoteBackupCodec.plan(backup.remotes, existing, ImportMode.COPIES)
-                else RemoteBackupCodec.plan(backup, existing, choices)
-            ).map {
+            val plan = BackupImportPlan(backup.remotes, existing, choices, copyAll)
+            val planned = plan.materialize().map {
                 val normalized = LegacyRemoteMigration.normalizeKeys(LegacyRemoteMigration.upgradeLegacyAc(it))
-                upgradeCatalog?.invoke(normalized) ?: normalized
+                val upgraded = upgradeCatalog?.invoke(normalized) ?: normalized
+                check(upgraded.id == it.id)
+                upgraded
             }
             planned.forEach(RemoteBackupCodec::validate)
 
+            val selected = preferences?.takeIf { it.hasAny() }
+            if (planned.isEmpty() && plan.summary.kept > 0 && selected == null &&
+                db.roomDao().getAllNames().containsAll(backup.rooms)
+            ) {
+                return@withLock BackupImportResult(plan.summary, roomsAdded = 0, preferencesApplied = false)
+            }
             val currentPreferences = portablePreferences()
             val snapshotText = RemoteBackupCodec.encodeRecoverySnapshot(
                 RemoteBackup(
@@ -665,12 +676,12 @@ class RemoteRepository(
             beforeWriteForTest?.invoke()
 
             AtomicLocalFile.write(recoverySnapshot, snapshotText)
-            db.commitBackupImport(context, planned, backup.rooms, preferences, currentPreferences)
+            val roomsAdded = db.commitBackupImport(context, planned, existing, backup.rooms, selected, currentPreferences)
 
             val replacements = planned.associateBy { it.id }
             _remotes.value = (_remotes.value.filter { it.id !in replacements } + planned).sortedRemotes()
             refreshRoomsLocked(db)
-            planned.size
+            BackupImportResult(plan.summary, roomsAdded, preferencesApplied = selected != null)
         }
     }
 

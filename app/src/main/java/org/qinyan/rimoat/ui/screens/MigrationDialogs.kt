@@ -50,6 +50,7 @@ import org.qinyan.rimoat.ui.components.SectionHeader
 import org.qinyan.rimoat.ui.components.getCategoryIcon
 import org.qinyan.rimoat.ui.motion.AppMotion
 import org.qinyan.rimoat.ui.motion.ExpandSection
+import org.qinyan.rimoat.ui.motion.InlineNotice
 import org.qinyan.rimoat.ui.motion.MotionBasicAlertDialog
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 import org.qinyan.rimoat.ui.theme.IrRemoteTheme
@@ -73,11 +74,13 @@ private data class ImportPreferenceOption(
 @Composable
 fun MigrationImportDialog(document: ImportDocument, existingIds: Set<String>, busy: Boolean,
     onDismiss: () -> Unit, onImport: (Map<String, ConflictChoice>, PortablePreferences?) -> Unit,
-    dynamicColorSupported: Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+    dynamicColorSupported: Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
+    errorMessage: String? = null) {
     val choicesSaver = mapSaver<Map<String, ConflictChoice>>(
         save = { values -> values.mapValues { it.value.name } },
         restore = { values -> values.mapValues { ConflictChoice.valueOf(it.value as String) } })
-    var choices by rememberSaveable(document, stateSaver = choicesSaver) { mutableStateOf(emptyMap()) }
+    val conflicts = document.backup.remotes.mapNotNull { it.id.takeIf(existingIds::contains) }.toSet()
+    var choices by rememberSaveable(document, conflicts, stateSaver = choicesSaver) { mutableStateOf(emptyMap()) }
     var dynamic by rememberSaveable(document) { mutableStateOf(false) }
     var black by rememberSaveable(document) { mutableStateOf(false) }
     var volumeKeyMapping by rememberSaveable(document) { mutableStateOf(false) }
@@ -96,10 +99,19 @@ fun MigrationImportDialog(document: ImportDocument, existingIds: Set<String>, bu
     }
 
     val statPills = buildList {
-        if (summary.added > 0) {
+        if (summary.newRemotes > 0) {
             add(
                 ImportStatPill(
-                    text = pluralStringResource(R.plurals.migration_added_count, summary.added, summary.added),
+                    text = pluralStringResource(R.plurals.migration_added_count, summary.newRemotes, summary.newRemotes),
+                    containerColor = colors.primaryContainer,
+                    contentColor = colors.onPrimaryContainer
+                )
+            )
+        }
+        if (summary.copied > 0) {
+            add(
+                ImportStatPill(
+                    text = stringResource(R.string.backup_import_copy_count, summary.copied),
                     containerColor = colors.primaryContainer,
                     contentColor = colors.onPrimaryContainer
                 )
@@ -123,11 +135,20 @@ fun MigrationImportDialog(document: ImportDocument, existingIds: Set<String>, bu
                 )
             )
         }
-        val skippedTotal = summary.skipped + document.skippedSignals.size
-        if (skippedTotal > 0) {
+        if (summary.kept > 0) {
             add(
                 ImportStatPill(
-                    text = pluralStringResource(R.plurals.migration_skipped_count, skippedTotal, skippedTotal),
+                    text = stringResource(R.string.backup_import_keep_count, summary.kept),
+                    containerColor = mutedContainer,
+                    contentColor = colors.onSurfaceVariant
+                )
+            )
+        }
+        val skippedSignals = document.skippedSignals.size
+        if (skippedSignals > 0) {
+            add(
+                ImportStatPill(
+                    text = pluralStringResource(R.plurals.migration_skipped_count, skippedSignals, skippedSignals),
                     containerColor = mutedContainer,
                     contentColor = colors.onSurfaceVariant
                 )
@@ -348,6 +369,14 @@ fun MigrationImportDialog(document: ImportDocument, existingIds: Set<String>, bu
                 Column(
                     Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 20.dp)
                 ) {
+                    InlineNotice(errorMessage) { message ->
+                        Text(
+                            message,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.error,
+                            modifier = Modifier.padding(bottom = 8.dp).semantics { liveRegion = LiveRegionMode.Polite }
+                        )
+                    }
                     ExpandSection(visible = busy) {
                         Box(Modifier.fillMaxWidth().padding(bottom = 12.dp), contentAlignment = Alignment.Center) {
                             LoadingIndicator(Modifier.semantics { liveRegion = LiveRegionMode.Polite })
@@ -366,7 +395,7 @@ fun MigrationImportDialog(document: ImportDocument, existingIds: Set<String>, bu
                         ) { Text(stringResource(R.string.cancel)) }
                         Button(
                             enabled = !busy && (
-                                summary.added + summary.overwritten > 0 ||
+                                document.backup.remotes.isNotEmpty() ||
                                     document.backup.rooms.isNotEmpty() ||
                                     (showDynamic && dynamic) ||
                                     (showBlack && black) ||

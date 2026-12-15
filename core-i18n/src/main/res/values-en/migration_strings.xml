@@ -26,8 +26,8 @@
         <item quantity="other">Conflicts: %1$d</item>
     </plurals>
     <plurals name="migration_skipped_count">
-        <item quantity="one">Skipped: %1$d</item>
-        <item quantity="other">Skipped: %1$d</item>
+        <item quantity="one">Skipped signal: %1$d</item>
+        <item quantity="other">Skipped signals: %1$d</item>
     </plurals>
     <plurals name="migration_overwritten_count">
         <item quantity="one">Replaced: %1$d</item>

@@ -5,7 +5,7 @@
     <string name="msg_storage_unavailable">ストレージを利用できません</string>
     <string name="msg_file_unavailable">ファイルを利用できません</string>
     <plurals name="msg_import_finished">
-        <item quantity="other">リモコンを %1$d 件読み込みました。既存の設定は保持されています。</item>
+        <item quantity="other">リモコンを %1$d 件追加しました。</item>
     </plurals>
     <string name="msg_categories_load_failed">カテゴリーを読み込めません：%1$s</string>
     <string name="msg_brands_load_failed">ブランドを読み込めません：%1$s</string>

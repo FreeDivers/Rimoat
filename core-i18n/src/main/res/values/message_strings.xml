@@ -5,8 +5,8 @@
     <string name="msg_storage_unavailable">Storage unavailable</string>
     <string name="msg_file_unavailable">File unavailable</string>
     <plurals name="msg_import_finished">
-        <item quantity="one">Imported %1$d remote. Existing configurations were kept.</item>
-        <item quantity="other">Imported %1$d remotes. Existing configurations were kept.</item>
+        <item quantity="one">Added %1$d remote.</item>
+        <item quantity="other">Added %1$d remotes.</item>
     </plurals>
     <string name="msg_categories_load_failed">Unable to load categories: %1$s</string>
     <string name="msg_brands_load_failed">Unable to load brands: %1$s</string>

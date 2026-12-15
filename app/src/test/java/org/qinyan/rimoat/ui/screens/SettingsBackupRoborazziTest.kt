@@ -44,6 +44,7 @@ import org.qinyan.rimoat.data.DeviceCategory
 import org.qinyan.rimoat.data.FlipperIrImporter
 import org.qinyan.rimoat.data.HomeCardSubtitleMode
 import org.qinyan.rimoat.data.ImportDocument
+import org.qinyan.rimoat.data.ImportMode
 import org.qinyan.rimoat.data.PortablePreferences
 import org.qinyan.rimoat.data.RemoteBackup
 import org.qinyan.rimoat.data.RemoteBackupCodec
@@ -65,6 +66,7 @@ import org.robolectric.annotation.LooperMode
 import java.io.File
 import java.io.IOException
 import java.io.OutputStream
+import java.util.concurrent.atomic.AtomicInteger
 
 @RunWith(RobolectricTestRunner::class)
 @Config(
@@ -180,7 +182,7 @@ class SettingsBackupRoborazziTest {
                         "src/test/screenshots/large_library_${kind}_after.webp", roborazziOptions = screenshotOptions
                     )
                 }
-                composeRule.mainClock.advanceTimeUntil(timeoutMillis = 10_000) {
+                composeRule.mainClock.advanceTimeUntil(timeoutMillis = 15_000) {
                     composeRule.onAllNodesWithText(success).fetchSemanticsNodes().isEmpty()
                 }
             }
@@ -418,7 +420,11 @@ class SettingsBackupRoborazziTest {
 
             composeRule.onNodeWithText(app.getString(R.string.migration_pure_black, app.getString(R.string.control_on))).performClick()
             composeRule.onNodeWithText(app.getString(R.string.migration_import_confirm)).performClick()
-            val success = app.resources.getQuantityString(R.plurals.msg_import_finished, 1, 1)
+            val success = app.getString(
+                R.string.backup_import_lines,
+                app.resources.getQuantityString(R.plurals.msg_import_finished, 1, 1),
+                app.getString(R.string.backup_import_preferences)
+            )
             composeRule.waitUntil(timeoutMillis = 15_000) {
                 repeat(10) { Shadows.shadowOf(Looper.getMainLooper()).runOneTask() }
                 !viewModel.backup.transferBusy.value &&
@@ -592,13 +598,15 @@ class SettingsBackupRoborazziTest {
         fun count(resource: Int, value: Int) = app.resources.getQuantityString(resource, value, value)
         composeRule.onNodeWithText(count(R.plurals.migration_added_count, 1)).assertIsDisplayed()
         composeRule.onNodeWithText(count(R.plurals.migration_conflict_count, 1)).assertIsDisplayed()
-        composeRule.onNodeWithText(count(R.plurals.migration_skipped_count, 2)).assertIsDisplayed()
+        composeRule.onNodeWithText(app.getString(R.string.backup_import_keep_count, 1)).assertIsDisplayed()
+        composeRule.onNodeWithText(count(R.plurals.migration_skipped_count, 1)).assertIsDisplayed()
         composeRule.onNodeWithText(count(R.plurals.migration_overwritten_count, 0)).assertDoesNotExist()
         assertEquals(2f, ShadowDialog.getLatestDialog().context.resources.configuration.fontScale, 0f)
         captureImport("statistics_before")
         composeRule.onNodeWithText(app.getString(R.string.migration_keep)).performScrollTo().performClick()
         composeRule.onNodeWithText(app.getString(R.string.migration_overwrite)).performClick()
         composeRule.onNodeWithText(count(R.plurals.migration_added_count, 1)).performScrollTo()
+        composeRule.onNodeWithText(app.getString(R.string.backup_import_keep_count, 1)).assertDoesNotExist()
         composeRule.onNodeWithText(count(R.plurals.migration_skipped_count, 1)).assertIsDisplayed()
         composeRule.onNodeWithText(count(R.plurals.migration_overwritten_count, 1)).assertIsDisplayed()
         captureImport("statistics_overwrite")
@@ -635,7 +643,8 @@ class SettingsBackupRoborazziTest {
         fun count(resource: Int, value: Int) = app.resources.getQuantityString(resource, value, value)
         composeRule.onNodeWithText(count(R.plurals.migration_added_count, 1)).assertIsDisplayed()
         composeRule.onNodeWithText(count(R.plurals.migration_conflict_count, 1)).assertIsDisplayed()
-        composeRule.onNodeWithText(count(R.plurals.migration_skipped_count, 2)).assertIsDisplayed()
+        composeRule.onNodeWithText(app.getString(R.string.backup_import_keep_count, 1)).assertIsDisplayed()
+        composeRule.onNodeWithText(count(R.plurals.migration_skipped_count, 1)).assertIsDisplayed()
         composeRule.onNodeWithText(app.getString(R.string.migration_rooms, 2)).assertIsDisplayed()
         composeRule.onNodeWithText(app.getString(R.string.migration_skipped_signal, "风扇电源", "unknown")).assertIsDisplayed()
         captureImport("conflict_normal_before")
@@ -643,6 +652,7 @@ class SettingsBackupRoborazziTest {
         composeRule.onNodeWithText(app.getString(R.string.migration_keep)).performClick()
         composeRule.onNodeWithText(app.getString(R.string.migration_overwrite)).performClick()
         composeRule.onNodeWithText(count(R.plurals.migration_overwritten_count, 1)).assertIsDisplayed()
+        composeRule.onNodeWithText(app.getString(R.string.backup_import_keep_count, 1)).assertDoesNotExist()
         composeRule.onNodeWithText(count(R.plurals.migration_skipped_count, 1)).assertIsDisplayed()
         captureImport("conflict_normal_overwrite")
 
@@ -849,7 +859,7 @@ class SettingsBackupRoborazziTest {
             composeRule.onNodeWithText(volumeLabel).assertIsOn()
             composeRule.onNodeWithText(app.getString(R.string.migration_import_confirm)).assertIsEnabled().performClick()
 
-            val success = app.resources.getQuantityString(R.plurals.msg_import_finished, 0, 0)
+            val success = app.getString(R.string.backup_import_preferences)
             composeRule.waitUntil(timeoutMillis = 15_000) {
                 repeat(10) { Shadows.shadowOf(Looper.getMainLooper()).runOneTask() }
                 !viewModel.backup.transferBusy.value &&
@@ -863,6 +873,7 @@ class SettingsBackupRoborazziTest {
             assertFalse(themePreferences.useDynamicColor.value)
             assertFalse(themePreferences.pureBlackBackground.value)
             assertTrue(themePreferences.volumeKeyMapping.value)
+            captureResult("preferences")
             assertEquals(
                 PortablePreferences(
                     dynamicColors = false,
@@ -875,6 +886,227 @@ class SettingsBackupRoborazziTest {
         } finally {
             backupFile.delete()
             runBlocking { scope.coroutineContext[Job]!!.cancelAndJoin() }
+        }
+    }
+
+    private fun withImportScreen(
+        block: (Application, RemoteRepository, PageViewModelFixture, TestDocumentPicker) -> Unit
+    ) {
+        val app = RuntimeEnvironment.getApplication()
+        AppStrings.initialize(app)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val repository = RemoteRepository(app, scope)
+        try {
+            runBlocking { repository.awaitLoaded() }
+            val fixture = PageViewModelFixture(
+                repository = repository,
+                transmitterManager = IrTransmitterManager(app, scope),
+                themePreferences = ThemePreferences(app),
+                backupFiles = BackupFileStore(app)
+            )
+            val picker = TestDocumentPicker()
+            showSettings(fixture, picker)
+            block(app, repository, fixture, picker)
+        } finally {
+            runBlocking { scope.coroutineContext[Job]!!.cancelAndJoin() }
+            repository.close()
+        }
+    }
+
+    private fun openImport(
+        fixture: PageViewModelFixture,
+        picker: TestDocumentPicker,
+        text: String,
+        infrared: Boolean = false
+    ) {
+        val app = RuntimeEnvironment.getApplication()
+        val uri = Uri.parse("content://org.qinyan.rimoat.test.backups/" + if (infrared) "Remote.ir" else "Review.json")
+        Shadows.shadowOf(app.contentResolver).registerInputStreamSupplier(uri) { text.byteInputStream() }
+        val action = app.getString(if (infrared) R.string.migration_ir_import else R.string.settings_import_backup)
+        composeRule.onNode(hasScrollAction()).performScrollToNode(hasText(action))
+        composeRule.onNodeWithText(action).performScrollTo().assertIsDisplayed().performClick()
+        if (infrared) composeRule.onNodeWithText(app.getString(R.string.migration_choose_file)).performClick()
+        composeRule.runOnIdle { picker.select(uri) }
+        awaitTransfer(fixture)
+        assertNull(fixture.backup.errorMessage.value)
+        composeRule.onNodeWithText(app.getString(R.string.migration_import_title)).assertIsDisplayed()
+    }
+
+    private fun awaitTransfer(fixture: PageViewModelFixture) {
+        composeRule.waitUntil(timeoutMillis = 15_000) {
+            repeat(10) { Shadows.shadowOf(Looper.getMainLooper()).runOneTask() }
+            !fixture.backup.transferBusy.value
+        }
+        // Run the exit frames before Robolectric drains the indeterminate progress indicator's queue.
+        composeRule.mainClock.advanceTimeBy(1_000)
+        composeRule.waitForIdle()
+    }
+
+    private fun selectConflict(name: String, choice: Int) {
+        val app = RuntimeEnvironment.getApplication()
+        val label = app.getString(R.string.migration_conflict_action, name, app.getString(R.string.migration_keep))
+        composeRule.onNode(hasScrollAction() and hasAnyAncestor(isDialog())).performScrollToNode(hasContentDescription(label))
+        composeRule.onNodeWithContentDescription(label).performScrollTo().assertIsDisplayed().performClick()
+        composeRule.onNodeWithText(app.getString(choice)).assertIsDisplayed().performClick()
+    }
+
+    @Test
+    fun mixedImportCommitsOnceAndReportsEachChoice() = withImportScreen { app, repo, fixture, picker ->
+        val keep = RemoteProfile("keep", "原电视", category = DeviceCategory.TV)
+        val copy = keep.copy(id = "copy", name = "原卧室电视")
+        val replace = keep.copy(id = "replace", name = "原客厅电视")
+        runBlocking { listOf(keep, copy, replace).forEach { repo.saveRemote(it) } }
+        val before = repo.remotes.value.associateBy { it.id }
+        val incoming = listOf(
+            keep.copy(id = "new", name = "新电视"),
+            keep.copy(name = "书房电视"),
+            copy.copy(name = "卧室电视"),
+            replace.copy(name = "客厅电视", buttons = listOf(RemoteButton("power", "电源", rawPattern = listOf(9000, 4500, 560))))
+        )
+        openImport(fixture, picker, RemoteBackupCodec.encode(incoming))
+        captureImport("mixed_before")
+        selectConflict("卧室电视", R.string.migration_copy)
+        selectConflict("客厅电视", R.string.migration_overwrite)
+        val added = app.resources.getQuantityString(R.plurals.migration_added_count, 1, 1)
+        composeRule.onNode(hasScrollAction() and hasAnyAncestor(isDialog())).performScrollToNode(hasText(added))
+        composeRule.onNodeWithText(added).assertIsDisplayed()
+        composeRule.onNodeWithText(app.getString(R.string.backup_import_copy_count, 1)).assertIsDisplayed()
+        composeRule.onNodeWithText(app.getString(R.string.backup_import_keep_count, 1)).assertIsDisplayed()
+        composeRule.onNodeWithText(app.resources.getQuantityString(R.plurals.migration_overwritten_count, 1, 1)).assertIsDisplayed()
+        captureImport("mixed_selected")
+        val writes = AtomicInteger()
+        repo.beforeWriteForTest = { writes.incrementAndGet() }
+        composeRule.onNodeWithText(app.getString(R.string.migration_import_confirm)).assertIsEnabled().performClick()
+        composeRule.runOnUiThread { fixture.backup.commitImport(ImportMode.COPIES) }
+        awaitTransfer(fixture)
+        assertNull(fixture.backup.errorMessage.value)
+        assertNull(fixture.backup.pendingImport.value)
+        assertEquals(1, writes.get())
+        val result = app.getString(R.string.backup_import_counts, 1, 1, 1, 1)
+        composeRule.onNodeWithText(result).assertIsDisplayed()
+        captureResult("mixed")
+        val saved = repo.remotes.value.associateBy { it.id }
+        assertEquals(before.size + 2, saved.size)
+        assertEquals(before[keep.id], saved[keep.id])
+        assertEquals(before[copy.id], saved[copy.id])
+        assertEquals("新电视", saved["new"]?.name)
+        assertEquals("客厅电视", saved[replace.id]?.name)
+        assertEquals(incoming.last().buttons.single().rawPattern, saved[replace.id]?.buttons?.single()?.rawPattern)
+        val copied = saved.values.single { it.id !in setOf("keep", "copy", "replace", "new") }
+        assertTrue(copied.name.startsWith("卧室电视"))
+        assertEquals(saved, runBlocking { repo.loadAllRemotes() }.associateBy { it.id })
+    }
+
+    @Test
+    fun failedImportRollsBackAndKeepsTheChoiceForRetry() = withImportScreen { app, repo, fixture, picker ->
+        val local = RemoteProfile("replace", "原电视", category = DeviceCategory.TV)
+        runBlocking { repo.saveRemote(local) }
+        val before = repo.remotes.value
+        val backup = listOf(local.copy(name = "客厅电视"), local.copy(id = "fail", name = "新电视"))
+        val db = repo.openDatabaseForTest().openHelper.writableDatabase
+        db.execSQL(
+            """CREATE TRIGGER reject_import BEFORE INSERT ON remotes WHEN NEW.id = 'fail'
+               BEGIN SELECT RAISE(ABORT, 'Import interrupted'); END"""
+        )
+        openImport(fixture, picker, RemoteBackupCodec.encode(backup))
+        selectConflict("客厅电视", R.string.migration_overwrite)
+        val submit = app.getString(R.string.migration_import_confirm)
+        val result = app.getString(R.string.backup_import_counts, 1, 0, 1, 0)
+        captureImport("rollback_before")
+        composeRule.onNodeWithText(submit).assertIsEnabled().performClick()
+        awaitTransfer(fixture)
+        assertNull(fixture.backup.transferMessage.value)
+        assertEquals(before, repo.remotes.value)
+        assertEquals(before, runBlocking { repo.loadAllRemotes() })
+        val error = app.getString(R.string.backup_import_failed)
+        assertEquals(error, fixture.backup.errorMessage.value?.resolve(app))
+        composeRule.onNodeWithText(error).assertIsDisplayed()
+        composeRule.onNodeWithText(result).assertDoesNotExist()
+        composeRule.onNodeWithText(app.getString(R.string.migration_overwrite)).assertIsDisplayed()
+        captureImport("rollback_failed")
+        db.execSQL("DROP TRIGGER reject_import")
+        composeRule.onNodeWithText(submit).assertIsEnabled().performClick()
+        awaitTransfer(fixture)
+        assertNull(fixture.backup.errorMessage.value)
+        composeRule.onNodeWithText(error).assertDoesNotExist()
+        composeRule.onNodeWithText(result).assertIsDisplayed()
+        assertEquals(backup.map { it.name }.toSet(), runBlocking { repo.loadAllRemotes() }.map { it.name }.toSet())
+        captureResult("retry")
+    }
+
+    @Test
+    @Config(qualifiers = "en-w411dp-h891dp-mdpi")
+    fun cancelledImportThenAllKeptAndCopiedUseCurrentLanguage() = withImportScreen { app, repo, fixture, picker ->
+        val local = RemoteProfile("remote", "TV", category = DeviceCategory.TV)
+        runBlocking { repo.saveRemote(local) }
+        val before = repo.remotes.value
+        val encoded = RemoteBackupCodec.encode(listOf(local.copy(name = "Office TV")))
+        openImport(fixture, picker, encoded)
+        selectConflict("Office TV", R.string.migration_overwrite)
+        composeRule.onNodeWithText(app.getString(R.string.cancel)).assertIsEnabled().performClick()
+        composeRule.onNode(isDialog()).assertDoesNotExist()
+        assertNull(fixture.backup.pendingImport.value)
+        assertNull(fixture.backup.transferMessage.value)
+        assertEquals(before, runBlocking { repo.loadAllRemotes() })
+
+        openImport(fixture, picker, encoded)
+        composeRule.onNodeWithText(app.getString(R.string.migration_keep)).assertIsDisplayed()
+        composeRule.onNodeWithText(app.getString(R.string.migration_import_confirm)).assertIsEnabled().performClick()
+        awaitTransfer(fixture)
+        val kept = app.resources.getQuantityString(R.plurals.backup_import_kept, 1, 1)
+        composeRule.onNodeWithText(kept).assertIsDisplayed()
+        assertEquals(before, repo.remotes.value)
+        captureResult("kept")
+
+        openImport(fixture, picker, encoded)
+        composeRule.onNodeWithText(kept).assertDoesNotExist()
+        composeRule.runOnIdle {
+            fixture.backup.commitImport(ImportMode.COPIES)
+            fixture.backup.commitImport(ImportMode.COPIES)
+        }
+        awaitTransfer(fixture)
+        composeRule.onNodeWithText(app.getString(R.string.backup_import_counts, 0, 1, 0, 0)).assertIsDisplayed()
+        assertEquals(2, runBlocking { repo.loadAllRemotes() }.size)
+        assertTrue(repo.remotes.value.containsAll(before))
+        captureResult("copies")
+    }
+
+    @Test
+    fun unsupportedSignalsAreNotCountedAsKeptRemotes() = withImportScreen { app, repo, fixture, picker ->
+        val text = """
+            Filetype: IR signals file
+            Version: 1
+            name: Power
+            type: raw
+            frequency: 38000
+            duty_cycle: 0.33
+            data: 9000 4500 560
+            #
+            name: Unknown
+            type: parsed
+            protocol: Unknown
+            address: 00 00 00 00
+            command: 00 00 00 00
+        """.trimIndent()
+        openImport(fixture, picker, text, infrared = true)
+        composeRule.onNodeWithText(app.resources.getQuantityString(R.plurals.migration_skipped_count, 1, 1)).assertIsDisplayed()
+        composeRule.onNodeWithText(app.getString(R.string.backup_import_keep_count, 1)).assertDoesNotExist()
+        captureImport("external_signals")
+        composeRule.runOnIdle { fixture.backup.commitImport(ImportMode.MERGE) }
+        awaitTransfer(fixture)
+        val result = app.getString(
+            R.string.backup_import_lines,
+            app.resources.getQuantityString(R.plurals.msg_import_finished, 1, 1),
+            app.resources.getQuantityString(R.plurals.backup_import_signals, 1, 1)
+        )
+        composeRule.onNodeWithText(result).assertIsDisplayed()
+        assertEquals(1, runBlocking { repo.loadAllRemotes() }.single().buttons.size)
+        captureResult("external_signals")
+    }
+
+    private fun captureResult(name: String) {
+        screenshotDifferences.collectScreenshotDifference {
+            composeRule.onRoot().captureRoboImage("src/test/screenshots/import_result_$name.webp", roborazziOptions = screenshotOptions)
         }
     }
 
