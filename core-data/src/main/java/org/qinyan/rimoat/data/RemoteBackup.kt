@@ -1,10 +1,15 @@
 package org.qinyan.rimoat.data
 
 import org.qinyan.rimoat.hardware.CaptureSource
-import org.qinyan.rimoat.i18n.R
 import org.qinyan.rimoat.i18n.AppStrings
+import org.qinyan.rimoat.i18n.ErrorAction
+import org.qinyan.rimoat.i18n.R
+import org.qinyan.rimoat.i18n.UiText
+import org.qinyan.rimoat.i18n.UiTextArgumentException
+import org.qinyan.rimoat.i18n.UiTextCarryable
 import org.qinyan.rimoat.i18n.requireUiText
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.*
 import java.util.UUID
 
@@ -96,14 +101,163 @@ internal class BackupImportPlan(
     }
 }
 
+data class ValidatedBackupExport(
+    val text: String,
+    val utf8ByteCount: Int,
+    val backup: RemoteBackup
+)
+
+enum class UnreadableRecordSource { DATABASE, LEGACY_FILE }
+
+data class UnreadableRemoteRecord(
+    val id: String,
+    val displayName: String? = null,
+    val source: UnreadableRecordSource = UnreadableRecordSource.DATABASE
+)
+
+/** Explicit scope for external backup export and narrowed recovery/batch exports. */
+sealed interface BackupExportScope {
+    val includePreferences: Boolean
+
+    data class Full(override val includePreferences: Boolean = true) : BackupExportScope
+
+    data class SingleRemote(
+        val remoteId: String,
+        override val includePreferences: Boolean = false
+    ) : BackupExportScope
+
+    data class Room(
+        val room: String,
+        override val includePreferences: Boolean = false,
+        val allowIncompleteStorage: Boolean = false
+    ) : BackupExportScope
+
+    data class Subset(
+        val remoteIds: List<String>,
+        val rooms: List<String>,
+        override val includePreferences: Boolean = false,
+        val allowIncompleteStorage: Boolean = false
+    ) : BackupExportScope
+}
+
+sealed interface BackupExportIssue {
+    data class UnreadableRecords(
+        val records: List<UnreadableRemoteRecord>,
+        val readableCount: Int
+    ) : BackupExportIssue {
+        val unreadableCount: Int get() = records.size
+    }
+
+    data class TooManyRemotes(
+        val actualCount: Int,
+        val maxCount: Int = RemoteBackupCodec.MAX_PROFILES
+    ) : BackupExportIssue
+
+    data class TooManyRooms(
+        val actualCount: Int,
+        val maxCount: Int = RemoteBackupCodec.MAX_ROOMS,
+        val usedRoomCount: Int
+    ) : BackupExportIssue
+
+    data class PayloadTooLarge(
+        val actualBytes: Int,
+        val maxBytes: Int = RemoteBackupCodec.MAX_BYTES,
+        val oversizedRemoteIds: List<String> = emptyList()
+    ) : BackupExportIssue
+
+    data class InvalidContent(
+        val detail: UiText
+    ) : BackupExportIssue
+}
+
+enum class BackupExportOptionKind {
+    BATCH_PART,
+    OMIT_UNUSED_ROOMS,
+    BY_ROOM,
+    READABLE_SUBSET
+}
+
+data class BackupExportOption(
+    val id: String,
+    val kind: BackupExportOptionKind,
+    val scope: BackupExportScope,
+    val suggestedFileName: String,
+    val remoteCount: Int,
+    val roomCount: Int,
+    val estimatedBytes: Int,
+    val partIndex: Int? = null,
+    val partTotal: Int? = null,
+    val roomName: String? = null,
+    val includesPreferences: Boolean = false,
+    val unreadableExcludedCount: Int = 0
+)
+
+sealed interface BackupExportPreflight {
+    data class Ready(val export: ValidatedBackupExport) : BackupExportPreflight
+
+    data class Blocked(
+        val requestedScope: BackupExportScope,
+        val summary: UiText,
+        val issues: List<BackupExportIssue>,
+        val options: List<BackupExportOption>,
+        val unreadableRecords: List<UnreadableRemoteRecord> = emptyList(),
+        val oversizedRemoteNames: List<String> = emptyList(),
+        val readableRemoteCount: Int = 0
+    ) : BackupExportPreflight
+}
+
+class BackupExportBlockedException(
+    val blocked: BackupExportPreflight.Blocked,
+    cause: Throwable? = null
+) : IllegalStateException(cause), UiTextCarryable {
+    override val uiText: UiText get() = blocked.summary
+    override val action: ErrorAction? = null
+}
+
 /** Validate the whole document before the repository writes any files. */
 object RemoteBackupCodec {
     const val MAX_BYTES = 8 * 1024 * 1024
     const val MAX_PROFILES = 500
+    const val MAX_ROOMS = 500
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; prettyPrint = true }
     private val snapshotJson = Json(json) { prettyPrint = false }
     fun encode(profiles: List<RemoteProfile>): String = encode(RemoteBackup(remotes = profiles))
     fun encode(backup: RemoteBackup): String = json.encodeToString(RemoteBackup.serializer(), backup)
+
+    /**
+     * Encode an external backup and validate it against the same rules used by [decodeBackup],
+     * including profile count, room count, per-profile constraints, UTF-8 byte count, and round-trip decode.
+     */
+    fun encodeValidatedExport(backup: RemoteBackup): ValidatedBackupExport {
+        validateBackup(backup)
+        val encoded = encode(backup)
+        val bytes = encoded.toByteArray(Charsets.UTF_8)
+        requireUiText(bytes.size <= MAX_BYTES, R.string.msg_backup_split_needed)
+        val decoded = verifyExternalBackupPayload(encoded)
+        return ValidatedBackupExport(
+            text = encoded,
+            utf8ByteCount = bytes.size,
+            backup = decoded
+        )
+    }
+
+    /** Verify serialized external backup text through the official import decoder before writing. */
+    fun verifyExternalBackupPayload(text: String): RemoteBackup {
+        val bytes = text.toByteArray(Charsets.UTF_8)
+        requireUiText(bytes.size <= MAX_BYTES, R.string.msg_backup_too_large)
+        val decoded = decodeBackup(text)
+        validateBackup(decoded)
+        return decoded
+    }
+
+    internal fun encodedSingleProfileBackupUtf8Size(profile: RemoteProfile): Int =
+        encode(
+            RemoteBackup(
+                remotes = listOf(profile),
+                rooms = listOf(profile.room).filter { it.isNotBlank() }
+            )
+        ).toByteArray(Charsets.UTF_8).size
+
     // Internal snapshots cover the entire local library, not a single external import.
     internal fun encodeRecoverySnapshot(backup: RemoteBackup): String =
         snapshotJson.encodeToString(RemoteBackup.serializer(), backup)
@@ -114,20 +268,41 @@ object RemoteBackupCodec {
     fun decode(text: String): List<RemoteProfile> = decodeBackup(text).remotes
     fun decodeBackup(text: String): RemoteBackup {
         requireUiText(text.toByteArray(Charsets.UTF_8).size <= MAX_BYTES, R.string.msg_backup_too_large)
-        val root = json.parseToJsonElement(text.removePrefix("\uFEFF")).jsonObject
-        val backup = if ("remotes" in root) {
-            json.decodeFromJsonElement(RemoteBackup.serializer(), root).also {
-                requireUiText(it.format == "rimoat.backup" && it.version in 1..2, R.string.msg_backup_format_unsupported)
+        val root = try {
+            val parsed = json.parseToJsonElement(text.removePrefix("\uFEFF"))
+            requireUiText(parsed is JsonObject, R.string.msg_backup_format_unsupported)
+            parsed as JsonObject
+        } catch (e: UiTextArgumentException) {
+            throw e
+        } catch (e: SerializationException) {
+            throw UiTextArgumentException(UiText.Resource(R.string.msg_backup_format_unsupported), e)
+        } catch (e: IllegalArgumentException) {
+            throw UiTextArgumentException(UiText.Resource(R.string.msg_backup_format_unsupported), e)
+        }
+        val backup = try {
+            if ("remotes" in root) {
+                json.decodeFromJsonElement(RemoteBackup.serializer(), root).also {
+                    requireUiText(it.format == "rimoat.backup" && it.version in 1..2, R.string.msg_backup_format_unsupported)
+                }
+            } else {
+                RemoteBackup(version = 1, remotes = listOf(json.decodeFromJsonElement(RemoteProfile.serializer(), root)))
             }
-        } else RemoteBackup(version = 1, remotes = listOf(json.decodeFromJsonElement(RemoteProfile.serializer(), root)))
+        } catch (e: UiTextArgumentException) {
+            throw e
+        } catch (e: SerializationException) {
+            throw UiTextArgumentException(UiText.Resource(R.string.msg_backup_format_unsupported), e)
+        }
         validateBackup(backup)
-        return backup.copy(
+        val normalized = backup.copy(
             remotes = backup.remotes.map { LegacyRemoteMigration.normalizeKeys(LegacyRemoteMigration.upgradeLegacyAc(it)) },
-            rooms = (backup.rooms + backup.remotes.map { it.room }).filter { it.isNotBlank() }.distinct())
+            rooms = (backup.rooms + backup.remotes.map { it.room }).filter { it.isNotBlank() }.distinct()
+        )
+        validateBackup(normalized)
+        return normalized
     }
     fun validateBackup(backup: RemoteBackup) {
         requireUiText(backup.remotes.size <= MAX_PROFILES, R.string.msg_backup_profile_count, MAX_PROFILES.toString())
-        requireUiText(backup.rooms.size <= 500, R.string.msg_name_room_invalid)
+        requireUiText(backup.rooms.size <= MAX_ROOMS, R.string.backup_export_room_limit, MAX_ROOMS)
         validateContents(backup)
     }
 

@@ -2,6 +2,7 @@ package org.qinyan.rimoat.ui.screens
 
 import org.qinyan.rimoat.i18n.R
 import android.app.Application
+import android.content.ContextWrapper
 import android.net.Uri
 import android.os.Looper
 import androidx.activity.compose.LocalActivityResultRegistryOwner
@@ -66,6 +67,7 @@ import org.robolectric.annotation.LooperMode
 import java.io.File
 import java.io.IOException
 import java.io.OutputStream
+import java.nio.file.Files
 import java.util.concurrent.atomic.AtomicInteger
 
 @RunWith(RobolectricTestRunner::class)
@@ -1102,6 +1104,281 @@ class SettingsBackupRoborazziTest {
         composeRule.onNodeWithText(result).assertIsDisplayed()
         assertEquals(1, runBlocking { repo.loadAllRemotes() }.single().buttons.size)
         captureResult("external_signals")
+    }
+
+    @Test
+    fun fullExportBlockedByRoomLimitPreservesTargetFileAndExportsUsedRoomsOnly() =
+        withIsolatedExportScreen { app, repo, fixture, picker, workDir ->
+            val tv = RemoteProfile(
+                id = "room_limit_tv",
+                name = "客厅电视",
+                category = DeviceCategory.TV,
+                room = "客厅",
+                buttons = listOf(RemoteButton("pwr", "电源", rawPattern = listOf(9000, 4500, 560)))
+            )
+            val ac = RemoteProfile(
+                id = "room_limit_ac",
+                name = "卧室空调",
+                category = DeviceCategory.AC,
+                room = "卧室",
+                buttons = listOf(RemoteButton("pwr", "电源", rawPattern = listOf(9000, 4500, 560)))
+            )
+            val rooms500 = listOf("客厅", "卧室") + List(498) { idx -> "空房间_$idx" }
+            runBlocking {
+                repo.importBackup(RemoteBackup(remotes = listOf(tv, ac), rooms = rooms500), emptyMap())
+                repo.editRoom(null, "空房间_498")
+                assertEquals(501, repo.rooms.value.size)
+            }
+
+            val sentinelContent = "DO-NOT-TRUNCATE-501-ROOMS"
+            val sentinelFile = File(workDir, "sentinel-rooms.json").apply { writeText(sentinelContent) }
+            val (sentinelUri, sentinelOpens) = registerTrackedExportUri(app, sentinelFile, sentinelFile.name)
+
+            val backupAllLabel = app.getString(R.string.settings_backup_all)
+            composeRule.onNode(hasScrollAction()).performScrollToNode(hasText(backupAllLabel))
+            composeRule.onNodeWithText(backupAllLabel).performScrollTo().assertIsDisplayed().performClick()
+            assertTrue(picker.launchedContract is ActivityResultContracts.CreateDocument)
+            composeRule.runOnIdle { picker.select(sentinelUri) }
+            awaitTransfer(fixture)
+
+            assertEquals(0, sentinelOpens.get())
+            assertEquals(sentinelContent, sentinelFile.readText())
+            composeRule.onNodeWithText(app.getString(R.string.backup_export_blocked_title)).assertIsDisplayed()
+            composeRule.onNodeWithText(app.getString(R.string.backup_export_file_unchanged)).assertIsDisplayed()
+            val omitLabel = app.getString(R.string.backup_export_option_omit_empty_rooms_title)
+            composeRule.onNode(hasScrollAction() and hasAnyAncestor(isDialog())).performScrollToNode(hasText(omitLabel))
+            composeRule.onNodeWithText(omitLabel).assertIsDisplayed()
+            captureExportResolution("room_limit_before")
+
+            composeRule.onNodeWithText(omitLabel).performClick()
+            composeRule.onNodeWithText(app.getString(R.string.migration_export_confirm)).assertIsEnabled().performClick()
+            composeRule.waitForIdle()
+            assertTrue(picker.launchedContract is ActivityResultContracts.CreateDocument)
+            assertEquals("Rimoat-backup-used-rooms.json", picker.launchedInput)
+
+            val usedRoomsFile = File(workDir, "used-rooms-export.json")
+            val (usedRoomsUri, usedRoomsOpens) = registerTrackedExportUri(app, usedRoomsFile, usedRoomsFile.name)
+            composeRule.runOnIdle { picker.select(usedRoomsUri) }
+            awaitTransfer(fixture)
+
+            assertEquals(1, usedRoomsOpens.get())
+            assertEquals(0, sentinelOpens.get())
+            assertEquals(sentinelContent, sentinelFile.readText())
+            composeRule.onNodeWithText(app.getString(R.string.screen_backup_saved)).assertIsDisplayed()
+            val decoded = runBlocking { BackupFileStore(app).readDocument(usedRoomsUri).backup }
+            assertEquals(setOf(tv.id, ac.id), decoded.remotes.map { it.id }.toSet())
+            assertEquals(setOf("客厅", "卧室"), decoded.rooms.toSet())
+        }
+
+    @Test
+    fun fullExportBlockedByCorruptedRowShowsMissingRecordAndExportsReadableSubset() =
+        withIsolatedExportScreen { app, repo, fixture, picker, workDir ->
+            val tv = RemoteProfile(
+                id = "healthy_tv",
+                name = "客厅电视",
+                category = DeviceCategory.TV,
+                room = "客厅",
+                buttons = listOf(RemoteButton("pwr", "电源", rawPattern = listOf(9000, 4500, 560)))
+            )
+            val ac = RemoteProfile(
+                id = "healthy_ac",
+                name = "卧室空调",
+                category = DeviceCategory.AC,
+                room = "卧室",
+                buttons = listOf(RemoteButton("pwr", "电源", rawPattern = listOf(9000, 4500, 560)))
+            )
+            val broken = RemoteProfile(
+                id = "corrupt_fan",
+                name = "损坏风扇",
+                category = DeviceCategory.FAN,
+                room = "阳台",
+                buttons = listOf(RemoteButton("pwr", "电源", rawPattern = listOf(9000, 4500, 560)))
+            )
+            runBlocking {
+                repo.saveRemote(tv)
+                repo.saveRemote(ac)
+                repo.saveRemote(broken)
+                val db = repo.openDatabaseForTest().openHelper.writableDatabase
+                db.execSQL("UPDATE remotes SET buttonsJson = '{invalid-json' WHERE id = ?", arrayOf(broken.id))
+                repo.loadAllRemotes()
+            }
+
+            val sentinelContent = "DO-NOT-TRUNCATE-CORRUPT"
+            val sentinelFile = File(workDir, "sentinel-corrupt.json").apply { writeText(sentinelContent) }
+            val (sentinelUri, sentinelOpens) = registerTrackedExportUri(app, sentinelFile, sentinelFile.name)
+
+            val backupAllLabel = app.getString(R.string.settings_backup_all)
+            composeRule.onNode(hasScrollAction()).performScrollToNode(hasText(backupAllLabel))
+            composeRule.onNodeWithText(backupAllLabel).performScrollTo().assertIsDisplayed().performClick()
+            composeRule.runOnIdle { picker.select(sentinelUri) }
+            awaitTransfer(fixture)
+
+            assertEquals(0, sentinelOpens.get())
+            assertEquals(sentinelContent, sentinelFile.readText())
+            composeRule.onNodeWithText(app.getString(R.string.backup_export_unreadable_title)).assertIsDisplayed()
+            composeRule.onNode(hasScrollAction() and hasAnyAncestor(isDialog())).performScrollToNode(hasText("损坏风扇 (corrupt_fan)"))
+            composeRule.onNodeWithText("损坏风扇 (corrupt_fan)").assertIsDisplayed()
+            composeRule.onNodeWithText(app.getString(R.string.error_action_reload)).assertIsDisplayed()
+            val readableLabel = app.getString(R.string.backup_export_option_readable_subset_title)
+            composeRule.onNode(hasScrollAction() and hasAnyAncestor(isDialog())).performScrollToNode(hasText(readableLabel))
+            composeRule.onNodeWithText(readableLabel).assertIsDisplayed()
+            captureExportResolution("corrupted_before")
+
+            composeRule.onNodeWithText(app.getString(R.string.migration_export_confirm)).assertIsEnabled().performClick()
+            composeRule.waitForIdle()
+            assertEquals("Rimoat-backup-partial.json", picker.launchedInput)
+
+            val partialFile = File(workDir, "readable-subset.json")
+            val (partialUri, partialOpens) = registerTrackedExportUri(app, partialFile, partialFile.name)
+            composeRule.runOnIdle { picker.select(partialUri) }
+            awaitTransfer(fixture)
+
+            assertEquals(1, partialOpens.get())
+            assertEquals(0, sentinelOpens.get())
+            assertEquals(sentinelContent, sentinelFile.readText())
+            composeRule.onNodeWithText(app.getString(R.string.screen_backup_saved)).assertIsDisplayed()
+            val decoded = runBlocking { BackupFileStore(app).readDocument(partialUri).backup }
+            assertEquals(setOf(tv.id, ac.id), decoded.remotes.map { it.id }.toSet())
+        }
+
+    @Test
+    @Config(qualifiers = "zh-rCN-w320dp-h640dp-mdpi")
+    fun fullExportBlockedByRemoteLimitSupportsMultiPartBatchExportAtLargeFont() {
+        RuntimeEnvironment.setFontScale(2f)
+        withIsolatedExportScreen { app, repo, fixture, picker, workDir ->
+            val first500 = List(500) { idx ->
+                RemoteProfile(
+                    id = "ui_batch_$idx",
+                    name = "遥控器_$idx",
+                    category = DeviceCategory.TV,
+                    room = if (idx < 250) "客厅" else "卧室",
+                    buttons = listOf(RemoteButton("pwr", "电源", rawPattern = listOf(9000, 4500, 560)))
+                )
+            }
+            val extra501 = RemoteProfile(
+                id = "ui_batch_500",
+                name = "遥控器_500",
+                category = DeviceCategory.AC,
+                room = "卧室",
+                buttons = listOf(RemoteButton("pwr", "电源", rawPattern = listOf(9000, 4500, 560)))
+            )
+            runBlocking {
+                repo.importRemotes(first500, ImportMode.MERGE)
+                repo.saveRemote(extra501)
+                assertEquals(501, repo.remotes.value.size)
+            }
+
+            val sentinelContent = "DO-NOT-TRUNCATE-501-BATCH"
+            val sentinelFile = File(workDir, "sentinel-batch.json").apply { writeText(sentinelContent) }
+            val (sentinelUri, sentinelOpens) = registerTrackedExportUri(app, sentinelFile, sentinelFile.name)
+
+            val backupAllLabel = app.getString(R.string.settings_backup_all)
+            composeRule.onNode(hasScrollAction()).performScrollToNode(hasText(backupAllLabel))
+            composeRule.onNodeWithText(backupAllLabel).performScrollTo().assertIsDisplayed().performClick()
+            composeRule.runOnIdle { picker.select(sentinelUri) }
+            awaitTransfer(fixture)
+
+            assertEquals(0, sentinelOpens.get())
+            assertEquals(sentinelContent, sentinelFile.readText())
+            assertEquals(2f, ShadowDialog.getLatestDialog().context.resources.configuration.fontScale, 0f)
+            val part1Label = app.getString(R.string.backup_export_option_batch_title, 1, 2)
+            val part2Label = app.getString(R.string.backup_export_option_batch_title, 2, 2)
+            composeRule.onNode(hasScrollAction() and hasAnyAncestor(isDialog())).performScrollToNode(hasText(part1Label))
+            composeRule.onNodeWithText(part1Label).assertIsDisplayed()
+            composeRule.onNodeWithText(app.getString(R.string.migration_export_confirm)).assertIsDisplayed().assertIsEnabled()
+            captureExportResolution("batch_large_font")
+
+            // Export Part 1 of 2; dialog stays open, marks Part 1 exported, and advances selection to Part 2.
+            composeRule.onNodeWithText(app.getString(R.string.migration_export_confirm)).performClick()
+            composeRule.waitForIdle()
+            assertEquals("Rimoat-backup-part1of2.json", picker.launchedInput)
+            val part1File = File(workDir, "ui-part1.json")
+            val (part1Uri, _) = registerTrackedExportUri(app, part1File, part1File.name)
+            composeRule.runOnIdle { picker.select(part1Uri) }
+            awaitTransfer(fixture)
+
+            val savedPart1Notice = app.getString(R.string.backup_export_saved_part_notice, part1Label)
+            composeRule.onNodeWithText(savedPart1Notice).assertIsDisplayed()
+            composeRule.onNode(hasScrollAction() and hasAnyAncestor(isDialog())).performScrollToNode(hasText(part2Label))
+            composeRule.onNodeWithText(part2Label).assertIsDisplayed()
+            captureExportResolution("batch_part1_done")
+
+            // Export Part 2 of 2; completing all batches closes the resolution dialog and shows BackupSavedDialog.
+            composeRule.onNodeWithText(app.getString(R.string.migration_export_confirm)).assertIsEnabled().performClick()
+            composeRule.waitForIdle()
+            assertEquals("Rimoat-backup-part2of2.json", picker.launchedInput)
+            val part2File = File(workDir, "ui-part2.json")
+            val (part2Uri, _) = registerTrackedExportUri(app, part2File, part2File.name)
+            composeRule.runOnIdle { picker.select(part2Uri) }
+            awaitTransfer(fixture)
+
+            composeRule.onNodeWithText(app.getString(R.string.screen_backup_saved)).assertIsDisplayed()
+            val decoded1 = runBlocking { BackupFileStore(app).readDocument(part1Uri).backup }
+            val decoded2 = runBlocking { BackupFileStore(app).readDocument(part2Uri).backup }
+            assertEquals(501, (decoded1.remotes + decoded2.remotes).map { it.id }.distinct().size)
+            assertEquals(0, sentinelOpens.get())
+            assertEquals(sentinelContent, sentinelFile.readText())
+        }
+    }
+
+    private fun withIsolatedExportScreen(
+        block: (Application, RemoteRepository, PageViewModelFixture, TestDocumentPicker, File) -> Unit
+    ) {
+        val app = RuntimeEnvironment.getApplication()
+        AppStrings.initialize(app)
+        val rootDir = Files.createTempDirectory("rimoat-settings-export-").toFile()
+        val filesDir = File(rootDir, "files").apply { mkdirs() }
+        val workDir = File(rootDir, "work").apply { mkdirs() }
+        val isolatedContext = object : ContextWrapper(app) {
+            override fun getFilesDir() = filesDir
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val repository = RemoteRepository(isolatedContext, scope)
+        try {
+            runBlocking { repository.awaitLoaded() }
+            val fixture = PageViewModelFixture(
+                repository = repository,
+                transmitterManager = IrTransmitterManager(app, scope),
+                themePreferences = ThemePreferences(app),
+                backupFiles = BackupFileStore(app)
+            )
+            val picker = TestDocumentPicker()
+            showSettings(fixture, picker)
+            block(app, repository, fixture, picker, workDir)
+        } finally {
+            runBlocking { scope.coroutineContext[Job]!!.cancelAndJoin() }
+            repository.close()
+            rootDir.deleteRecursively()
+        }
+    }
+
+    private fun registerTrackedExportUri(
+        app: Application,
+        file: File,
+        name: String
+    ): Pair<Uri, AtomicInteger> {
+        val uri = Uri.Builder()
+            .scheme("content")
+            .authority("org.qinyan.rimoat.test.export.resolution")
+            .appendPath(name)
+            .build()
+        val opens = AtomicInteger(0)
+        val resolver = Shadows.shadowOf(app.contentResolver)
+        resolver.registerInputStreamSupplier(uri) { file.inputStream() }
+        resolver.registerOutputStreamSupplier(uri) {
+            opens.incrementAndGet()
+            file.outputStream()
+        }
+        return uri to opens
+    }
+
+    private fun captureExportResolution(name: String) {
+        screenshotDifferences.collectScreenshotDifference {
+            composeRule.onNode(isDialog()).captureToImage().asAndroidBitmap().captureRoboImage(
+                "src/test/screenshots/export_resolution_$name.webp",
+                roborazziOptions = screenshotOptions
+            )
+        }
     }
 
     private fun captureResult(name: String) {
