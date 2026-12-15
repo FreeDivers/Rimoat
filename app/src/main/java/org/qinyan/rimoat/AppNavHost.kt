@@ -14,6 +14,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
@@ -21,6 +23,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.ViewModelStoreProvider
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
+import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.runtime.result.ResultEventBus
@@ -28,6 +31,7 @@ import androidx.navigation3.ui.NavDisplay
 import androidx.navigationevent.NavigationEvent
 import kotlin.math.roundToInt
 import org.qinyan.rimoat.data.isExternalIrActive
+import org.qinyan.rimoat.data.selectColdStartRemote
 import org.qinyan.rimoat.ui.components.ExternalUsbPermissionHost
 import org.qinyan.rimoat.ui.components.ScreenRotationHost
 import org.qinyan.rimoat.ui.motion.AppMotion
@@ -39,13 +43,45 @@ internal const val NAV_VIEW_MODEL_STORE_KEY = "org.qinyan.rimoat.nav3.ViewModelS
 internal fun AppNavHost(
     entry: MainEntryPoint,
     widgetDestination: AppScreen?,
-    onWidgetDestinationConsumed: () -> Unit
+    onWidgetDestinationConsumed: () -> Unit,
+    allowColdStartAutoOpen: Boolean = false,
+    onColdStartAutoOpenConsumed: () -> Unit = {}
 ) {
     val repository = entry.repository
     val transmitterManager = entry.transmitterManager
     val themePreferences = entry.themePreferences
+    val launchPreferences = entry.launchPreferences
     val factories = entry.factories
-    val backStack = rememberNavBackStack(AppScreen.RemoteList)
+    val resolvedInitialColdStart = remember {
+        allowColdStartAutoOpen &&
+            widgetDestination == null &&
+            repository.isLoaded.value
+    }
+    val initialEntries = remember {
+        val targetId = if (resolvedInitialColdStart &&
+            launchPreferences.openLastUsedRemoteOnLaunch.value &&
+            repository.loadError.value == null
+        ) {
+            selectColdStartRemote(
+                remotes = repository.remotes.value,
+                hasLoadError = false
+            )?.id
+        } else {
+            null
+        }
+        if (targetId != null) {
+            arrayOf<NavKey>(AppScreen.RemoteList, AppScreen.RemoteControl(targetId))
+        } else {
+            arrayOf<NavKey>(AppScreen.RemoteList)
+        }
+    }
+    val backStack = rememberNavBackStack(*initialEntries)
+    var coldStartAutoOpenConsumed by rememberSaveable {
+        mutableStateOf(!allowColdStartAutoOpen || resolvedInitialColdStart)
+    }
+    val latestAllowColdStart by rememberUpdatedState(allowColdStartAutoOpen)
+    val latestWidgetDestination by rememberUpdatedState(widgetDestination)
+    val latestOnColdStartConsumed by rememberUpdatedState(onColdStartAutoOpenConsumed)
     val resultBus = remember { ResultEventBus() }
     val leaveCoordinator = remember { NavigationLeaveCoordinator() }
     val cardFlight = rememberCardFlightController(androidx.compose.ui.platform.LocalContext.current.applicationContext)
@@ -57,8 +93,34 @@ internal fun AppNavHost(
 
     LaunchedEffect(widgetDestination) {
         val destination = widgetDestination ?: return@LaunchedEffect
+        coldStartAutoOpenConsumed = true
+        latestOnColdStartConsumed()
         navigator.openExternal(destination)
         onWidgetDestinationConsumed()
+    }
+
+    LaunchedEffect(allowColdStartAutoOpen) {
+        if (!allowColdStartAutoOpen) return@LaunchedEffect
+        if (coldStartAutoOpenConsumed) {
+            latestOnColdStartConsumed()
+            return@LaunchedEffect
+        }
+        if (latestWidgetDestination != null) {
+            coldStartAutoOpenConsumed = true
+            latestOnColdStartConsumed()
+            return@LaunchedEffect
+        }
+        coldStartAutoOpenConsumed = true
+        if (launchPreferences.openLastUsedRemoteOnLaunch.value) {
+            navigator.openColdStartLastUsedRemote(
+                shouldProceed = {
+                    latestAllowColdStart &&
+                        latestWidgetDestination == null &&
+                        launchPreferences.openLastUsedRemoteOnLaunch.value
+                }
+            )
+        }
+        latestOnColdStartConsumed()
     }
 
     val transmitterType by transmitterManager.transmitterType.collectAsStateWithLifecycle()

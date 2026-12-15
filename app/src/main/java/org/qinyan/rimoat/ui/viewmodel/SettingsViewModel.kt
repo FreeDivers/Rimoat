@@ -2,12 +2,16 @@ package org.qinyan.rimoat.ui.viewmodel
 
 import org.qinyan.rimoat.data.*
 import org.qinyan.rimoat.data.ThemePreferences
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 class SettingsViewModel(
     private val themePreferences: ThemePreferences,
-    val transmitterManager: org.qinyan.rimoat.hardware.IrTransmitterManager
+    val transmitterManager: org.qinyan.rimoat.hardware.IrTransmitterManager,
+    private val launchPreferences: LaunchPreferences? = null
 ) : OperationViewModel() {
+    private val fallbackOpenLastUsedRemoteOnLaunch = MutableStateFlow(false)
     val useDynamicColor: StateFlow<Boolean> = themePreferences.useDynamicColor
     val colorMode: StateFlow<AppColorMode> = themePreferences.colorMode
     val pureBlackBackground: StateFlow<Boolean> = themePreferences.pureBlackBackground
@@ -20,6 +24,8 @@ class SettingsViewModel(
     val suppressRotationPrompt: StateFlow<Boolean> = themePreferences.suppressRotationPrompt
     val externalUsbPermissionMode: StateFlow<ExternalUsbPermissionMode> = themePreferences.externalUsbPermissionMode
     val volumeKeyMapping: StateFlow<Boolean> = themePreferences.volumeKeyMapping
+    val openLastUsedRemoteOnLaunch: StateFlow<Boolean> =
+        launchPreferences?.openLastUsedRemoteOnLaunch ?: fallbackOpenLastUsedRemoteOnLaunch.asStateFlow()
     val shortcutMode: StateFlow<ShortcutSelectionMode> = themePreferences.shortcutMode
     val manualShortcutIds: StateFlow<Set<String>> = themePreferences.manualShortcutIds
 
@@ -65,5 +71,13 @@ class SettingsViewModel(
 
     fun setVolumeKeyMapping(enabled: Boolean) {
         themePreferences.setVolumeKeyMapping(enabled)
+    }
+
+    fun setOpenLastUsedRemoteOnLaunch(enabled: Boolean) {
+        if (launchPreferences != null) {
+            launchPreferences.setOpenLastUsedRemoteOnLaunch(enabled)
+        } else {
+            fallbackOpenLastUsedRemoteOnLaunch.value = enabled
+        }
     }
 }

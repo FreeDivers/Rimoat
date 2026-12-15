@@ -10,6 +10,7 @@ import org.koin.dsl.koinApplication
 import org.koin.dsl.module
 import org.qinyan.rimoat.data.AcSignalStore
 import org.qinyan.rimoat.data.BackupFileStore
+import org.qinyan.rimoat.data.LaunchPreferences
 import org.qinyan.rimoat.data.RemoteCommandExecutor
 import org.qinyan.rimoat.data.RemoteCommandJournal
 import org.qinyan.rimoat.data.RemoteRepository
@@ -34,6 +35,7 @@ private fun hardwareModule() = module {
 
 private fun storageModule() = module {
     singleOf(::ThemePreferences)
+    singleOf(::LaunchPreferences)
     singleOf(::AcSignalStore)
     single { IrDatabaseRepository(get(), get<AcSignalStore>()) }
     single {
@@ -68,6 +70,7 @@ private fun entryModule() = module {
 internal class MainEntryPoint(
     val repository: RemoteRepository,
     val themePreferences: ThemePreferences,
+    val launchPreferences: LaunchPreferences,
     val transmitterManager: IrTransmitterManager,
     val learnerManager: IrLearnerManager,
     val irDatabaseRepository: IrDatabaseRepository,

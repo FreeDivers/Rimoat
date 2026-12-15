@@ -123,6 +123,7 @@ internal fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, on
     val suppressRotationPrompt by viewModel.suppressRotationPrompt.collectAsStateWithLifecycle()
     val externalUsbPermissionMode by viewModel.externalUsbPermissionMode.collectAsStateWithLifecycle()
     val volumeKeyMapping by viewModel.volumeKeyMapping.collectAsStateWithLifecycle()
+    val openLastUsedRemoteOnLaunch by viewModel.openLastUsedRemoteOnLaunch.collectAsStateWithLifecycle()
     val shortcutMode by viewModel.shortcutMode.collectAsStateWithLifecycle()
     val manualShortcutIds by viewModel.manualShortcutIds.collectAsStateWithLifecycle()
     val errorMessage by backupViewModel.errorMessage.collectAsStateWithLifecycle()
@@ -383,6 +384,23 @@ internal fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, on
                             onClick = onLauncherShortcutsClick,
                             index = index,
                             count = count
+                        )
+                    }
+                    item { index, count ->
+                        ExpressiveSegmentedListItem(
+                            index = index,
+                            count = count,
+                            onClick = { viewModel.setOpenLastUsedRemoteOnLaunch(!openLastUsedRemoteOnLaunch) },
+                            role = Role.Switch,
+                            minHeight = 64.dp,
+                            modifier = Modifier.semantics {
+                                toggleableState = ToggleableState(openLastUsedRemoteOnLaunch)
+                            },
+                            headlineContent = { Text(stringResource(R.string.settings_open_last_remote_on_launch)) },
+                            leadingContent = {
+                                Icon(Icons.Rounded.History, null, Modifier.size(24.dp))
+                            },
+                            trailingContent = { Switch(checked = openLastUsedRemoteOnLaunch, onCheckedChange = null) }
                         )
                     }
                     item { index, count ->

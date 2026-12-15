@@ -7,6 +7,7 @@ import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.result.ResultEventBus
 import org.qinyan.rimoat.data.RemoteProfile
 import org.qinyan.rimoat.data.RemoteRepository
+import org.qinyan.rimoat.data.selectColdStartRemote
 
 /** Owns back-stack mutations, external destinations and the search-to-page handoff. */
 internal class AppNavigator(
@@ -89,5 +90,22 @@ internal class AppNavigator(
         if (!intercepted) {
             applyExternalDestination(destination)
         }
+    }
+
+    suspend fun openColdStartLastUsedRemote(
+        shouldProceed: () -> Boolean = { true }
+    ): Boolean {
+        repository.awaitLoaded()
+        if (!shouldProceed()) return false
+        if (backStack.size != 1 || backStack.lastOrNull() != AppScreen.RemoteList) return false
+        if (leaveCoordinator.isBlockingPromptVisible) return false
+        val target = selectColdStartRemote(
+            remotes = repository.remotes.value,
+            hasLoadError = repository.loadError.value != null
+        ) ?: return false
+        searchHandoffArmed = false
+        searchHandoffTarget = null
+        AppBackStackOperations.push(backStack, AppScreen.RemoteControl(target.id))
+        return true
     }
 }

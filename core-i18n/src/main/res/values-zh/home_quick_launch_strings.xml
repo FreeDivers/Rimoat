@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_open_last_remote_on_launch">启动时打开上次使用的遥控器</string>
+</resources>
