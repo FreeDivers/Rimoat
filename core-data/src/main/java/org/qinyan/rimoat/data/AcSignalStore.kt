@@ -24,7 +24,11 @@ import java.util.zip.InflaterInputStream
 import kotlinx.serialization.json.*
 
 /** Portable, offline frames generated from the native encoder for all bundled AC protocols. */
-class AcSignalStore(private val context: Context) : AcSignalEncoder {
+class AcSignalStore internal constructor(
+    private val context: Context,
+    internal val useProtocol670Pilot: Boolean
+) : AcSignalEncoder {
+    constructor(context: Context) : this(context, useProtocol670Pilot = true)
     private data class ParsedIndex(
         val remotes: Map<String, Int>,
         val modes: Map<Int, List<AcMode>>
@@ -280,6 +284,13 @@ class AcSignalStore(private val context: Context) : AcSignalEncoder {
         }
     }
 
+    private fun shouldUseProtocol670Pilot(protocol: Int, settings: AcSettings, action: AcAction): Boolean =
+        !NativeAcEncoder.available &&
+            useProtocol670Pilot &&
+            protocol == Protocol670AcEncoder.PROTOCOL_ID &&
+            settings.isLegacyState() &&
+            action in Protocol670AcEncoder.VERIFIED_LEGACY_ACTIONS
+
     override suspend fun supportsAction(protocol: Int, settings: AcSettings, action: AcAction): Boolean {
         if (action !in availableActionsSync(protocol)) return false
         if (action == AcAction.TIMER && !AcTimerOptions.supports(protocol, settings)) return false
@@ -292,6 +303,9 @@ class AcSignalStore(private val context: Context) : AcSignalEncoder {
             return frames.isNotEmpty()
         }
         if (!settings.isLegacyState() || action.ordinal > LEGACY_MAX_ACTION_ORDINAL) return false
+        if (shouldUseProtocol670Pilot(protocol, settings, action)) {
+            return Protocol670AcEncoder.supportsLegacyAction(settings, action)
+        }
         val bits = stateBitsFor(protocol)
         if (!bits.get(settings.stateKey(action))) return false
         if (action == AcAction.POWER_ON) {
@@ -317,6 +331,11 @@ class AcSignalStore(private val context: Context) : AcSignalEncoder {
                 return@withContext cloneFrames(frames)
             }
             check(settings.isLegacyState() && action.ordinal <= LEGACY_MAX_ACTION_ORDINAL) { AppStrings.get(R.string.msg_ac_full_encoder_required) }
+            if (shouldUseProtocol670Pilot(protocol, settings, action)) {
+                val built = Protocol670AcEncoder.encodeLegacy(settings, action)
+                synchronized(encodedFramesCache) { encodedFramesCache[cacheKey] = built }
+                return@withContext cloneFrames(built)
+            }
             val database = db()
             fun frame(key: Int): IrSignal.Raw = database.rawQuery(
                 "SELECT frequency, pattern FROM states JOIN frames ON frames.id=frame_id WHERE protocol_id=? AND state_key=?",
