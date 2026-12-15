@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ac_timer_yesterday_time">昨天 %1$s</string>
+    <string name="ac_timer_section_recorded">当前已发定时</string>
+    <string name="ac_timer_section_simulated">模拟定时记录</string>
+    <string name="ac_timer_section_saved">已保存定时</string>
+    <string name="ac_timer_section_past">已过预计时间</string>
+    <string name="ac_timer_section_uncertain">定时状态不确定</string>
+    <string name="ac_timer_section_draft">本次新设定预览</string>
+    <string name="ac_timer_draft_expected_off">新设定预计关机 %1$s</string>
+    <string name="ac_timer_draft_expected_on">新设定预计开机 %1$s</string>
+    <string name="ac_timer_record_expected_off">原预计关机 %1$s</string>
+    <string name="ac_timer_record_expected_on">原预计开机 %1$s</string>
+    <string name="ac_timer_record_sent_meta">%1$s 已发送 %2$s</string>
+    <string name="ac_timer_record_past_off">已过预计关机时间 %1$s</string>
+    <string name="ac_timer_record_past_on">已过预计开机时间 %1$s</string>
+    <string name="ac_timer_record_past_off_note">无法确认空调是否已关机</string>
+    <string name="ac_timer_record_past_on_note">无法确认空调是否已开机</string>
+    <string name="ac_timer_record_unknown_time_off">已设定 %1$s 后关机</string>
+    <string name="ac_timer_record_unknown_time_on">已设定 %1$s 后开机</string>
+    <string name="ac_timer_record_unknown_time_note">缺少发送时刻，无法推算预计到期时间</string>
+    <string name="ac_timer_record_uncertain_off">定时关机后发送了其他按键，定时状态不确定</string>
+    <string name="ac_timer_record_uncertain_on">定时开机后发送了其他按键，定时状态不确定</string>
+    <string name="ac_timer_record_uncertain_generic">定时后发送了其他按键，定时状态不确定</string>
+    <string name="ac_timer_record_uncertain_hint">重新设置或关闭定时后恢复明确状态</string>
+    <string name="ac_timer_status_past_short">已过预计</string>
+    <string name="ac_timer_status_uncertain_short">定时不确定</string>
+    <string name="ac_timer_button_state_active_off">%1$s，预计关机 %2$s</string>
+    <string name="ac_timer_button_state_active_on">%1$s，预计开机 %2$s</string>
+</resources>

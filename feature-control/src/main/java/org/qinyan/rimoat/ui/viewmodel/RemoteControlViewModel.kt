@@ -60,7 +60,8 @@ class RemoteControlViewModel(
     initialProfile: RemoteProfile? = null,
     private val onTransmitSignal: ((IrSignal) -> Unit)? = null,
     private val acSignalEncoder: AcSignalEncoder? = null,
-    private val commandExecutor: RemoteCommandExecutor? = null
+    private val commandExecutor: RemoteCommandExecutor? = null,
+    val timerNowMillis: (() -> Long)? = null
 ) : ViewModel() {
 
     private val operationLifetime = SupervisorJob()
@@ -300,7 +301,8 @@ class RemoteControlViewModel(
                 encoder = acSignalEncoder,
                 transmitterManager = transmitterManager,
                 invalidationScope = operationScope,
-                onTransmitSignal = onTransmitSignal
+                onTransmitSignal = onTransmitSignal,
+                nowMillis = timerNowMillis ?: System::currentTimeMillis
             )
         } else {
             RemoteCommandExecutor(
@@ -340,7 +342,8 @@ class RemoteControlViewModel(
                         throw UiTextException(UiText.Resource(R.string.msg_remote_changed))
                     }
                     _manualProfile.value = current.copy(acSettings = settings)
-                }
+                },
+                nowMillis = timerNowMillis ?: System::currentTimeMillis
             )
         }
 

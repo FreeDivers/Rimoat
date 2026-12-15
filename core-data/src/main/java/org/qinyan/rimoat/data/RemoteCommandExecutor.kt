@@ -669,7 +669,8 @@ class RemoteCommandExecutor(
     private val transmit: suspend (List<IrSignal>, String?, TransmitterType, suspend () -> Unit) -> TransmissionReceipt,
     val journal: RemoteCommandJournal = RemoteCommandJournal(),
     private val readInstanceVersion: suspend (String) -> Long? = { null },
-    private val commitCheckedSettings: (suspend (String, AcSettings, Long?, AcSettings?) -> Unit)? = null
+    private val commitCheckedSettings: (suspend (String, AcSettings, Long?, AcSettings?) -> Unit)? = null,
+    private val nowMillis: () -> Long = System::currentTimeMillis
 ) {
     private val mutex = Mutex()
     private val nextSaveSequence = AtomicLong(0L)
@@ -832,7 +833,7 @@ class RemoteCommandExecutor(
                         remoteId,
                         old.copy(
                             label = button.label,
-                            sentAt = System.currentTimeMillis(),
+                            sentAt = nowMillis(),
                             simulated = receipt.simulated,
                             buttonId = button.id,
                             toggles = old.toggles + (key to ((index + 1) and 1))
@@ -907,7 +908,7 @@ class RemoteCommandExecutor(
             instanceVersion = initialVersion
         )
         val (transformed, action) = transform(resolved.settings, protocol) ?: return null
-        val next = if (action == AcAction.TIMER) transformed else transformed.copy(timerMinutes = 0)
+        val next = transformed.forProtocolEncoding(action)
         requireState(
             action != AcAction.TIMER || AcTimerOptions.supports(protocol, next),
             R.string.msg_timer_unsupported
@@ -969,7 +970,14 @@ class RemoteCommandExecutor(
             throw t
         }
 
-        val committed = next.copy(counter = (next.counter + signals.size) and 1)
+        val sentAtEpochMs = nowMillis()
+        val committed = commitAcTimerRecord(
+            previous = resolved.settings,
+            encoded = next.copy(counter = (next.counter + signals.size) and 1),
+            protocol = protocol,
+            action = action,
+            sentAtEpochMs = sentAtEpochMs
+        )
         var warning: UiText? = null
         var persistenceError: AppError? = null
         var saveSequence: Long? = null
@@ -983,7 +991,7 @@ class RemoteCommandExecutor(
                         profile.id,
                         baseRecord.copy(
                             label = recordLabel,
-                            sentAt = System.currentTimeMillis(),
+                            sentAt = sentAtEpochMs,
                             simulated = true,
                             buttonId = null,
                             demoSettings = committed,
@@ -1022,7 +1030,7 @@ class RemoteCommandExecutor(
                 val updatedRecord = if (persistenceError == null) {
                     baseRecord.copy(
                         label = recordLabel,
-                        sentAt = System.currentTimeMillis(),
+                        sentAt = sentAtEpochMs,
                         simulated = false,
                         buttonId = null,
                         demoSettings = null,
@@ -1036,7 +1044,7 @@ class RemoteCommandExecutor(
                 } else {
                     baseRecord.copy(
                         label = recordLabel,
-                        sentAt = System.currentTimeMillis(),
+                        sentAt = sentAtEpochMs,
                         simulated = false,
                         buttonId = null,
                         demoSettings = null,
@@ -1125,7 +1133,8 @@ class RemoteCommandExecutor(
             transmitterManager: IrTransmitterManager?,
             journal: RemoteCommandJournal = RemoteCommandJournal(),
             invalidationScope: CoroutineScope? = null,
-            onTransmitSignal: ((IrSignal) -> Unit)? = null
+            onTransmitSignal: ((IrSignal) -> Unit)? = null,
+            nowMillis: () -> Long = System::currentTimeMillis
         ): RemoteCommandExecutor {
             val executor = RemoteCommandExecutor(
                 readProfile = { id -> repository.awaitLoaded(); repository.getRemote(id) },
@@ -1145,7 +1154,8 @@ class RemoteCommandExecutor(
                 },
                 journal = journal,
                 readInstanceVersion = { id -> repository.awaitLoaded(); repository.remoteInstanceVersion(id) },
-                commitCheckedSettings = repository::updateAcSettingsChecked
+                commitCheckedSettings = repository::updateAcSettingsChecked,
+                nowMillis = nowMillis
             )
             repository.addProfileInvalidationListener { ids ->
                 executor.dropInMemoryPendingSaves(ids)

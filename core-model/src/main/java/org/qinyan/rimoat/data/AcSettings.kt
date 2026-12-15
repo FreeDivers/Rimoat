@@ -43,7 +43,10 @@ data class AcSettings(
     val ventilationOn: Boolean = false,
     val lightOn: Boolean = true,
     val dryOn: Boolean = false,
-    val quietOn: Boolean = false
+    val quietOn: Boolean = false,
+    val timerSentAtEpochMs: Long = 0L,
+    val timerTargetPowerOn: Boolean? = null,
+    val timerStateUncertain: Boolean = false
 ) {
     /** Encodes the 20-byte AC state payload in encoder field order. */
     fun nativeState(): ByteArray {
@@ -86,7 +89,15 @@ data class AcSettings(
             AcAction.SLEEP -> copy(sleepOn = !sleepOn)
             AcAction.VENTILATION -> copy(ventilationOn = !ventilationOn)
             AcAction.AUXILIARY_HEAT -> copy(auxiliaryHeatOn = !auxiliaryHeatOn)
-            AcAction.TIMER -> { require(minutes in 0..1440); copy(timerMinutes = minutes) }
+            AcAction.TIMER -> {
+                require(minutes in 0..1440)
+                copy(
+                    timerMinutes = minutes,
+                    timerSentAtEpochMs = 0L,
+                    timerTargetPowerOn = if (minutes > 0) !powerOn else null,
+                    timerStateUncertain = false
+                )
+            }
             AcAction.DRY -> copy(dryOn = !dryOn)
             AcAction.ION -> copy(ionOn = !ionOn)
             AcAction.ECO -> copy(ecoOn = !ecoOn, turboOn = if (!ecoOn) false else turboOn)
@@ -104,8 +115,17 @@ data class AcSettings(
             AcAction.QUIET -> copy(quietOn = !quietOn)
             AcAction.CLEAN -> this
         }
-        return next.copy(powerOn = if (action == AcAction.TIMER) powerOn else action != AcAction.POWER_OFF,
-            timerMinutes = if (action == AcAction.TIMER) next.timerMinutes else 0)
+        return if (action == AcAction.TIMER) {
+            next.copy(powerOn = powerOn)
+        } else {
+            next.copy(
+                powerOn = action != AcAction.POWER_OFF,
+                timerMinutes = 0,
+                timerSentAtEpochMs = 0L,
+                timerTargetPowerOn = null,
+                timerStateUncertain = false
+            )
+        }
     }
 
     fun actionLabel(action: AcAction): String {

@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ac_timer_yesterday_time">昨日 %1$s</string>
+    <string name="ac_timer_section_recorded">送信済みのタイマー</string>
+    <string name="ac_timer_section_simulated">シミュレーション記録</string>
+    <string name="ac_timer_section_saved">保存済みのタイマー</string>
+    <string name="ac_timer_section_past">予定時刻を経過</string>
+    <string name="ac_timer_section_uncertain">タイマー状態が不明</string>
+    <string name="ac_timer_section_draft">新しい設定のプレビュー</string>
+    <string name="ac_timer_draft_expected_off">新しい電源オフ予定：%1$s</string>
+    <string name="ac_timer_draft_expected_on">新しい電源オン予定：%1$s</string>
+    <string name="ac_timer_record_expected_off">元の電源オフ予定：%1$s</string>
+    <string name="ac_timer_record_expected_on">元の電源オン予定：%1$s</string>
+    <string name="ac_timer_record_sent_meta">%1$s に %2$s を送信</string>
+    <string name="ac_timer_record_past_off">電源オフ予定時刻を経過：%1$s</string>
+    <string name="ac_timer_record_past_on">電源オン予定時刻を経過：%1$s</string>
+    <string name="ac_timer_record_past_off_note">エアコンの電源が切れたかは確認できません</string>
+    <string name="ac_timer_record_past_on_note">エアコンの電源が入ったかは確認できません</string>
+    <string name="ac_timer_record_unknown_time_off">切タイマー：%1$s</string>
+    <string name="ac_timer_record_unknown_time_on">入タイマー：%1$s</string>
+    <string name="ac_timer_record_unknown_time_note">送信時刻がないため予定時刻を計算できません</string>
+    <string name="ac_timer_record_uncertain_off">切タイマーの送信後に別操作を行ったため状態が不明です</string>
+    <string name="ac_timer_record_uncertain_on">入タイマーの送信後に別操作を行ったため状態が不明です</string>
+    <string name="ac_timer_record_uncertain_generic">タイマー送信後に別操作を行ったため状態が不明です</string>
+    <string name="ac_timer_record_uncertain_hint">再設定または解除を送信して確定してください</string>
+    <string name="ac_timer_status_past_short">予定経過</string>
+    <string name="ac_timer_status_uncertain_short">状態不明</string>
+    <string name="ac_timer_button_state_active_off">%1$s、電源オフ予定 %2$s</string>
+    <string name="ac_timer_button_state_active_on">%1$s、電源オン予定 %2$s</string>
+</resources>

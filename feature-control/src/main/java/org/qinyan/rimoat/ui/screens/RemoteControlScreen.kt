@@ -27,6 +27,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -53,6 +54,7 @@ import org.qinyan.rimoat.i18n.localizedButtonLabel
 import org.qinyan.rimoat.ui.HapticHelper
 import org.qinyan.rimoat.ui.components.HardwareStatusButton
 import org.qinyan.rimoat.ui.components.LocalThemePreferences
+import org.qinyan.rimoat.ui.components.LocalTimerNowMillis
 import org.qinyan.rimoat.ui.components.TransmitFeedbackBanner
 import org.qinyan.rimoat.ui.components.TransmitterSelectionBottomSheet
 import org.qinyan.rimoat.ui.components.openStorageSettings
@@ -80,6 +82,7 @@ fun RemoteControlScreen(
     val collectedVolumeKeyMapping by fallbackVolumeKeyMappingFlow.collectAsStateWithLifecycle()
     val resolvedVolumeKeyMapping = volumeKeyMappingEnabled ?: collectedVolumeKeyMapping
 
+    CompositionLocalProvider(LocalTimerNowMillis provides viewModel.timerNowMillis) {
     org.qinyan.rimoat.ui.components.StandaloneScreenRotationScope(
         isTargetRotationScreen = true,
         targetScreenKey = "control:${viewModel.remoteId}",
@@ -129,6 +132,7 @@ fun RemoteControlScreen(
                 )
             }
         }
+    }
     }
 }
 
