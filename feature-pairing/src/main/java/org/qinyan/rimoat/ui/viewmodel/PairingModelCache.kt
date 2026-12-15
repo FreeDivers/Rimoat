@@ -23,6 +23,12 @@ internal class PairingModelCache(private val irDbRepository: IrCatalog) {
     private val profileButtonsCache = mutableMapOf<String, List<RemoteButton>?>()
     private var signalGroups: Map<String, Map<String, PairingSignalGroup>> = emptyMap()
 
+    val allSignalGroups: Map<String, Map<String, PairingSignalGroup>>
+        get() = signalGroups
+
+    val loadedButtons: Map<String, List<RemoteButton>?>
+        get() = profileButtonsCache
+
     operator fun get(remoteId: String) = preparedModels[remoteId]
 
     suspend fun prepare(model: IrRemoteModel, remotes: List<IrRemoteModel>): PreparedModelData {

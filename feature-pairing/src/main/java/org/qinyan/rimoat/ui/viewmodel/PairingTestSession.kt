@@ -23,6 +23,7 @@ internal class PairingTestSession(
     private val transmitterManager: IrTransmitterManager,
     private val irDbRepository: IrCatalog,
     private val progress: PairingProgressStore,
+    private val onSessionFeedbackUpdated: ((pendingNoResponse: RemoteButton?) -> Unit)? = null,
     private val transmitSignals: suspend (List<IrSignal>, String) -> Result<TransmissionReceipt>
 ) {
     private var testJob: Job? = null
@@ -48,12 +49,20 @@ internal class PairingTestSession(
     fun resetPressCounts() { testPressCounts.clear() }
 
     private val testPressCounts = mutableMapOf<String, Int>()
+
     fun testSignal(button: RemoteButton) {
         if (uiState.value.isSendingTest || uiState.value.isLoading || uiState.value.step != AddRemoteStep.WIZARD) return
         val modelId = uiState.value.currentRemote?.remoteId ?: return
         val epoch = ++testEpoch
         val logBefore = _feedback.value
-        uiState.update { it.copy(isSendingTest = true, testedButton = button, canConfirmTest = false) }
+        uiState.update {
+            it.copy(
+                isSendingTest = true,
+                testedButton = button,
+                canConfirmTest = false,
+                pendingNoResponseButton = null
+            )
+        }
         testJob = scope.launch {
             try {
                 val countKey = "${transmitterManager.currentTransmitterTypeAfterCheck()}:${button.id}"
@@ -70,28 +79,41 @@ internal class PairingTestSession(
                     return@launch
                 }
                 val signals = if (button.acAction != null) irDbRepository.testSignalsFor(model, button)
-                    else listOf(button.toIrSignal(index))
+                else listOf(button.toIrSignal(index))
                 val receipt = transmitSignals(signals, feedbackOwner).getOrThrow()
                 testPressCounts[countKey] = (index + 1) and 1
                 if (epoch == testEpoch && uiState.value.currentRemote?.remoteId == modelId) {
                     val prior = uiState.value.observations[button.id]?.takeIf { it.fingerprint == pairingFingerprint(button) }
-                    val observation = (prior ?: PairingObservation(pairingFingerprint(button))).copy(sent = true, simulated = receipt.simulated)
-                    progress.recordObservation(uiState.value, button, observation)
+                    val localObs = (prior ?: PairingObservation(pairingFingerprint(button))).copy(
+                        sent = true,
+                        simulated = receipt.simulated
+                    )
+                    progress.recordTransmission(uiState.value, button, simulated = receipt.simulated)
+                    if (onSessionFeedbackUpdated != null &&
+                        uiState.value.selectedCategory != null &&
+                        uiState.value.selectedBrand != null
+                    ) {
+                        onSessionFeedbackUpdated.invoke(null)
+                    } else {
+                        uiState.update { it.copy(observations = it.observations + (button.id to localObs)) }
+                    }
                     uiState.update {
                         it.copy(
                             testedButton = if (receipt.simulated) null else button,
                             canConfirmTest = !receipt.simulated,
-                            observations = it.observations + (button.id to observation)
+                            pendingNoResponseButton = null
                         )
                     }
                 }
-            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            catch (e: Exception) {
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
                 if (epoch == testEpoch) {
                     val emittedFailureLog = _feedback.value !== logBefore && _feedback.value?.isSuccess == false
                     uiState.update {
                         it.copy(
                             testedButton = null,
+                            canConfirmTest = false,
                             error = if (emittedFailureLog) it.error else e.toAppError(R.string.control_unknown_error)
                                 .wrapped(R.string.msg_test_failed)
                                 .message,
@@ -99,8 +121,9 @@ internal class PairingTestSession(
                         )
                     }
                 }
+            } finally {
+                if (epoch == testEpoch) uiState.update { it.copy(isSendingTest = false) }
             }
-            finally { if (epoch == testEpoch) uiState.update { it.copy(isSendingTest = false) } }
         }
     }
 
@@ -108,17 +131,23 @@ internal class PairingTestSession(
         val state = uiState.value
         val button = state.testedButton ?: return
         if (!state.canConfirmTest) return
-        val observation = PairingObservation(pairingFingerprint(button),
-            if (responded) PairingResult.VALID else PairingResult.INVALID, sent = true)
-        progress.recordObservation(uiState.value, button, observation)
+        val result = if (responded) PairingResult.VALID else PairingResult.INVALID
+        val localObs = PairingObservation(pairingFingerprint(button), result, sent = true)
+        progress.recordConfirmedFeedback(state, button, result)
         uiState.update {
             it.copy(
                 testedButton = null,
                 canConfirmTest = false,
-                observations = it.observations + (button.id to observation),
-                verifiedFunctions = if (responded) it.verifiedFunctions + button.id else it.verifiedFunctions - button.id
+                observations = it.observations + (button.id to localObs),
+                verifiedFunctions = if (responded) it.verifiedFunctions + button.id else it.verifiedFunctions - button.id,
+                pendingNoResponseButton = if (responded) null else button
             )
         }
+        if (onSessionFeedbackUpdated != null &&
+            uiState.value.selectedCategory != null &&
+            uiState.value.selectedBrand != null
+        ) {
+            onSessionFeedbackUpdated.invoke(if (responded) null else button)
+        }
     }
-
 }

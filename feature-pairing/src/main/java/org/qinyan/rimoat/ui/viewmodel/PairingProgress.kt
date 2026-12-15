@@ -22,18 +22,57 @@ internal data class BrandProgress(
     val name: String = "",
     /** Read old drafts without losing their previously confirmed observations. */
     val verified: Map<String, Map<String, String>> = emptyMap(),
-    val observations: Map<String, Map<String, PairingObservation>> = emptyMap()
+    val observations: Map<String, Map<String, PairingObservation>> = emptyMap(),
+    val feedbackHistory: List<PairingFeedbackRecord> = emptyList(),
+    val candidatesRestoredAtSequence: Long = 0L,
+    val nextSequence: Long = 1L
 )
+
+enum class PairingCandidateStatus {
+    INITIAL,
+    NARROWED,
+    RESTORED,
+    ALL_NO_RESPONSE,
+    CONTRADICTORY
+}
 
 @Serializable
 enum class PairingResult { UNTESTED, VALID, INVALID }
+
+@Serializable
+data class PairingObservationOrigin(
+    val remoteId: String,
+    val buttonId: String,
+    val fingerprint: String,
+    val sequence: Long = 0L
+)
 
 @Serializable
 data class PairingObservation(
     val fingerprint: String,
     val result: PairingResult = PairingResult.UNTESTED,
     val sent: Boolean = false,
-    val simulated: Boolean = false
+    val simulated: Boolean = false,
+    val derivedFrom: PairingObservationOrigin? = null,
+    val sequence: Long = 0L
+) {
+    val isConfirmed: Boolean
+        get() = !simulated && (result == PairingResult.VALID || result == PairingResult.INVALID)
+
+    val isDerived: Boolean
+        get() = derivedFrom != null
+
+    val isDirectConfirmation: Boolean
+        get() = isConfirmed && derivedFrom == null
+}
+
+@Serializable
+internal data class PairingFeedbackRecord(
+    val sequence: Long,
+    val remoteId: String,
+    val buttonId: String,
+    val fingerprint: String,
+    val result: PairingResult
 )
 
 /** Only compare complete, independent static signals for the same unambiguous function. */

@@ -44,6 +44,14 @@ data class AddRemoteUiState(
     val verifiedFunctions: Set<String> = emptySet(),
     val observations: Map<String, PairingObservation> = emptyMap(),
     val distinguishingKeys: Set<String> = emptySet(),
+    val recommendedKeyId: String? = null,
+    val activeCandidateIds: Set<String> = emptySet(),
+    val candidateMatchCounts: Map<String, Int> = emptyMap(),
+    val candidateMismatchCounts: Map<String, Int> = emptyMap(),
+    val candidateStatus: PairingCandidateStatus = PairingCandidateStatus.INITIAL,
+    val pendingNoResponseButton: RemoteButton? = null,
+    val canUndoFeedback: Boolean = false,
+    val canRestoreCandidates: Boolean = false,
     val sessionRevision: Int = 0
 ) {
     val verifiedCount: Int

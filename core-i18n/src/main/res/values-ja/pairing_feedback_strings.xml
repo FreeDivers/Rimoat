@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pairing_recommended_next_key">次に試すボタン: %1$s</string>
+    <string name="pairing_matching_candidates_count">一致する候補 %1$d / %2$d</string>
+    <string name="pairing_no_response_prompt">%1$s が反応しませんでした。再試行またはスキップできます。</string>
+    <string name="pairing_all_no_response_notice">反応したコードがまだありません。別のボタンを試すか、再試行または全候補を復元してください。</string>
+    <string name="pairing_contradictory_feedback_notice">応答結果が単一のコードと一致しません。直前の回答を取り消すか、全候補を復元または手動で選択してください。</string>
+    <string name="pairing_action_retry">再試行</string>
+    <string name="pairing_action_skip">スキップ</string>
+    <string name="pairing_action_undo">直前の回答を取り消す</string>
+    <string name="pairing_action_restore_candidates">全候補を復元</string>
+    <string name="pairing_action_select_scheme">コードを手動選択</string>
+    <string name="pairing_select_scheme_title">コードセットを選択</string>
+    <plurals name="pairing_scheme_status_matched">
+        <item quantity="other">%1$d 件の有効な応答に一致</item>
+    </plurals>
+    <string name="pairing_scheme_status_candidate">検証待ちの候補</string>
+    <string name="pairing_scheme_status_filtered">これまでの応答と不一致</string>
+</resources>

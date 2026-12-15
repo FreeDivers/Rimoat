@@ -8,14 +8,46 @@ import org.qinyan.rimoat.hardware.IrSignal
 
 /** A test sends one specific signal, so all other known signals form the opposite side. */
 internal class PairingSignalGroup(
-    val same: Set<String>,
-    private val known: Set<String>,
+    val members: Map<String, String>,
+    val knownMembers: Map<String, String>,
     val unknown: Set<String>,
-    val groupCount: Int
+    val groupCount: Int,
+    val identity: Any = members
 ) {
+    constructor(
+        same: Set<String>,
+        known: Set<String>,
+        unknown: Set<String>,
+        groupCount: Int
+    ) : this(
+        members = same.associateWith { "" },
+        knownMembers = known.associateWith { "" },
+        unknown = unknown,
+        groupCount = groupCount
+    )
+
+    val same: Set<String> get() = members.keys
+    private val known: Set<String> get() = knownMembers.keys
     val different: Set<String> get() = known - same
     val separatedPairs = same.size.toLong() * (known.size - same.size)
+
+    fun separatedPairsIn(activeCandidates: Set<String>): Long {
+        var sameActive = 0L
+        var knownActive = 0L
+        for (candidateId in activeCandidates) {
+            if (candidateId in knownMembers) {
+                knownActive++
+                if (candidateId in members) sameActive++
+            }
+        }
+        return sameActive * (knownActive - sameActive)
+    }
 }
+
+private data class PairingSignalIdentity(
+    val function: PairingFunction,
+    val signal: PressCycle
+)
 
 private data class PairingFunction(
     val key: ButtonKey? = null,
@@ -74,12 +106,23 @@ internal fun groupPairingSignals(
         }
     }
     val result = candidates.keys.associateWith { mutableMapOf<String, PairingSignalGroup>() }
-    for (groups in functions.values) {
-        val known = groups.values.flatMapTo(mutableSetOf()) { it.keys }
-        val unknown = candidates.keys - known
+    for ((function, groups) in functions) {
+        val knownMembers = LinkedHashMap<String, String>()
         for (members in groups.values) {
-            val group = PairingSignalGroup(members.keys, known, unknown, groups.size)
-            for ((remoteId, buttonId) in members) result.getValue(remoteId)[buttonId] = group
+            knownMembers.putAll(members)
+        }
+        val immutableKnown = knownMembers.toMap()
+        val unknown = candidates.keys - immutableKnown.keys
+        for ((signal, members) in groups) {
+            val immutableMembers = members.toMap()
+            val group = PairingSignalGroup(
+                members = immutableMembers,
+                knownMembers = immutableKnown,
+                unknown = unknown,
+                groupCount = groups.size,
+                identity = PairingSignalIdentity(function, signal)
+            )
+            for ((remoteId, buttonId) in immutableMembers) result.getValue(remoteId)[buttonId] = group
         }
     }
     return result
@@ -93,12 +136,44 @@ private val commonPairingKeys = setOf(
 
 internal fun rankPairingKeys(
     buttons: List<RemoteButton>,
-    groups: Map<String, PairingSignalGroup>
-): List<String> = buttons
-    .filter { (groups[it.id]?.separatedPairs ?: 0L) > 0L }
-    .sortedWith(compareByDescending<RemoteButton> { it.key in commonPairingKeys }
-        .thenBy { it.label.toIntOrNull() != null }
-        .thenByDescending { groups.getValue(it.id).separatedPairs }
-        .thenBy { it.key?.name }
-        .thenBy { it.id })
-    .map { it.id }
+    groups: Map<String, PairingSignalGroup>,
+    activeCandidates: Set<String>? = null,
+    confirmedButtonIds: Set<String> = emptySet()
+): List<String> {
+    fun separated(button: RemoteButton): Long {
+        val group = groups[button.id] ?: return 0L
+        return if (activeCandidates == null) group.separatedPairs else group.separatedPairsIn(activeCandidates)
+    }
+    return buttons
+        .filter { it.id !in confirmedButtonIds && separated(it) > 0L }
+        .sortedWith(
+            compareByDescending<RemoteButton> { it.key in commonPairingKeys }
+                .thenBy { it.label.toIntOrNull() != null }
+                .thenByDescending { separated(it) }
+                .thenBy { it.key?.name }
+                .thenBy { it.id }
+        )
+        .map { it.id }
+}
+
+internal fun selectRecommendedNextKey(
+    buttons: List<RemoteButton>,
+    distinguishingKeys: List<String>,
+    observations: Map<String, PairingObservation>,
+    groups: Map<String, PairingSignalGroup> = emptyMap()
+): String? {
+    val available = buttons.filter { it.isAvailableForPairing() }
+    val untested = available.filter { observations[it.id]?.isConfirmed != true }
+    if (untested.isEmpty()) return null
+    val untestedIds = untested.mapTo(mutableSetOf()) { it.id }
+    distinguishingKeys.firstOrNull { it in untestedIds }?.let { return it }
+    if (groups.isNotEmpty()) {
+        val confirmedIds = observations.filterValues { it.isConfirmed }.keys
+        rankPairingKeys(available, groups, activeCandidates = null, confirmedButtonIds = confirmedIds)
+            .firstOrNull { it in untestedIds }
+            ?.let { return it }
+    }
+    untested.firstOrNull { it.key in commonPairingKeys && it.label.toIntOrNull() == null }?.let { return it.id }
+    untested.firstOrNull { it.label.toIntOrNull() == null }?.let { return it.id }
+    return untested.first().id
+}
