@@ -307,6 +307,25 @@ fun AddRemoteScreen(
                                 viewModel.prevModel()
                             },
                             onConfirmTest = viewModel::confirmTest,
+                            onSelectModel = { index ->
+                                HapticHelper.performRemoteClick(haptic, context)
+                                viewModel.selectModel(index)
+                            },
+                            onRetryNoResponse = {
+                                viewModel.retryNoResponse()
+                            },
+                            onSkipNoResponse = {
+                                HapticHelper.performSelection(haptic, context)
+                                viewModel.skipNoResponse()
+                            },
+                            onUndoFeedback = {
+                                HapticHelper.performSelection(haptic, context)
+                                viewModel.undoLastFeedback()
+                            },
+                            onRestoreCandidates = {
+                                HapticHelper.performSelection(haptic, context)
+                                viewModel.restoreAllCandidates()
+                            },
                             showActions = wide,
                             onMatched = {
                                 HapticHelper.performRemoteClick(haptic, context)

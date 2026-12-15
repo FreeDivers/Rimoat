@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pairing_recommended_next_key">Try next: %1$s</string>
+    <string name="pairing_matching_candidates_count">%1$d of %2$d code sets match</string>
+    <string name="pairing_no_response_prompt">%1$s had no response. Retry or skip.</string>
+    <string name="pairing_all_no_response_notice">No code set responded yet. Try another button, retry, or restore all candidates.</string>
+    <string name="pairing_contradictory_feedback_notice">Responses conflict across code sets. Undo the last answer, restore all candidates, or choose a code set manually.</string>
+    <string name="pairing_action_retry">Retry</string>
+    <string name="pairing_action_skip">Skip</string>
+    <string name="pairing_action_undo">Undo last answer</string>
+    <string name="pairing_action_restore_candidates">Restore all candidates</string>
+    <string name="pairing_action_select_scheme">Choose code set</string>
+    <string name="pairing_select_scheme_title">Choose code set</string>
+    <plurals name="pairing_scheme_status_matched">
+        <item quantity="one">Matches %1$d confirmed response</item>
+        <item quantity="other">Matches %1$d confirmed responses</item>
+    </plurals>
+    <string name="pairing_scheme_status_candidate">Compatible candidate</string>
+    <string name="pairing_scheme_status_filtered">Differs from prior feedback</string>
+</resources>

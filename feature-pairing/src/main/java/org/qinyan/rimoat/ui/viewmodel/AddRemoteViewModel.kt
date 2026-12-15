@@ -55,10 +55,6 @@ class AddRemoteViewModel(
         set(value) { progressStore.progress = value }
     private var restoring = true
     private var flowCompleted = false
-    private val tests = PairingTestSession(
-        viewModelScope, _uiState, transmitterManager, irDbRepository, progressStore, transmitSignals
-    )
-    val lastTransmitLog = tests.lastTransmitLog
 
     private fun checkpoint() {
         if (!restoring && !flowCompleted) progressStore.checkpoint(_uiState.value)
@@ -71,10 +67,16 @@ class AddRemoteViewModel(
     private var saveEpoch = 0
     private var retryAction: (() -> Unit)? = null
     private val saving: Boolean get() = _uiState.value.isSaving
-    private val selection = PairingModelSelection(
+    private val selection: PairingModelSelection = PairingModelSelection(
         viewModelScope, _uiState, irDbRepository, progressStore,
-        onRetry = { retryAction = it }, checkpoint = ::checkpoint, clearFeedback = ::clearFeedback
+        onRetry = { retryAction = it }, checkpoint = ::checkpoint, clearFeedback = { clearFeedback() }
     )
+    private val tests: PairingTestSession = PairingTestSession(
+        viewModelScope, _uiState, transmitterManager, irDbRepository, progressStore,
+        onSessionFeedbackUpdated = { pending -> selection.applySessionFeedback(pending) },
+        transmitSignals = transmitSignals
+    )
+    val lastTransmitLog: StateFlow<org.qinyan.rimoat.hardware.TransmitLog?> = tests.lastTransmitLog
 
     private fun cancelLoad(): Int {
         selection.cancelLoad()
@@ -83,8 +85,8 @@ class AddRemoteViewModel(
         return ++loadEpoch
     }
 
-    fun dismissFeedback(log: org.qinyan.rimoat.hardware.TransmitLog) = tests.dismissFeedback(log)
-    fun clearFeedback() = tests.clearFeedback()
+    fun dismissFeedback(log: org.qinyan.rimoat.hardware.TransmitLog): Unit = tests.dismissFeedback(log)
+    fun clearFeedback(): Unit = tests.clearFeedback()
     fun dismissError(message: UiText) { _uiState.update { if (it.error == message) it.copy(error = null, errorAction = null) else it } }
     fun retryLastAction() { retryAction?.invoke() }
 
@@ -105,7 +107,10 @@ class AddRemoteViewModel(
                         query = state.brandSearchQuery,
                         remoteId = state.currentRemote?.remoteId,
                         customName = state.customRemoteName,
-                        observations = state.observations
+                        observations = state.observations,
+                        activeCandidateIds = state.activeCandidateIds,
+                        candidateStatus = state.candidateStatus,
+                        canUndoFeedback = state.canUndoFeedback
                     )
                 }
                 .distinctUntilChanged()
@@ -330,9 +335,19 @@ class AddRemoteViewModel(
         if (!selection.busy) tests.testSignal(button)
     }
 
-    fun confirmTest(responded: Boolean) = tests.confirmTest(responded)
-    fun nextModel() = selection.nextModel()
-    fun prevModel() = selection.prevModel()
+    fun confirmTest(responded: Boolean): Unit = tests.confirmTest(responded)
+    fun nextModel(): Unit = selection.nextModel()
+    fun prevModel(): Unit = selection.prevModel()
+    fun selectModel(index: Int): Unit = selection.selectModel(index)
+
+    fun retryNoResponse() {
+        val button = _uiState.value.pendingNoResponseButton ?: return
+        testSignal(button)
+    }
+
+    fun skipNoResponse(): Unit = selection.skipNoResponse()
+    fun undoLastFeedback(): Boolean = selection.undoLastFeedback()
+    fun restoreAllCandidates(): Boolean = selection.restoreAllCandidates()
 
     fun proceedToConfirm() {
         if (_uiState.value.isSendingTest || _uiState.value.isLoading || selection.busy) return
@@ -398,8 +413,19 @@ class AddRemoteViewModel(
         val category = state.selectedCategory ?: return
         val brand = state.selectedBrand ?: return
         if (saving || state.isSendingTest) return
+        progressStore.clearBrandSession(category.id, brand.brandIdx)
         progress = progress.copy(brands = progress.brands - progressStore.brandKey(category.id, brand.brandIdx))
-        _uiState.update { it.copy(remotes = emptyList(), verifiedFunctions = emptySet(), customRemoteName = "") }
+        _uiState.update {
+            it.copy(
+                remotes = emptyList(),
+                verifiedFunctions = emptySet(),
+                observations = emptyMap(),
+                pendingNoResponseButton = null,
+                canUndoFeedback = false,
+                canRestoreCandidates = false,
+                customRemoteName = ""
+            )
+        }
         tests.resetPressCounts()
         selectBrand(brand)
     }
@@ -433,7 +459,14 @@ class AddRemoteViewModel(
         checkpoint()
         tests.cancel()
         clearFeedback()
-        _uiState.update { it.copy(isSendingTest = false, testedButton = null, canConfirmTest = false) }
+        _uiState.update {
+            it.copy(
+                isSendingTest = false,
+                testedButton = null,
+                canConfirmTest = false,
+                pendingNoResponseButton = null
+            )
+        }
     }
 
     fun handleBack(): Boolean {

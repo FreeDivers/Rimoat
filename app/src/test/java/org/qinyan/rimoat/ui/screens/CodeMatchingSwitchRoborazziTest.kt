@@ -3,6 +3,7 @@ package org.qinyan.rimoat.ui.screens
 import org.qinyan.rimoat.i18n.R
 import android.app.Application
 import android.os.Looper
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.lifecycle.ViewModelStore
@@ -26,12 +27,15 @@ import org.qinyan.rimoat.i18n.localizedButtonLabel
 import org.qinyan.rimoat.ui.theme.IrRemoteTheme
 import org.qinyan.rimoat.ui.viewmodel.AddRemoteStep
 import org.qinyan.rimoat.ui.viewmodel.AddRemoteViewModel
+import org.qinyan.rimoat.ui.viewmodel.PairingCandidateStatus
+import org.qinyan.rimoat.ui.viewmodel.PairingResult
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
+import java.nio.file.Files
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "zh-rCN-w411dp-h891dp-port-mdpi", application = Application::class)
@@ -114,6 +118,7 @@ class CodeMatchingSwitchRoborazziTest {
             assertEquals(models, vm.uiState.value.remotes)
             assertEquals(first, vm.uiState.value.allPreviewButtons)
             assertEquals(listOf("tv_1_source", "tv_1_ok"), vm.uiState.value.distinguishingKeys.toList())
+            assertEquals("tv_1_source", vm.uiState.value.recommendedKeyId)
             assertTrue(source.assertIsDisplayed().fetchSemanticsNode().boundsInRoot.left < ok.fetchSemanticsNode().boundsInRoot.left)
             assertTrue(ok.fetchSemanticsNode().boundsInRoot.left < power.fetchSemanticsNode().boundsInRoot.left)
             compose.onRoot().captureRoboImage("src/test/screenshots/code_matching_ranked_before.webp",
@@ -135,6 +140,7 @@ class CodeMatchingSwitchRoborazziTest {
             compose.onNodeWithText(app.getString(R.string.screen_responded)).performClick()
             compose.waitForIdle()
             assertEquals(setOf("tv_1_source"), vm.uiState.value.verifiedFunctions)
+            assertEquals(setOf("tv_1", "tv_2"), vm.uiState.value.activeCandidateIds)
             compose.onRoot().captureRoboImage("src/test/screenshots/code_matching_ranked_confirmed.webp",
                 roborazziOptions = screenshotOptions)
             compose.onNodeWithText(app.getString(R.string.screen_all_keys)).performClick()
@@ -153,8 +159,14 @@ class CodeMatchingSwitchRoborazziTest {
                 compose.waitForIdle()
             }
             assertEquals(models[2], vm.uiState.value.currentRemote)
+            assertEquals(2, received.size)
+            assertEquals(setOf("tv_3_ch_up"), vm.uiState.value.verifiedFunctions)
+            assertEquals("tv_1_ch_up", vm.uiState.value.observations["tv_3_ch_up"]?.derivedFrom?.buttonId)
+
+            compose.onNodeWithTag("pairing_restore_candidates").assertIsDisplayed().performClick()
+            compose.waitForIdle()
+            assertEquals(setOf("tv_1", "tv_2", "tv_3", "tv_4"), vm.uiState.value.activeCandidateIds)
             assertEquals(listOf("tv_3_source", "tv_3_ok"), vm.uiState.value.distinguishingKeys.toList())
-            assertTrue(vm.uiState.value.verifiedFunctions.isEmpty())
             source.performClick()
             compose.waitUntil(5_000) {
                 Shadows.shadowOf(Looper.getMainLooper()).idle()
@@ -279,7 +291,287 @@ class CodeMatchingSwitchRoborazziTest {
             )
         } finally {
             compose.runOnIdle { store.clear() }
+            manager.release()
             scope.cancel()
+            repo.close()
+        }
+    }
+
+    @Test
+    fun feedbackFlowCoversInvalidRetrySkipManualPickerUndoValidAndSave() {
+        AppStrings.initialize(app)
+        val tempDir = Files.createTempDirectory("roborazzi_pairing_save_").toFile()
+        val isolatedContext = object : android.content.ContextWrapper(app) {
+            override fun getApplicationContext(): android.content.Context = this
+            override fun getFilesDir() = tempDir
+            override fun getDatabasePath(name: String) = java.io.File(tempDir, "db/$name").apply { parentFile?.mkdirs() }
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val store = ViewModelStore()
+        val category = IrCategory(1, "电视", "TV", "tv")
+        val brand = IrBrand(1, "示例", "Example", "example", 4)
+        val models = (1..4).map { IrRemoteModel("tv_$it", 1, "电视", 1, "示例", "Example", it, "方案$it", 10) }
+        val buttons = models.associate { model ->
+            val id = model.remoteId
+            id to buttonsFor(id) + listOf(
+                RemoteButton("${id}_ok", "OK", key = ButtonKey.OK,
+                    rawPattern = listOf(9000, 4500, 640 + model.modelId)),
+                RemoteButton("${id}_source", "信源", key = ButtonKey.SOURCE, iconName = "input",
+                    rawPattern = listOf(9000, 4500, if (model.modelId > 2) 660 else 670))
+            )
+        }
+        val catalog = object : IrCatalog {
+            override suspend fun getCategories() = listOf(category)
+            override suspend fun getCategoriesForBrand(brandIdx: Int) = listOf(category)
+            override suspend fun getBrandsForCategory(categoryId: Int, searchQuery: String) = listOf(brand)
+            override suspend fun getRemotesForBrand(categoryId: Int, brandIdx: Int) = models
+            override suspend fun getTestKeysForRemote(remoteId: String) = buttons.getValue(remoteId).let { it[0] to it[1] }
+            override suspend fun buildRemoteProfile(model: IrRemoteModel, customName: String?) =
+                RemoteProfile(model.remoteId, customName?.takeIf { it.isNotBlank() } ?: model.modelName,
+                    buttons = buttons.getValue(model.remoteId))
+        }
+        val manager = IrTransmitterManager(isolatedContext, scope)
+        val repo = RemoteRepository(isolatedContext, scope)
+        val received = mutableListOf<IrSignal>()
+        var savedProfile: RemoteProfile? = null
+        val vm = AddRemoteViewModel(catalog, repo, manager, initialBrand = brand) { signals, _ ->
+            received.addAll(signals)
+            Result.success(TransmissionReceipt(simulated = false))
+        }.also { store.put("add", it) }
+
+        try {
+            compose.setContent {
+                IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                    AddRemoteScreen(
+                        viewModel = vm,
+                        onBack = {},
+                        onRemoteCreated = { savedProfile = it }
+                    )
+                }
+            }
+            compose.waitUntil(5_000) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                vm.uiState.value.step == AddRemoteStep.WIZARD && !vm.uiState.value.isLoading
+            }
+            compose.waitForIdle()
+
+            val first = buttons.getValue("tv_1")
+            val sourceLabel = localizedButtonLabel(first.last(), app)
+            val okLabel = localizedButtonLabel(first[first.lastIndex - 1], app)
+            val powerLabel = localizedButtonLabel(first.first(), app)
+
+            // 1. Test SOURCE -> confirm No response -> stays on tv_1 first allowing Retry or Skip.
+            compose.onNodeWithContentDescription(sourceLabel).performClick()
+            compose.waitUntil(5_000) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                vm.uiState.value.canConfirmTest && !vm.uiState.value.isSendingTest
+            }
+            assertEquals(1, received.size)
+            compose.onNodeWithText(app.getString(R.string.screen_no_response)).performClick()
+            compose.waitForIdle()
+            assertEquals("tv_1", vm.uiState.value.currentRemote?.remoteId)
+            assertEquals(setOf("tv_3", "tv_4"), vm.uiState.value.activeCandidateIds)
+            assertEquals(PairingCandidateStatus.NARROWED, vm.uiState.value.candidateStatus)
+            compose.onNodeWithTag("pairing_retry_no_response").assertIsDisplayed().assertIsEnabled()
+            compose.onNodeWithTag("pairing_skip_no_response").assertIsDisplayed().assertIsEnabled()
+            compose.onNodeWithTag("pairing_undo_feedback").assertIsDisplayed().assertIsEnabled()
+            compose.onNodeWithTag("pairing_restore_candidates").assertIsDisplayed().assertIsEnabled()
+            compose.onRoot().captureRoboImage(
+                "src/test/screenshots/code_matching_feedback_no_response.webp",
+                roborazziOptions = screenshotOptions
+            )
+
+            // 2. Undo last feedback -> restores all 4 candidates and resets SOURCE to untested without transmitting.
+            compose.onNodeWithTag("pairing_undo_feedback").performClick()
+            compose.waitForIdle()
+            assertEquals(1, received.size)
+            assertEquals(setOf("tv_1", "tv_2", "tv_3", "tv_4"), vm.uiState.value.activeCandidateIds)
+            assertEquals("tv_1_source", vm.uiState.value.recommendedKeyId)
+            compose.onNode(
+                hasContentDescription(sourceLabel) and SemanticsMatcher.expectValue(
+                    SemanticsProperties.StateDescription,
+                    app.getString(R.string.pairing_result_untested)
+                )
+            ).assertIsDisplayed()
+
+            // 3. Re-test SOURCE -> No response -> Skip jumps directly to tv_3 (skipping tv_2) without auto-transmit.
+            compose.onNodeWithContentDescription(sourceLabel).performClick()
+            compose.waitUntil(5_000) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                vm.uiState.value.canConfirmTest && !vm.uiState.value.isSendingTest
+            }
+            assertEquals(2, received.size)
+            compose.onNodeWithText(app.getString(R.string.screen_no_response)).performClick()
+            compose.waitForIdle()
+            compose.onNodeWithTag("pairing_skip_no_response").performClick()
+            compose.waitUntil(5_000) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                vm.uiState.value.currentRemote?.remoteId == "tv_3" && !vm.uiState.value.isLoading
+            }
+            compose.waitForIdle()
+            assertEquals(2, received.size)
+            assertEquals("tv_3_ok", vm.uiState.value.recommendedKeyId)
+            assertEquals(listOf("tv_3_ok"), vm.uiState.value.distinguishingKeys.toList())
+
+            // 4. Open manual scheme picker -> inspect candidate statuses and verify derived state on tv_2.
+            compose.onNodeWithTag("pairing_select_scheme_button").performClick()
+            compose.waitForIdle()
+            compose.onNodeWithTag("pairing_scheme_list").assertIsDisplayed()
+            compose.onRoot().captureRoboImage(
+                "src/test/screenshots/code_matching_manual_scheme_dialog.webp",
+                roborazziOptions = screenshotOptions
+            )
+            compose.onNodeWithText(app.getString(R.string.screen_code_position, 2, 4)).performClick()
+            compose.waitUntil(5_000) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                vm.uiState.value.currentRemote?.remoteId == "tv_2" && !vm.uiState.value.isLoading
+            }
+            compose.waitForIdle()
+            assertEquals(2, received.size)
+            assertEquals(PairingResult.INVALID, vm.uiState.value.observations["tv_2_source"]?.result)
+            assertEquals("tv_1", vm.uiState.value.observations["tv_2_source"]?.derivedFrom?.remoteId)
+
+            // Return to tv_3 via manual scheme picker.
+            compose.onNodeWithTag("pairing_select_scheme_button").performClick()
+            compose.waitForIdle()
+            compose.onNodeWithText(app.getString(R.string.screen_code_position, 3, 4)).performClick()
+            compose.waitUntil(5_000) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                vm.uiState.value.currentRemote?.remoteId == "tv_3" && !vm.uiState.value.isLoading
+            }
+            compose.waitForIdle()
+
+            // 5. Confirm OK = VALID -> narrows to {tv_3}, next recommended key becomes untested distinguishing SOURCE or POWER.
+            compose.onNodeWithContentDescription(okLabel).performClick()
+            compose.waitUntil(5_000) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                vm.uiState.value.canConfirmTest && !vm.uiState.value.isSendingTest
+            }
+            assertEquals(3, received.size)
+            compose.onNodeWithText(app.getString(R.string.screen_responded)).performClick()
+            compose.waitForIdle()
+            assertEquals(setOf("tv_3"), vm.uiState.value.activeCandidateIds)
+            assertEquals("tv_3_source", vm.uiState.value.recommendedKeyId)
+            compose.onRoot().captureRoboImage(
+                "src/test/screenshots/code_matching_feedback_narrowed_valid.webp",
+                roborazziOptions = screenshotOptions
+            )
+
+            // Confirm POWER = VALID -> Use this code set -> Save remote profile.
+            compose.onNodeWithContentDescription(powerLabel).performClick()
+            compose.waitUntil(5_000) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                vm.uiState.value.canConfirmTest && !vm.uiState.value.isSendingTest
+            }
+            assertEquals(4, received.size)
+            compose.onNodeWithText(app.getString(R.string.screen_responded)).performClick()
+            compose.waitForIdle()
+            assertEquals(setOf("tv_3_ok", "tv_3_power"), vm.uiState.value.verifiedFunctions)
+
+            compose.onNodeWithText(app.getString(R.string.screen_use_code)).performClick()
+            compose.waitUntil(5_000) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                vm.uiState.value.step == AddRemoteStep.CONFIRM
+            }
+            compose.waitForIdle()
+            compose.onNodeWithText(app.getString(R.string.screen_save)).performScrollTo().performClick()
+            compose.waitUntil(5_000) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                savedProfile != null
+            }
+            assertEquals("tv_3", savedProfile?.id)
+            assertTrue(savedProfile!!.verifiedFunctions.containsAll(listOf(ButtonKey.OK.name, ButtonKey.POWER.name)))
+        } finally {
+            compose.runOnIdle { store.clear() }
+            manager.release()
+            scope.cancel()
+            repo.close()
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "zh-rCN-w320dp-h640dp-port-mdpi")
+    fun feedbackControlsRemainReachableAtNarrowWidthAndDoubleFontScale() {
+        RuntimeEnvironment.setFontScale(2f)
+        AppStrings.initialize(app)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val store = ViewModelStore()
+        val category = IrCategory(1, "电视", "TV", "tv")
+        val brand = IrBrand(1, "示例", "Example", "example", 4)
+        val models = (1..4).map { IrRemoteModel("tv_$it", 1, "电视", 1, "示例", "Example", it, "方案$it", 4) }
+        val buttons = models.associate { model ->
+            val id = model.remoteId
+            id to listOf(
+                RemoteButton("${id}_power", "电源", key = ButtonKey.POWER, iconName = "power", rawPattern = listOf(9000, 4500, 560)),
+                RemoteButton("${id}_ok", "OK", key = ButtonKey.OK, rawPattern = listOf(9000, 4500, 640 + model.modelId)),
+                RemoteButton("${id}_source", "信源", key = ButtonKey.SOURCE, iconName = "input",
+                    rawPattern = listOf(9000, 4500, if (model.modelId > 2) 660 else 670))
+            )
+        }
+        val catalog = object : IrCatalog {
+            override suspend fun getCategories() = listOf(category)
+            override suspend fun getCategoriesForBrand(brandIdx: Int) = listOf(category)
+            override suspend fun getBrandsForCategory(categoryId: Int, searchQuery: String) = listOf(brand)
+            override suspend fun getRemotesForBrand(categoryId: Int, brandIdx: Int) = models
+            override suspend fun getTestKeysForRemote(remoteId: String) = buttons.getValue(remoteId).let { it[0] to it[1] }
+            override suspend fun buildRemoteProfile(model: IrRemoteModel, customName: String?) =
+                RemoteProfile(model.remoteId, model.modelName, buttons = buttons.getValue(model.remoteId))
+        }
+        val manager = IrTransmitterManager(app, scope)
+        val repo = RemoteRepository(app, scope)
+        val vm = AddRemoteViewModel(catalog, repo, manager, initialBrand = brand) { _, _ ->
+            Result.success(TransmissionReceipt(simulated = false))
+        }.also { store.put("narrow", it) }
+
+        try {
+            compose.setContent {
+                IrRemoteTheme(darkTheme = true, dynamicColor = false) {
+                    AddRemoteScreen(viewModel = vm, onBack = {}, onRemoteCreated = {})
+                }
+            }
+            compose.waitUntil(5_000) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                vm.uiState.value.step == AddRemoteStep.WIZARD && !vm.uiState.value.isLoading
+            }
+            compose.waitForIdle()
+            val sourceLabel = localizedButtonLabel(buttons.getValue("tv_1").last(), app)
+            compose.onNodeWithContentDescription(sourceLabel).performClick()
+            compose.waitUntil(5_000) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                vm.uiState.value.canConfirmTest && !vm.uiState.value.isSendingTest
+            }
+            compose.onNodeWithText(app.getString(R.string.screen_no_response)).performClick()
+            compose.waitForIdle()
+            val minTouch = with(compose.density) { 48f * density }
+            val schemeButtonBounds = compose.onNodeWithTag("pairing_select_scheme_button")
+                .assertIsDisplayed()
+                .fetchSemanticsNode()
+                .boundsInRoot
+            assertTrue("pairing_select_scheme_button height >= 48dp", schemeButtonBounds.height >= minTouch - 1f)
+            for (tag in listOf(
+                "pairing_retry_no_response",
+                "pairing_skip_no_response",
+                "pairing_undo_feedback",
+                "pairing_restore_candidates"
+            )) {
+                val bounds = compose.onNodeWithTag(tag)
+                    .performScrollTo()
+                    .assertIsDisplayed()
+                    .fetchSemanticsNode()
+                    .boundsInRoot
+                assertTrue("$tag height >= 48dp", bounds.height >= minTouch - 1f)
+            }
+            compose.onRoot().captureRoboImage(
+                "src/test/screenshots/code_matching_feedback_narrow_large.webp",
+                roborazziOptions = screenshotOptions
+            )
+        } finally {
+            RuntimeEnvironment.setFontScale(1f)
+            compose.runOnIdle { store.clear() }
+            manager.release()
+            scope.cancel()
+            repo.close()
         }
     }
 }

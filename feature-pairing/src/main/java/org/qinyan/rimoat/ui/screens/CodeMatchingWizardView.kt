@@ -1,4 +1,7 @@
-@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+@file:OptIn(
+    androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class,
+    androidx.compose.foundation.layout.ExperimentalLayoutApi::class
+)
 
 package org.qinyan.rimoat.ui.screens
 
@@ -17,6 +20,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -27,6 +31,7 @@ import androidx.compose.material.icons.automirrored.rounded.NavigateBefore
 import androidx.compose.material.icons.automirrored.rounded.NavigateNext
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -39,11 +44,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.shape.RoundedCornerShape
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 import org.qinyan.rimoat.ui.theme.Spacing
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -54,24 +61,30 @@ import org.qinyan.rimoat.ui.HapticHelper
 import org.qinyan.rimoat.ui.components.*
 import org.qinyan.rimoat.ui.motion.*
 import org.qinyan.rimoat.ui.viewmodel.AddRemoteUiState
+import org.qinyan.rimoat.ui.viewmodel.PairingCandidateStatus
 import org.qinyan.rimoat.ui.viewmodel.PairingResult
 import org.qinyan.rimoat.ui.viewmodel.isAvailableForPairing
+import org.qinyan.rimoat.ui.viewmodel.mergeModelPairingButtons
 
-internal fun pairingKeys(state: AddRemoteUiState): List<RemoteButton> {
-    val preview = state.allPreviewButtons
-    val preferred = listOfNotNull(state.primaryTestKey, state.secondaryTestKey).map { test ->
-        // Keep the original draft identity when the catalog only added display metadata.
-        val actual = preview.firstOrNull { it.id == test.id }
-        if (actual == null || test.copy(key = actual.key, catalogLabel = actual.catalogLabel) == actual) test else actual
-    }
-    return (preferred + preview).distinctBy { it.id }
-}
+internal fun pairingKeys(state: AddRemoteUiState): List<RemoteButton> =
+    mergeModelPairingButtons(state.primaryTestKey, state.secondaryTestKey, state.allPreviewButtons)
 
-internal fun recommendedPairingKeys(keys: List<RemoteButton>, ranked: List<String>): List<RemoteButton> {
+internal fun recommendedPairingKeys(
+    keys: List<RemoteButton>,
+    ranked: List<String>,
+    recommendedKeyId: String? = null,
+    confirmedIds: Collection<String> = emptyList()
+): List<RemoteButton> {
     val available = keys.filter { it.isAvailableForPairing() }
     val byId = available.associateBy { it.id }
-    return (ranked.mapNotNull(byId::get) + available.filter { it.label.toIntOrNull() == null } + available)
-        .distinctBy { it.id }.take(6)
+    val prioritized = buildList {
+        if (recommendedKeyId != null) byId[recommendedKeyId]?.let(::add)
+        ranked.mapNotNullTo(this, byId::get)
+        confirmedIds.mapNotNullTo(this, byId::get)
+        addAll(available.filter { it.label.toIntOrNull() == null })
+        addAll(available)
+    }
+    return prioritized.distinctBy { it.id }.take(6)
 }
 
 internal fun pairingKeyGroup(button: RemoteButton, context: Context): String = when {
@@ -95,15 +108,57 @@ fun CodeMatchingWizardView(
     onPrevModel: () -> Unit,
     onMatched: () -> Unit,
     onConfirmTest: (Boolean) -> Unit = {},
+    onSelectModel: (Int) -> Unit = {},
+    onRetryNoResponse: () -> Unit = {},
+    onSkipNoResponse: () -> Unit = {},
+    onUndoFeedback: () -> Unit = {},
+    onRestoreCandidates: () -> Unit = {},
     showActions: Boolean = true
 ) {
     val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    val screenActive = isLifecycleResumed()
     val busy = state.isSendingTest || state.isLoading
     val prevCodeLabel = stringResource(R.string.screen_previous_code)
     val nextCodeLabel = stringResource(R.string.screen_next_code)
     val wide = rememberWideLayout()
     var selectedPage by rememberSaveable { mutableIntStateOf(0) }
-    val navigation: @Composable () -> Unit = {
+    var showSchemeDialog by rememberSaveable(state.sessionRevision, state.selectedBrand?.brandIdx) {
+        mutableStateOf(false)
+    }
+
+    val navKeys = remember(state.primaryTestKey, state.secondaryTestKey, state.allPreviewButtons) {
+        pairingKeys(state)
+    }
+    val recommendedButton = remember(navKeys, state.recommendedKeyId) {
+        state.recommendedKeyId?.let { targetId -> navKeys.firstOrNull { it.id == targetId } }
+    }
+    val recommendedLabel = if (state.remotes.size > 1 && recommendedButton != null) {
+        stringResource(R.string.pairing_recommended_next_key, localizedButtonLabel(recommendedButton, context))
+    } else {
+        null
+    }
+    val statusNotice = when {
+        state.remotes.size <= 1 && state.candidateStatus == PairingCandidateStatus.ALL_NO_RESPONSE ->
+            stringResource(R.string.pairing_all_no_response_notice)
+        state.remotes.size <= 1 -> null
+        state.candidateStatus == PairingCandidateStatus.ALL_NO_RESPONSE ->
+            stringResource(R.string.pairing_all_no_response_notice)
+        state.candidateStatus == PairingCandidateStatus.CONTRADICTORY ->
+            stringResource(R.string.pairing_contradictory_feedback_notice)
+        state.candidateStatus == PairingCandidateStatus.NARROWED ->
+            stringResource(
+                R.string.pairing_matching_candidates_count,
+                state.activeCandidateIds.size,
+                state.remotes.size
+            )
+        else -> null
+    }
+    val currentPendingLabel = state.pendingNoResponseButton?.let { localizedButtonLabel(it, context) }
+    var lastPendingLabel by remember { mutableStateOf<String?>(null) }
+    if (currentPendingLabel != null) lastPendingLabel = currentPendingLabel
+
+    val navigation: @Composable (androidx.compose.ui.unit.Dp) -> Unit = { maxDetailsHeight ->
         Surface(
             shape = RoundedCornerShape(ExpressiveShapeTokens.ContentCardRadius),
             color = ExpressiveSurface.card,
@@ -111,23 +166,207 @@ fun CodeMatchingWizardView(
                 .fillMaxWidth()
                 .padding(horizontal = if (wide) 0.dp else Spacing.large, vertical = Spacing.small)
         ) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = Spacing.small, vertical = Spacing.small), verticalAlignment = Alignment.CenterVertically) {
-                ActionIconButton(prevCodeLabel, onPrevModel, enabled = !busy && state.currentRemoteIndex > 0) {
-                    Icon(Icons.AutoMirrored.Rounded.NavigateBefore, contentDescription = null)
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = Spacing.small, vertical = Spacing.small)
+            ) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    ActionIconButton(prevCodeLabel, onPrevModel, enabled = !busy && state.currentRemoteIndex > 0) {
+                        Icon(Icons.AutoMirrored.Rounded.NavigateBefore, contentDescription = null)
+                    }
+                    if (state.remotes.size > 1) {
+                        val selectSchemeLabel = stringResource(R.string.pairing_action_select_scheme)
+                        TextButton(
+                            onClick = {
+                                HapticHelper.performSelection(haptic, context)
+                                showSchemeDialog = true
+                            },
+                            enabled = !busy,
+                            shapes = ButtonDefaults.shapes(),
+                            colors = ButtonDefaults.textButtonColors(
+                                contentColor = MaterialTheme.colorScheme.onSurface
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .semantics { onClick(label = selectSchemeLabel, action = null) }
+                                .testTag("pairing_select_scheme_button")
+                        ) {
+                            Text(
+                                stringResource(R.string.screen_code_position, state.currentRemoteIndex + 1, state.remotes.size),
+                                modifier = Modifier.semantics {
+                                    heading()
+                                    liveRegion = LiveRegionMode.Polite
+                                },
+                                style = MaterialTheme.typography.titleMedium,
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(Modifier.width(Spacing.compact))
+                            Icon(
+                                imageVector = Icons.Rounded.KeyboardArrowDown,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    } else {
+                        Text(
+                            stringResource(R.string.screen_code_position, state.currentRemoteIndex + 1, state.remotes.size),
+                            modifier = Modifier
+                                .weight(1f)
+                                .semantics {
+                                    heading()
+                                    liveRegion = LiveRegionMode.Polite
+                                },
+                            style = MaterialTheme.typography.titleMedium,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                    ActionIconButton(nextCodeLabel, onNextModel, enabled = !busy && state.currentRemoteIndex < state.remotes.lastIndex) {
+                        Icon(Icons.AutoMirrored.Rounded.NavigateNext, contentDescription = null)
+                    }
                 }
-                Text(
-                    stringResource(R.string.screen_code_position, state.currentRemoteIndex + 1, state.remotes.size),
-                    modifier = Modifier
-                        .weight(1f)
-                        .semantics {
-                            heading()
-                            liveRegion = LiveRegionMode.Polite
-                        },
-                    style = MaterialTheme.typography.titleMedium,
-                    textAlign = TextAlign.Center
-                )
-                ActionIconButton(nextCodeLabel, onNextModel, enabled = !busy && state.currentRemoteIndex < state.remotes.lastIndex) {
-                    Icon(Icons.AutoMirrored.Rounded.NavigateNext, contentDescription = null)
+
+                val detailsModifier = if (!wide && maxDetailsHeight != androidx.compose.ui.unit.Dp.Unspecified) {
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = maxDetailsHeight)
+                        .verticalScroll(rememberScrollState())
+                } else {
+                    Modifier.fillMaxWidth()
+                }
+                Column(detailsModifier) {
+                    ExpandSection(
+                        visible = recommendedLabel != null || statusNotice != null,
+                        compact = true
+                    ) {
+                        StateSwap(
+                            target = Pair(recommendedLabel, statusNotice),
+                            compact = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = Spacing.small, vertical = Spacing.compact)
+                        ) { (recText, noticeText) ->
+                            Column(
+                                Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(Spacing.compact)
+                            ) {
+                                if (recText != null) {
+                                    Text(
+                                        text = recText,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier
+                                            .testTag("pairing_recommended_next_key")
+                                            .semantics { liveRegion = LiveRegionMode.Polite }
+                                    )
+                                }
+                                if (noticeText != null) {
+                                    Text(
+                                        text = noticeText,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (state.candidateStatus == PairingCandidateStatus.CONTRADICTORY) {
+                                            MaterialTheme.colorScheme.error
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                        modifier = Modifier
+                                            .testTag("pairing_candidate_status_notice")
+                                            .semantics { liveRegion = LiveRegionMode.Polite }
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    ExpandSection(
+                        visible = state.pendingNoResponseButton != null,
+                        compact = false
+                    ) {
+                        val promptKeyLabel = currentPendingLabel ?: lastPendingLabel
+                        if (promptKeyLabel != null) {
+                            Column(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = Spacing.small, vertical = Spacing.compact),
+                                verticalArrangement = Arrangement.spacedBy(Spacing.small)
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.pairing_no_response_prompt, promptKeyLabel),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                                )
+                                FlowRow(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(Spacing.small),
+                                    verticalArrangement = Arrangement.spacedBy(Spacing.small)
+                                ) {
+                                    FilledTonalButton(
+                                        onClick = onRetryNoResponse,
+                                        enabled = !busy && state.pendingNoResponseButton != null,
+                                        shapes = ButtonDefaults.shapes(),
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .testTag("pairing_retry_no_response")
+                                    ) {
+                                        Text(stringResource(R.string.pairing_action_retry))
+                                    }
+                                    FilledTonalButton(
+                                        onClick = onSkipNoResponse,
+                                        enabled = !busy && state.pendingNoResponseButton != null,
+                                        shapes = ButtonDefaults.shapes(),
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .testTag("pairing_skip_no_response")
+                                    ) {
+                                        Text(stringResource(R.string.pairing_action_skip))
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    ExpandSection(
+                        visible = state.canUndoFeedback || state.canRestoreCandidates,
+                        compact = true
+                    ) {
+                        FlowRow(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = Spacing.small, vertical = Spacing.compact),
+                            horizontalArrangement = Arrangement.spacedBy(Spacing.small),
+                            verticalArrangement = Arrangement.spacedBy(Spacing.compact)
+                        ) {
+                            if (state.canUndoFeedback) {
+                                TextButton(
+                                    onClick = onUndoFeedback,
+                                    enabled = !busy,
+                                    shapes = ButtonDefaults.shapes(),
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("pairing_undo_feedback")
+                                ) {
+                                    Text(stringResource(R.string.pairing_action_undo))
+                                }
+                            }
+                            if (state.canRestoreCandidates) {
+                                TextButton(
+                                    onClick = onRestoreCandidates,
+                                    enabled = !busy,
+                                    shapes = ButtonDefaults.shapes(),
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("pairing_restore_candidates")
+                                ) {
+                                    Text(stringResource(R.string.pairing_action_restore_candidates))
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -142,9 +381,15 @@ fun CodeMatchingWizardView(
         ) { page ->
             val pageBusy = page.isSendingTest || page.isLoading
             val keys = remember(page.primaryTestKey, page.secondaryTestKey, page.allPreviewButtons) { pairingKeys(page) }
+            val confirmedIds = remember(page.observations) {
+                page.observations.entries
+                    .filter { it.value.isConfirmed }
+                    .sortedByDescending { it.value.sequence }
+                    .map { it.key }
+            }
             val orderedIds = page.distinguishingKeys.toList()
-            val recommended = remember(keys, orderedIds) {
-                recommendedPairingKeys(keys, orderedIds)
+            val recommended = remember(keys, orderedIds, page.recommendedKeyId, confirmedIds) {
+                recommendedPairingKeys(keys, orderedIds, page.recommendedKeyId, confirmedIds)
             }
             val measurer = rememberTextMeasurer()
             val style = MaterialTheme.typography.labelLarge
@@ -156,112 +401,119 @@ fun CodeMatchingWizardView(
                 }.plus(Spacing.large).coerceAtLeast(80.dp)
             }
             BoxWithConstraints(Modifier.fillMaxSize()) {
-            val columns = (((maxWidth - Spacing.extraLarge) + Spacing.medium) / (minimumWidth + Spacing.medium)).toInt().coerceIn(1, 3)
-            RemoteControlPages(recommended.isNotEmpty() && keys.size > recommended.size, labels = listOf(stringResource(R.string.screen_test_keys), stringResource(R.string.screen_all_keys)),
-                selectedPage = selectedPage, onPageSelected = { selectedPage = it }) { all ->
-                val groups = if (all || recommended.isEmpty()) keys.groupBy { pairingKeyGroup(it, context) } else linkedMapOf("" to recommended)
-                LazyColumn(
-                    Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(
-                        horizontal = if (wide) 0.dp else Spacing.large,
-                        vertical = Spacing.medium
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(Spacing.large)
-                ) {
-                    groups.entries.forEach { (name, buttons) ->
-                        item(key = "group_$name") {
-                            Surface(
-                                shape = RoundedCornerShape(ExpressiveShapeTokens.ContentCardRadius),
-                                color = ExpressiveSurface.card,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Column(
-                                    Modifier.fillMaxWidth().padding(Spacing.large),
-                                    verticalArrangement = Arrangement.spacedBy(Spacing.medium)
+                val columns = (((maxWidth - Spacing.extraLarge) + Spacing.medium) / (minimumWidth + Spacing.medium)).toInt().coerceIn(1, 3)
+                RemoteControlPages(
+                    recommended.isNotEmpty() && keys.size > recommended.size,
+                    labels = listOf(stringResource(R.string.screen_test_keys), stringResource(R.string.screen_all_keys)),
+                    selectedPage = selectedPage,
+                    onPageSelected = { selectedPage = it }
+                ) { all ->
+                    val groups = if (all || recommended.isEmpty()) keys.groupBy { pairingKeyGroup(it, context) } else linkedMapOf("" to recommended)
+                    LazyColumn(
+                        Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(
+                            horizontal = if (wide) 0.dp else Spacing.large,
+                            vertical = Spacing.medium
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(Spacing.large)
+                    ) {
+                        groups.entries.forEach { (name, buttons) ->
+                            item(key = "group_$name") {
+                                Surface(
+                                    shape = RoundedCornerShape(ExpressiveShapeTokens.ContentCardRadius),
+                                    color = ExpressiveSurface.card,
+                                    modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    if (name.isNotBlank()) {
-                                        SectionHeader(name)
-                                    }
-                                    buttons.chunked(columns).forEach { row ->
-                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.medium)) {
-                                            row.forEach { button ->
-                                                val motion = AppMotion.current
-                                                val observation = page.observations[button.id]
-                                                val result = observation?.result
-                                                val isPending = page.testedButton?.id == button.id &&
-                                                    (page.isSendingTest || page.canConfirmTest)
-                                                val isValid = result == PairingResult.VALID && !isPending
-                                                val isInvalid = result == PairingResult.INVALID && !isPending
-                                                val statusLabel = stringResource(when (result) {
-                                                    PairingResult.VALID -> R.string.pairing_result_valid
-                                                    PairingResult.INVALID -> R.string.pairing_result_invalid
-                                                    else -> R.string.pairing_result_untested
-                                                })
-                                                val showBadge = isValid || isInvalid
-                                                var lastBadgeResult by remember {
-                                                    mutableStateOf(result.takeIf { it == PairingResult.VALID || it == PairingResult.INVALID })
-                                                }
-                                                if (showBadge) lastBadgeResult = result
-                                                RemoteButtonView(
-                                                    localizedButtonLabel(button, context),
-                                                    button.iconName,
-                                                    { onTestKey(button) },
-                                                    Modifier.weight(1f),
-                                                    enabled = !pageBusy && button.isAvailableForPairing(),
-                                                    currentState = statusLabel,
-                                                    active = isPending,
-                                                    isToggle = false,
-                                                    variant = RemoteButtonVariant.STANDARD,
-                                                    diameter = RemoteControlSizes.RegularDiameter,
-                                                    buttonId = button.id,
-                                                    builtinLabel = button.builtinLabel,
-                                                    buttonKey = button.key,
-                                                    containerColor = if (isValid) MaterialTheme.colorScheme.primaryContainer else null,
-                                                    contentColor = if (isValid) MaterialTheme.colorScheme.onPrimaryContainer else null,
-                                                    badge = {
-                                                        androidx.compose.animation.AnimatedVisibility(
-                                                            visible = showBadge,
-                                                            modifier = Modifier
-                                                                .align(Alignment.TopEnd)
-                                                                .clearAndSetSemantics { },
-                                                            enter = scaleIn(
-                                                                animationSpec = motion.fastSpatialSpec(),
-                                                                initialScale = 0.6f
-                                                            ) + fadeIn(motion.fastEffectsSpec()),
-                                                            exit = scaleOut(
-                                                                animationSpec = AppMotion.compactLayoutSpatialSpec(),
-                                                                targetScale = 0.6f
-                                                            ) + fadeOut(motion.fastEffectsSpec())
-                                                        ) {
-                                                            val shownResult = if (showBadge) result else lastBadgeResult
-                                                            if (shownResult == PairingResult.VALID || shownResult == PairingResult.INVALID) {
-                                                                val badgeValid = shownResult == PairingResult.VALID
-                                                                Box(
+                                    Column(
+                                        Modifier.fillMaxWidth().padding(Spacing.large),
+                                        verticalArrangement = Arrangement.spacedBy(Spacing.medium)
+                                    ) {
+                                        if (name.isNotBlank()) {
+                                            SectionHeader(name)
+                                        }
+                                        buttons.chunked(columns).forEach { row ->
+                                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.medium)) {
+                                                row.forEach { button ->
+                                                    key(button.id) {
+                                                        val motion = AppMotion.current
+                                                        val observation = page.observations[button.id]
+                                                        val result = observation?.result
+                                                        val isPending = page.testedButton?.id == button.id &&
+                                                            (page.isSendingTest || page.canConfirmTest)
+                                                        val isValid = result == PairingResult.VALID && !isPending
+                                                        val isInvalid = result == PairingResult.INVALID && !isPending
+                                                        val statusLabel = stringResource(when (result) {
+                                                            PairingResult.VALID -> R.string.pairing_result_valid
+                                                            PairingResult.INVALID -> R.string.pairing_result_invalid
+                                                            else -> R.string.pairing_result_untested
+                                                        })
+                                                        val showBadge = isValid || isInvalid
+                                                        var lastBadgeResult by remember {
+                                                            mutableStateOf(result.takeIf { it == PairingResult.VALID || it == PairingResult.INVALID })
+                                                        }
+                                                        if (showBadge) lastBadgeResult = result
+                                                        RemoteButtonView(
+                                                            localizedButtonLabel(button, context),
+                                                            button.iconName,
+                                                            { onTestKey(button) },
+                                                            Modifier.weight(1f),
+                                                            enabled = !pageBusy && button.isAvailableForPairing(),
+                                                            currentState = statusLabel,
+                                                            active = isPending,
+                                                            isToggle = false,
+                                                            variant = RemoteButtonVariant.STANDARD,
+                                                            diameter = RemoteControlSizes.RegularDiameter,
+                                                            buttonId = button.id,
+                                                            builtinLabel = button.builtinLabel,
+                                                            buttonKey = button.key,
+                                                            containerColor = if (isValid) MaterialTheme.colorScheme.primaryContainer else null,
+                                                            contentColor = if (isValid) MaterialTheme.colorScheme.onPrimaryContainer else null,
+                                                            badge = {
+                                                                androidx.compose.animation.AnimatedVisibility(
+                                                                    visible = showBadge,
                                                                     modifier = Modifier
-                                                                        .size(20.dp)
-                                                                        .background(ExpressiveSurface.card, CircleShape)
-                                                                        .padding(2.dp)
-                                                                        .background(
-                                                                            if (badgeValid) MaterialTheme.colorScheme.primary
-                                                                            else MaterialTheme.colorScheme.error,
-                                                                            CircleShape
-                                                                        ),
-                                                                    contentAlignment = Alignment.Center
+                                                                        .align(Alignment.TopEnd)
+                                                                        .clearAndSetSemantics { },
+                                                                    enter = scaleIn(
+                                                                        animationSpec = motion.fastSpatialSpec(),
+                                                                        initialScale = 0.6f
+                                                                    ) + fadeIn(motion.fastEffectsSpec()),
+                                                                    exit = scaleOut(
+                                                                        animationSpec = AppMotion.compactLayoutSpatialSpec(),
+                                                                        targetScale = 0.6f
+                                                                    ) + fadeOut(motion.fastEffectsSpec())
                                                                 ) {
-                                                                    Icon(
-                                                                        imageVector = if (badgeValid) Icons.Rounded.Check else Icons.Rounded.Close,
-                                                                        contentDescription = null,
-                                                                        tint = if (badgeValid) MaterialTheme.colorScheme.onPrimary
-                                                                        else MaterialTheme.colorScheme.onError,
-                                                                        modifier = Modifier.size(12.dp)
-                                                                    )
+                                                                    val shownResult = if (showBadge) result else lastBadgeResult
+                                                                    if (shownResult == PairingResult.VALID || shownResult == PairingResult.INVALID) {
+                                                                        val badgeValid = shownResult == PairingResult.VALID
+                                                                        Box(
+                                                                            modifier = Modifier
+                                                                                .size(20.dp)
+                                                                                .background(ExpressiveSurface.card, CircleShape)
+                                                                                .padding(2.dp)
+                                                                                .background(
+                                                                                    if (badgeValid) MaterialTheme.colorScheme.primary
+                                                                                    else MaterialTheme.colorScheme.error,
+                                                                                    CircleShape
+                                                                                ),
+                                                                            contentAlignment = Alignment.Center
+                                                                        ) {
+                                                                            Icon(
+                                                                                imageVector = if (badgeValid) Icons.Rounded.Check else Icons.Rounded.Close,
+                                                                                contentDescription = null,
+                                                                                tint = if (badgeValid) MaterialTheme.colorScheme.onPrimary
+                                                                                else MaterialTheme.colorScheme.onError,
+                                                                                modifier = Modifier.size(12.dp)
+                                                                            )
+                                                                        }
+                                                                    }
                                                                 }
                                                             }
-                                                        }
+                                                        )
                                                     }
-                                                )
+                                                }
+                                                repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                                             }
-                                            repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                                         }
                                     }
                                 }
@@ -271,7 +523,6 @@ fun CodeMatchingWizardView(
                 }
             }
         }
-            }
     }
     if (wide) {
         TwoPaneLayout(
@@ -282,17 +533,79 @@ fun CodeMatchingWizardView(
                     Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(Spacing.medium)
                 ) {
-                    navigation()
+                    navigation(androidx.compose.ui.unit.Dp.Unspecified)
                     if (showActions) CodeMatchingActions(state, onMatched, onConfirmTest)
                 }
             }
         )
     } else {
-        Column(Modifier.fillMaxSize()) {
-            navigation()
-            Box(Modifier.weight(1f).fillMaxWidth()) { keysContent() }
-            if (showActions) CodeMatchingActions(state, onMatched, onConfirmTest)
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val maxDetailsHeight = (maxHeight * 0.36f).coerceAtLeast(132.dp)
+            Column(Modifier.fillMaxSize()) {
+                navigation(maxDetailsHeight)
+                Box(Modifier.weight(1f).fillMaxWidth()) { keysContent() }
+                if (showActions) CodeMatchingActions(state, onMatched, onConfirmTest)
+            }
         }
+    }
+
+    if (showSchemeDialog && screenActive && state.remotes.size > 1) {
+        val hasFiltering = state.candidateStatus == PairingCandidateStatus.NARROWED ||
+            state.candidateStatus == PairingCandidateStatus.ALL_NO_RESPONSE ||
+            state.candidateStatus == PairingCandidateStatus.CONTRADICTORY
+        MotionAlertDialog(
+            onDismissRequest = { showSchemeDialog = false },
+            modifier = Modifier.safeDrawingPadding(),
+            title = { Text(stringResource(R.string.pairing_select_scheme_title)) },
+            text = {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 360.dp)
+                        .testTag("pairing_scheme_list"),
+                    verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap)
+                ) {
+                    itemsIndexed(
+                        items = state.remotes,
+                        key = { _, model -> model.remoteId }
+                    ) { index, model ->
+                        val matchCount = state.candidateMatchCounts[model.remoteId] ?: 0
+                        val mismatchCount = state.candidateMismatchCounts[model.remoteId] ?: 0
+                        val isCompatible = state.activeCandidateIds.isEmpty() || model.remoteId in state.activeCandidateIds
+                        val subtitle = when {
+                            matchCount > 0 && mismatchCount == 0 ->
+                                pluralStringResource(R.plurals.pairing_scheme_status_matched, matchCount, matchCount)
+                            mismatchCount > 0 || (hasFiltering && !isCompatible) ->
+                                stringResource(R.string.pairing_scheme_status_filtered)
+                            hasFiltering && isCompatible ->
+                                stringResource(R.string.pairing_scheme_status_candidate)
+                            else -> null
+                        }
+                        ExpressiveSingleChoiceRow(
+                            title = stringResource(R.string.screen_code_position, index + 1, state.remotes.size),
+                            selected = index == state.currentRemoteIndex,
+                            onClick = {
+                                showSchemeDialog = false
+                                onSelectModel(index)
+                            },
+                            index = index,
+                            count = state.remotes.size,
+                            description = subtitle,
+                            enabled = !busy
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { showSchemeDialog = false },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    shapes = ButtonDefaults.shapes()
+                ) {
+                    Text(stringResource(R.string.screen_cancel))
+                }
+            }
+        )
     }
 }
 
