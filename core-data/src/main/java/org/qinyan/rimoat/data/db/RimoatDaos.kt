@@ -91,6 +91,9 @@ interface RemoteDao {
     @Query("UPDATE remotes SET brand = :brand, brandIdx = :brandIdx, updatedAt = :ts WHERE id = :id")
     suspend fun updateBrand(id: String, brand: String, brandIdx: Int?, ts: Long): Int
 
+    @Query("UPDATE remotes SET applianceType = :applianceType, category = :category, updatedAt = :ts WHERE id = :id")
+    suspend fun updateApplianceType(id: String, applianceType: String, category: String, ts: Long): Int
+
     @Query("UPDATE remotes SET panelLayoutJson = :panelLayoutJson, updatedAt = :ts WHERE id = :id")
     suspend fun updatePanelLayout(id: String, panelLayoutJson: String, ts: Long): Int
 
@@ -184,6 +187,15 @@ interface TrashRemoteDao {
 
     @Query("SELECT EXISTS(SELECT 1 FROM trash_remotes WHERE entryId = :entryId)")
     suspend fun existsByEntryId(entryId: String): Boolean
+
+    @Query("SELECT remoteId FROM trash_remotes WHERE entryId = :entryId LIMIT 1")
+    suspend fun getRemoteIdByEntryId(entryId: String): String?
+
+    @Query("SELECT EXISTS(SELECT 1 FROM trash_remotes WHERE remoteId = :remoteId)")
+    suspend fun existsByRemoteId(remoteId: String): Boolean
+
+    @Query("SELECT DISTINCT remoteId FROM trash_remotes")
+    suspend fun getAllDistinctRemoteIds(): List<String>
 
     @Query("SELECT COUNT(*) FROM trash_remotes WHERE entryId IN (:entryIds)")
     suspend fun countByEntryIdsChunk(entryIds: List<String>): Int

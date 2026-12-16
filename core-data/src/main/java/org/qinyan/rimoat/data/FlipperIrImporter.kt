@@ -15,7 +15,11 @@ object FlipperIrImporter {
     private const val MAX_PULSES = 20_000
     private const val MAX_TOTAL_DURATION_US = 2_000_000L
 
-    fun decode(text: String, fileName: String): ImportDocument {
+    fun decode(
+        text: String,
+        fileName: String,
+        targetApplianceType: ApplianceType? = null
+    ): ImportDocument {
         fun invalid(): Nothing = throw UiTextException(UiText.Resource(R.string.migration_ir_invalid))
         val utf8Bytes = text.toByteArray(Charsets.UTF_8)
         requireUiText(utf8Bytes.size <= RemoteBackupCodec.MAX_BYTES, R.string.msg_backup_too_large)
@@ -199,17 +203,25 @@ object FlipperIrImporter {
                 }
                 else -> invalid()
             }
-        }
+        }.map(IrImportSemantics::enrichButton)
 
         val baseName = fileName.substringBeforeLast('.').take(90).ifBlank { "IR" }
+        val suggestedType = IrImportSemantics.inferApplianceType(baseName, fileName, buttons)
+        val effectiveType = targetApplianceType ?: suggestedType
         val profiles = buttons.chunked(256).mapIndexed { index, keys ->
             RemoteProfile(
                 id = "ir_${digest}_$index",
                 name = if (buttons.size > 256) "$baseName ${index + 1}" else baseName,
-                category = DeviceCategory.CUSTOM,
+                category = effectiveType.category,
+                applianceType = effectiveType,
+                useStaticAcButtons = effectiveType == ApplianceType.AC,
                 buttons = keys
             )
         }
-        return ImportDocument(RemoteBackup(remotes = profiles), skipped)
+        return ImportDocument(
+            backup = RemoteBackup(remotes = profiles),
+            skippedSignals = skipped,
+            suggestedApplianceType = suggestedType
+        )
     }
 }

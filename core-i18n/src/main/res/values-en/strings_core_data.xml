@@ -1,0 +1,6 @@
+<resources>
+    <string name="screen_category_air_purifier">Air purifier</string>
+    <string name="screen_category_water_heater">Water heater</string>
+    <string name="screen_category_robot_vacuum">Robot vacuum</string>
+    <string name="msg_ac_power_off_temperature">Turn on the air conditioner before adjusting the temperature</string>
+</resources>

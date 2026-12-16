@@ -1,0 +1,6 @@
+<resources>
+    <string name="screen_category_air_purifier">空氣清淨機</string>
+    <string name="screen_category_water_heater">熱水器</string>
+    <string name="screen_category_robot_vacuum">掃地機器人</string>
+    <string name="msg_ac_power_off_temperature">請先開機再調整溫度</string>
+</resources>

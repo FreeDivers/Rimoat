@@ -170,11 +170,44 @@ fun previewAcTimerDraft(
 }
 
 /**
- * Strips UI/record-only timer and provenance metadata before protocol encoding and enforces
- * `timerMinutes = 0` on non-timer actions so no protocol frame can implicitly extend a previous timer.
+ * Resolves the aligned non-zero timer duration (in minutes) to carry into a non-timer command
+ * when [previous] has an unexpired active timer with a known ETA and [protocol] supports carrying
+ * timer values in non-timer frames under [nextPowerOn].
+ *
+ * Returns `null` when power state changes, no unexpired ETA-backed timer is active, or [protocol]
+ * does not support mixed timer encoding in non-timer actions.
  */
-fun AcSettings.forProtocolEncoding(action: AcAction): AcSettings =
-    if (action == AcAction.TIMER) {
+fun resolvePreservedTimerMinutes(
+    protocol: Int,
+    previous: AcSettings,
+    nextPowerOn: Boolean,
+    action: AcAction,
+    nowEpochMs: Long
+): Int? {
+    if (action == AcAction.TIMER || action == AcAction.POWER_ON || action == AcAction.POWER_OFF) {
+        return null
+    }
+    if (previous.powerOn != nextPowerOn) return null
+    val active = previous.evaluateTimerRecord(nowEpochMs) as? AcTimerRecordState.ActiveWithEta ?: return null
+    if (active.remainingMillis <= 0L) return null
+    if (active.direction != AcTimerDirection.forCurrentPower(nextPowerOn)) return null
+    val remainingMinutes = ((active.remainingMillis + AC_TIMER_MILLIS_PER_MINUTE / 2L) / AC_TIMER_MILLIS_PER_MINUTE)
+        .toInt()
+        .coerceAtLeast(1)
+    return AcTimerOptions.preservedTimerMinutes(protocol, remainingMinutes, nextPowerOn)
+}
+
+/**
+ * Strips UI/record-only timer and provenance metadata before protocol encoding.
+ * Non-timer actions default to `timerMinutes = 0` unless an aligned [preservedTimerMinutes]
+ * value (> 0) is explicitly supplied for a protocol that supports carrying remaining timers.
+ */
+fun AcSettings.forProtocolEncoding(
+    action: AcAction,
+    preservedTimerMinutes: Int = 0
+): AcSettings {
+    require(preservedTimerMinutes in 0..1440) { "Preserved timer minutes must be in 0..1440" }
+    return if (action == AcAction.TIMER) {
         copy(
             timerSentAtEpochMs = 0L,
             timerTargetPowerOn = if (timerMinutes > 0) !powerOn else null,
@@ -185,23 +218,25 @@ fun AcSettings.forProtocolEncoding(action: AcAction): AcSettings =
         )
     } else {
         copy(
-            timerMinutes = 0,
+            timerMinutes = preservedTimerMinutes,
             timerSentAtEpochMs = 0L,
-            timerTargetPowerOn = null,
+            timerTargetPowerOn = if (preservedTimerMinutes > 0) !powerOn else null,
             timerStateUncertain = false,
             settingOrigin = AcSettingOrigin.DEFAULT,
             lastRealSentAtEpochMs = 0L,
             calibratedAtEpochMs = 0L
         )
     }
+}
 
 /**
  * Computes the committed [AcSettings] after a command succeeds at [sentAtEpochMs].
  *
- * Only successful timer commands update [AcSettings.timerSentAtEpochMs] and
- * [AcSettings.timerTargetPowerOn]. Non-timer commands always keep `timerMinutes = 0` (preventing
- * implicit extension) and mark [AcSettings.timerStateUncertain] when an unelapsed or unknown-time
- * timer was active and the protocol does not prove cancellation.
+ * Explicit timer commands and non-timer commands that carried an aligned remaining timer
+ * (`encoded.timerMinutes > 0` with unchanged power state) update [AcSettings.timerSentAtEpochMs]
+ * and [AcSettings.timerTargetPowerOn] smoothly without flagging uncertainty. Non-timer commands
+ * sent with `timerMinutes = 0` mark [AcSettings.timerStateUncertain] when an unelapsed or
+ * unknown-time timer was active and the protocol does not prove cancellation.
  */
 fun commitAcTimerRecord(
     previous: AcSettings,
@@ -226,6 +261,15 @@ fun commitAcTimerRecord(
                 timerStateUncertain = false
             )
         }
+    }
+
+    if (encoded.timerMinutes > 0 && previous.powerOn == encoded.powerOn) {
+        val validSentAt = sentAtEpochMs.takeIf { it > 0L } ?: 0L
+        return encoded.copy(
+            timerSentAtEpochMs = validSentAt,
+            timerTargetPowerOn = !encoded.powerOn,
+            timerStateUncertain = false
+        )
     }
 
     val cleared = encoded.copy(

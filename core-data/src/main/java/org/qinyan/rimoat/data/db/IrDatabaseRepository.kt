@@ -11,11 +11,14 @@ import org.qinyan.rimoat.data.AcAction
 import org.qinyan.rimoat.data.AcMode
 import org.qinyan.rimoat.data.AcSettings
 import org.qinyan.rimoat.data.AcSignalEncoder
+import org.qinyan.rimoat.data.AcSignalStore
 import org.qinyan.rimoat.data.AcStateCommand
 import org.qinyan.rimoat.data.AcTimerOptions
 import org.qinyan.rimoat.data.AcUnavailableReason
 import org.qinyan.rimoat.data.ApplianceType
 import org.qinyan.rimoat.data.DeviceCategory
+import org.qinyan.rimoat.data.IrSignalEnvelopeMatcher
+import org.qinyan.rimoat.data.NormalizedPulseEnvelope
 import org.qinyan.rimoat.data.RemoteButton
 import org.qinyan.rimoat.data.RemoteProfile
 import org.qinyan.rimoat.data.SignalType
@@ -24,6 +27,7 @@ import org.qinyan.rimoat.data.LegacyRemoteMigration
 import org.qinyan.rimoat.data.advanceAcState
 import org.qinyan.rimoat.data.expandSearchQueries
 import org.qinyan.rimoat.data.matchingJapaneseBrandIds
+import org.qinyan.rimoat.hardware.IrSignal
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -31,6 +35,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 import java.io.ByteArrayInputStream
+import java.lang.ref.SoftReference
 import java.util.zip.InflaterInputStream
 import kotlinx.serialization.json.*
 import java.util.UUID
@@ -71,6 +76,12 @@ suspend fun prepareStatefulAcTrialStep(
             AcStateCommand.PerformAction(AcAction.TIMER, timerMinutes)
         }
         else -> AcStateCommand.PerformAction(action)
+    }
+    base.powerOffRestrictionReason(action)?.let { reason ->
+        return AcTrialStepResult.Blocked(
+            reason = reason,
+            message = UiText.Resource(R.string.msg_ac_power_off_temperature)
+        )
     }
     val stepped = advanceAcState(base, protocol, command, encoder)
     if (stepped == null) {
@@ -128,6 +139,12 @@ interface IrCatalog {
         currentSettings: AcSettings
     ): AcTrialStepResult {
         val action = button.acAction ?: throw UiTextException(UiText.Resource(R.string.msg_ac_function_missing))
+        currentSettings.powerOffRestrictionReason(action)?.let { reason ->
+            return AcTrialStepResult.Blocked(
+                reason = reason,
+                message = UiText.Resource(R.string.msg_ac_power_off_temperature)
+            )
+        }
         currentSettings.temperatureBoundaryReason(action)?.let { reason ->
             return AcTrialStepResult.Blocked(
                 reason = reason,
@@ -157,6 +174,32 @@ interface IrCatalog {
     suspend fun searchBrands(searchQuery: String, limit: Int = 20): List<IrBrand> = emptyList()
     suspend fun getPopularBrands(limit: Int = 20): List<IrBrand> = emptyList()
     suspend fun getCategoriesForBrand(brandIdx: Int): List<IrCategory> = emptyList()
+    suspend fun matchCapturedSignal(
+        signal: IrSignal.Raw,
+        categoryId: Int? = null,
+        brandIdx: Int? = null,
+        limit: Int = 20
+    ): List<IrSignalMatchCandidate> = emptyList()
+}
+
+suspend fun IrCatalog.matchCapturedSignal(
+    signal: IrSignal.Raw,
+    applianceType: ApplianceType?,
+    brandIdx: Int? = null,
+    limit: Int = 20
+): List<IrSignalMatchCandidate> {
+    val categoryId = applianceType
+        ?.takeUnless { it == ApplianceType.CUSTOM }
+        ?.let { type -> getCategories().firstOrNull { it.code == type.catalogCode }?.id }
+    if (applianceType != null && applianceType != ApplianceType.CUSTOM && categoryId == null) {
+        return emptyList()
+    }
+    return matchCapturedSignal(
+        signal = signal,
+        categoryId = categoryId,
+        brandIdx = brandIdx,
+        limit = limit
+    )
 }
 
 suspend fun IrCatalog.getBrandsForApplianceType(type: ApplianceType): List<IrBrand> {
@@ -170,9 +213,22 @@ class IrDatabaseRepository(
     private val acSignals: org.qinyan.rimoat.data.AcSignalEncoder? = null
 ) : IrCatalog {
 
+    private class IndexedCatalogSignal(
+        val signalId: String,
+        val envelope: NormalizedPulseEnvelope
+    )
+
+    private data class RemoteKeyRef(
+        val model: IrRemoteModel,
+        val keyName: String,
+        val keyType: Int
+    )
+
     private val dbFileName = "catalog_v1.db"
     private var database: SQLiteDatabase? = null
     @Volatile private var cachedCategories: List<IrCategory>? = null
+    @Volatile private var signalIndexRef: SoftReference<Map<Int, List<IndexedCatalogSignal>>>? = null
+    private val signalIndexMutex = Mutex()
     private val mutex = Mutex()
 
     private suspend fun getDb(): SQLiteDatabase = withContext(Dispatchers.IO) {
@@ -196,6 +252,7 @@ class IrDatabaseRepository(
             )
             database = db
             cachedCategories = null
+            signalIndexRef = null
             db
         }
     }
@@ -496,6 +553,273 @@ class IrDatabaseRepository(
         }
     }
 
+    private fun inflateUtf8(bytes: ByteArray): String =
+        InflaterInputStream(ByteArrayInputStream(bytes)).bufferedReader().use { it.readText() }
+
+    private suspend fun getOrBuildSignalIndex(db: SQLiteDatabase): Map<Int, List<IndexedCatalogSignal>> {
+        signalIndexRef?.get()?.let { return it }
+        return signalIndexMutex.withLock {
+            signalIndexRef?.get()?.let { return@withLock it }
+            val buckets = HashMap<Int, MutableList<IndexedCatalogSignal>>()
+            db.rawQuery("SELECT signal_id, frequency, pulses FROM signals", null).use { cursor ->
+                while (cursor.moveToNext()) {
+                    val signalId = cursor.getString(0) ?: continue
+                    val frequency = cursor.getInt(1)
+                    val csv = runCatching { inflateUtf8(cursor.getBlob(2)) }.getOrNull() ?: continue
+                    val envelope = IrSignalEnvelopeMatcher.parseCatalogCsv(csv, frequency) ?: continue
+                    buckets.getOrPut(envelope.size) { mutableListOf() }.add(IndexedCatalogSignal(signalId, envelope))
+                }
+            }
+            buckets.also { signalIndexRef = SoftReference(it) }
+        }
+    }
+
+    private fun loadRemoteModelsByIds(
+        db: SQLiteDatabase,
+        remoteIds: Collection<String>,
+        categoryId: Int?,
+        brandIdx: Int?
+    ): List<IrRemoteModel> {
+        if (remoteIds.isEmpty()) return emptyList()
+        val result = mutableListOf<IrRemoteModel>()
+        for (batch in remoteIds.distinct().chunked(400)) {
+            val placeholders = batch.joinToString(",") { "?" }
+            val whereClauses = mutableListOf("remote_id IN ($placeholders)")
+            val args = ArrayList<String>(batch.size + 2)
+            args.addAll(batch)
+            if (categoryId != null) {
+                whereClauses += "category_id = ?"
+                args += categoryId.toString()
+            }
+            if (brandIdx != null) {
+                whereClauses += "brand_idx = ?"
+                args += brandIdx.toString()
+            }
+            val sql = """
+                SELECT remote_id, category_id, category_name, brand_idx, brand_cn, brand_en, model_id, model_name, key_count
+                FROM remotes
+                WHERE ${whereClauses.joinToString(" AND ")}
+            """.trimIndent()
+            db.rawQuery(sql, args.toTypedArray()).use { cursor ->
+                while (cursor.moveToNext()) {
+                    result += IrRemoteModel(
+                        remoteId = cursor.getString(0),
+                        categoryId = cursor.getInt(1),
+                        categoryName = cursor.getString(2) ?: "",
+                        brandIdx = cursor.getInt(3),
+                        brandCn = cursor.getString(4) ?: "",
+                        brandEn = cursor.getString(5) ?: "",
+                        modelId = cursor.getInt(6),
+                        modelName = cursor.getString(7) ?: "",
+                        keyCount = cursor.getInt(8)
+                    )
+                }
+            }
+        }
+        return result
+    }
+
+    override suspend fun matchCapturedSignal(
+        signal: IrSignal.Raw,
+        categoryId: Int?,
+        brandIdx: Int?,
+        limit: Int
+    ): List<IrSignalMatchCandidate> = withContext(Dispatchers.IO) {
+        if (limit <= 0) return@withContext emptyList()
+        val queries = IrSignalEnvelopeMatcher.extractQueryEnvelopes(signal)
+        if (queries.isEmpty()) return@withContext emptyList()
+
+        val db = getDb()
+        val bestByRemote = LinkedHashMap<String, IrSignalMatchCandidate>()
+
+        suspend fun recordCandidate(model: IrRemoteModel, score: Float, keyName: String, keyType: Int, explicitAcProtocol: Int? = null) {
+            val existing = bestByRemote[model.remoteId]
+            if (existing != null && existing.score >= score) return
+            val acProtocol = explicitAcProtocol
+                ?: if (model.categoryId == 2) acSignals?.protocolFor(model.remoteId) else null
+            bestByRemote[model.remoteId] = IrSignalMatchCandidate(
+                model = model,
+                score = score,
+                matchedKeyName = keyName,
+                matchedKeyType = keyType,
+                acProtocolId = acProtocol
+            )
+        }
+
+        if (categoryId != null || brandIdx != null) {
+            // Scoped query: load only candidate remotes in the requested category/brand and score their signals.
+            val whereClauses = mutableListOf("k.legacy = 0")
+            val args = mutableListOf<String>()
+            if (categoryId != null) {
+                whereClauses += "r.category_id = ?"
+                args += categoryId.toString()
+            }
+            if (brandIdx != null) {
+                whereClauses += "r.brand_idx = ?"
+                args += brandIdx.toString()
+            }
+            val sql = """
+                SELECT r.remote_id, r.category_id, r.category_name, r.brand_idx, r.brand_cn, r.brand_en,
+                       r.model_id, r.model_name, r.key_count, k.data
+                FROM remotes r
+                INNER JOIN key_sets k ON k.remote_id = r.remote_id
+                WHERE ${whereClauses.joinToString(" AND ")}
+            """.trimIndent()
+            val refsBySignalId = HashMap<String, MutableList<RemoteKeyRef>>()
+            db.rawQuery(sql, args.toTypedArray()).use { cursor ->
+                while (cursor.moveToNext()) {
+                    val model = IrRemoteModel(
+                        remoteId = cursor.getString(0),
+                        categoryId = cursor.getInt(1),
+                        categoryName = cursor.getString(2) ?: "",
+                        brandIdx = cursor.getInt(3),
+                        brandCn = cursor.getString(4) ?: "",
+                        brandEn = cursor.getString(5) ?: "",
+                        modelId = cursor.getInt(6),
+                        modelName = cursor.getString(7) ?: "",
+                        keyCount = cursor.getInt(8)
+                    )
+                    val rows = runCatching {
+                        Json.parseToJsonElement(inflateUtf8(cursor.getBlob(9))).jsonArray
+                    }.getOrNull() ?: continue
+                    for (entry in rows) {
+                        val arr = entry.jsonArray
+                        if (arr.size < 3) continue
+                        val keyType = arr[0].jsonPrimitive.intOrNull ?: continue
+                        val keyName = arr[1].jsonPrimitive.contentOrNull ?: ""
+                        val primaryId = arr[2].jsonPrimitive.contentOrNull
+                        if (!primaryId.isNullOrEmpty()) {
+                            refsBySignalId.getOrPut(primaryId) { mutableListOf() }
+                                .add(RemoteKeyRef(model, keyName, keyType))
+                        }
+                        val alternateId = arr.getOrNull(4)?.jsonPrimitive?.contentOrNull
+                        if (!alternateId.isNullOrEmpty()) {
+                            refsBySignalId.getOrPut(alternateId) { mutableListOf() }
+                                .add(RemoteKeyRef(model, keyName, keyType))
+                        }
+                    }
+                }
+            }
+            val validLengths = queries.flatMapTo(HashSet()) { q -> listOf(q.size - 1, q.size, q.size + 1) }
+            for (batch in refsBySignalId.keys.chunked(400)) {
+                val placeholders = batch.joinToString(",") { "?" }
+                db.rawQuery(
+                    "SELECT signal_id, frequency, pulses FROM signals WHERE signal_id IN ($placeholders)",
+                    batch.toTypedArray()
+                ).use { cursor ->
+                    while (cursor.moveToNext()) {
+                        val signalId = cursor.getString(0) ?: continue
+                        val frequency = cursor.getInt(1)
+                        val csv = runCatching { inflateUtf8(cursor.getBlob(2)) }.getOrNull() ?: continue
+                        val envelope = IrSignalEnvelopeMatcher.parseCatalogCsv(csv, frequency) ?: continue
+                        if (envelope.size !in validLengths) continue
+                        val score = IrSignalEnvelopeMatcher.bestScore(queries, envelope)
+                        if (score <= 0f) continue
+                        for (ref in refsBySignalId[signalId].orEmpty()) {
+                            recordCandidate(ref.model, score, ref.keyName, ref.keyType)
+                        }
+                    }
+                }
+            }
+        } else {
+            // Unscoped query: match against length-bucketed cached signal index first, then resolve referencing remotes.
+            val index = getOrBuildSignalIndex(db)
+            val checkedLengths = queries.flatMapTo(HashSet()) { q -> listOf(q.size - 1, q.size, q.size + 1) }
+            val matchedSignalScores = HashMap<String, Float>()
+            for (length in checkedLengths) {
+                val bucket = index[length] ?: continue
+                for (entry in bucket) {
+                    val score = IrSignalEnvelopeMatcher.bestScore(queries, entry.envelope)
+                    if (score > 0f) {
+                        val prev = matchedSignalScores[entry.signalId]
+                        if (prev == null || score > prev) {
+                            matchedSignalScores[entry.signalId] = score
+                        }
+                    }
+                }
+            }
+            if (matchedSignalScores.isNotEmpty()) {
+                val topMatchedSignals = matchedSignalScores.entries
+                    .sortedByDescending { it.value }
+                    .take(64)
+                    .associate { it.key to it.value }
+                val sql = """
+                    SELECT r.remote_id, r.category_id, r.category_name, r.brand_idx, r.brand_cn, r.brand_en,
+                           r.model_id, r.model_name, r.key_count, k.data
+                    FROM remotes r
+                    INNER JOIN key_sets k ON k.remote_id = r.remote_id
+                    WHERE k.legacy = 0
+                """.trimIndent()
+                db.rawQuery(sql, null).use { cursor ->
+                    while (cursor.moveToNext()) {
+                        val jsonText = runCatching { inflateUtf8(cursor.getBlob(9)) }.getOrNull() ?: continue
+                        var bestScore = 0f
+                        var bestKeyName = ""
+                        var bestKeyType = 0
+                        val rows = runCatching { Json.parseToJsonElement(jsonText).jsonArray }.getOrNull() ?: continue
+                        for (entry in rows) {
+                            val arr = entry.jsonArray
+                            if (arr.size < 3) continue
+                            val primaryScore = arr[2].jsonPrimitive.contentOrNull?.let(topMatchedSignals::get) ?: 0f
+                            val altScore = arr.getOrNull(4)?.jsonPrimitive?.contentOrNull?.let(topMatchedSignals::get) ?: 0f
+                            val rowScore = maxOf(primaryScore, altScore)
+                            if (rowScore > bestScore) {
+                                bestScore = rowScore
+                                bestKeyType = arr[0].jsonPrimitive.intOrNull ?: 0
+                                bestKeyName = arr[1].jsonPrimitive.contentOrNull ?: ""
+                            }
+                        }
+                        if (bestScore > 0f) {
+                            val model = IrRemoteModel(
+                                remoteId = cursor.getString(0),
+                                categoryId = cursor.getInt(1),
+                                categoryName = cursor.getString(2) ?: "",
+                                brandIdx = cursor.getInt(3),
+                                brandCn = cursor.getString(4) ?: "",
+                                brandEn = cursor.getString(5) ?: "",
+                                modelId = cursor.getInt(6),
+                                modelName = cursor.getString(7) ?: "",
+                                keyCount = cursor.getInt(8)
+                            )
+                            recordCandidate(model, bestScore, bestKeyName, bestKeyType)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Also match full AC state frames from AcSignalStore when AC is in scope and catalog sample keys had no exact hit.
+        val acStore = acSignals as? AcSignalStore
+        val hasHighConfidenceAcHit = bestByRemote.values.any { it.model.categoryId == 2 && it.score >= 0.92f }
+        if (acStore != null && (categoryId == null || categoryId == 2) && !hasHighConfidenceAcHit) {
+            val matchedProtocols = runCatching {
+                acStore.matchProtocolsByRawSignal(signal, maxProtocols = 5)
+            }.getOrDefault(emptyList())
+            for ((protocolId, protoScore) in matchedProtocols) {
+                val remoteIds = acStore.remoteIdsForProtocol(protocolId)
+                val models = loadRemoteModelsByIds(db, remoteIds, categoryId = 2, brandIdx = brandIdx)
+                for (model in models) {
+                    recordCandidate(
+                        model = model,
+                        score = protoScore,
+                        keyName = AcAction.POWER_ON.label,
+                        keyType = AcAction.POWER_ON.keyType,
+                        explicitAcProtocol = protocolId
+                    )
+                }
+            }
+        }
+
+        bestByRemote.values
+            .sortedWith(
+                compareByDescending<IrSignalMatchCandidate> { it.score }
+                    .thenByDescending { it.model.keyCount }
+                    .thenBy { it.model.brandIdx }
+                    .thenBy { it.model.modelId }
+            )
+            .take(limit)
+    }
+
     override suspend fun getTestKeysForRemote(remoteId: String): Pair<RemoteButton?, RemoteButton?> = withContext(Dispatchers.IO) {
         val protocol = acSignals?.protocolFor(remoteId)
         if (protocol != null) {
@@ -559,7 +883,10 @@ class IrDatabaseRepository(
         val buttons = if (protocol != null) acButtons(model.remoteId, protocol)
             else rawKeys.map { parseButton(model.remoteId, it) }
 
-        val category = mapCategory(model.categoryId)
+        val applianceType = mapApplianceType(model.categoryId)
+            ?: ApplianceType.fromSourceRemoteId(model.remoteId)
+            ?: ApplianceType.fromCategory(mapCategory(model.categoryId))
+        val category = applianceType.category
         val displayName = customName?.takeIf { it.isNotBlank() }
             ?: "${model.brandCn} ${model.categoryName}"
 
@@ -569,6 +896,7 @@ class IrDatabaseRepository(
             brand = model.brandCn,
             brandIdx = model.brandIdx,
             category = category,
+            applianceType = applianceType,
             sourceRemoteId = model.remoteId,
             catalogVersion = CatalogUpgrade.VERSION,
             acProtocolId = protocol,
@@ -647,15 +975,23 @@ class IrDatabaseRepository(
         }
     }
 
+    private fun mapApplianceType(catId: Int): ApplianceType? = when (catId) {
+        1 -> ApplianceType.TV
+        2 -> ApplianceType.AC
+        3 -> ApplianceType.FAN
+        4 -> ApplianceType.PROJECTOR
+        5 -> ApplianceType.SET_TOP_BOX
+        6 -> ApplianceType.DVD
+        7 -> ApplianceType.CAMERA
+        8 -> ApplianceType.LIGHT
+        9 -> ApplianceType.AUDIO
+        10 -> ApplianceType.IPTV
+        11 -> ApplianceType.STREAMING_BOX
+        else -> null
+    }
+
     private fun mapCategory(catId: Int): DeviceCategory {
-        return when (catId) {
-            1, 5, 10, 11 -> DeviceCategory.TV
-            2 -> DeviceCategory.AC
-            3 -> DeviceCategory.FAN
-            4 -> DeviceCategory.PROJECTOR
-            6, 9 -> DeviceCategory.AUDIO
-            else -> DeviceCategory.CUSTOM
-        }
+        return mapApplianceType(catId)?.category ?: DeviceCategory.CUSTOM
     }
 
     suspend fun upgradeProfile(profile: RemoteProfile): RemoteProfile = withContext(Dispatchers.IO) {

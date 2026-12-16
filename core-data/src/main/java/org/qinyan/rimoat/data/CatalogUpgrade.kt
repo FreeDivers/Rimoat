@@ -2,7 +2,7 @@ package org.qinyan.rimoat.data
 
 /** Only replace a generated button when it still equals the shipped v5 definition. */
 object CatalogUpgrade {
-    const val VERSION = 6
+    const val VERSION = 7
 
     fun merge(profile: RemoteProfile, source: String, legacy: List<RemoteButton>, current: List<RemoteButton>): RemoteProfile {
         if (profile.catalogVersion >= VERSION || current.isEmpty()) return profile

@@ -20,6 +20,9 @@ val ApplianceType.labelRes: Int
         ApplianceType.LIGHT -> R.string.screen_category_light
         ApplianceType.STREAMING_BOX -> R.string.screen_category_streaming_box
         ApplianceType.IPTV -> R.string.screen_category_iptv
+        ApplianceType.AIR_PURIFIER -> R.string.screen_category_air_purifier
+        ApplianceType.WATER_HEATER -> R.string.screen_category_water_heater
+        ApplianceType.ROBOT_VACUUM -> R.string.screen_category_robot_vacuum
         ApplianceType.CUSTOM -> R.string.screen_category_custom
     }
 
