@@ -12,7 +12,8 @@ import org.qinyan.rimoat.hardware.CaptureSource
 import org.qinyan.rimoat.hardware.IrSignal
 
 /** A test sends one specific signal, so all other known signals form the opposite side. */
-internal class PairingSignalGroup(
+@androidx.annotation.VisibleForTesting
+class PairingSignalGroup(
     val members: Map<String, String>,
     val knownMembers: Map<String, String>,
     val unknown: Set<String>,
@@ -54,12 +55,14 @@ private data class PairingSignalIdentity(
     val signal: StaticButtonSignalKey
 )
 
-internal data class AcInitialTrialFrameKey(
+@androidx.annotation.VisibleForTesting
+data class AcInitialTrialFrameKey(
     val frequencyHz: Int,
     val pattern: List<Int>
 )
 
-internal data class AcInitialTrialSignalKey(
+@androidx.annotation.VisibleForTesting
+data class AcInitialTrialSignalKey(
     val frames: List<AcInitialTrialFrameKey>
 ) {
     companion object {
@@ -91,13 +94,15 @@ private data class AcPairingSignalIdentity(
     val signal: AcInitialTrialSignalKey
 )
 
-internal fun RemoteButton.isAvailableForPairing(): Boolean {
+@androidx.annotation.VisibleForTesting
+fun RemoteButton.isAvailableForPairing(): Boolean {
     if (captureSource == CaptureSource.DEMO || !hasSignal) return false
     if (acAction != null) return true
     return hasValidStaticSignal(strictStorageLimits = false)
 }
 
-internal fun RemoteButton.isStaticPairingKey() =
+@androidx.annotation.VisibleForTesting
+fun RemoteButton.isStaticPairingKey() =
     acAction == null && staticFunctionIdentity() != null && isAvailableForPairing()
 
 internal fun RemoteButton.isAcInitialTrialPairingKey() =
@@ -225,7 +230,8 @@ internal fun rankPairingKeys(
         .map { it.id }
 }
 
-internal fun selectRecommendedNextKey(
+@androidx.annotation.VisibleForTesting
+fun selectRecommendedNextKey(
     buttons: List<RemoteButton>,
     distinguishingKeys: List<String>,
     observations: Map<String, PairingObservation>,

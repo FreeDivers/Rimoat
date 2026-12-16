@@ -61,7 +61,8 @@ data class TransmitLog(
 
 data class TransmissionReceipt(val simulated: Boolean)
 
-internal class TransmitRouteException(val reason: TransmitFailureReason) : IllegalStateException(), UiTextCarryable {
+@androidx.annotation.VisibleForTesting
+class TransmitRouteException(val reason: TransmitFailureReason) : IllegalStateException(), UiTextCarryable {
     override val uiText = UiText.Resource(reason.labelRes)
     override val action = ErrorAction.OpenTransmitter
 }

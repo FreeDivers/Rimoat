@@ -49,7 +49,8 @@ internal fun CodeMatchingPortraitPreview() {
 @Preview(widthDp = 640, heightDp = 360, locale = "en")
 @Preview(widthDp = 480, heightDp = 320, locale = "ja", fontScale = 2f, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
-internal fun CodeMatchingLandscapePreview() {
+@androidx.annotation.VisibleForTesting
+fun CodeMatchingLandscapePreview() {
     val power = RemoteButton("power", stringResource(R.string.control_power), key = ButtonKey.POWER,
         iconName = "power", rawPattern = listOf(9000, 4500, 560))
     val model = IrRemoteModel("preview_code", 1, "TV", 1, "", "Example", 1, "", 1)
@@ -65,7 +66,8 @@ internal fun CodeMatchingLandscapePreview() {
 
 @Preview(widthDp = 640, heightDp = 360, locale = "en")
 @Composable
-internal fun SaveRemoteLandscapePreview() {
+@androidx.annotation.VisibleForTesting
+fun SaveRemoteLandscapePreview() {
     IrRemoteTheme(dynamicColor = false) {
         ProvideExpressiveCanvas {
             Box(Modifier.fillMaxSize().background(ExpressiveSurface.canvas)) {

@@ -135,7 +135,8 @@ object ExportShareHelper {
         }
     }
 
-    internal fun sanitizeShareFileName(raw: String, fallback: String = "Rimoat-export.json"): String {
+    @androidx.annotation.VisibleForTesting
+fun sanitizeShareFileName(raw: String, fallback: String = "Rimoat-export.json"): String {
         val base = raw.substringAfterLast('/').substringAfterLast('\\')
         val cleaned = base.map { ch ->
             if (ch.isISOControl() || ch in "<>:\"/\\|?*") '_' else ch

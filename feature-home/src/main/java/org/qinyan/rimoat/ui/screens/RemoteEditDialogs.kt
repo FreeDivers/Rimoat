@@ -42,7 +42,8 @@ import org.qinyan.rimoat.ui.motion.InlineNotice
 import org.qinyan.rimoat.ui.motion.MotionAlertDialog
 
 @Composable
-internal fun RemoteEditNameDialog(
+@androidx.annotation.VisibleForTesting
+fun RemoteEditNameDialog(
     profile: RemoteProfile,
     displayedError: String?,
     onDismiss: () -> Unit,
@@ -107,7 +108,8 @@ internal fun RemoteEditNameDialog(
 }
 
 @Composable
-internal fun RemoteEditRoomDialog(
+@androidx.annotation.VisibleForTesting
+fun RemoteEditRoomDialog(
     profile: RemoteProfile,
     displayedError: String?,
     onDismiss: () -> Unit,
@@ -165,7 +167,8 @@ internal fun RemoteEditRoomDialog(
 }
 
 @Composable
-internal fun RemoteEditApplianceTypeDialog(
+@androidx.annotation.VisibleForTesting
+fun RemoteEditApplianceTypeDialog(
     profile: RemoteProfile,
     displayedError: String?,
     onDismiss: () -> Unit,

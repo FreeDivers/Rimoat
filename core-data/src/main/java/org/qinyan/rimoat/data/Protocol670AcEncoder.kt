@@ -21,7 +21,8 @@ import org.qinyan.rimoat.hardware.IrSignal
  * `SkyworthTimer670` duration rules for offline verification while `AcSignalStore` keeps `TIMER`
  * and extended state actions on the ARM native boundary.
  */
-internal object Protocol670AcEncoder {
+@androidx.annotation.VisibleForTesting
+object Protocol670AcEncoder {
     const val PROTOCOL_ID: Int = 670
     const val SOURCE_REMOTE_ID: String = "R_air_58_1"
     const val CARRIER_HZ: Int = 38_000
@@ -156,7 +157,8 @@ internal object Protocol670AcEncoder {
      * Encodes one burst corresponding to a row in the bundled 8,400-state offline table,
      * including the undeclared `SWING` command slot (`0x02`) for offline table parity checks.
      */
-    internal fun encodeLegacyTableFrame(
+    @androidx.annotation.VisibleForTesting
+    fun encodeLegacyTableFrame(
         settings: AcSettings,
         action: AcAction,
         @Suppress("UNUSED_PARAMETER") sequenceCounter: Int = settings.counter
@@ -186,7 +188,8 @@ internal object Protocol670AcEncoder {
         return encodePayloadBytes(bytes)
     }
 
-    internal fun buildLegacyPayloadBytes(settings: AcSettings, action: AcAction): IntArray {
+    @androidx.annotation.VisibleForTesting
+    fun buildLegacyPayloadBytes(settings: AcSettings, action: AcAction): IntArray {
         require(settings.temperature in AC_TEMP_RANGE) {
             "Temperature ${settings.temperature} outside $AC_TEMP_RANGE"
         }

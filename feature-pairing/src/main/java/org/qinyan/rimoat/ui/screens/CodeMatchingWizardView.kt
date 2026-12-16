@@ -127,7 +127,8 @@ internal fun recommendedPairingKeys(
     return prioritized.distinctBy { it.id }.take(6)
 }
 
-internal fun pairingKeyGroup(button: RemoteButton, context: Context): String = when {
+@androidx.annotation.VisibleForTesting
+fun pairingKeyGroup(button: RemoteButton, context: Context): String = when {
     button.label.toIntOrNull() in 0..9 -> context.getString(R.string.screen_number_keys)
     button.isPowerKey() -> context.getString(R.string.screen_power_group)
     button.key in pairingNavigationKeys -> context.getString(R.string.screen_navigation_sources)

@@ -115,7 +115,8 @@ private enum class RepairCandidatePanelState {
 }
 
 @Composable
-internal fun ButtonRepairDialog(
+@androidx.annotation.VisibleForTesting
+fun ButtonRepairDialog(
     profile: RemoteProfile?,
     state: ButtonRepairUiState,
     hasPhysicalReceiver: Boolean,

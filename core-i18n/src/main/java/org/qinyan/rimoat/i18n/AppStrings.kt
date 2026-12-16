@@ -3,6 +3,7 @@ package org.qinyan.rimoat.i18n
 import android.content.Context
 import androidx.annotation.PluralsRes
 import androidx.annotation.StringRes
+import androidx.annotation.VisibleForTesting
 
 /** Resource access for models and event handlers which do not have a Compose scope. */
 object AppStrings {
@@ -14,7 +15,8 @@ object AppStrings {
         val context: Context get() = contexts.getValue(languageTags)
     }
 
-    internal interface ResourceResolver {
+    @VisibleForTesting
+    interface ResourceResolver {
         fun get(id: Int, vararg args: Any): String
         fun quantity(id: Int, quantity: Int, vararg args: Any): String
     }
@@ -31,7 +33,8 @@ object AppStrings {
         cachedContext = null
     }
 
-    internal fun setResourceResolverForTests(resolver: ResourceResolver?): ResourceResolver? {
+    @VisibleForTesting
+    fun setResourceResolverForTests(resolver: ResourceResolver?): ResourceResolver? {
         val previous = testResolver
         testResolver = resolver
         return previous
@@ -40,7 +43,8 @@ object AppStrings {
     internal fun resourceContextOrNull(): Context? =
         if (application == null) null else resourceContext()
 
-    internal fun resourceContext(): Context {
+    @VisibleForTesting
+    fun resourceContext(): Context {
         cachedContext?.let { return it.context }
         return synchronized(this) {
             cachedContext?.context ?: AppLanguage.wrap(checkNotNull(application) {
@@ -58,4 +62,18 @@ object AppStrings {
     fun quantity(@PluralsRes id: Int, quantity: Int, vararg args: Any): String =
         testResolver?.quantity(id, quantity, *args)
             ?: resourceContext().resources.getQuantityString(id, quantity, *args)
+
+    fun resolve(text: UiText): String = when (text) {
+        is UiText.Resource -> get(
+            text.id,
+            *text.arguments.map { if (it is UiText) resolve(it) else it }.toTypedArray()
+        )
+        is UiText.Plural -> quantity(
+            text.id,
+            text.quantity,
+            *text.arguments.map { if (it is UiText) resolve(it) else it }.toTypedArray()
+        )
+        is UiText.Dynamic -> text.value
+        else -> resourceContextOrNull()?.let(text::resolve) ?: text.toString()
+    }
 }

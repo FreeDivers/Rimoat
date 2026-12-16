@@ -36,7 +36,8 @@ import org.qinyan.rimoat.ui.theme.Spacing
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
 @Composable
-internal fun WizardAddKeyDialog(
+@androidx.annotation.VisibleForTesting
+fun WizardAddKeyDialog(
     keyName: String,
     onNameChange: (String) -> Unit,
     onAdd: (String) -> Unit,

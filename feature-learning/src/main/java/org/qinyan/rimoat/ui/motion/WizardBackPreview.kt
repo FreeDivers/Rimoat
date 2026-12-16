@@ -3,17 +3,20 @@ package org.qinyan.rimoat.ui.motion
 import org.qinyan.rimoat.ui.learning.CustomRemoteWizardUiState
 import org.qinyan.rimoat.ui.learning.WizardStep
 
-internal val CustomRemoteWizardUiState.motionKey: String
+@get:androidx.annotation.VisibleForTesting
+val CustomRemoteWizardUiState.motionKey: String
     get() = step.name
 
-internal val CustomRemoteWizardUiState.motionOrder: Int
+@get:androidx.annotation.VisibleForTesting
+val CustomRemoteWizardUiState.motionOrder: Int
     get() = when (step) {
         WizardStep.SETUP -> -1
         WizardStep.LEARNING -> currentIndex
         WizardStep.REVIEW -> keyQueue.size + 1
     }
 
-internal fun CustomRemoteWizardUiState.backPreview(): CustomRemoteWizardUiState? {
+@androidx.annotation.VisibleForTesting
+fun CustomRemoteWizardUiState.backPreview(): CustomRemoteWizardUiState? {
     if (isSaving || isRestoring) return null
     return when (step) {
         WizardStep.SETUP -> null

@@ -490,7 +490,8 @@ private fun motionPageModifier(
 
 const val SHARED_AXIS_ENTER_OFFSET_FRACTION = 0.08f
 
-internal fun pageOffset(
+@androidx.annotation.VisibleForTesting
+fun pageOffset(
     progress: Float,
     outgoing: Boolean,
     back: Boolean,

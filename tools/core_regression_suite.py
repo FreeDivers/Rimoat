@@ -80,34 +80,111 @@ MODULE_SUITES: tuple[ModuleSuite, ...] = (
         ),
     ),
     ModuleSuite(
+        module="core-i18n",
+        task=":core-i18n:testDebugUnitTest",
+        report_dir="core-i18n/build/test-results/testDebugUnitTest",
+        source_dir="core-i18n/src/test/java",
+        tests=(
+            TestSelector("org.qinyan.rimoat.AppLanguageTest", ("ui_conventions",)),
+        ),
+    ),
+    ModuleSuite(
+        module="core-ir",
+        task=":core-ir:testDebugUnitTest",
+        report_dir="core-ir/build/test-results/testDebugUnitTest",
+        source_dir="core-ir/src/test/java",
+        tests=(
+            TestSelector("org.qinyan.rimoat.hardware.HardwareStateRegressionTest", ("demo_isolation",)),
+            TestSelector("org.qinyan.rimoat.learning.IrLearnerManagerTest", ("demo_isolation",)),
+        ),
+    ),
+    ModuleSuite(
+        module="core-data",
+        task=":core-data:testDebugUnitTest",
+        report_dir="core-data/build/test-results/testDebugUnitTest",
+        source_dir="core-data/src/test/java",
+        tests=(
+            TestSelector("org.qinyan.rimoat.MigrationRegressionTest", ("backup",)),
+            TestSelector("org.qinyan.rimoat.RimoatRoomMigrationTest", ("backup",)),
+            TestSelector("org.qinyan.rimoat.i18n.AppErrorMappingTest", ("ui_conventions",)),
+            TestSelector("org.qinyan.rimoat.AcTimerRecordAndPreviewTest", ("timer",)),
+            TestSelector("org.qinyan.rimoat.data.SkyworthTimer670Test", ("timer",)),
+        ),
+    ),
+    ModuleSuite(
+        module="core-ui",
+        task=":core-ui:testDebugUnitTest",
+        report_dir="core-ui/build/test-results/testDebugUnitTest",
+        source_dir="core-ui/src/test/java",
+        tests=(
+            TestSelector("org.qinyan.rimoat.learning.LearnedSignalPersistenceTest", ("demo_isolation",)),
+            TestSelector("org.qinyan.rimoat.ui.components.TransmitterChannelStateTest", ("audio_routing",)),
+            TestSelector("org.qinyan.rimoat.AcTimerOptionsTest", ("timer",)),
+        ),
+    ),
+    ModuleSuite(
+        module="feature-home",
+        task=":feature-home:testDebugUnitTest",
+        report_dir="feature-home/build/test-results/testDebugUnitTest",
+        source_dir="feature-home/src/test/java",
+        tests=(
+            TestSelector("org.qinyan.rimoat.ui.screens.HomeHardwareCapabilityTest", ("demo_isolation",)),
+        ),
+    ),
+    ModuleSuite(
+        module="feature-control",
+        task=":feature-control:testDebugUnitTest",
+        report_dir="feature-control/build/test-results/testDebugUnitTest",
+        source_dir="feature-control/src/test/java",
+        tests=(
+            TestSelector("org.qinyan.rimoat.ui.learning.SingleButtonLearningFlowTest", ("demo_isolation",)),
+            TestSelector("org.qinyan.rimoat.SimulationIsolationTest", ("ac_recovery", "demo_isolation")),
+        ),
+    ),
+    ModuleSuite(
+        module="feature-pairing",
+        task=":feature-pairing:testDebugUnitTest",
+        report_dir="feature-pairing/build/test-results/testDebugUnitTest",
+        source_dir="feature-pairing/src/test/java",
+        tests=(
+            TestSelector("org.qinyan.rimoat.PairingProgressTest", ("pairing",)),
+            TestSelector("org.qinyan.rimoat.PairingModelCacheTest", ("pairing",)),
+        ),
+    ),
+    ModuleSuite(
+        module="feature-learning",
+        task=":feature-learning:testDebugUnitTest",
+        report_dir="feature-learning/build/test-results/testDebugUnitTest",
+        source_dir="feature-learning/src/test/java",
+        tests=(
+            TestSelector("org.qinyan.rimoat.ui.learning.LearningApplianceTypeTest", ("demo_isolation",)),
+        ),
+    ),
+    ModuleSuite(
+        module="feature-widget",
+        task=":feature-widget:testDebugUnitTest",
+        report_dir="feature-widget/build/test-results/testDebugUnitTest",
+        source_dir="feature-widget/src/test/java",
+        tests=(
+            TestSelector("org.qinyan.rimoat.WidgetCommandsTest", ("widget_concurrency",)),
+        ),
+    ),
+    ModuleSuite(
         module="app",
         task=":app:testDebugUnitTest",
         report_dir="app/build/test-results/testDebugUnitTest",
         source_dir="app/src/test/java",
         tests=(
-            # Demo isolation and learned signal persistence
-            TestSelector("org.qinyan.rimoat.ui.learning.SingleButtonLearningFlowTest", ("demo_isolation",)),
-            TestSelector("org.qinyan.rimoat.learning.LearnedSignalPersistenceTest", ("demo_isolation",)),
             # Audio IR routing and channel selection
             TestSelector("org.qinyan.rimoat.hardware.audio.AudioIrTransmitterTest", ("audio_routing",)),
             TestSelector("org.qinyan.rimoat.hardware.IrTransmitterManagerMultiSourceTest", ("audio_routing",)),
-            TestSelector("org.qinyan.rimoat.ui.components.TransmitterChannelStateTest", ("audio_routing",)),
             # Backup round-trip, migration, and rollback
             TestSelector("org.qinyan.rimoat.RemoteBackupRegressionTest", ("backup",)),
-            TestSelector("org.qinyan.rimoat.MigrationRegressionTest", ("backup",)),
-            # Pairing grouping, cache, and saved match conclusions
-            TestSelector("org.qinyan.rimoat.PairingProgressTest", ("pairing",)),
-            TestSelector("org.qinyan.rimoat.PairingModelCacheTest", ("pairing",)),
+            # Saved match conclusions integration
             TestSelector("org.qinyan.rimoat.SavedMatchConclusionsTest", ("pairing",)),
-            # AC save-failure recovery and simulation isolation
+            # AC save-failure recovery integration
             TestSelector("org.qinyan.rimoat.RemoteControlViewModelTest", ("ac_recovery",)),
-            TestSelector("org.qinyan.rimoat.SimulationIsolationTest", ("ac_recovery", "demo_isolation")),
-            # Timer business rules, record/preview, and protocol 670
-            TestSelector("org.qinyan.rimoat.AcTimerOptionsTest", ("timer",)),
-            TestSelector("org.qinyan.rimoat.AcTimerRecordAndPreviewTest", ("timer",)),
-            TestSelector("org.qinyan.rimoat.data.SkyworthTimer670Test", ("timer",)),
-            # Widget commands and runtime concurrency
-            TestSelector("org.qinyan.rimoat.WidgetCommandsTest", ("widget_concurrency",)),
+            # Widget runtime concurrency integration
             TestSelector("org.qinyan.rimoat.widget.WidgetRuntimeConcurrencyTest", ("widget_concurrency",)),
             # Module dependency boundary guard
             TestSelector("org.qinyan.rimoat.ModuleBoundaryTest", ("module_boundary",)),

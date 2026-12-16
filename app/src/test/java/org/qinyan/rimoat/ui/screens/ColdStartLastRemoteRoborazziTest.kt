@@ -526,7 +526,7 @@ class ColdStartLastRemoteRoborazziTest {
         runBlocking {
             app.repository.saveRemote(broken)
             val db = app.repository.openDatabaseForTest().openHelper.writableDatabase
-            db.execSQL("UPDATE remotes SET buttonsJson = '{' WHERE id = 'broken_remote'")
+            db.execSQL("UPDATE remotes SET panelLayoutJson = '{' WHERE id = 'broken_remote'")
             assertTrue(app.repository.loadAllRemotes().isEmpty())
         }
         assertNotNull(app.repository.loadError.value)

@@ -55,7 +55,8 @@ open class RemoteAppWidget(private val kind: WidgetKind) : GlanceAppWidget(error
 }
 
 @Composable
-internal fun WidgetColorTheme(snapshot: WidgetSnapshot, content: @Composable () -> Unit) {
+@androidx.annotation.VisibleForTesting
+fun WidgetColorTheme(snapshot: WidgetSnapshot, content: @Composable () -> Unit) {
     WidgetVisualTheme(snapshot, content)
 }
 

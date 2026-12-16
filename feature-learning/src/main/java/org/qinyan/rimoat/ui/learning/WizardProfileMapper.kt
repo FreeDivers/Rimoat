@@ -9,7 +9,8 @@ import org.qinyan.rimoat.data.RemoteProfile
 import org.qinyan.rimoat.hardware.learning.IrSignalSanitizer
 import org.qinyan.rimoat.i18n.AppStrings
 
-internal fun CustomRemoteWizardUiState.toLearnedProfile(
+@androidx.annotation.VisibleForTesting
+fun CustomRemoteWizardUiState.toLearnedProfile(
     resolvedName: String,
     rooms: List<String>,
     resolvePresetLabel: (WizardKeyPreset) -> String = { preset -> AppStrings.get(preset.labelRes) }

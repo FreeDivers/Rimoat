@@ -1,8 +1,8 @@
 package org.qinyan.rimoat.hardware.learning
 
-import org.qinyan.rimoat.hardware.IrSignal
-import kotlinx.coroutines.flow.StateFlow
 import java.util.concurrent.TimeoutException
+import kotlinx.coroutines.flow.StateFlow
+import org.qinyan.rimoat.hardware.IrSignal
 
 /** Typed exception thrown when an IR learning session times out without capturing a signal. */
 class LearningTimeoutException(message: String = "IR learning timed out") : TimeoutException(message)
@@ -16,6 +16,28 @@ enum class LearnerType {
     HUAWEI_OEM,
     MOCK,
     NONE
+}
+
+/**
+ * Stable locale-independent failure categories for [LearningState.Error].
+ */
+enum class LearningErrorReason {
+    HARDWARE_MISSING,
+    USB_DISCONNECTED,
+    USB_BUSY,
+    USB_RECEIVER_OPEN_FAILED,
+    USB_LEARNING_FAILED,
+    ELKSMART_CLOSED,
+    ELKSMART_HANDSHAKE_FAILED,
+    ELKSMART_LEARN_START_FAILED,
+    TIQIAA_CLOSED,
+    TVIEW_STALE_DATA,
+    TIQIAA_LEARN_START_FAILED,
+    HUAWEI_UNAVAILABLE,
+    HUAWEI_LEARN_START_FAILED,
+    HUAWEI_READ_FAILED,
+    MOCK_FAILURE,
+    UNKNOWN
 }
 
 /**
@@ -43,9 +65,16 @@ sealed interface LearningState {
 
     /** Hardware error, missing permissions, or communication failure */
     data class Error(
-        val message: String,
-        val cause: Throwable? = null
-    ) : LearningState
+        val reason: LearningErrorReason = LearningErrorReason.UNKNOWN,
+        val cause: Throwable? = null,
+        val customMessage: String? = null
+    ) : LearningState {
+        constructor(message: String, cause: Throwable? = null) : this(
+            reason = LearningErrorReason.UNKNOWN,
+            cause = cause,
+            customMessage = message.takeIf { it.isNotEmpty() }
+        )
+    }
 }
 
 /**

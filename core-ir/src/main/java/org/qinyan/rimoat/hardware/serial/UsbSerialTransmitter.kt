@@ -1,7 +1,8 @@
 package org.qinyan.rimoat.hardware.serial
 
-import org.qinyan.rimoat.i18n.R
 import org.qinyan.rimoat.i18n.AppStrings
+import org.qinyan.rimoat.i18n.R
+import org.qinyan.rimoat.i18n.UiTextException
 import android.content.Context
 import android.hardware.usb.UsbManager
 import org.qinyan.rimoat.data.SerialIrSettingsStore
@@ -36,7 +37,7 @@ class UsbSerialTransmitter(context: Context, private val scope: CoroutineScope) 
     val settings = _settings.asStateFlow()
     private val _devices = MutableStateFlow<List<SerialDeviceOption>>(emptyList())
     val devices = _devices.asStateFlow()
-    private val _status = MutableStateFlow(AppStrings.get(R.string.msg_serial_settings_loading))
+    private val _status = MutableStateFlow<SerialTransmitterStatus>(SerialTransmitterStatus.Loading)
     val status = _status.asStateFlow()
     private val _loaded = MutableStateFlow(false)
     val loaded = _loaded.asStateFlow()
@@ -77,21 +78,25 @@ class UsbSerialTransmitter(context: Context, private val scope: CoroutineScope) 
             val selected = selectSerialDevice(config, connected, selectedPath)
             _isReady.value = initialized && !loadFailed && selected?.granted == true
             _status.value = when {
-                !initialized -> AppStrings.get(R.string.msg_serial_settings_loading)
-                loadFailed -> AppStrings.get(R.string.msg_serial_settings_load_failed)
-                config.module == SerialIrModule.UNCONFIGURED -> AppStrings.get(R.string.msg_serial_select_module)
-                config.vendorId == null -> AppStrings.get(R.string.msg_serial_connect_bind, (config.module.label).toString())
+                !initialized -> SerialTransmitterStatus.Loading
+                loadFailed -> SerialTransmitterStatus.LoadFailed
+                config.module == SerialIrModule.UNCONFIGURED -> SerialTransmitterStatus.Unconfigured
+                config.vendorId == null -> SerialTransmitterStatus.ConnectToBind(config.module)
                 selected == null && serialPermissionCandidates(config, connected).isNotEmpty() ->
-                    AppStrings.get(R.string.msg_serial_permission_needed)
-                selected == null -> AppStrings.get(R.string.msg_serial_match_missing)
-                !selected.granted -> AppStrings.get(R.string.msg_serial_permission_needed)
-                else -> AppStrings.get(R.string.msg_serial_status, (config.module.label).toString(), (config.baudRate).toString(), (config.portIndex).toString())
+                    SerialTransmitterStatus.PermissionNeeded
+                selected == null -> SerialTransmitterStatus.MatchMissing
+                !selected.granted -> SerialTransmitterStatus.PermissionNeeded
+                else -> SerialTransmitterStatus.Ready(
+                    module = config.module,
+                    baudRate = config.baudRate,
+                    portIndex = config.portIndex
+                )
             }
         } catch (e: Exception) {
             try { android.util.Log.w("UsbSerialTransmitter", "Failed to refresh serial status: ${e.message}", e) } catch (_: Throwable) {}
             _devices.value = emptyList()
             _isReady.value = false
-            _status.value = AppStrings.get(R.string.msg_serial_status_unavailable)
+            _status.value = SerialTransmitterStatus.Unavailable
         }
     }
 
@@ -121,7 +126,7 @@ class UsbSerialTransmitter(context: Context, private val scope: CoroutineScope) 
         mutex.withLock {
             try {
                 refreshLocked()
-                check(_isReady.value) { _status.value }
+                if (!_isReady.value) throw UiTextException(_status.value.toUiText())
                 val config = _settings.value
                 val selected = selectSerialDevice(config, _devices.value, selectedPath) ?: error(AppStrings.get(R.string.msg_serial_disconnected))
                 val usb = usbManager ?: error(AppStrings.get(R.string.msg_usb_manager_unavailable))

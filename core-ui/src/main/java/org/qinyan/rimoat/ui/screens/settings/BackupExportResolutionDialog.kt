@@ -1,0 +1,472 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+
+package org.qinyan.rimoat.ui.screens.settings
+
+import android.content.Context
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.MeetingRoom
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.AlertDialogDefaults
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import org.qinyan.rimoat.data.BackupExportIssue
+import org.qinyan.rimoat.data.BackupExportOption
+import org.qinyan.rimoat.data.BackupExportOptionKind
+import org.qinyan.rimoat.i18n.R
+import org.qinyan.rimoat.i18n.asString
+import org.qinyan.rimoat.ui.components.ExpressiveShapeTokens
+import org.qinyan.rimoat.ui.components.ExpressiveSingleChoiceRow
+import org.qinyan.rimoat.ui.components.SectionHeader
+import org.qinyan.rimoat.ui.motion.ExpandSection
+import org.qinyan.rimoat.ui.motion.InlineNotice
+import org.qinyan.rimoat.ui.motion.MotionBasicAlertDialog
+import org.qinyan.rimoat.ui.theme.ExpressiveSurface
+import org.qinyan.rimoat.ui.viewmodel.PendingExportResolution
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun BackupExportResolutionDialog(
+    resolution: PendingExportResolution,
+    busy: Boolean,
+    onDismiss: () -> Unit,
+    onExportOption: (BackupExportOption) -> Unit,
+    onReload: (() -> Unit)? = null,
+    onDirectShareOption: ((BackupExportOption) -> Unit)? = null
+) {
+    val context = LocalContext.current
+    LocalConfiguration.current
+    val colors = MaterialTheme.colorScheme
+    val blocked = resolution.blocked
+    val options = blocked.options
+    val defaultOptionId = remember(options, resolution.completedOptionIds) {
+        options.firstOrNull { it.id !in resolution.completedOptionIds }?.id
+            ?: options.firstOrNull()?.id
+    }
+    var selectedOptionId by rememberSaveable(
+        options.map { it.id },
+        resolution.completedOptionIds.sorted()
+    ) {
+        mutableStateOf(defaultOptionId)
+    }
+    val selectedOption = options.firstOrNull { it.id == selectedOptionId } ?: options.firstOrNull()
+    val hasUnreadable = blocked.unreadableRecords.isNotEmpty()
+    val listState = rememberLazyListState()
+    val bodyMediumLineHeight = MaterialTheme.typography.bodyMedium.lineHeight
+    val warningIconTopPadding = with(LocalDensity.current) {
+        ((bodyMediumLineHeight.toDp() - 20.dp) / 2f).coerceAtLeast(0.dp)
+    }
+    val savedPartNotice = resolution.lastSavedOption?.let { savedOption ->
+        val savedLabel = exportOptionTitle(savedOption)
+        stringResource(R.string.backup_export_saved_part_notice, savedLabel)
+    }
+    val inlineErrorText = resolution.inlineError?.asString()
+
+    MotionBasicAlertDialog(onDismissRequest = { if (!busy) onDismiss() }, animateSize = false) {
+        Surface(shape = AlertDialogDefaults.shape, color = AlertDialogDefaults.containerColor) {
+            Column(Modifier.fillMaxWidth().heightIn(max = 640.dp)) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 24.dp, top = 24.dp, end = 24.dp, bottom = 12.dp)
+                ) {
+                    Text(
+                        text = stringResource(
+                            if (hasUnreadable) R.string.backup_export_unreadable_title
+                            else R.string.backup_export_blocked_title
+                        ),
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = colors.onSurface,
+                        modifier = Modifier.semantics { heading() }
+                    )
+                }
+                ExportScrollBoundaryDivider(visible = { listState.canScrollBackward })
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
+                    contentPadding = PaddingValues(start = 24.dp, top = 4.dp, end = 24.dp, bottom = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    item(key = "issue_summary") {
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = colors.errorContainer,
+                            contentColor = colors.onErrorContainer,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.Top,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.WarningAmber,
+                                    contentDescription = null,
+                                    tint = colors.onErrorContainer,
+                                    modifier = Modifier.padding(top = warningIconTopPadding).size(20.dp)
+                                )
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    blocked.issues.forEach { issue ->
+                                        Text(
+                                            text = exportIssueText(context, issue),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = colors.onErrorContainer
+                                        )
+                                    }
+                                    if (blocked.oversizedRemoteNames.isNotEmpty()) {
+                                        val previewNames = blocked.oversizedRemoteNames.take(3).joinToString(", ")
+                                        Text(
+                                            text = pluralStringResource(
+                                                R.plurals.backup_export_oversized_single_notice,
+                                                blocked.oversizedRemoteNames.size,
+                                                blocked.oversizedRemoteNames.size,
+                                                previewNames
+                                            ),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = colors.onErrorContainer
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (hasUnreadable) {
+                        item(key = "unreadable_records") {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                SectionHeader(
+                                    stringResource(R.string.backup_export_unreadable_records_header),
+                                    modifier = Modifier.padding(start = 4.dp)
+                                )
+                                Surface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = ExpressiveSurface.dialogCard,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        val visibleRecords = blocked.unreadableRecords.take(5)
+                                        visibleRecords.forEach { record ->
+                                            val label = record.displayName?.takeIf { it.isNotBlank() } ?: record.id
+                                            Text(
+                                                text = label,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = colors.onSurface,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        val remaining = blocked.unreadableRecords.size - visibleRecords.size
+                                        if (remaining > 0) {
+                                            Text(
+                                                text = pluralStringResource(
+                                                    R.plurals.backup_export_unreadable_more,
+                                                    remaining,
+                                                    remaining
+                                                ),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = colors.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (options.isNotEmpty()) {
+                        item(key = "export_options") {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                SectionHeader(
+                                    stringResource(R.string.backup_export_options_header),
+                                    modifier = Modifier.padding(start = 4.dp)
+                                )
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .selectableGroup(),
+                                    verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap)
+                                ) {
+                                    options.forEachIndexed { index, option ->
+                                        val completed = option.id in resolution.completedOptionIds
+                                        val icon = when {
+                                            completed -> Icons.Rounded.CheckCircle
+                                            option.kind == BackupExportOptionKind.BY_ROOM -> Icons.Rounded.MeetingRoom
+                                            option.kind == BackupExportOptionKind.OMIT_UNUSED_ROOMS -> Icons.Rounded.Tune
+                                            option.kind == BackupExportOptionKind.READABLE_SUBSET -> Icons.Rounded.Info
+                                            else -> Icons.Rounded.Description
+                                        }
+                                        ExpressiveSingleChoiceRow(
+                                            title = exportOptionTitle(option),
+                                            description = exportOptionDescription(context, option, completed),
+                                            selected = option.id == selectedOption?.id,
+                                            enabled = !busy,
+                                            onClick = { selectedOptionId = option.id },
+                                            index = index,
+                                            count = options.size,
+                                            icon = icon
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        item(key = "no_options_hint") {
+                            Text(
+                                text = stringResource(R.string.backup_export_no_options_hint),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = colors.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+                ExportScrollBoundaryDivider(visible = { listState.canScrollForward })
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 20.dp)
+                ) {
+                    InlineNotice(savedPartNotice) { notice ->
+                        Text(
+                            text = notice,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.primary,
+                            modifier = Modifier
+                                .padding(bottom = 8.dp)
+                                .semantics { liveRegion = LiveRegionMode.Polite }
+                        )
+                    }
+                    InlineNotice(inlineErrorText) { message ->
+                        Text(
+                            text = message,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.error,
+                            modifier = Modifier
+                                .padding(bottom = 8.dp)
+                                .semantics { liveRegion = LiveRegionMode.Polite }
+                        )
+                    }
+                    ExpandSection(visible = busy) {
+                        Box(
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            LoadingIndicator(Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                        }
+                    }
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        TextButton(
+                            onClick = onDismiss,
+                            enabled = !busy,
+                            modifier = Modifier.heightIn(min = 48.dp),
+                            shapes = ButtonDefaults.shapes()
+                        ) {
+                            Text(
+                                stringResource(
+                                    if (resolution.completedOptionIds.isNotEmpty()) R.string.screen_done
+                                    else R.string.cancel
+                                )
+                            )
+                        }
+                        if (onReload != null) {
+                            FilledTonalButton(
+                                onClick = onReload,
+                                enabled = !busy,
+                                modifier = Modifier.heightIn(min = 48.dp),
+                                shapes = ButtonDefaults.shapes()
+                            ) {
+                                Text(stringResource(R.string.error_action_reload))
+                            }
+                        }
+                        if (options.isNotEmpty()) {
+                            if (onDirectShareOption != null) {
+                                FilledTonalButton(
+                                    onClick = { selectedOption?.let(onExportOption) },
+                                    enabled = !busy && selectedOption != null,
+                                    modifier = Modifier.heightIn(min = 48.dp),
+                                    shapes = ButtonDefaults.shapes()
+                                ) {
+                                    Text(stringResource(R.string.home_share_save_to_device))
+                                }
+                                Button(
+                                    onClick = { selectedOption?.let(onDirectShareOption) },
+                                    enabled = !busy && selectedOption != null,
+                                    modifier = Modifier.heightIn(min = 48.dp),
+                                    shapes = ButtonDefaults.shapes()
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Share,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(ButtonDefaults.IconSize)
+                                    )
+                                    Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                                    Text(
+                                        text = stringResource(
+                                            if (busy) R.string.home_share_direct_busy
+                                            else R.string.home_share_direct
+                                        ),
+                                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                                    )
+                                }
+                            } else {
+                                Button(
+                                    onClick = { selectedOption?.let(onExportOption) },
+                                    enabled = !busy && selectedOption != null,
+                                    modifier = Modifier.heightIn(min = 48.dp),
+                                    shapes = ButtonDefaults.shapes()
+                                ) {
+                                    Text(
+                                        text = stringResource(
+                                            if (busy) R.string.backup_export_busy
+                                            else R.string.migration_export_confirm
+                                        ),
+                                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun exportIssueText(context: Context, issue: BackupExportIssue): String = when (issue) {
+    is BackupExportIssue.UnreadableRecords -> pluralStringResource(
+        R.plurals.backup_export_summary_unreadable,
+        issue.unreadableCount,
+        issue.unreadableCount
+    )
+    is BackupExportIssue.TooManyRemotes -> stringResource(
+        R.string.backup_export_summary_remote_limit,
+        issue.actualCount,
+        issue.maxCount
+    )
+    is BackupExportIssue.TooManyRooms -> stringResource(
+        R.string.backup_export_summary_room_limit,
+        issue.actualCount,
+        issue.maxCount
+    )
+    is BackupExportIssue.PayloadTooLarge -> stringResource(
+        R.string.backup_export_summary_size_limit,
+        formatBackupByteSize(context, issue.actualBytes, roundUpOverLimit = true),
+        formatBackupByteSize(context, issue.maxBytes)
+    )
+    is BackupExportIssue.InvalidContent -> issue.detail.asString()
+}
+
+@Composable
+private fun exportOptionTitle(option: BackupExportOption): String = when (option.kind) {
+    BackupExportOptionKind.BATCH_PART -> stringResource(
+        R.string.backup_export_option_batch_title,
+        option.partIndex ?: 1,
+        option.partTotal ?: 1
+    )
+    BackupExportOptionKind.OMIT_UNUSED_ROOMS -> stringResource(
+        R.string.backup_export_option_omit_empty_rooms_title
+    )
+    BackupExportOptionKind.BY_ROOM -> stringResource(
+        R.string.backup_export_option_by_room_title,
+        option.roomName.orEmpty()
+    )
+    BackupExportOptionKind.READABLE_SUBSET -> stringResource(
+        R.string.backup_export_option_readable_subset_title
+    )
+}
+
+@Composable
+private fun exportOptionDescription(
+    context: Context,
+    option: BackupExportOption,
+    completed: Boolean
+): String {
+    val sizeText = formatBackupByteSize(context, option.estimatedBytes)
+    val base = if (option.remoteCount == 0 && option.roomCount > 0) {
+        stringResource(R.string.backup_export_option_detail_rooms_only, option.roomCount, sizeText)
+    } else {
+        stringResource(R.string.backup_export_option_detail, option.remoteCount, option.roomCount, sizeText)
+    }
+    val status = when {
+        completed -> stringResource(R.string.backup_export_status_exported)
+        option.unreadableExcludedCount > 0 -> pluralStringResource(
+            R.plurals.backup_export_status_excludes_unreadable,
+            option.unreadableExcludedCount,
+            option.unreadableExcludedCount
+        )
+        else -> null
+    }
+    return if (status != null) {
+        stringResource(R.string.backup_export_option_detail_with_status, base, status)
+    } else {
+        base
+    }
+}

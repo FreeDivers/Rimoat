@@ -1,6 +1,7 @@
 package org.qinyan.rimoat.ui.learning
 
 import org.qinyan.rimoat.i18n.R
+import org.qinyan.rimoat.i18n.asString
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -44,7 +45,7 @@ fun LearningReceiverDialog(
                         },
                         enabled = devices.none { it.pending }, shapes = ButtonDefaults.shapes(),
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                    ) { Text(device.label) }
+                    ) { Text(device.labelText.asString()) }
                     if (!device.granted) Text(stringResource(R.string.learning_receiver_permission_required),
                         style = MaterialTheme.typography.bodyMedium)
                 }

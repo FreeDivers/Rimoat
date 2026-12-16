@@ -2,6 +2,7 @@ package org.qinyan.rimoat.data.db
 
 import androidx.room.ColumnInfo
 import androidx.room.Entity
+import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
 
@@ -31,33 +32,52 @@ data class RemoteEntity(
     val panelLayoutJson: String,
     val applianceType: String?,
     val keySchemaVersion: Int,
-    val brandIdx: Int?,
-    val buttonsJson: String
+    val brandIdx: Int?
 )
 
-/** Projection keeping each cursor row well under Android's 2 MiB CursorWindow limit. */
-data class RemoteChunkedRow(
-    val id: String,
-    val name: String,
-    val brand: String,
-    val category: String,
-    val room: String,
-    val isFavorite: Boolean,
-    val updatedAt: Long,
-    val lastUsedAt: Long,
-    val lastSentAt: Long,
-    val sourceRemoteId: String?,
-    val acProtocolId: Int?,
-    val acSettingsJson: String,
-    val useStaticAcButtons: Boolean,
-    val verifiedFunctionsJson: String,
-    val catalogVersion: Int,
-    val panelLayoutJson: String,
-    val applianceType: String?,
-    val keySchemaVersion: Int,
-    val brandIdx: Int?,
-    val buttonsJsonChunk: String?,
-    val buttonsByteLength: Int
+@Entity(
+    tableName = "remote_buttons",
+    primaryKeys = ["remoteId", "buttonId"],
+    foreignKeys = [
+        ForeignKey(
+            entity = RemoteEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["remoteId"],
+            onUpdate = ForeignKey.CASCADE,
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [
+        Index(value = ["remoteId"]),
+        Index(value = ["remoteId", "sortOrder"])
+    ]
+)
+data class RemoteButtonEntity(
+    val remoteId: String,
+    val buttonId: String,
+    val sortOrder: Int,
+    val label: String,
+    val iconName: String?,
+    val row: Int,
+    val col: Int,
+    val spanCol: Int,
+    val signalType: String,
+    val frequencyHz: Int,
+    val rawPatternJson: String,
+    val necAddress: Int?,
+    val necCommand: Int?,
+    val necExtended: Boolean,
+    val sourceKeyType: Int?,
+    val sourceSlot: String?,
+    val alternateRawPatternJson: String,
+    val alternateFrequencyHz: Int,
+    val isLearned: Boolean,
+    val acAction: String?,
+    val builtinLabel: String?,
+    val buttonKey: String?,
+    val catalogLabelJson: String?,
+    val captureSource: String?,
+    val matchConclusionJson: String?
 )
 
 @Entity(

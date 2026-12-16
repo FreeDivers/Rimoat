@@ -99,7 +99,8 @@ private class ShadowPaddedMenuPositionProvider(
 
 private val LocalMenuInteractive = compositionLocalOf { true }
 
-internal data class MenuGroupPosition(
+@androidx.annotation.VisibleForTesting
+data class MenuGroupPosition(
     val isFirstGroup: Boolean = true,
     val isLastGroup: Boolean = true
 )
@@ -110,7 +111,8 @@ private val LocalMenuGroupPosition = compositionLocalOf { MenuGroupPosition() }
 private val MenuItemOuterCornerRadius = 12.dp
 private val MenuItemInnerCornerRadius = 4.dp
 
-internal fun segmentedMenuItemShape(
+@androidx.annotation.VisibleForTesting
+fun segmentedMenuItemShape(
     index: Int,
     count: Int,
     groupPosition: MenuGroupPosition

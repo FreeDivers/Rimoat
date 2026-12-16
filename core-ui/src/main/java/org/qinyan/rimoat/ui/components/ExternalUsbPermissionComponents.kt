@@ -42,6 +42,7 @@ import org.qinyan.rimoat.data.ThemePreferences
 import org.qinyan.rimoat.hardware.IrTransmitterManager
 import org.qinyan.rimoat.hardware.TransmitterType
 import org.qinyan.rimoat.hardware.UsbAccessState
+import org.qinyan.rimoat.i18n.asString
 import org.qinyan.rimoat.ui.HapticHelper
 import org.qinyan.rimoat.ui.motion.MotionAlertDialog
 import org.qinyan.rimoat.ui.theme.SilenceWindowClickSounds
@@ -52,16 +53,19 @@ internal val EXTERNAL_USB_PERMISSION_TYPES = setOf(
     TransmitterType.USB_SERIAL
 )
 
-internal fun isExternalUsbPermissionDevice(device: UsbAccessState): Boolean =
+@androidx.annotation.VisibleForTesting
+fun isExternalUsbPermissionDevice(device: UsbAccessState): Boolean =
     device.transmitterType in EXTERNAL_USB_PERMISSION_TYPES
 
-internal sealed interface ExternalUsbPermissionAction {
+@androidx.annotation.VisibleForTesting
+sealed interface ExternalUsbPermissionAction {
     data object None : ExternalUsbPermissionAction
     data class AutoRequest(val device: UsbAccessState) : ExternalUsbPermissionAction
     data class ShowPrompt(val device: UsbAccessState) : ExternalUsbPermissionAction
 }
 
-internal fun resolveExternalUsbPermissionAction(
+@androidx.annotation.VisibleForTesting
+fun resolveExternalUsbPermissionAction(
     isResumed: Boolean,
     usbDevices: List<UsbAccessState>,
     permissionMode: ExternalUsbPermissionMode,
@@ -115,7 +119,8 @@ fun ExternalUsbPermissionHost(
 }
 
 @Composable
-internal fun ExternalUsbPermissionHostContent(
+@androidx.annotation.VisibleForTesting
+fun ExternalUsbPermissionHostContent(
     usbDevices: List<UsbAccessState>,
     permissionMode: ExternalUsbPermissionMode,
     onRequestPermission: (String) -> Unit,
@@ -213,7 +218,8 @@ internal fun ExternalUsbPermissionHostContent(
 internal fun formatExternalUsbDeviceName(device: UsbAccessState): String {
     val typeName = stringResource(device.transmitterType.titleRes())
     val genericUsbLabel = stringResource(R.string.msg_usb_ir_device)
-    val product = (device.productName ?: device.label)
+    val resolvedLabel = device.labelText.asString()
+    val product = (device.productName ?: resolvedLabel)
         .trim()
         .takeIf {
             it.isNotEmpty() &&

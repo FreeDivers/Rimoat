@@ -10,15 +10,18 @@ import kotlinx.coroutines.flow.map
 import org.qinyan.rimoat.ui.viewmodel.AddRemoteStep
 import org.qinyan.rimoat.ui.viewmodel.AddRemoteUiState
 
-internal data class AddRemoteRotationState(val step: AddRemoteStep, val brandIdx: Int?)
+@androidx.annotation.VisibleForTesting
+data class AddRemoteRotationState(val step: AddRemoteStep, val brandIdx: Int?)
 
 private fun AddRemoteUiState.rotationState() = AddRemoteRotationState(step, selectedBrand?.brandIdx)
 
-internal fun Flow<AddRemoteUiState>.rotationStates(): Flow<AddRemoteRotationState> =
+@androidx.annotation.VisibleForTesting
+fun Flow<AddRemoteUiState>.rotationStates(): Flow<AddRemoteRotationState> =
     map { it.rotationState() }.distinctUntilChanged()
 
 @Composable
-internal fun rememberAddRemoteRotationState(uiState: StateFlow<AddRemoteUiState>): AddRemoteRotationState {
+@androidx.annotation.VisibleForTesting
+fun rememberAddRemoteRotationState(uiState: StateFlow<AddRemoteUiState>): AddRemoteRotationState {
     val states = remember(uiState) { uiState.rotationStates() }
     return states.collectAsStateWithLifecycle(initialValue = uiState.value.rotationState()).value
 }

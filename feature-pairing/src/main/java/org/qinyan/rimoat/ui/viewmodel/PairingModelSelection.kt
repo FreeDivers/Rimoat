@@ -19,7 +19,8 @@ import org.qinyan.rimoat.i18n.toAppError
 import org.qinyan.rimoat.i18n.wrapped
 
 /** Serializes brand selection and model changes; superseded results must never reach the UI. */
-internal class PairingModelSelection(
+@androidx.annotation.VisibleForTesting
+class PairingModelSelection(
     private val scope: CoroutineScope,
     private val uiState: MutableStateFlow<AddRemoteUiState>,
     private val irDbRepository: IrCatalog,

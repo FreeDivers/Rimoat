@@ -1200,7 +1200,7 @@ class SettingsBackupRoborazziTest {
                 repo.saveRemote(ac)
                 repo.saveRemote(broken)
                 val db = repo.openDatabaseForTest().openHelper.writableDatabase
-                db.execSQL("UPDATE remotes SET buttonsJson = '{invalid-json' WHERE id = ?", arrayOf(broken.id))
+                db.execSQL("UPDATE remotes SET panelLayoutJson = '{invalid-json' WHERE id = ?", arrayOf(broken.id))
                 repo.loadAllRemotes()
             }
 

@@ -49,10 +49,12 @@ data class WidgetSnapshot(
     val evaluatedAtEpochMs: Long = 0L
 )
 
-internal fun WidgetSnapshot.withRepositoryError(error: UiText?): WidgetSnapshot =
+@androidx.annotation.VisibleForTesting
+fun WidgetSnapshot.withRepositoryError(error: UiText?): WidgetSnapshot =
     copy(error = error.takeIf { profiles.isEmpty() })
 
-internal fun widgetRelevantProfilesEqual(old: List<RemoteProfile>, new: List<RemoteProfile>): Boolean =
+@androidx.annotation.VisibleForTesting
+fun widgetRelevantProfilesEqual(old: List<RemoteProfile>, new: List<RemoteProfile>): Boolean =
     old.size == new.size && old.indices.all { index ->
         old[index].copy(updatedAt = 0L, lastUsedAt = 0L, lastSentAt = 0L) ==
             new[index].copy(updatedAt = 0L, lastUsedAt = 0L, lastSentAt = 0L)
@@ -107,18 +109,24 @@ class WidgetRuntime(
     private var observation: Job? = null
     private val actions = java.util.concurrent.ConcurrentHashMap<Int, Set<AcAction>>()
     private val cachedCommands = mutableMapOf<String, Pair<CommandCacheKey, List<WidgetCommand>>>()
-    internal var nowMillis: () -> Long = System::currentTimeMillis
-    internal var performKeyPressHaptic: (android.content.Context) -> Unit = { context ->
+    @androidx.annotation.VisibleForTesting
+    var nowMillis: () -> Long = System::currentTimeMillis
+    @androidx.annotation.VisibleForTesting
+    var performKeyPressHaptic: (android.content.Context) -> Unit = { context ->
         org.qinyan.rimoat.ui.HapticHelper.performRemoteClick(context = context)
     }
-    internal var availableActionsForProtocol: suspend (Int) -> Set<AcAction> = acSignals::availableActions
+    @androidx.annotation.VisibleForTesting
+    var availableActionsForProtocol: suspend (Int) -> Set<AcAction> = acSignals::availableActions
         set(value) {
             field = value
             actions.clear()
         }
-    internal var updateDebounceMs: Long = 50L
-    internal var updateWidgetById: suspend (Int) -> Unit = ::defaultUpdateWidget
-    internal var updateAllWidgets: suspend () -> Unit = ::defaultUpdateAll
+    @androidx.annotation.VisibleForTesting
+    var updateDebounceMs: Long = 50L
+    @androidx.annotation.VisibleForTesting
+    var updateWidgetById: suspend (Int) -> Unit = ::defaultUpdateWidget
+    @androidx.annotation.VisibleForTesting
+    var updateAllWidgets: suspend () -> Unit = ::defaultUpdateAll
     private val updateAllRequests = MutableSharedFlow<Unit>(
         extraBufferCapacity = 1,
         onBufferOverflow = BufferOverflow.DROP_OLDEST

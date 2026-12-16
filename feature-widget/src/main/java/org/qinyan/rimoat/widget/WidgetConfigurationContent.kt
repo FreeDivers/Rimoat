@@ -64,7 +64,8 @@ private enum class WidgetConfigurationPageState {
     ExperimentalLayoutApi::class
 )
 @Composable
-internal fun WidgetConfigurationContent(
+@androidx.annotation.VisibleForTesting
+fun WidgetConfigurationContent(
     widgetId: Int,
     kind: WidgetKind,
     snapshot: WidgetSnapshot,

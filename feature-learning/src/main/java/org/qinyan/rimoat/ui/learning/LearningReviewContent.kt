@@ -68,7 +68,8 @@ internal fun learningDefaultRemoteName(page: CustomRemoteWizardUiState): String 
 /** Review aligns with ConfirmRemoteView: live preview card, segmented edit rows, learned keys, and adaptive bottom actions. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun LearningReviewContent(
+@androidx.annotation.VisibleForTesting
+fun LearningReviewContent(
     page: CustomRemoteWizardUiState,
     onContinue: () -> Unit,
     onSave: () -> Unit,

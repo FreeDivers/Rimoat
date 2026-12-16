@@ -471,7 +471,7 @@ class HomeHardwareOnboardingRoborazziTest {
             repo.saveRemote(RemoteProfile("corrupt_1", "客厅电视", category = DeviceCategory.TV))
         }
         val db = repo.openDatabaseForTest().openHelper.writableDatabase
-        db.execSQL("UPDATE remotes SET buttonsJson = '{' WHERE id = 'corrupt_1'")
+        db.execSQL("UPDATE remotes SET panelLayoutJson = '{' WHERE id = 'corrupt_1'")
         runBlocking {
             assertTrue(repo.loadAllRemotes().isEmpty())
         }
@@ -505,7 +505,7 @@ class HomeHardwareOnboardingRoborazziTest {
         capture("load_failure_error_state")
 
         // 2. Repair database row and tap Retry -> transitions straight to existing remotes grid without first-use page.
-        db.execSQL("UPDATE remotes SET buttonsJson = '[]' WHERE id = 'corrupt_1'")
+        db.execSQL("UPDATE remotes SET panelLayoutJson = '{}' WHERE id = 'corrupt_1'")
         compose.onNodeWithTag("home_load_error_retry_button").assertIsDisplayed().performClick()
         compose.waitUntil(5_000) {
             Shadows.shadowOf(Looper.getMainLooper()).idle()

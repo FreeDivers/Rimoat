@@ -48,7 +48,8 @@ import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 import org.qinyan.rimoat.ui.theme.IrRemoteTheme
 import org.qinyan.rimoat.ui.theme.Spacing
 
-internal data class RemotePaneButtons(
+@androidx.annotation.VisibleForTesting
+data class RemotePaneButtons(
     val primary: List<RemoteButton>,
     val common: List<RemoteButton>,
     val numbers: List<RemoteButton>,
@@ -56,7 +57,8 @@ internal data class RemotePaneButtons(
 )
 
 /** Every configured key has one location; missing standard controls use the existing key order. */
-internal fun remotePaneButtons(profile: RemoteProfile): RemotePaneButtons {
+@androidx.annotation.VisibleForTesting
+fun remotePaneButtons(profile: RemoteProfile): RemotePaneButtons {
     val buttons = profile.buttons.distinctBy { it.id }
     val numeric = buttons.filter { remoteButtonNumber(it) != null }
     val type = profile.effectiveApplianceType()
@@ -131,7 +133,8 @@ private fun tvLearningProfile(profile: RemoteProfile): RemoteProfile {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun LandscapeRemotePanel(
+@androidx.annotation.VisibleForTesting
+fun LandscapeRemotePanel(
     profile: RemoteProfile,
     acState: AcControlState,
     isDemonstrating: Boolean,

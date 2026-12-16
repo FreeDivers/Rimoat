@@ -1,15 +1,54 @@
 package org.qinyan.rimoat.hardware.serial
 
-import org.qinyan.rimoat.i18n.R
-import org.qinyan.rimoat.i18n.AppStrings
 import kotlinx.serialization.Serializable
+import org.qinyan.rimoat.i18n.AppStrings
+import org.qinyan.rimoat.i18n.R
+import org.qinyan.rimoat.i18n.UiText
 
 @Serializable
 enum class SerialIrModule(private val sourceLabel: String) {
     UNCONFIGURED("未配置"), YS_IRTM("YS-IRTM"), IR_TOY("USB IR Toy v2");
 
+    fun toUiText(): UiText =
+        if (this == UNCONFIGURED) UiText.Resource(R.string.msg_serial_unconfigured)
+        else UiText.Dynamic(sourceLabel)
+
     val label: String
-        get() = if (this == UNCONFIGURED) AppStrings.get(R.string.msg_serial_unconfigured) else sourceLabel
+        get() = AppStrings.resolve(toUiText())
+}
+
+sealed interface SerialTransmitterStatus {
+    data object Loading : SerialTransmitterStatus
+    data object LoadFailed : SerialTransmitterStatus
+    data object Unconfigured : SerialTransmitterStatus
+    data class ConnectToBind(val module: SerialIrModule) : SerialTransmitterStatus
+    data object PermissionNeeded : SerialTransmitterStatus
+    data object MatchMissing : SerialTransmitterStatus
+    data class Ready(
+        val module: SerialIrModule,
+        val baudRate: Int,
+        val portIndex: Int
+    ) : SerialTransmitterStatus
+    data object Unavailable : SerialTransmitterStatus
+
+    fun toUiText(): UiText = when (this) {
+        Loading -> UiText.Resource(R.string.msg_serial_settings_loading)
+        LoadFailed -> UiText.Resource(R.string.msg_serial_settings_load_failed)
+        Unconfigured -> UiText.Resource(R.string.msg_serial_select_module)
+        is ConnectToBind -> UiText.resource(
+            R.string.msg_serial_connect_bind,
+            module.toUiText()
+        )
+        PermissionNeeded -> UiText.Resource(R.string.msg_serial_permission_needed)
+        MatchMissing -> UiText.Resource(R.string.msg_serial_match_missing)
+        is Ready -> UiText.resource(
+            R.string.msg_serial_status,
+            module.toUiText(),
+            baudRate.toString(),
+            portIndex.toString()
+        )
+        Unavailable -> UiText.Resource(R.string.msg_serial_status_unavailable)
+    }
 }
 
 @Serializable

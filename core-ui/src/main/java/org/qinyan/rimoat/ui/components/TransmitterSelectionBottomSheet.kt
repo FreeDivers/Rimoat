@@ -1,6 +1,7 @@
 package org.qinyan.rimoat.ui.components
 
 import org.qinyan.rimoat.i18n.R
+import org.qinyan.rimoat.i18n.asString
 import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.*
@@ -414,7 +415,7 @@ private fun HardwareChannelItem(
                         displayDevices.forEach { device ->
                             // Distinguish devices when more than one accessory needs authorization.
                             if (channel.devices.size > 1) Text(
-                                device.label,
+                                device.labelText.asString(),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

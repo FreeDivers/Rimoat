@@ -41,7 +41,8 @@ import org.qinyan.rimoat.ui.components.RemoteButtonView
 /**
  * Fan Appliance Layout: delegates to functional grouped layout while preserving compatibility signature.
  */
-internal fun LazyListScope.fanRemoteItems(
+@androidx.annotation.VisibleForTesting
+fun LazyListScope.fanRemoteItems(
     profile: RemoteProfile,
     onSendButton: (RemoteButton) -> Unit,
     onLearnButton: ((RemoteButton) -> Unit)? = null,
@@ -70,7 +71,8 @@ internal fun LazyListScope.fanRemoteItems(
 /**
  * Generic Grid Remote Layout for Custom and Camera Profiles
  */
-internal fun LazyListScope.genericRemoteItems(
+@androidx.annotation.VisibleForTesting
+fun LazyListScope.genericRemoteItems(
     profile: RemoteProfile,
     onSendButton: (RemoteButton) -> Unit,
     onLearnButton: ((RemoteButton) -> Unit)? = null,

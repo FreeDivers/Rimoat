@@ -10,7 +10,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 
 /** Tview replies are USB envelopes; bytes after the declared payload can contain stale data. */
-internal class TiqiaaSession(private val channel: UsbBulkChannel, private val replyTimeoutMs: Int? = null) {
+@androidx.annotation.VisibleForTesting
+class TiqiaaSession(private val channel: UsbBulkChannel, private val replyTimeoutMs: Int? = null) {
     suspend fun transmit(signal: IrSignal.Raw) {
         val sequence = TiqiaaProtocolFormatter.nextCommandSeq()
         val payload = TiqiaaProtocolFormatter.buildTransmissionPayload(signal.frequencyHz, signal.patternMicros, sequence)

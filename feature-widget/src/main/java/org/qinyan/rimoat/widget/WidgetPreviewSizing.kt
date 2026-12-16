@@ -8,5 +8,6 @@ import androidx.compose.ui.unit.DpSize
  * Launcher allocations can include title strips outside the widget content view.
  * Every preview uses the same layout buckets as the responsive widget host.
  */
-internal fun previewCanvasSize(options: DpSize): DpSize =
+@androidx.annotation.VisibleForTesting
+fun previewCanvasSize(options: DpSize): DpSize =
     canonicalPreviewSize(options.width.value.toInt(), options.height.value.toInt())

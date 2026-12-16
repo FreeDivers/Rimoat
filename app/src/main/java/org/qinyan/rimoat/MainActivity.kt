@@ -58,7 +58,6 @@ class MainActivity : AppCompatActivity() {
             window?.decorView?.dispatchConfigurationChanged(newConfig)
         }
         org.qinyan.rimoat.i18n.AppLanguage.invalidate()
-        entry.learnerManager.noHardwareLearner.refreshLanguage()
     }
 
     override fun onResume() {
@@ -67,7 +66,6 @@ class MainActivity : AppCompatActivity() {
         val justCreatedProcess = !initialColdResumeConsumed &&
             (SystemClock.uptimeMillis() - process.coldLaunchTimestampUptimeMs) in 0L..1500L
         initialColdResumeConsumed = true
-        entry.learnerManager.noHardwareLearner.refreshLanguage()
         entry.startup.onResume(justCreatedProcess)
     }
 

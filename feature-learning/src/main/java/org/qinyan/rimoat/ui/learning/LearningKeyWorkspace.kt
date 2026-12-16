@@ -107,7 +107,8 @@ import org.qinyan.rimoat.ui.theme.Spacing
 /** One current key, one status region, and a separate fixed action dock. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
 @Composable
-internal fun LearningKeyWorkspace(
+@androidx.annotation.VisibleForTesting
+fun LearningKeyWorkspace(
     page: CustomRemoteWizardUiState,
     learner: () -> LearningState,
     learnerType: LearnerType,
@@ -670,7 +671,8 @@ private fun LearningReceiverCountdown(learner: () -> LearningState) {
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun LearningKeyActions(
+@androidx.annotation.VisibleForTesting
+fun LearningKeyActions(
     page: CustomRemoteWizardUiState,
     available: Boolean,
     onRecord: () -> Unit,

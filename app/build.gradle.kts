@@ -1,5 +1,4 @@
 import java.util.Properties
-import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
 plugins {
     id("com.android.application")
@@ -126,15 +125,6 @@ android {
     }
 }
 
-// Integration tests exercise internal fixtures across modules. Production compilation remains isolated.
-val libraryBuildDirs = rootProject.subprojects.filter { it != project }.map { it.layout.buildDirectory.get().asFile }
-tasks.withType<KotlinCompile>().configureEach {
-    if (name.endsWith("UnitTestKotlin")) {
-        val builds = libraryBuildDirs
-        friendPaths.from(libraries.filter { file -> builds.any { file.startsWith(it) } })
-    }
-}
-
 roborazzi {
     outputDir.set(layout.projectDirectory.dir("src/test/screenshots"))
 }
@@ -181,6 +171,11 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
 
+    testImplementation(testFixtures(project(":core-i18n")))
+    testImplementation(testFixtures(project(":core-ir")))
+    testImplementation(testFixtures(project(":core-data")))
+    testImplementation(testFixtures(project(":core-ui")))
+    testImplementation(testFixtures(project(":feature-widget")))
     testImplementation("com.github.mik3y:usb-serial-for-android:3.9.0")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")

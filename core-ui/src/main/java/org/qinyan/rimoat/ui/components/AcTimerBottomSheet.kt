@@ -80,7 +80,8 @@ private val TimerPresetRigidHorizontalPadding = 6.dp
 private val TimerPresetCompressibleHorizontalPadding = 10.dp
 private val TimerPresetCompressionLimit = 6.dp
 
-internal fun timerSliderOptions(options: List<Int>): List<Int> =
+@androidx.annotation.VisibleForTesting
+fun timerSliderOptions(options: List<Int>): List<Int> =
     if (options.size <= 49) options else options.filter { it % 30 == 0 }
 
 internal fun CoroutineScope.hideTimerSheet(hide: suspend () -> Unit, onDismiss: () -> Unit) =
@@ -88,7 +89,8 @@ internal fun CoroutineScope.hideTimerSheet(hide: suspend () -> Unit, onDismiss: 
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun TimerDurationSlider(options: List<Int>, selected: Int, enabled: Boolean,
+@androidx.annotation.VisibleForTesting
+fun TimerDurationSlider(options: List<Int>, selected: Int, enabled: Boolean,
     onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val durationLabel = stringResource(R.string.control_timer_duration)

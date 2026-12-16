@@ -293,7 +293,8 @@ internal fun switchablePairingStageKeys(state: AddRemoteUiState): List<RemoteBut
     }.ifEmpty { prioritized }
 }
 
-internal fun activePairingStageButton(state: AddRemoteUiState): RemoteButton? {
+@androidx.annotation.VisibleForTesting
+fun activePairingStageButton(state: AddRemoteUiState): RemoteButton? {
     val available = mergeModelPairingButtons(
         state.primaryTestKey,
         state.secondaryTestKey,

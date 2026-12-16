@@ -155,9 +155,8 @@ class HuaweiIrLearner internal constructor(
             readIRCode = clazz.getMethod("readIRCode")
         } catch (t: Throwable) {
             logE(TAG, "Huawei IR learning API unavailable", t)
-            val err = AppStrings.get(R.string.msg_huawei_learning_unavailable)
-            _state.value = LearningState.Error(err, t)
-            return@withContext Result.failure(IllegalStateException(err, t))
+            _state.value = LearningState.Error(reason = LearningErrorReason.HUAWEI_UNAVAILABLE, cause = t)
+            return@withContext Result.failure(IllegalStateException(AppStrings.get(R.string.msg_huawei_learning_unavailable), t))
         }
 
         val started = try {
@@ -168,9 +167,8 @@ class HuaweiIrLearner internal constructor(
         }
 
         if (!started) {
-            val err = AppStrings.get(R.string.msg_huawei_learn_start_failed)
-            _state.value = LearningState.Error(err)
-            return@withContext Result.failure(IllegalStateException(err))
+            _state.value = LearningState.Error(reason = LearningErrorReason.HUAWEI_LEARN_START_FAILED)
+            return@withContext Result.failure(IllegalStateException(AppStrings.get(R.string.msg_huawei_learn_start_failed)))
         }
 
         val deadline = System.currentTimeMillis() + totalSec * 1000L
@@ -204,10 +202,9 @@ class HuaweiIrLearner internal constructor(
                     freq to code
                 } catch (t: Throwable) {
                     val cause = (t as? java.lang.reflect.InvocationTargetException)?.targetException ?: t
-                    val err = AppStrings.get(R.string.msg_huawei_learning_read_failed)
                     logE(TAG, "Huawei IR read failed: ${cause.message}", cause)
-                    _state.value = LearningState.Error(err, cause)
-                    return@withContext Result.failure(IllegalStateException(err, cause))
+                    _state.value = LearningState.Error(reason = LearningErrorReason.HUAWEI_READ_FAILED, cause = cause)
+                    return@withContext Result.failure(IllegalStateException(AppStrings.get(R.string.msg_huawei_learning_read_failed), cause))
                 }
                 val freq = freqAndCode.first
                 val code = freqAndCode.second

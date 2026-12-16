@@ -11,7 +11,8 @@ import androidx.glance.appwidget.compose
 
 private val previewExecutor by lazy { java.util.concurrent.Executors.newSingleThreadExecutor() }
 
-internal fun createConfigurationPreviewHost(
+@androidx.annotation.VisibleForTesting
+fun createConfigurationPreviewHost(
     context: android.content.Context,
     widgetId: Int,
     providerInfo: android.appwidget.AppWidgetProviderInfo,
@@ -71,7 +72,8 @@ internal fun createConfigurationPreviewHost(
 }
 
 @OptIn(androidx.glance.ExperimentalGlanceApi::class, androidx.glance.appwidget.ExperimentalGlanceRemoteViewsApi::class)
-internal suspend fun composeConfigurationPreview(
+@androidx.annotation.VisibleForTesting
+suspend fun composeConfigurationPreview(
     context: android.content.Context,
     configuration: WidgetConfiguration,
     snapshot: WidgetSnapshot,

@@ -37,6 +37,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -83,22 +84,68 @@ class AdversarialPersistenceAndHapticTest {
         val buttons: List<RemoteButton>
     )
 
-    private fun readPersistedRow(repository: RemoteRepository, id: String): PersistedRemoteRow? =
-        repository.openDatabaseForTest().openHelper.readableDatabase.query(
-            "SELECT id, name, brand, category, buttonsJson FROM remotes WHERE id = ?",
+    private fun readPersistedRow(repository: RemoteRepository, id: String): PersistedRemoteRow? {
+        val db = repository.openDatabaseForTest().openHelper.readableDatabase
+        val header = db.query(
+            "SELECT id, name, brand, category FROM remotes WHERE id = ?",
             arrayOf<Any>(id)
         ).use { cursor ->
             if (!cursor.moveToFirst()) return null
-            val buttonsJson = cursor.getString(4)
-            PersistedRemoteRow(
-                id = cursor.getString(0),
-                name = cursor.getString(1),
-                brand = cursor.getString(2),
-                category = DeviceCategory.valueOf(cursor.getString(3)),
-                buttonsJson = buttonsJson,
-                buttons = json.decodeFromString(ListSerializer(RemoteButton.serializer()), buttonsJson)
-            )
+            arrayOf(cursor.getString(0), cursor.getString(1), cursor.getString(2), cursor.getString(3))
         }
+        val buttons = db.query(
+            """
+            SELECT buttonId, label, iconName, row, col, spanCol, signalType, frequencyHz,
+                   rawPatternJson, necAddress, necCommand, necExtended, sourceKeyType, sourceSlot,
+                   alternateRawPatternJson, alternateFrequencyHz, isLearned, acAction, builtinLabel,
+                   buttonKey, catalogLabelJson, captureSource, matchConclusionJson
+            FROM remote_buttons
+            WHERE remoteId = ?
+            ORDER BY sortOrder ASC
+            """.trimIndent(),
+            arrayOf<Any>(id)
+        ).use { cursor ->
+            val intListSerializer = ListSerializer(Int.serializer())
+            val list = mutableListOf<RemoteButton>()
+            while (cursor.moveToNext()) {
+                list += RemoteButton(
+                    id = cursor.getString(0),
+                    label = cursor.getString(1),
+                    iconName = if (cursor.isNull(2)) null else cursor.getString(2),
+                    row = cursor.getInt(3),
+                    col = cursor.getInt(4),
+                    spanCol = cursor.getInt(5),
+                    signalType = org.qinyan.rimoat.data.SignalType.valueOf(cursor.getString(6)),
+                    frequencyHz = cursor.getInt(7),
+                    rawPattern = json.decodeFromString(intListSerializer, cursor.getString(8)),
+                    necAddress = if (cursor.isNull(9)) null else cursor.getInt(9),
+                    necCommand = if (cursor.isNull(10)) null else cursor.getInt(10),
+                    necExtended = cursor.getInt(11) != 0,
+                    sourceKeyType = if (cursor.isNull(12)) null else cursor.getInt(12),
+                    sourceSlot = if (cursor.isNull(13)) null else cursor.getString(13),
+                    alternateRawPattern = json.decodeFromString(intListSerializer, cursor.getString(14)),
+                    alternateFrequencyHz = cursor.getInt(15),
+                    isLearned = cursor.getInt(16) != 0,
+                    acAction = if (cursor.isNull(17)) null else org.qinyan.rimoat.data.AcAction.valueOf(cursor.getString(17)),
+                    builtinLabel = if (cursor.isNull(18)) null else cursor.getString(18),
+                    key = if (cursor.isNull(19)) null else org.qinyan.rimoat.data.ButtonKey.valueOf(cursor.getString(19)),
+                    catalogLabel = if (cursor.isNull(20)) null else json.decodeFromString(org.qinyan.rimoat.data.CatalogLabelMetadata.serializer(), cursor.getString(20)),
+                    captureSource = if (cursor.isNull(21)) null else org.qinyan.rimoat.hardware.CaptureSource.valueOf(cursor.getString(21)),
+                    matchConclusion = if (cursor.isNull(22)) null else json.decodeFromString(org.qinyan.rimoat.data.ButtonMatchConclusion.serializer(), cursor.getString(22))
+                )
+            }
+            list
+        }
+        val buttonsSummary = json.encodeToString(ListSerializer(RemoteButton.serializer()), buttons)
+        return PersistedRemoteRow(
+            id = header[0],
+            name = header[1],
+            brand = header[2],
+            category = DeviceCategory.valueOf(header[3]),
+            buttonsJson = buttonsSummary,
+            buttons = buttons
+        )
+    }
 
     private fun createThrowingVibrator(
         throwOnHasVibrator: Boolean,

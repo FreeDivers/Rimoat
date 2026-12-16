@@ -164,13 +164,15 @@ internal fun hasStaticAcScenes(profile: RemoteProfile): Boolean {
     return partitionStaticAcButtons(profile).scenes.isNotEmpty()
 }
 
-internal data class AcPanelControls(
+@androidx.annotation.VisibleForTesting
+data class AcPanelControls(
     val actions: List<AcAction>,
     val buttons: Map<AcAction, RemoteButton>
 )
 
 @Composable
-internal fun rememberAcPanelControls(
+@androidx.annotation.VisibleForTesting
+fun rememberAcPanelControls(
     profile: RemoteProfile,
     availableActions: Set<AcAction>,
     learning: Boolean
@@ -191,7 +193,8 @@ internal fun rememberAcPanelControls(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun AcRemoteLayout(
+@androidx.annotation.VisibleForTesting
+fun AcRemoteLayout(
     profile: RemoteProfile,
     acState: AcControlState,
     isDemonstrating: Boolean,

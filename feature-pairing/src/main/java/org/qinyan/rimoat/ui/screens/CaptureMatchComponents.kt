@@ -204,7 +204,8 @@ internal fun CaptureMatchEntryCard(
 }
 
 @Composable
-internal fun CaptureMatchDialog(
+@androidx.annotation.VisibleForTesting
+fun CaptureMatchDialog(
     state: CaptureMatchState,
     onRetry: () -> Unit,
     onDismiss: () -> Unit

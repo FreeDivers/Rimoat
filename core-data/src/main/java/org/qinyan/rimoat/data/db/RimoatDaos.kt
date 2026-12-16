@@ -6,45 +6,19 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Upsert
 import java.io.IOException
+import org.qinyan.rimoat.data.RemoteProfile
 
 internal const val BLOB_CHUNK_BYTES = 1_048_576
 internal const val SQLITE_IN_CLAUSE_CHUNK_SIZE = 500
+private const val BUTTON_QUERY_REMOTE_ID_CHUNK_SIZE = 100
 
 @Dao
 interface RemoteDao {
-    @Query(
-        """
-        SELECT id, name, brand, category, room, isFavorite, updatedAt, lastUsedAt, lastSentAt,
-               sourceRemoteId, acProtocolId, acSettingsJson, useStaticAcButtons,
-               verifiedFunctionsJson, catalogVersion, panelLayoutJson, applianceType,
-               keySchemaVersion, brandIdx,
-               CASE WHEN length(CAST(buttonsJson AS BLOB)) <= 1048576 THEN buttonsJson ELSE NULL END AS buttonsJsonChunk,
-               length(CAST(buttonsJson AS BLOB)) AS buttonsByteLength
-        FROM remotes
-        ORDER BY isFavorite DESC, updatedAt DESC
-        """
-    )
-    suspend fun getAllChunkedRows(): List<RemoteChunkedRow>
+    @Query("SELECT * FROM remotes ORDER BY isFavorite DESC, updatedAt DESC")
+    suspend fun getAll(): List<RemoteEntity>
 
-    @Query(
-        """
-        SELECT id, name, brand, category, room, isFavorite, updatedAt, lastUsedAt, lastSentAt,
-               sourceRemoteId, acProtocolId, acSettingsJson, useStaticAcButtons,
-               verifiedFunctionsJson, catalogVersion, panelLayoutJson, applianceType,
-               keySchemaVersion, brandIdx,
-               CASE WHEN length(CAST(buttonsJson AS BLOB)) <= 1048576 THEN buttonsJson ELSE NULL END AS buttonsJsonChunk,
-               length(CAST(buttonsJson AS BLOB)) AS buttonsByteLength
-        FROM remotes
-        WHERE id = :id
-        LIMIT 1
-        """
-    )
-    suspend fun getChunkedRowById(id: String): RemoteChunkedRow?
-
-    @Query(
-        "SELECT substr(CAST(buttonsJson AS BLOB), :startOneBased, :chunkSize) FROM remotes WHERE id = :id"
-    )
-    suspend fun getButtonsBlobChunk(id: String, startOneBased: Int, chunkSize: Int): ByteArray?
+    @Query("SELECT * FROM remotes WHERE id = :id LIMIT 1")
+    suspend fun getById(id: String): RemoteEntity?
 
     @Query("SELECT id FROM remotes")
     suspend fun getAllIds(): List<String>
@@ -103,8 +77,7 @@ interface RemoteDao {
     @Query(
         """
         UPDATE remotes
-        SET buttonsJson = :buttonsJson,
-            verifiedFunctionsJson = :verifiedFunctionsJson,
+        SET verifiedFunctionsJson = :verifiedFunctionsJson,
             keySchemaVersion = :keySchemaVersion,
             panelLayoutJson = :panelLayoutJson,
             applianceType = :applianceType,
@@ -113,9 +86,8 @@ interface RemoteDao {
         WHERE id = :id
         """
     )
-    suspend fun updateButtonsAndMetadata(
+    suspend fun updateMetadataAfterButtonChange(
         id: String,
-        buttonsJson: String,
         verifiedFunctionsJson: String,
         keySchemaVersion: Int,
         panelLayoutJson: String,
@@ -126,6 +98,75 @@ interface RemoteDao {
 
     @Query("UPDATE remotes SET updatedAt = :updatedAt WHERE id = :id")
     suspend fun updateUpdatedAt(id: String, updatedAt: Long): Int
+}
+
+@Dao
+interface RemoteButtonDao {
+    @Query("SELECT * FROM remote_buttons WHERE remoteId = :remoteId ORDER BY sortOrder ASC")
+    suspend fun getByRemoteId(remoteId: String): List<RemoteButtonEntity>
+
+    @Query("SELECT * FROM remote_buttons WHERE remoteId IN (:remoteIds) ORDER BY remoteId ASC, sortOrder ASC")
+    suspend fun getByRemoteIdsChunk(remoteIds: List<String>): List<RemoteButtonEntity>
+
+    @Query("SELECT MAX(sortOrder) FROM remote_buttons WHERE remoteId = :remoteId")
+    suspend fun getMaxSortOrder(remoteId: String): Int?
+
+    @Query("SELECT sortOrder FROM remote_buttons WHERE remoteId = :remoteId AND buttonId = :buttonId LIMIT 1")
+    suspend fun getSortOrder(remoteId: String, buttonId: String): Int?
+
+    @Upsert
+    suspend fun upsert(entity: RemoteButtonEntity)
+
+    @Upsert
+    suspend fun upsertAll(entities: List<RemoteButtonEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertAll(entities: List<RemoteButtonEntity>)
+
+    @Query(
+        """
+        UPDATE remote_buttons
+        SET label = :label,
+            builtinLabel = :builtinLabel,
+            catalogLabelJson = :catalogLabelJson,
+            sourceKeyType = :sourceKeyType,
+            buttonKey = :buttonKey,
+            matchConclusionJson = :matchConclusionJson
+        WHERE remoteId = :remoteId AND buttonId = :buttonId
+        """
+    )
+    suspend fun updateLabelAndMetadata(
+        remoteId: String,
+        buttonId: String,
+        label: String,
+        builtinLabel: String?,
+        catalogLabelJson: String?,
+        sourceKeyType: Int?,
+        buttonKey: String?,
+        matchConclusionJson: String?
+    ): Int
+
+    @Query(
+        """
+        UPDATE remote_buttons
+        SET matchConclusionJson = :matchConclusionJson
+        WHERE remoteId = :remoteId AND buttonId = :buttonId
+        """
+    )
+    suspend fun updateMatchConclusion(
+        remoteId: String,
+        buttonId: String,
+        matchConclusionJson: String?
+    ): Int
+
+    @Query("DELETE FROM remote_buttons WHERE remoteId = :remoteId AND buttonId = :buttonId")
+    suspend fun deleteById(remoteId: String, buttonId: String): Int
+
+    @Query("DELETE FROM remote_buttons WHERE remoteId = :remoteId")
+    suspend fun deleteByRemoteId(remoteId: String): Int
+
+    @Query("DELETE FROM remote_buttons WHERE remoteId IN (:remoteIds)")
+    suspend fun deleteByRemoteIdsChunk(remoteIds: List<String>): Int
 }
 
 @Dao
@@ -206,8 +247,23 @@ interface TrashRemoteDao {
 
 @Dao
 interface RoomDao {
-    @Query("SELECT name FROM rooms ORDER BY name ASC")
+    @Query("SELECT * FROM rooms ORDER BY sortOrder ASC, name ASC")
+    suspend fun getAllOrdered(): List<RoomEntity>
+
+    @Query("SELECT name FROM rooms ORDER BY sortOrder ASC, name ASC")
     suspend fun getAllNames(): List<String>
+
+    @Query("SELECT sortOrder FROM rooms WHERE name = :name LIMIT 1")
+    suspend fun getSortOrder(name: String): Int?
+
+    @Query("SELECT COALESCE(MAX(sortOrder), 0) FROM rooms")
+    suspend fun getMaxSortOrder(): Int
+
+    @Query("UPDATE rooms SET sortOrder = :sortOrder WHERE name = :name")
+    suspend fun updateSortOrder(name: String, sortOrder: Int): Int
+
+    @Upsert
+    suspend fun upsertAll(entities: List<RoomEntity>)
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertIgnore(entity: RoomEntity): Long
@@ -257,40 +313,89 @@ internal suspend fun assembleChunkedUtf8(
     return String(bytes, Charsets.UTF_8)
 }
 
-internal suspend fun RemoteDao.materializeRow(row: RemoteChunkedRow): RemoteEntity {
-    val buttonsJson = assembleChunkedUtf8(row.buttonsJsonChunk, row.buttonsByteLength) { start, size ->
-        getButtonsBlobChunk(row.id, start, size)
-    }
-    return RemoteEntity(
-        id = row.id,
-        name = row.name,
-        brand = row.brand,
-        category = row.category,
-        room = row.room,
-        isFavorite = row.isFavorite,
-        updatedAt = row.updatedAt,
-        lastUsedAt = row.lastUsedAt,
-        lastSentAt = row.lastSentAt,
-        sourceRemoteId = row.sourceRemoteId,
-        acProtocolId = row.acProtocolId,
-        acSettingsJson = row.acSettingsJson,
-        useStaticAcButtons = row.useStaticAcButtons,
-        verifiedFunctionsJson = row.verifiedFunctionsJson,
-        catalogVersion = row.catalogVersion,
-        panelLayoutJson = row.panelLayoutJson,
-        applianceType = row.applianceType,
-        keySchemaVersion = row.keySchemaVersion,
-        brandIdx = row.brandIdx,
-        buttonsJson = buttonsJson
-    )
-}
-
-internal suspend fun RemoteDao.getByIdChunked(id: String): RemoteEntity? =
-    getChunkedRowById(id)?.let { materializeRow(it) }
-
 internal suspend fun RemoteDao.countByIds(ids: Collection<String>): Int {
     if (ids.isEmpty()) return 0
     return ids.distinct().chunked(SQLITE_IN_CLAUSE_CHUNK_SIZE).sumOf { countByIdsChunk(it) }
+}
+
+internal suspend fun RemoteButtonDao.getByRemoteIdsGrouped(
+    remoteIds: Collection<String>
+): Map<String, List<RemoteButtonEntity>> {
+    if (remoteIds.isEmpty()) return emptyMap()
+    val grouped = LinkedHashMap<String, MutableList<RemoteButtonEntity>>(remoteIds.size)
+    for (chunk in remoteIds.distinct().chunked(BUTTON_QUERY_REMOTE_ID_CHUNK_SIZE)) {
+        for (button in getByRemoteIdsChunk(chunk)) {
+            grouped.getOrPut(button.remoteId) { ArrayList() }.add(button)
+        }
+    }
+    return grouped
+}
+
+internal suspend fun RemoteButtonDao.deleteByRemoteIds(remoteIds: Collection<String>) {
+    if (remoteIds.isEmpty()) return
+    for (chunk in remoteIds.distinct().chunked(SQLITE_IN_CLAUSE_CHUNK_SIZE)) {
+        deleteByRemoteIdsChunk(chunk)
+    }
+}
+
+internal suspend fun RimoatDatabase.loadProfileById(id: String): RemoteProfile? {
+    val entity = remoteDao().getById(id) ?: return null
+    val buttons = remoteButtonDao().getByRemoteId(id)
+    return RemoteEntityMapper.toProfile(entity, buttons)
+}
+
+internal suspend fun RimoatDatabase.upsertRemoteWithButtons(profile: RemoteProfile) {
+    remoteDao().upsert(RemoteEntityMapper.toEntity(profile))
+    remoteButtonDao().deleteByRemoteId(profile.id)
+    val buttonEntities = RemoteEntityMapper.toButtonEntities(profile)
+    if (buttonEntities.isNotEmpty()) {
+        remoteButtonDao().insertAll(buttonEntities)
+    }
+}
+
+internal suspend fun RimoatDatabase.upsertAllRemotesWithButtons(profiles: List<RemoteProfile>) {
+    if (profiles.isEmpty()) return
+    remoteDao().upsertAll(profiles.map(RemoteEntityMapper::toEntity))
+    remoteButtonDao().deleteByRemoteIds(profiles.map { it.id })
+    val allButtons = profiles.flatMap(RemoteEntityMapper::toButtonEntities)
+    if (allButtons.isNotEmpty()) {
+        remoteButtonDao().insertAll(allButtons)
+    }
+}
+
+internal suspend fun RimoatDatabase.insertRemoteWithButtons(profile: RemoteProfile) {
+    remoteDao().insert(RemoteEntityMapper.toEntity(profile))
+    val buttonEntities = RemoteEntityMapper.toButtonEntities(profile)
+    if (buttonEntities.isNotEmpty()) {
+        remoteButtonDao().insertAll(buttonEntities)
+    }
+}
+
+internal suspend fun RoomDao.nextSortOrderForInsert(): Int {
+    val maxOrder = getMaxSortOrder()
+    return if (maxOrder > 0) maxOrder + 1 else 0
+}
+
+internal suspend fun RoomDao.insertNewRoomIfAbsent(name: String): Long {
+    if (name.isBlank()) return -1L
+    return insertIgnore(RoomEntity(name = name, sortOrder = nextSortOrderForInsert()))
+}
+
+internal suspend fun RoomDao.insertNewRoomsIfAbsent(names: Collection<String>): List<String> {
+    val distinctNames = names.filter { it.isNotBlank() }.distinct()
+    if (distinctNames.isEmpty()) return emptyList()
+    var nextOrder = nextSortOrderForInsert()
+    val hasCustomOrder = nextOrder > 0
+    val added = mutableListOf<String>()
+    for (name in distinctNames) {
+        val assignedOrder = if (hasCustomOrder) nextOrder else 0
+        val rowId = insertIgnore(RoomEntity(name = name, sortOrder = assignedOrder))
+        if (rowId != -1L) {
+            added += name
+            if (hasCustomOrder) nextOrder++
+        }
+    }
+    return added
 }
 
 internal suspend fun TrashRemoteDao.materializeRow(row: TrashRemoteChunkedRow): TrashRemoteEntity {

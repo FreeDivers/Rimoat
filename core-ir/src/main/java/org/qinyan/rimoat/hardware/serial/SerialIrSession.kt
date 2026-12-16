@@ -12,12 +12,14 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 
 /** A driver must either write ALL bytes or throw; usb-serial-for-android supplies that contract. */
-internal interface SerialPortIo {
+@androidx.annotation.VisibleForTesting
+interface SerialPortIo {
     fun write(data: ByteArray, timeoutMs: Int)
     fun read(buffer: ByteArray, timeoutMs: Int): Int
 }
 
-internal class SerialIrSession(private val port: SerialPortIo) {
+@androidx.annotation.VisibleForTesting
+class SerialIrSession(private val port: SerialPortIo) {
     // FTDI includes a two-byte USB status header; tiny reads fail there and may also
     // truncate coalesced CDC replies. Read whole packets, retain unused protocol bytes.
     private val pendingInput = ArrayDeque<Byte>()

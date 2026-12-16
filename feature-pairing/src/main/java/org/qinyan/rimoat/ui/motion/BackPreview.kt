@@ -5,7 +5,8 @@ import org.qinyan.rimoat.ui.viewmodel.AddRemoteUiState
 import org.qinyan.rimoat.ui.viewmodel.CaptureMatchState
 
 /** Pure snapshots: creating a preview must never cancel a job or edit a learned signal. */
-internal fun AddRemoteUiState.backPreview(): AddRemoteUiState? {
+@androidx.annotation.VisibleForTesting
+fun AddRemoteUiState.backPreview(): AddRemoteUiState? {
     if (isSaving || isSendingTest || captureMatchState != CaptureMatchState.Idle) return null
     val previous = when (step) {
         AddRemoteStep.CATEGORY -> return null

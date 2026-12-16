@@ -69,7 +69,8 @@ fun RemoteButton.extensionLayoutItem(label: String) = ExtensionLayoutItem(
 )
 
 /** The scrolling main panel has its own space; only added extension content consumes this budget. */
-internal fun canInlineExtensions(count: Int, width: Float, height: Float, extraHeight: Float): Boolean =
+@androidx.annotation.VisibleForTesting
+fun canInlineExtensions(count: Int, width: Float, height: Float, extraHeight: Float): Boolean =
     count in 1..6 && width >= 280f && extraHeight <= minOf(240f, height * .3f)
 
 @Composable

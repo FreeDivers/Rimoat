@@ -21,7 +21,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-internal fun WidgetConfigurationScreen(widgets: WidgetRuntime, widgetId: Int, kind: WidgetKind,
+@androidx.annotation.VisibleForTesting
+fun WidgetConfigurationScreen(widgets: WidgetRuntime, widgetId: Int, kind: WidgetKind,
                                       onCancel: () -> Unit, onSaved: () -> Unit) {
     val context = LocalContext.current
     val snapshot by widgets.state.collectAsStateWithLifecycle()

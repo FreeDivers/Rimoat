@@ -26,7 +26,7 @@ import kotlinx.serialization.json.*
 /** Portable, offline frames generated from the native encoder for all bundled AC protocols. */
 class AcSignalStore internal constructor(
     private val context: Context,
-    internal val useProtocol670Pilot: Boolean
+    @androidx.annotation.VisibleForTesting val useProtocol670Pilot: Boolean
 ) : AcSignalEncoder {
     constructor(context: Context) : this(context, useProtocol670Pilot = true)
     private data class ParsedIndex(
@@ -260,7 +260,8 @@ class AcSignalStore internal constructor(
         File(target.path + "-shm").delete()
     }
 
-    internal suspend fun closeDatabaseForTest() {
+    @androidx.annotation.VisibleForTesting
+    suspend fun closeDatabaseForTest() {
         mutex.withLock {
             database?.close()
             database = null
@@ -560,10 +561,13 @@ class AcSignalStore internal constructor(
 
     companion object {
         private val LEGACY_MAX_ACTION_ORDINAL = AcAction.SWING.ordinal
-        internal const val DB_FILE_NAME = "ac_states_v2.db"
+        @androidx.annotation.VisibleForTesting const val DB_FILE_NAME = "ac_states_v2.db"
+        @androidx.annotation.VisibleForTesting
+        fun createForTest(context: Context, useProtocol670Pilot: Boolean): AcSignalStore =
+            AcSignalStore(context, useProtocol670Pilot)
         private const val ASSET_DB_NAME = "ac_states.db"
-        internal const val META_PREFS_NAME = "ir_db_meta"
-        internal const val KEY_INSTALLED_AC_DB_VERSION = "installed_ac_db_version"
-        internal const val KEY_INSTALLED_AC_APP_VERSION_CODE = "installed_ac_app_version_code"
+        @androidx.annotation.VisibleForTesting const val META_PREFS_NAME = "ir_db_meta"
+        @androidx.annotation.VisibleForTesting const val KEY_INSTALLED_AC_DB_VERSION = "installed_ac_db_version"
+        @androidx.annotation.VisibleForTesting const val KEY_INSTALLED_AC_APP_VERSION_CODE = "installed_ac_app_version_code"
     }
 }

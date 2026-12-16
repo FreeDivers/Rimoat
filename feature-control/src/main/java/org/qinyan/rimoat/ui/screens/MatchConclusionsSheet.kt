@@ -612,7 +612,8 @@ private fun MatchFilterToggle(
 }
 
 @Composable
-internal fun MatchKeyActionDialog(
+@androidx.annotation.VisibleForTesting
+fun MatchKeyActionDialog(
     profile: RemoteProfile,
     button: RemoteButton,
     reverifyState: MatchReverifyUiState,

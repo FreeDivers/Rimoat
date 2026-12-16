@@ -39,7 +39,8 @@ import org.qinyan.rimoat.ui.motion.MotionAlertDialog
 
 /** Default queue labels and presets are translated for display; custom key names remain untouched. */
 @Composable
-internal fun WizardKeyItem.displayLabel(): String = when {
+@androidx.annotation.VisibleForTesting
+fun WizardKeyItem.displayLabel(): String = when {
     preset != null -> stringResource(preset.labelRes)
     builtinLabel != null && key != null -> stringResource(defaultLearningLabelRes(key, acAction))
     else -> label
@@ -129,7 +130,8 @@ internal fun AssignLearningActionDialog(
 }
 
 @Composable
-internal fun LeaveLearningDraftDialog(
+@androidx.annotation.VisibleForTesting
+fun LeaveLearningDraftDialog(
     onConfirmDiscard: () -> Unit,
     onDismiss: () -> Unit
 ) {
