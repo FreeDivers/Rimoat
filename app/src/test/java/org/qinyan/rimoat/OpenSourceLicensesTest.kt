@@ -87,6 +87,11 @@ class OpenSourceLicensesTest {
         val pyIrToy = byId.getValue("reference:crleblanc/PyIrToy")
         assertEquals("CC-BY-SA-3.0", pyIrToy.license)
         assertTrue(pyIrToy.documents.any { catalog.documents.getValue(it).contains("Chris LeBlanc") })
+
+        val openIrdb = byId.getValue("catalog:Lucaslhm/Flipper-IRDB")
+        assertEquals("CC0-1.0", openIrdb.license)
+        assertTrue(openIrdb.version.contains("post-2319685"))
+        assertTrue(openIrdb.documents.any { catalog.documents.getValue(it).contains("CC0 1.0 Universal") })
     }
 
     @Test fun rootLicenseAndProjectCatalogEntryUseCompleteGpl3Terms() {

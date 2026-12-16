@@ -118,6 +118,44 @@ fun classifyCatalogBrandKind(
 
 fun isRegionalBroadcastOperatorBrand(brand: IrBrand): Boolean = brand.isBroadcastOperator
 
+private val HAN_CHARACTER_REGEX = Regex("[\\u3400-\\u4DBF\\u4E00-\\u9FFF]")
+private val LEGACY_PLACEHOLDER_MODEL_REGEX = Regex(
+    "(?i)(?:_(?:型号|方案|专用方案|通用方案)\\d*$|通用.*方案\\d*$)"
+)
+private val PURE_BRAND_SERIAL_REGEX = Regex("^\\d*$")
+
+/**
+ * Extracts a clean, user-facing hardware or remote model identifier from [modelName],
+ * filtering out legacy generated serial placeholders (e.g. `TCL_电视_型号57`, `宏碁_方案2`),
+ * single-character control garbage, and internal Chinese AC scheme notes.
+ */
+fun cleanCatalogModelName(
+    modelName: String,
+    brandCn: String = "",
+    brandEn: String = ""
+): String? {
+    if (modelName.isBlank()) return null
+    if (modelName.any { it.code < 0x20 || it.code == 0x7F || it == '\uFFFD' || it == '\u00B7' }) return null
+    var candidate = modelName.trim()
+    if (candidate.length < 2 || LEGACY_PLACEHOLDER_MODEL_REGEX.containsMatchIn(candidate)) return null
+    val trimmedBrandCn = brandCn.trim()
+    if (trimmedBrandCn.isNotEmpty() && candidate.startsWith("${trimmedBrandCn}_")) {
+        candidate = candidate.substring(trimmedBrandCn.length + 1).trim()
+    }
+    val trimmedBrandEn = brandEn.trim()
+    if (trimmedBrandEn.isNotEmpty() && candidate.startsWith("${trimmedBrandEn}_", ignoreCase = true)) {
+        candidate = candidate.substring(trimmedBrandEn.length + 1).trim()
+    }
+    if (HAN_CHARACTER_REGEX.containsMatchIn(candidate)) return null
+    if (candidate.length < 2 || candidate.none { it.isLetterOrDigit() }) return null
+    if (candidate.all { it.isDigit() } && candidate.length <= 2) return null
+    if (trimmedBrandEn.isNotEmpty() && candidate.startsWith(trimmedBrandEn, ignoreCase = true)) {
+        val tail = candidate.substring(trimmedBrandEn.length)
+        if (PURE_BRAND_SERIAL_REGEX.matches(tail)) return null
+    }
+    return candidate
+}
+
 data class IrRemoteModel(
     val remoteId: String,
     val categoryId: Int,
@@ -128,7 +166,23 @@ data class IrRemoteModel(
     val modelId: Int,
     val modelName: String,
     val keyCount: Int
-)
+) {
+    val realModelName: String?
+        get() = cleanCatalogModelName(modelName, brandCn, brandEn)
+
+    fun toCatalogBrand(remoteCount: Int = 1): IrBrand = IrBrand(
+        brandIdx = brandIdx,
+        nameCn = brandCn,
+        nameEn = brandEn,
+        pinyin = "",
+        remoteCount = remoteCount
+    )
+
+    fun resolvedApplianceType(): org.qinyan.rimoat.data.ApplianceType =
+        org.qinyan.rimoat.data.ApplianceType.fromCatalogCategoryId(categoryId)
+            ?: org.qinyan.rimoat.data.ApplianceType.fromSourceRemoteId(remoteId)
+            ?: org.qinyan.rimoat.data.ApplianceType.CUSTOM
+}
 
 /** Candidate catalog remote or AC protocol matched offline from a captured raw IR signal. */
 data class IrSignalMatchCandidate(

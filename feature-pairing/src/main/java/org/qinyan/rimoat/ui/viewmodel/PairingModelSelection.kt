@@ -221,7 +221,22 @@ class PairingModelSelection(
         }
     }
 
-    fun selectBrand(category: IrCategory, brand: IrBrand, restoredStep: AddRemoteStep, retry: () -> Unit) {
+    private fun defaultRemoteNameFor(
+        brand: IrBrand,
+        category: IrCategory,
+        model: IrRemoteModel
+    ): UiText {
+        val suffix = model.realModelName?.let { UiText.Dynamic(it) } ?: category.displayText
+        return UiText.resource(R.string.screen_default_remote_name, brand.displayText, suffix)
+    }
+
+    fun selectBrand(
+        category: IrCategory,
+        brand: IrBrand,
+        restoredStep: AddRemoteStep,
+        preferredRemoteId: String? = null,
+        retry: () -> Unit
+    ) {
         val targetKey = progressStore.brandKey(category.id, brand.brandIdx)
         val epoch = beginLoading()
         modelCache.clear()
@@ -244,12 +259,22 @@ class PairingModelSelection(
                     return@launch
                 }
 
-                val restoredIndex = remotes.indexOfFirst { it.remoteId == saved?.remoteId }.coerceAtLeast(0)
+                val preferredIdx = preferredRemoteId?.let { targetId ->
+                    remotes.indexOfFirst { it.remoteId == targetId }
+                } ?: -1
+                val savedIdx = saved?.remoteId?.let { targetId ->
+                    remotes.indexOfFirst { it.remoteId == targetId }
+                } ?: -1
+                val restoredIndex = when {
+                    preferredIdx >= 0 -> preferredIdx
+                    savedIdx >= 0 -> savedIdx
+                    else -> 0
+                }
                 val firstRemote = remotes[restoredIndex]
                 val prepared = modelCache.prepare(firstRemote, remotes)
                 val (primaryKey, secondaryKey, previewKeys) = prepared
 
-                val defaultName = UiText.resource(R.string.screen_default_remote_name, brand.displayText, category.displayText)
+                val defaultName = defaultRemoteNameFor(brand, category, firstRemote)
                 val allKeys = mergeModelPairingButtons(primaryKey, secondaryKey, previewKeys)
                 prepareAcTrial(firstRemote, allKeys)
                 if (epoch != loadEpoch) return@launch
@@ -329,7 +354,7 @@ class PairingModelSelection(
                 val firstRemote = remotes.first()
                 val prepared = modelCache.prepare(firstRemote, remotes)
                 val (primaryKey, secondaryKey, previewKeys) = prepared
-                val defaultName = UiText.resource(R.string.screen_default_remote_name, brand.displayText, category.displayText)
+                val defaultName = defaultRemoteNameFor(brand, category, firstRemote)
                 val allKeys = mergeModelPairingButtons(primaryKey, secondaryKey, previewKeys)
                 prepareAcTrial(firstRemote, allKeys)
                 if (epoch != loadEpoch) return@launch
@@ -504,8 +529,18 @@ class PairingModelSelection(
                 loadedButtonsByRemote = modelCache.loadedButtons,
                 signalGroupsByRemote = modelCache.allSignalGroups
             )
+            val updatedDefaultName = if (
+                state.defaultRemoteName != null &&
+                state.selectedBrand != null &&
+                state.selectedCategory != null
+            ) {
+                defaultRemoteNameFor(state.selectedBrand, state.selectedCategory, model)
+            } else {
+                state.defaultRemoteName
+            }
             state.copy(
                 currentRemoteIndex = newIndex,
+                defaultRemoteName = updatedDefaultName,
                 verifiedFunctions = eval.verifiedFunctions,
                 observations = eval.observations,
                 distinguishingKeys = eval.distinguishingKeys.toSet(),

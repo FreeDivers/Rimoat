@@ -57,6 +57,8 @@ class AddRemoteViewModel(
     private val savedStateHandle: SavedStateHandle = SavedStateHandle(),
     private val initialBrand: IrBrand? = null,
     val learnerManager: IrLearnerManager? = null,
+    private val initialCategoryId: Int? = null,
+    private val initialRemoteId: String? = null,
     transmitSignals: (suspend (List<IrSignal>, String) -> Result<TransmissionReceipt>)? = null
 ) : ViewModel() {
 
@@ -83,6 +85,7 @@ class AddRemoteViewModel(
     private var activeCaptureLearner: IrLearnerManager? = null
     private var allCategories: List<IrCategory> = emptyList()
     private var unfilteredBrands: List<IrBrand> = emptyList()
+    private var unfilteredMatchingModels: List<IrRemoteModel> = emptyList()
     private var saveJob: Job? = null
     private var saveEpoch = 0
     private var retryAction: (() -> Unit)? = null
@@ -170,6 +173,19 @@ class AddRemoteViewModel(
         }
     }
 
+    private fun filterMatchingModelsByKind(
+        models: List<IrRemoteModel>,
+        filteredBrands: List<IrBrand>,
+        category: IrCategory?,
+        filter: BrandKindFilter
+    ): List<IrRemoteModel> {
+        if (models.isEmpty() || !category.supportsBrandKindFilter() || filter == BrandKindFilter.ALL) {
+            return models
+        }
+        val allowedBrandIds = filteredBrands.mapTo(HashSet()) { it.brandIdx }
+        return models.filter { it.brandIdx in allowedBrandIds }
+    }
+
     fun dismissFeedback(log: org.qinyan.rimoat.hardware.TransmitLog): Unit = tests.dismissFeedback(log)
     fun clearFeedback(): Unit = tests.clearFeedback()
     fun dismissError(message: UiText) { _uiState.update { if (it.error == message) it.copy(error = null, errorAction = null) else it } }
@@ -177,7 +193,11 @@ class AddRemoteViewModel(
 
     init {
         if (initialBrand != null && progress.categoryId == null && progress.step == AddRemoteStep.CATEGORY) {
-            startFromBrand(initialBrand)
+            if (initialCategoryId != null) {
+                startFromCatalogModel(initialBrand, initialCategoryId, initialRemoteId)
+            } else {
+                startFromBrand(initialBrand)
+            }
         } else {
             loadCategories()
         }
@@ -236,11 +256,26 @@ class AddRemoteViewModel(
                         )
                     }
                     val rawBrands = irDbRepository.getBrandsForCategory(category.id, draft.query)
+                    val matchedModels = if (draft.query.isNotBlank()) {
+                        irDbRepository.searchModels(draft.query, categoryId = category.id, limit = 12)
+                    } else {
+                        emptyList()
+                    }
                     val brands = filterBrandsByKind(rawBrands, category, BrandKindFilter.ALL)
+                    val visibleModels = filterMatchingModelsByKind(matchedModels, brands, category, BrandKindFilter.ALL)
                     val (groupsCn, groupsEn) = precomputeBrandGroups(brands)
                     if (epoch != loadEpoch) return@launch
                     unfilteredBrands = rawBrands
-                    _uiState.update { it.copy(brands = brands, brandGroupsCn = groupsCn, brandGroupsEn = groupsEn, isLoading = false) }
+                    unfilteredMatchingModels = matchedModels
+                    _uiState.update {
+                        it.copy(
+                            brands = brands,
+                            matchingModels = visibleModels,
+                            brandGroupsCn = groupsCn,
+                            brandGroupsEn = groupsEn,
+                            isLoading = false
+                        )
+                    }
                     val brand = brands.firstOrNull { it.brandIdx == draft.brandId }
                         ?: if (draft.brandId != null && draft.query.isNotBlank() && draft.step in listOf(AddRemoteStep.WIZARD, AddRemoteStep.CONFIRM)) {
                             irDbRepository.getBrandsForCategory(category.id, "").firstOrNull { it.brandIdx == draft.brandId }
@@ -267,6 +302,72 @@ class AddRemoteViewModel(
                 }
             } finally {
                 restoring = false
+            }
+        }
+    }
+
+    private fun startFromCatalogModel(
+        brand: IrBrand,
+        categoryId: Int,
+        remoteId: String?
+    ) {
+        if (saving) return
+        savedStateHandle.remove<String>("remote_room")
+        flowCompleted = false
+        restoring = false
+        progressStore.clear()
+        selection.reset()
+        tests.resetSession()
+        saveEpoch++
+        saveJob?.cancel()
+        saveJob = null
+        val epoch = cancelLoad()
+        tests.cancel()
+        clearFeedback()
+        _uiState.update {
+            AddRemoteUiState(
+                step = AddRemoteStep.CATEGORY,
+                lockedBrand = brand,
+                selectedBrand = brand,
+                isLoading = true,
+                sessionRevision = it.sessionRevision + 1
+            )
+        }
+        loadJob = viewModelScope.launch {
+            try {
+                val supported = filterMatchableCategories(irDbRepository.getCategoriesForBrand(brand.brandIdx))
+                val targetCategory = supported.firstOrNull { it.id == categoryId }
+                    ?: filterMatchableCategories(irDbRepository.getCategories()).firstOrNull { it.id == categoryId }
+                if (epoch != loadEpoch) return@launch
+                if (targetCategory != null) {
+                    val effectiveCategories = supported.ifEmpty { listOf(targetCategory) }
+                    _uiState.update {
+                        it.copy(
+                            categories = effectiveCategories,
+                            selectedCategory = targetCategory,
+                            lockedBrand = brand,
+                            selectedBrand = brand
+                        )
+                    }
+                    selectBrand(brand, preferredRemoteId = remoteId)
+                } else {
+                    startFromBrand(brand)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (epoch == loadEpoch) {
+                    retryAction = { startFromCatalogModel(brand, categoryId, remoteId) }
+                    val mapped = e.toAppError(R.string.control_unknown_error, ErrorAction.Retry)
+                        .wrapped(R.string.msg_categories_load_failed, ErrorAction.Retry)
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            error = mapped.message,
+                            errorAction = mapped.action
+                        )
+                    }
+                }
             }
         }
     }
@@ -370,6 +471,7 @@ class AddRemoteViewModel(
         selection.reset()
         tests.resetSession()
         unfilteredBrands = emptyList()
+        unfilteredMatchingModels = emptyList()
         val epoch = cancelLoad()
         _uiState.update { AddRemoteUiState(categories = it.categories, selectedCategory = category,
             step = AddRemoteStep.BRAND, brandKindFilter = BrandKindFilter.ALL, isLoading = true, sessionRevision = it.sessionRevision, room = it.room) }
@@ -393,6 +495,7 @@ class AddRemoteViewModel(
         filterJob?.cancel()
         filterJob = null
         val filtered = filterBrandsByKind(unfilteredBrands, state.selectedCategory, filter)
+        val visibleModels = filterMatchingModelsByKind(unfilteredMatchingModels, filtered, state.selectedCategory, filter)
         if (android.os.Looper.getMainLooper() == null || filtered.size <= 64) {
             val groupsCn = groupBrandsByIndex(filtered, false)
             val groupsEn = groupBrandsByIndex(filtered, true)
@@ -400,13 +503,14 @@ class AddRemoteViewModel(
                 it.copy(
                     brandKindFilter = filter,
                     brands = filtered,
+                    matchingModels = visibleModels,
                     brandGroupsCn = groupsCn,
                     brandGroupsEn = groupsEn
                 )
             }
         } else {
             val epoch = loadEpoch
-            _uiState.update { it.copy(brandKindFilter = filter) }
+            _uiState.update { it.copy(brandKindFilter = filter, matchingModels = visibleModels) }
             filterJob = viewModelScope.launch {
                 val (groupsCn, groupsEn) = precomputeBrandGroups(filtered)
                 if (epoch == loadEpoch &&
@@ -416,6 +520,7 @@ class AddRemoteViewModel(
                     _uiState.update {
                         it.copy(
                             brands = filtered,
+                            matchingModels = visibleModels,
                             brandGroupsCn = groupsCn,
                             brandGroupsEn = groupsEn
                         )
@@ -437,14 +542,27 @@ class AddRemoteViewModel(
     private suspend fun loadBrands(categoryId: Int, query: String, epoch: Int) {
         try {
             val rawBrands = irDbRepository.getBrandsForCategory(categoryId, query)
+            val matchedModels = if (query.isNotBlank()) {
+                irDbRepository.searchModels(query, categoryId = categoryId, limit = 12)
+            } else {
+                emptyList()
+            }
             val category = _uiState.value.selectedCategory
             val filter = _uiState.value.brandKindFilter
             val filtered = filterBrandsByKind(rawBrands, category, filter)
+            val visibleModels = filterMatchingModelsByKind(matchedModels, filtered, category, filter)
             val (groupsCn, groupsEn) = precomputeBrandGroups(filtered)
             if (epoch == loadEpoch) {
                 unfilteredBrands = rawBrands
+                unfilteredMatchingModels = matchedModels
                 _uiState.update {
-                    it.copy(brands = filtered, brandGroupsCn = groupsCn, brandGroupsEn = groupsEn, isLoading = false)
+                    it.copy(
+                        brands = filtered,
+                        matchingModels = visibleModels,
+                        brandGroupsCn = groupsCn,
+                        brandGroupsEn = groupsEn,
+                        isLoading = false
+                    )
                 }
             }
         } catch (e: CancellationException) { throw e }
@@ -464,17 +582,36 @@ class AddRemoteViewModel(
         }
     }
 
-    fun selectBrand(brand: IrBrand, restoredStep: AddRemoteStep = AddRemoteStep.WIZARD) {
+    fun selectBrand(
+        brand: IrBrand,
+        restoredStep: AddRemoteStep = AddRemoteStep.WIZARD,
+        preferredRemoteId: String? = null
+    ) {
         val category = _uiState.value.selectedCategory ?: return
         if (saving) return
         val targetKey = progressStore.brandKey(category.id, brand.brandIdx)
         if (selection.isPending(targetKey) && _uiState.value.step != AddRemoteStep.WIZARD) return
+        val resolvedPreferredId = preferredRemoteId
+            ?: _uiState.value.matchingModels.firstOrNull { it.brandIdx == brand.brandIdx }?.remoteId
         restoring = false
         checkpoint()
         onScreenStopped()
         tests.resetSession()
         cancelLoad()
-        selection.selectBrand(category, brand, restoredStep) { selectBrand(brand, restoredStep) }
+        selection.selectBrand(category, brand, restoredStep, preferredRemoteId = resolvedPreferredId) {
+            selectBrand(brand, restoredStep, resolvedPreferredId)
+        }
+    }
+
+    fun selectCatalogModel(model: IrRemoteModel) {
+        val category = _uiState.value.selectedCategory ?: return
+        if (saving || model.categoryId != category.id) return
+        val brand = unfilteredBrands.firstOrNull { it.brandIdx == model.brandIdx }
+            ?: _uiState.value.brands.firstOrNull { it.brandIdx == model.brandIdx }
+            ?: model.toCatalogBrand(
+                remoteCount = unfilteredMatchingModels.count { it.brandIdx == model.brandIdx }.coerceAtLeast(1)
+            )
+        selectBrand(brand, preferredRemoteId = model.remoteId)
     }
 
     fun testSignal(button: RemoteButton) {
@@ -824,6 +961,7 @@ class AddRemoteViewModel(
         tests.resetSession()
         cancelCaptureMatch()
         unfilteredBrands = emptyList()
+        unfilteredMatchingModels = emptyList()
         saveEpoch++
         saveJob?.cancel()
         saveJob = null
@@ -947,7 +1085,14 @@ class AddRemoteViewModel(
             }
             AddRemoteStep.BRAND -> {
                 unfilteredBrands = emptyList()
-                _uiState.update { it.copy(step = AddRemoteStep.CATEGORY, brandKindFilter = BrandKindFilter.ALL) }
+                unfilteredMatchingModels = emptyList()
+                _uiState.update {
+                    it.copy(
+                        step = AddRemoteStep.CATEGORY,
+                        brandKindFilter = BrandKindFilter.ALL,
+                        matchingModels = emptyList()
+                    )
+                }
                 true
             }
             AddRemoteStep.CATEGORY -> false

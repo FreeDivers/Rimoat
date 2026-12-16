@@ -55,6 +55,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import kotlin.math.abs
@@ -68,6 +69,7 @@ import androidx.compose.ui.unit.dp
 import org.qinyan.rimoat.data.ApplianceType
 import org.qinyan.rimoat.data.RemoteProfile
 import org.qinyan.rimoat.data.db.IrBrand
+import org.qinyan.rimoat.data.db.IrRemoteModel
 import org.qinyan.rimoat.i18n.UiText
 import org.qinyan.rimoat.i18n.asString
 import org.qinyan.rimoat.i18n.displayText
@@ -79,6 +81,7 @@ import org.qinyan.rimoat.ui.components.ExpressiveMenuItem
 import org.qinyan.rimoat.ui.components.ExpressiveSegmentedSurface
 import org.qinyan.rimoat.ui.components.ExpressiveShapeTokens
 import org.qinyan.rimoat.ui.components.SectionHeader
+import org.qinyan.rimoat.ui.components.getCategoryIcon
 import org.qinyan.rimoat.ui.components.scrollEdgeFade
 import org.qinyan.rimoat.ui.learning.label
 import org.qinyan.rimoat.ui.motion.AppMotion
@@ -128,7 +131,9 @@ internal fun HomeSearchBody(
     availableApplianceTypes: List<ApplianceType> = emptyList(),
     selectedApplianceTypes: Set<ApplianceType> = emptySet(),
     onToggleApplianceType: (ApplianceType) -> Unit = {},
-    learningHardwareReady: Boolean = true
+    learningHardwareReady: Boolean = true,
+    modelResults: List<IrRemoteModel> = emptyList(),
+    onCatalogModelClick: (IrRemoteModel) -> Unit = {}
 ) {
     val targetPage: HomeSearchPage = if (activeSearchRoom != null) {
         HomeSearchPage.Room(activeSearchRoom)
@@ -202,7 +207,9 @@ internal fun HomeSearchBody(
                     availableApplianceTypes = availableApplianceTypes,
                     selectedApplianceTypes = selectedApplianceTypes,
                     onToggleApplianceType = onToggleApplianceType,
-                    learningHardwareReady = learningHardwareReady
+                    learningHardwareReady = learningHardwareReady,
+                    modelResults = modelResults,
+                    onCatalogModelClick = onCatalogModelClick
                 )
             }
         }
@@ -240,7 +247,9 @@ private fun HomeSearchResultsPage(
     availableApplianceTypes: List<ApplianceType> = emptyList(),
     selectedApplianceTypes: Set<ApplianceType> = emptySet(),
     onToggleApplianceType: (ApplianceType) -> Unit = {},
-    learningHardwareReady: Boolean = true
+    learningHardwareReady: Boolean = true,
+    modelResults: List<IrRemoteModel> = emptyList(),
+    onCatalogModelClick: (IrRemoteModel) -> Unit = {}
 ) {
     val motion = AppMotion.current
     val dismissKeyboardOnScroll = rememberDismissKeyboardOnScroll(onScrollDismissKeyboard)
@@ -250,7 +259,10 @@ private fun HomeSearchResultsPage(
     val topInset = topInsetPadding.calculateTopPadding()
     val hasQuery = searchQuery.isNotBlank()
     val hasFilters = selectedFilters.isNotEmpty() || selectedApplianceTypes.isNotEmpty()
-    val hasAnyResults = remoteResults.isNotEmpty() || roomResults.isNotEmpty() || brandResults.isNotEmpty()
+    val hasAnyResults = remoteResults.isNotEmpty() ||
+        roomResults.isNotEmpty() ||
+        modelResults.isNotEmpty() ||
+        brandResults.isNotEmpty()
     val showSectionHeaders = hasQuery || hasFilters
 
     Column(Modifier.fillMaxSize()) {
@@ -360,6 +372,32 @@ private fun HomeSearchResultsPage(
                         }
                     }
 
+                    if (modelResults.isNotEmpty()) {
+                        item(key = "header_catalog_models") {
+                            SectionHeader(
+                                text = stringResource(R.string.search_section_catalog_models),
+                                modifier = Modifier.padding(
+                                    start = 4.dp,
+                                    top = if (remoteResults.isNotEmpty() || roomResults.isNotEmpty()) 16.dp else 4.dp,
+                                    bottom = 6.dp
+                                )
+                            )
+                        }
+                        itemsIndexed(modelResults, key = { _, model -> "model:${model.remoteId}" }) { index, model ->
+                            HomeSearchCatalogModelRow(
+                                model = model,
+                                index = index,
+                                count = modelResults.size,
+                                onClick = { onCatalogModelClick(model) },
+                                modifier = Modifier.animateItem(
+                                    fadeInSpec = motion.defaultEffectsSpec(),
+                                    placementSpec = motion.defaultSpatialSpec(),
+                                    fadeOutSpec = motion.fastEffectsSpec()
+                                )
+                            )
+                        }
+                    }
+
                     if (brandResults.isNotEmpty()) {
                         item(key = "header_brands") {
                             SectionHeader(
@@ -368,7 +406,7 @@ private fun HomeSearchResultsPage(
                                 ),
                                 modifier = Modifier.padding(
                                     start = 4.dp,
-                                    top = if (remoteResults.isNotEmpty() || roomResults.isNotEmpty()) 16.dp else 4.dp,
+                                    top = if (remoteResults.isNotEmpty() || roomResults.isNotEmpty() || modelResults.isNotEmpty()) 16.dp else 4.dp,
                                     bottom = 6.dp
                                 )
                             )
@@ -553,6 +591,69 @@ private fun HomeSearchRoomRow(
                 )
                 Text(
                     text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun HomeSearchCatalogModelRow(
+    model: IrRemoteModel,
+    index: Int,
+    count: Int,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val applianceType = remember(model.categoryId, model.remoteId) { model.resolvedApplianceType() }
+    val brandName = model.brandDisplayName(context)
+    val realModel = model.realModelName ?: model.modelName
+    val title = if (brandName.isNotBlank()) {
+        stringResource(R.string.screen_default_remote_name, brandName, realModel)
+    } else {
+        realModel
+    }
+    ExpressiveSegmentedSurface(
+        index = index,
+        count = count,
+        onClick = onClick,
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("home_search_catalog_model_${model.remoteId}")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 64.dp)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            CategoryIconBadge(
+                icon = getCategoryIcon(applianceType),
+                size = 40.dp
+            )
+            Spacer(Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = applianceType.label(),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,

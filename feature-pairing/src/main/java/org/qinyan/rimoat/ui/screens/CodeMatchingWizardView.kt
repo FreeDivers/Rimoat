@@ -178,6 +178,7 @@ fun CodeMatchingWizardView(
     val canNextModel = !busy && state.nextActiveCandidateIndex() != null
 
     val schemeHeader: @Composable () -> Unit = {
+        val currentRealModel = state.currentRemote?.realModelName
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -208,6 +209,50 @@ fun CodeMatchingWizardView(
                         .semantics { onClick(label = selectSchemeLabel, action = null) }
                         .testTag("pairing_select_scheme_button")
                 ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = stringResource(
+                                    R.string.screen_code_position,
+                                    state.currentRemoteIndex + 1,
+                                    state.remotes.size
+                                ),
+                                modifier = Modifier.semantics {
+                                    heading()
+                                    liveRegion = LiveRegionMode.Polite
+                                },
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Medium,
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(Modifier.width(Spacing.compact))
+                            Icon(
+                                imageVector = Icons.Rounded.KeyboardArrowDown,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        ExpandSection(
+                            visible = currentRealModel != null,
+                            compact = true
+                        ) {
+                            Text(
+                                text = currentRealModel.orEmpty(),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.testTag("pairing_current_model_name")
+                            )
+                        }
+                    }
+                }
+            } else {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
                     Text(
                         text = stringResource(
                             R.string.screen_code_position,
@@ -222,30 +267,21 @@ fun CodeMatchingWizardView(
                         fontWeight = FontWeight.Medium,
                         textAlign = TextAlign.Center
                     )
-                    Spacer(Modifier.width(Spacing.compact))
-                    Icon(
-                        imageVector = Icons.Rounded.KeyboardArrowDown,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    ExpandSection(
+                        visible = currentRealModel != null,
+                        compact = true
+                    ) {
+                        Text(
+                            text = currentRealModel.orEmpty(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.testTag("pairing_current_model_name")
+                        )
+                    }
                 }
-            } else {
-                Text(
-                    text = stringResource(
-                        R.string.screen_code_position,
-                        state.currentRemoteIndex + 1,
-                        state.remotes.size
-                    ),
-                    modifier = Modifier
-                        .weight(1f)
-                        .semantics {
-                            heading()
-                            liveRegion = LiveRegionMode.Polite
-                        },
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Medium,
-                    textAlign = TextAlign.Center
-                )
             }
             ActionIconButton(nextCodeLabel, onNextModel, enabled = canNextModel) {
                 Icon(Icons.AutoMirrored.Rounded.NavigateNext, contentDescription = null)
@@ -569,7 +605,7 @@ fun CodeMatchingWizardView(
                                 },
                                 index = rowIndex,
                                 count = activeEntries.size,
-                                description = null,
+                                description = model.realModelName,
                                 icon = if (matchCount > 0) Icons.Rounded.CheckCircle
                                 else Icons.Rounded.RadioButtonUnchecked,
                                 enabled = !busy
@@ -584,7 +620,7 @@ fun CodeMatchingWizardView(
                         itemsIndexed(
                             items = excludedEntries,
                             key = { _, (_, model) -> "excluded_${model.remoteId}" }
-                        ) { rowIndex, (originalIndex, _) ->
+                        ) { rowIndex, (originalIndex, model) ->
                             ExpressiveSingleChoiceRow(
                                 title = stringResource(
                                     R.string.screen_code_position,
@@ -598,7 +634,7 @@ fun CodeMatchingWizardView(
                                 },
                                 index = rowIndex,
                                 count = excludedEntries.size,
-                                description = null,
+                                description = model.realModelName,
                                 icon = Icons.Rounded.Cancel,
                                 enabled = !busy
                             )
@@ -632,7 +668,7 @@ fun CodeMatchingWizardView(
                                 },
                                 index = index,
                                 count = state.remotes.size,
-                                description = null,
+                                description = model.realModelName,
                                 icon = rowIcon,
                                 enabled = !busy
                             )

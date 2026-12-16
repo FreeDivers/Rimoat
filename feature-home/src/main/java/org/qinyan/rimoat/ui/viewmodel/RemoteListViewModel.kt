@@ -36,6 +36,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import org.qinyan.rimoat.data.db.IrBrand
+import org.qinyan.rimoat.data.db.IrRemoteModel
 
 enum class HomeSearchFilter {
     REMOTES,
@@ -112,7 +113,8 @@ class RemoteListViewModel(
     private val brandSearchDebounceMs: Long = 150L,
     val homeCardSubtitleMode: StateFlow<HomeCardSubtitleMode> =
         MutableStateFlow(HomeCardSubtitleMode.ROOM_AND_BRAND),
-    val learnerManager: IrLearnerManager? = null
+    val learnerManager: IrLearnerManager? = null,
+    private val searchCatalogModels: suspend (String, Int) -> List<IrRemoteModel> = { _, _ -> emptyList() }
 ) : OperationViewModel() {
 
     private val _searchQuery = MutableStateFlow("")
@@ -424,6 +426,42 @@ class RemoteListViewModel(
                     trimmed.isNotEmpty() && (!hasAnyFilter || explicitlyBrands) -> searchCatalogBrands(trimmed, 20)
                     else -> emptyList()
                 }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                emptyList()
+            }
+        }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    @OptIn(kotlinx.coroutines.FlowPreview::class, kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val catalogModelSearchResults: StateFlow<List<IrRemoteModel>> = combine(
+        _searchQuery.map { it.trim() }.distinctUntilChanged().let { flow ->
+            if (brandSearchDebounceMs > 0L) {
+                flow.debounce { q -> if (q.isEmpty()) 0L else brandSearchDebounceMs }
+            } else {
+                flow
+            }
+        },
+        searchCriteria
+    ) { trimmed, criteria -> trimmed to criteria }
+        .distinctUntilChanged()
+        .mapLatest { (trimmed, criteria) ->
+            val (filters, applianceTypes) = criteria
+            val hasAnyFilter = filters.isNotEmpty() || applianceTypes.isNotEmpty()
+            val includeModels = trimmed.isNotEmpty() && (
+                !hasAnyFilter ||
+                    HomeSearchFilter.BRANDS in filters ||
+                    HomeSearchFilter.REMOTES in filters ||
+                    applianceTypes.isNotEmpty()
+                )
+            if (!includeModels) return@mapLatest emptyList()
+            try {
+                val queryLimit = if (applianceTypes.isEmpty()) 12 else 40
+                searchCatalogModels(trimmed, queryLimit)
+                    .filter { applianceTypes.isEmpty() || it.resolvedApplianceType() in applianceTypes }
+                    .take(12)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {

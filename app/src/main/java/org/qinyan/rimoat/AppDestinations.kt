@@ -76,6 +76,15 @@ internal fun appDestinations(
             onRemoteClick = { id -> navigator.pushScreen(AppScreen.RemoteControl(id)) },
             onAddRemoteClick = { navigator.pushScreen(AppScreen.AddRemote()) },
             onBrandClick = { brand -> navigator.pushScreen(AppScreen.AddRemote(initialBrand = brand)) },
+            onCatalogModelClick = { model ->
+                navigator.pushScreen(
+                    AppScreen.AddRemote(
+                        initialBrand = model.toCatalogBrand(),
+                        initialCategoryId = model.categoryId,
+                        initialRemoteId = model.remoteId
+                    )
+                )
+            },
             onLearnBrandClick = { brand ->
                 navigator.pushScreen(AppScreen.CustomRemoteWizard(initialBrand = brand))
             },
@@ -156,8 +165,12 @@ internal fun appDestinations(
     }
     entry<AppScreen.AddRemote>(clazzContentKey = AppScreen::navContentKey) { screen ->
         val addViewModel = viewModel<AddRemoteViewModel>(
-            factory = remember(factories, screen.initialBrand) {
-                factories.addRemote(screen.initialBrand)
+            factory = remember(factories, screen.initialBrand, screen.initialCategoryId, screen.initialRemoteId) {
+                factories.addRemote(
+                    initialBrand = screen.initialBrand,
+                    initialCategoryId = screen.initialCategoryId,
+                    initialRemoteId = screen.initialRemoteId
+                )
             }
         )
         AddRemoteScreen(

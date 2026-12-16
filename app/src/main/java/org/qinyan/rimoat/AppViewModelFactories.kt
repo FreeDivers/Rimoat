@@ -51,7 +51,10 @@ internal class AppViewModelFactories(
                     searchCatalogBrands = irDatabaseRepository::searchBrands,
                     loadPopularBrands = irDatabaseRepository::getPopularBrands,
                     homeCardSubtitleMode = themePreferences.homeCardSubtitleMode,
-                    learnerManager = learnerManager
+                    learnerManager = learnerManager,
+                    searchCatalogModels = { query, limit ->
+                        irDatabaseRepository.searchModels(searchQuery = query, limit = limit)
+                    }
                 )
             }
         }
@@ -83,14 +86,20 @@ internal class AppViewModelFactories(
         }
     }
 
-    fun addRemote(initialBrand: IrBrand? = null) = viewModelFactory {
+    fun addRemote(
+        initialBrand: IrBrand? = null,
+        initialCategoryId: Int? = null,
+        initialRemoteId: String? = null
+    ) = viewModelFactory {
         initializer {
             AddRemoteViewModel(
                 irDbRepository = irDatabaseRepository,
                 remoteRepository = repository,
                 transmitterManager = transmitterManager,
                 savedStateHandle = createSavedStateHandle(),
-                initialBrand = initialBrand
+                initialBrand = initialBrand,
+                initialCategoryId = initialCategoryId,
+                initialRemoteId = initialRemoteId
             )
         }
     }

@@ -108,6 +108,7 @@ data class AddRemoteUiState(
     val selectedBrand: IrBrand? = null,
     val lockedBrand: IrBrand? = null,
     val brandSearchQuery: String = "",
+    val matchingModels: List<IrRemoteModel> = emptyList(),
     val remotes: List<IrRemoteModel> = emptyList(),
     val currentRemoteIndex: Int = 0,
     val primaryTestKey: RemoteButton? = null,

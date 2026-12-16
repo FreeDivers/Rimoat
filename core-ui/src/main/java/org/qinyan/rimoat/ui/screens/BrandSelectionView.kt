@@ -84,7 +84,8 @@ fun BrandSelectionView(
     containerColor: androidx.compose.ui.graphics.Color = ExpressiveSurface.canvas,
     precomputedGroupsCn: List<BrandIndexGroup>? = null,
     precomputedGroupsEn: List<BrandIndexGroup>? = null,
-    searchAccessory: (@Composable () -> Unit)? = null
+    searchAccessory: (@Composable () -> Unit)? = null,
+    headerContent: (@Composable () -> Unit)? = null
 ) {
     val motion = AppMotion.current
     val brandContext = androidx.compose.ui.platform.LocalContext.current
@@ -101,7 +102,8 @@ fun BrandSelectionView(
     val density = LocalDensity.current
     val popular = remember(brands, category?.code) { popularCatalogBrands(category?.code, brands) }
     val showPopular = searchQuery.isBlank() && popular.isNotEmpty()
-    val positions = remember(groups, showPopular, wide) { brandHeaderPositions(groups, if (showPopular && !wide) 1 else 0) }
+    val leadingItemCount = (if (headerContent != null) 1 else 0) + (if (showPopular && !wide) 1 else 0)
+    val positions = remember(groups, leadingItemCount) { brandHeaderPositions(groups, leadingItemCount) }
     val letters = remember(positions) { ('A'..'Z').toList() + if ('#' in positions) listOf('#') else emptyList() }
 
     val popularContent: @Composable () -> Unit = {
@@ -191,7 +193,7 @@ fun BrandSelectionView(
             }
             Box(Modifier.fillMaxWidth().weight(1f)) {
                 val listStateKind = when {
-                    brands.isNotEmpty() -> BrandListStateKind.CONTENT
+                    brands.isNotEmpty() || headerContent != null -> BrandListStateKind.CONTENT
                     isLoading -> BrandListStateKind.LOADING
                     searchQuery.isNotBlank() -> BrandListStateKind.NO_MATCH
                     else -> BrandListStateKind.EMPTY
@@ -210,6 +212,7 @@ fun BrandSelectionView(
                                         verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap),
                                         contentPadding = PaddingValues(start = startPadding, end = 12.dp, bottom = 16.dp)
                                     ) {
+                                        if (headerContent != null) item(key = "leading_header", contentType = "leading_header") { headerContent() }
                                         if (showPopular && !wide) item(key = "popular", contentType = "popular") { popularContent() }
                                         groups.forEach { group ->
                                             stickyHeader(key = "header_${group.letter}", contentType = "header") {
