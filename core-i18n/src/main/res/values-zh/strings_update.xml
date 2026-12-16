@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="update_proxy_prompt_message">直连 GitHub 失败。你可以改用第三方代理镜像重试本次请求，代理仅转发更新请求，安装包仍会在本地校验签名与完整性。</string>
+    <string name="update_proxy_hosts_label">第三方代理域名</string>
+    <string name="update_proxy_remember">记住此授权，直连失败时自动使用代理镜像</string>
+    <string name="update_proxy_retry_action">使用代理镜像重试</string>
+</resources>

@@ -47,4 +47,25 @@ class OpenSourceLicensesTest {
         assertTrue(catalog.libraries.single { it.id.startsWith("androidx.compose.ui:ui-tooling-android:") }.debugOnly)
         assertFalse(catalog.libraries.single { it.id.startsWith("androidx.glance:glance-appwidget:") }.debugOnly)
     }
+
+    @Test fun catalogCoversCurrentPackagedDependenciesAndProtocolReferences() {
+        val catalog = catalog()
+        val byId = catalog.libraries.associateBy { it.id }
+        assertTrue(byId.containsKey("androidx.navigation3:navigation3-runtime-android:1.2.2"))
+        assertTrue(byId.containsKey("androidx.navigation3:navigation3-ui-android:1.2.2"))
+        assertTrue(byId.containsKey("androidx.appcompat:appcompat:1.7.1"))
+        assertTrue(catalog.libraries.none { it.id.startsWith("androidx.compose.material:material-android:") })
+
+        val ysIrtm = byId.getValue("reference:mcauser/micropython-ys-irtm")
+        assertEquals("MIT", ysIrtm.license)
+        assertTrue(ysIrtm.documents.any { catalog.documents.getValue(it).contains("Mike Causer") })
+
+        val irToy = byId.getValue("reference:DangerousPrototypes/USB_IR_Toy")
+        assertEquals("CC-BY-SA-3.0", irToy.license)
+        assertTrue(irToy.documents.any { catalog.documents.getValue(it).contains("Ian Lesnet") })
+
+        val pyIrToy = byId.getValue("reference:crleblanc/PyIrToy")
+        assertEquals("CC-BY-SA-3.0", pyIrToy.license)
+        assertTrue(pyIrToy.documents.any { catalog.documents.getValue(it).contains("Chris LeBlanc") })
+    }
 }

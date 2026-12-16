@@ -26,10 +26,21 @@ class AppUpdateViewModelTest {
     }
 
     private class FakeRepository(override val installedVersion: String = "1.9.0") : UpdateRepository {
-        var latest: suspend () -> AppRelease = { error("Missing fixture") }
-        var fetch: suspend ((Long, Long) -> Unit) -> File = { error("Missing fixture") }
-        override suspend fun latestRelease() = latest()
-        override suspend fun download(release: AppRelease, progress: (Long, Long) -> Unit) = fetch(progress)
+        val checkRoutes = mutableListOf<UpdateRoute>()
+        val downloadRoutes = mutableListOf<UpdateRoute>()
+        private var remembered = false
+        override val isProxyConsentRemembered: Boolean get() = remembered
+        override fun setProxyConsentRemembered(remembered: Boolean) { this.remembered = remembered }
+        var latest: suspend (UpdateRoute) -> AppRelease = { error("Missing fixture") }
+        var fetch: suspend (UpdateRoute, (Long, Long) -> Unit) -> File = { _, _ -> error("Missing fixture") }
+        override suspend fun latestRelease(route: UpdateRoute): AppRelease {
+            checkRoutes += route
+            return latest(route)
+        }
+        override suspend fun download(release: AppRelease, route: UpdateRoute, progress: (Long, Long) -> Unit): File {
+            downloadRoutes += route
+            return fetch(route, progress)
+        }
     }
     private fun model(repository: UpdateRepository, handle: SavedStateHandle = SavedStateHandle()) =
         AppUpdateViewModel(repository, handle).also { stores.put("update${stores.keys().size}", it) }
@@ -67,7 +78,7 @@ class AppUpdateViewModelTest {
         assertEquals(UpdatePhase.CLOSED, vm.state.value.phase)
         repository.latest = { release }
         var downloadCancelled = false
-        repository.fetch = { progress ->
+        repository.fetch = { _, progress ->
             progress(40, 100)
             try { awaitCancellation() } finally { downloadCancelled = true }
         }
@@ -80,13 +91,14 @@ class AppUpdateViewModelTest {
 
     @Test fun downloadFailureCanRetryAndPermissionReturnPreservesCompletedApk() {
         val file = File.createTempFile("update-test", ".apk").also { files += it }
-        val repository = FakeRepository().apply { latest = { release }; fetch = { throw UpdateException(UpdateFailure.DOWNLOAD) } }
+        val repository = FakeRepository().apply { latest = { release }; fetch = { _, _ -> throw UpdateException(UpdateFailure.DOWNLOAD) } }
         val handle = SavedStateHandle()
         val vm = model(repository, handle)
         vm.check(); dispatcher.scheduler.runCurrent(); vm.download(); dispatcher.scheduler.runCurrent()
         assertEquals(UpdateFailure.DOWNLOAD, vm.state.value.failure)
         assertEquals(UpdateErrorStage.DOWNLOAD, vm.state.value.errorStage)
-        repository.fetch = { progress -> progress(100, 100); file }
+        assertTrue(vm.state.value.proxyConsentRequired)
+        repository.fetch = { _, progress -> progress(100, 100); file }
         vm.download(); dispatcher.scheduler.runCurrent()
         assertEquals(UpdatePhase.READY, vm.state.value.phase)
         assertNull(vm.state.value.errorStage)
@@ -118,10 +130,13 @@ class AppUpdateViewModelTest {
         vm.check(); dispatcher.scheduler.runCurrent()
         assertEquals(UpdateFailure.RATE_LIMIT, vm.state.value.failure)
         assertEquals(UpdateErrorStage.CHECK, vm.state.value.errorStage)
+        assertTrue(vm.state.value.proxyConsentRequired)
+        assertEquals(listOf("gh-proxy.com", "gh-proxy.org"), vm.state.value.proxyHosts)
         repository.latest = { release.copy(asset = null) }
         vm.check(); dispatcher.scheduler.runCurrent(); vm.download()
         assertEquals(UpdatePhase.AVAILABLE, vm.state.value.phase)
         assertEquals(UpdateFailure.NO_APK, vm.state.value.failure)
+        assertFalse(vm.state.value.proxyConsentRequired)
     }
 
     @Test fun minimizeKeepsDownloadAndVerifyStageMapsErrors() {
@@ -129,7 +144,7 @@ class AppUpdateViewModelTest {
         val gate = CompletableDeferred<Unit>()
         val repository = FakeRepository().apply {
             latest = { release }
-            fetch = { progress ->
+            fetch = { _, progress ->
                 progress(25, 100)
                 gate.await()
                 file
@@ -151,12 +166,90 @@ class AppUpdateViewModelTest {
 
         val badRepo = FakeRepository().apply {
             latest = { release }
-            fetch = { throw UpdateException(UpdateFailure.INVALID_APK) }
+            fetch = { _, _ -> throw UpdateException(UpdateFailure.INVALID_APK) }
         }
         val verifyVm = model(badRepo)
         verifyVm.check(); dispatcher.scheduler.runCurrent()
         verifyVm.download(); dispatcher.scheduler.runCurrent()
         assertEquals(UpdatePhase.ERROR, verifyVm.state.value.phase)
         assertEquals(UpdateErrorStage.VERIFY, verifyVm.state.value.errorStage)
+        assertFalse(verifyVm.state.value.proxyConsentRequired)
+    }
+
+    @Test fun explicitProxyConsentRequiredForCheckAndDownloadAndSupportsRemembering() {
+        val file = File.createTempFile("update-proxy", ".apk").also { files += it }
+        val repository = FakeRepository().apply {
+            latest = { route ->
+                if (route == UpdateRoute.DIRECT_ONLY) throw UpdateException(UpdateFailure.NETWORK)
+                release
+            }
+            fetch = { route, progress ->
+                if (route == UpdateRoute.DIRECT_ONLY) throw UpdateException(UpdateFailure.RATE_LIMIT)
+                progress(100, 100)
+                file
+            }
+        }
+        val vm = model(repository)
+
+        // Direct check fails -> prompts for explicit consent without silently calling proxy.
+        vm.check(); dispatcher.scheduler.runCurrent()
+        assertEquals(listOf(UpdateRoute.DIRECT_ONLY), repository.checkRoutes)
+        assertEquals(UpdatePhase.ERROR, vm.state.value.phase)
+        assertEquals(UpdateFailure.NETWORK, vm.state.value.failure)
+        assertTrue(vm.state.value.proxyConsentRequired)
+        assertEquals(listOf("gh-proxy.com", "gh-proxy.org"), vm.state.value.proxyHosts)
+        assertFalse(repository.isProxyConsentRemembered)
+
+        // One-time proxy retry (remember = false) succeeds without persisting consent.
+        vm.retryWithProxy(rememberConsent = false); dispatcher.scheduler.runCurrent()
+        assertEquals(listOf(UpdateRoute.DIRECT_ONLY, UpdateRoute.PROXY_ONLY), repository.checkRoutes)
+        assertEquals(UpdatePhase.AVAILABLE, vm.state.value.phase)
+        assertFalse(vm.state.value.proxyConsentRequired)
+        assertFalse(repository.isProxyConsentRemembered)
+
+        // Download still starts direct-only because consent was not remembered.
+        vm.download(); dispatcher.scheduler.runCurrent()
+        assertEquals(listOf(UpdateRoute.DIRECT_ONLY), repository.downloadRoutes)
+        assertEquals(UpdatePhase.ERROR, vm.state.value.phase)
+        assertEquals(UpdateErrorStage.DOWNLOAD, vm.state.value.errorStage)
+        assertEquals(UpdateFailure.RATE_LIMIT, vm.state.value.failure)
+        assertTrue(vm.state.value.proxyConsentRequired)
+
+        // Retry download via proxy with remember = true persists consent and succeeds.
+        vm.retryWithProxy(rememberConsent = true); dispatcher.scheduler.runCurrent()
+        assertEquals(listOf(UpdateRoute.DIRECT_ONLY, UpdateRoute.PROXY_ONLY), repository.downloadRoutes)
+        assertEquals(UpdatePhase.READY, vm.state.value.phase)
+        assertTrue(repository.isProxyConsentRemembered)
+
+        // Subsequent fresh check uses DIRECT_THEN_PROXY automatically because user explicitly remembered consent.
+        vm.check(); dispatcher.scheduler.runCurrent()
+        assertEquals(UpdateRoute.DIRECT_THEN_PROXY, repository.checkRoutes.last())
+        assertEquals(UpdatePhase.AVAILABLE, vm.state.value.phase)
+    }
+
+    @Test fun proxyRetryFailureAndNonConnectivityErrorsDoNotOfferProxyPrompt() {
+        val repository = FakeRepository().apply {
+            latest = { throw UpdateException(UpdateFailure.NETWORK) }
+        }
+        val vm = model(repository)
+        vm.check(); dispatcher.scheduler.runCurrent()
+        assertTrue(vm.state.value.proxyConsentRequired)
+
+        vm.retryWithProxy(rememberConsent = false); dispatcher.scheduler.runCurrent()
+        assertEquals(UpdatePhase.ERROR, vm.state.value.phase)
+        assertFalse(vm.state.value.proxyConsentRequired)
+
+        for (nonProxyFailure in listOf(
+            UpdateFailure.NO_RELEASE,
+            UpdateFailure.INVALID_RELEASE,
+            UpdateFailure.STORAGE,
+            UpdateFailure.SIGNATURE,
+        )) {
+            val repo = FakeRepository().apply { latest = { throw UpdateException(nonProxyFailure) } }
+            val testVm = model(repo)
+            testVm.check(); dispatcher.scheduler.runCurrent()
+            assertEquals(UpdatePhase.ERROR, testVm.state.value.phase)
+            assertFalse("Must not offer proxy for $nonProxyFailure", testVm.state.value.proxyConsentRequired)
+        }
     }
 }

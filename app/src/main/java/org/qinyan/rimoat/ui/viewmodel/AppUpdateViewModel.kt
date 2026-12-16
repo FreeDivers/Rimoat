@@ -17,6 +17,7 @@ import org.qinyan.rimoat.data.update.ReleaseVersion
 import org.qinyan.rimoat.data.update.UpdateException
 import org.qinyan.rimoat.data.update.UpdateFailure
 import org.qinyan.rimoat.data.update.UpdateRepository
+import org.qinyan.rimoat.data.update.UpdateRoute
 
 internal enum class UpdatePhase {
     CLOSED, CHECKING, CURRENT, AVAILABLE, DOWNLOADING, READY, PERMISSION, WAITING_PERMISSION,
@@ -44,6 +45,8 @@ internal data class AppUpdateState(
     val failure: UpdateFailure? = null,
     val errorStage: UpdateErrorStage? = failure?.defaultErrorStage(),
     val minimized: Boolean = false,
+    val proxyConsentRequired: Boolean = false,
+    val proxyHosts: List<String> = emptyList(),
 )
 
 internal class AppUpdateViewModel(
@@ -74,12 +77,17 @@ internal class AppUpdateViewModel(
     }
 
     fun check() {
+        val route = if (repository.isProxyConsentRemembered) UpdateRoute.DIRECT_THEN_PROXY else UpdateRoute.DIRECT_ONLY
+        startCheck(route)
+    }
+
+    private fun startCheck(route: UpdateRoute) {
         cancel()
         val request = generation
         mutableState.value = AppUpdateState(UpdatePhase.CHECKING)
         operation = viewModelScope.launch {
             try {
-                val release = withTimeout(30_000) { repository.latestRelease() }
+                val release = withTimeout(30_000) { repository.latestRelease(route) }
                 val installed = ReleaseVersion.parse(installedVersion) ?: throw UpdateException(UpdateFailure.INVALID_RELEASE)
                 val latest = ReleaseVersion.parse(release.tag) ?: throw UpdateException(UpdateFailure.INVALID_RELEASE)
                 if (request == generation) mutableState.value = AppUpdateState(
@@ -87,12 +95,12 @@ internal class AppUpdateViewModel(
                     release = release,
                 )
             } catch (_: TimeoutCancellationException) {
-                fail(UpdateFailure.CHECK_TIMEOUT, request, UpdateErrorStage.CHECK)
+                fail(UpdateFailure.CHECK_TIMEOUT, request, UpdateErrorStage.CHECK, route)
             } catch (_: SocketTimeoutException) {
-                fail(UpdateFailure.CHECK_TIMEOUT, request, UpdateErrorStage.CHECK)
+                fail(UpdateFailure.CHECK_TIMEOUT, request, UpdateErrorStage.CHECK, route)
             } catch (cancelled: CancellationException) { throw cancelled
             } catch (error: Exception) {
-                fail((error as? UpdateException)?.failure ?: UpdateFailure.NETWORK, request, UpdateErrorStage.CHECK)
+                fail((error as? UpdateException)?.failure ?: UpdateFailure.NETWORK, request, UpdateErrorStage.CHECK, route)
             }
         }
     }
@@ -102,23 +110,38 @@ internal class AppUpdateViewModel(
         if (current.phase !in setOf(UpdatePhase.AVAILABLE, UpdatePhase.ERROR)) return
         val release = current.release ?: return
         if (release.asset == null) {
-            mutableState.value = current.copy(failure = UpdateFailure.NO_APK, errorStage = UpdateErrorStage.DOWNLOAD)
+            mutableState.value = current.copy(
+                failure = UpdateFailure.NO_APK,
+                errorStage = UpdateErrorStage.DOWNLOAD,
+                proxyConsentRequired = false,
+                proxyHosts = emptyList(),
+            )
             return
         }
+        val route = if (repository.isProxyConsentRemembered) UpdateRoute.DIRECT_THEN_PROXY else UpdateRoute.DIRECT_ONLY
+        startDownload(release, route)
+    }
+
+    private fun startDownload(release: AppRelease, route: UpdateRoute) {
+        val asset = release.asset ?: return
+        val current = state.value
         val request = ++generation
         operation?.cancel()
         mutableState.value = current.copy(
             phase = UpdatePhase.DOWNLOADING,
+            release = release,
             failure = null,
             errorStage = null,
             downloadedBytes = 0,
-            totalBytes = release.asset.size,
+            totalBytes = asset.size,
             minimized = false,
+            proxyConsentRequired = false,
+            proxyHosts = emptyList(),
         )
         operation = viewModelScope.launch {
             try {
                 var lastPercent = -1
-                val file = repository.download(release) { bytes, total ->
+                val file = repository.download(release, route) { bytes, total ->
                     val percent = if (total > 0) (bytes.toDouble() * 100 / total).toInt() else 0
                     if (percent != lastPercent) {
                         lastPercent = percent
@@ -139,8 +162,21 @@ internal class AppUpdateViewModel(
                 } else {
                     UpdateErrorStage.DOWNLOAD
                 }
-                fail(failure, request, stage)
+                fail(failure, request, stage, route)
             }
+        }
+    }
+
+    fun retryWithProxy(rememberConsent: Boolean = false) {
+        val current = state.value
+        if (current.phase != UpdatePhase.ERROR || !current.proxyConsentRequired) return
+        if (rememberConsent) {
+            repository.setProxyConsentRemembered(true)
+        }
+        if (current.errorStage == UpdateErrorStage.DOWNLOAD && current.release?.asset != null) {
+            startDownload(current.release, UpdateRoute.PROXY_ONLY)
+        } else {
+            startCheck(UpdateRoute.PROXY_ONLY)
         }
     }
 
@@ -204,9 +240,27 @@ internal class AppUpdateViewModel(
         mutableState.value = AppUpdateState()
     }
 
-    private fun fail(failure: UpdateFailure, request: Int, stage: UpdateErrorStage) {
+    private fun fail(failure: UpdateFailure, request: Int, stage: UpdateErrorStage, route: UpdateRoute) {
         if (generation == request) {
-            mutableState.value = state.value.copy(phase = UpdatePhase.ERROR, failure = failure, errorStage = stage)
+            val offerProxy = route == UpdateRoute.DIRECT_ONLY &&
+                failure in PROXY_CONSENT_FAILURES &&
+                repository.proxyHosts.isNotEmpty()
+            mutableState.value = state.value.copy(
+                phase = UpdatePhase.ERROR,
+                failure = failure,
+                errorStage = stage,
+                proxyConsentRequired = offerProxy,
+                proxyHosts = if (offerProxy) repository.proxyHosts else emptyList(),
+            )
         }
+    }
+
+    companion object {
+        private val PROXY_CONSENT_FAILURES = setOf(
+            UpdateFailure.CHECK_TIMEOUT,
+            UpdateFailure.NETWORK,
+            UpdateFailure.RATE_LIMIT,
+            UpdateFailure.DOWNLOAD,
+        )
     }
 }

@@ -80,8 +80,8 @@ class AppUpdateRoborazziTest {
         val response = CompletableDeferred<AppRelease>()
         val repo = object : UpdateRepository {
             override val installedVersion = "1.1.0"
-            override suspend fun latestRelease() = response.await()
-            override suspend fun download(release: AppRelease, progress: (Long, Long) -> Unit): File {
+            override suspend fun latestRelease(route: UpdateRoute) = response.await()
+            override suspend fun download(release: AppRelease, route: UpdateRoute, progress: (Long, Long) -> Unit): File {
                 progress(8 * 1048576, 32 * 1048576)
                 awaitCancellation()
             }
@@ -357,8 +357,8 @@ class AppUpdateRoborazziTest {
         val downloadGate = CompletableDeferred<File>()
         val repo = object : UpdateRepository {
             override val installedVersion = "1.1.0"
-            override suspend fun latestRelease() = release
-            override suspend fun download(release: AppRelease, progress: (Long, Long) -> Unit): File {
+            override suspend fun latestRelease(route: UpdateRoute) = release
+            override suspend fun download(release: AppRelease, route: UpdateRoute, progress: (Long, Long) -> Unit): File {
                 progress(8L * 1048576, 32L * 1048576)
                 return downloadGate.await()
             }
@@ -476,8 +476,8 @@ class AppUpdateRoborazziTest {
         RuntimeEnvironment.setFontScale(2f)
         val repo = object : UpdateRepository {
             override val installedVersion = "1.1.0"
-            override suspend fun latestRelease() = release
-            override suspend fun download(release: AppRelease, progress: (Long, Long) -> Unit): File {
+            override suspend fun latestRelease(route: UpdateRoute) = release
+            override suspend fun download(release: AppRelease, route: UpdateRoute, progress: (Long, Long) -> Unit): File {
                 progress(8L * 1048576, 32L * 1048576)
                 awaitCancellation()
             }
@@ -533,8 +533,8 @@ class AppUpdateRoborazziTest {
         var shouldFail = false
         val repo = object : UpdateRepository {
             override val installedVersion = "1.1.0"
-            override suspend fun latestRelease() = release
-            override suspend fun download(release: AppRelease, progress: (Long, Long) -> Unit): File {
+            override suspend fun latestRelease(route: UpdateRoute) = release
+            override suspend fun download(release: AppRelease, route: UpdateRoute, progress: (Long, Long) -> Unit): File {
                 progress(8L * 1048576, 32L * 1048576)
                 if (shouldFail) {
                     errorGate.await()
@@ -623,8 +623,8 @@ class AppUpdateRoborazziTest {
         val file = File.createTempFile("release-test-", ".apk", directory).apply { writeBytes(byteArrayOf(1)) }
         val repo = object : UpdateRepository {
             override val installedVersion = "1.1.0"
-            override suspend fun latestRelease(): AppRelease = error("Must reuse downloaded APK")
-            override suspend fun download(release: AppRelease, progress: (Long, Long) -> Unit): File = error("Must reuse downloaded APK")
+            override suspend fun latestRelease(route: UpdateRoute): AppRelease = error("Must reuse downloaded APK")
+            override suspend fun download(release: AppRelease, route: UpdateRoute, progress: (Long, Long) -> Unit): File = error("Must reuse downloaded APK")
         }
         val vm = AppUpdateViewModel(repo, SavedStateHandle(mapOf("update_apk" to file.absolutePath,
             "update_tag" to "v1.2.0", "update_waiting" to true))).also { stores.put("update", it) }
@@ -655,6 +655,140 @@ class AppUpdateRoborazziTest {
             compose.onNodeWithText(text(R.string.update_install)).assertIsDisplayed()
             capture("installer_returned")
         } finally { file.delete() }
+    }
+
+    @Test fun explicitProxyConsentDialogShowsHostsTogglesRememberAndRetriesViaProxy() {
+        val routes = mutableListOf<UpdateRoute>()
+        var remembered = false
+        val repo = object : UpdateRepository {
+            override val installedVersion = "1.1.0"
+            override val isProxyConsentRemembered: Boolean get() = remembered
+            override fun setProxyConsentRemembered(value: Boolean) { remembered = value }
+            override suspend fun latestRelease(route: UpdateRoute): AppRelease {
+                routes += route
+                if (route == UpdateRoute.DIRECT_ONLY) throw UpdateException(UpdateFailure.NETWORK)
+                return release
+            }
+            override suspend fun download(release: AppRelease, route: UpdateRoute, progress: (Long, Long) -> Unit): File =
+                error("unused")
+        }
+        val vm = AppUpdateViewModel(repo).also { stores.put("update_proxy_light", it) }
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            IrRemoteTheme(darkTheme = false, dynamicColor = false) { AppUpdateHost(vm) }
+        }
+        settle()
+        compose.runOnIdle { vm.check() }
+        compose.waitUntil(5_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            vm.state.value.phase == UpdatePhase.ERROR
+        }
+        settle()
+
+        assertEquals(listOf(UpdateRoute.DIRECT_ONLY), routes)
+        assertTrue(vm.state.value.proxyConsentRequired)
+        compose.onNodeWithText(text(R.string.update_title_error_check)).assertIsDisplayed()
+        compose.onNodeWithText(text(R.string.update_error_network)).assertIsDisplayed()
+        compose.onNodeWithText(text(R.string.update_proxy_prompt_message)).assertIsDisplayed()
+        compose.onNodeWithTag("update_proxy_hosts").assertTextContains("gh-proxy.com", substring = true)
+        compose.onNodeWithTag("update_proxy_hosts").assertTextContains("gh-proxy.org", substring = true)
+        val rememberRow = compose.onNode(isToggleable() and hasText(text(R.string.update_proxy_remember)))
+        rememberRow.assertIsOff()
+        compose.onNodeWithText(text(R.string.update_proxy_retry_action)).assertIsDisplayed()
+        capture("proxy_consent_light")
+
+        rememberRow.performClick()
+        settle()
+        rememberRow.assertIsOn()
+        capture("proxy_consent_light_checked")
+
+        compose.onNodeWithText(text(R.string.update_proxy_retry_action)).performClick()
+        compose.waitUntil(5_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            vm.state.value.phase == UpdatePhase.AVAILABLE
+        }
+        settle()
+        assertEquals(listOf(UpdateRoute.DIRECT_ONLY, UpdateRoute.PROXY_ONLY), routes)
+        assertTrue(remembered)
+        compose.onNodeWithText(text(R.string.update_title_available)).assertIsDisplayed()
+    }
+
+    @Test @Config(qualifiers = "en-w411dp-h891dp-night-mdpi")
+    fun explicitProxyConsentDialogDarkTheme() {
+        var retriedRemember: Boolean? = null
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            IrRemoteTheme(darkTheme = true, dynamicColor = false) {
+                AppUpdateDialog(
+                    state = AppUpdateState(
+                        phase = UpdatePhase.ERROR,
+                        failure = UpdateFailure.RATE_LIMIT,
+                        errorStage = UpdateErrorStage.CHECK,
+                        proxyConsentRequired = true,
+                        proxyHosts = AppUpdateRepository.PROXY_HOSTS,
+                    ),
+                    installedVersion = "1.1.0",
+                    onCancel = {},
+                    onCheck = {},
+                    onDownload = {},
+                    onInstall = {},
+                    onPermission = {},
+                    onRetryWithProxy = { retriedRemember = it },
+                )
+            }
+        }
+        settle()
+        compose.onNodeWithText(text(R.string.update_title_error_check)).assertIsDisplayed()
+        compose.onNodeWithText(text(R.string.update_error_rate_limit)).assertIsDisplayed()
+        compose.onNodeWithText(text(R.string.update_proxy_prompt_message)).assertIsDisplayed()
+        compose.onNodeWithTag("update_proxy_hosts").assertTextContains("gh-proxy.com", substring = true)
+        compose.onNodeWithTag("update_proxy_hosts").assertTextContains("gh-proxy.org", substring = true)
+        compose.onNode(isToggleable() and hasText(text(R.string.update_proxy_remember))).assertIsOff()
+        capture("proxy_consent_dark_en")
+
+        compose.onNodeWithText(text(R.string.update_proxy_retry_action)).performClick()
+        settle()
+        assertEquals(false, retriedRemember)
+    }
+
+    @Test @Config(qualifiers = "en-w320dp-h640dp-mdpi")
+    fun explicitProxyConsentDialogNarrowLargeTextKeepsActionsReachable() {
+        RuntimeEnvironment.setFontScale(2f)
+        var retriedRemember: Boolean? = null
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                AppUpdateDialog(
+                    state = AppUpdateState(
+                        phase = UpdatePhase.ERROR,
+                        failure = UpdateFailure.CHECK_TIMEOUT,
+                        errorStage = UpdateErrorStage.CHECK,
+                        proxyConsentRequired = true,
+                        proxyHosts = AppUpdateRepository.PROXY_HOSTS,
+                    ),
+                    installedVersion = "1.1.0",
+                    onCancel = {},
+                    onCheck = {},
+                    onDownload = {},
+                    onInstall = {},
+                    onPermission = {},
+                    onRetryWithProxy = { retriedRemember = it },
+                )
+            }
+        }
+        assertEquals(2f, app.resources.configuration.fontScale, 0f)
+        settle()
+        compose.onNodeWithText(text(R.string.update_proxy_retry_action)).assertIsDisplayed()
+        compose.onNodeWithText(text(R.string.cancel)).assertIsDisplayed()
+        compose.mainClock.autoAdvance = true
+        val rememberRow = compose.onNode(isToggleable() and hasText(text(R.string.update_proxy_remember)))
+        rememberRow.performScrollTo().performClick()
+        compose.waitForIdle()
+        rememberRow.assertIsOn()
+        capture("proxy_consent_large_text")
+        compose.onNodeWithText(text(R.string.update_proxy_retry_action)).performClick()
+        compose.waitForIdle()
+        assertEquals(true, retriedRemember)
     }
 
     private class TestInstallerRegistry : ActivityResultRegistryOwner {

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="update_proxy_prompt_message">Direct connection to GitHub failed. You can retry this request through a third-party proxy mirror. Only the update request is routed through the listed hosts, and APK integrity and signature are still verified locally.</string>
+    <string name="update_proxy_hosts_label">Third-party proxy domains</string>
+    <string name="update_proxy_remember">Remember authorization when direct GitHub fails</string>
+    <string name="update_proxy_retry_action">Retry via proxy mirror</string>
+</resources>
