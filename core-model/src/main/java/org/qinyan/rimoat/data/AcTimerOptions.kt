@@ -18,7 +18,7 @@ object AcTimerOptions {
         put(657, (60..1380 step 60).toList())
         put(660, (60..720 step 60).toList())
         put(667, (60..1440).toList())
-        // NativeAcEncoder restores the hour field for protocol 670.
+        // Protocol 670 encodes full 0..1440-minute timer schedules in pure Kotlin.
         put(670, minute)
         put(671, (15..1440 step 15).toList())
         put(673, (60..420 step 60).toList())

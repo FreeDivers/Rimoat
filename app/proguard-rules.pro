@@ -1,6 +1,3 @@
-# JNI uses these exact class/method names from ac_encoder.cpp.
--keep class org.qinyan.rimoat.data.NativeAcEncoder { *; }
-
 # Room constructs generated database implementations by reflection.
 -keep class androidx.work.impl.WorkDatabase_Impl {
     public <init>();

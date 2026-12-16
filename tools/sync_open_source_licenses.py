@@ -246,7 +246,23 @@ PROTOCOL_REFERENCE_ENTRIES: tuple[dict, ...] = (
 # Entries may set "license" to any key in STANDARD_LICENSE_SPECS (e.g. "LGPL-2.1-or-later",
 # "GPL-3.0-or-later", "CC0-1.0") and optionally provide "notice_header" to prepend upstream
 # copyright lines ahead of the verified full standard license text.
-UPSTREAM_ATTRIBUTION_ENTRIES: tuple[dict, ...] = ()
+UPSTREAM_ATTRIBUTION_ENTRIES: tuple[dict, ...] = (
+    {
+        "id": "reference:crankyoldgit/IRremoteESP8266",
+        "name": "IRremoteESP8266",
+        "version": "2.8.6",
+        "license": "LGPL-2.1-or-later",
+        "licenseUrl": "https://github.com/crankyoldgit/IRremoteESP8266/blob/master/LICENSE.txt",
+        "debugOnly": False,
+        "notice_header": (
+            "IRremoteESP8266 Air-Conditioner Protocol Bitfield & Checksum Specifications\n"
+            "Copyright (c) 2015-2024 David Conran (crankyoldgit), Sebastien Warin, Mark Szabo,\n"
+            "Ken Shirriff, and IRremoteESP8266 contributors.\n"
+            "Source: https://github.com/crankyoldgit/IRremoteESP8266\n"
+            "Licensed under the GNU Lesser General Public License v2.1 or (at your option) any later version."
+        ),
+    },
+)
 
 DOCUMENT_TEXTS: dict[str, str] = {
     "apache_2_0": APACHE_2_0_TEXT,

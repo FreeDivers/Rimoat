@@ -29,7 +29,6 @@ android {
     compileSdk {
         version = release(37) { minorApiLevel = 1 }
     }
-    ndkVersion = "27.2.12479018"
 
     defaultConfig {
         applicationId = "org.qinyan.rimoat"
@@ -39,11 +38,6 @@ android {
         versionName = "2.2.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        val requestedAbis = providers.gradleProperty("abiFilters")
-            .map { value -> value.split(',').map(String::trim).filter(String::isNotEmpty) }
-            .orElse(listOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86"))
-            .get()
-        ndk { abiFilters += requestedAbis }
     }
 
     buildFeatures {
@@ -53,12 +47,6 @@ android {
     bundle {
         language {
             enableSplit = false
-        }
-    }
-    externalNativeBuild {
-        cmake {
-            path = file("src/main/cpp/CMakeLists.txt")
-            version = "3.22.1"
         }
     }
 

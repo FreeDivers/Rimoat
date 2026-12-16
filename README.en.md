@@ -52,21 +52,21 @@
 
 Rimoat is structured as an offline-first 11-module layered Android project (see [settings.gradle.kts](settings.gradle.kts), with layer boundaries enforced by `ModuleBoundaryTest`):
 
-- **Core layers** (strictly bottom-up dependencies): `:core-model` (domain models and pure JVM unit tests), `:core-i18n` (localized string resources and formatting), `:core-ir` (built-in/USB/serial/audio transmitters and IR receiver learning), `:core-data` (Room database, offline catalog queries, backup/undo, and command execution), and `:core-ui` (MD3E theme tokens, motion primitives, and shared components).
+- **Core layers** (strictly bottom-up dependencies): `:core-model` (domain models and pure JVM unit tests), `:core-i18n` (localized string resources and formatting), `:core-ir` (built-in/USB/serial/audio transmitters and IR receiver learning), `:core-data` (Room database, offline catalog queries, pure-Kotlin parametric AC protocol engine, backup/undo, and command execution), and `:core-ui` (MD3E theme tokens, motion primitives, and shared components).
 - **Feature layers** (depend only on core layers, isolated from each other): `:feature-home` (library, search, and cascading filters), `:feature-control` (remote/AC panels, AC state calibration, and single-button repair), `:feature-pairing` (offline catalog code matching and recommendation), `:feature-learning` (custom remote learning wizard), and `:feature-widget` (Jetpack Glance home screen widgets and configuration).
-- **Application entry**: `:app` (Koin dependency graph in `AppModules`, `MainActivity`, Navigation 3 `AppNavHost`, Settings, launcher shortcuts, offline assets under `app/src/main/assets/`, native `cpp/`, and integration/Roborazzi tests).
+- **Application entry**: `:app` (Koin dependency graph in `AppModules`, `MainActivity`, Navigation 3 `AppNavHost`, Settings, launcher shortcuts, offline assets under `app/src/main/assets/`, and integration/Roborazzi tests).
 
 Remotes, rooms, bundled IR catalogs, and preferences are stored 100% locally offline on the device with no cloud account, telemetry, or background uploads. The `INTERNET` and `REQUEST_INSTALL_PACKAGES` permissions are used solely when you manually trigger **Check for updates** in Settings to fetch and install GitHub Releases (direct GitHub connection only by default; third-party proxy mirrors are never contacted unless a direct connection fails and you explicitly confirm them in the update dialog):
 
 - **Room database (`rimoat.db`, WAL mode)**: authoritative store for remotes, trash, rooms, and storage metadata; legacy file-based JSON data is migrated atomically once via `LegacyJsonToRoomMigrator`.
-- **Bundled read-only offline catalogs**: `catalog_v1.db`, `ac_states.db`, `ac_index.json`, and `ac_features.json` under `app/src/main/assets/` (`.db` and `.so` binaries tracked via Git LFS).
+- **Bundled read-only offline catalogs**: `catalog_v1.db` (tracked via Git LFS), `ac_index.json`, and `ac_features.json` under `app/src/main/assets/`, paired with the pure-Kotlin parametric AC protocol engine in `:core-data` covering all 101 AC protocols, timer schedules, and extended state actions offline.
 - **JSON files & lightweight preferences**: external backups (`RemoteBackup` JSON v2 with import-parity export preflight, plus Flipper `.ir` / Pronto Hex / LIRC exchange), import undo snapshots (`migration/before-import.json`), append-only command journal (`remote-commands.json` + `.log`), widget bindings (`widgets.json`), serial IR settings (`serial_ir.json`), learning drafts (`wizard-drafts/`), and `SharedPreferences` (theme/portable prefs, cold-start launch, touchpad, transmitter/USB policy, and Android ≤12 language).
 
 See [DESIGN.md](DESIGN.md) for UI/widget guidelines and [docs/USB_IR_PROTOCOLS.md](docs/USB_IR_PROTOCOLS.md) for external USB/serial IR protocol details.
 
 ## Build & Verification
 
-Building requires JDK 21, Android SDK (`compileSdk 37.1`, `minSdk 24`, `targetSdk 35`), NDK `27.2.12479018`, CMake `3.22.1`, and Git LFS assets (`git lfs pull`). On Windows, replace `./gradlew` with `.\gradlew.bat`:
+Building requires JDK 21, Android SDK (`compileSdk 37.1`, `minSdk 24`, `targetSdk 35`), and Git LFS assets (`git lfs pull`). On Windows, replace `./gradlew` with `.\gradlew.bat`:
 
 ```bash
 # Build Debug APK
