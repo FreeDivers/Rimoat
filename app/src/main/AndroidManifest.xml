@@ -49,17 +49,14 @@
         <receiver android:name=".widget.SingleRemoteWidgetReceiver" android:exported="false" android:label="@string/widget_single_name">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_single_info" />
-            <meta-data android:name="org.qinyan.rimoat.widget.hidden" android:resource="@xml/widget_single_info_hidden" />
         </receiver>
         <receiver android:name=".widget.RemotePanelWidgetReceiver" android:exported="false" android:label="@string/widget_panel_name">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_panel_info" />
-            <meta-data android:name="org.qinyan.rimoat.widget.hidden" android:resource="@xml/widget_panel_info_hidden" />
         </receiver>
         <receiver android:name=".widget.DeviceStatusWidgetReceiver" android:exported="false" android:label="@string/widget_status_name">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_status_info" />
-            <meta-data android:name="org.qinyan.rimoat.widget.hidden" android:resource="@xml/widget_status_info_hidden" />
         </receiver>
 
         <receiver
@@ -75,80 +72,55 @@
                 android:resource="@xml/device_filter" />
         </receiver>
 
-        <!-- BEGIN generated localized widget receivers -->
-        <receiver android:name=".widget.EnSingleRemoteWidgetReceiver" android:enabled="@bool/widget_localized_picker_supported" android:exported="false" android:label="@string/widget_picker_en_single_name">
+        <!-- Legacy locale-specific widget receivers kept hidden from picker so existing bindings remain active -->
+        <receiver android:name=".widget.EnSingleRemoteWidgetReceiver" android:enabled="@bool/widget_localized_picker_supported" android:exported="false" android:label="@string/widget_single_name">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
-            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_single_info_en_hidden" />
-            <meta-data android:name="org.qinyan.rimoat.widget.visible" android:resource="@xml/widget_single_info_en" />
-            <meta-data android:name="org.qinyan.rimoat.widget.hidden" android:resource="@xml/widget_single_info_en_hidden" />
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_single_info_hidden" />
         </receiver>
-        <receiver android:name=".widget.EnRemotePanelWidgetReceiver" android:enabled="@bool/widget_localized_picker_supported" android:exported="false" android:label="@string/widget_picker_en_panel_name">
+        <receiver android:name=".widget.EnRemotePanelWidgetReceiver" android:enabled="@bool/widget_localized_picker_supported" android:exported="false" android:label="@string/widget_panel_name">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
-            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_panel_info_en_hidden" />
-            <meta-data android:name="org.qinyan.rimoat.widget.visible" android:resource="@xml/widget_panel_info_en" />
-            <meta-data android:name="org.qinyan.rimoat.widget.hidden" android:resource="@xml/widget_panel_info_en_hidden" />
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_panel_info_hidden" />
         </receiver>
-        <receiver android:name=".widget.EnDeviceStatusWidgetReceiver" android:enabled="@bool/widget_localized_picker_supported" android:exported="false" android:label="@string/widget_picker_en_status_name">
+        <receiver android:name=".widget.EnDeviceStatusWidgetReceiver" android:enabled="@bool/widget_localized_picker_supported" android:exported="false" android:label="@string/widget_status_name">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
-            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_status_info_en_hidden" />
-            <meta-data android:name="org.qinyan.rimoat.widget.visible" android:resource="@xml/widget_status_info_en" />
-            <meta-data android:name="org.qinyan.rimoat.widget.hidden" android:resource="@xml/widget_status_info_en_hidden" />
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_status_info_hidden" />
         </receiver>
-        <receiver android:name=".widget.JaSingleRemoteWidgetReceiver" android:enabled="@bool/widget_localized_picker_supported" android:exported="false" android:label="@string/widget_picker_ja_single_name">
+        <receiver android:name=".widget.JaSingleRemoteWidgetReceiver" android:enabled="@bool/widget_localized_picker_supported" android:exported="false" android:label="@string/widget_single_name">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
-            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_single_info_ja_hidden" />
-            <meta-data android:name="org.qinyan.rimoat.widget.visible" android:resource="@xml/widget_single_info_ja" />
-            <meta-data android:name="org.qinyan.rimoat.widget.hidden" android:resource="@xml/widget_single_info_ja_hidden" />
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_single_info_hidden" />
         </receiver>
-        <receiver android:name=".widget.JaRemotePanelWidgetReceiver" android:enabled="@bool/widget_localized_picker_supported" android:exported="false" android:label="@string/widget_picker_ja_panel_name">
+        <receiver android:name=".widget.JaRemotePanelWidgetReceiver" android:enabled="@bool/widget_localized_picker_supported" android:exported="false" android:label="@string/widget_panel_name">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
-            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_panel_info_ja_hidden" />
-            <meta-data android:name="org.qinyan.rimoat.widget.visible" android:resource="@xml/widget_panel_info_ja" />
-            <meta-data android:name="org.qinyan.rimoat.widget.hidden" android:resource="@xml/widget_panel_info_ja_hidden" />
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_panel_info_hidden" />
         </receiver>
-        <receiver android:name=".widget.JaDeviceStatusWidgetReceiver" android:enabled="@bool/widget_localized_picker_supported" android:exported="false" android:label="@string/widget_picker_ja_status_name">
+        <receiver android:name=".widget.JaDeviceStatusWidgetReceiver" android:enabled="@bool/widget_localized_picker_supported" android:exported="false" android:label="@string/widget_status_name">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
-            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_status_info_ja_hidden" />
-            <meta-data android:name="org.qinyan.rimoat.widget.visible" android:resource="@xml/widget_status_info_ja" />
-            <meta-data android:name="org.qinyan.rimoat.widget.hidden" android:resource="@xml/widget_status_info_ja_hidden" />
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_status_info_hidden" />
         </receiver>
-        <receiver android:name=".widget.HansSingleRemoteWidgetReceiver" android:enabled="@bool/widget_localized_picker_supported" android:exported="false" android:label="@string/widget_picker_hans_single_name">
+        <receiver android:name=".widget.HansSingleRemoteWidgetReceiver" android:enabled="@bool/widget_localized_picker_supported" android:exported="false" android:label="@string/widget_single_name">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
-            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_single_info_hans_hidden" />
-            <meta-data android:name="org.qinyan.rimoat.widget.visible" android:resource="@xml/widget_single_info_hans" />
-            <meta-data android:name="org.qinyan.rimoat.widget.hidden" android:resource="@xml/widget_single_info_hans_hidden" />
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_single_info_hidden" />
         </receiver>
-        <receiver android:name=".widget.HansRemotePanelWidgetReceiver" android:enabled="@bool/widget_localized_picker_supported" android:exported="false" android:label="@string/widget_picker_hans_panel_name">
+        <receiver android:name=".widget.HansRemotePanelWidgetReceiver" android:enabled="@bool/widget_localized_picker_supported" android:exported="false" android:label="@string/widget_panel_name">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
-            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_panel_info_hans_hidden" />
-            <meta-data android:name="org.qinyan.rimoat.widget.visible" android:resource="@xml/widget_panel_info_hans" />
-            <meta-data android:name="org.qinyan.rimoat.widget.hidden" android:resource="@xml/widget_panel_info_hans_hidden" />
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_panel_info_hidden" />
         </receiver>
-        <receiver android:name=".widget.HansDeviceStatusWidgetReceiver" android:enabled="@bool/widget_localized_picker_supported" android:exported="false" android:label="@string/widget_picker_hans_status_name">
+        <receiver android:name=".widget.HansDeviceStatusWidgetReceiver" android:enabled="@bool/widget_localized_picker_supported" android:exported="false" android:label="@string/widget_status_name">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
-            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_status_info_hans_hidden" />
-            <meta-data android:name="org.qinyan.rimoat.widget.visible" android:resource="@xml/widget_status_info_hans" />
-            <meta-data android:name="org.qinyan.rimoat.widget.hidden" android:resource="@xml/widget_status_info_hans_hidden" />
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_status_info_hidden" />
         </receiver>
-        <receiver android:name=".widget.HantSingleRemoteWidgetReceiver" android:enabled="@bool/widget_localized_picker_supported" android:exported="false" android:label="@string/widget_picker_hant_single_name">
+        <receiver android:name=".widget.HantSingleRemoteWidgetReceiver" android:enabled="@bool/widget_localized_picker_supported" android:exported="false" android:label="@string/widget_single_name">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
-            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_single_info_hant_hidden" />
-            <meta-data android:name="org.qinyan.rimoat.widget.visible" android:resource="@xml/widget_single_info_hant" />
-            <meta-data android:name="org.qinyan.rimoat.widget.hidden" android:resource="@xml/widget_single_info_hant_hidden" />
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_single_info_hidden" />
         </receiver>
-        <receiver android:name=".widget.HantRemotePanelWidgetReceiver" android:enabled="@bool/widget_localized_picker_supported" android:exported="false" android:label="@string/widget_picker_hant_panel_name">
+        <receiver android:name=".widget.HantRemotePanelWidgetReceiver" android:enabled="@bool/widget_localized_picker_supported" android:exported="false" android:label="@string/widget_panel_name">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
-            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_panel_info_hant_hidden" />
-            <meta-data android:name="org.qinyan.rimoat.widget.visible" android:resource="@xml/widget_panel_info_hant" />
-            <meta-data android:name="org.qinyan.rimoat.widget.hidden" android:resource="@xml/widget_panel_info_hant_hidden" />
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_panel_info_hidden" />
         </receiver>
-        <receiver android:name=".widget.HantDeviceStatusWidgetReceiver" android:enabled="@bool/widget_localized_picker_supported" android:exported="false" android:label="@string/widget_picker_hant_status_name">
+        <receiver android:name=".widget.HantDeviceStatusWidgetReceiver" android:enabled="@bool/widget_localized_picker_supported" android:exported="false" android:label="@string/widget_status_name">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
-            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_status_info_hant_hidden" />
-            <meta-data android:name="org.qinyan.rimoat.widget.visible" android:resource="@xml/widget_status_info_hant" />
-            <meta-data android:name="org.qinyan.rimoat.widget.hidden" android:resource="@xml/widget_status_info_hant_hidden" />
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_status_info_hidden" />
         </receiver>
-        <!-- END generated localized widget receivers -->
     </application>
 
 </manifest>

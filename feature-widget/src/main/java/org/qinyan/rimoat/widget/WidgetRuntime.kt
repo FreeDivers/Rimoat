@@ -18,6 +18,11 @@ import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
+data class PortableBackupRestoreResult(
+    val touchpadRemoteIdsRestored: Set<String>,
+    val widgetBindingsRestored: Int
+)
+
 data class WidgetFeedback(
     val text: UiText,
     val error: Boolean = false,
@@ -80,6 +85,11 @@ class WidgetRuntime(
         val is24HourFormat: Boolean
     )
 
+    private data class PendingWidgetAction(
+        val widgetId: Int,
+        val shortcut: WidgetShortcut
+    )
+
     val store = WidgetStore(File(app.filesDir, "widgets.json"))
     private val _state = MutableStateFlow(WidgetSnapshot())
     private val configuration = MutableStateFlow(readDisplayConfig())
@@ -89,12 +99,18 @@ class WidgetRuntime(
     private val sending = MutableStateFlow(false)
     private val ready = CompletableDeferred<Unit>()
     private val actionMutex = Mutex()
+    private val performLock = Any()
+    private var activeAction: PendingWidgetAction? = null
+    private var pendingAction: PendingWidgetAction? = null
     private val observationLock = Any()
     private val observationMutex = Mutex()
     private var observation: Job? = null
     private val actions = java.util.concurrent.ConcurrentHashMap<Int, Set<AcAction>>()
     private val cachedCommands = mutableMapOf<String, Pair<CommandCacheKey, List<WidgetCommand>>>()
     internal var nowMillis: () -> Long = System::currentTimeMillis
+    internal var performKeyPressHaptic: (android.content.Context) -> Unit = { context ->
+        org.qinyan.rimoat.ui.HapticHelper.performRemoteClick(context = context)
+    }
     internal var availableActionsForProtocol: suspend (Int) -> Set<AcAction> = acSignals::availableActions
         set(value) {
             field = value
@@ -281,6 +297,72 @@ class WidgetRuntime(
         updateWidget(id)
     }
 
+    suspend fun pruneDeletedRemotes(deletedRemoteIds: Set<String>): Boolean {
+        if (deletedRemoteIds.isEmpty()) return false
+        store.load()
+        val changed = store.pruneDeletedRemotes(deletedRemoteIds)
+        _feedback.update { current ->
+            current.filterValues { entry -> entry.shortcut?.remoteId !in deletedRemoteIds }
+        }
+        if (changed) {
+            _state.update { it.copy(configurations = store.configurations.value) }
+            requestUpdateAll()
+        }
+        return changed
+    }
+
+    suspend fun exportPortableBindings(validRemoteIds: Set<String>? = null): List<WidgetBindingSnapshot> {
+        store.load()
+        val activeIds = validRemoteIds ?: run {
+            repository.awaitLoaded()
+            repository.remotes.value.mapTo(HashSet()) { it.id }
+        }
+        return store.exportPortableBindings(activeIds)
+    }
+
+    suspend fun exportPortableBackup(
+        scope: BackupExportScope = BackupExportScope.Full(includePreferences = true),
+        preferences: PortablePreferences? = null
+    ): ValidatedBackupExport {
+        repository.awaitLoaded()
+        val activeIds = when (scope) {
+            is BackupExportScope.Full -> repository.remotes.value.mapTo(HashSet()) { it.id }
+            is BackupExportScope.SingleRemote -> setOf(scope.remoteId)
+            is BackupExportScope.Room -> repository.remotes.value.filter { it.room == scope.room }.mapTo(HashSet()) { it.id }
+            is BackupExportScope.Subset -> scope.remoteIds.toSet()
+        }
+        val effectivePreferences = if (scope.includePreferences || preferences != null) {
+            val base = preferences ?: repository.portablePreferences()
+            val filteredTouchpad = base.touchpadEnabledRemoteIds.filterTo(linkedSetOf()) { it in activeIds }
+            base.copy(touchpadEnabledRemoteIds = filteredTouchpad)
+        } else null
+        val bindings = exportPortableBindings(activeIds)
+        return repository.exportBackup(scope, effectivePreferences, bindings)
+    }
+
+    suspend fun restorePortableBackup(
+        backup: RemoteBackup,
+        validRemoteIds: Set<String>? = null
+    ): PortableBackupRestoreResult {
+        repository.awaitLoaded()
+        store.load()
+        val activeIds = validRemoteIds ?: repository.remotes.value.mapTo(HashSet()) { it.id }
+        val validTouchpadIds = backup.preferences?.touchpadEnabledRemoteIds
+            .orEmpty()
+            .filterTo(linkedSetOf()) { it in activeIds }
+        if (validTouchpadIds.isNotEmpty()) {
+            RemoteTouchpadPreferences.get(app).mergeEnabled(validTouchpadIds)
+        }
+        val restoredBindings = store.importPortableBindings(backup.widgetBindings, activeIds)
+        if (restoredBindings > 0) {
+            requestUpdateAll()
+        }
+        return PortableBackupRestoreResult(
+            touchpadRemoteIdsRestored = validTouchpadIds,
+            widgetBindingsRestored = restoredBindings
+        )
+    }
+
     suspend fun updateAll() {
         refreshEvaluationTime()
         updateAllWidgets()
@@ -332,14 +414,89 @@ class WidgetRuntime(
 
     suspend fun perform(widgetId: Int, shortcut: WidgetShortcut) {
         awaitReady()
-        if (!actionMutex.tryLock()) {
-            // Refresh the rejected instance so it reflects the active global busy state without queuing IR commands.
+        val requested = PendingWidgetAction(widgetId, shortcut)
+        val acquired = synchronized(performLock) {
+            val running = activeAction
+            if (running == null) {
+                activeAction = requested
+                true
+            } else {
+                // Keep at most one bounded follow-up tap on the same widget while active,
+                // skipping duplicate in-flight timer presets and cross-widget taps.
+                val sameWidget = running.widgetId == widgetId
+                val duplicateInFlightTimerPreset =
+                    running.shortcut == shortcut && shortcut.explicitTimerPresetMinutes() != null
+                if (sameWidget && !duplicateInFlightTimerPreset) {
+                    pendingAction = requested
+                }
+                false
+            }
+        }
+        if (!acquired) {
+            // Refresh the widget so it reflects the active global busy state while the single-step slot waits.
             updateWidget(widgetId)
             return
         }
         try {
+            actionMutex.lock()
+        } catch (e: CancellationException) {
+            synchronized(performLock) {
+                if (activeAction === requested) {
+                    activeAction = null
+                    pendingAction = null
+                }
+            }
+            throw e
+        }
+        var current = requested
+        val touchedWidgetIds = LinkedHashSet<Int>()
+        var clearedInLoop = false
+        try {
             sending.value = true
             _state.update { it.copy(sending = true) }
+            while (true) {
+                touchedWidgetIds += current.widgetId
+                val succeeded = executeSingleAction(current.widgetId, current.shortcut)
+                val next = synchronized(performLock) {
+                    if (!succeeded) {
+                        pendingAction = null
+                        activeAction = null
+                        clearedInLoop = true
+                        null
+                    } else {
+                        val buffered = pendingAction
+                        pendingAction = null
+                        activeAction = buffered
+                        if (buffered == null) clearedInLoop = true
+                        buffered
+                    }
+                }
+                if (next == null) break
+                if (next.widgetId != current.widgetId) {
+                    updateWidget(current.widgetId)
+                }
+                current = next
+            }
+        } finally {
+            if (!clearedInLoop) {
+                synchronized(performLock) {
+                    pendingAction = null
+                    activeAction = null
+                }
+            }
+            sending.value = false
+            _state.update { it.copy(sending = false) }
+            actionMutex.unlock()
+            withContext(NonCancellable) {
+                for (touchedId in touchedWidgetIds) {
+                    updateWidget(touchedId)
+                }
+            }
+        }
+    }
+
+    private suspend fun executeSingleAction(widgetId: Int, shortcut: WidgetShortcut): Boolean {
+        return try {
             val configuration = store.configurations.value[widgetId]
                 ?: throw UiTextException(UiText.Resource(R.string.widget_select_remote_first))
             if (shortcut !in configuration.shortcuts) {
@@ -385,6 +542,7 @@ class WidgetRuntime(
                 is WidgetShortcutIntent.TransmitAc,
                 is WidgetShortcutIntent.TransmitButton -> Unit
             }
+            performKeyPressHaptic(app)
             _feedback.update { it + (widgetId to WidgetFeedback(UiText.Resource(R.string.widget_sending), busy = true)) }
             updateWidget(widgetId)
             val validateBinding: suspend () -> Unit = {
@@ -397,14 +555,14 @@ class WidgetRuntime(
                     remoteId = profile.id,
                     command = executionIntent.command,
                     owner = "widget:$widgetId",
-                    rejectIfBusy = true,
+                    rejectIfBusy = false,
                     beforeTransmission = validateBinding
                 )
                 is WidgetShortcutIntent.TransmitButton -> commands.executeButton(
                     profile.id,
                     executionIntent.buttonId,
                     "widget:$widgetId",
-                    rejectIfBusy = true,
+                    rejectIfBusy = false,
                     beforeTransmission = validateBinding
                 )
                 is WidgetShortcutIntent.OpenTimerConfig,
@@ -416,20 +574,14 @@ class WidgetRuntime(
                     it + (widgetId to WidgetFeedback(warning, error = true, shortcut = shortcut, persistenceOnly = true))
                 } else it - widgetId
             }
+            result != null
         } catch (e: CancellationException) {
             _feedback.update { it + (widgetId to WidgetFeedback(UiText.Resource(R.string.widget_interrupted), error = true, shortcut = shortcut)) }
             throw e
-        }
-        catch (e: Exception) {
+        } catch (e: Exception) {
             val detail = e.toAppError(R.string.widget_send_failed).message
             _feedback.update { it + (widgetId to WidgetFeedback(detail, error = true, shortcut = shortcut)) }
-        } finally {
-            sending.value = false
-            _state.update { it.copy(sending = false) }
-            actionMutex.unlock()
-            withContext(NonCancellable) {
-                updateWidget(widgetId)
-            }
+            false
         }
     }
 }

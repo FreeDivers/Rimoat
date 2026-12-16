@@ -37,7 +37,27 @@ internal fun WidgetConfigurationScreen(widgets: WidgetRuntime, widgetId: Int, ki
     LaunchedEffect(widgetId) {
         widgets.awaitReady()
         widgets.refreshEvaluationTime()
-        if (draft == null) change(widgets.store.configurations.value[widgetId] ?: WidgetConfiguration(kind))
+        if (draft == null) {
+            val existing = widgets.store.configurations.value[widgetId]
+            if (existing != null) {
+                change(existing)
+            } else {
+                val currentSnapshot = widgets.state.value
+                val validIds = currentSnapshot.profiles.mapTo(HashSet()) { it.id }
+                val suggested = widgets.store.suggestedInitialConfiguration(kind, validIds)?.let { template ->
+                    val resolvedShortcuts = template.shortcuts.filter { shortcut ->
+                        val profile = currentSnapshot.profiles.firstOrNull { it.id == shortcut.remoteId }
+                        WidgetCommands.resolveCommand(
+                            profile = profile,
+                            choices = currentSnapshot.commands[shortcut.remoteId].orEmpty(),
+                            shortcut = shortcut
+                        ) != null
+                    }
+                    if (resolvedShortcuts.isNotEmpty()) template.copy(shortcuts = resolvedShortcuts) else null
+                }
+                change(suggested ?: WidgetConfiguration(kind))
+            }
+        }
     }
     val currentDraft = draft
     val previewDraft = if (snapshot.loaded && snapshot.profiles.isNotEmpty()) currentDraft else null

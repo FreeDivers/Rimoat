@@ -19,7 +19,6 @@ def artwork_mapping():
             for kind, size in SIZES.items():
                 source = SCREENSHOTS / f"widget_picker_{language}_{kind}_{mode}.webp"
                 targets = [
-                    RES / f"drawable{night}-nodpi/widget_picker_{language}_{kind}.webp",
                     RES / f"drawable-{qualifier}{night}-nodpi/widget_preview_{kind}.webp",
                 ]
                 if language == "en":
@@ -66,6 +65,10 @@ def main():
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(source, target)
                 target.with_suffix(".png").unlink(missing_ok=True)
+        for stale in RES.glob("drawable*/*"):
+            if stale.suffix in {".png", ".webp"} and stale.name.startswith(("widget_picker_", "widget_preview_")):
+                if stale not in expected:
+                    stale.unlink(missing_ok=True)
     for source, targets, size in mappings:
         for target in targets:
             if validate_image(target, size) != sources[source]:

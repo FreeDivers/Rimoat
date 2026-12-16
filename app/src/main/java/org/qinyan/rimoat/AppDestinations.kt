@@ -1,13 +1,28 @@
 package org.qinyan.rimoat
 
 import org.qinyan.rimoat.i18n.R
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.result.ResultEffect
 import androidx.navigation3.runtime.result.ResultEventBus
+import org.qinyan.rimoat.data.AcAction
+import org.qinyan.rimoat.data.AcTimerOptions
+import org.qinyan.rimoat.data.DeviceCategory
+import org.qinyan.rimoat.data.RemoteBackup
+import org.qinyan.rimoat.data.RemoteRepository
 import org.qinyan.rimoat.i18n.UiText
+import org.qinyan.rimoat.ui.components.AcTimerBottomSheet
+import org.qinyan.rimoat.ui.components.LocalTimerNowMillis
 import org.qinyan.rimoat.ui.learning.CustomRemoteWizardScreen
 import org.qinyan.rimoat.ui.learning.CustomRemoteWizardViewModel
 import org.qinyan.rimoat.ui.screens.AboutScreen
@@ -20,8 +35,10 @@ import org.qinyan.rimoat.ui.screens.RoomManagementScreen
 import org.qinyan.rimoat.ui.screens.SettingsScreen
 import org.qinyan.rimoat.ui.screens.TrashScreen
 import org.qinyan.rimoat.ui.viewmodel.AddRemoteViewModel
+import org.qinyan.rimoat.ui.viewmodel.BackupViewModel
 import org.qinyan.rimoat.ui.viewmodel.RemoteControlViewModel
 import org.qinyan.rimoat.ui.viewmodel.RemoteListViewModel
+import org.qinyan.rimoat.widget.WidgetRuntime
 
 internal fun appDestinations(
     navigator: AppNavigator,
@@ -30,10 +47,18 @@ internal fun appDestinations(
     cardFlight: CardFlightController,
     volumeKeyMapping: Boolean,
     externalOverlayActive: Boolean,
-    onLanguageChanged: () -> Unit
+    onLanguageChanged: () -> Unit,
+    pendingWidgetTimerRemoteIdState: State<String?>? = null,
+    onConsumeWidgetTimer: () -> Unit = {},
+    repository: RemoteRepository? = null,
+    widgets: WidgetRuntime? = null
 ) = entryProvider<NavKey> {
     entry<AppScreen.RemoteList>(clazzContentKey = AppScreen::navContentKey) {
         val listViewModel = viewModel<RemoteListViewModel>(factory = factories.remoteList)
+        val homeBackupViewModel = viewModel<BackupViewModel>(factory = factories.backup, key = "home_backup")
+        if (repository != null && widgets != null) {
+            ObservePortableBackupRestore(homeBackupViewModel, repository, widgets)
+        }
         ResultEffect<HomeNavigationEvent>(resultBus) { event ->
             when (event) {
                 is HomeNavigationEvent.RemoteCreated ->
@@ -46,7 +71,7 @@ internal fun appDestinations(
         }
         RemoteListScreen(
             viewModel = listViewModel,
-            backupViewModel = viewModel(factory = factories.backup, key = "home_backup"),
+            backupViewModel = homeBackupViewModel,
             onSettingsClick = { navigator.pushScreen(AppScreen.Settings) },
             onRemoteClick = { id -> navigator.pushScreen(AppScreen.RemoteControl(id)) },
             onAddRemoteClick = { navigator.pushScreen(AppScreen.AddRemote()) },
@@ -88,10 +113,14 @@ internal fun appDestinations(
         )
     }
     entry<AppScreen.Settings>(clazzContentKey = AppScreen::navContentKey) {
+        val settingsBackupViewModel = viewModel<BackupViewModel>(factory = factories.backup, key = "settings_backup")
+        if (repository != null && widgets != null) {
+            ObservePortableBackupRestore(settingsBackupViewModel, repository, widgets)
+        }
         SettingsScreen(
             onLanguageChanged = onLanguageChanged,
             viewModel = viewModel(factory = factories.settings),
-            backupViewModel = viewModel(factory = factories.backup, key = "settings_backup"),
+            backupViewModel = settingsBackupViewModel,
             onBack = { navigator.popTopScreen() },
             onLauncherShortcutsClick = { navigator.pushScreen(AppScreen.LauncherShortcuts) },
             onRoomsClick = { navigator.pushScreen(AppScreen.Rooms) },
@@ -161,11 +190,103 @@ internal fun appDestinations(
         val controlViewModel = viewModel<RemoteControlViewModel>(
             factory = remember(factories, screen) { factories.remoteControl(screen) }
         )
+        val remote by controlViewModel.remoteProfile.collectAsStateWithLifecycle()
+        val isRepositoryLoaded by controlViewModel.isRepositoryLoaded.collectAsStateWithLifecycle()
+        val acState by controlViewModel.acState.collectAsStateWithLifecycle()
+        val isDemonstrating by controlViewModel.isDemonstrating.collectAsStateWithLifecycle()
+        val isLearningMode by controlViewModel.isLearningMode.collectAsStateWithLifecycle()
+        val timerOptions = remember(remote?.category, remote?.useStaticAcButtons, remote?.acProtocolId, acState.powerOn) {
+            val profile = remote
+            if (profile != null && profile.category == DeviceCategory.AC && !profile.useStaticAcButtons) {
+                profile.acProtocolId?.let { AcTimerOptions.forProtocol(it, acState.powerOn) }.orEmpty()
+            } else {
+                emptyList()
+            }
+        }
+        var showWidgetTimerSheet by rememberSaveable(screen.remoteId) { mutableStateOf(false) }
+        val pendingWidgetTimerRemoteId = pendingWidgetTimerRemoteIdState?.value
+
+        LaunchedEffect(isLearningMode) {
+            if (isLearningMode) showWidgetTimerSheet = false
+        }
+        LaunchedEffect(pendingWidgetTimerRemoteId, screen.remoteId, remote, isRepositoryLoaded, timerOptions, isLearningMode) {
+            if (pendingWidgetTimerRemoteId != screen.remoteId) return@LaunchedEffect
+            val profile = remote
+            if (profile == null) {
+                if (isRepositoryLoaded) onConsumeWidgetTimer()
+                return@LaunchedEffect
+            }
+            if (!isLearningMode && timerOptions.size >= 2) {
+                showWidgetTimerSheet = true
+            }
+            onConsumeWidgetTimer()
+        }
+
+        val widgetTimerVisible = showWidgetTimerSheet && timerOptions.size >= 2
         RemoteControlScreen(
             viewModel = controlViewModel,
             onBack = { navigator.popTopScreen() },
             volumeKeyMappingEnabled = volumeKeyMapping,
-            externalOverlayActive = externalOverlayActive
+            externalOverlayActive = externalOverlayActive || widgetTimerVisible
         )
+
+        if (widgetTimerVisible) {
+            val timerClock = LocalTimerNowMillis.current ?: controlViewModel.timerNowMillis
+            if (timerClock != null) {
+                AcTimerBottomSheet(
+                    options = timerOptions,
+                    currentMinutes = acState.timerMinutes,
+                    powerOn = acState.powerOn,
+                    onDismiss = { showWidgetTimerSheet = false },
+                    onSend = { minutes -> controlViewModel.performAcAction(AcAction.TIMER, minutes) },
+                    nowMillis = timerClock,
+                    committedSettings = acState,
+                    isDemonstrating = isDemonstrating
+                )
+            } else {
+                AcTimerBottomSheet(
+                    options = timerOptions,
+                    currentMinutes = acState.timerMinutes,
+                    powerOn = acState.powerOn,
+                    onDismiss = { showWidgetTimerSheet = false },
+                    onSend = { minutes -> controlViewModel.performAcAction(AcAction.TIMER, minutes) },
+                    committedSettings = acState,
+                    isDemonstrating = isDemonstrating
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ObservePortableBackupRestore(
+    backupViewModel: BackupViewModel,
+    repository: RemoteRepository,
+    widgets: WidgetRuntime
+) {
+    val pendingImport by backupViewModel.pendingImport.collectAsStateWithLifecycle()
+    val transferBusy by backupViewModel.transferBusy.collectAsStateWithLifecycle()
+    val transferMessage by backupViewModel.transferMessage.collectAsStateWithLifecycle()
+    var pendingBackup by remember { mutableStateOf<RemoteBackup?>(null) }
+
+    LaunchedEffect(pendingImport) {
+        if (pendingImport != null) {
+            pendingBackup = pendingImport?.backup
+        }
+    }
+
+    LaunchedEffect(pendingImport, transferBusy, transferMessage) {
+        val candidate = pendingBackup ?: return@LaunchedEffect
+        if (pendingImport == null && !transferBusy) {
+            pendingBackup = null
+            if (transferMessage != null) {
+                val hasPortableExtras = candidate.widgetBindings.isNotEmpty() ||
+                    candidate.preferences?.touchpadEnabledRemoteIds?.isNotEmpty() == true
+                if (hasPortableExtras) {
+                    val activeIds = repository.remotes.value.mapTo(HashSet()) { it.id }
+                    widgets.restorePortableBackup(candidate, activeIds)
+                }
+            }
+        }
     }
 }

@@ -895,10 +895,16 @@ class WidgetExpressiveRoborazziTest {
         }
         for ((name, size, snapshot) in layouts) {
             render("${kind.name.lowercase()}_$name", size, configuration, snapshot) { root ->
-                val overflow = kind != WidgetKind.SINGLE && size.height == 64.dp
-                val targets = assertCommandTargets(root, configuration, expectedMinimum = if (overflow) 0 else 1)
+                val panelCompactOverflow = kind == WidgetKind.PANEL && size.height == 64.dp
+                val targets = assertCommandTargets(root, configuration, expectedMinimum = if (panelCompactOverflow) 0 else 1)
                 if (kind == WidgetKind.SINGLE) assertEquals(1, targets.size)
-                if (overflow) {
+                if (kind == WidgetKind.STATUS && size.height == 64.dp) {
+                    assertEquals("Compact 2x1 STATUS widget must keep its primary shortcut instead of MoreControls", 1, targets.size)
+                    val params = requireNotNull(commandIntent(targets.single())?.getBundleExtra("ActionCallbackBroadcastReceiver:parameters"))
+                    assertEquals(configuration.shortcuts.first().buttonId, params.getString("button"))
+                    assertFalse(descendants(root).any { it.contentDescription?.toString() == root.context.getString(R.string.widget_more_controls) })
+                }
+                if (panelCompactOverflow) {
                     assertEquals(0, targets.size)
                     assertTrue(descendants(root).any { it.contentDescription?.toString() == root.context.getString(R.string.widget_more_controls) })
                 }

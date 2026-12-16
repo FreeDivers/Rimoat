@@ -347,7 +347,7 @@ class WidgetPreviewHostTest {
         }
         for ((index, kind) in WidgetKind.entries.withIndex()) {
             val id = 101 + index
-            val entry = WidgetPickerPreviews.entries.first { it.language == "en" && it.kind == kind }
+            val entry = WidgetPickerPreviews.primaryEntries.first { it.kind == kind }
             val provider = ComponentName(app, entry.receiver)
             val info = AppWidgetProviderInfo().apply { this.provider = provider }
             ReflectionHelpers.setField(info, "providerInfo", ActivityInfo().apply {

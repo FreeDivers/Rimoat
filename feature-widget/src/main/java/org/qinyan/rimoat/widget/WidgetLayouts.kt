@@ -156,7 +156,7 @@ internal fun DeviceContent(id: Int, profile: RemoteProfile, config: WidgetConfig
                 else IndependentReading(profile, state, compact = true)
             }
             Spacer(GlanceModifier.width(8.dp))
-            if (rest.isNotEmpty()) MoreControls(profile.id) else ShortcutIcon(id, first, state, busy, primary = true)
+            ShortcutIcon(id, first, state, busy, primary = true)
         }
     } else if (tall && !wide && !hasTimer && widgetCommandRows(rest, columns, state.commands, state.profiles).size <= 2) {
         // Keep the reading and both rows of common controls visible in narrow previews.
