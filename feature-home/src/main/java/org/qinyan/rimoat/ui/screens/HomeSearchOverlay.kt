@@ -342,6 +342,7 @@ internal fun HomeSearchSession.SearchOverlay(
                 val selectedSearchApplianceTypes by viewModel.selectedSearchApplianceTypes.collectAsStateWithLifecycle()
                 val activeSearchRoom by viewModel.activeSearchRoom.collectAsStateWithLifecycle()
                 val activeRoomRemotes by viewModel.activeRoomRemotes.collectAsStateWithLifecycle()
+                val hardwareState by viewModel.homeHardwareState.collectAsStateWithLifecycle()
                 val defaultSearchRemotes = remember(allRemotes) {
                     allRemotes.sortedWith(homeDefaultRemoteComparator)
                 }
@@ -384,6 +385,7 @@ internal fun HomeSearchSession.SearchOverlay(
                             onEditRemoteBrand = { id ->
                                 navigateFromSearch(dialogKeyboard, dialogView) { navigation.onEditBrandClick(id) }
                             },
+                            onEditRemoteApplianceType = dialogs::editApplianceType,
                             onExportRemote = { remote ->
                                 dialogs.pendingExportRemoteId = remote.id
                             },
@@ -418,7 +420,9 @@ internal fun HomeSearchSession.SearchOverlay(
                             },
                             availableApplianceTypes = availableSearchApplianceTypes,
                             selectedApplianceTypes = selectedSearchApplianceTypes,
-                            onToggleApplianceType = viewModel::toggleSearchApplianceType
+                            onToggleApplianceType = viewModel::toggleSearchApplianceType,
+                            learningHardwareReady = hardwareState.receive.isLearningHardwareReady,
+                            learningUnavailableHint = hardwareState.receive.learningUnavailableHint()
                         )
                     }
                 }

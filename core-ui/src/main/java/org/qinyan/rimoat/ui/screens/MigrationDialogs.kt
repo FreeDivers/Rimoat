@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -48,6 +49,7 @@ import org.qinyan.rimoat.ui.components.ExpressiveSelectableMenuItem
 import org.qinyan.rimoat.ui.components.ExpressiveShapeTokens
 import org.qinyan.rimoat.ui.components.SectionHeader
 import org.qinyan.rimoat.ui.components.getCategoryIcon
+import org.qinyan.rimoat.ui.learning.label
 import org.qinyan.rimoat.ui.motion.AppMotion
 import org.qinyan.rimoat.ui.motion.ExpandSection
 import org.qinyan.rimoat.ui.motion.InlineNotice
@@ -73,7 +75,7 @@ private data class ImportPreferenceOption(
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun MigrationImportDialog(document: ImportDocument, existingIds: Set<String>, busy: Boolean,
-    onDismiss: () -> Unit, onImport: (Map<String, ConflictChoice>, PortablePreferences?) -> Unit,
+    onDismiss: () -> Unit, onImport: (Map<String, ConflictChoice>, PortablePreferences?, ApplianceType?) -> Unit,
     dynamicColorSupported: Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
     errorMessage: String? = null) {
     val choicesSaver = mapSaver<Map<String, ConflictChoice>>(
@@ -81,6 +83,21 @@ fun MigrationImportDialog(document: ImportDocument, existingIds: Set<String>, bu
         restore = { values -> values.mapValues { ConflictChoice.valueOf(it.value as String) } })
     val conflicts = document.backup.remotes.mapNotNull { it.id.takeIf(existingIds::contains) }.toSet()
     var choices by rememberSaveable(document, conflicts, stateSaver = choicesSaver) { mutableStateOf(emptyMap()) }
+    val suggestedApplianceType = document.suggestedApplianceType
+    val initialApplianceType = remember(document) {
+        suggestedApplianceType?.let { suggested ->
+            document.backup.remotes.firstOrNull()?.applianceType ?: suggested
+        }
+    }
+    var selectedApplianceType by rememberSaveable(document) { mutableStateOf(initialApplianceType) }
+    val displayedRemotes = remember(document, selectedApplianceType) {
+        val chosen = selectedApplianceType
+        if (chosen != null && suggestedApplianceType != null) {
+            document.withApplianceType(chosen).backup.remotes
+        } else {
+            document.backup.remotes
+        }
+    }
     var dynamic by rememberSaveable(document) { mutableStateOf(false) }
     var black by rememberSaveable(document) { mutableStateOf(false) }
     var volumeKeyMapping by rememberSaveable(document) { mutableStateOf(false) }
@@ -264,7 +281,26 @@ fun MigrationImportDialog(document: ImportDocument, existingIds: Set<String>, bu
                         hasPreviousSection = true
                     }
 
-                    if (document.backup.remotes.isNotEmpty()) {
+                    if (suggestedApplianceType != null && selectedApplianceType != null && displayedRemotes.isNotEmpty()) {
+                        val sectionTop = if (hasPreviousSection) 16.dp else 0.dp
+                        item(key = "section_appliance_type") {
+                            SectionHeader(
+                                stringResource(R.string.home_import_appliance_type_header),
+                                modifier = Modifier.padding(start = 4.dp, top = sectionTop, bottom = 8.dp)
+                            )
+                        }
+                        item(key = "appliance_type_selector") {
+                            ImportApplianceTypeCard(
+                                suggestedType = suggestedApplianceType,
+                                selectedType = checkNotNull(selectedApplianceType),
+                                enabled = !busy,
+                                onSelect = { selectedApplianceType = it }
+                            )
+                        }
+                        hasPreviousSection = true
+                    }
+
+                    if (displayedRemotes.isNotEmpty()) {
                         val sectionTop = if (hasPreviousSection) 16.dp else 0.dp
                         item(key = "section_remotes") {
                             SectionHeader(
@@ -272,7 +308,7 @@ fun MigrationImportDialog(document: ImportDocument, existingIds: Set<String>, bu
                                 modifier = Modifier.padding(start = 4.dp, top = sectionTop, bottom = 8.dp)
                             )
                         }
-                        itemsIndexed(document.backup.remotes, key = { _, it -> it.id }) { index, profile ->
+                        itemsIndexed(displayedRemotes, key = { _, it -> it.id }) { index, profile ->
                             val itemTop = if (index == 0) 0.dp else ExpressiveShapeTokens.SegmentedGap
                             if (profile.id in existingIds) {
                                 val current = choices[profile.id] ?: ConflictChoice.KEEP
@@ -281,7 +317,7 @@ fun MigrationImportDialog(document: ImportDocument, existingIds: Set<String>, bu
                                     current = current,
                                     enabled = !busy,
                                     index = index,
-                                    count = document.backup.remotes.size,
+                                    count = displayedRemotes.size,
                                     onSelect = { choice -> choices = choices + (profile.id to choice) },
                                     modifier = Modifier.padding(top = itemTop)
                                 )
@@ -289,7 +325,7 @@ fun MigrationImportDialog(document: ImportDocument, existingIds: Set<String>, bu
                                 ImportRemoteCard(
                                     profile = profile,
                                     index = index,
-                                    count = document.backup.remotes.size,
+                                    count = displayedRemotes.size,
                                     modifier = Modifier.padding(top = itemTop)
                                 )
                             }
@@ -412,7 +448,7 @@ fun MigrationImportDialog(document: ImportDocument, existingIds: Set<String>, bu
                                         homeCardSubtitleMode = it.homeCardSubtitleMode.takeIf { showHomeCardSubtitle && homeCardSubtitle }
                                     )
                                 }?.takeIf { it.hasAny() }
-                                onImport(choices, prefs)
+                                onImport(choices, prefs, selectedApplianceType)
                             },
                             shapes = ButtonDefaults.shapes()
                         ) {
@@ -460,6 +496,109 @@ private fun ImportStatBadge(pill: ImportStatPill) {
                 Icon(icon, contentDescription = null, modifier = Modifier.size(14.dp))
             }
             Text(pill.text, style = MaterialTheme.typography.labelMedium)
+        }
+    }
+}
+
+@Composable
+private fun ImportApplianceTypeCard(
+    suggestedType: ApplianceType,
+    selectedType: ApplianceType,
+    enabled: Boolean,
+    onSelect: (ApplianceType) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = MaterialTheme.colorScheme
+    var expanded by remember { mutableStateOf(false) }
+    val selectedLabel = selectedType.label()
+    val suggestedLabel = suggestedType.label()
+    val description = stringResource(R.string.home_import_appliance_type_selector_desc, selectedLabel)
+    val arrowRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = AppMotion.compactLayoutSpatialSpec(),
+        label = "ImportApplianceTypeArrow"
+    )
+
+    ExpressiveSegmentedSurface(
+        index = 0,
+        count = 1,
+        containerColor = ExpressiveSurface.dialogCard,
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = stringResource(R.string.home_import_appliance_type_suggested, suggestedLabel),
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
+                modifier = Modifier.testTag("import_appliance_type_suggested")
+            )
+            Box {
+                FilledTonalButton(
+                    onClick = { expanded = true },
+                    enabled = enabled,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("import_appliance_type_selector")
+                        .semantics { contentDescription = description },
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = colors.surfaceContainer,
+                        contentColor = colors.onSurface
+                    ),
+                    shapes = ButtonDefaults.shapes()
+                ) {
+                    Icon(
+                        imageVector = getCategoryIcon(selectedType),
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        text = selectedLabel,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Icon(
+                        imageVector = Icons.Rounded.ExpandMore,
+                        contentDescription = null,
+                        modifier = Modifier.graphicsLayer { rotationZ = arrowRotation }
+                    )
+                }
+                val allTypes = ApplianceType.entries
+                ExpressiveDropdownMenu(
+                    expanded = expanded,
+                    onDismissRequest = { expanded = false },
+                    selectable = true,
+                    modifier = Modifier.heightIn(max = 320.dp)
+                ) {
+                    allTypes.forEachIndexed { index, type ->
+                        ExpressiveSelectableMenuItem(
+                            selected = type == selectedType,
+                            onClick = {
+                                onSelect(type)
+                                expanded = false
+                            },
+                            text = { Text(type.label()) },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = getCategoryIcon(type),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(MenuDefaults.LeadingIconSize)
+                                )
+                            },
+                            index = index,
+                            count = allTypes.size,
+                            modifier = Modifier.testTag("import_appliance_type_option_${type.catalogCode}")
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -743,7 +882,7 @@ private fun MigrationImportDialogPreview() {
             existingIds = setOf("ac_1"),
             busy = false,
             onDismiss = {},
-            onImport = { _, _ -> },
+            onImport = { _, _, _ -> },
             dynamicColorSupported = true
         )
     }

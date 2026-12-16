@@ -564,6 +564,9 @@ class RemoteListViewModel(
     fun updateBrand(id: String, brand: String, brandIdx: Int?, onError: (UiText) -> Unit, onSaved: () -> Unit) = performStorageOperation(onError) {
         repository.updateBrand(id, brand, brandIdx); onSaved()
     }
+    fun updateApplianceType(id: String, applianceType: ApplianceType, onError: (UiText) -> Unit, onSaved: () -> Unit) = performStorageOperation(onError) {
+        repository.updateApplianceType(id, applianceType); onSaved()
+    }
     fun deleteRemote(remoteId: String): Deferred<Boolean> = viewModelScope.async {
         try {
             val removed = repository.deleteRemote(remoteId)

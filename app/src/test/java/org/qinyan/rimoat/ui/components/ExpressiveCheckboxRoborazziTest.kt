@@ -286,7 +286,7 @@ class ExpressiveCheckboxRoborazziTest {
                         existingIds = emptySet(),
                         busy = false,
                         onDismiss = {},
-                        onImport = { _, _ -> }
+                        onImport = { _, _, _ -> }
                     )
                 }
             }

@@ -68,6 +68,7 @@ import androidx.compose.ui.unit.dp
 import org.qinyan.rimoat.data.ApplianceType
 import org.qinyan.rimoat.data.RemoteProfile
 import org.qinyan.rimoat.data.db.IrBrand
+import org.qinyan.rimoat.i18n.UiText
 import org.qinyan.rimoat.i18n.asString
 import org.qinyan.rimoat.i18n.displayText
 import org.qinyan.rimoat.ui.components.ActionIconButton
@@ -112,6 +113,7 @@ internal fun HomeSearchBody(
     onEditRemoteName: (String) -> Unit,
     onEditRemoteRoom: (String) -> Unit,
     onEditRemoteBrand: (String) -> Unit,
+    onEditRemoteApplianceType: (String) -> Unit = {},
     onExportRemote: (RemoteProfile) -> Unit,
     onRoomClick: (String) -> Unit,
     onCloseRoom: () -> Unit,
@@ -125,7 +127,9 @@ internal fun HomeSearchBody(
     onScrollDismissKeyboard: () -> Unit = {},
     availableApplianceTypes: List<ApplianceType> = emptyList(),
     selectedApplianceTypes: Set<ApplianceType> = emptySet(),
-    onToggleApplianceType: (ApplianceType) -> Unit = {}
+    onToggleApplianceType: (ApplianceType) -> Unit = {},
+    learningHardwareReady: Boolean = true,
+    learningUnavailableHint: UiText? = null
 ) {
     val targetPage: HomeSearchPage = if (activeSearchRoom != null) {
         HomeSearchPage.Room(activeSearchRoom)
@@ -162,6 +166,7 @@ internal fun HomeSearchBody(
                     onEditRemoteName = onEditRemoteName,
                     onEditRemoteRoom = onEditRemoteRoom,
                     onEditRemoteBrand = onEditRemoteBrand,
+                    onEditRemoteApplianceType = onEditRemoteApplianceType,
                     onExportRemote = onExportRemote,
                     topInsetPadding = topInsetPadding,
                     onScrollDismissKeyboard = onScrollDismissKeyboard
@@ -184,6 +189,7 @@ internal fun HomeSearchBody(
                     onEditRemoteName = onEditRemoteName,
                     onEditRemoteRoom = onEditRemoteRoom,
                     onEditRemoteBrand = onEditRemoteBrand,
+                    onEditRemoteApplianceType = onEditRemoteApplianceType,
                     onExportRemote = onExportRemote,
                     onRoomClick = onRoomClick,
                     onManageRoomsClick = onManageRoomsClick,
@@ -196,7 +202,9 @@ internal fun HomeSearchBody(
                     onScrollDismissKeyboard = onScrollDismissKeyboard,
                     availableApplianceTypes = availableApplianceTypes,
                     selectedApplianceTypes = selectedApplianceTypes,
-                    onToggleApplianceType = onToggleApplianceType
+                    onToggleApplianceType = onToggleApplianceType,
+                    learningHardwareReady = learningHardwareReady,
+                    learningUnavailableHint = learningUnavailableHint
                 )
             }
         }
@@ -220,6 +228,7 @@ private fun HomeSearchResultsPage(
     onEditRemoteName: (String) -> Unit,
     onEditRemoteRoom: (String) -> Unit,
     onEditRemoteBrand: (String) -> Unit,
+    onEditRemoteApplianceType: (String) -> Unit,
     onExportRemote: (RemoteProfile) -> Unit,
     onRoomClick: (String) -> Unit,
     onManageRoomsClick: () -> Unit,
@@ -232,7 +241,9 @@ private fun HomeSearchResultsPage(
     onScrollDismissKeyboard: () -> Unit,
     availableApplianceTypes: List<ApplianceType> = emptyList(),
     selectedApplianceTypes: Set<ApplianceType> = emptySet(),
-    onToggleApplianceType: (ApplianceType) -> Unit = {}
+    onToggleApplianceType: (ApplianceType) -> Unit = {},
+    learningHardwareReady: Boolean = true,
+    learningUnavailableHint: UiText? = null
 ) {
     val motion = AppMotion.current
     val dismissKeyboardOnScroll = rememberDismissKeyboardOnScroll(onScrollDismissKeyboard)
@@ -270,6 +281,8 @@ private fun HomeSearchResultsPage(
                             hasSearchQuery = hasQuery,
                             showAddAction = true,
                             actionsEnabled = true,
+                            learningHardwareReady = learningHardwareReady,
+                            learningUnavailableHint = learningUnavailableHint,
                             onResetSearch = onResetSearch,
                             onMatchRemote = onMatchRemote,
                             onLearnRemote = onLearnRemote
@@ -311,6 +324,7 @@ private fun HomeSearchResultsPage(
                                 onEditName = { onEditRemoteName(remote.id) },
                                 onEditRoom = { onEditRemoteRoom(remote.id) },
                                 onEditBrand = { onEditRemoteBrand(remote.id) },
+                                onEditApplianceType = { onEditRemoteApplianceType(remote.id) },
                                 onExport = { onExportRemote(remote) },
                                 index = index,
                                 count = remoteResults.size,
@@ -647,6 +661,7 @@ private fun HomeSearchRoomSubView(
     onEditRemoteName: (String) -> Unit,
     onEditRemoteRoom: (String) -> Unit,
     onEditRemoteBrand: (String) -> Unit,
+    onEditRemoteApplianceType: (String) -> Unit,
     onExportRemote: (RemoteProfile) -> Unit,
     topInsetPadding: PaddingValues,
     onScrollDismissKeyboard: () -> Unit
@@ -733,6 +748,7 @@ private fun HomeSearchRoomSubView(
                         onEditName = { onEditRemoteName(remote.id) },
                         onEditRoom = { onEditRemoteRoom(remote.id) },
                         onEditBrand = { onEditRemoteBrand(remote.id) },
+                        onEditApplianceType = { onEditRemoteApplianceType(remote.id) },
                         onExport = { onExportRemote(remote) },
                         index = index,
                         count = displayedRemotes.size,

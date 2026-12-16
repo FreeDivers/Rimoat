@@ -465,7 +465,7 @@ class SettingsBackupRoborazziTest {
                     existingIds = emptySet(),
                     busy = false,
                     onDismiss = {},
-                    onImport = { _, _ -> }
+                    onImport = { _, _, _ -> }
                 )
             }
         }
@@ -492,7 +492,7 @@ class SettingsBackupRoborazziTest {
                     existingIds = emptySet(),
                     busy = false,
                     onDismiss = {},
-                    onImport = { _, prefs -> importedPreferences = prefs }
+                    onImport = { _, prefs, _ -> importedPreferences = prefs }
                 )
             }
         }
@@ -542,7 +542,7 @@ class SettingsBackupRoborazziTest {
         composeRule.setContent {
             IrRemoteTheme(darkTheme = dark, dynamicColor = dynamic, pureBlackBackground = black) {
                 if (showing.value) MigrationImportDialog(document, emptySet(), busy.value,
-                    onDismiss = { dismisses++ }, onImport = { choices, prefs ->
+                    onDismiss = { dismisses++ }, onImport = { choices, prefs, _ ->
                         assertTrue(choices.isEmpty())
                         calls++
                         imported = prefs
@@ -596,7 +596,7 @@ class SettingsBackupRoborazziTest {
         var choices: Map<String, ConflictChoice>? = null
         composeRule.setContent {
             IrRemoteTheme(darkTheme = false, dynamicColor = false) {
-                MigrationImportDialog(document, setOf("existing"), false, {}, { selected, _ -> choices = selected })
+                MigrationImportDialog(document, setOf("existing"), false, {}, { selected, _, _ -> choices = selected })
             }
         }
         fun count(resource: Int, value: Int) = app.resources.getQuantityString(resource, value, value)
@@ -640,7 +640,7 @@ class SettingsBackupRoborazziTest {
                     existingIds = setOf("existing"),
                     busy = false,
                     onDismiss = {},
-                    onImport = { selected, _ -> choices = selected }
+                    onImport = { selected, _, _ -> choices = selected }
                 )
             }
         }

@@ -33,8 +33,11 @@ import org.qinyan.rimoat.ui.components.showAppError
 import org.qinyan.rimoat.ui.learning.LearningReceiverDialog
 import org.qinyan.rimoat.ui.learning.receiverTypes
 import org.qinyan.rimoat.ui.screens.settings.BackupSavedDialog
+import org.qinyan.rimoat.ui.screens.settings.ExportShareHelper
 import org.qinyan.rimoat.ui.screens.settings.RemoteExportFormat
 import org.qinyan.rimoat.ui.screens.settings.RemoteExportFormatDialog
+import org.qinyan.rimoat.ui.screens.settings.hasExportableFlipperIrSignals
+import org.qinyan.rimoat.ui.screens.settings.isDynamicCatalogAcWithoutStaticSignals
 import org.qinyan.rimoat.ui.viewmodel.BackupViewModel
 import org.qinyan.rimoat.ui.viewmodel.RemoteListViewModel
 
@@ -43,18 +46,28 @@ internal class HomeDialogs {
         private set
     var editingRoomId by mutableStateOf<String?>(null)
         private set
+    var editingApplianceTypeId by mutableStateOf<String?>(null)
+        private set
     var pendingExportRemoteId by mutableStateOf<String?>(null)
     var showTransmitterSheet by mutableStateOf(false)
     var showReceiverDialog by mutableStateOf(false)
 
     fun editName(id: String?) {
         editingRoomId = null
+        editingApplianceTypeId = null
         editingNameId = id
     }
 
     fun editRoom(id: String?) {
         editingNameId = null
+        editingApplianceTypeId = null
         editingRoomId = id
+    }
+
+    fun editApplianceType(id: String?) {
+        editingNameId = null
+        editingRoomId = null
+        editingApplianceTypeId = id
     }
 
     companion object {
@@ -65,7 +78,8 @@ internal class HomeDialogs {
                     it.editingRoomId,
                     it.pendingExportRemoteId,
                     it.showTransmitterSheet,
-                    it.showReceiverDialog
+                    it.showReceiverDialog,
+                    it.editingApplianceTypeId
                 )
             },
             restore = { values ->
@@ -75,6 +89,7 @@ internal class HomeDialogs {
                     pendingExportRemoteId = values[2] as String?
                     showTransmitterSheet = values[3] as Boolean
                     showReceiverDialog = values.getOrNull(4) as? Boolean ?: false
+                    editingApplianceTypeId = values.getOrNull(5) as? String
                 }
             }
         )
@@ -92,7 +107,9 @@ internal fun HomeDialogs.Render(
 ) {
     val context = LocalContext.current
     val errorAppMessage by viewModel.errorAppMessage.collectAsStateWithLifecycle()
-    val editingKey = editingNameId?.let { "name:$it" } ?: editingRoomId?.let { "room:$it" }
+    val editingKey = editingNameId?.let { "name:$it" }
+        ?: editingRoomId?.let { "room:$it" }
+        ?: editingApplianceTypeId?.let { "type:$it" }
     var editingError by remember(editingKey) { mutableStateOf<UiText?>(null) }
     var editingBusy by remember(editingKey) { mutableStateOf(false) }
     var exportFileName by rememberSaveable { mutableStateOf(remoteExportFileName("")) }
@@ -216,9 +233,67 @@ internal fun HomeDialogs.Render(
                 }
             )
         }
+        allRemotes.firstOrNull { it.id == editingApplianceTypeId }?.let { profile ->
+            RemoteEditApplianceTypeDialog(
+                profile = profile,
+                displayedError = editingError?.asString(),
+                busy = editingBusy,
+                onInputChanged = { editingError = null },
+                onDismiss = { editApplianceType(null) },
+                onSave = { applianceType ->
+                    editingError = null
+                    editingBusy = true
+                    viewModel.updateApplianceType(profile.id, applianceType, onError = {
+                        if (editingApplianceTypeId == profile.id) {
+                            editingError = it
+                            editingBusy = false
+                        }
+                    }) { editApplianceType(null) }
+                }
+            )
+        }
         allRemotes.firstOrNull { it.id == pendingExportRemoteId }?.let { profile ->
+            val shareChooserTitle = stringResource(R.string.screen_share_backup)
+            val flipperIrEnabled = profile.hasExportableFlipperIrSignals()
+            val flipperIrDisabledReason = if (profile.isDynamicCatalogAcWithoutStaticSignals()) {
+                stringResource(R.string.home_share_flipper_ir_unavailable_dynamic_ac)
+            } else {
+                stringResource(R.string.migration_ir_export_no_signals)
+            }
             RemoteExportFormatDialog(
                 onDismiss = { pendingExportRemoteId = null },
+                flipperIrEnabled = flipperIrEnabled,
+                flipperIrDisabledReason = flipperIrDisabledReason,
+                busy = transferBusy,
+                onDirectShare = { chosenFormat ->
+                    pendingExportRemoteId = null
+                    exportId = profile.id
+                    exportFormat = chosenFormat
+                    exportFileName = remoteExportFileName(profile.name, chosenFormat)
+                    val launchShare: (java.io.File, String) -> Unit = { file, mime ->
+                        ExportShareHelper.launchDirectShare(
+                            context = context,
+                            file = file,
+                            mimeType = mime,
+                            chooserTitle = shareChooserTitle,
+                            onError = backupViewModel::reportTransferError
+                        )
+                    }
+                    when (chosenFormat) {
+                        RemoteExportFormat.RIMOAT_JSON -> backupViewModel.prepareShareExport(
+                            cacheDir = context.cacheDir,
+                            id = profile.id,
+                            fileName = exportFileName,
+                            onReadyToShare = launchShare
+                        )
+                        RemoteExportFormat.FLIPPER_IR -> backupViewModel.prepareShareFlipperIr(
+                            cacheDir = context.cacheDir,
+                            id = profile.id,
+                            fileName = exportFileName,
+                            onReadyToShare = launchShare
+                        )
+                    }
+                },
                 onConfirm = { chosenFormat ->
                     pendingExportRemoteId = null
                     exportId = profile.id
