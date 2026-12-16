@@ -645,7 +645,7 @@ class WizardRestorationTest {
             assertEquals("+", custom.label)
             assertEquals(ButtonKey.TEMPERATURE_UP, custom.key)
             assertEquals(null, custom.builtinLabel)
-            assertEquals(6, state.keyQueue.size)
+            assertEquals(5, state.keyQueue.size)
         } finally {
             org.qinyan.rimoat.clearViewModelsAndAwait(store, dispatcher)
             Dispatchers.resetMain()

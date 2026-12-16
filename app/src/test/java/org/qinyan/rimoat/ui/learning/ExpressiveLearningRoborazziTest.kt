@@ -735,10 +735,12 @@ class ExpressiveLearningRoborazziTest {
         compose.onNodeWithText(app.getString(R.string.learning_receiver_permission_required)).assertIsDisplayed()
         compose.onNodeWithText(app.getString(R.string.screen_record_signal)).assertDoesNotExist()
         compose.onNodeWithText(app.getString(R.string.screen_skip)).assertDoesNotExist()
-        capture("workspace_${name}_permission")
+        // Unavailable receiver banner must never offer the demo-mode capture trap.
         compose.onNodeWithContentDescription(app.getString(R.string.screen_receive_settings)).performClick()
-        compose.onNodeWithText(app.getString(R.string.screen_demo_mode)).performClick()
-        assertEquals(1, demos)
+        compose.onNodeWithText(app.getString(R.string.screen_demo_mode)).assertDoesNotExist()
+        compose.onNodeWithText(app.getString(R.string.learning_select_receiver)).performClick()
+        capture("workspace_${name}_permission")
+        compose.runOnIdle { available = true }
         compose.onNodeWithText(app.getString(R.string.screen_record_signal)).assertIsDisplayed().performClick()
         compose.onNodeWithTag("learning_receiver_preparing").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText(app.getString(R.string.screen_seconds, 30), useUnmergedTree = true).assertDoesNotExist()
@@ -804,6 +806,7 @@ class ExpressiveLearningRoborazziTest {
             remoteName = "Remote",
             keyQueue = listOf(WizardKeyItem("power", "Power"))
         )
+        var switchToCatalogClicks = 0
         compose.setContent {
             IrRemoteTheme(dynamicColor = false, darkTheme = false) {
                 ProvideExpressiveCanvas {
@@ -818,6 +821,7 @@ class ExpressiveLearningRoborazziTest {
                                 learnerType = if (enable) LearnerType.MOCK else LearnerType.NONE
                             },
                             onSelect = {}, onAdd = {}, onRecord = {},
+                            onSwitchToCatalogMatch = { switchToCatalogClicks++ },
                             modifier = Modifier.fillMaxSize().padding(padding)
                         )
                     }
@@ -827,6 +831,9 @@ class ExpressiveLearningRoborazziTest {
         compose.onNodeWithText(app.getString(R.string.screen_no_receiver)).assertIsDisplayed()
         compose.onNodeWithText(app.getString(R.string.screen_record_signal)).assertDoesNotExist()
         compose.onNodeWithText(app.getString(R.string.screen_skip)).assertDoesNotExist()
+        compose.onNodeWithContentDescription(app.getString(R.string.screen_receive_settings)).assertDoesNotExist()
+        compose.onNodeWithText(app.getString(R.string.learning_switch_to_catalog)).assertIsDisplayed().performClick()
+        assertEquals(1, switchToCatalogClicks)
 
         compose.runOnIdle {
             learnerType = LearnerType.USB_ELKSMART
@@ -842,9 +849,13 @@ class ExpressiveLearningRoborazziTest {
         }
         compose.onNodeWithText(app.getString(R.string.screen_record_signal)).assertDoesNotExist()
         compose.onNodeWithText(app.getString(R.string.screen_skip)).assertDoesNotExist()
+        compose.onNodeWithText(app.getString(R.string.learning_switch_to_catalog)).assertIsDisplayed()
 
-        compose.onNodeWithContentDescription(app.getString(R.string.screen_receive_settings)).performClick()
-        compose.onNodeWithText(app.getString(R.string.screen_demo_mode)).performClick()
+        compose.runOnIdle {
+            mock = true
+            available = true
+            learnerType = LearnerType.MOCK
+        }
         compose.onNodeWithText(app.getString(R.string.screen_demo_mode)).assertIsDisplayed()
         compose.onNodeWithText(app.getString(R.string.screen_record_signal)).assertIsDisplayed()
         compose.onNodeWithText(app.getString(R.string.screen_skip)).assertIsDisplayed()
@@ -966,44 +977,46 @@ class ExpressiveLearningRoborazziTest {
         }
     }
 
-    @Test fun skipRemainingIsHiddenForLastKeyAndReviewKeepsSavedKeys() {
+    @Test fun skipRemainingIsProminentInWorkspaceInsteadOfOverflowAndReviewKeepsSavedKeys() {
         AppStrings.initialize(app)
+        val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
+        val learner = org.qinyan.rimoat.hardware.learning.IrLearnerManager(null, scope).apply {
+            attachTestReceiver(signal)
+        }
         val page = CustomRemoteWizardUiState(step = WizardStep.LEARNING, remoteName = "Remote",
             keyQueue = listOf(
-                WizardKeyItem("power", "Power", status = KeyLearnStatus.LEARNED, capturedSignal = signal),
+                WizardKeyItem("power", "Power", status = KeyLearnStatus.LEARNED, capturedSignal = signal.copy(captureSource = CaptureSource.HARDWARE)),
                 WizardKeyItem("mute", "Mute")))
         val folder = java.nio.file.Files.createTempDirectory("learning-draft").toFile()
         val vm = CustomRemoteWizardViewModel(
+            learnerManager = learner,
             savedStateHandle = androidx.lifecycle.SavedStateHandle(mapOf("wizard_state" to kotlinx.serialization.json.Json.encodeToString(page))),
             draftFile = java.io.File(folder, "draft.json"))
         val store = androidx.lifecycle.ViewModelStore().apply { put("skip", vm) }
         try {
             compose.setContent { IrRemoteTheme(dynamicColor = false, darkTheme = false) { CustomRemoteWizardScreen(vm, {}, {}) } }
+            val finishEarlyLabel = app.getString(R.string.learning_finish_early_preview, 1)
+            compose.onNodeWithText(finishEarlyLabel).assertIsDisplayed()
             val moreOptions = app.getString(R.string.control_more_options)
             compose.onNodeWithContentDescription(moreOptions).assertIsDisplayed().performClick()
-            compose.waitForIdle()
-            compose.onNodeWithText(app.getString(R.string.learning_skip_remaining)).assertIsDisplayed()
-            compose.onNodeWithText(
-                app.getString(R.string.control_rotation_state, app.getString(R.string.control_auto))
-            ).assertIsDisplayed()
-            capture("skip_remaining_before")
-            // Dismiss menu and jump to last key
-            compose.runOnIdle { vm.selectKey(1) }
-            compose.waitForIdle()
-            compose.onNodeWithContentDescription(moreOptions).performClick()
             compose.waitForIdle()
             compose.onNodeWithText(app.getString(R.string.learning_skip_remaining)).assertDoesNotExist()
             compose.onNodeWithText(
                 app.getString(R.string.control_rotation_state, app.getString(R.string.control_auto))
             ).assertIsDisplayed()
-            capture("skip_remaining_last")
-            compose.runOnIdle { vm.selectKey(0) }
+            capture("skip_remaining_before")
+            compose.onNodeWithContentDescription(moreOptions).performClick()
             compose.waitForIdle()
-            compose.onNodeWithText(app.getString(R.string.learning_skip_remaining)).performClick()
+            compose.onNodeWithTag("learning_finish_early_button").assertIsDisplayed().performClick()
             compose.waitForIdle()
             assertEquals(WizardStep.REVIEW, vm.uiState.value.step)
             assertEquals(1, vm.uiState.value.learnedCount)
-        } finally { compose.runOnIdle { store.clear() }; folder.deleteRecursively() }
+        } finally {
+            compose.runOnIdle { store.clear() }
+            learner.cancel()
+            scope.cancel()
+            folder.deleteRecursively()
+        }
     }
 
     @Test fun testTransmissionLocksButtonBoundsAndShowsMockOrFailureSnackbar() {

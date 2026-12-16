@@ -77,11 +77,34 @@ import org.qinyan.rimoat.data.RemoteButton
 import org.qinyan.rimoat.hardware.IrSignal
 import org.qinyan.rimoat.hardware.IrTransmitterManager
 import org.qinyan.rimoat.hardware.learning.IrLearnerManager
+import org.qinyan.rimoat.hardware.learning.IrSignalSanitizer
 import org.qinyan.rimoat.hardware.learning.LearnerType
 import org.qinyan.rimoat.hardware.learning.LearningState
 import org.qinyan.rimoat.hardware.learning.LearningTimeoutException
 import org.qinyan.rimoat.ui.HapticHelper
 import kotlinx.coroutines.launch
+
+/** Resolves RC5/RC5X/RC6 toggle-bit dual waveforms when present, falling back to [signal] as-is. */
+fun resolveDualLearnedCapture(signal: IrSignal.Raw): IrSignalSanitizer.DualCaptureResult {
+    val sanitized = IrSignalSanitizer.sanitizeDual(signal).getOrNull()
+    return if (sanitized != null && sanitized.hasTogglePair) {
+        sanitized
+    } else {
+        IrSignalSanitizer.DualCaptureResult(primarySignal = signal)
+    }
+}
+
+/** Applies a learned [signal] to [button], persisting both toggle waveforms and standard carrier frequency when detected. */
+fun applySanitizedLearnedSignal(button: RemoteButton, signal: IrSignal.Raw): RemoteButton {
+    val dual = resolveDualLearnedCapture(signal)
+    return if (dual.hasTogglePair) dual.applyTo(button) else button.withLearnedSignal(signal)
+}
+
+fun toggleProtocolShortName(protocol: IrSignalSanitizer.DetectedToggleProtocol): String = when (protocol) {
+    IrSignalSanitizer.DetectedToggleProtocol.RC5 -> "RC5"
+    IrSignalSanitizer.DetectedToggleProtocol.RC5X -> "RC5X"
+    IrSignalSanitizer.DetectedToggleProtocol.RC6_MODE_0 -> "RC6"
+}
 
 /**
  * Expressive single-button learning dialog with full lifecycle support:
@@ -102,16 +125,23 @@ fun SingleButtonLearningDialog(
     saveError: UiText? = null,
     initialCapturedSignal: IrSignal.Raw? = null,
     onCaptureChanged: (IrSignal.Raw?) -> Unit = {},
-    @androidx.annotation.StringRes confirmButtonLabelRes: Int = R.string.screen_save_button
+    @androidx.annotation.StringRes confirmButtonLabelRes: Int = R.string.screen_save_button,
+    onSaveDualCapture: ((button: RemoteButton, capture: IrSignalSanitizer.DualCaptureResult) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val backendState by learnerManager.state.collectAsStateWithLifecycle()
-    var learningState by remember(button.id) {
-        mutableStateOf<LearningState>(initialCapturedSignal?.let { LearningState.Captured(it) } ?: LearningState.Idle)
+    val initialDualCapture = remember(button.id, initialCapturedSignal) {
+        initialCapturedSignal?.let(::resolveDualLearnedCapture)
     }
-    var capturedBeforeLearning by remember(button.id) { mutableStateOf<IrSignal.Raw?>(null) }
+    var learningState by remember(button.id) {
+        mutableStateOf<LearningState>(
+            initialDualCapture?.primarySignal?.let { LearningState.Captured(it) } ?: LearningState.Idle
+        )
+    }
+    var capturedDual by remember(button.id) { mutableStateOf(initialDualCapture) }
+    var capturedBeforeLearning by remember(button.id) { mutableStateOf<IrSignalSanitizer.DualCaptureResult?>(null) }
     var learningErrorMessage by remember(button.id) { mutableStateOf<UiText?>(null) }
     var learningNotice by remember(button.id) { mutableStateOf<UiText?>(null) }
     var learningJob by remember(button.id) { mutableStateOf<kotlinx.coroutines.Job?>(null) }
@@ -122,6 +152,7 @@ fun SingleButtonLearningDialog(
     val isHardwareAvailable by learnerManager.isAvailable.collectAsStateWithLifecycle()
 
     var isTestingEmit by remember(button.id) { mutableStateOf(false) }
+    var testPressIndex by remember(button.id) { mutableStateOf(0) }
     var testFeedbackMessage by remember(button.id) { mutableStateOf<UiText?>(null) }
     var testFeedbackError by remember(button.id) { mutableStateOf(false) }
     var testJob by remember(button.id) { mutableStateOf<kotlinx.coroutines.Job?>(null) }
@@ -139,13 +170,20 @@ fun SingleButtonLearningDialog(
     fun testEmit(signal: IrSignal.Raw) {
         if (isTestingEmit || isSaving) return
         val epoch = ++testEpoch
+        val dual = capturedDual?.takeIf { it.primarySignal == signal } ?: resolveDualLearnedCapture(signal)
+        val signalToSend = if (dual.hasTogglePair && (testPressIndex and 1) == 1) {
+            dual.alternateSignal ?: dual.primarySignal
+        } else {
+            dual.primarySignal
+        }
+        testPressIndex++
         isTestingEmit = true
         learningErrorMessage = null
         testFeedbackError = false
         HapticHelper.performTestEmit(haptic, context)
         testJob = scope.launch {
             try {
-                val receipt = transmitterManager.transmitWithReceipt(listOf(signal)).getOrThrow()
+                val receipt = transmitterManager.transmitWithReceipt(listOf(signalToSend)).getOrThrow()
                 if (epoch == testEpoch) {
                     testFeedbackMessage = if (receipt.simulated) {
                         UiText.Resource(R.string.screen_simulated_send)
@@ -170,17 +208,23 @@ fun SingleButtonLearningDialog(
         }
     }
 
-    fun restoreCapturedOr(fallbackState: LearningState, previous: IrSignal.Raw?, errorMessage: UiText?) {
+    fun restoreCapturedOr(
+        fallbackState: LearningState,
+        previous: IrSignalSanitizer.DualCaptureResult?,
+        errorMessage: UiText?
+    ) {
         learningErrorMessage = errorMessage
         if (previous != null) {
-            onCaptureChanged(previous)
-            learningState = LearningState.Captured(previous)
+            capturedDual = previous
+            onCaptureChanged(previous.primarySignal)
+            learningState = LearningState.Captured(previous.primarySignal)
         } else {
+            capturedDual = null
             learningState = fallbackState
         }
     }
 
-    fun handleLearningFailure(error: Throwable, previous: IrSignal.Raw?) {
+    fun handleLearningFailure(error: Throwable, previous: IrSignalSanitizer.DualCaptureResult?) {
         val observed = arrayOf(learnerManager.state.value, learnerManager.activeLearner.value.state.value)
         when {
             isLearningTimeout(error, *observed) -> {
@@ -210,8 +254,9 @@ fun SingleButtonLearningDialog(
         learningErrorMessage = null
         learningNotice = null
         if (previous != null) {
-            onCaptureChanged(previous)
-            learningState = LearningState.Captured(previous)
+            capturedDual = previous
+            onCaptureChanged(previous.primarySignal)
+            learningState = LearningState.Captured(previous.primarySignal)
         } else if (learningState is LearningState.Listening) {
             learningState = LearningState.Idle
         }
@@ -219,7 +264,9 @@ fun SingleButtonLearningDialog(
 
     fun startLearning() {
         if (isSaving || isTestingEmit || learningJob?.isActive == true) return
-        val previous = (learningState as? LearningState.Captured)?.signal ?: capturedBeforeLearning
+        val previous = (learningState as? LearningState.Captured)?.signal?.let { currentSignal ->
+            capturedDual?.takeIf { it.primarySignal == currentSignal } ?: resolveDualLearnedCapture(currentSignal)
+        } ?: capturedBeforeLearning
         cancelLearning()
         capturedBeforeLearning = previous
         val epoch = ++learningEpoch
@@ -236,9 +283,12 @@ fun SingleButtonLearningDialog(
                     capturedBeforeLearning = null
                     result.fold(
                         onSuccess = { signal ->
+                            val dual = resolveDualLearnedCapture(signal)
+                            capturedDual = dual
+                            testPressIndex = 0
                             learningErrorMessage = null
-                            onCaptureChanged(signal)
-                            learningState = LearningState.Captured(signal)
+                            onCaptureChanged(dual.primarySignal)
+                            learningState = LearningState.Captured(dual.primarySignal)
                         },
                         onFailure = { error -> handleLearningFailure(error, savedPrevious) }
                     )
@@ -275,7 +325,7 @@ fun SingleButtonLearningDialog(
     }
 
     // Trigger haptics only when a fresh signal is captured in this dialog session.
-    var lastHapticSignal by remember(button.id) { mutableStateOf(initialCapturedSignal) }
+    var lastHapticSignal by remember(button.id) { mutableStateOf(initialDualCapture?.primarySignal) }
     LaunchedEffect(learningState) {
         val captured = (learningState as? LearningState.Captured)?.signal
         if (captured != null && captured !== lastHapticSignal) {
@@ -310,7 +360,13 @@ fun SingleButtonLearningDialog(
         onTestEmit = { testEmit(it) },
         onSave = { signal ->
             HapticHelper.performSelection(haptic, context)
-            onSaveLearnedButton(button, signal)
+            val dual = capturedDual?.takeIf { it.primarySignal == signal } ?: resolveDualLearnedCapture(signal)
+            val updatedButton = if (dual.hasTogglePair) dual.applyTo(button) else button
+            if (onSaveDualCapture != null) {
+                onSaveDualCapture(updatedButton, dual)
+            } else {
+                onSaveLearnedButton(updatedButton, dual.primarySignal)
+            }
         },
         onDismiss = {
             if (!isSaving) { cancelTest(); cancelLearning(); onDismissRequest() }
@@ -427,7 +483,16 @@ fun SingleButtonLearningDialogContent(
                                             Text(stringResource(R.string.screen_rerecord))
                                         }
                                     }
-                                    IrWaveformPreview(signal = visibleState.signal)
+                                    val detectedToggle = remember(visibleState.signal) {
+                                        IrSignalSanitizer.detectToggleProtocol(visibleState.signal.patternMicros)
+                                    }
+                                    val toggleBadge = detectedToggle?.let {
+                                        stringResource(R.string.learning_toggle_pair_badge, toggleProtocolShortName(it.protocol))
+                                    }
+                                    IrWaveformPreview(
+                                        signal = visibleState.signal,
+                                        toggleProtocolBadge = toggleBadge
+                                    )
                                     InlineNotice(visibleState.signal.takeIf { it.isDemo }) {
                                         LearningDialogMessage(UiText.Resource(R.string.learning_demo_preview))
                                     }

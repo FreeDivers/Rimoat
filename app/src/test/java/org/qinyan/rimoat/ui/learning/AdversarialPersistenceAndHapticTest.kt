@@ -561,8 +561,8 @@ class AdversarialPersistenceAndHapticTest {
         // 4. Add Custom AC key: "健康自洁"
         viewModel.addCustomKey("健康自洁")
 
-        // Skip remaining preset keys in AC queue ("温度-", "模式", "风速", "扫风")
-        repeat(4) { viewModel.skipCurrentKey() }
+        // Skip remaining preset keys in AC queue ("除湿开机", "关机")
+        repeat(2) { viewModel.skipCurrentKey() }
 
         // Learn "强劲模式" (40kHz, 83 pulses)
         val turboPulses = IntArray(83) { idx -> if (idx % 2 == 0) 540 else 540 }

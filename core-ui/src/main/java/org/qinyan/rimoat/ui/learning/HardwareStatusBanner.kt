@@ -34,19 +34,20 @@ import org.qinyan.rimoat.ui.theme.LocalExpressiveDialogSurface
 
 /**
  * Keeps receiver status separate from capture status and recording actions.
- * Simulation controls stay in a local menu; automatic emulator mode has no ineffective exit.
+ * Unavailable hardware only exposes real receiver selection/authorization rather than demo capture traps.
  */
 @Composable
 fun HardwareStatusBanner(
     learnerType: LearnerType,
     isAvailable: Boolean,
-    onEnableMockMode: () -> Unit,
+    onEnableMockMode: () -> Unit = {},
     modifier: Modifier = Modifier,
     receiveConfirmed: Boolean = false,
     onDisableMockMode: (() -> Unit)? = null,
     enabled: Boolean = true,
     receiverNeedsPermission: Boolean = false,
-    onSelectReceiver: (() -> Unit)? = null
+    onSelectReceiver: (() -> Unit)? = null,
+    allowDemoFallback: Boolean = false
 ) {
     val unavailable = learnerType == LearnerType.NONE || !isAvailable
     val active = isLifecycleResumed()
@@ -55,6 +56,10 @@ fun HardwareStatusBanner(
     val context = LocalContext.current
     var expanded by remember { mutableStateOf(false) }
     LaunchedEffect(active, enabled) { if (!active || !enabled) expanded = false }
+    val showUnavailableSelect = unavailable && onSelectReceiver != null
+    val showUnavailableDemo = unavailable && allowDemoFallback
+    val showExitDemo = !unavailable && learnerType == LearnerType.MOCK && onDisableMockMode != null
+    val showMenu = showUnavailableSelect || showUnavailableDemo || showExitDemo
     val containerColor = when {
         unavailable -> MaterialTheme.colorScheme.errorContainer
         inDialog -> ExpressiveSurface.dialogCard
@@ -72,7 +77,7 @@ fun HardwareStatusBanner(
         contentColor = contentColor
     ) {
         Row(
-            Modifier.padding(start = 12.dp, end = 4.dp).heightIn(min = 48.dp),
+            Modifier.padding(start = 12.dp, end = if (showMenu) 4.dp else 12.dp).heightIn(min = 48.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -95,7 +100,7 @@ fun HardwareStatusBanner(
             style = MaterialTheme.typography.bodyMedium,
             color = contentColor
         )
-        if (unavailable || (learnerType == LearnerType.MOCK && onDisableMockMode != null)) Box {
+        if (showMenu) Box {
             ActionIconButton(stringResource(R.string.screen_receive_settings), { expanded = true }, enabled = enabled) {
                 Icon(Icons.Rounded.MoreVert, contentDescription = null)
             }
@@ -104,29 +109,32 @@ fun HardwareStatusBanner(
                 onDismissRequest = { expanded = false }
             ) {
                 if (unavailable) {
-                    val menuCount = if (onSelectReceiver != null) 2 else 1
-                    if (onSelectReceiver != null) {
+                    val menuCount = (if (showUnavailableSelect) 1 else 0) + (if (showUnavailableDemo) 1 else 0)
+                    var itemIndex = 0
+                    if (showUnavailableSelect) {
                         ExpressiveMenuItem(
                             onClick = {
                                 HapticHelper.performSelection(haptic, context)
                                 expanded = false
-                                onSelectReceiver()
+                                onSelectReceiver?.invoke()
                             },
                             text = { Text(stringResource(R.string.learning_select_receiver)) },
-                            index = 0,
+                            index = itemIndex++,
                             count = menuCount
                         )
                     }
-                    ExpressiveMenuItem(
-                        onClick = {
-                            HapticHelper.performSelection(haptic, context)
-                            expanded = false
-                            onEnableMockMode()
-                        },
-                        text = { Text(stringResource(R.string.screen_demo_mode)) },
-                        index = if (onSelectReceiver != null) 1 else 0,
-                        count = menuCount
-                    )
+                    if (showUnavailableDemo) {
+                        ExpressiveMenuItem(
+                            onClick = {
+                                HapticHelper.performSelection(haptic, context)
+                                expanded = false
+                                onEnableMockMode()
+                            },
+                            text = { Text(stringResource(R.string.screen_demo_mode)) },
+                            index = itemIndex,
+                            count = menuCount
+                        )
+                    }
                 } else {
                     ExpressiveMenuItem(
                         onClick = {

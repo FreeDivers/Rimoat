@@ -55,7 +55,59 @@ class LearningApplianceTypeTest {
         assertEquals(listOf(ButtonKey.SHUTTER, ButtonKey.SUB_SHUTTER), vm.uiState.value.keyQueue.map { it.key })
         vm.setApplianceType(ApplianceType.LIGHT)
         assertEquals(DeviceCategory.CUSTOM, vm.uiState.value.category)
-        assertEquals(listOf(ButtonKey.POWER, ButtonKey.BRIGHTNESS), vm.uiState.value.keyQueue.map { it.key })
+        assertEquals(
+            listOf(ButtonKey.POWER, null, null, null, ButtonKey.TIMER),
+            vm.uiState.value.keyQueue.map { it.key }
+        )
+        assertEquals(
+            listOf(
+                WizardKeyPreset.LIGHT_BRIGHTNESS_UP,
+                WizardKeyPreset.LIGHT_BRIGHTNESS_DOWN,
+                WizardKeyPreset.LIGHT_COLOR_TEMP
+            ),
+            vm.uiState.value.keyQueue.mapNotNull { it.preset }
+        )
+        vm.setApplianceType(ApplianceType.AIR_PURIFIER)
+        assertEquals(DeviceCategory.FAN, vm.uiState.value.category)
+        assertEquals(
+            listOf(
+                ButtonKey.POWER,
+                ButtonKey.FAN_SPEED,
+                ButtonKey.AUTO,
+                ButtonKey.SLEEP,
+                ButtonKey.ION,
+                ButtonKey.TIMER,
+                ButtonKey.MODE
+            ),
+            vm.uiState.value.keyQueue.map { it.key }
+        )
+        vm.setApplianceType(ApplianceType.WATER_HEATER)
+        assertEquals(DeviceCategory.CUSTOM, vm.uiState.value.category)
+        assertEquals(
+            listOf(
+                ButtonKey.POWER,
+                ButtonKey.TEMPERATURE_UP,
+                ButtonKey.TEMPERATURE_DOWN,
+                ButtonKey.KEEP_WARM,
+                ButtonKey.BATH_TIMER,
+                ButtonKey.MODE
+            ),
+            vm.uiState.value.keyQueue.map { it.key }
+        )
+        vm.setApplianceType(ApplianceType.ROBOT_VACUUM)
+        assertEquals(DeviceCategory.CUSTOM, vm.uiState.value.category)
+        assertEquals(
+            listOf(
+                WizardKeyPreset.VACUUM_CLEAN_PAUSE,
+                WizardKeyPreset.VACUUM_DOCK,
+                WizardKeyPreset.VACUUM_SPOT_CLEAN,
+                WizardKeyPreset.VACUUM_SUCTION
+            ),
+            vm.uiState.value.keyQueue.mapNotNull { it.preset }
+        )
+        assertTrue(vm.uiState.value.keyQueue.mapNotNull { it.key }.containsAll(
+            listOf(ButtonKey.UP, ButtonKey.DOWN, ButtonKey.LEFT, ButtonKey.RIGHT, ButtonKey.OK)
+        ))
         vm.setApplianceType(ApplianceType.DVD)
         assertTrue(vm.uiState.value.keyQueue.any { it.key == ButtonKey.PLAY_PAUSE })
         assertEquals("Living room", vm.uiState.value.remoteName)

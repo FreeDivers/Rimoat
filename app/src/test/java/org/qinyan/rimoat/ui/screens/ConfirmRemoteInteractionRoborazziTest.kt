@@ -890,9 +890,7 @@ class ConfirmAndFlyInNavRoborazziTest {
             }
             compose.onNodeWithText(app.getString(R.string.screen_confirm_continue)).performClick()
             compose.waitForIdle()
-            compose.onNodeWithContentDescription(app.getString(R.string.control_more_options)).performClick()
-            compose.waitForIdle()
-            compose.onNodeWithText(app.getString(R.string.learning_skip_remaining)).performClick()
+            compose.onNodeWithTag("learning_finish_early_button").performClick()
             compose.waitUntil(10_000) {
                 Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
                 compose.onAllNodesWithText(app.getString(R.string.screen_edit_name)).fetchSemanticsNodes().isNotEmpty()

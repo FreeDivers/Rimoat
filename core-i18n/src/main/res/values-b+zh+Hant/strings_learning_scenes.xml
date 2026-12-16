@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="learning_ac_scene_cool_26">製冷 26℃ 開機</string>
+    <string name="learning_ac_scene_heat_24">製熱 24℃ 開機</string>
+    <string name="learning_ac_scene_dry">除濕開機</string>
+    <string name="learning_ac_scene_sleep_suggestion">睡眠 27℃ 開機</string>
+    <string name="learning_ac_scene_auto_suggestion">自動開機</string>
+    <string name="learning_ac_scene_fan_suggestion">送風開機</string>
+    <string name="learning_ac_scene_record_hint">請先在原遙控器調好目標溫度與模式，再對準接收器發送整包狀態。</string>
+    <string name="learning_ac_power_off_hint">對準接收器按下原遙控器關機鍵，錄製獨立關機訊號。</string>
+    <string name="learning_ac_add_scene">新增狀態場景</string>
+    <string name="learning_ac_scene_name_label">場景名稱（如：製冷 25℃ 開機）</string>
+    <string name="learning_ac_scenes_section">開機狀態場景與關機鍵</string>
+    <string name="learning_ac_match_title">拍碼秒配動態空調碼庫</string>
+    <string name="learning_ac_match_message">空調遙控器每次按鍵都會發送完整狀態包。按一下原遙控器嘗試秒配動態碼庫，配對成功後可完整調節溫度、模式與風速。</string>
+    <string name="learning_ac_match_capture_action">按原遙控器秒配動態碼庫</string>
+    <string name="learning_ac_match_skip_to_static">改用狀態場景純學習</string>
+    <string name="learning_ac_match_listening">請對準接收器按一下原空調遙控器（如開機或調溫）</string>
+    <string name="learning_ac_match_searching">正在離線配對動態空調碼庫…</string>
+    <string name="learning_ac_match_found_title">已識別到動態空調碼庫</string>
+    <string name="learning_ac_match_candidate_summary">相符度 %1$s，%2$s</string>
+    <string name="learning_ac_match_dynamic_protocol">動態空調協定 #%1$d</string>
+    <string name="learning_ac_match_static_catalog">離線碼庫方案</string>
+    <string name="learning_ac_match_adopt">採用此動態空調遙控器</string>
+    <string name="learning_ac_match_test">發射測試</string>
+    <string name="learning_ac_match_no_match">離線碼庫中找不到相符的動態空調協定。你可以重試拍碼，或直接進入狀態場景純學習。</string>
+    <string name="learning_ac_match_quick_entry">拍碼識庫</string>
+    <string name="learning_key_brightness_up">亮度+</string>
+    <string name="learning_key_brightness_down">亮度-</string>
+    <string name="learning_key_color_temp">色溫</string>
+    <string name="learning_key_vacuum_clean_pause">清掃/暫停</string>
+    <string name="learning_key_vacuum_dock">回充</string>
+    <string name="learning_key_vacuum_spot">局部清掃</string>
+    <string name="learning_key_vacuum_suction">吸力檔位</string>
+    <string name="learning_toggle_pair_badge">%1$s 雙態已還原</string>
+    <string name="learning_continuous_capture">連續錄碼</string>
+    <string name="learning_confirm_and_record_next">確認並錄下一鍵</string>
+    <string name="learning_finish_early_preview">跳過剩餘去預覽儲存（%1$d 鍵）</string>
+    <string name="learning_disconnect_with_learned">紅外接收器已斷線。你可以先儲存已學好的 %1$d 個實機按鍵，或改去離線碼庫配對。</string>
+    <string name="learning_no_receiver_guidance">未連接可用的紅外接收器。請接入支援的 USB 紅外接收外設，或改去離線碼庫直接配對遙控器。</string>
+    <string name="learning_save_learned_now">先儲存已學按鍵（%1$d）</string>
+    <string name="learning_switch_to_catalog">改去碼庫配對</string>
+    <string name="learning_catalog_fallback_title">離線碼庫配對</string>
+    <string name="learning_catalog_fallback_empty">此品牌與品類暫無可用的離線碼庫方案。</string>
+</resources>
