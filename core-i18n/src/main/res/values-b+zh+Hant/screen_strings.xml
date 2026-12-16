@@ -196,7 +196,7 @@
     <string name="screen_category_set_top_box">機上盒</string>
     <string name="screen_category_dvd">DVD</string>
     <string name="screen_category_camera">相機</string>
-    <string name="screen_category_light">紅外線開關</string>
+    <string name="screen_category_light">燈具 / 開關</string>
     <string name="screen_category_streaming_box">網路盒子</string>
     <string name="screen_category_iptv">IPTV</string>
     <string name="screen_power_group">電源</string>

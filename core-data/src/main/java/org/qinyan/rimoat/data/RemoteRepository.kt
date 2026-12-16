@@ -70,6 +70,7 @@ class RemoteRepository(
     private val _instanceVersions = MutableStateFlow<Map<String, Long>>(emptyMap())
     val instanceVersions: StateFlow<Map<String, Long>> = _instanceVersions.asStateFlow()
     private val profileInvalidationListeners = CopyOnWriteArrayList<(Set<String>) -> Unit>()
+    private val permanentDeletionListeners = CopyOnWriteArrayList<(Set<String>) -> Unit>()
     private val _remotes = MutableStateFlow<List<RemoteProfile>>(emptyList())
     val remotes: StateFlow<List<RemoteProfile>> = _remotes.asStateFlow()
 
@@ -79,9 +80,24 @@ class RemoteRepository(
         profileInvalidationListeners.add(listener)
     }
 
+    fun addPermanentDeletionListener(listener: (Set<String>) -> Unit) {
+        permanentDeletionListeners.add(listener)
+    }
+
+    fun removePermanentDeletionListener(listener: (Set<String>) -> Unit) {
+        permanentDeletionListeners.remove(listener)
+    }
+
     private fun notifyProfilesInvalidated(ids: Set<String>) {
         if (ids.isNotEmpty()) {
             profileInvalidationListeners.forEach { listener -> listener(ids) }
+        }
+    }
+
+    private fun notifyProfilesPermanentlyDeleted(ids: Set<String>) {
+        if (ids.isNotEmpty()) {
+            val snapshot = ids.toSet()
+            permanentDeletionListeners.forEach { listener -> listener(snapshot) }
         }
     }
 
@@ -729,6 +745,45 @@ class RemoteRepository(
         }
     }
 
+    /**
+     * Safely updates an existing remote's [ApplianceType] and linked [DeviceCategory] without modifying
+     * saved buttons, IR signals, verification conclusions, or panel layout.
+     */
+    suspend fun updateApplianceType(id: String, applianceType: ApplianceType): RemoteProfile = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            ensureMigratedLocked()
+            val db = requireDatabase()
+            val current = _remotes.value.find { it.id == id }
+                ?: loadSingleRemoteOrNull(db, id)
+                ?: throw UiTextException(UiText.Resource(R.string.msg_remote_missing))
+            val newCategory = applianceType.category
+            val ts = System.currentTimeMillis()
+            beforeWriteForTest?.invoke()
+            val count = db.remoteDao().updateApplianceType(
+                id = id,
+                applianceType = applianceType.name,
+                category = newCategory.name,
+                ts = ts
+            )
+            if (count == 0) {
+                throw UiTextException(UiText.Resource(R.string.msg_remote_missing))
+            }
+            val updated = current.copy(
+                applianceType = applianceType,
+                category = newCategory,
+                updatedAt = ts
+            )
+            if (current.category != newCategory) {
+                _instanceVersions.value = _instanceVersions.value + (id to nextInstanceVersion.getAndIncrement())
+            }
+            _remotes.value = (_remotes.value.filter { it.id != id } + updated).sortedRemotes()
+            if (current.category != newCategory) {
+                notifyProfilesInvalidated(setOf(id))
+            }
+            updated
+        }
+    }
+
     suspend fun markUsed(id: String) = withContext(Dispatchers.IO) {
         mutex.withLock {
             ensureMigratedLocked()
@@ -752,27 +807,43 @@ class RemoteRepository(
     suspend fun deletedRemotes(): List<RemoteProfile> = deletedEntries().map { it.profile }
 
     suspend fun emptyTrash() = withContext(Dispatchers.IO) {
-        mutex.withLock {
+        val permanentlyRemovedIds = mutex.withLock {
             ensureMigratedLocked()
+            val db = requireDatabase()
             beforeWriteForTest?.invoke()
-            requireDatabase().trashRemoteDao().deleteAll()
+            db.withTransaction {
+                val trashedRemoteIds = db.trashRemoteDao().getAllDistinctRemoteIds()
+                db.trashRemoteDao().deleteAll()
+                if (trashedRemoteIds.isEmpty()) {
+                    emptySet()
+                } else {
+                    val activeIds = db.remoteDao().getAllIds().toSet()
+                    trashedRemoteIds.filterTo(LinkedHashSet()) { it !in activeIds }
+                }
+            }
         }
+        notifyProfilesPermanentlyDeleted(permanentlyRemovedIds)
     }
 
     /** Remove exactly one trash version by primary key without path interpretation. */
     suspend fun permanentlyDelete(entryId: String) = withContext(Dispatchers.IO) {
-        mutex.withLock {
+        val permanentlyRemovedIds = mutex.withLock {
             ensureMigratedLocked()
             val db = requireDatabase()
-            if (!db.trashRemoteDao().existsByEntryId(entryId)) {
-                throw UiTextException(UiText.Resource(R.string.msg_trash_remote_missing))
-            }
+            val remoteId = db.trashRemoteDao().getRemoteIdByEntryId(entryId)
+                ?: throw UiTextException(UiText.Resource(R.string.msg_trash_remote_missing))
             beforeWriteForTest?.invoke()
-            val deleted = db.trashRemoteDao().deleteByEntryId(entryId)
-            if (deleted != 1) {
-                throw UiTextException(UiText.Resource(R.string.msg_trash_remote_missing))
+            db.withTransaction {
+                val deleted = db.trashRemoteDao().deleteByEntryId(entryId)
+                if (deleted != 1) {
+                    throw UiTextException(UiText.Resource(R.string.msg_trash_remote_missing))
+                }
+                val stillReferenced = db.remoteDao().existsById(remoteId) ||
+                    db.trashRemoteDao().existsByRemoteId(remoteId)
+                if (stillReferenced) emptySet() else setOf(remoteId)
             }
         }
+        notifyProfilesPermanentlyDeleted(permanentlyRemovedIds)
     }
 
     suspend fun restoreDeleted(id: String, entryId: String? = null) = withContext(Dispatchers.IO) {
@@ -829,50 +900,64 @@ class RemoteRepository(
         val utf8ByteCount: Int
     )
 
-    suspend fun exportRemotes(id: String? = null, preferences: PortablePreferences? = null): String {
+    suspend fun exportRemotes(
+        id: String? = null,
+        preferences: PortablePreferences? = null,
+        widgetBindings: List<WidgetBindingSnapshot> = emptyList()
+    ): String {
         val scope = if (id == null) {
             BackupExportScope.Full(includePreferences = preferences != null)
         } else {
             BackupExportScope.SingleRemote(remoteId = id, includePreferences = preferences != null)
         }
-        return exportBackup(scope, preferences).text
+        return exportBackup(scope, preferences, widgetBindings).text
     }
 
     suspend fun exportBackup(
         scope: BackupExportScope,
-        preferences: PortablePreferences? = null
-    ): ValidatedBackupExport = when (val preflight = prepareBackupExport(scope, preferences)) {
+        preferences: PortablePreferences? = null,
+        widgetBindings: List<WidgetBindingSnapshot> = emptyList()
+    ): ValidatedBackupExport = when (val preflight = prepareBackupExport(scope, preferences, widgetBindings)) {
         is BackupExportPreflight.Ready -> preflight.export
         is BackupExportPreflight.Blocked -> throw BackupExportBlockedException(preflight)
     }
 
     suspend fun prepareBackupExport(
         scope: BackupExportScope = BackupExportScope.Full(includePreferences = true),
-        preferences: PortablePreferences? = null
+        preferences: PortablePreferences? = null,
+        widgetBindings: List<WidgetBindingSnapshot> = emptyList()
     ): BackupExportPreflight = withContext(Dispatchers.IO) {
         mutex.withLock {
             ensureMigratedLocked()
             val db = requireDatabase()
             val exportedPreferences = preferences ?: if (scope.includePreferences) portablePreferences() else null
             when (scope) {
-                is BackupExportScope.SingleRemote -> prepareSingleRemoteExportLocked(db, scope, exportedPreferences)
+                is BackupExportScope.SingleRemote -> prepareSingleRemoteExportLocked(
+                    db = db,
+                    scope = scope,
+                    preferences = exportedPreferences,
+                    widgetBindings = widgetBindings
+                )
                 is BackupExportScope.Full -> prepareCollectionExportLocked(
                     db = db,
                     scope = scope,
                     preferences = exportedPreferences,
-                    allowIncompleteStorage = false
+                    allowIncompleteStorage = false,
+                    widgetBindings = widgetBindings
                 )
                 is BackupExportScope.Room -> prepareCollectionExportLocked(
                     db = db,
                     scope = scope,
                     preferences = exportedPreferences,
-                    allowIncompleteStorage = scope.allowIncompleteStorage
+                    allowIncompleteStorage = scope.allowIncompleteStorage,
+                    widgetBindings = widgetBindings
                 )
                 is BackupExportScope.Subset -> prepareCollectionExportLocked(
                     db = db,
                     scope = scope,
                     preferences = exportedPreferences,
-                    allowIncompleteStorage = scope.allowIncompleteStorage
+                    allowIncompleteStorage = scope.allowIncompleteStorage,
+                    widgetBindings = widgetBindings
                 )
             }
         }
@@ -936,7 +1021,8 @@ class RemoteRepository(
     private suspend fun prepareSingleRemoteExportLocked(
         db: RimoatDatabase,
         scope: BackupExportScope.SingleRemote,
-        preferences: PortablePreferences?
+        preferences: PortablePreferences?,
+        widgetBindings: List<WidgetBindingSnapshot> = emptyList()
     ): BackupExportPreflight {
         val row = db.remoteDao().getChunkedRowById(scope.remoteId)
             ?: throw UiTextException(UiText.Resource(R.string.msg_no_remotes_export))
@@ -962,7 +1048,8 @@ class RemoteRepository(
         val candidate = RemoteBackup(
             remotes = listOf(profile),
             rooms = listOf(profile.room).filter { it.isNotBlank() },
-            preferences = preferences
+            preferences = preferences,
+            widgetBindings = widgetBindings
         )
         return try {
             BackupExportPreflight.Ready(RemoteBackupCodec.encodeValidatedExport(candidate))
@@ -1008,7 +1095,8 @@ class RemoteRepository(
         db: RimoatDatabase,
         scope: BackupExportScope,
         preferences: PortablePreferences?,
-        allowIncompleteStorage: Boolean
+        allowIncompleteStorage: Boolean,
+        widgetBindings: List<WidgetBindingSnapshot> = emptyList()
     ): BackupExportPreflight {
         val snapshot = readStorageForExportLocked(db)
         val selectedProfiles: List<RemoteProfile>
@@ -1060,7 +1148,8 @@ class RemoteRepository(
             val candidate = RemoteBackup(
                 remotes = selectedProfiles,
                 rooms = selectedRooms,
-                preferences = preferences
+                preferences = preferences,
+                widgetBindings = widgetBindings
             )
             if (issues.isEmpty()) {
                 try {

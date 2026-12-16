@@ -16,6 +16,9 @@ enum class ApplianceType(val catalogCode: String, val category: DeviceCategory) 
     LIGHT("light", DeviceCategory.CUSTOM),
     STREAMING_BOX("box", DeviceCategory.TV),
     IPTV("ipt", DeviceCategory.TV),
+    AIR_PURIFIER("purifier", DeviceCategory.FAN),
+    WATER_HEATER("heater", DeviceCategory.CUSTOM),
+    ROBOT_VACUUM("vacuum", DeviceCategory.CUSTOM),
     CUSTOM("custom", DeviceCategory.CUSTOM);
 
     /** True when this type narrows its broad [category] (e.g. set-top box under TV, camera under Custom). */

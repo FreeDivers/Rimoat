@@ -14,32 +14,76 @@ import kotlinx.serialization.json.*
 import java.security.MessageDigest
 import java.util.UUID
 
+/** Portable widget shortcut reference inside backup snapshots (independent of Android AppWidget IDs). */
+@Serializable
+data class WidgetShortcutSnapshot(
+    val remoteId: String,
+    val buttonId: String,
+    val timerMinutes: Int? = null
+)
+
+/** Portable desktop widget binding snapshot stored optionally in v2 backups for cross-device transfer. */
+@Serializable
+data class WidgetBindingSnapshot(
+    val kind: String,
+    val remoteId: String = "",
+    val shortcuts: List<WidgetShortcutSnapshot> = emptyList(),
+    val arrangement: String = "GRID"
+)
+
 @Serializable
 data class RemoteBackup(
     val format: String = "rimoat.backup",
-    // Version 2 remains readable by older releases; key metadata is additive and optional.
+    // Version 2 remains readable by older releases; additive fields are optional with defaults.
     val version: Int = 2,
     val exportedAt: Long = System.currentTimeMillis(),
     val remotes: List<RemoteProfile>,
     val rooms: List<String> = emptyList(),
-    val preferences: PortablePreferences? = null
+    val preferences: PortablePreferences? = null,
+    val widgetBindings: List<WidgetBindingSnapshot> = emptyList()
 )
 
-/** Only portable appearance and control choices; never device bindings, authorizations or Widget IDs. */
+/** Only portable appearance and control choices; never device bindings, authorizations or Android AppWidget IDs. */
 @Serializable
 data class PortablePreferences(
     val dynamicColors: Boolean? = null,
     val pureBlack: Boolean? = null,
     val volumeKeyMapping: Boolean? = null,
-    val homeCardSubtitleMode: HomeCardSubtitleMode? = null
+    val homeCardSubtitleMode: HomeCardSubtitleMode? = null,
+    val touchpadEnabledRemoteIds: Set<String> = emptySet()
 ) {
     fun hasAny(): Boolean =
-        dynamicColors != null || pureBlack != null || volumeKeyMapping != null || homeCardSubtitleMode != null
+        dynamicColors != null ||
+            pureBlack != null ||
+            volumeKeyMapping != null ||
+            homeCardSubtitleMode != null ||
+            touchpadEnabledRemoteIds.isNotEmpty()
 }
 
 enum class ImportMode { MERGE, COPIES }
 enum class ConflictChoice { KEEP, OVERWRITE, COPY }
-data class ImportDocument(val backup: RemoteBackup, val skippedSignals: List<SkippedIrSignal> = emptyList())
+data class ImportDocument(
+    val backup: RemoteBackup,
+    val skippedSignals: List<SkippedIrSignal> = emptyList(),
+    val suggestedApplianceType: ApplianceType? = null
+) {
+    /** Returns a copy of this import document with all profiles reassigned to [applianceType]. */
+    fun withApplianceType(applianceType: ApplianceType): ImportDocument = copy(
+        backup = backup.copy(
+            remotes = backup.remotes.map { profile ->
+                profile.copy(
+                    applianceType = applianceType,
+                    category = applianceType.category,
+                    useStaticAcButtons = if (profile.acProtocolId == null) {
+                        applianceType == ApplianceType.AC
+                    } else {
+                        profile.useStaticAcButtons
+                    }
+                )
+            }
+        )
+    )
+}
 data class SkippedIrSignal(val name: String, val protocol: String)
 /** Added includes copies. Skipped counts only local remotes kept during conflict resolution. */
 data class ImportSummary(
@@ -131,18 +175,24 @@ internal fun diffPortablePreferences(
     val volumeChanged = selected.volumeKeyMapping != null && selected.volumeKeyMapping != current.volumeKeyMapping
     val subtitleChanged = selected.homeCardSubtitleMode != null &&
         selected.homeCardSubtitleMode != current.homeCardSubtitleMode
-    if (!dynamicChanged && !pureBlackChanged && !volumeChanged && !subtitleChanged) return null to null
+    val touchpadChanged = selected.touchpadEnabledRemoteIds.isNotEmpty() &&
+        selected.touchpadEnabledRemoteIds != current.touchpadEnabledRemoteIds
+    if (!dynamicChanged && !pureBlackChanged && !volumeChanged && !subtitleChanged && !touchpadChanged) {
+        return null to null
+    }
     val previous = PortablePreferences(
         dynamicColors = if (dynamicChanged) current.dynamicColors else null,
         pureBlack = if (pureBlackChanged) current.pureBlack else null,
         volumeKeyMapping = if (volumeChanged) current.volumeKeyMapping else null,
-        homeCardSubtitleMode = if (subtitleChanged) current.homeCardSubtitleMode else null
+        homeCardSubtitleMode = if (subtitleChanged) current.homeCardSubtitleMode else null,
+        touchpadEnabledRemoteIds = if (touchpadChanged) current.touchpadEnabledRemoteIds else emptySet()
     )
     val applied = PortablePreferences(
         dynamicColors = if (dynamicChanged) selected.dynamicColors else null,
         pureBlack = if (pureBlackChanged) selected.pureBlack else null,
         volumeKeyMapping = if (volumeChanged) selected.volumeKeyMapping else null,
-        homeCardSubtitleMode = if (subtitleChanged) selected.homeCardSubtitleMode else null
+        homeCardSubtitleMode = if (subtitleChanged) selected.homeCardSubtitleMode else null,
+        touchpadEnabledRemoteIds = if (touchpadChanged) selected.touchpadEnabledRemoteIds else emptySet()
     )
     return previous to applied
 }
@@ -199,6 +249,7 @@ internal data class RecoverySnapshotDocument(
     val remotes: List<RemoteProfile>,
     val rooms: List<String> = emptyList(),
     val preferences: PortablePreferences? = null,
+    val widgetBindings: List<WidgetBindingSnapshot> = emptyList(),
     val undoRecord: BackupImportUndoRecord? = null
 ) {
     fun toRemoteBackup(): RemoteBackup = RemoteBackup(
@@ -207,7 +258,8 @@ internal data class RecoverySnapshotDocument(
         exportedAt = exportedAt,
         remotes = remotes,
         rooms = rooms,
-        preferences = preferences
+        preferences = preferences,
+        widgetBindings = widgetBindings
     )
 }
 
@@ -434,6 +486,9 @@ object RemoteBackupCodec {
     const val MAX_BYTES = 8 * 1024 * 1024
     const val MAX_PROFILES = 500
     const val MAX_ROOMS = 500
+    const val MAX_WIDGET_BINDINGS = 200
+    private const val MAX_WIDGET_SHORTCUTS = 12
+    private val REMOTE_ID_PATTERN = Regex("[A-Za-z0-9_-]{1,128}")
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; prettyPrint = true }
     private val snapshotJson = Json(json) { prettyPrint = false }
     fun encode(profiles: List<RemoteProfile>): String = encode(RemoteBackup(remotes = profiles))
@@ -629,6 +684,30 @@ object RemoteBackupCodec {
         requireUiText(backup.format == "rimoat.backup" && backup.version in 1..2, R.string.msg_backup_format_unsupported)
         requireUiText(backup.remotes.map { it.id }.distinct().size == backup.remotes.size, R.string.msg_backup_duplicate_ids)
         requireUiText(backup.rooms.all { it.isNotBlank() && it.length <= 60 } && backup.rooms.distinct().size == backup.rooms.size, R.string.msg_name_room_invalid)
+        backup.preferences?.touchpadEnabledRemoteIds?.let { touchpadIds ->
+            requireUiText(
+                touchpadIds.size <= MAX_PROFILES && touchpadIds.all { it.matches(REMOTE_ID_PATTERN) },
+                R.string.msg_remote_id_invalid
+            )
+        }
+        requireUiText(backup.widgetBindings.size <= MAX_WIDGET_BINDINGS, R.string.msg_backup_format_unsupported)
+        backup.widgetBindings.forEach { binding ->
+            requireUiText(
+                binding.kind.isNotBlank() && binding.kind.length <= 32 &&
+                    binding.arrangement.isNotBlank() && binding.arrangement.length <= 32 &&
+                    (binding.remoteId.isEmpty() || binding.remoteId.matches(REMOTE_ID_PATTERN)) &&
+                    binding.shortcuts.size <= MAX_WIDGET_SHORTCUTS,
+                R.string.msg_backup_format_unsupported
+            )
+            binding.shortcuts.forEach { shortcut ->
+                requireUiText(
+                    shortcut.remoteId.matches(REMOTE_ID_PATTERN) &&
+                        shortcut.buttonId.isNotBlank() && shortcut.buttonId.length <= 200 &&
+                        (shortcut.timerMinutes == null || shortcut.timerMinutes in 1..1440),
+                    R.string.msg_backup_format_unsupported
+                )
+            }
+        }
         backup.remotes.forEach(::validate)
     }
     fun plan(backup: RemoteBackup, existingIds: Set<String>, choices: Map<String, ConflictChoice>): List<RemoteProfile> =

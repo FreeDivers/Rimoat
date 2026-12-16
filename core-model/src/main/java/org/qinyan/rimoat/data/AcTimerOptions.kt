@@ -24,6 +24,8 @@ object AcTimerOptions {
         put(673, (60..420 step 60).toList())
     }.mapValues { (_, durations) -> listOf(0) + durations }
     private val powerOnOnly = setOf(637, 660, 668, 673)
+    // Protocols whose timer command uses a dedicated frame layout that cannot embed timer durations in non-timer frames.
+    private val dedicatedTimerCommandProtocols = setOf(670)
 
     fun forProtocol(protocol: Int, powerOn: Boolean = true): List<Int> = when {
         !powerOn && protocol in powerOnOnly -> emptyList()
@@ -35,12 +37,38 @@ object AcTimerOptions {
         settings.timerMinutes in forProtocol(protocol, settings.powerOn)
 
     /**
-     * Protocol-level effect of sending a non-timer command while a timer may be active.
-     *
-     * Non-timer frames are encoded with `timerMinutes = 0` so they never implicitly extend a
-     * running timer. Because bundled protocols include both full-state frames and dedicated timer
-     * commands (for example protocol 670's dedicated cancel command) and IR is one-way, hardware
-     * cancellation cannot be guaranteed unless a protocol explicitly proves it.
+     * Whether [protocol] can embed a positive remaining timer duration inside non-timer full-state
+     * frames under [powerOn]. Dedicated timer-command protocols return `false`.
+     */
+    fun supportsMixedTimerInNonTimerAction(protocol: Int, powerOn: Boolean = true): Boolean =
+        protocol !in dedicatedTimerCommandProtocols && forProtocol(protocol, powerOn).any { it > 0 }
+
+    /**
+     * Aligns a positive [remainingMinutes] value to the nearest supported non-zero timer duration
+     * for [protocol] under [powerOn], or returns `null` when non-zero timers are unsupported.
+     */
+    fun nearestPositiveOption(protocol: Int, remainingMinutes: Int, powerOn: Boolean = true): Int? {
+        if (remainingMinutes <= 0) return null
+        val positive = forProtocol(protocol, powerOn).filter { it > 0 }
+        if (positive.isEmpty()) return null
+        return positive.minWith(
+            compareBy<Int> { kotlin.math.abs(it - remainingMinutes) }.thenBy { it }
+        )
+    }
+
+    /**
+     * Returns the aligned non-zero timer duration to carry into a non-timer action for [protocol]
+     * under [powerOn], or `null` if the protocol cannot carry timers on non-timer commands.
+     */
+    fun preservedTimerMinutes(protocol: Int, remainingMinutes: Int, powerOn: Boolean = true): Int? {
+        if (!supportsMixedTimerInNonTimerAction(protocol, powerOn)) return null
+        return nearestPositiveOption(protocol, remainingMinutes, powerOn)
+    }
+
+    /**
+     * Protocol-level effect of sending a non-timer command with `timerMinutes = 0` while a timer
+     * may be active. Because IR is one-way, hardware cancellation cannot be guaranteed unless a
+     * protocol explicitly proves it.
      */
     fun nonTimerActionEffect(
         protocol: Int,

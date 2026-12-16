@@ -24,6 +24,30 @@ class RemoteTouchpadPreferences private constructor(context: Context) {
         _enabledRemoteIds.value = updated
     }
 
+    fun removeAll(remoteIds: Set<String>) {
+        if (remoteIds.isEmpty()) return
+        val updated = _enabledRemoteIds.value - remoteIds
+        if (updated == _enabledRemoteIds.value) return
+        prefs.edit().putStringSet(KEY_ENABLED_IDS, LinkedHashSet(updated)).apply()
+        _enabledRemoteIds.value = updated
+    }
+
+    fun mergeEnabled(remoteIds: Set<String>) {
+        val cleaned = remoteIds.filterTo(linkedSetOf()) { it.isNotBlank() }
+        if (cleaned.isEmpty()) return
+        val updated = _enabledRemoteIds.value + cleaned
+        if (updated == _enabledRemoteIds.value) return
+        prefs.edit().putStringSet(KEY_ENABLED_IDS, LinkedHashSet(updated)).apply()
+        _enabledRemoteIds.value = updated
+    }
+
+    fun replaceAll(remoteIds: Set<String>) {
+        val updated = remoteIds.filterTo(linkedSetOf()) { it.isNotBlank() }.toSet()
+        if (updated == _enabledRemoteIds.value) return
+        prefs.edit().putStringSet(KEY_ENABLED_IDS, LinkedHashSet(updated)).apply()
+        _enabledRemoteIds.value = updated
+    }
+
     private fun readIds(): Set<String> =
         prefs.getStringSet(KEY_ENABLED_IDS, null)?.filterTo(linkedSetOf()) { it.isNotBlank() }?.toSet() ?: emptySet()
 

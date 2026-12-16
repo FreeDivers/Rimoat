@@ -197,7 +197,7 @@
     <string name="screen_category_set_top_box">Set-top box</string>
     <string name="screen_category_dvd">DVD</string>
     <string name="screen_category_camera">Camera</string>
-    <string name="screen_category_light">IR switch</string>
+    <string name="screen_category_light">Light / Switch</string>
     <string name="screen_category_streaming_box">Streaming box</string>
     <string name="screen_category_iptv">IPTV</string>
     <string name="screen_power_group">Power</string>

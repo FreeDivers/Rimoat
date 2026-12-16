@@ -31,7 +31,8 @@ class AcSignalStore internal constructor(
     constructor(context: Context) : this(context, useProtocol670Pilot = true)
     private data class ParsedIndex(
         val remotes: Map<String, Int>,
-        val modes: Map<Int, List<AcMode>>
+        val modes: Map<Int, List<AcMode>>,
+        val remotesByProtocol: Map<Int, List<String>>
     )
 
     private data class FrameCacheKey(
@@ -39,6 +40,23 @@ class AcSignalStore internal constructor(
         val settings: AcSettings,
         val action: AcAction
     )
+
+    private sealed interface TempInvarianceKey {
+        data class Legacy(
+            val protocol: Int,
+            val mode: AcMode,
+            val fanSpeed: AcFanSpeed,
+            val isSwingOn: Boolean,
+            val counterBit: Int,
+            val action: AcAction
+        ) : TempInvarianceKey
+
+        data class Native(
+            val protocol: Int,
+            val normalizedSettings: AcSettings,
+            val action: AcAction
+        ) : TempInvarianceKey
+    }
 
     private val mutex = Mutex()
     private var database: SQLiteDatabase? = null
@@ -49,8 +67,11 @@ class AcSignalStore internal constructor(
         }
         val remotesObj = root.getValue("remotes").jsonObject
         val remotes = HashMap<String, Int>(remotesObj.size)
+        val byProtocol = HashMap<Int, MutableList<String>>()
         for ((remoteId, value) in remotesObj) {
-            remotes[remoteId] = value.jsonPrimitive.int
+            val protocolId = value.jsonPrimitive.int
+            remotes[remoteId] = protocolId
+            byProtocol.getOrPut(protocolId) { mutableListOf() }.add(remoteId)
         }
         val modesObj = root.getValue("modes").jsonObject
         val modes = HashMap<Int, List<AcMode>>(modesObj.size)
@@ -59,7 +80,7 @@ class AcSignalStore internal constructor(
             val available = arr.jsonArray.mapTo(HashSet()) { it.jsonPrimitive.int }
             modes[protocolId] = AcMode.entries.filter { it.nativeValue in available }
         }
-        ParsedIndex(remotes, modes)
+        ParsedIndex(remotes, modes, byProtocol)
     }
 
     private val featureKeysByProtocol: Map<Int, Set<Int>> by lazy {
@@ -85,6 +106,7 @@ class AcSignalStore internal constructor(
     private val availableActionsCache = lruMap<Int, Set<AcAction>>(32)
     private val protocolStateBits = lruMap<Int, BitSet>(8)
     private val encodedFramesCache = lruMap<FrameCacheKey, List<IrSignal.Raw>>(64)
+    private val temperatureInvariantCache = lruMap<TempInvarianceKey, Boolean>(128)
 
     private fun cloneFrames(frames: List<IrSignal.Raw>): List<IrSignal.Raw> =
         frames.map { IrSignal.Raw(it.frequencyHz, it.patternMicros.clone()) }
@@ -114,6 +136,12 @@ class AcSignalStore internal constructor(
             return AcUnavailableReason.STATE_RESTRICTED
         if (!NativeAcEncoder.available && (action.ordinal > LEGACY_MAX_ACTION_ORDINAL || !settings.isLegacyState()))
             return AcUnavailableReason.ENCODER_UNAVAILABLE
+        settings.powerOffRestrictionReason(action)?.let { return it }
+        if ((action == AcAction.TEMP_UP || action == AcAction.TEMP_DOWN) &&
+            isTemperatureInvariant(protocol, settings, action)
+        ) {
+            return AcUnavailableReason.STATE_RESTRICTED
+        }
         return super.unavailableReason(protocol, settings, action)
     }
 
@@ -237,6 +265,9 @@ class AcSignalStore internal constructor(
             database?.close()
             database = null
         }
+        synchronized(protocolStateBits) { protocolStateBits.clear() }
+        synchronized(encodedFramesCache) { encodedFramesCache.clear() }
+        synchronized(temperatureInvariantCache) { temperatureInvariantCache.clear() }
     }
 
     private suspend fun stateBitsFor(protocol: Int): BitSet {
@@ -263,6 +294,76 @@ class AcSignalStore internal constructor(
 
     override suspend fun protocolFor(sourceRemoteId: String): Int? =
         parsedIndex.remotes[sourceRemoteId]
+
+    internal fun remoteIdsForProtocol(protocolId: Int): List<String> =
+        parsedIndex.remotesByProtocol[protocolId].orEmpty()
+
+    /**
+     * Matches a captured raw AC frame against deduplicated frames in `ac_states.db` and resolves
+     * candidate protocol IDs ordered by descending similarity score.
+     */
+    internal suspend fun matchProtocolsByRawSignal(
+        signal: IrSignal.Raw,
+        maxProtocols: Int = 5
+    ): List<Pair<Int, Float>> {
+        if (maxProtocols <= 0) return emptyList()
+        val queries = IrSignalEnvelopeMatcher.extractQueryEnvelopes(signal)
+        if (queries.isEmpty()) return emptyList()
+        val validLengths = queries.flatMapTo(HashSet()) { q -> listOf(q.size - 1, q.size, q.size + 1) }
+
+        return withContext(Dispatchers.IO) {
+            val database = db()
+            val matchedFrames = HashMap<Int, Float>()
+            database.rawQuery("SELECT id, frequency, pattern FROM frames", null).use { cursor ->
+                while (cursor.moveToNext()) {
+                    val frameId = cursor.getInt(0)
+                    val freq = cursor.getInt(1)
+                    val compressed = cursor.getBlob(2)
+                    val bytes = runCatching {
+                        InflaterInputStream(ByteArrayInputStream(compressed)).use { it.readBytes() }
+                    }.getOrNull() ?: continue
+                    if (bytes.isEmpty() || bytes.size % 4 != 0) continue
+                    val pulseCount = bytes.size / 4
+                    if (pulseCount !in validLengths) continue
+                    val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+                    val pulses = IntArray(pulseCount) { buffer.int }
+                    val candidate = NormalizedPulseEnvelope.fromPulses(pulses, freq) ?: continue
+                    val score = IrSignalEnvelopeMatcher.bestScore(queries, candidate)
+                    if (score > 0f) {
+                        matchedFrames[frameId] = score
+                    }
+                }
+            }
+            if (matchedFrames.isEmpty()) return@withContext emptyList()
+
+            val topFrameIds = matchedFrames.entries
+                .sortedByDescending { it.value }
+                .take(32)
+                .map { it.key }
+            val protocolScores = HashMap<Int, Float>()
+            for (batch in topFrameIds.chunked(32)) {
+                val placeholders = batch.joinToString(",") { "?" }
+                database.rawQuery(
+                    "SELECT DISTINCT protocol_id, frame_id FROM states WHERE frame_id IN ($placeholders)",
+                    batch.map(Int::toString).toTypedArray()
+                ).use { cursor ->
+                    while (cursor.moveToNext()) {
+                        val protocolId = cursor.getInt(0)
+                        val frameId = cursor.getInt(1)
+                        val score = matchedFrames[frameId] ?: continue
+                        val prev = protocolScores[protocolId]
+                        if (prev == null || score > prev) {
+                            protocolScores[protocolId] = score
+                        }
+                    }
+                }
+            }
+            protocolScores.entries
+                .sortedWith(compareByDescending<Map.Entry<Int, Float>> { it.value }.thenBy { it.key })
+                .take(maxProtocols)
+                .map { it.key to it.value }
+        }
+    }
 
     override suspend fun supportedModes(protocol: Int): List<AcMode> =
         checkNotNull(parsedIndex.modes[protocol]) {
@@ -291,9 +392,95 @@ class AcSignalStore internal constructor(
             settings.isLegacyState() &&
             action in Protocol670AcEncoder.VERIFIED_LEGACY_ACTIONS
 
+    private fun framesIdentical(a: List<IrSignal.Raw>, b: List<IrSignal.Raw>): Boolean {
+        if (a.size != b.size) return false
+        for (i in a.indices) {
+            if (a[i].frequencyHz != b[i].frequencyHz || !a[i].patternMicros.contentEquals(b[i].patternMicros)) {
+                return false
+            }
+        }
+        return true
+    }
+
+    /**
+     * Detects protocols whose waveform across the full 16..30 °C range is completely identical in
+     * the current mode (such as fan-only or fixed-auto modes with placeholder temperature rows).
+     */
+    internal suspend fun isTemperatureInvariant(
+        protocol: Int,
+        settings: AcSettings,
+        action: AcAction
+    ): Boolean {
+        if (action != AcAction.TEMP_UP && action != AcAction.TEMP_DOWN) return false
+        if (NativeAcEncoder.available) {
+            val baseSettings = settings.copy(temperature = AC_TEMP_RANGE.first)
+            val cacheKey = TempInvarianceKey.Native(protocol, baseSettings, action)
+            synchronized(temperatureInvariantCache) {
+                temperatureInvariantCache[cacheKey]?.let { return it }
+            }
+            val invariant = withContext(Dispatchers.Default) {
+                val first = nativeFrames(protocol, baseSettings, action)
+                if (first.isEmpty()) return@withContext false
+                val last = nativeFrames(protocol, baseSettings.copy(temperature = AC_TEMP_RANGE.last), action)
+                if (last.isEmpty() || !framesIdentical(first, last)) return@withContext false
+                for (temp in (AC_TEMP_RANGE.first + 1) until AC_TEMP_RANGE.last) {
+                    val sample = nativeFrames(protocol, baseSettings.copy(temperature = temp), action)
+                    if (sample.isEmpty() || !framesIdentical(first, sample)) return@withContext false
+                }
+                true
+            }
+            synchronized(temperatureInvariantCache) {
+                temperatureInvariantCache[cacheKey] = invariant
+            }
+            return invariant
+        }
+        if (!settings.isLegacyState() || action.ordinal > LEGACY_MAX_ACTION_ORDINAL) return false
+        if (shouldUseProtocol670Pilot(protocol, settings, action)) {
+            // Protocol 670 embeds settings.temperature directly into payload byte 1 for every mode.
+            return false
+        }
+        val cacheKey = TempInvarianceKey.Legacy(
+            protocol = protocol,
+            mode = settings.mode,
+            fanSpeed = settings.fanSpeed,
+            isSwingOn = settings.isSwingOn,
+            counterBit = settings.counter and 1,
+            action = action
+        )
+        synchronized(temperatureInvariantCache) {
+            temperatureInvariantCache[cacheKey]?.let { return it }
+        }
+        val invariant = withContext(Dispatchers.IO) {
+            val database = db()
+            val stateKeys = AC_TEMP_RANGE.map { temp -> settings.copy(temperature = temp).stateKey(action) }
+            val placeholders = stateKeys.joinToString(",") { "?" }
+            val args = Array(stateKeys.size + 1) { index ->
+                if (index == 0) protocol.toString() else stateKeys[index - 1].toString()
+            }
+            database.rawQuery(
+                "SELECT COUNT(*), COUNT(DISTINCT frame_id) FROM states WHERE protocol_id=? AND state_key IN ($placeholders)",
+                args
+            ).use { cursor ->
+                cursor.moveToFirst() &&
+                    cursor.getInt(0) == stateKeys.size &&
+                    cursor.getInt(1) == 1
+            }
+        }
+        synchronized(temperatureInvariantCache) {
+            temperatureInvariantCache[cacheKey] = invariant
+        }
+        return invariant
+    }
+
     override suspend fun supportsAction(protocol: Int, settings: AcSettings, action: AcAction): Boolean {
         if (action !in availableActionsSync(protocol)) return false
+        if (settings.powerOffRestrictionReason(action) != null) return false
         if (action == AcAction.TIMER && !AcTimerOptions.supports(protocol, settings)) return false
+        if ((action == AcAction.TEMP_UP || action == AcAction.TEMP_DOWN) &&
+            isTemperatureInvariant(protocol, settings, action)
+        ) {
+            return false
+        }
         if (NativeAcEncoder.available) {
             val cacheKey = FrameCacheKey(protocol, settings, action)
             val cached = synchronized(encodedFramesCache) { encodedFramesCache[cacheKey] }

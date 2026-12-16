@@ -310,12 +310,18 @@ suspend fun advanceAcState(
         base to if (base.powerOn) AcAction.POWER_ON else AcAction.POWER_OFF
     }
     is AcStateCommand.StepTemperature -> {
+        if (base.powerOffRestrictionReason(command.action) != null) {
+            throw UiTextException(UiText.Resource(R.string.msg_ac_power_off_temperature))
+        }
         if (base.temperatureBoundaryReason(command.action) != null) null
         else base.apply(command.action) to command.action
     }
     is AcStateCommand.PerformAction -> {
         when (val action = command.action) {
             AcAction.TEMP_UP, AcAction.TEMP_DOWN -> {
+                if (base.powerOffRestrictionReason(action) != null) {
+                    throw UiTextException(UiText.Resource(R.string.msg_ac_power_off_temperature))
+                }
                 if (base.temperatureBoundaryReason(action) != null) null
                 else base.apply(action) to action
             }
@@ -1151,18 +1157,40 @@ class RemoteCommandExecutor(
             instanceVersion = initialVersion
         )
         val (transformed, action) = transform(resolved.settings, protocol) ?: return null
-        val next = transformed.forProtocolEncoding(action)
+        val encodeNowEpochMs = nowMillis()
+        val preservedTimerMinutes = resolvePreservedTimerMinutes(
+            protocol = protocol,
+            previous = resolved.settings,
+            nextPowerOn = transformed.powerOn,
+            action = action,
+            nowEpochMs = encodeNowEpochMs
+        )
+        val strippedNext = transformed.forProtocolEncoding(action)
+        val candidateWithTimer = if (preservedTimerMinutes != null && preservedTimerMinutes > 0) {
+            transformed.forProtocolEncoding(action, preservedTimerMinutes = preservedTimerMinutes)
+        } else {
+            null
+        }
         requireState(
-            action != AcAction.TIMER || AcTimerOptions.supports(protocol, next),
+            action != AcAction.TIMER || AcTimerOptions.supports(protocol, strippedNext),
             R.string.msg_timer_unsupported
         )
-        if (next.powerOn) {
-            requireState(next.mode in activeEncoder.supportedModes(protocol), R.string.msg_mode_unsupported)
+        if (strippedNext.powerOn) {
+            requireState(strippedNext.mode in activeEncoder.supportedModes(protocol), R.string.msg_mode_unsupported)
         }
-        if (action !in activeEncoder.availableActions(protocol) || !activeEncoder.supportsAction(protocol, next, action)) {
+        val availableActions = activeEncoder.availableActions(protocol)
+        val next = when {
+            action !in availableActions -> null
+            candidateWithTimer != null && activeEncoder.supportsAction(protocol, candidateWithTimer, action) ->
+                candidateWithTimer
+            activeEncoder.supportsAction(protocol, strippedNext, action) ->
+                strippedNext
+            else -> null
+        }
+        if (next == null) {
             throw UiTextException(
                 if (action == AcAction.TEMP_UP || action == AcAction.TEMP_DOWN) {
-                    UiText.resource(R.string.msg_mode_no_temperature, UiText.Resource(next.mode.labelRes))
+                    UiText.resource(R.string.msg_mode_no_temperature, UiText.Resource(strippedNext.mode.labelRes))
                 } else {
                     UiText.Resource(R.string.msg_action_unsupported)
                 }

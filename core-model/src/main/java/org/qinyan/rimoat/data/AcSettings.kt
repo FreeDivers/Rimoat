@@ -82,8 +82,19 @@ data class AcSettings(
         else -> null
     }
 
+    /** Blocks implicit power-on from temperature stepping while powered off; explicit power-on is required. */
+    fun powerOffRestrictionReason(action: AcAction): AcUnavailableReason? =
+        if (!powerOn && (action == AcAction.TEMP_UP || action == AcAction.TEMP_DOWN)) {
+            AcUnavailableReason.STATE_RESTRICTED
+        } else {
+            null
+        }
+
     /** Apply one official key while preserving all unrelated full-state fields. */
     fun apply(action: AcAction, minutes: Int = timerMinutes): AcSettings {
+        if (!powerOn && (action == AcAction.TEMP_UP || action == AcAction.TEMP_DOWN)) {
+            return this
+        }
         val next = when (action) {
             AcAction.POWER_ON -> copy(powerOn = true)
             AcAction.POWER_OFF -> copy(powerOn = false)
@@ -196,6 +207,7 @@ interface AcSignalEncoder {
     suspend fun supportsAction(protocol: Int, settings: AcSettings, action: AcAction): Boolean = true
     suspend fun unavailableReason(protocol: Int, settings: AcSettings, action: AcAction): AcUnavailableReason? {
         if (action !in availableActions(protocol)) return AcUnavailableReason.MISSING_SIGNAL
+        settings.powerOffRestrictionReason(action)?.let { return it }
         settings.temperatureBoundaryReason(action)?.let { return it }
         val target = if (action == AcAction.MODE) {
             val modes = supportedModes(protocol)

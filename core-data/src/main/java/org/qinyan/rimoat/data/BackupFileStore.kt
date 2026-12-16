@@ -16,7 +16,11 @@ class BackupWriteException(cause: Exception) : IOException(cause)
 class BackupFileStore(private val context: Context) {
     suspend fun read(uri: Uri): List<RemoteProfile> = readDocument(uri).backup.remotes
 
-    suspend fun readDocument(uri: Uri, infrared: Boolean = false): ImportDocument = withContext(Dispatchers.IO) {
+    suspend fun readDocument(
+        uri: Uri,
+        infrared: Boolean = false,
+        targetApplianceType: ApplianceType? = null
+    ): ImportDocument = withContext(Dispatchers.IO) {
         val bytes = context.contentResolver.openInputStream(uri)?.use { input ->
             val output = java.io.ByteArrayOutputStream()
             val buffer = ByteArray(8192)
@@ -33,7 +37,7 @@ class BackupFileStore(private val context: Context) {
             val name = context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
                 if (it.moveToFirst()) it.getString(0) else null
             } ?: uri.lastPathSegment?.substringAfterLast('/') ?: "IR.ir"
-            IrFileImporter.decode(text, name)
+            IrFileImporter.decode(text, name, targetApplianceType)
         } else {
             ImportDocument(RemoteBackupCodec.decodeBackup(text))
         }

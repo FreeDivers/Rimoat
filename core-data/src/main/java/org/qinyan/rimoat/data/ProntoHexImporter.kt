@@ -20,7 +20,11 @@ object ProntoHexImporter {
 
     private data class RawEntry(val label: String?, val words: MutableList<Int>)
 
-    fun decode(text: String, fileName: String): ImportDocument {
+    fun decode(
+        text: String,
+        fileName: String,
+        targetApplianceType: ApplianceType? = null
+    ): ImportDocument {
         fun invalid(): Nothing = throw UiTextException(UiText.Resource(R.string.migration_ir_invalid))
         val utf8Bytes = text.toByteArray(Charsets.UTF_8)
         requireUiText(utf8Bytes.size <= RemoteBackupCodec.MAX_BYTES, R.string.msg_backup_too_large)
@@ -112,25 +116,34 @@ object ProntoHexImporter {
             val signal = decodeProntoWords(entry.words)
             val label = entry.label?.takeIf { it.isNotBlank() && it.length <= 100 }
                 ?: if (entries.size == 1) baseName.take(100).ifBlank { "Key 1" } else "Key ${index + 1}"
-            RemoteButton(
-                id = "pronto_${digest}_$index",
-                label = label,
-                signalType = SignalType.RAW,
-                frequencyHz = signal.frequencyHz,
-                rawPattern = signal.patternMicros.toList(),
-                isLearned = true
+            IrImportSemantics.enrichButton(
+                RemoteButton(
+                    id = "pronto_${digest}_$index",
+                    label = label,
+                    signalType = SignalType.RAW,
+                    frequencyHz = signal.frequencyHz,
+                    rawPattern = signal.patternMicros.toList(),
+                    isLearned = true
+                )
             )
         }
 
+        val suggestedType = IrImportSemantics.inferApplianceType(baseName, fileName, buttons)
+        val effectiveType = targetApplianceType ?: suggestedType
         val profiles = buttons.chunked(256).mapIndexed { index, keys ->
             RemoteProfile(
                 id = "pronto_${digest}_$index",
                 name = if (buttons.size > 256) "$baseName ${index + 1}" else baseName,
-                category = DeviceCategory.CUSTOM,
+                category = effectiveType.category,
+                applianceType = effectiveType,
+                useStaticAcButtons = effectiveType == ApplianceType.AC,
                 buttons = keys
             )
         }
-        return ImportDocument(RemoteBackup(remotes = profiles))
+        return ImportDocument(
+            backup = RemoteBackup(remotes = profiles),
+            suggestedApplianceType = suggestedType
+        )
     }
 
     internal fun decodeProntoWords(words: List<Int>): IrSignal.Raw {

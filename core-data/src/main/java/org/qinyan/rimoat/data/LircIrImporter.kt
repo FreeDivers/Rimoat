@@ -50,7 +50,11 @@ object LircIrImporter {
         val codes = mutableListOf<Pair<String, ULong>>()
     }
 
-    fun decode(text: String, fileName: String): ImportDocument {
+    fun decode(
+        text: String,
+        fileName: String,
+        targetApplianceType: ApplianceType? = null
+    ): ImportDocument {
         fun invalid(): Nothing = throw UiTextException(UiText.Resource(R.string.migration_ir_invalid))
         val utf8Bytes = text.toByteArray(Charsets.UTF_8)
         requireUiText(utf8Bytes.size <= RemoteBackupCodec.MAX_BYTES, R.string.msg_backup_too_large)
@@ -222,6 +226,7 @@ object LircIrImporter {
         val fallbackBaseName = fileName.substringBeforeLast('.').take(90).ifBlank { "LIRC" }
         val profiles = mutableListOf<RemoteProfile>()
         val skipped = mutableListOf<SkippedIrSignal>()
+        var firstSuggestedType: ApplianceType? = null
 
         fun validatePulses(pulses: List<Int>, frequencyHz: Int) {
             if (frequencyHz !in IrProtocolEncoder.MIN_FREQUENCY_HZ..IrProtocolEncoder.MAX_FREQUENCY_HZ ||
@@ -291,21 +296,35 @@ object LircIrImporter {
                 }
             }
 
+            val enrichedButtons = buttons.map(IrImportSemantics::enrichButton)
             val remoteBaseName = remote.name?.takeIf { it.isNotBlank() }
                 ?: if (builders.size > 1) "$fallbackBaseName ${remoteIndex + 1}" else fallbackBaseName
-            buttons.chunked(256).forEachIndexed { chunkIndex, keys ->
+            val remoteSuggestedType = IrImportSemantics.inferApplianceType(remoteBaseName, fileName, enrichedButtons)
+            if (firstSuggestedType == null && enrichedButtons.isNotEmpty()) {
+                firstSuggestedType = remoteSuggestedType
+            }
+            val effectiveType = targetApplianceType ?: remoteSuggestedType
+            enrichedButtons.chunked(256).forEachIndexed { chunkIndex, keys ->
                 if (profiles.size >= RemoteBackupCodec.MAX_PROFILES) invalid()
                 profiles += RemoteProfile(
                     id = "lirc_${digest}_${remoteIndex}_$chunkIndex",
-                    name = if (buttons.size > 256) "$remoteBaseName ${chunkIndex + 1}" else remoteBaseName,
-                    category = DeviceCategory.CUSTOM,
+                    name = if (enrichedButtons.size > 256) "$remoteBaseName ${chunkIndex + 1}" else remoteBaseName,
+                    category = effectiveType.category,
+                    applianceType = effectiveType,
+                    useStaticAcButtons = effectiveType == ApplianceType.AC,
                     buttons = keys
                 )
             }
         }
 
         if (profiles.isEmpty() && skipped.isEmpty()) invalid()
-        return ImportDocument(RemoteBackup(remotes = profiles), skipped)
+        val suggestedType = firstSuggestedType
+            ?: IrImportSemantics.inferApplianceType(fallbackBaseName, fileName, emptyList())
+        return ImportDocument(
+            backup = RemoteBackup(remotes = profiles),
+            skippedSignals = skipped,
+            suggestedApplianceType = suggestedType
+        )
     }
 
     private fun encodeSpaceEnc(

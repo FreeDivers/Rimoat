@@ -196,7 +196,7 @@
     <string name="screen_category_set_top_box">セットトップボックス</string>
     <string name="screen_category_dvd">DVD</string>
     <string name="screen_category_camera">カメラ</string>
-    <string name="screen_category_light">赤外線スイッチ</string>
+    <string name="screen_category_light">照明 / スイッチ</string>
     <string name="screen_category_streaming_box">ストリーミング端末</string>
     <string name="screen_category_iptv">IPTV</string>
     <string name="screen_power_group">電源</string>
