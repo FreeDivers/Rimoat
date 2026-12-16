@@ -4,7 +4,7 @@
     <string name="pairing_ac_trial_status_initial_demo">模擬試按（初始）</string>
     <string name="pairing_ac_trial_status_sent">已傳送，待確認生效</string>
     <string name="pairing_ac_trial_status_confirmed">已確認生效</string>
-    <string name="pairing_ac_trial_status_no_response">上次無回應，可重試</string>
+    <string name="pairing_ac_trial_status_no_response">上次無回應</string>
     <string name="pairing_ac_trial_status_simulated">模擬試按</string>
     <string name="pairing_ac_trial_current_on">目前設定：%1$d°C，%2$s，%3$s</string>
     <string name="pairing_ac_trial_current_on_timer">目前設定：%1$d°C，%2$s，%3$s，定時 %4$s</string>

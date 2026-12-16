@@ -7,15 +7,13 @@
     <string name="home_edit_appliance_type_menu">電器類型</string>
     <string name="home_edit_appliance_type_title">修改電器類型</string>
     <string name="home_import_appliance_type_header">目標電器類型</string>
-    <string name="home_import_appliance_type_suggested">自動辨識：%1$s</string>
     <string name="home_import_appliance_type_selector_desc">目標電器類型：%1$s</string>
     <string name="home_share_or_export_remote">分享或匯出</string>
     <string name="home_share_dialog_title">分享或匯出遙控器</string>
     <string name="home_share_backup_dialog_title">分享或儲存備份</string>
-    <string name="home_share_backup_dialog_desc">可直接透過其他應用程式傳給好友，也可以儲存到本機裝置。</string>
     <string name="home_share_direct">直接分享</string>
     <string name="home_share_save_to_device">儲存到裝置</string>
     <string name="home_share_direct_busy">正在準備分享…</string>
     <string name="home_share_direct_failed">無法開啟分享面板，請重試或改用儲存到裝置</string>
-    <string name="home_share_flipper_ir_unavailable_dynamic_ac">動態碼庫冷氣按鍵依狀態即時編碼，無靜態訊號可匯出 .ir，請使用 Rimoat 備份 (.json)</string>
+    <string name="home_share_flipper_ir_unavailable_dynamic_ac">空調狀態遙控器不支援匯出 .ir</string>
 </resources>

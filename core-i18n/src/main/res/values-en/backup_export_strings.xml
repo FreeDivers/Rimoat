@@ -3,7 +3,6 @@
     <string name="backup_export_room_limit">A backup can contain at most %1$d rooms.</string>
     <string name="backup_export_blocked_title">Adjust backup scope</string>
     <string name="backup_export_unreadable_title">Some remotes could not be read</string>
-    <string name="backup_export_file_unchanged">The selected file was not modified.</string>
     <string name="backup_export_summary_remote_limit">You have %1$d remotes, exceeding the %2$d-remote limit per backup file.</string>
     <string name="backup_export_summary_room_limit">You have %1$d rooms, exceeding the %2$d-room limit per backup file.</string>
     <string name="backup_export_summary_size_limit">This backup is %1$s, exceeding the %2$s limit per file.</string>
@@ -37,7 +36,7 @@
     </plurals>
     <string name="backup_export_saved_part_notice">Saved %1$s. Select the next batch to continue.</string>
     <string name="backup_export_busy">Exporting…</string>
-    <string name="backup_export_no_options_hint">Reload storage or export individual remotes from the home screen.</string>
+    <string name="backup_export_no_options_hint">Export individual remotes from the home screen.</string>
     <string name="backup_export_size_kb">%1$s KB</string>
     <string name="backup_export_size_mb">%1$s MB</string>
 </resources>

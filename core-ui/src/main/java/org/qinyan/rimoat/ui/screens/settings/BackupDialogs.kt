@@ -132,7 +132,7 @@ fun RemoteExportFormatDialog(
     }
     val scrollState = rememberScrollState()
     val flipperDescription = if (flipperIrEnabled) {
-        stringResource(R.string.migration_export_format_flipper_ir_desc)
+        null
     } else {
         flipperIrDisabledReason ?: stringResource(R.string.migration_ir_export_no_signals)
     }
@@ -167,7 +167,7 @@ fun RemoteExportFormatDialog(
                 ) {
                     ExpressiveSingleChoiceRow(
                         title = stringResource(R.string.migration_export_format_json),
-                        description = stringResource(R.string.migration_export_format_json_desc),
+                        description = null,
                         selected = effectiveFormat == RemoteExportFormat.RIMOAT_JSON,
                         enabled = !busy,
                         onClick = { selectedFormat = RemoteExportFormat.RIMOAT_JSON },
@@ -274,7 +274,6 @@ fun BackupExportActionDialog(
     busy: Boolean = false
 ) {
     val colors = MaterialTheme.colorScheme
-    val scrollState = rememberScrollState()
     MotionBasicAlertDialog(onDismissRequest = { if (!busy) onDismiss() }, animateSize = false) {
         Surface(shape = AlertDialogDefaults.shape, color = AlertDialogDefaults.containerColor) {
             Column(Modifier.fillMaxWidth().heightIn(max = 560.dp)) {
@@ -293,20 +292,7 @@ fun BackupExportActionDialog(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(1f, fill = false)
-                        .verticalScroll(scrollState)
-                        .padding(start = 24.dp, top = 4.dp, end = 24.dp, bottom = 12.dp)
-                ) {
-                    Text(
-                        text = stringResource(R.string.home_share_backup_dialog_desc),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.onSurfaceVariant
-                    )
-                }
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 20.dp)
+                        .padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 20.dp)
                 ) {
                     ExpandSection(visible = busy) {
                         Box(
@@ -524,11 +510,6 @@ fun BackupExportResolutionDialog(
                                             color = colors.onErrorContainer
                                         )
                                     }
-                                    Text(
-                                        text = stringResource(R.string.backup_export_file_unchanged),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = colors.onErrorContainer.copy(alpha = 0.88f)
-                                    )
                                 }
                             }
                         }
@@ -557,11 +538,7 @@ fun BackupExportResolutionDialog(
                                     ) {
                                         val visibleRecords = blocked.unreadableRecords.take(5)
                                         visibleRecords.forEach { record ->
-                                            val label = if (!record.displayName.isNullOrBlank() && record.displayName != record.id) {
-                                                "${record.displayName} (${record.id})"
-                                            } else {
-                                                record.id
-                                            }
+                                            val label = record.displayName?.takeIf { it.isNotBlank() } ?: record.id
                                             Text(
                                                 text = label,
                                                 style = MaterialTheme.typography.bodyMedium,
@@ -897,11 +874,6 @@ fun BackupUndoImportDialog(
                                                         color = colors.onSurface
                                                     )
                                                 }
-                                                Text(
-                                                    text = stringResource(R.string.backup_undo_preserve_new_data_note),
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = colors.onSurfaceVariant
-                                                )
                                             }
                                         }
                                     }
@@ -929,11 +901,6 @@ fun BackupUndoImportDialog(
                                             modifier = Modifier.padding(start = 4.dp)
                                         )
                                         UndoWarningCard(warningIconTopPadding = warningIconTopPadding) {
-                                            Text(
-                                                text = stringResource(R.string.backup_undo_conflicts_protected_note),
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = colors.onErrorContainer.copy(alpha = 0.9f)
-                                            )
                                             val visibleConflicts = preview.conflicts.take(6)
                                             visibleConflicts.forEach { conflict ->
                                                 Text(

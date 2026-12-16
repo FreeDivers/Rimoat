@@ -193,28 +193,29 @@ class RemoteListViewModel(
         )
     }
 
-    private val hardwareFlows: List<Flow<*>> = buildList {
-        add(transmitterManager.isInitialCheckComplete)
-        add(transmitterManager.channelChoice)
-        add(transmitterManager.transmitterType)
-        add(transmitterManager.isReady)
-        add(transmitterManager.availableTransmitters)
-        add(transmitterManager.usbDevices)
-        add(transmitterManager.audioTransmitter.output)
-        add(transmitterManager.serialSettings)
-        add(transmitterManager.serialSettingsLoaded)
-        if (learnerManager != null) {
-            add(learnerManager.isInitialCheckComplete)
-            add(learnerManager.learnerType)
-            add(learnerManager.isAvailable)
-            add(learnerManager.forceMockMode)
+    val homeHardwareState: StateFlow<HomeHardwareState> by lazy {
+        val hardwareFlows: List<Flow<*>> = buildList {
+            add(transmitterManager.isInitialCheckComplete)
+            add(transmitterManager.channelChoice)
+            add(transmitterManager.transmitterType)
+            add(transmitterManager.isReady)
+            add(transmitterManager.availableTransmitters)
+            add(transmitterManager.usbDevices)
+            add(transmitterManager.audioTransmitter.output)
+            add(transmitterManager.serialSettings)
+            add(transmitterManager.serialSettingsLoaded)
+            if (learnerManager != null) {
+                add(learnerManager.isInitialCheckComplete)
+                add(learnerManager.learnerType)
+                add(learnerManager.isAvailable)
+                add(learnerManager.forceMockMode)
+            }
         }
+        combine(hardwareFlows) {
+            computeCurrentHardwareState()
+        }.distinctUntilChanged()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), computeCurrentHardwareState())
     }
-
-    val homeHardwareState: StateFlow<HomeHardwareState> = combine(hardwareFlows) {
-        computeCurrentHardwareState()
-    }.distinctUntilChanged()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), computeCurrentHardwareState())
 
     init {
         if (learnerManager != null) {

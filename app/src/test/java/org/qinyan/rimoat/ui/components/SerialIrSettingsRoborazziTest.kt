@@ -155,6 +155,8 @@ class SerialIrSettingsRoborazziTest {
             val module = composeRule.onNodeWithText(option.label)
             val listOffset = lastModule.fetchSemanticsNode().boundsInRoot.top - titleBounds.top
             val footerPositions = mutableListOf(cancelBounds.center.y)
+            val expectsVerticalGrowth = !wide || option == SerialIrModule.YS_IRTM
+            val parametersText = app.getString(R.string.control_serial_parameters)
             composeRule.mainClock.autoAdvance = false
             try {
                 module.performTouchInput { click() }
@@ -169,15 +171,22 @@ class SerialIrSettingsRoborazziTest {
                     assertEquals(dialogCenter, (titleTop + currentCancelBounds.bottom) / 2, 2f)
                     assertEquals(saveBounds.center.y - cancelBounds.center.y,
                         save.fetchSemanticsNode().boundsInRoot.center.y - footer, 1f)
-                    assertTrue("The footer should expand downwards", footer >= footerPositions.last())
+                    assertTrue("The footer should not jump upwards", footer >= footerPositions.last() - 0.5f)
                     footerPositions.add(footer)
-                    footer > footerPositions.first() && footerPositions.takeLast(5).distinct().size == 1
+                    val growthSatisfied = if (expectsVerticalGrowth) {
+                        footer > footerPositions.first()
+                    } else {
+                        composeRule.onAllNodesWithText(parametersText).fetchSemanticsNodes().isNotEmpty()
+                    }
+                    growthSatisfied && footerPositions.takeLast(5).distinct().size == 1
                 }
             } finally {
                 composeRule.mainClock.autoAdvance = true
             }
             module.assertIsSelected()
-            assertTrue("The footer should pass through intermediate positions", footerPositions.distinct().size > 2)
+            if (expectsVerticalGrowth) {
+                assertTrue("The footer should pass through intermediate positions", footerPositions.distinct().size > 2)
+            }
             assertEquals(cancel.fetchSemanticsNode().boundsInRoot.center.y, footerPositions.last(), 1f)
             parameters.assertIsDisplayed()
             val parameterBounds = parameters.fetchSemanticsNode().boundsInRoot
@@ -199,8 +208,8 @@ class SerialIrSettingsRoborazziTest {
                 field(R.string.control_module_address).performScrollTo().assertIsDisplayed()
                 capture(if (wide) "serial_module_wide_ys" else "serial_module_configured")
             } else {
-                composeRule.onNodeWithText(app.getString(R.string.control_firmware)).performScrollTo().assertIsDisplayed()
                 field(R.string.control_baud_rate).assertDoesNotExist()
+                field(R.string.control_module_address).assertDoesNotExist()
                 capture(if (wide) "serial_module_wide_usb" else "serial_module_ir_toy")
             }
 
@@ -280,7 +289,7 @@ class SerialIrSettingsRoborazziTest {
         port.performScrollTo().performTextReplacement("1")
         composeRule.onNodeWithText(SerialIrModule.IR_TOY.label).performScrollTo().performClick()
         composeRule.onNodeWithText(SerialIrModule.IR_TOY.label).assertIsSelected()
-        composeRule.onNodeWithText(app.getString(R.string.control_firmware)).performScrollTo().assertIsDisplayed()
+        composeRule.onNode(hasText(app.getString(R.string.control_baud_rate))).assertDoesNotExist()
         capture("serial_dialog_large_font")
         composeRule.onNodeWithText(app.getString(R.string.control_save)).assertIsDisplayed().performClick()
         composeRule.runOnIdle {

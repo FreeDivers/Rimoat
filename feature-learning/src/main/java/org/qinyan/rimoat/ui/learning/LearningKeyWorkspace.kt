@@ -281,16 +281,6 @@ internal fun LearningKeyWorkspace(
                             verticalArrangement = Arrangement.spacedBy(Spacing.small)
                         ) {
                             val hasSaveableRealKeys = page.saveableRealKeyCount > 0
-                            Text(
-                                text = if (hasSaveableRealKeys) {
-                                    stringResource(R.string.learning_disconnect_with_learned, page.saveableRealKeyCount)
-                                } else {
-                                    stringResource(R.string.learning_no_receiver_guidance)
-                                },
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
-                            )
                             if (hasSaveableRealKeys && onSaveRealLearnedKeys != null) {
                                 Button(
                                     onClick = {
@@ -368,42 +358,6 @@ internal fun LearningKeyWorkspace(
                             }
                         } else Spacer(Modifier.size(48.dp))
                     }
-                    ExpandSection(visible = isAc, modifier = Modifier.fillMaxWidth()) {
-                        Surface(
-                            shape = MaterialTheme.shapes.medium,
-                            color = MaterialTheme.colorScheme.secondaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = Spacing.small)
-                                .testTag("learning_ac_scene_hint")
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = Spacing.medium, vertical = Spacing.small),
-                                horizontalArrangement = Arrangement.spacedBy(Spacing.small),
-                                verticalAlignment = Alignment.Top
-                            ) {
-                                Icon(
-                                    imageVector = if (key.acAction == AcAction.POWER_OFF) {
-                                        Icons.Rounded.PowerSettingsNew
-                                    } else {
-                                        Icons.Rounded.AcUnit
-                                    },
-                                    contentDescription = null,
-                                    modifier = Modifier.padding(top = 2.dp).size(18.dp)
-                                )
-                                Text(
-                                    text = stringResource(
-                                        if (key.acAction == AcAction.POWER_OFF) R.string.learning_ac_power_off_hint
-                                        else R.string.learning_ac_scene_record_hint
-                                    ),
-                                    style = MaterialTheme.typography.bodyMedium
-                                )
-                            }
-                        }
-                    }
                     Spacer(Modifier.height(Spacing.small))
                     StateSwap(key.status, crossfade = false, compact = true, enterSpec = motion.fastEffectsSpec()) { status ->
                         Box(Modifier.fillMaxWidth().heightIn(min = 120.dp), contentAlignment = Alignment.CenterStart) {
@@ -413,9 +367,13 @@ internal fun LearningKeyWorkspace(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(Spacing.large)
                                 ) {
+                                    val listeningPrompt = when {
+                                        learnerType == LearnerType.MOCK -> stringResource(R.string.screen_simulated_receive)
+                                        isAc && key.acAction != AcAction.POWER_OFF -> stringResource(R.string.learning_ac_scene_record_hint)
+                                        else -> stringResource(R.string.screen_press_original)
+                                    }
                                     Text(
-                                        if (learnerType == LearnerType.MOCK) stringResource(R.string.screen_simulated_receive)
-                                        else stringResource(R.string.screen_press_original),
+                                        listeningPrompt,
                                         Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
                                         style = MaterialTheme.typography.bodyLarge
                                     )
@@ -488,6 +446,7 @@ internal fun LearningKeyWorkspace(
         labels.maxOfOrNull { textMeasurer.measure(it, labelStyle, softWrap = false).size.width } ?: 0
     }
     val minimumKeyWidth = with(density) { labelWidth.toDp() } + 80.dp
+    val canAddKey = page.keyQueue.size < 256
     val gridHeader: @Composable (Boolean) -> Unit = { withBottomPadding ->
         if (isAc) {
             FlowRow(
@@ -507,6 +466,7 @@ internal fun LearningKeyWorkspace(
                         HapticHelper.performSelection(haptic, context)
                         onAdd()
                     },
+                    enabled = canAddKey,
                     shapes = ButtonDefaults.shapes(),
                     modifier = Modifier
                         .heightIn(min = 48.dp)
@@ -523,7 +483,7 @@ internal fun LearningKeyWorkspace(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 SectionHeader(stringResource(R.string.screen_buttons), Modifier.weight(1f).padding(horizontal = 4.dp))
-                ActionIconButton(stringResource(R.string.screen_add_button), onAdd) {
+                ActionIconButton(stringResource(R.string.screen_add_button), onAdd, enabled = canAddKey) {
                     Icon(Icons.Rounded.Add, contentDescription = null)
                 }
             }

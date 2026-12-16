@@ -21,7 +21,7 @@
     <string name="screen_rotate_screen">Rotate screen</string>
     <string name="screen_restore_orientation">Restore screen orientation</string>
     <string name="rotation_prompt_title">Rotate screen</string>
-    <string name="rotation_prompt_message">An external IR device is connected. Switch to %1$s so you can point the transmitter toward the appliance?</string>
+    <string name="rotation_prompt_message">External IR device connected. Switch to %1$s?</string>
     <string name="rotation_prompt_remember">Remember my choice</string>
     <string name="rotation_prompt_confirm">Rotate</string>
     <string name="rotation_prompt_cancel">Not now</string>
@@ -31,7 +31,7 @@
     <string name="settings_usb_permission_never_ask">Never ask</string>
     <string name="usb_permission_device_with_product">%1$s (%2$s)</string>
     <string name="usb_permission_prompt_title">Authorize external IR device</string>
-    <string name="usb_permission_prompt_message">Detected external IR device: %1$s. System USB permission is required to use it.</string>
+    <string name="usb_permission_prompt_message">Detected external IR device: %1$s</string>
     <string name="usb_permission_prompt_remember">Remember my choice</string>
     <string name="usb_permission_prompt_confirm">Authorize</string>
     <string name="usb_permission_prompt_cancel">Not now</string>

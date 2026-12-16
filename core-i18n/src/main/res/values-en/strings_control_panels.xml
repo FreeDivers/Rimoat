@@ -34,7 +34,7 @@
     <string name="panel_editor_button_name_label">Button name</string>
     <string name="panel_editor_button_name_placeholder">e.g. Screen down or Sleep 27°C</string>
     <string name="panel_editor_button_name_empty">Enter a button name.</string>
-    <string name="panel_editor_pick_icon_section">Icon or function (optional)</string>
+    <string name="panel_editor_pick_icon_section">Icon</string>
     <string name="panel_editor_icon_text_only">Text only</string>
     <string name="panel_editor_rename_title">Rename button</string>
     <string name="panel_editor_delete_title">Delete button</string>
@@ -42,7 +42,7 @@
     <string name="panel_editor_delete_action">Delete</string>
     <string name="panel_editor_tile_options">Options for %1$s</string>
     <string name="panel_editor_needs_signal">Needs signal</string>
-    <string name="panel_editor_added_banner">Added \"%1$s\". Record an IR signal or choose one from the catalog.</string>
+    <string name="panel_editor_added_banner">Added \"%1$s\"</string>
     <string name="panel_editor_action_learn_now">Record IR</string>
     <string name="panel_editor_action_repair_now">Pick from catalog</string>
     <string name="panel_editor_limit_reached">This remote already has the maximum number of buttons.</string>
@@ -53,7 +53,6 @@
     <string name="button_action_ir_learn">Learn with IR receiver</string>
     <string name="button_action_ir_learn_sub">Record a new waveform from the original remote</string>
     <string name="button_action_rename">Rename button</string>
-    <string name="button_action_rename_sub">Keep the button\'s function while changing its display name</string>
     <string name="button_action_status_no_signal">No IR signal saved yet</string>
 
     <string name="button_repair_pick_brand">Choose a brand to search</string>

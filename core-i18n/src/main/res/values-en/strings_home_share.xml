@@ -7,15 +7,13 @@
     <string name="home_edit_appliance_type_menu">Appliance type</string>
     <string name="home_edit_appliance_type_title">Change appliance type</string>
     <string name="home_import_appliance_type_header">Target appliance type</string>
-    <string name="home_import_appliance_type_suggested">Auto-detected: %1$s</string>
     <string name="home_import_appliance_type_selector_desc">Target appliance type: %1$s</string>
     <string name="home_share_or_export_remote">Share or export</string>
     <string name="home_share_dialog_title">Share or export remote</string>
     <string name="home_share_backup_dialog_title">Share or save backup</string>
-    <string name="home_share_backup_dialog_desc">Share directly through another app or save a copy to your device.</string>
     <string name="home_share_direct">Share directly</string>
     <string name="home_share_save_to_device">Save to device</string>
     <string name="home_share_direct_busy">Preparing share…</string>
     <string name="home_share_direct_failed">Could not open the share sheet. Try again or save to device instead.</string>
-    <string name="home_share_flipper_ir_unavailable_dynamic_ac">Unavailable for dynamic catalog AC remotes without static signals. Use Rimoat backup (.json).</string>
+    <string name="home_share_flipper_ir_unavailable_dynamic_ac">State-based AC remotes cannot be exported as .ir</string>
 </resources>

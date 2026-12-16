@@ -7,15 +7,13 @@
     <string name="home_edit_appliance_type_menu">家電の種類</string>
     <string name="home_edit_appliance_type_title">家電の種類を変更</string>
     <string name="home_import_appliance_type_header">対象の家電の種類</string>
-    <string name="home_import_appliance_type_suggested">自動判定：%1$s</string>
     <string name="home_import_appliance_type_selector_desc">対象の家電の種類：%1$s</string>
     <string name="home_share_or_export_remote">共有またはエクスポート</string>
     <string name="home_share_dialog_title">リモコンを共有またはエクスポート</string>
     <string name="home_share_backup_dialog_title">バックアップを共有または保存</string>
-    <string name="home_share_backup_dialog_desc">他のアプリでそのまま共有するか、端末に保存できます。</string>
     <string name="home_share_direct">直接共有</string>
     <string name="home_share_save_to_device">端末に保存</string>
     <string name="home_share_direct_busy">共有を準備中…</string>
     <string name="home_share_direct_failed">共有シートを開けませんでした。再試行するか端末に保存してください。</string>
-    <string name="home_share_flipper_ir_unavailable_dynamic_ac">動的コードベースのエアコンは静的信号がないため .ir で書き出せません。Rimoat バックアップ (.json) を使用してください。</string>
+    <string name="home_share_flipper_ir_unavailable_dynamic_ac">状態制御エアコンは .ir 書き出しに対応していません</string>
 </resources>

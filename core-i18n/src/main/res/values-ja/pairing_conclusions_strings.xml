@@ -21,7 +21,7 @@
     <string name="match_filter_inferred">推定 (%1$d)</string>
     <string name="match_section_invalid">要確認のボタン</string>
     <string name="match_section_untested">未テストのボタン</string>
-    <string name="match_section_inferred">別コードからの推定</string>
+    <string name="match_section_inferred">推定有効</string>
     <string name="match_section_verified">確認済みのボタン</string>
     <string name="match_state_user_verified">動作確認済み</string>
     <string name="match_state_user_invalid">反応なしを確認済み</string>

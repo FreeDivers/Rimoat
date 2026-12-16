@@ -238,8 +238,7 @@ internal fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, on
                     item { index, count ->
                         val themeOptions = listOf(
                             stringResource(R.string.theme_default_green),
-                            if (viewModel.isDynamicColorSupported) stringResource(R.string.theme_dynamic)
-                            else stringResource(R.string.theme_dynamic_android12)
+                            stringResource(R.string.theme_dynamic)
                         )
                         SettingsChoiceAction(
                             title = stringResource(R.string.settings_theme),
@@ -431,7 +430,7 @@ internal fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, on
                             index = index, count = count,
                             onClick = { showIrFormats = true })
                     }
-                    if (undoImportStatus !is BackupImportUndoStatus.None) {
+                    if (undoImportStatus is BackupImportUndoStatus.Available) {
                         item { index, count ->
                             SettingsAction(
                                 title = stringResource(R.string.backup_undo_action_title),

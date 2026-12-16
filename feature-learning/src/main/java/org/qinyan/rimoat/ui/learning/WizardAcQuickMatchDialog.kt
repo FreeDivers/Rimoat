@@ -114,11 +114,6 @@ internal fun WizardAcQuickMatchDialog(
                     ) {
                         when (phase) {
                             AcQuickMatchPhase.Prompt -> {
-                                Text(
-                                    text = stringResource(R.string.learning_ac_match_message),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
                                 Button(
                                     onClick = {
                                         HapticHelper.performStartListening(haptic, context)
@@ -251,9 +246,10 @@ internal fun WizardAcQuickMatchDialog(
                                         val scorePercent = percentFormatter.format(
                                             candidate.score.coerceIn(0f, 1f).times(100f).roundToInt() / 100.0
                                         )
-                                        val protocolDetail = candidate.acProtocolId?.let { protocolId ->
-                                            stringResource(R.string.learning_ac_match_dynamic_protocol, protocolId)
-                                        } ?: stringResource(R.string.learning_ac_match_static_catalog)
+                                        val protocolDetail = stringResource(
+                                            if (candidate.acProtocolId != null) R.string.learning_ac_match_full_control
+                                            else R.string.learning_ac_match_static_catalog
+                                        )
                                         val subtitle = stringResource(
                                             R.string.learning_ac_match_candidate_summary,
                                             scorePercent,

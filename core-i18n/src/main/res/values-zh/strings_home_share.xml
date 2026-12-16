@@ -7,15 +7,13 @@
     <string name="home_edit_appliance_type_menu">电器类型</string>
     <string name="home_edit_appliance_type_title">修改电器类型</string>
     <string name="home_import_appliance_type_header">目标电器类型</string>
-    <string name="home_import_appliance_type_suggested">自动识别：%1$s</string>
     <string name="home_import_appliance_type_selector_desc">目标电器类型：%1$s</string>
     <string name="home_share_or_export_remote">分享或导出</string>
     <string name="home_share_dialog_title">分享或导出遥控器</string>
     <string name="home_share_backup_dialog_title">分享或保存备份</string>
-    <string name="home_share_backup_dialog_desc">可直接通过其他应用发给好友，也可以保存到本地设备。</string>
     <string name="home_share_direct">直接分享</string>
     <string name="home_share_save_to_device">保存到设备</string>
     <string name="home_share_direct_busy">正在准备分享…</string>
     <string name="home_share_direct_failed">无法打开分享面板，请重试或改用保存到设备</string>
-    <string name="home_share_flipper_ir_unavailable_dynamic_ac">动态码库空调按键按状态实时编码，无静态信号可导出 .ir，请使用 Rimoat 备份 (.json)</string>
+    <string name="home_share_flipper_ir_unavailable_dynamic_ac">空调状态遥控器不支持导出 .ir</string>
 </resources>

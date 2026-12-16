@@ -181,10 +181,8 @@
     <string name="control_select_again">连接已断开，请重新选择</string>
     <string name="control_authorize_usb">授权所选 USB 设备</string>
     <string name="control_port_index">串口序号</string>
-    <string name="control_zero_based">从 0 开始</string>
     <string name="control_baud_rate">波特率</string>
     <string name="control_module_address">模块地址</string>
-    <string name="control_hexadecimal">十六进制</string>
     <string name="control_config_save_failed">配置保存失败</string>
     <string name="control_saving">保存中…</string>
     <string name="control_save">保存</string>
@@ -237,7 +235,6 @@
     <string name="control_expected_on">预计开机 %1$s</string>
     <string name="control_temperature_description">%1$s %2$d 摄氏度</string>
     <string name="control_port_count">%1$d 个串口</string>
-    <string name="control_firmware">固件 ≥ 22\n115200 / 8N1</string>
     <string name="control_status_feedback">%1$s，%2$s</string>
     <string name="control_send_failed">发送失败: %1$s</string>
     <string name="control_sent_channel">已发送 [%1$s]</string>
@@ -254,13 +251,13 @@
     <string name="control_repeat_action">短时连发%1$s</string>
     <string name="control_ac_status">%1$s：%2$s，%3$d 摄氏度，模式 %4$s，风速 %5$s</string>
     <string name="control_reason_missing_signal">此方案没有提供此功能的信号。</string>
-    <string name="control_reason_encoder">此设备的可用信号码库无法编码此功能。</string>
+    <string name="control_reason_encoder">当前遥控器方案不支持此功能。</string>
     <string name="control_reason_state">此功能受当前模式或设定限制。</string>
     <string name="control_reason_hardware">当前选择的红外发射器不可用。</string>
     <string name="control_reason_unknown">无法确认此功能是否可用。</string>
     <string name="control_learned_button_name">已学习：%1$s</string>
     <string name="control_demo_heading">演示</string>
-    <string name="control_auto_demo_fallback">没有可用设备，正在使用演示模式</string>
+    <string name="control_auto_demo_fallback">未检测到红外硬件</string>
     <string name="control_channel_not_ready">%1$s 未就绪</string>
     <string name="control_more_options">更多选项</string>
     <string name="control_rotation_state">屏幕旋转：%1$s</string>

@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="update_proxy_prompt_message">GitHub への直接接続に失敗しました。サードパーティ製プロキシミラー経由で今回のリクエストを再試行できます。更新リクエストのみが下記ホストを経由し、APK の署名と整合性は端末内で検証されます。</string>
     <string name="update_proxy_hosts_label">サードパーティ製プロキシドメイン</string>
     <string name="update_proxy_remember">この許可を記憶し、直接接続失敗時に自動使用する</string>
     <string name="update_proxy_retry_action">プロキシミラーで再試行</string>

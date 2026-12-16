@@ -1146,7 +1146,6 @@ class SettingsBackupRoborazziTest {
             assertEquals(0, sentinelOpens.get())
             assertEquals(sentinelContent, sentinelFile.readText())
             composeRule.onNodeWithText(app.getString(R.string.backup_export_blocked_title)).assertIsDisplayed()
-            composeRule.onNodeWithText(app.getString(R.string.backup_export_file_unchanged)).assertIsDisplayed()
             val omitLabel = app.getString(R.string.backup_export_option_omit_empty_rooms_title)
             composeRule.onNode(hasScrollAction() and hasAnyAncestor(isDialog())).performScrollToNode(hasText(omitLabel))
             composeRule.onNodeWithText(omitLabel).assertIsDisplayed()
@@ -1218,8 +1217,9 @@ class SettingsBackupRoborazziTest {
             assertEquals(0, sentinelOpens.get())
             assertEquals(sentinelContent, sentinelFile.readText())
             composeRule.onNodeWithText(app.getString(R.string.backup_export_unreadable_title)).assertIsDisplayed()
-            composeRule.onNode(hasScrollAction() and hasAnyAncestor(isDialog())).performScrollToNode(hasText("损坏风扇 (corrupt_fan)"))
-            composeRule.onNodeWithText("损坏风扇 (corrupt_fan)").assertIsDisplayed()
+            composeRule.onNode(hasScrollAction() and hasAnyAncestor(isDialog())).performScrollToNode(hasText("损坏风扇"))
+            composeRule.onNodeWithText("损坏风扇").assertIsDisplayed()
+            composeRule.onNodeWithText("corrupt_fan", substring = true).assertDoesNotExist()
             composeRule.onNodeWithText(app.getString(R.string.error_action_reload)).assertIsDisplayed()
             val readableLabel = app.getString(R.string.backup_export_option_readable_subset_title)
             composeRule.onNode(hasScrollAction() and hasAnyAncestor(isDialog())).performScrollToNode(hasText(readableLabel))
@@ -1651,8 +1651,8 @@ class SettingsBackupRoborazziTest {
             composeRule.waitForIdle()
 
             val undoAction = app.getString(R.string.backup_undo_action_title)
-            composeRule.onNode(hasScrollAction()).performScrollToNode(hasText(undoAction))
-            composeRule.onNodeWithText(undoAction).performScrollTo().assertIsDisplayed().performClick()
+            composeRule.onNodeWithText(undoAction).assertDoesNotExist()
+            composeRule.runOnIdle { fixture.backup.requestUndoLastImport() }
             awaitTransfer(fixture)
 
             assertEquals(2f, ShadowDialog.getLatestDialog().context.resources.configuration.fontScale, 0f)
@@ -1665,12 +1665,13 @@ class SettingsBackupRoborazziTest {
             composeRule.waitForIdle()
             assertEquals(listOf(currentRemote.id), repo.remotes.value.map { it.id })
 
-            // 2. Corrupted snapshot is also blocked while protecting current data.
+            // 2. Corrupted snapshot is also hidden in Settings and blocked in dialog while protecting current data.
             snapshotFile.writeText("{corrupted-snapshot")
             runBlocking { repo.refreshUndoImportStatus() }
             composeRule.waitForIdle()
 
-            composeRule.onNodeWithText(undoAction).performScrollTo().assertIsDisplayed().performClick()
+            composeRule.onNodeWithText(undoAction).assertDoesNotExist()
+            composeRule.runOnIdle { fixture.backup.requestUndoLastImport() }
             awaitTransfer(fixture)
 
             composeRule.onNodeWithText(app.getString(R.string.backup_undo_corrupted_title)).assertIsDisplayed()

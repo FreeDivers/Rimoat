@@ -75,7 +75,6 @@
     <string name="screen_collapse_numbers">收起數字鍵</string>
     <string name="screen_expand_numbers">展開數字鍵</string>
     <string name="screen_no_buttons">還沒有按鍵</string>
-    <string name="screen_learn_custom_hint">可在自訂遙控器中新增並學習按鍵。</string>
     <string name="screen_backup_saved">已儲存本機備份</string>
     <string name="screen_share_backup">分享遙控器備份</string>
     <string name="screen_share">分享</string>
@@ -203,7 +202,7 @@
     <string name="screen_navigation_sources">導航與訊號來源</string>
     <string name="screen_volume_channels">聲音與頻道</string>
     <string name="pairing_restart">重新開始對碼</string>
-    <string name="pairing_restart_message">要重新開始此品牌的對碼嗎？已記錄的回應會清除。</string>
+    <string name="pairing_restart_message">已記錄的按鍵回饋將被清除。</string>
     <string name="screen_search_empty">沒有符合此搜尋的遙控器</string>
     <string name="screen_filter_empty">沒有符合這些篩選條件的遙控器</string>
     <string name="screen_clear_search">清除搜尋</string>

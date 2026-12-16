@@ -34,6 +34,9 @@ class SerialSettingsDraftTest {
             serialSettingsFromDraft(saved, SerialIrModule.YS_IRTM, "32", "19200", "AF")
         }
         assertThrows(IllegalArgumentException::class.java) {
+            serialSettingsFromDraft(saved, SerialIrModule.YS_IRTM, "2", "19200", "AF", maxPorts = 2)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
             serialSettingsFromDraft(saved, SerialIrModule.YS_IRTM, "2", "115200", "AF")
         }
         assertThrows(IllegalArgumentException::class.java) {

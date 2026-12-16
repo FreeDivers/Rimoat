@@ -346,7 +346,7 @@ private fun AutoPreviewShortcutRow(
         },
         supportingContent = {
             Text(
-                text = remoteSupportingLabel(remote),
+                text = remote.room.ifBlank { stringResource(R.string.screen_unassigned) },
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )

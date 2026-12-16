@@ -440,12 +440,14 @@ fun SingleButtonLearningDialogContent(
                     StateSwap(state, contentKey = { it::class }) { visibleState ->
                         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             when (visibleState) {
-                                is LearningState.Idle -> Text(
-                                    text = stringResource(R.string.screen_awaiting_record),
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
-                                )
+                                is LearningState.Idle -> if (isHardwareAvailable) {
+                                    Text(
+                                        text = stringResource(R.string.screen_awaiting_record),
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                                    )
+                                }
                                 is LearningState.Listening -> Row(
                                     Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -493,9 +495,6 @@ fun SingleButtonLearningDialogContent(
                                         signal = visibleState.signal,
                                         toggleProtocolBadge = toggleBadge
                                     )
-                                    InlineNotice(visibleState.signal.takeIf { it.isDemo }) {
-                                        LearningDialogMessage(UiText.Resource(R.string.learning_demo_preview))
-                                    }
                                     InlineNotice(learningNotice) { LearningDialogMessage(it) }
                                     InlineNotice(testFeedbackMessage?.let { it to testFeedbackError }) { (msg, isError) ->
                                         LearningDialogMessage(msg, error = isError)

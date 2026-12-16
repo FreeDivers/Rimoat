@@ -357,24 +357,11 @@ internal fun AcRemoteLayout(
             dateTimeFormatter = dateTimeFormatter
         )
     }
-    val isModeTempRestricted = !staticAc && !isLearningMode && acState.powerOn &&
-        headerReasons[AcAction.TEMP_DOWN] == AcUnavailableReason.STATE_RESTRICTED &&
-        headerReasons[AcAction.TEMP_UP] == AcUnavailableReason.STATE_RESTRICTED
-    val restrictionBannerText = when {
-        staticAc || isLearningMode -> null
-        !acState.powerOn -> stringResource(R.string.control_ac_power_off_banner)
-        isModeTempRestricted -> stringResource(
-            R.string.control_ac_mode_temp_restricted,
-            stringResource(acState.mode.labelRes)
-        )
-        else -> null
-    }
     val temperatureCard: @Composable () -> Unit = {
         if (staticSceneMode && staticPartition != null) {
             StaticAcSceneHeroCard(
                 profile = profile,
                 partition = staticPartition,
-                isDemonstrating = isDemonstrating,
                 isLearningMode = isLearningMode,
                 onSendButton = onSendButton,
                 onLearnButton = onLearnButton,
@@ -394,7 +381,6 @@ internal fun AcRemoteLayout(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    StaticAcSourceStatusBadge(isDemonstrating = isDemonstrating)
                     val powers = listOf(key(AcAction.POWER_ON)) + listOfNotNull(
                         acButtonForAction(profile, AcAction.POWER_OFF)?.let { key(AcAction.POWER_OFF) }
                     )
@@ -462,82 +448,42 @@ internal fun AcRemoteLayout(
                     else -> stringResource(reason.messageResource())
                 }
             }
-            Column(modifier = Modifier.fillMaxWidth()) {
-                org.qinyan.rimoat.ui.components.AcTemperatureCard(
-                    temperature = acState.temperature,
-                    powerOn = acState.powerOn,
-                    isDemonstrating = isDemonstrating,
-                    canDecrease = isLearningMode || AcAction.TEMP_DOWN !in headerReasons,
-                    canIncrease = isLearningMode || AcAction.TEMP_UP !in headerReasons,
-                    isTransmitting = isTransmitting,
-                    isPendingConfirmation = isPendingConfirmation,
-                    canTogglePower = isLearningMode || powerAction !in headerReasons,
-                    isLearningMode = isLearningMode,
-                    onDecrease = { click(tempDownBtn, onTempDown) },
-                    onIncrease = { click(tempUpBtn, onTempUp) },
-                    onTogglePower = { click(powerBtn, onTogglePower) },
-                    unavailableDescriptions = mappedHeaderDescriptions,
-                    onUnavailable = { action -> headerReasons[action]?.let { onUnavailable(key(action), it) } },
-                    statusLabels = statusLabels,
-                    statusSummary = stringResource(
-                        R.string.control_ac_status,
-                        presentation.badgeLabel,
-                        stringResource(if (acState.powerOn) R.string.control_enabled else R.string.control_disabled),
-                        acState.temperature,
-                        stringResource(acState.mode.labelRes),
-                        stringResource(acState.fanSpeed.labelRes)
-                    ),
-                    provenanceBadgeLabel = presentation.badgeLabel,
-                    provenanceTone = presentation.tone,
-                    provenanceDetail = presentation.detailLine,
-                    provenanceSecondaryDetail = presentation.secondaryDetailLine,
-                    onOpenSyncSheet = onOpenSyncSheet,
-                    syncActionLabel = stringResource(R.string.ac_source_action_open_a11y),
-                    syncActionShortLabel = stringResource(R.string.ac_source_action_open_short),
-                    syncStateDescription = presentation.accessibleState,
-                    onRetryPendingSave = onRetryPendingSave?.takeIf {
-                        effectiveResolvedState.pendingSave && !isDemonstrating
-                    }
-                )
-                var lastBannerText by remember { mutableStateOf(restrictionBannerText) }
-                if (restrictionBannerText != null) lastBannerText = restrictionBannerText
-                ExpandSection(visible = restrictionBannerText != null, compact = true) {
-                    val textToShow = restrictionBannerText ?: lastBannerText
-                    if (textToShow != null) {
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = ExpressiveSurface.card,
-                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 12.dp)
-                                .testTag("ac_restriction_banner")
-                                .semantics(mergeDescendants = true) {
-                                    liveRegion = LiveRegionMode.Polite
-                                }
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Icon(
-                                    imageVector = if (!acState.powerOn) Icons.Rounded.PowerSettingsNew else Icons.Rounded.Info,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Text(
-                                    text = textToShow,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    fontWeight = FontWeight.Medium
-                                )
-                            }
-                        }
-                    }
+            org.qinyan.rimoat.ui.components.AcTemperatureCard(
+                temperature = acState.temperature,
+                powerOn = acState.powerOn,
+                isDemonstrating = isDemonstrating,
+                canDecrease = isLearningMode || AcAction.TEMP_DOWN !in headerReasons,
+                canIncrease = isLearningMode || AcAction.TEMP_UP !in headerReasons,
+                isTransmitting = isTransmitting,
+                isPendingConfirmation = isPendingConfirmation,
+                canTogglePower = isLearningMode || powerAction !in headerReasons,
+                isLearningMode = isLearningMode,
+                onDecrease = { click(tempDownBtn, onTempDown) },
+                onIncrease = { click(tempUpBtn, onTempUp) },
+                onTogglePower = { click(powerBtn, onTogglePower) },
+                unavailableDescriptions = mappedHeaderDescriptions,
+                onUnavailable = { action -> headerReasons[action]?.let { onUnavailable(key(action), it) } },
+                statusLabels = statusLabels,
+                statusSummary = stringResource(
+                    R.string.control_ac_status,
+                    presentation.badgeLabel,
+                    stringResource(if (acState.powerOn) R.string.control_enabled else R.string.control_disabled),
+                    acState.temperature,
+                    stringResource(acState.mode.labelRes),
+                    stringResource(acState.fanSpeed.labelRes)
+                ),
+                provenanceBadgeLabel = presentation.badgeLabel,
+                provenanceTone = presentation.tone,
+                provenanceDetail = presentation.detailLine,
+                provenanceSecondaryDetail = presentation.secondaryDetailLine,
+                onOpenSyncSheet = onOpenSyncSheet,
+                syncActionLabel = stringResource(R.string.ac_source_action_open_a11y),
+                syncActionShortLabel = stringResource(R.string.ac_source_action_open_short),
+                syncStateDescription = presentation.accessibleState,
+                onRetryPendingSave = onRetryPendingSave?.takeIf {
+                    effectiveResolvedState.pendingSave && !isDemonstrating
                 }
-            }
+            )
         }
     }
 
@@ -826,68 +772,9 @@ internal fun AcRemoteLayout(
 }
 
 @Composable
-private fun StaticAcSourceStatusBadge(isDemonstrating: Boolean) {
-    val staticBadgeLabel = stringResource(
-        if (isDemonstrating) R.string.ac_source_badge_simulated
-        else R.string.ac_source_badge_static_keys
-    )
-    val staticDetailLabel = stringResource(
-        if (isDemonstrating) R.string.ac_source_detail_static_keys_demo
-        else R.string.ac_source_detail_static_keys
-    )
-    val staticAccessibleState = stringResource(
-        R.string.ac_source_a11y_state_with_detail,
-        staticBadgeLabel,
-        staticDetailLabel
-    )
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("ac_static_source_status")
-            .semantics(mergeDescendants = true) {
-                stateDescription = staticAccessibleState
-            },
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        Surface(
-            shape = CircleShape,
-            color = if (isDemonstrating) MaterialTheme.colorScheme.tertiaryContainer
-            else MaterialTheme.colorScheme.surfaceContainerHigh,
-            contentColor = if (isDemonstrating) MaterialTheme.colorScheme.onTertiaryContainer
-            else MaterialTheme.colorScheme.onSurfaceVariant
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Icon(
-                    imageVector = if (isDemonstrating) Icons.Rounded.Science else Icons.Rounded.Sensors,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp)
-                )
-                Text(
-                    text = staticBadgeLabel,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Medium
-                )
-            }
-        }
-        Text(
-            text = staticDetailLabel,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center
-        )
-    }
-}
-
-@Composable
 private fun StaticAcSceneHeroCard(
     profile: RemoteProfile,
     partition: StaticAcPartition,
-    isDemonstrating: Boolean,
     isLearningMode: Boolean,
     onSendButton: (RemoteButton) -> Unit,
     onLearnButton: ((RemoteButton) -> Unit)?,
@@ -896,6 +783,8 @@ private fun StaticAcSceneHeroCard(
     onInspectInvalidButton: ((RemoteButton) -> Unit)?,
     onButtonActionMenu: ((RemoteButton) -> Unit)?
 ) {
+    val powerButtons = listOfNotNull(partition.powerOff, partition.powerOn)
+    if (powerButtons.isEmpty()) return
     Surface(
         shape = RoundedCornerShape(28.dp),
         color = ExpressiveSurface.card,
@@ -906,41 +795,37 @@ private fun StaticAcSceneHeroCard(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            StaticAcSourceStatusBadge(isDemonstrating = isDemonstrating)
-            val powerButtons = listOfNotNull(partition.powerOff, partition.powerOn)
-            if (powerButtons.isNotEmpty()) {
-                SectionHeader(
-                    text = stringResource(R.string.control_ac_static_power_off_section),
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally)
-                ) {
-                    powerButtons.forEach { button ->
-                        val fallbackLabel = when (button.acAction) {
-                            AcAction.POWER_OFF -> stringResource(R.string.control_power_off)
-                            AcAction.POWER_ON -> stringResource(R.string.control_power_on)
-                            else -> localizedButtonLabel(button)
-                        }
-                        ControlPanelStandaloneButton(
-                            profile = profile,
-                            button = button,
-                            label = if (button.builtinLabel == null && button.catalogLabel == null && button.label.isNotBlank() &&
-                                button.label != button.acAction?.name
-                            ) button.label else fallbackLabel,
-                            iconName = "power",
-                            onSendButton = onSendButton,
-                            onLearnButton = onLearnButton,
-                            isLearningMode = isLearningMode,
-                            onRepeatButton = onRepeatButton,
-                            onUnavailable = onUnavailable,
-                            onInspectInvalidButton = onInspectInvalidButton,
-                            onButtonActionMenu = onButtonActionMenu,
-                            variant = RemoteButtonVariant.POWER,
-                            diameter = 72.dp
-                        )
+            SectionHeader(
+                text = stringResource(R.string.control_ac_static_power_off_section),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally)
+            ) {
+                powerButtons.forEach { button ->
+                    val fallbackLabel = when (button.acAction) {
+                        AcAction.POWER_OFF -> stringResource(R.string.control_power_off)
+                        AcAction.POWER_ON -> stringResource(R.string.control_power_on)
+                        else -> localizedButtonLabel(button)
                     }
+                    ControlPanelStandaloneButton(
+                        profile = profile,
+                        button = button,
+                        label = if (button.builtinLabel == null && button.catalogLabel == null && button.label.isNotBlank() &&
+                            button.label != button.acAction?.name
+                        ) button.label else fallbackLabel,
+                        iconName = "power",
+                        onSendButton = onSendButton,
+                        onLearnButton = onLearnButton,
+                        isLearningMode = isLearningMode,
+                        onRepeatButton = onRepeatButton,
+                        onUnavailable = onUnavailable,
+                        onInspectInvalidButton = onInspectInvalidButton,
+                        onButtonActionMenu = onButtonActionMenu,
+                        variant = RemoteButtonVariant.POWER,
+                        diameter = 72.dp
+                    )
                 }
             }
         }
@@ -1050,11 +935,11 @@ private fun StaticAcSceneTile(
         enabled -> MaterialTheme.colorScheme.onPrimaryContainer
         else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
     }
-    val subtitleText = when {
-        isLearningMode -> stringResource(R.string.control_ac_static_scene_learn_hint)
+    val subtitleText: String? = when {
+        isLearningMode -> null
         isInvalid -> stringResource(R.string.match_key_state_invalid)
         !button.hasSignal -> stringResource(R.string.control_ac_static_scene_missing_signal)
-        else -> stringResource(R.string.control_ac_static_scene_send_hint)
+        else -> null
     }
     val spokenLabel = if (isLearningMode) stringResource(R.string.control_learn, label) else label
     val manageLabel = if (!isLearningMode && onButtonActionMenu != null) {
@@ -1094,7 +979,9 @@ private fun StaticAcSceneTile(
                 .clearAndSetSemantics {
                     role = Role.Button
                     contentDescription = spokenLabel
-                    stateDescription = subtitleText
+                    if (subtitleText != null) {
+                        stateDescription = subtitleText
+                    }
                     onClick { triggerClick(); true }
                     if (triggerLongClick != null && manageLabel != null) {
                         onLongClick(manageLabel) { triggerLongClick(); true }
@@ -1136,13 +1023,15 @@ private fun StaticAcSceneTile(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Text(
-                        text = subtitleText,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (isInvalid) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    if (subtitleText != null) {
+                        Text(
+                            text = subtitleText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (isInvalid) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
                 Icon(
                     imageVector = if (isLearningMode) Icons.Rounded.School else Icons.Rounded.Sensors,

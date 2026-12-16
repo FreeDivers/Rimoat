@@ -213,13 +213,6 @@ fun AcTimerBottomSheet(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    ExpandSection(visible = hasCommittedRecord, compact = true) {
-                        Text(
-                            text = stringResource(R.string.ac_timer_section_draft),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
                     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(durationText, style = MaterialTheme.typography.displaySmall.copy(fontFeatureSettings = "tnum"),
                             color = MaterialTheme.colorScheme.primary, modifier = Modifier.semantics {

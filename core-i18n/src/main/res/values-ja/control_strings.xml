@@ -181,10 +181,8 @@
     <string name="control_select_again">切断されました。デバイスを選び直してください</string>
     <string name="control_authorize_usb">選択したUSBデバイスを許可</string>
     <string name="control_port_index">ポート番号</string>
-    <string name="control_zero_based">0から開始</string>
     <string name="control_baud_rate">ボーレート</string>
     <string name="control_module_address">モジュールアドレス</string>
-    <string name="control_hexadecimal">16進数</string>
     <string name="control_config_save_failed">設定を保存できません</string>
     <string name="control_saving">保存中…</string>
     <string name="control_save">保存</string>
@@ -237,7 +235,6 @@
     <string name="control_expected_on">電源オン予定：%1$s</string>
     <string name="control_temperature_description">%1$s 摂氏%2$d度</string>
     <string name="control_port_count">ポート数：%1$d</string>
-    <string name="control_firmware">ファームウェア ≥ 22\n115200 / 8N1</string>
     <string name="control_status_feedback">%1$s、%2$s</string>
     <string name="control_send_failed">送信失敗：%1$s</string>
     <string name="control_sent_channel">送信済み [%1$s]</string>
@@ -254,13 +251,13 @@
     <string name="control_repeat_action">%1$sを短時間繰り返す</string>
     <string name="control_ac_status">%1$s：%2$s、摂氏%3$d度、モード %4$s、風速 %5$s</string>
     <string name="control_reason_missing_signal">このコードセットにはこの機能の信号がありません。</string>
-    <string name="control_reason_encoder">この端末で利用できる信号ライブラリでは、この機能をエンコードできません。</string>
+    <string name="control_reason_encoder">このリモコン設定はこの機能に対応していません。</string>
     <string name="control_reason_state">この機能は現在のモードまたは設定では制限されています。</string>
     <string name="control_reason_hardware">選択した赤外線送信機を利用できません。</string>
     <string name="control_reason_unknown">利用可否を確認できませんでした。</string>
     <string name="control_learned_button_name">学習済み：%1$s</string>
     <string name="control_demo_heading">デモ</string>
-    <string name="control_auto_demo_fallback">使用可能なデバイスがないため、デモモードを使用しています</string>
+    <string name="control_auto_demo_fallback">赤外線ハードウェアが検出されません</string>
     <string name="control_channel_not_ready">%1$s は準備できていません</string>
     <string name="control_more_options">その他の操作</string>
     <string name="control_rotation_state">画面の回転：%1$s</string>

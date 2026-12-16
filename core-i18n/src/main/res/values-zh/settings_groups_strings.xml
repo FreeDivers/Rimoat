@@ -21,7 +21,7 @@
     <string name="screen_rotate_screen">旋转屏幕</string>
     <string name="screen_restore_orientation">恢复屏幕方向</string>
     <string name="rotation_prompt_title">旋转屏幕</string>
-    <string name="rotation_prompt_message">检测到外置红外设备已接入，是否切换为%1$s，以便将外置红外接口对准电器操作？</string>
+    <string name="rotation_prompt_message">检测到外置红外设备已接入，切换为%1$s？</string>
     <string name="rotation_prompt_remember">记住我的选择</string>
     <string name="rotation_prompt_confirm">旋转</string>
     <string name="rotation_prompt_cancel">暂不旋转</string>
@@ -31,7 +31,7 @@
     <string name="settings_usb_permission_never_ask">不再提示</string>
     <string name="usb_permission_device_with_product">%1$s（%2$s）</string>
     <string name="usb_permission_prompt_title">授权外置红外设备</string>
-    <string name="usb_permission_prompt_message">检测到外置红外设备：%1$s。需要授予系统 USB 权限后才能使用。</string>
+    <string name="usb_permission_prompt_message">检测到外置红外设备：%1$s</string>
     <string name="usb_permission_prompt_remember">记住我的选择</string>
     <string name="usb_permission_prompt_confirm">授权</string>
     <string name="usb_permission_prompt_cancel">暂不授权</string>

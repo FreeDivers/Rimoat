@@ -20,7 +20,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -42,8 +42,6 @@ import org.qinyan.rimoat.hardware.learning.LearnerType
 import org.qinyan.rimoat.hardware.learning.LearningState
 import org.qinyan.rimoat.hardware.learning.UsbDeviceFilter
 import org.qinyan.rimoat.hardware.serial.SerialIrSettings
-import org.qinyan.rimoat.i18n.R
-import org.qinyan.rimoat.i18n.UiText
 import org.qinyan.rimoat.testing.AppStringsResourceRule
 import org.qinyan.rimoat.ui.viewmodel.RemoteListViewModel
 import org.robolectric.RobolectricTestRunner
@@ -140,8 +138,7 @@ class HomeHardwareCapabilityTest {
         )
         assertEquals(HomeTransmitCapability.Checking, txCheckingState.transmit)
         assertEquals(HomeReceiveCapability.Ready(LearnerType.HUAWEI_OEM), txCheckingState.receive)
-        assertEquals(UiText.Resource(R.string.home_hardware_next_checking), txCheckingState.nextStep)
-        assertNull(txCheckingState.action)
+        assertTrue(txCheckingState.receive.isLearningHardwareReady)
 
         // Transmit ready via built-in IR while receive is still checking.
         val rxCheckingState = resolveHomeHardwareState(
@@ -162,8 +159,7 @@ class HomeHardwareCapabilityTest {
         )
         assertEquals(HomeTransmitCapability.Ready(TransmitterType.BUILT_IN), rxCheckingState.transmit)
         assertEquals(HomeReceiveCapability.Checking, rxCheckingState.receive)
-        assertEquals(UiText.Resource(R.string.home_hardware_next_checking), rxCheckingState.nextStep)
-        assertNull(rxCheckingState.action)
+        assertFalse(rxCheckingState.receive.isLearningHardwareReady)
 
         // Transmit-only USB serial permission denied leaves receive as DemoNoHardware (not pending permission).
         val serialDeniedOnly = resolveHomeHardwareState(
@@ -192,9 +188,9 @@ class HomeHardwareCapabilityTest {
         )
         assertEquals(HomeTransmitCapability.UsbPermissionDenied, serialDeniedOnly.transmit)
         assertEquals(HomeReceiveCapability.DemoNoHardware, serialDeniedOnly.receive)
-        assertEquals(HomeHardwareActionTarget.OPEN_CHANNEL_SHEET, serialDeniedOnly.action?.target)
+        assertFalse(serialDeniedOnly.receive.isLearningHardwareReady)
 
-        // Built-in IR ready + USB receiver permission denied keeps transmit Ready and routes action to receiver dialog.
+        // Built-in IR ready + USB receiver permission denied keeps transmit Ready and receive UsbPermissionDenied.
         val builtInPlusDeniedReceiver = resolveHomeHardwareState(
             transmitterCheckComplete = true,
             channelChoice = ChannelChoice.Auto,
@@ -221,7 +217,7 @@ class HomeHardwareCapabilityTest {
         )
         assertEquals(HomeTransmitCapability.Ready(TransmitterType.BUILT_IN), builtInPlusDeniedReceiver.transmit)
         assertEquals(HomeReceiveCapability.UsbPermissionDenied, builtInPlusDeniedReceiver.receive)
-        assertEquals(HomeHardwareActionTarget.OPEN_RECEIVER_DIALOG, builtInPlusDeniedReceiver.action?.target)
+        assertFalse(builtInPlusDeniedReceiver.receive.isLearningHardwareReady)
     }
 
     @Test
@@ -260,8 +256,7 @@ class HomeHardwareCapabilityTest {
                 it.transmit == HomeTransmitCapability.DemoNoHardware &&
                     it.receive == HomeReceiveCapability.DemoNoHardware
             }
-            assertEquals(UiText.Resource(R.string.home_hardware_next_no_hardware), noHw.nextStep)
-            assertNull(noHw.action)
+            assertFalse(noHw.receive.isLearningHardwareReady)
 
             // 2. Built-in transmit only -> Ready(BUILT_IN) + DemoNoHardware.
             shadowIr.hasEmitter = true
@@ -270,8 +265,7 @@ class HomeHardwareCapabilityTest {
                 it.transmit == HomeTransmitCapability.Ready(TransmitterType.BUILT_IN) &&
                     it.receive == HomeReceiveCapability.DemoNoHardware
             }
-            assertEquals(UiText.Resource(R.string.home_hardware_next_tx_only), builtInOnly.nextStep)
-            assertNull(builtInOnly.action)
+            assertFalse(builtInOnly.receive.isLearningHardwareReady)
 
             // Ordinary headphones plugged in while built-in IR is ready must NOT degrade built-in IR.
             val wiredHeadset = AudioDeviceInfoBuilder.newBuilder()
@@ -292,8 +286,7 @@ class HomeHardwareCapabilityTest {
                 it.transmit == HomeTransmitCapability.AudioConfirmationRequired(multipleOutputs = false)
             }
             assertEquals(HomeReceiveCapability.DemoNoHardware, headphonesOnly.receive)
-            assertEquals(UiText.Resource(R.string.home_hardware_next_audio_unconfirmed), headphonesOnly.nextStep)
-            assertEquals(HomeHardwareActionTarget.OPEN_CHANNEL_SHEET, headphonesOnly.action?.target)
+            assertFalse(headphonesOnly.receive.isLearningHardwareReady)
 
             // Unplugging headphones via ACTION_HEADSET_PLUG refreshes back to DemoNoHardware.
             shadowOf(audioManager).setOutputDevices(emptyList())
@@ -310,9 +303,9 @@ class HomeHardwareCapabilityTest {
                     it.receive == HomeReceiveCapability.UsbPermissionRequired
             }
             assertEquals(0, shadowUsb.requested.size)
-            assertEquals(HomeHardwareActionTarget.OPEN_CHANNEL_SHEET, pendingPerm.action?.target)
+            assertFalse(pendingPerm.receive.isLearningHardwareReady)
 
-            // Request permission once -> waiting state hides action button and prevents duplicate requests.
+            // Request permission once -> waiting state prevents duplicate requests.
             transmitterManager.requestUsbPermission(tiqiaa.deviceName)
             transmitterManager.requestUsbPermission(tiqiaa.deviceName)
             assertEquals(1, shadowUsb.requested.size)
@@ -320,7 +313,7 @@ class HomeHardwareCapabilityTest {
                 it.transmit == HomeTransmitCapability.WaitingUsbPermission &&
                     it.receive == HomeReceiveCapability.WaitingUsbPermission
             }
-            assertNull(waiting.action)
+            assertFalse(waiting.receive.isLearningHardwareReady)
 
             // System denies USB permission -> both transmit & receive report UsbPermissionDenied.
             app.sendBroadcast(Intent(UsbPermissionController.ACTION).setPackage(app.packageName))
@@ -328,11 +321,7 @@ class HomeHardwareCapabilityTest {
                 it.transmit == HomeTransmitCapability.UsbPermissionDenied &&
                     it.receive == HomeReceiveCapability.UsbPermissionDenied
             }
-            assertEquals(UiText.Resource(R.string.home_hardware_next_usb_denied), denied.nextStep)
-            assertEquals(
-                UiText.Resource(R.string.home_hardware_action_reauthorize_usb),
-                denied.action?.label
-            )
+            assertFalse(denied.receive.isLearningHardwareReady)
 
             // Reauthorize and grant -> hot-plug refreshes BOTH transmit and receive to Ready.
             transmitterManager.requestUsbPermission(tiqiaa.deviceName)
@@ -343,8 +332,7 @@ class HomeHardwareCapabilityTest {
                 it.transmit == HomeTransmitCapability.Ready(TransmitterType.USB_TIQIAA) &&
                     it.receive == HomeReceiveCapability.Ready(LearnerType.USB_TIQIAA)
             }
-            assertEquals(UiText.Resource(R.string.home_hardware_next_both_ready), bothReady.nextStep)
-            assertNull(bothReady.action)
+            assertTrue(bothReady.receive.isLearningHardwareReady)
 
             // Unplug USB transceiver -> both refresh back to DemoNoHardware immediately.
             shadowUsb.devices.clear()
@@ -376,8 +364,7 @@ class HomeHardwareCapabilityTest {
                     it.transmit == HomeTransmitCapability.DemoNoHardware &&
                         it.receive == HomeReceiveCapability.Ready(LearnerType.HUAWEI_OEM)
                 }
-                assertEquals(UiText.Resource(R.string.home_hardware_next_rx_only), receiveOnly.nextStep)
-                assertNull(receiveOnly.action)
+                assertTrue(receiveOnly.receive.isLearningHardwareReady)
 
                 // Manual demo channel selection affects transmit independently while receive stays Ready.
                 transmitterManager.setChannelChoice(ChannelChoice.Demo)
@@ -385,7 +372,7 @@ class HomeHardwareCapabilityTest {
                     it.transmit == HomeTransmitCapability.DemoSelected &&
                         it.receive == HomeReceiveCapability.Ready(LearnerType.HUAWEI_OEM)
                 }
-                assertEquals(HomeHardwareActionTarget.OPEN_CHANNEL_SHEET, manualDemoTx.action?.target)
+                assertTrue(manualDemoTx.receive.isLearningHardwareReady)
             } finally {
                 rxCollector.cancel()
             }

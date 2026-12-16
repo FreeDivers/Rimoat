@@ -21,7 +21,7 @@
     <string name="screen_rotate_screen">旋轉螢幕</string>
     <string name="screen_restore_orientation">恢復螢幕方向</string>
     <string name="rotation_prompt_title">旋轉螢幕</string>
-    <string name="rotation_prompt_message">偵測到外置紅外線設備已接入，是否切換為%1$s，以便將外置紅外線介面朝向電器操作？</string>
+    <string name="rotation_prompt_message">偵測到外接紅外線裝置已接入，切換為%1$s？</string>
     <string name="rotation_prompt_remember">記住我的選擇</string>
     <string name="rotation_prompt_confirm">旋轉</string>
     <string name="rotation_prompt_cancel">暫不旋轉</string>
@@ -31,7 +31,7 @@
     <string name="settings_usb_permission_never_ask">不再提示</string>
     <string name="usb_permission_device_with_product">%1$s（%2$s）</string>
     <string name="usb_permission_prompt_title">授權外接紅外線裝置</string>
-    <string name="usb_permission_prompt_message">偵測到外接紅外線裝置：%1$s。需要授予系統 USB 權限才能使用。</string>
+    <string name="usb_permission_prompt_message">偵測到外接紅外線裝置：%1$s</string>
     <string name="usb_permission_prompt_remember">記住我的選擇</string>
     <string name="usb_permission_prompt_confirm">授權</string>
     <string name="usb_permission_prompt_cancel">暫不授權</string>

@@ -17,9 +17,9 @@
     <string name="update_continue">続行</string>
     <string name="update_cancel_confirm_action">更新を中止</string>
     <string name="update_cancel_confirm_title_downloading">ダウンロードを中止しますか？</string>
-    <string name="update_cancel_confirm_message_downloading">現在アップデートをダウンロード中です。バックグラウンドで続行するか、中止して一時ファイルを削除できます。</string>
+    <string name="update_cancel_confirm_message_downloading">更新を中止すると現在のダウンロードがキャンセルされます。</string>
     <string name="update_cancel_confirm_title_ready">更新を破棄しますか？</string>
-    <string name="update_cancel_confirm_message_ready">APK の準備ができました。更新を中止するとダウンロード済みのファイルが削除されます。</string>
+    <string name="update_cancel_confirm_message_ready">更新を中止するとダウンロード済みのパッケージが削除されます。</string>
     <string name="update_ready_badge">準備完了</string>
     <string name="update_failed_badge">失敗</string>
     <string name="update_checking">アップデートを確認中…</string>
@@ -30,8 +30,7 @@
     <string name="update_verifying">インストールファイルを確認中…</string>
     <string name="update_permission_message">システム設定で Rimoat に不明なアプリのインストールを許可し、ここに戻って続行してください。</string>
     <string name="update_opening_installer">インストール画面を開いています…</string>
-    <string name="update_downloaded">APK の準備ができました。「インストール」をタップしてインストール画面を再度開けます。</string>
-    <string name="update_error_timeout">30 秒以内に最新バージョンを取得できませんでした。再試行してください。</string>
+    <string name="update_error_timeout">更新の確認がタイムアウトしました。再試行してください。</string>
     <string name="update_error_network">GitHub に接続できません。ネットワークを確認して再試行してください。</string>
     <string name="update_error_rate_limit">GitHub へのリクエストが多すぎます。しばらくしてから再試行してください。</string>
     <string name="update_error_no_release">公開済みのリリースはまだありません。</string>

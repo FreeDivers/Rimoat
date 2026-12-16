@@ -6,9 +6,8 @@
     <string name="ac_source_badge_pending_save">已发送待保存</string>
     <string name="ac_source_badge_pending_confirmation">状态待确认</string>
     <string name="ac_source_badge_simulated">模拟设定</string>
-    <string name="ac_source_badge_static_keys">静态按键信号</string>
 
-    <string name="ac_source_detail_default">尚未真实发送红外信号</string>
+    <string name="ac_source_detail_default">尚未发送</string>
     <string name="ac_source_detail_real_sent">上次真实发送：%1$s</string>
     <string name="ac_source_detail_real_sent_no_time">上次真实发送设定</string>
     <string name="ac_source_detail_calibrated">本地校准于 %1$s</string>
@@ -16,9 +15,8 @@
     <string name="ac_source_detail_pending_save">已于 %1$s 发送，本地待保存</string>
     <string name="ac_source_detail_pending_save_no_time">已发射红外，本地待保存</string>
     <string name="ac_source_detail_pending_confirmation">上次发送中断，请核对空调状态</string>
-    <string name="ac_source_detail_simulated_preview">模拟预览中，未改写已保存设定</string>
-    <string name="ac_source_detail_simulated_channel">当前为模拟通道，不会真实发射红外</string>
-    <string name="ac_source_detail_static_keys">仅发送已录静态信号，不追踪空调设定状态</string>
+    <string name="ac_source_detail_simulated_preview">模拟预览</string>
+    <string name="ac_source_detail_simulated_channel">当前为模拟通道</string>
     <string name="ac_source_detail_static_keys_demo">模拟模式，仅演示静态按键信号</string>
 
     <string name="ac_source_action_open_short">校准</string>
@@ -27,9 +25,8 @@
     <string name="ac_source_sheet_title">空调设定来源与校准</string>
     <string name="ac_source_section_current">当前面板状态</string>
     <string name="ac_source_section_last_real">上次真实发送记录</string>
-    <string name="ac_source_last_real_none">暂无可靠的真实发送记录</string>
+    <string name="ac_source_last_real_none">暂无发送记录</string>
     <string name="ac_source_last_real_summary">%1$s（%2$s）</string>
-    <string name="ac_source_one_way_note">单向红外无法读取空调实时回传状态。</string>
     <string name="ac_source_section_editor">目标设定</string>
     <string name="ac_source_draft_editing_title">当前编辑内容（尚未保存或发送）</string>
     <string name="ac_source_draft_differs_from_last_real">与上次真实发送不同：%1$s</string>

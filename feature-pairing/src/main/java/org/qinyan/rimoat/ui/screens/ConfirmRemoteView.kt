@@ -490,12 +490,6 @@ private fun ConfirmMatchSummaryCard(
             }
         }
     }
-    val statusNoteRes = when {
-        summary.invalidCount > 0 -> R.string.match_summary_partial_with_invalid
-        summary.userVerifiedCount == 0 && summary.inferredCount == 0 -> R.string.match_summary_none_tested
-        summary.untestedCount > 0 -> R.string.match_summary_partial_untested
-        else -> R.string.match_summary_all_verified
-    }
     Surface(
         shape = RoundedCornerShape(ExpressiveShapeTokens.ContentCardRadius),
         color = ExpressiveSurface.card,
@@ -570,12 +564,6 @@ private fun ConfirmMatchSummaryCard(
                     modifier = Modifier.fillMaxWidth()
                 )
             }
-            Text(
-                text = stringResource(statusNoteRes),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.fillMaxWidth()
-            )
         }
     }
 }

@@ -133,10 +133,12 @@ internal fun WizardCatalogFallbackDialog(
                                     verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap)
                                 ) {
                                     shown.forEachIndexed { index, model ->
-                                        val title = if (model.modelName.isNotBlank()) {
+                                        val hasModelName = model.modelName.isNotBlank()
+                                        val positionLabel = stringResource(R.string.screen_code_position, index + 1, shown.size)
+                                        val title = if (hasModelName) {
                                             "$brandDisplay ${model.modelName}"
                                         } else {
-                                            stringResource(R.string.screen_code_number, index + 1)
+                                            positionLabel
                                         }
                                         ExpressiveSingleChoiceRow(
                                             selected = index == state.selectedIndex,
@@ -145,7 +147,7 @@ internal fun WizardCatalogFallbackDialog(
                                                 onSelectModel(index)
                                             },
                                             title = title,
-                                            description = stringResource(R.string.screen_code_position, index + 1, shown.size),
+                                            description = if (hasModelName) positionLabel else null,
                                             icon = icon,
                                             index = index,
                                             count = shown.size,

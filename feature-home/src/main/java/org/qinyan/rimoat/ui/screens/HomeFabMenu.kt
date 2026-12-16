@@ -57,8 +57,6 @@ import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
-import org.qinyan.rimoat.i18n.UiText
-import org.qinyan.rimoat.i18n.asString
 import org.qinyan.rimoat.ui.motion.AppMotion
 import org.qinyan.rimoat.ui.motion.FadeVisibility
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
@@ -79,8 +77,7 @@ internal fun BoxScope.HomeFabMenu(
     onSizeChange: (IntSize) -> Unit,
     onAddRemoteClick: () -> Unit,
     onLearnRemoteClick: () -> Unit,
-    learningHardwareReady: Boolean = true,
-    learningUnavailableShortHint: UiText? = null
+    learningHardwareReady: Boolean = true
 ) {
     val motion = AppMotion.current
     val addRemoteLabel = stringResource(R.string.screen_add_remote)
@@ -185,15 +182,12 @@ internal fun BoxScope.HomeFabMenu(
                             modifier = Modifier.testTag("home_fab_learn_remote")
                         )
                     } else {
-                        val hintText = learningUnavailableShortHint?.asString()
-                            ?: stringResource(R.string.home_learn_requires_receiver_short)
                         val disabledContainer = if (ExpressiveSurface.isDark) {
                             MaterialTheme.colorScheme.surfaceContainerHigh
                         } else {
                             MaterialTheme.colorScheme.surfaceContainerLow
                         }
                         val disabledLabelColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
-                        val disabledHintColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
                         Surface(
                             onClick = {},
                             enabled = false,
@@ -210,7 +204,7 @@ internal fun BoxScope.HomeFabMenu(
                                 }
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
@@ -220,19 +214,11 @@ internal fun BoxScope.HomeFabMenu(
                                     tint = disabledLabelColor,
                                     modifier = Modifier.size(22.dp)
                                 )
-                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(
-                                        text = stringResource(R.string.home_action_learn_remote),
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = disabledLabelColor
-                                    )
-                                    Text(
-                                        text = hintText,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = disabledHintColor,
-                                        modifier = Modifier.testTag("home_fab_learn_hardware_hint")
-                                    )
-                                }
+                                Text(
+                                    text = stringResource(R.string.home_action_learn_remote),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = disabledLabelColor
+                                )
                             }
                         }
                     }

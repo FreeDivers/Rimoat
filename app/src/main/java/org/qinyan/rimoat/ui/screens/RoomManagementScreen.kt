@@ -384,17 +384,28 @@ fun RoomManagementScreen(viewModel: RoomViewModel, onBack: () -> Unit) {
         },
         confirmButton = { Button(onClick = { editingBusy = true; editingError = null; viewModel.editRoom(oldName, name, onError = { editingError = it; editingBusy = false }) { if (selected == oldName && oldName != null) selected = name.trim(); edit = false } }, enabled = !editingBusy && name.isNotBlank(), modifier = Modifier.heightIn(min = 48.dp), shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.screen_save)) } },
         dismissButton = { TextButton(onClick = { edit = false }, modifier = Modifier.heightIn(min = 48.dp), shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.screen_cancel)) } })
-    if (active) removing?.let { room -> MotionAlertDialog(
+    if (active) removing?.let { room ->
+        val hasAssignedRemotes = remotesByRoom[room].orEmpty().isNotEmpty()
+        MotionAlertDialog(
         onDismissRequest = { if (!removingBusy) removing = null },
         title = { Text(stringResource(R.string.screen_remove_room_question, room)) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text(stringResource(R.string.screen_keep_unassigned))
-                InlineNotice(removingError) {
-                    Text(it.asString(), Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+        text = if (hasAssignedRemotes || removingError != null) {
+            {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    if (hasAssignedRemotes) {
+                        Text(stringResource(R.string.screen_keep_unassigned))
+                    }
+                    InlineNotice(removingError) {
+                        Text(
+                            it.asString(),
+                            Modifier.padding(top = if (hasAssignedRemotes) 8.dp else 0.dp),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
                 }
             }
-        },
+        } else null,
         confirmButton = { Button(
             onClick = {
                 if (removingBusy) return@Button

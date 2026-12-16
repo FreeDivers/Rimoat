@@ -21,9 +21,7 @@
     <plurals name="backup_undo_items_more">
         <item quantity="other">另有 %1$d 項</item>
     </plurals>
-    <string name="backup_undo_preserve_new_data_note">匯入後新建的遙控器、房間與設定將保持不變。</string>
     <string name="backup_undo_conflicts_header">衝突與受保護資料</string>
-    <string name="backup_undo_conflicts_protected_note">匯入後已更動或刪除的項目將維持現狀，以保護目前資料。</string>
     <string name="backup_undo_conflict_overwritten_edited">%1$s 在匯入後已編輯，將保留目前版本。</string>
     <string name="backup_undo_conflict_overwritten_deleted">%1$s 在匯入後已刪除，不會重新還原。</string>
     <string name="backup_undo_conflict_overwritten_missing_before">%1$s 缺少可讀的匯入前記錄，將保留目前版本。</string>

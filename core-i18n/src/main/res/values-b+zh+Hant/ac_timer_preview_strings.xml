@@ -6,7 +6,6 @@
     <string name="ac_timer_section_saved">已儲存定時</string>
     <string name="ac_timer_section_past">已過預計時間</string>
     <string name="ac_timer_section_uncertain">定時狀態不確定</string>
-    <string name="ac_timer_section_draft">本次新設定預覽</string>
     <string name="ac_timer_draft_expected_off">新設定預計關機 %1$s</string>
     <string name="ac_timer_draft_expected_on">新設定預計開機 %1$s</string>
     <string name="ac_timer_record_expected_off">原預計關機 %1$s</string>
@@ -14,15 +13,12 @@
     <string name="ac_timer_record_sent_meta">%1$s 已傳送 %2$s</string>
     <string name="ac_timer_record_past_off">已過預計關機時間 %1$s</string>
     <string name="ac_timer_record_past_on">已過預計開機時間 %1$s</string>
-    <string name="ac_timer_record_past_off_note">無法確認冷氣是否已關機</string>
     <string name="ac_timer_record_past_on_note">無法確認冷氣是否已開機</string>
     <string name="ac_timer_record_unknown_time_off">已設定 %1$s 後關機</string>
     <string name="ac_timer_record_unknown_time_on">已設定 %1$s 後開機</string>
-    <string name="ac_timer_record_unknown_time_note">缺少傳送時刻，無法推算預計到期時間</string>
-    <string name="ac_timer_record_uncertain_off">定時關機後傳送了其他按鍵，定時狀態不確定</string>
-    <string name="ac_timer_record_uncertain_on">定時開機後傳送了其他按鍵，定時狀態不確定</string>
-    <string name="ac_timer_record_uncertain_generic">定時後傳送了其他按鍵，定時狀態不確定</string>
-    <string name="ac_timer_record_uncertain_hint">重新設定或關閉定時後恢復明確狀態</string>
+    <string name="ac_timer_record_uncertain_off">定時關機後傳送了其他按鍵</string>
+    <string name="ac_timer_record_uncertain_on">定時開機後傳送了其他按鍵</string>
+    <string name="ac_timer_record_uncertain_generic">定時後傳送了其他按鍵</string>
     <string name="ac_timer_status_past_short">已過預計</string>
     <string name="ac_timer_status_uncertain_short">定時不確定</string>
     <string name="ac_timer_button_state_active_off">%1$s，預計關機 %2$s</string>

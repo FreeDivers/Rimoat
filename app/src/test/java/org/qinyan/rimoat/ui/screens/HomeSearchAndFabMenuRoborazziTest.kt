@@ -261,7 +261,7 @@ class HomeSearchAndFabMenuRoborazziTest {
         compose.onNodeWithTag("home_fab_toggle").performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("home_fab_learn_remote").assertIsDisplayed().assertIsNotEnabled()
-        compose.onNodeWithTag("home_fab_learn_hardware_hint", useUnmergedTree = true).assertIsDisplayed()
+        compose.onAllNodesWithTag("home_fab_learn_hardware_hint", useUnmergedTree = true).assertCountEquals(0)
         assertEquals(0, learnClicks)
         compose.onNodeWithTag("home_fab_menu_scrim").performClick()
         compose.waitForIdle()
@@ -298,19 +298,18 @@ class HomeSearchAndFabMenuRoborazziTest {
         compose.onAllNodesWithTag("home_floating_toolbar").assertCountEquals(0)
         compose.onAllNodesWithTag("home_search_bar").assertCountEquals(0)
         compose.onAllNodesWithTag("home_fab_toggle").assertCountEquals(0)
-        compose.onNodeWithTag("home_hardware_card").assertIsDisplayed()
-        compose.onNodeWithTag("home_hardware_transmit_row").assertIsDisplayed()
-        compose.onNodeWithTag("home_hardware_receive_row").assertIsDisplayed()
+        compose.onAllNodesWithTag("home_hardware_card").assertCountEquals(0)
 
         val matchNode = compose.onNodeWithTag("home_empty_match_button").assertIsDisplayed().assertIsEnabled()
         val learnNode = compose.onNodeWithTag("home_empty_learn_button").assertIsDisplayed().assertIsNotEnabled()
-        compose.onNodeWithTag("home_empty_learn_hardware_hint").assertIsDisplayed()
+        compose.onAllNodesWithTag("home_empty_learn_hardware_hint").assertCountEquals(0)
         val restoreNode = compose.onNodeWithTag("home_empty_restore_backup_button").assertIsDisplayed()
         val matchBounds = matchNode.fetchSemanticsNode().boundsInRoot
         val learnBounds = learnNode.fetchSemanticsNode().boundsInRoot
         val restoreBounds = restoreNode.fetchSemanticsNode().boundsInRoot
-        assertTrue("Expected primary match button above muted learn button without IR receiver", matchBounds.bottom <= learnBounds.top)
-        assertTrue("Expected secondary restore backup action below learn action", restoreBounds.top >= learnBounds.bottom)
+        assertTrue("Expected primary match button to the left of muted learn button on standard width", matchBounds.right <= learnBounds.left)
+        assertEquals("Expected dual actions aligned on the same row", matchBounds.top, learnBounds.top, 2f)
+        assertTrue("Expected secondary restore backup action below dual actions", restoreBounds.top >= learnBounds.bottom)
         capture("empty_portrait_light")
 
         matchNode.performClick()
@@ -343,7 +342,7 @@ class HomeSearchAndFabMenuRoborazziTest {
         compose.onNodeWithText(app.getString(R.string.app_name)).assertIsDisplayed()
         compose.onAllNodesWithTag("home_floating_toolbar").assertCountEquals(0)
         compose.onAllNodesWithTag("home_fab_toggle").assertCountEquals(0)
-        compose.onNodeWithTag("home_hardware_card").assertIsDisplayed()
+        compose.onAllNodesWithTag("home_hardware_card").assertCountEquals(0)
         val matchNode = compose.onNodeWithTag("home_empty_match_button").performScrollTo().assertIsDisplayed()
         val learnNode = compose.onNodeWithTag("home_empty_learn_button").performScrollTo().assertIsDisplayed()
         val restoreNode = compose.onNodeWithTag("home_empty_restore_backup_button").performScrollTo().assertIsDisplayed()

@@ -421,8 +421,7 @@ internal fun HomeSearchSession.SearchOverlay(
                             availableApplianceTypes = availableSearchApplianceTypes,
                             selectedApplianceTypes = selectedSearchApplianceTypes,
                             onToggleApplianceType = viewModel::toggleSearchApplianceType,
-                            learningHardwareReady = hardwareState.receive.isLearningHardwareReady,
-                            learningUnavailableHint = hardwareState.receive.learningUnavailableHint()
+                            learningHardwareReady = hardwareState.receive.isLearningHardwareReady
                         )
                     }
                 }

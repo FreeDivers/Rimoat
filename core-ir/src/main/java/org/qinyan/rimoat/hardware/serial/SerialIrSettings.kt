@@ -6,7 +6,7 @@ import kotlinx.serialization.Serializable
 
 @Serializable
 enum class SerialIrModule(private val sourceLabel: String) {
-    UNCONFIGURED("未配置"), YS_IRTM("YS-IRTM（NEC）"), IR_TOY("USB IR Toy v2（RAW）");
+    UNCONFIGURED("未配置"), YS_IRTM("YS-IRTM"), IR_TOY("USB IR Toy v2");
 
     val label: String
         get() = if (this == UNCONFIGURED) AppStrings.get(R.string.msg_serial_unconfigured) else sourceLabel

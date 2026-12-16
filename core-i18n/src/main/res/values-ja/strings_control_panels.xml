@@ -34,7 +34,7 @@
     <string name="panel_editor_button_name_label">ボタン名</string>
     <string name="panel_editor_button_name_placeholder">例：スクリーン降下、おやすみ 27°C</string>
     <string name="panel_editor_button_name_empty">ボタン名を入力してください。</string>
-    <string name="panel_editor_pick_icon_section">アイコンまたは機能（任意）</string>
+    <string name="panel_editor_pick_icon_section">アイコン</string>
     <string name="panel_editor_icon_text_only">テキストのみ</string>
     <string name="panel_editor_rename_title">ボタン名を変更</string>
     <string name="panel_editor_delete_title">ボタンを削除</string>
@@ -42,7 +42,7 @@
     <string name="panel_editor_delete_action">削除</string>
     <string name="panel_editor_tile_options">%1$s の操作</string>
     <string name="panel_editor_needs_signal">未登録</string>
-    <string name="panel_editor_added_banner">「%1$s」を追加しました。赤外線学習またはコード検索で信号を設定できます。</string>
+    <string name="panel_editor_added_banner">「%1$s」を追加しました</string>
     <string name="panel_editor_action_learn_now">赤外線学習</string>
     <string name="panel_editor_action_repair_now">候補から選ぶ</string>
     <string name="panel_editor_limit_reached">このリモコンのボタン数は上限に達しています。</string>
@@ -53,7 +53,6 @@
     <string name="button_action_ir_learn">赤外線受信機で学習</string>
     <string name="button_action_ir_learn_sub">外付け赤外線受信機で元のリモコン信号を記録</string>
     <string name="button_action_rename">ボタン名を変更</string>
-    <string name="button_action_rename_sub">機能はそのままに表示名だけを変更</string>
     <string name="button_action_status_no_signal">赤外線信号が未保存です</string>
 
     <string name="button_repair_pick_brand">ブランドを指定して検索</string>

@@ -119,15 +119,11 @@ fun localizedAcTimerSummary(
                 text(R.string.ac_timer_section_past)
             }
             val detailLine = sentAt?.let { text(R.string.ac_timer_record_sent_meta, it, duration) }
-            val cautionLine = text(
-                if (state.direction == AcTimerDirection.TURN_OFF) R.string.ac_timer_record_past_off_note
-                else R.string.ac_timer_record_past_on_note
-            )
             LocalizedAcTimerSummary(
                 compactLabel = text(R.string.ac_timer_status_past_short),
                 statusLine = statusLine,
                 detailLine = detailLine,
-                cautionLine = cautionLine,
+                cautionLine = null,
                 accessibleState = statusLine
             )
         }
@@ -141,7 +137,7 @@ fun localizedAcTimerSummary(
             LocalizedAcTimerSummary(
                 compactLabel = duration,
                 statusLine = statusLine,
-                detailLine = text(R.string.ac_timer_record_unknown_time_note),
+                detailLine = null,
                 accessibleState = duration
             )
         }
@@ -156,7 +152,7 @@ fun localizedAcTimerSummary(
             LocalizedAcTimerSummary(
                 compactLabel = text(R.string.ac_timer_status_uncertain_short),
                 statusLine = statusLine,
-                detailLine = text(R.string.ac_timer_record_uncertain_hint),
+                detailLine = null,
                 accessibleState = statusLine
             )
         }

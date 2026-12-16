@@ -230,14 +230,6 @@ internal fun WidgetShortcutPicker(
                                     modifier = Modifier.padding(bottom = 8.dp)
                                 )
                             }
-                            if (multiple && selection.shortcuts.size >= WidgetConfiguration.MAX_SHORTCUTS) item {
-                                Text(
-                                    stringResource(R.string.widget_max_shortcuts, WidgetConfiguration.MAX_SHORTCUTS),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(bottom = 8.dp)
-                                )
-                            }
                             itemsIndexed(commands, key = { _, it -> it.id }) { index, command ->
                                 buttonItem(profile, index, commands.size, command)
                             }
@@ -282,14 +274,6 @@ internal fun WidgetShortcutPicker(
                                 if (commands.isEmpty()) {
                                     Text(
                                         stringResource(R.string.widget_no_buttons),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(bottom = 8.dp)
-                                    )
-                                }
-                                if (multiple && selection.shortcuts.size >= WidgetConfiguration.MAX_SHORTCUTS) {
-                                    Text(
-                                        stringResource(R.string.widget_max_shortcuts, WidgetConfiguration.MAX_SHORTCUTS),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.padding(bottom = 8.dp)

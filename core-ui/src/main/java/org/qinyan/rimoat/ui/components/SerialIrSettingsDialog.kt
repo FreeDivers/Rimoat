@@ -86,7 +86,9 @@ internal fun SerialIrSettingsForm(
     var saving by remember { mutableStateOf(false) }
     var error by rememberSaveable(stateSaver = UiTextStateSaver) { mutableStateOf<UiText?>(null) }
     val errorField = when ((error as? UiText.Resource)?.id) {
-        R.string.control_invalid_port, R.string.msg_serial_port_range -> SerialInputField.PORT
+        R.string.control_invalid_port,
+        R.string.msg_serial_port_range,
+        R.string.msg_serial_port_unavailable -> SerialInputField.PORT
         R.string.control_invalid_baud, R.string.msg_serial_baud_rates -> SerialInputField.BAUD
         R.string.control_invalid_address, R.string.msg_module_address_range -> SerialInputField.ADDRESS
         else -> null
@@ -229,12 +231,12 @@ internal fun SerialIrSettingsForm(
                                 }
                                 ExpressiveTextField(
                                     value = port,
-                                    onValueChange = { port = it; error = null },
+                                    onValueChange = { port = it.filter(Char::isDigit).take(2); error = null },
                                     label = { Text(stringResource(R.string.control_port_index)) },
                                     isError = errorField == SerialInputField.PORT,
-                                    supportingText = {
-                                        SerialInputSupport(error.takeIf { errorField == SerialInputField.PORT }, R.string.control_zero_based)
-                                    },
+                                    supportingText = if (errorField == SerialInputField.PORT) {
+                                        { SerialInputSupport(error) }
+                                    } else null,
                                     modifier = Modifier.fillMaxWidth(),
                                     singleLine = true,
                                     enabled = !saving,
@@ -261,21 +263,15 @@ internal fun SerialIrSettingsForm(
                                                 onValueChange = { address = it; error = null },
                                                 label = { Text(stringResource(R.string.control_module_address)) },
                                                 isError = errorField == SerialInputField.ADDRESS,
-                                                supportingText = {
-                                                    SerialInputSupport(error.takeIf { errorField == SerialInputField.ADDRESS }, R.string.control_hexadecimal)
-                                                },
+                                                supportingText = if (errorField == SerialInputField.ADDRESS) {
+                                                    { SerialInputSupport(error) }
+                                                } else null,
                                                 modifier = Modifier.fillMaxWidth(),
                                                 singleLine = true,
                                                 enabled = !saving
                                             )
                                         }
-                                        SerialIrModule.IR_TOY -> Text(
-                                            stringResource(R.string.control_firmware),
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            modifier = Modifier.padding(horizontal = 4.dp)
-                                        )
-                                        SerialIrModule.UNCONFIGURED -> Unit
+                                        SerialIrModule.IR_TOY, SerialIrModule.UNCONFIGURED -> Unit
                                     }
                                 }
                                 InlineNotice(error.takeIf { errorField == null }) { message ->
@@ -327,7 +323,7 @@ internal fun SerialIrSettingsForm(
                 modifier = Modifier.heightIn(min = 48.dp),
                 onClick = {
                     val config = try {
-                        serialSettingsFromDraft(saved, module, port, baud, address)
+                        serialSettingsFromDraft(saved, module, port, baud, address, selectedDevice?.portCount)
                     } catch (invalid: SerialValidationException) {
                         error = UiText.Resource(invalid.messageRes)
                         return@Button
@@ -366,11 +362,9 @@ internal fun SerialIrSettingsForm(
 private enum class SerialInputField { PORT, BAUD, ADDRESS }
 
 @Composable
-private fun SerialInputSupport(error: UiText?, @StringRes hint: Int? = null) {
+private fun SerialInputSupport(error: UiText?) {
     if (error != null) {
         Text(error.asString(), Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-    } else if (hint != null) {
-        Text(stringResource(hint))
     }
 }
 
@@ -394,13 +388,17 @@ internal fun serialSettingsFromDraft(
     module: SerialIrModule,
     port: String,
     baud: String,
-    address: String
+    address: String,
+    maxPorts: Int? = null
 ): SerialIrSettings {
     if (module == SerialIrModule.UNCONFIGURED) return SerialIrSettings()
     val portValue = port.toIntOrNull()
         ?: throw SerialValidationException(R.string.control_invalid_port)
     if (portValue !in 0..31) {
         throw SerialValidationException(R.string.msg_serial_port_range)
+    }
+    if (maxPorts != null && maxPorts > 0 && portValue >= maxPorts) {
+        throw SerialValidationException(R.string.msg_serial_port_unavailable)
     }
     val baudValue = if (module == SerialIrModule.IR_TOY) {
         115200

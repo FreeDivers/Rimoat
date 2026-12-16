@@ -304,7 +304,7 @@ fun AddRemoteScreen(
                             headerContent = if (hasPhysicalReceiver) {
                                 {
                                     CaptureMatchEntryCard(
-                                        subtitle = stringResource(R.string.pairing_capture_match_subtitle_all),
+                                        subtitle = null,
                                         enabled = !blocked && !stepState.isLoading,
                                         onClick = {
                                             HapticHelper.performRemoteClick(haptic, context)
@@ -350,11 +350,7 @@ fun AddRemoteScreen(
                                         }
                                         if (hasPhysicalReceiver) {
                                             CaptureMatchEntryCard(
-                                                subtitle = stepState.selectedCategory?.displayName(context)
-                                                    ?.takeIf(String::isNotBlank)
-                                                    ?.let { categoryLabel ->
-                                                        stringResource(R.string.pairing_capture_match_subtitle_category, categoryLabel)
-                                                    } ?: stringResource(R.string.pairing_capture_match_subtitle_all),
+                                                subtitle = null,
                                                 enabled = !blocked && !stepState.isLoading,
                                                 onClick = {
                                                     HapticHelper.performRemoteClick(haptic, context)

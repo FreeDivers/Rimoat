@@ -99,12 +99,6 @@ fun RemoteEmptyState(
             textAlign = TextAlign.Center,
             modifier = Modifier.semantics { heading() }
         )
-        Text(
-            stringResource(R.string.screen_learn_custom_hint),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center
-        )
         Button(
             onClick = onStartLearning,
             enabled = !isLearningMode,

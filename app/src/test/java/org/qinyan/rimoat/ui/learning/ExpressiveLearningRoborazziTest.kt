@@ -501,12 +501,12 @@ class ExpressiveLearningRoborazziTest {
                     onSave = { error("Unexpected save") }, onDismiss = {})
             }
         }
-        val notice = compose.onNodeWithText(app.getString(R.string.learning_demo_preview))
+        val status = compose.onNodeWithText(app.getString(R.string.learning_demo_rerecord))
         val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
         val retry = compose.onNodeWithText(app.getString(R.string.screen_rerecord))
         retry.assertIsDisplayed().assertIsEnabled()
         capture("demo_ja_large_rerecord", dialog = true)
-        notice.performScrollTo().assertIsDisplayed()
+        status.performScrollTo().assertIsDisplayed()
             .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult) { it(layouts) }
         assertEquals(2f, layouts.single().layoutInput.density.fontScale, 0f)
         assertFalse(layouts.single().hasVisualOverflow)

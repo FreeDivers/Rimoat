@@ -197,7 +197,7 @@ internal fun buildAcProvenancePresentation(
             detailLine = if (sentTime != null) {
                 context.getString(R.string.ac_source_detail_real_sent, sentTime)
             } else {
-                context.getString(R.string.ac_source_detail_real_sent_no_time)
+                badgeLabel
             }
             secondaryDetailLine = null
             tone = AcProvenanceTone.REAL_SENT
@@ -208,7 +208,7 @@ internal fun buildAcProvenancePresentation(
             detailLine = if (calibratedTime != null) {
                 context.getString(R.string.ac_source_detail_calibrated, calibratedTime)
             } else {
-                context.getString(R.string.ac_source_detail_calibrated_no_time)
+                badgeLabel
             }
             secondaryDetailLine = lastRealDetailLine
             tone = AcProvenanceTone.CALIBRATED
@@ -308,23 +308,13 @@ internal fun AcStateSyncBottomSheet(
             fanSpeed = draftFanSpeed
         )
     }
-    val draftDiffersFromCurrent = remember(draftSettings, resolvedState.settings) {
-        !draftSettings.hasSameControlValuesAs(resolvedState.settings)
-    }
     val currentSummary = remember(context, resolvedState.settings) {
         formatAcSettingsSummary(context, resolvedState.settings)
-    }
-    val draftSummary = remember(context, draftSettings) {
-        formatAcSettingsSummary(context, draftSettings)
     }
     val lastRealReference = remember(resolvedState.lastRealSend, nowEpochMs, context, timeFormatter, dateTimeFormatter) {
         resolvedState.lastRealSend?.let {
             formatLastRealSendReference(context, it, nowEpochMs, timeFormatter, dateTimeFormatter)
         }
-    }
-    val draftDiffersFromLastReal = remember(draftSettings, resolvedState.lastRealSend) {
-        val last = resolvedState.lastRealSend ?: return@remember true
-        !draftSettings.hasSameControlValuesAs(last.settings)
     }
 
     val isBusy = isTransmitting || isCalibrating
@@ -394,52 +384,6 @@ internal fun AcStateSyncBottomSheet(
                                 verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
                                 SectionHeader(text = stringResource(R.string.ac_source_section_editor))
-
-                                // Distinct editing draft diff callout
-                                ExpandSection(visible = draftDiffersFromCurrent, compact = true) {
-                                    Surface(
-                                        shape = RoundedCornerShape(14.dp),
-                                        color = MaterialTheme.colorScheme.secondaryContainer,
-                                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .testTag("ac_sync_draft_diff")
-                                            .semantics(mergeDescendants = true) {
-                                                liveRegion = LiveRegionMode.Polite
-                                            }
-                                    ) {
-                                        Column(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                                        ) {
-                                            Text(
-                                                text = stringResource(R.string.ac_source_draft_editing_title),
-                                                style = MaterialTheme.typography.labelMedium,
-                                                fontWeight = FontWeight.Medium
-                                            )
-                                            Text(
-                                                text = draftSummary,
-                                                style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
-                                                fontWeight = FontWeight.Medium
-                                            )
-                                            val diffHint = if (lastRealReference != null && draftDiffersFromLastReal) {
-                                                stringResource(R.string.ac_source_draft_differs_from_last_real, lastRealReference)
-                                            } else if (lastRealReference == null) {
-                                                stringResource(R.string.ac_source_last_real_none)
-                                            } else {
-                                                null
-                                            }
-                                            diffHint?.let { hint ->
-                                                Text(
-                                                    text = hint,
-                                                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum")
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
 
                                 // Power selection
                                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -919,11 +863,6 @@ private fun ProvenanceOverviewCard(
                     text = lastRealReference ?: stringResource(R.string.ac_source_last_real_none),
                     style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
                     color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = stringResource(R.string.ac_source_one_way_note),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }

@@ -125,7 +125,7 @@ internal fun WidgetCommand.pickerHint(profile: RemoteProfile?, context: Context?
     val button = profile.buttons.firstOrNull { it.id == id }
     if (button?.isLearned == true) return null
     return if (timerMinutes != null) {
-        widgetString(context, R.string.widget_timer_preset_hint)
+        null
     } else {
         widgetString(context, R.string.widget_timer_open_app_hint)
     }

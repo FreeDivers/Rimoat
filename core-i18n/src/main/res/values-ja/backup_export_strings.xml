@@ -3,7 +3,6 @@
     <string name="backup_export_room_limit">1 つのバックアップに含められる部屋は最大 %1$d 件です。</string>
     <string name="backup_export_blocked_title">バックアップ範囲を調整</string>
     <string name="backup_export_unreadable_title">一部のリモコンを読み込めませんでした</string>
-    <string name="backup_export_file_unchanged">選択したファイルは変更されていません。</string>
     <string name="backup_export_summary_remote_limit">リモコンが %1$d 件あり、1 ファイルの上限（%2$d 件）を超えています。</string>
     <string name="backup_export_summary_room_limit">部屋が %1$d 件あり、1 ファイルの上限（%2$d 件）を超えています。</string>
     <string name="backup_export_summary_size_limit">バックアップサイズは %1$s で、1 ファイルの上限（%2$s）を超えています。</string>
@@ -33,7 +32,7 @@
     </plurals>
     <string name="backup_export_saved_part_notice">%1$s を保存しました。次の分割を選択して続行できます。</string>
     <string name="backup_export_busy">書き出し中…</string>
-    <string name="backup_export_no_options_hint">データを再読み込みするか、ホーム画面からリモコンを個別に書き出してください。</string>
+    <string name="backup_export_no_options_hint">ホーム画面からリモコンを個別に書き出せます。</string>
     <string name="backup_export_size_kb">%1$s KB</string>
     <string name="backup_export_size_mb">%1$s MB</string>
 </resources>

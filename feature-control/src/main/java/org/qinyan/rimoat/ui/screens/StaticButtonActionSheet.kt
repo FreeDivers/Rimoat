@@ -80,7 +80,6 @@ import org.qinyan.rimoat.ui.viewmodel.RemoteControlViewModel
 private data class ButtonActionEntry(
     val testTag: String,
     val titleRes: Int,
-    val subtitleRes: Int,
     val icon: ImageVector,
     val onClick: () -> Unit
 )
@@ -106,7 +105,6 @@ internal fun StaticButtonActionSheet(
                 ButtonActionEntry(
                     testTag = "button_action_catalog_repair",
                     titleRes = R.string.button_action_catalog_repair,
-                    subtitleRes = R.string.button_action_catalog_repair_sub,
                     icon = Icons.Rounded.AutoFixHigh,
                     onClick = onCatalogRepair
                 )
@@ -117,7 +115,6 @@ internal fun StaticButtonActionSheet(
                 ButtonActionEntry(
                     testTag = "button_action_ir_learn",
                     titleRes = R.string.button_action_ir_learn,
-                    subtitleRes = R.string.button_action_ir_learn_sub,
                     icon = Icons.Rounded.School,
                     onClick = onIrLearn
                 )
@@ -128,7 +125,6 @@ internal fun StaticButtonActionSheet(
                 ButtonActionEntry(
                     testTag = "button_action_rename",
                     titleRes = R.string.button_action_rename,
-                    subtitleRes = R.string.button_action_rename_sub,
                     icon = Icons.Rounded.Edit,
                     onClick = onRename
                 )
@@ -236,12 +232,6 @@ internal fun StaticButtonActionSheet(
                                         text = stringResource(entry.titleRes),
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Medium
-                                    )
-                                },
-                                supportingContent = {
-                                    Text(
-                                        text = stringResource(entry.subtitleRes),
-                                        style = MaterialTheme.typography.bodySmall
                                     )
                                 },
                                 trailingContent = {

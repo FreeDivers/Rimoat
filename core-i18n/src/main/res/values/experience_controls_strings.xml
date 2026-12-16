@@ -3,8 +3,7 @@
     <string name="control_unavailable_tapped">%1$s is unavailable</string>
     <string name="control_show_reason">Reason</string>
     <string name="control_unavailable_action">Check why %1$s is unavailable</string>
-    <string name="control_learning_help">You can record a signal from your original remote in learning mode. A compatible receiver is required. Learned AC signals represent the recorded setting, not every temperature or mode.</string>
-    <string name="control_reason_missing_signal_details">This code set does not include a signal for this function. You can learn a signal from your original remote to add this control; a compatible IR receiver is required.</string>
+    <string name="control_reason_missing_signal_details">No IR signal saved for this button.</string>
     <string name="control_enter_learning">Learning mode</string>
     <string name="control_enter_touchpad">Touchpad mode</string>
     <string name="control_leave_touchpad">Exit touchpad mode</string>

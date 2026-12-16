@@ -34,7 +34,7 @@
     <string name="panel_editor_button_name_label">按鍵名稱</string>
     <string name="panel_editor_button_name_placeholder">例如：降下布幕、睡眠 27°C</string>
     <string name="panel_editor_button_name_empty">請輸入按鍵名稱。</string>
-    <string name="panel_editor_pick_icon_section">常用圖示或語義鍵位（可選）</string>
+    <string name="panel_editor_pick_icon_section">圖示</string>
     <string name="panel_editor_icon_text_only">純文字</string>
     <string name="panel_editor_rename_title">重新命名按鍵</string>
     <string name="panel_editor_delete_title">刪除按鍵</string>
@@ -42,7 +42,7 @@
     <string name="panel_editor_delete_action">刪除</string>
     <string name="panel_editor_tile_options">%1$s 的更多操作</string>
     <string name="panel_editor_needs_signal">待錄碼</string>
-    <string name="panel_editor_added_banner">已新增「%1$s」，可直接錄碼或從碼庫挑選候選訊號。</string>
+    <string name="panel_editor_added_banner">已新增「%1$s」</string>
     <string name="panel_editor_action_learn_now">立即錄碼</string>
     <string name="panel_editor_action_repair_now">碼庫換碼</string>
     <string name="panel_editor_limit_reached">目前遙控器按鍵數量已達上限。</string>
@@ -53,7 +53,6 @@
     <string name="button_action_ir_learn">紅外線接收學習</string>
     <string name="button_action_ir_learn_sub">使用外接紅外線接收器重新錄製原遙控器訊號</string>
     <string name="button_action_rename">重新命名按鍵</string>
-    <string name="button_action_rename_sub">僅修改顯示名稱，保留原有語義圖示與功能身分</string>
     <string name="button_action_status_no_signal">尚未儲存紅外線訊號</string>
 
     <string name="button_repair_pick_brand">指定品牌查找候選</string>

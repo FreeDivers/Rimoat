@@ -291,7 +291,6 @@ fun MigrationImportDialog(document: ImportDocument, existingIds: Set<String>, bu
                         }
                         item(key = "appliance_type_selector") {
                             ImportApplianceTypeCard(
-                                suggestedType = suggestedApplianceType,
                                 selectedType = checkNotNull(selectedApplianceType),
                                 enabled = !busy,
                                 onSelect = { selectedApplianceType = it }
@@ -502,7 +501,6 @@ private fun ImportStatBadge(pill: ImportStatPill) {
 
 @Composable
 private fun ImportApplianceTypeCard(
-    suggestedType: ApplianceType,
     selectedType: ApplianceType,
     enabled: Boolean,
     onSelect: (ApplianceType) -> Unit,
@@ -511,7 +509,6 @@ private fun ImportApplianceTypeCard(
     val colors = MaterialTheme.colorScheme
     var expanded by remember { mutableStateOf(false) }
     val selectedLabel = selectedType.label()
-    val suggestedLabel = suggestedType.label()
     val description = stringResource(R.string.home_import_appliance_type_selector_desc, selectedLabel)
     val arrowRotation by animateFloatAsState(
         targetValue = if (expanded) 180f else 0f,
@@ -531,12 +528,6 @@ private fun ImportApplianceTypeCard(
                 .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text(
-                text = stringResource(R.string.home_import_appliance_type_suggested, suggestedLabel),
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.onSurfaceVariant,
-                modifier = Modifier.testTag("import_appliance_type_suggested")
-            )
             Box {
                 FilledTonalButton(
                     onClick = { expanded = true },

@@ -337,7 +337,13 @@ private fun UpdateDialogBody(
             }
             UpdatePhase.PERMISSION, UpdatePhase.WAITING_PERMISSION -> StatusText(stringResource(R.string.update_permission_message))
             UpdatePhase.READY, UpdatePhase.INSTALLING -> StatusText(stringResource(R.string.update_opening_installer))
-            UpdatePhase.DOWNLOADED -> StatusText(stringResource(R.string.update_downloaded))
+            UpdatePhase.DOWNLOADED -> state.release?.tag?.takeIf { it.isNotBlank() }?.let { tag ->
+                Text(
+                    tag,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
             else -> Unit
         }
         InlineNotice(state.failure) { failure ->
@@ -351,28 +357,21 @@ private fun UpdateDialogBody(
             ) {
                 Column(
                     modifier = Modifier.padding(Spacing.large),
-                    verticalArrangement = Arrangement.spacedBy(Spacing.medium),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.compact),
                 ) {
                     Text(
-                        text = stringResource(R.string.update_proxy_prompt_message),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
+                        text = stringResource(R.string.update_proxy_hosts_label),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.semantics { heading() },
                     )
-                    Column(verticalArrangement = Arrangement.spacedBy(Spacing.compact)) {
+                    SelectionContainer {
                         Text(
-                            text = stringResource(R.string.update_proxy_hosts_label),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.semantics { heading() },
+                            text = state.proxyHosts.joinToString("\n"),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.testTag("update_proxy_hosts"),
                         )
-                        SelectionContainer {
-                            Text(
-                                text = state.proxyHosts.joinToString("\n"),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.testTag("update_proxy_hosts"),
-                            )
-                        }
                     }
                 }
             }

@@ -3,8 +3,7 @@
     <string name="control_unavailable_tapped">%1$sは利用できません</string>
     <string name="control_show_reason">理由</string>
     <string name="control_unavailable_action">%1$sが利用できない理由を確認</string>
-    <string name="control_learning_help">学習モードで元のリモコンの信号を登録できます。対応する赤外線受信機が必要です。エアコンの学習信号は記録時の設定を表し、すべての温度やモードには対応しません。</string>
-    <string name="control_reason_missing_signal_details">このコードセットにはこの機能の信号がありません。元のリモコンの信号を学習してこのボタンを追加できます。対応する赤外線受信機が必要です。</string>
+    <string name="control_reason_missing_signal_details">このボタンには赤外線信号がありません。</string>
     <string name="control_enter_learning">学習モード</string>
     <string name="control_enter_touchpad">タッチパッドモード</string>
     <string name="control_leave_touchpad">タッチパッドモードを終了</string>

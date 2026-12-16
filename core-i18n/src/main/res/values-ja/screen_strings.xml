@@ -75,7 +75,6 @@
     <string name="screen_collapse_numbers">数字ボタンを閉じる</string>
     <string name="screen_expand_numbers">数字ボタンを表示</string>
     <string name="screen_no_buttons">ボタンがありません</string>
-    <string name="screen_learn_custom_hint">カスタムリモコンでボタンを追加して学習できます。</string>
     <string name="screen_backup_saved">ローカルバックアップを保存しました</string>
     <string name="screen_share_backup">リモコンのバックアップを共有</string>
     <string name="screen_share">共有</string>
@@ -203,7 +202,7 @@
     <string name="screen_navigation_sources">ナビゲーションと入力</string>
     <string name="screen_volume_channels">音声とチャンネル</string>
     <string name="pairing_restart">対コードをやり直す</string>
-    <string name="pairing_restart_message">このメーカーの対コードをやり直しますか？記録した応答は消去されます。</string>
+    <string name="pairing_restart_message">記録したボタンの応答結果は消去されます。</string>
     <string name="screen_search_empty">検索に一致するリモコンがありません</string>
     <string name="screen_filter_empty">条件に一致するリモコンがありません</string>
     <string name="screen_clear_search">検索を消去</string>

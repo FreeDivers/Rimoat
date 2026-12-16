@@ -7,7 +7,7 @@
     <string name="pairing_scheme_group_excluded">已排除方案（%1$d）</string>
     <string name="pairing_converged_title">已锁定唯一匹配方案</string>
     <plurals name="pairing_converged_subtitle">
-        <item quantity="other">已验证 %1$d 个按键有效，可直接保存使用</item>
+        <item quantity="other">已验证 %1$d 个按键有效</item>
     </plurals>
     <string name="pairing_brand_filter_all">全部</string>
     <string name="pairing_brand_filter_broadcast">地区广电</string>
@@ -16,8 +16,8 @@
     <string name="pairing_capture_match_subtitle_all">按下原遥控器任意键，离线检索候选方案</string>
     <string name="pairing_capture_match_subtitle_category">按下原遥控器按键，在%1$s码库中快速检索</string>
     <string name="pairing_capture_match_listening_hint">请将原遥控器对准红外接收器并按一下任意按键</string>
-    <string name="pairing_capture_match_searching">正在离线码库中检索匹配方案…</string>
-    <string name="pairing_capture_match_no_match">未找到匹配的离线码库方案，请换按原遥控器其他按键重试</string>
+    <string name="pairing_capture_match_searching">正在匹配方案…</string>
+    <string name="pairing_capture_match_no_match">未找到匹配方案，请换按其他按键重试</string>
     <string name="pairing_capture_match_timeout">等待超时，未收到红外信号，请靠近接收器后重试</string>
     <string name="pairing_capture_match_demo_blocked">需要物理红外接收硬件才能通过原遥控器识库</string>
     <plurals name="pairing_capture_matched_candidates">

@@ -569,38 +569,49 @@ class ControlPanelsExpansionRoborazziTest {
         }
         compose.waitForIdle()
 
-        // 1. Powered off: temp +/- exposes unavailable reason without transmitting, power-off banner visible, power-on enabled.
+        // 1. Powered off: no permanent restriction banner; repeated taps on temp +/- show on-demand feedback without transmitting.
         val reasonAction = app.getString(R.string.control_show_reason)
         val hasReasonAction = SemanticsMatcher("has unavailable reason action") { node ->
             node.config.getOrElseNullable(SemanticsActions.CustomActions) { null }
                 ?.any { it.label == reasonAction } == true
         }
-        compose.onNodeWithContentDescription(app.getString(R.string.control_temp_up)).assert(hasReasonAction).performClick()
+        compose.onAllNodesWithTag("ac_restriction_banner").assertCountEquals(0)
         compose.onNodeWithContentDescription(app.getString(R.string.control_temp_down)).assert(hasReasonAction).performClick()
+        repeat(3) {
+            compose.onNodeWithContentDescription(app.getString(R.string.control_temp_up)).assert(hasReasonAction).performClick()
+        }
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText(app.getString(R.string.control_ac_power_off_banner)).fetchSemanticsNodes().isNotEmpty()
+        }
         compose.waitForIdle()
         assertEquals("Power-off temp taps must not transmit IR", 0, sent.size)
         assertEquals(26, vm.acState.value.temperature)
         assertFalse(vm.acState.value.powerOn)
-        compose.onNodeWithTag("ac_restriction_banner").assertIsDisplayed()
+        compose.onAllNodesWithTag("ac_restriction_banner").assertCountEquals(0)
         compose.onNodeWithText(app.getString(R.string.control_ac_power_off_banner)).assertIsDisplayed()
         compose.onNodeWithContentDescription(app.getString(R.string.control_power_on)).assertIsEnabled()
         capture("ac_power_off_foolproof_light")
 
-        // 2. Switch to powered ON + FAN mode: temp +/- restricted due to STATE_RESTRICTED, banner explains FAN mode.
+        // 2. Switch to powered ON + FAN mode: temp +/- restricted due to STATE_RESTRICTED, repeated taps show on-demand feedback.
+        compose.mainClock.advanceTimeBy(5_000)
+        compose.waitForIdle()
         vm.setProfileForTesting(
             acProfile.copy(acSettings = AcSettings(powerOn = true, temperature = 26, mode = AcMode.FAN))
         )
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription(app.getString(R.string.control_temp_down)).assert(hasReasonAction).performClick()
+        repeat(3) {
+            compose.onNodeWithContentDescription(app.getString(R.string.control_temp_up)).assert(hasReasonAction).performClick()
+        }
         compose.waitUntil(5_000) {
             compose.onAllNodesWithText(
                 app.getString(R.string.control_ac_mode_temp_restricted, app.getString(AcMode.FAN.labelRes))
             ).fetchSemanticsNodes().isNotEmpty()
         }
-        compose.onNodeWithContentDescription(app.getString(R.string.control_temp_up)).assert(hasReasonAction).performClick()
-        compose.onNodeWithContentDescription(app.getString(R.string.control_temp_down)).assert(hasReasonAction).performClick()
         compose.waitForIdle()
         assertEquals("FAN-mode temp taps must not transmit IR", 0, sent.size)
         assertEquals(26, vm.acState.value.temperature)
-        compose.onNodeWithTag("ac_restriction_banner").assertIsDisplayed()
+        compose.onAllNodesWithTag("ac_restriction_banner").assertCountEquals(0)
         capture("ac_fan_mode_restricted_light")
     }
 
@@ -619,7 +630,7 @@ class ControlPanelsExpansionRoborazziTest {
             }
         }
         compose.waitForIdle()
-        compose.onNodeWithTag("ac_static_source_status").assertIsDisplayed()
+        compose.onAllNodesWithTag("ac_static_source_status").assertCountEquals(0)
         compose.onNodeWithTag("ac_static_scene_hero").assertIsDisplayed()
         compose.onNodeWithContentDescription(app.getString(R.string.control_power_off)).assertIsDisplayed()
         compose.onNodeWithTag("ac_static_scene_scene_cool26").assertIsDisplayed().performClick()

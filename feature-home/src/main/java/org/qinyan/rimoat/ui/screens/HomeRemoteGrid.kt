@@ -310,7 +310,6 @@ internal fun HomeRemoteGrid(
                                         showAddAction = true,
                                         actionsEnabled = showEmptyState,
                                         learningHardwareReady = hardwareState.receive.isLearningHardwareReady,
-                                        learningUnavailableHint = hardwareState.receive.learningUnavailableHint(),
                                         onResetSearch = {
                                             if (showEmptyState) {
                                                 viewModel.resetFilters()
@@ -328,17 +327,7 @@ internal fun HomeRemoteGrid(
                                         transferBusy = transferBusy,
                                         onMatchRemote = { if (showEmptyState) navigation.onAddRemoteClick() },
                                         onLearnRemote = { if (showEmptyState) navigation.onLearnRemoteClick() },
-                                        onRestoreBackup = { if (showEmptyState) onRestoreBackup() },
-                                        onHardwareAction = { action ->
-                                            if (showEmptyState) {
-                                                when (action.target) {
-                                                    HomeHardwareActionTarget.OPEN_CHANNEL_SHEET ->
-                                                        dialogs.showTransmitterSheet = true
-                                                    HomeHardwareActionTarget.OPEN_RECEIVER_DIALOG ->
-                                                        dialogs.showReceiverDialog = true
-                                                }
-                                            }
-                                        }
+                                        onRestoreBackup = { if (showEmptyState) onRestoreBackup() }
                                     )
                                 }
                             }

@@ -6,9 +6,8 @@
     <string name="ac_source_badge_pending_save">送信済み、保存待ち</string>
     <string name="ac_source_badge_pending_confirmation">状態確認待ち</string>
     <string name="ac_source_badge_simulated">シミュレーション設定</string>
-    <string name="ac_source_badge_static_keys">静的キー信号</string>
 
-    <string name="ac_source_detail_default">まだ赤外線で実送信されていません</string>
+    <string name="ac_source_detail_default">未送信</string>
     <string name="ac_source_detail_real_sent">前回の実送信：%1$s</string>
     <string name="ac_source_detail_real_sent_no_time">前回実送信した設定</string>
     <string name="ac_source_detail_calibrated">ローカル校正：%1$s</string>
@@ -16,9 +15,8 @@
     <string name="ac_source_detail_pending_save">%1$s に送信済み、ローカル保存待ち</string>
     <string name="ac_source_detail_pending_save_no_time">赤外線送信済み、ローカル保存待ち</string>
     <string name="ac_source_detail_pending_confirmation">前回の送信が中断されました。エアコンの状態を確認してください</string>
-    <string name="ac_source_detail_simulated_preview">シミュレーション表示中、保存済み設定は未変更</string>
-    <string name="ac_source_detail_simulated_channel">シミュレーション経路のため実送信されません</string>
-    <string name="ac_source_detail_static_keys">登録済みの静的信号のみ送信し、エアコン状態は追跡しません</string>
+    <string name="ac_source_detail_simulated_preview">シミュレーション表示</string>
+    <string name="ac_source_detail_simulated_channel">シミュレーション経路</string>
     <string name="ac_source_detail_static_keys_demo">シミュレーション中、静的キーのみ動作</string>
 
     <string name="ac_source_action_open_short">校正</string>
@@ -27,9 +25,8 @@
     <string name="ac_source_sheet_title">エアコン設定元と校正</string>
     <string name="ac_source_section_current">現在のパネル状態</string>
     <string name="ac_source_section_last_real">前回の実送信記録</string>
-    <string name="ac_source_last_real_none">信頼できる実送信記録はありません</string>
+    <string name="ac_source_last_real_none">送信記録なし</string>
     <string name="ac_source_last_real_summary">%1$s（%2$s）</string>
-    <string name="ac_source_one_way_note">片方向赤外線のため、エアコン側の実状態は読み取れません。</string>
     <string name="ac_source_section_editor">目標設定</string>
     <string name="ac_source_draft_editing_title">編集中の下書き（未保存、未送信）</string>
     <string name="ac_source_draft_differs_from_last_real">前回の実送信と異なります：%1$s</string>

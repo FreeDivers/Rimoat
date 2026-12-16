@@ -273,10 +273,10 @@ class HomeShareAndApplianceTypeRoborazziTest {
         }
         compose.waitForIdle()
 
-        // 1. Empty home without IR receiver: Match is primary & enabled; Learn is grayed/disabled with hardware hint.
+            // 1. Empty home without IR receiver: Match is primary & enabled; Learn is grayed/disabled without permanent prose.
         compose.onNodeWithTag("home_empty_match_button").assertIsDisplayed().assertIsEnabled()
         compose.onNodeWithTag("home_empty_learn_button").assertIsDisplayed().assertIsNotEnabled()
-        compose.onNodeWithTag("home_empty_learn_hardware_hint").assertIsDisplayed()
+        compose.onAllNodesWithTag("home_empty_learn_hardware_hint").assertCountEquals(0)
         captureRoot("empty_no_receiver_light")
 
         compose.onNodeWithTag("home_empty_match_button").performClick()
@@ -327,7 +327,7 @@ class HomeShareAndApplianceTypeRoborazziTest {
         compose.waitForIdle()
         compose.onNodeWithTag("home_fab_match_remote").assertIsDisplayed().assertIsEnabled()
         compose.onNodeWithTag("home_fab_learn_remote").assertIsDisplayed().assertIsNotEnabled()
-        compose.onNodeWithTag("home_fab_learn_hardware_hint", useUnmergedTree = true).assertIsDisplayed()
+        compose.onAllNodesWithTag("home_fab_learn_hardware_hint", useUnmergedTree = true).assertCountEquals(0)
         captureRoot("fab_no_receiver_light")
 
         // 4. Re-attach authorized USB learner -> FAB menu Learn item immediately becomes enabled & clickable.
@@ -386,7 +386,7 @@ class HomeShareAndApplianceTypeRoborazziTest {
         compose.waitForIdle()
         compose.onNodeWithTag("home_fab_match_remote").assertIsDisplayed().assertIsEnabled()
         compose.onNodeWithTag("home_fab_learn_remote").assertIsDisplayed().assertIsNotEnabled()
-        compose.onNodeWithTag("home_fab_learn_hardware_hint", useUnmergedTree = true).assertIsDisplayed()
+        compose.onAllNodesWithTag("home_fab_learn_hardware_hint", useUnmergedTree = true).assertCountEquals(0)
         captureRoot("fab_no_receiver_dark_large")
     }
 
@@ -553,12 +553,10 @@ class HomeShareAndApplianceTypeRoborazziTest {
                 done = { !vm.homeBackup.transferBusy.value && vm.homeBackup.pendingImport.value != null }
             )
 
-            // Verify auto-detected appliance type (Fan) is shown
+            // Verify auto-detected appliance type (Fan) is pre-selected without redundant suggested label
             val fanLabel = app.getString(R.string.screen_category_fan)
             val purifierLabel = app.getString(R.string.screen_category_air_purifier)
-            compose.onNodeWithTag("import_appliance_type_suggested")
-                .assertIsDisplayed()
-                .assert(hasText(app.getString(R.string.home_import_appliance_type_suggested, fanLabel)))
+            compose.onAllNodesWithTag("import_appliance_type_suggested").assertCountEquals(0)
             compose.onNodeWithTag("import_appliance_type_selector")
                 .assertIsDisplayed()
                 .assert(hasText(fanLabel))

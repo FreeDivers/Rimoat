@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="audio_ir_pending_heading">检测到音频输出</string>
-    <string name="audio_ir_pending">点按确认红外发射头</string>
+    <string name="audio_ir_pending">待确认发射头</string>
     <string name="audio_ir_confirmed">已确认红外发射头</string>
     <string name="audio_ir_title">已连接红外发射头？</string>
-    <string name="audio_ir_message">请确认连接的是专用音频红外发射头。普通耳机可能发出刺耳的高频声。确认仅对本次连接有效。</string>
+    <string name="audio_ir_message">普通耳机可能发出刺耳的高频声。</string>
     <string name="audio_ir_confirm">确认使用</string>
     <string name="audio_ir_confirmation_required">请在发射通道中确认红外发射头后重试</string>
     <string name="audio_ir_multiple_outputs">请断开其他有线音频设备，再确认红外发射头</string>

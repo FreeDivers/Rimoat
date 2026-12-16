@@ -32,33 +32,22 @@ internal fun RemoteUnavailableDialog(
     val temperatureLimit = detail.reason == AcUnavailableReason.TEMPERATURE_MINIMUM ||
         detail.reason == AcUnavailableReason.TEMPERATURE_MAXIMUM
     val stateRestricted = detail.reason == AcUnavailableReason.STATE_RESTRICTED
-    val infoOnly = temperatureLimit || stateRestricted
+    val hardwareUnavailable = detail.reason == AcUnavailableReason.HARDWARE_UNAVAILABLE
+    val infoOnly = temperatureLimit || stateRestricted || hardwareUnavailable
+    val reasonText = detail.customMessage ?: stringResource(
+        if (missingSignal) R.string.control_reason_missing_signal_details
+        else detail.reason.messageResource()
+    )
     MotionAlertDialog(onDismissRequest = onDismiss,
         title = { Text(localizedButtonLabel(detail.button)) },
-        text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (missingSignal) {
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(
-                    detail.customMessage ?: stringResource(R.string.control_reason_missing_signal_details),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            } else if (infoOnly) {
-                Text(
-                    detail.customMessage ?: stringResource(detail.reason.messageResource()),
+                    text = reasonText,
                     style = MaterialTheme.typography.bodyMedium
-                )
-            } else {
-                Text(
-                    detail.customMessage ?: stringResource(detail.reason.messageResource()),
-                    style = MaterialTheme.typography.bodyMedium
-                )
-                Text(
-                    stringResource(R.string.control_learning_help),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-        } },
+        },
         confirmButton = {
             if (infoOnly) {
                 FilledTonalButton(onClick = onDismiss, shapes = ButtonDefaults.shapes()) {

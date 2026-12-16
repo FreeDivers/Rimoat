@@ -34,7 +34,7 @@
     <string name="panel_editor_button_name_label">按键名称</string>
     <string name="panel_editor_button_name_placeholder">例如：降下幕布、睡眠 27°C</string>
     <string name="panel_editor_button_name_empty">请输入按键名称。</string>
-    <string name="panel_editor_pick_icon_section">常用图标或语义键位（可选）</string>
+    <string name="panel_editor_pick_icon_section">图标</string>
     <string name="panel_editor_icon_text_only">纯文字</string>
     <string name="panel_editor_rename_title">重命名按键</string>
     <string name="panel_editor_delete_title">删除按键</string>
@@ -42,7 +42,7 @@
     <string name="panel_editor_delete_action">删除</string>
     <string name="panel_editor_tile_options">%1$s 的更多操作</string>
     <string name="panel_editor_needs_signal">待录码</string>
-    <string name="panel_editor_added_banner">已新增「%1$s」，可直接录码或从码库挑选候选信号。</string>
+    <string name="panel_editor_added_banner">已新增「%1$s」</string>
     <string name="panel_editor_action_learn_now">立即录码</string>
     <string name="panel_editor_action_repair_now">码库换码</string>
     <string name="panel_editor_limit_reached">当前遥控器按键数量已达上限。</string>
@@ -53,7 +53,6 @@
     <string name="button_action_ir_learn">红外接收学习</string>
     <string name="button_action_ir_learn_sub">使用外置红外接收器重新录制原遥控器信号</string>
     <string name="button_action_rename">重命名按键</string>
-    <string name="button_action_rename_sub">仅修改显示名称，保留原有语义图标与功能身份</string>
     <string name="button_action_status_no_signal">尚未保存红外信号</string>
 
     <string name="button_repair_pick_brand">指定品牌查找候选</string>

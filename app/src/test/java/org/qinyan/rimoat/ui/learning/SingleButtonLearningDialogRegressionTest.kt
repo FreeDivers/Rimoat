@@ -96,7 +96,7 @@ class SingleButtonLearningDialogRegressionTest {
         val saves = mutableListOf<IrSignal.Raw>()
         val existing = button.copy(rawPattern = listOf(8000, 4000, 500, 500))
         val save = app.getString(R.string.screen_save_button)
-        val preview = app.getString(R.string.learning_demo_preview)
+        val previewStatus = app.getString(R.string.learning_demo_rerecord)
         try {
             compose.setContent {
                 IrRemoteTheme(darkTheme = false, dynamicColor = false) {
@@ -110,7 +110,7 @@ class SingleButtonLearningDialogRegressionTest {
             capture("demo_before")
             compose.onNodeWithText(app.getString(R.string.screen_start_record)).performTouchInput { click() }
             compose.waitUntil(5_000) { captured?.captureSource == CaptureSource.DEMO }
-            compose.onNodeWithText(preview).assertIsDisplayed()
+            compose.onNodeWithText(previewStatus).assertIsDisplayed()
             compose.onNodeWithText(save).assertIsNotEnabled()
             compose.onNodeWithText(app.getString(R.string.screen_test_transmit)).assertIsEnabled()
             capture("demo_captured")
@@ -118,13 +118,13 @@ class SingleButtonLearningDialogRegressionTest {
             compose.onNodeWithText(app.getString(R.string.screen_exit_demo)).performClick()
             compose.waitUntil(5_000) { learner.learnerType.value == LearnerType.USB_TIQIAA }
             compose.runOnIdle { generation.intValue++ }
-            compose.onNodeWithText(preview).assertIsDisplayed()
+            compose.onNodeWithText(previewStatus).assertIsDisplayed()
             compose.onNodeWithText(save).assertIsNotEnabled().performTouchInput { click() }
             compose.runOnIdle { assertTrue(saves.isEmpty()) }
             capture("demo_restored")
             compose.onNodeWithText(app.getString(R.string.screen_rerecord)).performTouchInput { click() }
             compose.waitUntil(5_000) { captured?.captureSource == CaptureSource.HARDWARE }
-            compose.onNodeWithText(preview).assertDoesNotExist()
+            compose.onNodeWithText(previewStatus).assertDoesNotExist()
             compose.onNodeWithText(save).assertIsEnabled()
             capture("hardware_rerecorded")
             compose.onNodeWithText(save).performTouchInput { click() }

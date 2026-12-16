@@ -21,7 +21,7 @@
     <string name="match_filter_inferred">推断 (%1$d)</string>
     <string name="match_section_invalid">待处理无效键</string>
     <string name="match_section_untested">未测试按键</string>
-    <string name="match_section_inferred">算法推断有效</string>
+    <string name="match_section_inferred">推断有效</string>
     <string name="match_section_verified">已确认有效</string>
     <string name="match_state_user_verified">已亲自确认有效</string>
     <string name="match_state_user_invalid">已亲自确认无效</string>

@@ -128,8 +128,7 @@ internal fun HomeSearchBody(
     availableApplianceTypes: List<ApplianceType> = emptyList(),
     selectedApplianceTypes: Set<ApplianceType> = emptySet(),
     onToggleApplianceType: (ApplianceType) -> Unit = {},
-    learningHardwareReady: Boolean = true,
-    learningUnavailableHint: UiText? = null
+    learningHardwareReady: Boolean = true
 ) {
     val targetPage: HomeSearchPage = if (activeSearchRoom != null) {
         HomeSearchPage.Room(activeSearchRoom)
@@ -203,8 +202,7 @@ internal fun HomeSearchBody(
                     availableApplianceTypes = availableApplianceTypes,
                     selectedApplianceTypes = selectedApplianceTypes,
                     onToggleApplianceType = onToggleApplianceType,
-                    learningHardwareReady = learningHardwareReady,
-                    learningUnavailableHint = learningUnavailableHint
+                    learningHardwareReady = learningHardwareReady
                 )
             }
         }
@@ -242,8 +240,7 @@ private fun HomeSearchResultsPage(
     availableApplianceTypes: List<ApplianceType> = emptyList(),
     selectedApplianceTypes: Set<ApplianceType> = emptySet(),
     onToggleApplianceType: (ApplianceType) -> Unit = {},
-    learningHardwareReady: Boolean = true,
-    learningUnavailableHint: UiText? = null
+    learningHardwareReady: Boolean = true
 ) {
     val motion = AppMotion.current
     val dismissKeyboardOnScroll = rememberDismissKeyboardOnScroll(onScrollDismissKeyboard)
@@ -282,7 +279,6 @@ private fun HomeSearchResultsPage(
                             showAddAction = true,
                             actionsEnabled = true,
                             learningHardwareReady = learningHardwareReady,
-                            learningUnavailableHint = learningUnavailableHint,
                             onResetSearch = onResetSearch,
                             onMatchRemote = onMatchRemote,
                             onLearnRemote = onLearnRemote

@@ -449,7 +449,7 @@ private fun HardwareChannelItem(
             stringResource(channel.type.titleRes()),
             channelIcon(channel.type),
             channel.selected,
-            description = stringResource(channel.status.labelRes),
+            description = if (channel.status == ChannelStatus.AVAILABLE) null else stringResource(channel.status.labelRes),
             index = index,
             count = count,
             onClick = onSelect,
@@ -469,6 +469,16 @@ private fun UnavailableChannel(
 ) {
     val colors = MaterialTheme.colorScheme
     val statusText = stringResource(channel.status.labelRes)
+    val redundantWithFooter = !channel.selected && footer != null && channel.status in setOf(
+        ChannelStatus.USB_PERMISSION_REQUIRED,
+        ChannelStatus.WAITING_PERMISSION,
+        ChannelStatus.MODULE_CONFIG_REQUIRED
+    )
+    val supportingText = when {
+        channel.selected -> stringResource(R.string.control_selected_status, statusText)
+        redundantWithFooter -> null
+        else -> statusText
+    }
     val unavailableStateText = stringResource(if (channel.selected) R.string.control_selected_unavailable else R.string.control_unavailable)
     val containerColor = if (ExpressiveSurface.isDark) {
         ExpressiveSurface.sheetCard.copy(alpha = 0.55f)
@@ -483,13 +493,13 @@ private fun UnavailableChannel(
         Column(Modifier.fillMaxWidth()) {
             ListItem(
                 modifier = Modifier
-                    .heightIn(min = 64.dp)
+                    .heightIn(min = if (supportingText != null) 64.dp else 56.dp)
                     .semantics(mergeDescendants = true) {
                         disabled()
                         stateDescription = unavailableStateText
                     },
                 headlineContent = { Text(stringResource(channel.type.titleRes())) },
-                supportingContent = { Text(if (channel.selected) stringResource(R.string.control_selected_status, statusText) else statusText) },
+                supportingContent = supportingText?.let { text -> { Text(text) } },
                 leadingContent = { Icon(channelIcon(channel.type), null, Modifier.size(24.dp)) },
                 colors = ListItemDefaults.colors(
                     containerColor = Color.Transparent,

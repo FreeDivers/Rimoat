@@ -169,7 +169,6 @@ class SkyworthTimer670RoborazziTest {
                     localizedTimerDurationLabel(120, app)
                 )
             ).assertIsDisplayed()
-            compose.onNodeWithText(app.getString(R.string.ac_timer_section_draft)).assertIsDisplayed()
             compose.onNodeWithText(
                 app.getString(R.string.ac_timer_draft_expected_off, app.getString(R.string.control_tomorrow_time, "01:00"))
             ).assertIsDisplayed()
@@ -196,7 +195,6 @@ class SkyworthTimer670RoborazziTest {
                     localizedTimerDurationLabel(120, app)
                 )
             ).assertIsDisplayed()
-            compose.onNodeWithText(app.getString(R.string.ac_timer_record_past_off_note)).assertIsDisplayed()
             assertTrue("Expiry must not claim AC powered off", vm.acState.value.powerOn)
             assertEquals(1, sent.size)
             capture("skyworth_timer_670_past_estimated", dialog = true)
@@ -257,7 +255,6 @@ class SkyworthTimer670RoborazziTest {
             compose.onNodeWithText(
                 app.getString(R.string.ac_timer_record_unknown_time_off, localizedTimerDurationLabel(120, app))
             ).assertIsDisplayed()
-            compose.onNodeWithText(app.getString(R.string.ac_timer_record_unknown_time_note)).assertIsDisplayed()
             compose.onNode(hasText(app.getString(R.string.ac_timer_section_recorded))).assertDoesNotExist()
             capture("skyworth_timer_670_legacy_unknown_time", dialog = true)
 
@@ -274,7 +271,6 @@ class SkyworthTimer670RoborazziTest {
             timerButton().performScrollTo().performClick()
             compose.onNodeWithText(app.getString(R.string.ac_timer_section_uncertain)).assertIsDisplayed()
             compose.onNodeWithText(app.getString(R.string.ac_timer_record_uncertain_off)).assertIsDisplayed()
-            compose.onNodeWithText(app.getString(R.string.ac_timer_record_uncertain_hint)).assertIsDisplayed()
             capture("skyworth_timer_670_uncertain_after_temp", dialog = true)
         } finally {
             compose.runOnIdle { store.clear() }

@@ -4,7 +4,7 @@
     <string name="pairing_ac_trial_status_initial_demo">シミュレーション（初期）</string>
     <string name="pairing_ac_trial_status_sent">送信済み（応答確認待ち）</string>
     <string name="pairing_ac_trial_status_confirmed">応答を確認済み</string>
-    <string name="pairing_ac_trial_status_no_response">反応なし（再試行可）</string>
+    <string name="pairing_ac_trial_status_no_response">反応なし</string>
     <string name="pairing_ac_trial_status_simulated">シミュレーション試送信</string>
     <string name="pairing_ac_trial_current_on">現在の設定：%1$d°C、%2$s、%3$s</string>
     <string name="pairing_ac_trial_current_on_timer">現在の設定：%1$d°C、%2$s、%3$s、タイマー %4$s</string>

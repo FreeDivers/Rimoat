@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -20,44 +19,28 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DevicesOther
 import androidx.compose.material.icons.rounded.FileDownload
-import androidx.compose.material.icons.rounded.Headphones
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.Sensors
 import androidx.compose.material.icons.rounded.SensorsOff
-import androidx.compose.material.icons.rounded.SettingsInputAntenna
-import androidx.compose.material.icons.rounded.Usb
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.isTraversalGroup
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.text.AnnotatedString
@@ -70,12 +53,9 @@ import org.qinyan.rimoat.hardware.TransmitterType
 import org.qinyan.rimoat.hardware.learning.LearnerType
 import org.qinyan.rimoat.i18n.AppError
 import org.qinyan.rimoat.i18n.R
-import org.qinyan.rimoat.i18n.UiText
 import org.qinyan.rimoat.i18n.asString
 import org.qinyan.rimoat.ui.components.ExpressiveEmptyState
-import org.qinyan.rimoat.ui.motion.ExpandSection
 import org.qinyan.rimoat.ui.motion.StateSwap
-import org.qinyan.rimoat.ui.motion.animateLayoutChange
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 import org.qinyan.rimoat.ui.theme.IrRemoteTheme
 import org.qinyan.rimoat.ui.theme.ProvideExpressiveCanvas
@@ -92,8 +72,7 @@ internal fun EmptyStateView(
     hasSearchQuery: Boolean,
     actionsEnabled: Boolean,
     showAddAction: Boolean = true,
-    learningHardwareReady: Boolean = true,
-    learningUnavailableHint: UiText? = null
+    learningHardwareReady: Boolean = true
 ) {
     ExpressiveEmptyState(
         message = if (isSearch) {
@@ -125,7 +104,6 @@ internal fun EmptyStateView(
                         onLearnRemote = onLearnRemote,
                         actionsEnabled = actionsEnabled,
                         learningHardwareReady = learningHardwareReady,
-                        learningUnavailableHint = learningUnavailableHint,
                         modifier = Modifier.widthIn(max = HomeEmptyMaxContentWidth)
                     )
                 }
@@ -144,116 +122,44 @@ internal fun HomeFirstUseEmptyState(
     onMatchRemote: () -> Unit,
     onLearnRemote: () -> Unit,
     onRestoreBackup: () -> Unit,
-    onHardwareAction: (HomeHardwareAction) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val learningHardwareReady = hardwareState.receive.isLearningHardwareReady
-    val learningUnavailableHint = hardwareState.receive.learningUnavailableHint()
-    if (wide) {
-        Row(
-            modifier = modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = Spacing.large, vertical = Spacing.medium)
-                .semantics { isTraversalGroup = true }
-                .testTag("home_first_use_empty"),
-            horizontalArrangement = Arrangement.spacedBy(Spacing.large),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(
-                modifier = Modifier.weight(0.95f),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                HomeEmptyHeroHeader(
-                    badgeSize = 72.dp,
-                    modifier = Modifier.semantics {
-                        isTraversalGroup = true
-                        traversalIndex = 0f
-                    }
-                )
-                Spacer(Modifier.height(Spacing.medium))
-                HomeFirstUseEntryActions(
-                    onMatchRemote = onMatchRemote,
-                    onLearnRemote = onLearnRemote,
-                    onRestoreBackup = onRestoreBackup,
-                    actionsEnabled = actionsEnabled,
-                    transferBusy = transferBusy,
-                    learningHardwareReady = learningHardwareReady,
-                    learningUnavailableHint = learningUnavailableHint,
-                    modifier = Modifier
-                        .widthIn(max = HomeEmptyMaxContentWidth)
-                        .semantics {
-                            isTraversalGroup = true
-                            traversalIndex = 2f
-                        }
-                )
+    val badgeSize = if (wide) 72.dp else 88.dp
+    val verticalPadding = if (wide) Spacing.medium else Spacing.large
+    val sectionSpacing = if (wide) Spacing.medium else Spacing.large
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = Spacing.large, vertical = verticalPadding)
+            .semantics { isTraversalGroup = true }
+            .testTag("home_first_use_empty"),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        HomeEmptyHeroHeader(
+            badgeSize = badgeSize,
+            modifier = Modifier.semantics {
+                isTraversalGroup = true
+                traversalIndex = 0f
             }
-            Column(
-                modifier = Modifier.weight(1.05f),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                HomeHardwareCapabilityCard(
-                    hardwareState = hardwareState,
-                    actionsEnabled = actionsEnabled,
-                    onHardwareAction = onHardwareAction,
-                    modifier = Modifier
-                        .widthIn(max = HomeEmptyMaxContentWidth)
-                        .semantics {
-                            isTraversalGroup = true
-                            traversalIndex = 1f
-                        }
-                )
-            }
-        }
-    } else {
-        Column(
-            modifier = modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = Spacing.large, vertical = Spacing.large)
-                .semantics { isTraversalGroup = true }
-                .testTag("home_first_use_empty"),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
-        ) {
-            HomeEmptyHeroHeader(
-                badgeSize = 88.dp,
-                modifier = Modifier.semantics {
+        )
+        Spacer(Modifier.height(sectionSpacing))
+        HomeFirstUseEntryActions(
+            onMatchRemote = onMatchRemote,
+            onLearnRemote = onLearnRemote,
+            onRestoreBackup = onRestoreBackup,
+            actionsEnabled = actionsEnabled,
+            transferBusy = transferBusy,
+            learningHardwareReady = learningHardwareReady,
+            modifier = Modifier
+                .widthIn(max = HomeEmptyMaxContentWidth)
+                .semantics {
                     isTraversalGroup = true
-                    traversalIndex = 0f
+                    traversalIndex = 1f
                 }
-            )
-            Spacer(Modifier.height(Spacing.large))
-            HomeHardwareCapabilityCard(
-                hardwareState = hardwareState,
-                actionsEnabled = actionsEnabled,
-                onHardwareAction = onHardwareAction,
-                modifier = Modifier
-                    .widthIn(max = HomeEmptyMaxContentWidth)
-                    .semantics {
-                        isTraversalGroup = true
-                        traversalIndex = 1f
-                    }
-            )
-            Spacer(Modifier.height(Spacing.large))
-            HomeFirstUseEntryActions(
-                onMatchRemote = onMatchRemote,
-                onLearnRemote = onLearnRemote,
-                onRestoreBackup = onRestoreBackup,
-                actionsEnabled = actionsEnabled,
-                transferBusy = transferBusy,
-                learningHardwareReady = learningHardwareReady,
-                learningUnavailableHint = learningUnavailableHint,
-                modifier = Modifier
-                    .widthIn(max = HomeEmptyMaxContentWidth)
-                    .semantics {
-                        isTraversalGroup = true
-                        traversalIndex = 2f
-                    }
-            )
-        }
+        )
     }
 }
 
@@ -353,245 +259,6 @@ private fun HomeEmptyHeroHeader(
 }
 
 @Composable
-internal fun HomeHardwareCapabilityCard(
-    hardwareState: HomeHardwareState,
-    actionsEnabled: Boolean,
-    onHardwareAction: (HomeHardwareAction) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    var lastAction by remember { mutableStateOf(hardwareState.action) }
-    if (hardwareState.action != null) {
-        lastAction = hardwareState.action
-    }
-    val displayedAction = hardwareState.action ?: lastAction
-
-    Surface(
-        shape = RoundedCornerShape(24.dp),
-        color = ExpressiveSurface.card,
-        modifier = modifier
-            .fillMaxWidth()
-            .animateLayoutChange()
-            .testTag("home_hardware_card")
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(Spacing.large),
-            verticalArrangement = Arrangement.spacedBy(Spacing.medium)
-        ) {
-            HomeTransmitCapabilityRow(capability = hardwareState.transmit)
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
-            HomeReceiveCapabilityRow(capability = hardwareState.receive)
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
-            StateSwap(
-                target = hardwareState.nextStep,
-                compact = true,
-                modifier = Modifier.fillMaxWidth()
-            ) { nextStep ->
-                Text(
-                    text = nextStep.asString(),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .semantics { liveRegion = LiveRegionMode.Polite }
-                        .testTag("home_hardware_next_step")
-                )
-            }
-            ExpandSection(
-                visible = hardwareState.action != null,
-                compact = true
-            ) {
-                if (displayedAction != null) {
-                    FilledTonalButton(
-                        onClick = { hardwareState.action?.let(onHardwareAction) },
-                        enabled = actionsEnabled && hardwareState.action?.enabled == true,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .testTag("home_hardware_action_button"),
-                        shapes = ButtonDefaults.shapes()
-                    ) {
-                        Text(
-                            text = displayedAction.label.asString(),
-                            textAlign = TextAlign.Center
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-private data class CapabilityBadgeVisual(
-    val icon: ImageVector,
-    val containerColor: Color,
-    val iconTint: Color,
-    val statusTextColor: Color
-)
-
-@Composable
-private fun HomeTransmitCapabilityRow(capability: HomeTransmitCapability) {
-    val colors = MaterialTheme.colorScheme
-    val visual = when (capability) {
-        is HomeTransmitCapability.Ready -> CapabilityBadgeVisual(
-            icon = Icons.Rounded.SettingsInputAntenna,
-            containerColor = colors.primaryContainer,
-            iconTint = colors.onPrimaryContainer,
-            statusTextColor = colors.primary
-        )
-        HomeTransmitCapability.UsbPermissionDenied -> CapabilityBadgeVisual(
-            icon = Icons.Rounded.Usb,
-            containerColor = colors.errorContainer,
-            iconTint = colors.onErrorContainer,
-            statusTextColor = colors.error
-        )
-        HomeTransmitCapability.WaitingUsbPermission,
-        HomeTransmitCapability.UsbPermissionRequired,
-        HomeTransmitCapability.SerialConfigurationRequired -> CapabilityBadgeVisual(
-            icon = Icons.Rounded.Usb,
-            containerColor = colors.tertiaryContainer,
-            iconTint = colors.onTertiaryContainer,
-            statusTextColor = colors.onSurfaceVariant
-        )
-        is HomeTransmitCapability.AudioConfirmationRequired -> CapabilityBadgeVisual(
-            icon = Icons.Rounded.Headphones,
-            containerColor = colors.tertiaryContainer,
-            iconTint = colors.onTertiaryContainer,
-            statusTextColor = colors.onSurfaceVariant
-        )
-        is HomeTransmitCapability.SelectedChannelDisconnected -> CapabilityBadgeVisual(
-            icon = Icons.Rounded.Info,
-            containerColor = colors.errorContainer,
-            iconTint = colors.onErrorContainer,
-            statusTextColor = colors.error
-        )
-        HomeTransmitCapability.Checking -> CapabilityBadgeVisual(
-            icon = Icons.Rounded.Sensors,
-            containerColor = colors.surfaceContainer,
-            iconTint = colors.onSurfaceVariant,
-            statusTextColor = colors.onSurfaceVariant
-        )
-        HomeTransmitCapability.DemoSelected,
-        HomeTransmitCapability.DemoNoHardware -> CapabilityBadgeVisual(
-            icon = Icons.Rounded.SensorsOff,
-            containerColor = colors.surfaceContainer,
-            iconTint = colors.onSurfaceVariant,
-            statusTextColor = colors.onSurfaceVariant
-        )
-    }
-
-    CapabilityItemRow(
-        title = stringResource(R.string.home_hardware_tx_label),
-        status = capability.statusUiText(),
-        visual = visual,
-        tag = "home_hardware_transmit_row"
-    )
-}
-
-@Composable
-private fun HomeReceiveCapabilityRow(capability: HomeReceiveCapability) {
-    val colors = MaterialTheme.colorScheme
-    val visual = when (capability) {
-        is HomeReceiveCapability.Ready -> CapabilityBadgeVisual(
-            icon = Icons.Rounded.Sensors,
-            containerColor = colors.primaryContainer,
-            iconTint = colors.onPrimaryContainer,
-            statusTextColor = colors.primary
-        )
-        HomeReceiveCapability.UsbPermissionDenied -> CapabilityBadgeVisual(
-            icon = Icons.Rounded.Usb,
-            containerColor = colors.errorContainer,
-            iconTint = colors.onErrorContainer,
-            statusTextColor = colors.error
-        )
-        HomeReceiveCapability.WaitingUsbPermission,
-        HomeReceiveCapability.UsbPermissionRequired -> CapabilityBadgeVisual(
-            icon = Icons.Rounded.Usb,
-            containerColor = colors.tertiaryContainer,
-            iconTint = colors.onTertiaryContainer,
-            statusTextColor = colors.onSurfaceVariant
-        )
-        HomeReceiveCapability.Checking -> CapabilityBadgeVisual(
-            icon = Icons.Rounded.Sensors,
-            containerColor = colors.surfaceContainer,
-            iconTint = colors.onSurfaceVariant,
-            statusTextColor = colors.onSurfaceVariant
-        )
-        HomeReceiveCapability.DemoSelected,
-        HomeReceiveCapability.DemoNoHardware -> CapabilityBadgeVisual(
-            icon = Icons.Rounded.SensorsOff,
-            containerColor = colors.surfaceContainer,
-            iconTint = colors.onSurfaceVariant,
-            statusTextColor = colors.onSurfaceVariant
-        )
-    }
-
-    CapabilityItemRow(
-        title = stringResource(R.string.home_hardware_rx_label),
-        status = capability.statusUiText(),
-        visual = visual,
-        tag = "home_hardware_receive_row"
-    )
-}
-
-@Composable
-private fun CapabilityItemRow(
-    title: String,
-    status: UiText,
-    visual: CapabilityBadgeVisual,
-    tag: String
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .semantics(mergeDescendants = true) {
-                liveRegion = LiveRegionMode.Polite
-            }
-            .testTag(tag),
-        horizontalArrangement = Arrangement.spacedBy(Spacing.medium),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Surface(
-            shape = CircleShape,
-            color = visual.containerColor,
-            contentColor = visual.iconTint,
-            modifier = Modifier.size(36.dp)
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = visual.icon,
-                    contentDescription = null,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-        }
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            StateSwap(
-                target = status to visual.statusTextColor,
-                contentKey = { it.first },
-                compact = true,
-                modifier = Modifier.fillMaxWidth()
-            ) { (currentStatus, color) ->
-                Text(
-                    text = currentStatus.asString(),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = color
-                )
-            }
-        }
-    }
-}
-
-@Composable
 private fun HomeFirstUseEntryActions(
     onMatchRemote: () -> Unit,
     onLearnRemote: () -> Unit,
@@ -599,7 +266,6 @@ private fun HomeFirstUseEntryActions(
     actionsEnabled: Boolean,
     transferBusy: Boolean,
     learningHardwareReady: Boolean,
-    learningUnavailableHint: UiText?,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -612,7 +278,6 @@ private fun HomeFirstUseEntryActions(
             onLearnRemote = onLearnRemote,
             actionsEnabled = actionsEnabled,
             learningHardwareReady = learningHardwareReady,
-            learningUnavailableHint = learningUnavailableHint,
             modifier = Modifier.fillMaxWidth()
         )
         TextButton(
@@ -644,7 +309,6 @@ private fun HomePrimaryDualActions(
     onLearnRemote: () -> Unit,
     actionsEnabled: Boolean,
     learningHardwareReady: Boolean = true,
-    learningUnavailableHint: UiText? = null,
     modifier: Modifier = Modifier
 ) {
     val matchLabel = stringResource(R.string.home_action_match_remote)
@@ -659,106 +323,69 @@ private fun HomePrimaryDualActions(
         compact = true,
         modifier = modifier.fillMaxWidth().testTag("home_empty_actions")
     ) { receiverReady ->
-        if (!receiverReady) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(Spacing.small)
-            ) {
-                Button(
-                    onClick = onMatchRemote,
-                    enabled = actionsEnabled,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .testTag("home_empty_match_button"),
-                    shapes = ButtonDefaults.shapes()
-                ) {
-                    Text(matchLabel, textAlign = TextAlign.Center)
-                }
-                FilledTonalButton(
-                    onClick = onLearnRemote,
-                    enabled = false,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .testTag("home_empty_learn_button"),
-                    shapes = ButtonDefaults.shapes()
-                ) {
+        BoxWithConstraints(
+            modifier = Modifier.fillMaxWidth(),
+            contentAlignment = Alignment.Center
+        ) {
+            val buttonHorizontalChrome = 48.dp
+            val disabledIconExtra = if (receiverReady) 0.dp else ButtonDefaults.IconSize + ButtonDefaults.IconSpacing
+            val spacing = Spacing.medium
+            val neededSideBySide = with(density) { (matchWidth + learnWidth).toDp() } +
+                buttonHorizontalChrome * 2 + disabledIconExtra + spacing
+            val learnButtonContent: @Composable () -> Unit = {
+                if (!receiverReady) {
                     Icon(
                         imageVector = Icons.Rounded.SensorsOff,
                         contentDescription = null,
                         modifier = Modifier.size(ButtonDefaults.IconSize)
                     )
                     Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-                    Text(learnLabel, textAlign = TextAlign.Center)
                 }
-                Text(
-                    text = learningUnavailableHint?.asString()
-                        ?: stringResource(R.string.home_learn_requires_receiver_hint),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = Spacing.small)
-                        .semantics { liveRegion = LiveRegionMode.Polite }
-                        .testTag("home_empty_learn_hardware_hint")
-                )
+                Text(learnLabel, textAlign = TextAlign.Center)
             }
-        } else {
-            BoxWithConstraints(
-                modifier = Modifier.fillMaxWidth(),
-                contentAlignment = Alignment.Center
-            ) {
-                val buttonHorizontalChrome = 48.dp
-                val spacing = Spacing.medium
-                val neededSideBySide = with(density) { (matchWidth + learnWidth).toDp() } +
-                    buttonHorizontalChrome * 2 + spacing
-                if (neededSideBySide <= maxWidth) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(spacing, Alignment.CenterHorizontally),
-                        verticalAlignment = Alignment.CenterVertically
+            if (neededSideBySide <= maxWidth) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(spacing, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Button(
+                        onClick = onMatchRemote,
+                        enabled = actionsEnabled,
+                        modifier = Modifier.heightIn(min = 48.dp).testTag("home_empty_match_button"),
+                        shapes = ButtonDefaults.shapes()
                     ) {
-                        Button(
-                            onClick = onMatchRemote,
-                            enabled = actionsEnabled,
-                            modifier = Modifier.heightIn(min = 48.dp).testTag("home_empty_match_button"),
-                            shapes = ButtonDefaults.shapes()
-                        ) {
-                            Text(matchLabel, textAlign = TextAlign.Center)
-                        }
-                        FilledTonalButton(
-                            onClick = onLearnRemote,
-                            enabled = actionsEnabled,
-                            modifier = Modifier.heightIn(min = 48.dp).testTag("home_empty_learn_button"),
-                            shapes = ButtonDefaults.shapes()
-                        ) {
-                            Text(learnLabel, textAlign = TextAlign.Center)
-                        }
+                        Text(matchLabel, textAlign = TextAlign.Center)
                     }
-                } else {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(spacing)
+                    FilledTonalButton(
+                        onClick = onLearnRemote,
+                        enabled = actionsEnabled && receiverReady,
+                        modifier = Modifier.heightIn(min = 48.dp).testTag("home_empty_learn_button"),
+                        shapes = ButtonDefaults.shapes()
                     ) {
-                        Button(
-                            onClick = onMatchRemote,
-                            enabled = actionsEnabled,
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("home_empty_match_button"),
-                            shapes = ButtonDefaults.shapes()
-                        ) {
-                            Text(matchLabel, textAlign = TextAlign.Center)
-                        }
-                        FilledTonalButton(
-                            onClick = onLearnRemote,
-                            enabled = actionsEnabled,
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("home_empty_learn_button"),
-                            shapes = ButtonDefaults.shapes()
-                        ) {
-                            Text(learnLabel, textAlign = TextAlign.Center)
-                        }
+                        learnButtonContent()
+                    }
+                }
+            } else {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(spacing)
+                ) {
+                    Button(
+                        onClick = onMatchRemote,
+                        enabled = actionsEnabled,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("home_empty_match_button"),
+                        shapes = ButtonDefaults.shapes()
+                    ) {
+                        Text(matchLabel, textAlign = TextAlign.Center)
+                    }
+                    FilledTonalButton(
+                        onClick = onLearnRemote,
+                        enabled = actionsEnabled && receiverReady,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("home_empty_learn_button"),
+                        shapes = ButtonDefaults.shapes()
+                    ) {
+                        learnButtonContent()
                     }
                 }
             }
@@ -776,17 +403,14 @@ private fun HomeFirstUseEmptyStatePreview() {
                 HomeFirstUseEmptyState(
                     hardwareState = HomeHardwareState(
                         transmit = HomeTransmitCapability.Ready(TransmitterType.BUILT_IN),
-                        receive = HomeReceiveCapability.Ready(LearnerType.USB_TIQIAA),
-                        nextStep = UiText.Resource(R.string.home_hardware_next_both_ready),
-                        action = null
+                        receive = HomeReceiveCapability.Ready(LearnerType.USB_TIQIAA)
                     ),
                     wide = false,
                     actionsEnabled = true,
                     transferBusy = false,
                     onMatchRemote = {},
                     onLearnRemote = {},
-                    onRestoreBackup = {},
-                    onHardwareAction = {}
+                    onRestoreBackup = {}
                 )
             }
         }

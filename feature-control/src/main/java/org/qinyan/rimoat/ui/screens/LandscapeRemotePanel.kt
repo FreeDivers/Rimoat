@@ -920,7 +920,7 @@ private fun PanelTabs(selected: Int, onSelect: (Int) -> Unit) {
 }
 
 @Composable
-private fun RemoteIdentity(profile: RemoteProfile, transmitterType: TransmitterType) {
+private fun RemoteIdentity(profile: RemoteProfile, @Suppress("UNUSED_PARAMETER") transmitterType: TransmitterType) {
     val context = LocalContext.current
     Surface(
         shape = ExpressiveShapeTokens.FunctionCard,
@@ -936,7 +936,6 @@ private fun RemoteIdentity(profile: RemoteProfile, transmitterType: TransmitterT
                 modifier = Modifier.fillMaxWidth(),
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Text(transmitterType.displayName, style = MaterialTheme.typography.bodySmall, modifier = Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

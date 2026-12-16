@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="audio_ir_pending_heading">偵測到音訊輸出</string>
-    <string name="audio_ir_pending">輕觸以確認紅外線發射器</string>
+    <string name="audio_ir_pending">待確認發射器</string>
     <string name="audio_ir_confirmed">已確認紅外線發射器</string>
     <string name="audio_ir_title">已連接紅外線發射器？</string>
-    <string name="audio_ir_message">請確認連接的是專用音訊紅外線發射器。一般耳機可能會發出刺耳的高頻聲。確認僅對本次連線有效。</string>
+    <string name="audio_ir_message">一般耳機可能會發出刺耳的高頻聲。</string>
     <string name="audio_ir_confirm">確認使用</string>
     <string name="audio_ir_confirmation_required">請在發射通道中確認紅外線發射器後再試</string>
     <string name="audio_ir_multiple_outputs">請中斷其他有線音訊裝置的連線，再確認紅外線發射器</string>

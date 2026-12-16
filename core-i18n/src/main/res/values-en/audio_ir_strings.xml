@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="audio_ir_pending_heading">Audio output detected</string>
-    <string name="audio_ir_pending">Tap to confirm the IR accessory</string>
+    <string name="audio_ir_pending">IR accessory unconfirmed</string>
     <string name="audio_ir_confirmed">IR accessory confirmed</string>
     <string name="audio_ir_title">IR accessory connected?</string>
-    <string name="audio_ir_message">Only confirm if an audio IR blaster is connected. Regular headphones may play a loud high-pitched sound. This applies only to this connection.</string>
+    <string name="audio_ir_message">Regular headphones may play a loud high-pitched sound.</string>
     <string name="audio_ir_confirm">Use accessory</string>
     <string name="audio_ir_confirmation_required">Confirm the IR accessory in the channel picker, then try again.</string>
     <string name="audio_ir_multiple_outputs">Disconnect other wired audio outputs to confirm the IR accessory.</string>

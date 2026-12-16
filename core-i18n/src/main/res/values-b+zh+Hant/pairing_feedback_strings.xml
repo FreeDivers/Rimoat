@@ -2,9 +2,9 @@
 <resources>
     <string name="pairing_recommended_next_key">推薦試按：%1$s</string>
     <string name="pairing_matching_candidates_count">匹配候選 %1$d / %2$d</string>
-    <string name="pairing_no_response_prompt">%1$s 無回應，可重試或跳過</string>
-    <string name="pairing_all_no_response_notice">已測按鍵暫未回應，可嘗試其他按鍵、重試或恢復全部候選</string>
-    <string name="pairing_contradictory_feedback_notice">已測回饋與單一方案不一致，可復原上次回饋、恢復全部候選或手動選擇方案</string>
+    <string name="pairing_no_response_prompt">%1$s 無回應</string>
+    <string name="pairing_all_no_response_notice">已測按鍵均無回應</string>
+    <string name="pairing_contradictory_feedback_notice">沒有同時符合全部已測回饋的方案</string>
     <string name="pairing_action_retry">重試</string>
     <string name="pairing_action_skip">跳過</string>
     <string name="pairing_action_undo">復原上次回饋</string>

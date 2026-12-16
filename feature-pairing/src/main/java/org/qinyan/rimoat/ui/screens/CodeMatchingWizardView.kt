@@ -157,8 +157,6 @@ fun CodeMatchingWizardView(
     val statusNotice = when {
         state.remotes.size <= 1 && state.candidateStatus == PairingCandidateStatus.ALL_NO_RESPONSE ->
             stringResource(R.string.pairing_all_no_response_notice)
-        state.remotes.size <= 1 && state.isCaptureMatchedSession ->
-            pluralStringResource(R.plurals.pairing_capture_matched_candidates, state.remotes.size, state.remotes.size)
         state.remotes.size <= 1 -> null
         state.candidateStatus == PairingCandidateStatus.ALL_NO_RESPONSE ->
             stringResource(R.string.pairing_all_no_response_notice)
@@ -170,8 +168,6 @@ fun CodeMatchingWizardView(
                 state.activeCandidateIds.size,
                 state.remotes.size
             )
-        state.isCaptureMatchedSession ->
-            pluralStringResource(R.plurals.pairing_capture_matched_candidates, state.remotes.size, state.remotes.size)
         else -> null
     }
     val canPrevModel = !busy && state.prevActiveCandidateIndex() != null
@@ -659,7 +655,7 @@ fun CodeMatchingWizardView(
                             val subtitle = if (matchCount > 0) {
                                 pluralStringResource(R.plurals.pairing_scheme_status_matched, matchCount, matchCount)
                             } else {
-                                stringResource(R.string.pairing_scheme_status_candidate)
+                                null
                             }
                             ExpressiveSingleChoiceRow(
                                 title = stringResource(R.string.screen_code_position, originalIndex + 1, state.remotes.size),
@@ -694,7 +690,7 @@ fun CodeMatchingWizardView(
                                 },
                                 index = rowIndex,
                                 count = excludedEntries.size,
-                                description = stringResource(R.string.pairing_scheme_status_filtered),
+                                description = null,
                                 icon = Icons.Rounded.Cancel,
                                 enabled = !busy
                             )
@@ -713,8 +709,6 @@ fun CodeMatchingWizardView(
                                     pluralStringResource(R.plurals.pairing_scheme_status_matched, matchCount, matchCount)
                                 isExcluded ->
                                     stringResource(R.string.pairing_scheme_status_filtered)
-                                hasFiltering && isCompatible ->
-                                    stringResource(R.string.pairing_scheme_status_candidate)
                                 else -> null
                             }
                             val rowIcon = when {

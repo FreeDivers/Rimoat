@@ -3,7 +3,6 @@
     <string name="backup_export_room_limit">单个备份最多包含 %1$d 个房间。</string>
     <string name="backup_export_blocked_title">调整备份范围</string>
     <string name="backup_export_unreadable_title">部分遥控器无法读取</string>
-    <string name="backup_export_file_unchanged">原目标文件未被修改。</string>
     <string name="backup_export_summary_remote_limit">当前共有 %1$d 个遥控器，超出单个备份 %2$d 个遥控器的上限。</string>
     <string name="backup_export_summary_room_limit">当前共有 %1$d 个房间，超出单个备份 %2$d 个房间的上限。</string>
     <string name="backup_export_summary_size_limit">当前备份大小约 %1$s，超出单个文件 %2$s 的上限。</string>
@@ -33,7 +32,7 @@
     </plurals>
     <string name="backup_export_saved_part_notice">已保存 %1$s，可继续导出下一批。</string>
     <string name="backup_export_busy">导出中…</string>
-    <string name="backup_export_no_options_hint">请重新加载数据，或在主页逐个导出单个遥控器。</string>
+    <string name="backup_export_no_options_hint">可在主页逐个导出单个遥控器。</string>
     <string name="backup_export_size_kb">%1$s KB</string>
     <string name="backup_export_size_mb">%1$s MB</string>
 </resources>

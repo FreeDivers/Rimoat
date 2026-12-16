@@ -7,7 +7,7 @@
     <string name="pairing_scheme_group_excluded">除外されたコード（%1$d）</string>
     <string name="pairing_converged_title">一致するコードセットを特定しました</string>
     <plurals name="pairing_converged_subtitle">
-        <item quantity="other">%1$d 件のボタンで動作確認済みです。このまま保存できます。</item>
+        <item quantity="other">%1$d 件のボタンで動作確認済み</item>
     </plurals>
     <string name="pairing_brand_filter_all">すべて</string>
     <string name="pairing_brand_filter_broadcast">地域放送</string>
@@ -16,7 +16,7 @@
     <string name="pairing_capture_match_subtitle_all">元のリモコンのボタンを押してオフライン検索</string>
     <string name="pairing_capture_match_subtitle_category">元のリモコンを押して%1$sコードを検索</string>
     <string name="pairing_capture_match_listening_hint">元のリモコンを赤外線受光部に向けて、ボタンを1回押してください。</string>
-    <string name="pairing_capture_match_searching">オフラインコード庫を検索しています…</string>
+    <string name="pairing_capture_match_searching">コードセットを照合中…</string>
     <string name="pairing_capture_match_no_match">一致するコードが見つかりませんでした。別のボタンで再試行してください。</string>
     <string name="pairing_capture_match_timeout">タイムアウトしました。赤外線信号を受信できませんでした。近づけて再試行してください。</string>
     <string name="pairing_capture_match_demo_blocked">元のリモコンからの識別には物理赤外線受信機が必要です。</string>

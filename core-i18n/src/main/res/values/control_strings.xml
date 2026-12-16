@@ -181,10 +181,8 @@
     <string name="control_select_again">Disconnected. Select a device again.</string>
     <string name="control_authorize_usb">Allow selected USB device</string>
     <string name="control_port_index">Port index</string>
-    <string name="control_zero_based">Starts at 0</string>
     <string name="control_baud_rate">Baud rate</string>
     <string name="control_module_address">Module address</string>
-    <string name="control_hexadecimal">Hexadecimal</string>
     <string name="control_config_save_failed">Unable to save configuration</string>
     <string name="control_saving">Saving…</string>
     <string name="control_save">Save</string>
@@ -239,7 +237,6 @@
     <string name="control_expected_on">Expected on: %1$s</string>
     <string name="control_temperature_description">%1$s %2$d degrees Celsius</string>
     <string name="control_port_count">Ports: %1$d</string>
-    <string name="control_firmware">Firmware ≥ 22\n115200 / 8N1</string>
     <string name="control_status_feedback">%1$s, %2$s</string>
     <string name="control_send_failed">Send failed: %1$s</string>
     <string name="control_sent_channel">Sent [%1$s]</string>
@@ -256,13 +253,13 @@
     <string name="control_repeat_action">Repeat %1$s briefly</string>
     <string name="control_ac_status">%1$s: %2$s, %3$d degrees Celsius, mode %4$s, fan speed %5$s</string>
     <string name="control_reason_missing_signal">This code set does not include a signal for this function.</string>
-    <string name="control_reason_encoder">This device cannot encode this function with the available signal library.</string>
+    <string name="control_reason_encoder">This remote profile does not support this function.</string>
     <string name="control_reason_state">This function is limited by the current mode or setting.</string>
     <string name="control_reason_hardware">The selected IR transmitter is unavailable.</string>
     <string name="control_reason_unknown">Availability could not be confirmed.</string>
     <string name="control_learned_button_name">Learned: %1$s</string>
     <string name="control_demo_heading">Demo</string>
-    <string name="control_auto_demo_fallback">No available devices. Using demo mode.</string>
+    <string name="control_auto_demo_fallback">No IR hardware detected</string>
     <string name="control_channel_not_ready">%1$s is not ready</string>
     <string name="control_more_options">More options</string>
     <string name="control_rotation_state">Screen rotation: %1$s</string>

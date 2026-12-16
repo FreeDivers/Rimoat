@@ -663,11 +663,6 @@ internal fun ButtonRepairDialog(
                             verticalArrangement = Arrangement.spacedBy(Spacing.small)
                         ) {
                             if (hasPhysicalReceiver) {
-                                Text(
-                                    text = stringResource(R.string.button_repair_receiver_ready_hint),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
                                 FilledTonalButton(
                                     onClick = onStartPhysicalRelearn,
                                     enabled = !busy && !isConflict,
@@ -689,12 +684,6 @@ internal fun ButtonRepairDialog(
                                     ),
                                     style = MaterialTheme.typography.titleSmall,
                                     color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = stringResource(R.string.button_repair_no_receiver_steps),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
                                 )
                                 FlowRow(
                                     modifier = Modifier.fillMaxWidth(),
@@ -852,13 +841,13 @@ private fun RepairOptionRow(
         ButtonRepairSourceKind.LEARNED_CAPTURE -> stringResource(R.string.button_repair_option_learned)
     }
     val description = when (option.sourceKind) {
-        ButtonRepairSourceKind.ORIGINAL -> stringResource(R.string.button_repair_option_original_sub)
+        ButtonRepairSourceKind.ORIGINAL,
+        ButtonRepairSourceKind.LEARNED_CAPTURE -> null
         ButtonRepairSourceKind.CATALOG_CANDIDATE -> pluralStringResource(
             R.plurals.button_repair_candidate_support_count,
             option.supportingRemoteCount,
             option.supportingRemoteCount
         )
-        ButtonRepairSourceKind.LEARNED_CAPTURE -> stringResource(R.string.button_repair_option_learned_sub)
     }
     val icon = when (option.sourceKind) {
         ButtonRepairSourceKind.ORIGINAL -> Icons.Rounded.History

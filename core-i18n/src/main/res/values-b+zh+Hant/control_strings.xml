@@ -181,10 +181,8 @@
     <string name="control_select_again">連線已斷開，請重新選擇</string>
     <string name="control_authorize_usb">授權所選 USB 裝置</string>
     <string name="control_port_index">串列埠序號</string>
-    <string name="control_zero_based">從 0 開始</string>
     <string name="control_baud_rate">鮑率</string>
     <string name="control_module_address">模組地址</string>
-    <string name="control_hexadecimal">十六進位</string>
     <string name="control_config_save_failed">設定儲存失敗</string>
     <string name="control_saving">儲存中…</string>
     <string name="control_save">儲存</string>
@@ -237,7 +235,6 @@
     <string name="control_expected_on">預計開機 %1$s</string>
     <string name="control_temperature_description">%1$s %2$d 攝氏度</string>
     <string name="control_port_count">%1$d 個串列埠</string>
-    <string name="control_firmware">韌體 ≥ 22\n115200 / 8N1</string>
     <string name="control_status_feedback">%1$s，%2$s</string>
     <string name="control_send_failed">傳送失敗: %1$s</string>
     <string name="control_sent_channel">已傳送 [%1$s]</string>
@@ -254,13 +251,13 @@
     <string name="control_repeat_action">短時連發%1$s</string>
     <string name="control_ac_status">%1$s：%2$s，%3$d 攝氏度，模式 %4$s，風速 %5$s</string>
     <string name="control_reason_missing_signal">此方案沒有提供此功能的訊號。</string>
-    <string name="control_reason_encoder">此裝置的可用訊號碼庫無法編碼此功能。</string>
+    <string name="control_reason_encoder">目前遙控器方案不支援此功能。</string>
     <string name="control_reason_state">此功能受目前模式或設定限制。</string>
     <string name="control_reason_hardware">目前選取的紅外線發射器無法使用。</string>
     <string name="control_reason_unknown">無法確認此功能是否可用。</string>
     <string name="control_learned_button_name">已學習：%1$s</string>
     <string name="control_demo_heading">示範</string>
-    <string name="control_auto_demo_fallback">沒有可用裝置，正在使用示範模式</string>
+    <string name="control_auto_demo_fallback">未偵測到紅外線硬體</string>
     <string name="control_channel_not_ready">%1$s 尚未就緒</string>
     <string name="control_more_options">更多選項</string>
     <string name="control_rotation_state">螢幕旋轉：%1$s</string>

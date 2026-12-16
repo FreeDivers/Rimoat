@@ -17,9 +17,9 @@
     <string name="update_continue">Continue</string>
     <string name="update_cancel_confirm_action">Stop update</string>
     <string name="update_cancel_confirm_title_downloading">Cancel download?</string>
-    <string name="update_cancel_confirm_message_downloading">An update is downloading. You can continue in the background, or stop and delete the partial file.</string>
+    <string name="update_cancel_confirm_message_downloading">Stopping the update will cancel the current download.</string>
     <string name="update_cancel_confirm_title_ready">Discard update?</string>
-    <string name="update_cancel_confirm_message_ready">The update package is ready. Stopping the update will delete the downloaded APK.</string>
+    <string name="update_cancel_confirm_message_ready">Stopping the update will remove the downloaded package.</string>
     <string name="update_ready_badge">Ready</string>
     <string name="update_failed_badge">Failed</string>
     <string name="update_checking">Checking for updates…</string>
@@ -30,8 +30,7 @@
     <string name="update_verifying">Verifying download…</string>
     <string name="update_permission_message">To install the update, allow Rimoat to install unknown apps in system settings. Return here to continue.</string>
     <string name="update_opening_installer">Opening the installer…</string>
-    <string name="update_downloaded">The APK is ready. Tap Install to open the system installer again.</string>
-    <string name="update_error_timeout">Update check timed out after 30 seconds. Try again.</string>
+    <string name="update_error_timeout">Update check timed out. Try again.</string>
     <string name="update_error_network">Cannot connect to GitHub. Check your connection and try again.</string>
     <string name="update_error_rate_limit">GitHub is receiving too many requests. Try again later.</string>
     <string name="update_error_no_release">No published release is available yet.</string>

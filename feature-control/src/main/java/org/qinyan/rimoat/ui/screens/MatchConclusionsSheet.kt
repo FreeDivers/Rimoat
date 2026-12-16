@@ -542,9 +542,11 @@ internal fun MatchConclusionsBottomSheet(
                                         key = { _, item -> "${section.key}_${item.button.id}" }
                                     ) { index, item ->
                                         val visual = matchStateVisual(item.state)
+                                        val showSupporting = section.key != "untested" && section.key != "verified"
                                         ExpressiveSegmentedListItem(
                                             index = index,
                                             count = section.items.size,
+                                            minHeight = if (showSupporting) 64.dp else 56.dp,
                                             onClick = { onSelectButton(item.button) },
                                             containerColor = ExpressiveSurface.sheetCard,
                                             modifier = Modifier
@@ -553,9 +555,9 @@ internal fun MatchConclusionsBottomSheet(
                                             headlineContent = {
                                                 Text(localizedButtonLabel(item.button, context))
                                             },
-                                            supportingContent = {
-                                                Text(stringResource(visual.labelRes))
-                                            },
+                                            supportingContent = if (showSupporting) {
+                                                { Text(stringResource(visual.labelRes)) }
+                                            } else null,
                                             leadingContent = {
                                                 Surface(
                                                     shape = CircleShape,

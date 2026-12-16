@@ -236,7 +236,7 @@ class AcTimerRecordAndPreviewTest {
         )
         assertNotNull(summary)
         assertEquals(app.getString(R.string.ac_timer_record_past_off, app.getString(R.string.control_today_time, "01:00")), summary!!.statusLine)
-        assertEquals(app.getString(R.string.ac_timer_record_past_off_note), summary.cautionLine)
+        assertNull(summary.cautionLine)
         assertEquals(2, physicalTransmits)
     }
 
@@ -430,7 +430,7 @@ class AcTimerRecordAndPreviewTest {
             app.getString(R.string.ac_timer_record_unknown_time_off, localizedTimerDurationLabel(120, app)),
             summary.statusLine
         )
-        assertEquals(app.getString(R.string.ac_timer_record_unknown_time_note), summary.detailLine)
+        assertNull(summary.detailLine)
 
         // New backup round-trip preserves committed timestamp, direction, and uncertainty flag.
         val recordedProfile = baseAcProfile(

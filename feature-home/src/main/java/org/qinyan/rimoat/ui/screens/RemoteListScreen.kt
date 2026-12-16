@@ -183,7 +183,6 @@ fun RemoteListScreen(
     val isForceMock by viewModel.isForceMock.collectAsStateWithLifecycle()
     val hardwareState by viewModel.homeHardwareState.collectAsStateWithLifecycle()
     val learningHardwareReady = hardwareState.receive.isLearningHardwareReady
-    val learningUnavailableShortHint = hardwareState.receive.learningUnavailableShortHint()
     val hostFocusManager = LocalFocusManager.current
     val isSearchDialogVisible by remember(searchBarState) {
         derivedStateOf { searchBarState.currentValue == SearchBarValue.Expanded }
@@ -408,8 +407,7 @@ fun RemoteListScreen(
                 onSizeChange = { fabHeightPx = it.height; fabWidthPx = it.width },
                 onAddRemoteClick = onAddRemoteClick,
                 onLearnRemoteClick = onLearnRemoteClick,
-                learningHardwareReady = learningHardwareReady,
-                learningUnavailableShortHint = learningUnavailableShortHint
+                learningHardwareReady = learningHardwareReady
             )
         }
         search.SearchOverlay(

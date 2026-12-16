@@ -75,7 +75,6 @@
     <string name="screen_collapse_numbers">收起数字键</string>
     <string name="screen_expand_numbers">展开数字键</string>
     <string name="screen_no_buttons">还没有按键</string>
-    <string name="screen_learn_custom_hint">可在自定义遥控器中添加并学习按键。</string>
     <string name="screen_backup_saved">已保存本地备份</string>
     <string name="screen_share_backup">分享遥控器备份</string>
     <string name="screen_share">分享</string>
@@ -203,7 +202,7 @@
     <string name="screen_navigation_sources">导航与信源</string>
     <string name="screen_volume_channels">声音与频道</string>
     <string name="pairing_restart">重新开始对码</string>
-    <string name="pairing_restart_message">要重新开始此品牌的对码吗？已记录的响应会清除。</string>
+    <string name="pairing_restart_message">已记录的按键反馈将被清除。</string>
     <string name="screen_search_empty">没有匹配此搜索的遥控器</string>
     <string name="screen_filter_empty">没有匹配这些筛选条件的遥控器</string>
     <string name="screen_clear_search">清除搜索</string>

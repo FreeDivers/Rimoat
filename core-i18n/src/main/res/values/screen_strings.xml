@@ -76,7 +76,6 @@
     <string name="screen_collapse_numbers">Hide number pad</string>
     <string name="screen_expand_numbers">Show number pad</string>
     <string name="screen_no_buttons">No buttons yet</string>
-    <string name="screen_learn_custom_hint">Add and learn buttons in a custom remote.</string>
     <string name="screen_backup_saved">Local backup saved</string>
     <string name="screen_share_backup">Share remote backup</string>
     <string name="screen_share">Share</string>
@@ -204,7 +203,7 @@
     <string name="screen_navigation_sources">Navigation and input</string>
     <string name="screen_volume_channels">Sound and channels</string>
     <string name="pairing_restart">Restart code matching</string>
-    <string name="pairing_restart_message">Start this brand matching again? Confirmed responses for this brand will be cleared.</string>
+    <string name="pairing_restart_message">Recorded button responses will be cleared.</string>
     <string name="screen_search_empty">No remotes match this search</string>
     <string name="screen_filter_empty">No remotes match these filters</string>
     <string name="screen_clear_search">Clear search</string>

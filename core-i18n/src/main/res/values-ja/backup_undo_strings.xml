@@ -21,9 +21,7 @@
     <plurals name="backup_undo_items_more">
         <item quantity="other">他 %1$d 件</item>
     </plurals>
-    <string name="backup_undo_preserve_new_data_note">このインポート後に作成したリモコン、部屋、設定はそのまま残ります。</string>
     <string name="backup_undo_conflicts_header">競合と保護されるデータ</string>
-    <string name="backup_undo_conflicts_protected_note">インポート後に変更または削除された項目は、現在のデータを保護するため変更されません。</string>
     <string name="backup_undo_conflict_overwritten_edited">%1$s はインポート後に編集されたため保持されます。</string>
     <string name="backup_undo_conflict_overwritten_deleted">%1$s はインポート後に削除されたため復元されません。</string>
     <string name="backup_undo_conflict_overwritten_missing_before">%1$s はインポート前のデータを読み込めないため保持されます。</string>

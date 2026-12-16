@@ -114,8 +114,7 @@ internal fun AssignLearningActionDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.wizard_assign_ac_key_title, stringResource(action.labelRes)),
             modifier = Modifier.semantics { heading() }) },
-        text = { Text(stringResource(R.string.wizard_assign_ac_key_message),
-            modifier = Modifier.verticalScroll(rememberScrollState())) },
+        text = null,
         confirmButton = {
             Button(onClick = onAssign, shapes = ButtonDefaults.shapes(), modifier = Modifier.heightIn(min = 48.dp)) {
                 Text(stringResource(R.string.wizard_assign_ac_key_confirm))

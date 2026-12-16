@@ -269,7 +269,7 @@ class AcStateSourceCalibrationRoborazziTest {
             }
             compose.waitForIdle()
             assertEquals(1, irHardware.transmitCount)
-            compose.onNodeWithTag("ac_sync_draft_diff").performScrollTo().assertIsDisplayed()
+            assertTrue(compose.onAllNodesWithTag("ac_sync_draft_diff").fetchSemanticsNodes().isEmpty())
             compose.onNodeWithTag("ac_sync_last_real_send").performScrollTo().assertIsDisplayed()
             compose.onNodeWithTag("ac_sync_calibrate_local").performScrollTo().assertIsDisplayed().assertIsEnabled()
             compose.onNodeWithTag("ac_sync_send_target").performScrollTo().assertIsDisplayed().assertIsEnabled()
@@ -450,12 +450,9 @@ class AcStateSourceCalibrationRoborazziTest {
                 }
             }
             compose.waitForIdle()
-            compose.onNodeWithTag("ac_static_source_status").assertIsDisplayed()
-            assertTrue(
-                stateDescriptionOf("ac_static_source_status")
-                    .contains(app.getString(R.string.ac_source_badge_static_keys))
-            )
+            assertTrue(compose.onAllNodesWithTag("ac_static_source_status").fetchSemanticsNodes().isEmpty())
             assertTrue(compose.onAllNodesWithTag("ac_provenance_strip").fetchSemanticsNodes().isEmpty())
+            compose.onNodeWithContentDescription(app.getString(R.string.control_power_on)).assertIsDisplayed()
             capture("07_static_learned_ac")
         } finally {
             compose.runOnIdle { store.clear() }
@@ -513,7 +510,7 @@ class AcStateSourceCalibrationRoborazziTest {
 
             // Verify every key recovery action scrolls cleanly into view at 320dp + 200% font scale.
             compose.onNodeWithTag("ac_sync_temp_down").performScrollTo().performClick()
-            compose.onNodeWithTag("ac_sync_draft_diff").performScrollTo().assertIsDisplayed()
+            assertTrue(compose.onAllNodesWithTag("ac_sync_draft_diff").fetchSemanticsNodes().isEmpty())
             compose.onNodeWithTag("ac_sync_calibrate_local").performScrollTo().assertIsDisplayed().assertIsEnabled()
             compose.onNodeWithTag("ac_sync_send_target").performScrollTo().assertIsDisplayed().assertIsEnabled()
             compose.onNodeWithTag("ac_sync_explicit_power_on").performScrollTo().assertIsDisplayed().assertIsEnabled()

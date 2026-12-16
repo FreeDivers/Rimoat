@@ -3,8 +3,7 @@
     <string name="control_unavailable_tapped">%1$s目前無法使用</string>
     <string name="control_show_reason">原因</string>
     <string name="control_unavailable_action">查看%1$s無法使用的原因</string>
-    <string name="control_learning_help">可透過學習原遙控器的訊號補充此按鍵，需要相容的紅外接收器。學到的冷氣訊號只代表錄製時的設定，不能涵蓋所有溫度或模式。</string>
-    <string name="control_reason_missing_signal_details">此方案沒有提供此功能的訊號。可透過學習原遙控器的訊號補充此按鍵，需要相容的紅外接收器。</string>
+    <string name="control_reason_missing_signal_details">此按鍵暫無紅外線訊號。</string>
     <string name="control_enter_learning">學習模式</string>
     <string name="control_enter_touchpad">手勢觸控板</string>
     <string name="control_leave_touchpad">退出手勢觸控板</string>

@@ -12,6 +12,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalSoundEffect
 import androidx.compose.ui.platform.SoundEffect
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsOn
@@ -21,6 +22,7 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -331,7 +333,7 @@ class LearningScenesRoborazziTest {
             }
         }
 
-        compose.onNodeWithTag("learning_ac_scene_hint").assertIsDisplayed()
+        compose.onAllNodesWithTag("learning_ac_scene_hint").assertCountEquals(0)
         compose.onNodeWithTag("learning_ac_quick_match_entry").assertIsDisplayed()
         compose.onNodeWithTag("learning_finish_early_button").assertIsDisplayed()
         capture("ac_workspace_$name")
