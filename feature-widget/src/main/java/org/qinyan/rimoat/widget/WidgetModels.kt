@@ -93,7 +93,8 @@ internal fun widgetAcAction(profile: RemoteProfile?, command: WidgetCommand): Ac
     widgetAcActionForId(profile, command.id)
 
 @Suppress("UNUSED_PARAMETER")
-internal fun WidgetCommand.isPower(profile: RemoteProfile?, context: Context? = null): Boolean =
+@androidx.annotation.VisibleForTesting
+fun WidgetCommand.isPower(profile: RemoteProfile?, context: Context? = null): Boolean =
     if (id.startsWith(WidgetCommands.PREFIX)) {
         widgetAcAction(profile, this) in setOf(AcAction.POWER_ON, AcAction.POWER_OFF)
     } else profile?.buttons?.firstOrNull { it.id == id }?.isPowerKey() == true
@@ -421,7 +422,8 @@ fun lastCommand(profile: RemoteProfile, record: RemoteCommandRecord?, simulated:
 private fun widgetString(context: Context?, @StringRes id: Int, vararg args: Any): String =
     context?.getString(id, *args) ?: AppStrings.get(id, *args)
 
-internal fun widgetShortcutDescription(
+@androidx.annotation.VisibleForTesting
+fun widgetShortcutDescription(
     context: Context,
     profile: RemoteProfile?,
     command: String,

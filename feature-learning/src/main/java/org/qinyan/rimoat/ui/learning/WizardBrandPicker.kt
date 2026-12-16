@@ -7,7 +7,8 @@ import org.qinyan.rimoat.i18n.displayText
 import org.qinyan.rimoat.ui.screens.RemoteBrandPickerContent
 
 @Composable
-internal fun WizardBrandPicker(
+@androidx.annotation.VisibleForTesting
+fun WizardBrandPicker(
     viewModel: CustomRemoteWizardViewModel,
     state: CustomRemoteWizardUiState,
     wide: Boolean,

@@ -61,7 +61,8 @@ import org.qinyan.rimoat.ui.theme.Spacing
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun WizardAcQuickMatchDialog(
+@androidx.annotation.VisibleForTesting
+fun WizardAcQuickMatchDialog(
     state: AcQuickMatchState,
     learnerState: () -> LearningState,
     onStartCapture: () -> Unit,

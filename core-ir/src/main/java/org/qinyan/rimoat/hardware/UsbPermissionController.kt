@@ -1,7 +1,8 @@
 package org.qinyan.rimoat.hardware
 
-import org.qinyan.rimoat.i18n.R
 import org.qinyan.rimoat.i18n.AppStrings
+import org.qinyan.rimoat.i18n.R
+import org.qinyan.rimoat.i18n.UiText
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -20,13 +21,34 @@ import kotlinx.coroutines.flow.asStateFlow
 
 data class UsbAccessState(
     val deviceName: String,
-    val label: String,
+    val labelText: UiText,
     val granted: Boolean,
     val pending: Boolean = false,
     val denied: Boolean = false,
     val transmitterType: TransmitterType = TransmitterType.USB,
     val productName: String? = null
-)
+) {
+    constructor(
+        deviceName: String,
+        label: String,
+        granted: Boolean,
+        pending: Boolean = false,
+        denied: Boolean = false,
+        transmitterType: TransmitterType = TransmitterType.USB,
+        productName: String? = null
+    ) : this(
+        deviceName = deviceName,
+        labelText = UiText.Dynamic(label),
+        granted = granted,
+        pending = pending,
+        denied = denied,
+        transmitterType = transmitterType,
+        productName = productName
+    )
+
+    val label: String
+        get() = AppStrings.resolve(labelText)
+}
 
 /** Permission discovery never opens or claims a USB interface. */
 class UsbPermissionController internal constructor(
@@ -154,7 +176,7 @@ class UsbPermissionController internal constructor(
             }
             UsbAccessState(
                 deviceName = device.deviceName,
-                label = rawProductName ?: AppStrings.get(R.string.msg_usb_ir_device),
+                labelText = rawProductName?.let(UiText::Dynamic) ?: UiText.Resource(R.string.msg_usb_ir_device),
                 granted = granted,
                 pending = device.deviceName == pendingName,
                 denied = !granted && device.deviceName in deniedNames,

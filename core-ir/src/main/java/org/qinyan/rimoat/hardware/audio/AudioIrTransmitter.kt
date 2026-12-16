@@ -29,7 +29,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** Identity is scoped to one uninterrupted connection, even if Android reuses the port ID. */
-class AudioConnection internal constructor(internal val device: AudioDeviceInfo)
+class AudioConnection @androidx.annotation.VisibleForTesting constructor(val device: AudioDeviceInfo)
 
 data class AudioOutputState(
     val connection: AudioConnection? = null,
@@ -63,7 +63,8 @@ class AudioIrTransmitter(
     override val isReady: StateFlow<Boolean> = _isReady.asStateFlow()
     private val _output = MutableStateFlow(AudioOutputState())
     val output = _output.asStateFlow()
-    internal val confirmedConnection: AudioConnection?
+    @androidx.annotation.VisibleForTesting
+    val confirmedConnection: AudioConnection?
         get() = output.value.takeIf { it.confirmed }?.connection
     private var callback: AudioDeviceCallback? = null
     private var released = false
@@ -73,7 +74,8 @@ class AudioIrTransmitter(
     }
 
     @Synchronized
-    internal fun watchOutputs(scope: CoroutineScope) {
+    @androidx.annotation.VisibleForTesting
+    fun watchOutputs(scope: CoroutineScope) {
         val manager = audioManager ?: return
         if (released || callback != null) return
         val observer = object : AudioDeviceCallback() {
@@ -91,7 +93,8 @@ class AudioIrTransmitter(
     }
 
     @Synchronized
-    internal fun release() {
+    @androidx.annotation.VisibleForTesting
+    fun release() {
         released = true
         invalidate()
         callback?.let { runCatching { audioManager?.unregisterAudioDeviceCallback(it) } }
@@ -99,13 +102,15 @@ class AudioIrTransmitter(
     }
 
     @Synchronized
-    internal fun invalidate(expected: AudioConnection? = null) {
+    @androidx.annotation.VisibleForTesting
+    fun invalidate(expected: AudioConnection? = null) {
         if (expected != null && expected !== output.value.connection) return
         updateOutput(AudioOutputState())
     }
 
     @Synchronized
-    internal fun clearConfirmation() {
+    @androidx.annotation.VisibleForTesting
+    fun clearConfirmation() {
         val current = confirmedConnection ?: return
         updateOutput(AudioOutputState(AudioConnection(current.device)))
     }
@@ -129,7 +134,8 @@ class AudioIrTransmitter(
     }
 
     @Synchronized
-    internal fun confirm(connection: AudioConnection): Boolean {
+    @androidx.annotation.VisibleForTesting
+    fun confirm(connection: AudioConnection): Boolean {
         refreshState()
         if (connection !== output.value.connection) return false
         updateOutput(AudioOutputState(connection, confirmed = true))
@@ -248,7 +254,8 @@ class AudioIrTransmitter(
 
     override suspend fun transmit(signal: IrSignal): Result<Unit> = transmit(signal, confirmedConnection)
 
-    internal suspend fun transmit(signal: IrSignal, connection: AudioConnection?): Result<Unit> = withContext(Dispatchers.IO) {
+    @androidx.annotation.VisibleForTesting
+    suspend fun transmit(signal: IrSignal, connection: AudioConnection?): Result<Unit> = withContext(Dispatchers.IO) {
         refreshState()
         val am = audioManager
         if (connection == null || confirmedConnection !== connection || am == null) {

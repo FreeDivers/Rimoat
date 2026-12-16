@@ -23,7 +23,8 @@ import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** Own the physical connection only while listening; release it before test transmission. */
-internal class LazyUsbLearner(
+@androidx.annotation.VisibleForTesting
+class LazyUsbLearner(
     val deviceName: String,
     override val type: LearnerType,
     private val open: suspend () -> IrLearner?
@@ -38,14 +39,13 @@ internal class LazyUsbLearner(
     @Volatile private var learningJob: Job? = null
 
     private fun disconnectedFailure(): Result<IrSignal.Raw> {
-        val err = AppStrings.get(R.string.msg_usb_disconnected)
-        _state.value = LearningState.Error(err)
-        return Result.failure(IOException(err))
+        _state.value = LearningState.Error(reason = LearningErrorReason.USB_DISCONNECTED)
+        return Result.failure(IOException(AppStrings.get(R.string.msg_usb_disconnected)))
     }
 
     override suspend fun startLearning(timeoutSeconds: Int): Result<IrSignal.Raw> = withContext(Dispatchers.IO) {
         if (!UsbSessionAccess.mutex.tryLock()) {
-            _state.value = LearningState.Error(AppStrings.get(R.string.msg_usb_busy_retry))
+            _state.value = LearningState.Error(reason = LearningErrorReason.USB_BUSY)
             return@withContext Result.failure(IllegalStateException(AppStrings.get(R.string.msg_usb_busy)))
         }
         val lease = UsbSessionAccess.beginLearning()
@@ -116,7 +116,10 @@ internal class LazyUsbLearner(
             if (disconnected.get()) {
                 disconnectedFailure()
             } else {
-                _state.value = LearningState.Error(e.localizedMessage ?: AppStrings.get(R.string.msg_usb_learning_failed))
+                _state.value = LearningState.Error(
+                    reason = LearningErrorReason.USB_LEARNING_FAILED,
+                    cause = e
+                )
                 Result.failure(e)
             }
         } finally {
@@ -140,7 +143,7 @@ internal class LazyUsbLearner(
             session?.let(UsbSessionAccess::cancelLearning)
             current?.cancel()
             learningJob?.cancel()
-            _state.value = LearningState.Error(AppStrings.get(R.string.msg_usb_disconnected))
+            _state.value = LearningState.Error(reason = LearningErrorReason.USB_DISCONNECTED)
         }
     }
 

@@ -3,12 +3,18 @@ package org.qinyan.rimoat.data.db
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
+import org.qinyan.rimoat.data.AcAction
 import org.qinyan.rimoat.data.AcSettings
 import org.qinyan.rimoat.data.ApplianceType
+import org.qinyan.rimoat.data.ButtonKey
+import org.qinyan.rimoat.data.ButtonMatchConclusion
+import org.qinyan.rimoat.data.CatalogLabelMetadata
 import org.qinyan.rimoat.data.DeviceCategory
 import org.qinyan.rimoat.data.RemoteButton
 import org.qinyan.rimoat.data.RemotePanelLayout
 import org.qinyan.rimoat.data.RemoteProfile
+import org.qinyan.rimoat.data.SignalType
+import org.qinyan.rimoat.hardware.CaptureSource
 
 internal val compactStorageJson = Json {
     prettyPrint = false
@@ -18,6 +24,7 @@ internal val compactStorageJson = Json {
 
 internal object RemoteEntityMapper {
     private val buttonsListSerializer = ListSerializer(RemoteButton.serializer())
+    private val intListSerializer = ListSerializer(Int.serializer())
     private val stringListSerializer = ListSerializer(String.serializer())
 
     fun toEntity(profile: RemoteProfile): RemoteEntity = RemoteEntity(
@@ -39,16 +46,85 @@ internal object RemoteEntityMapper {
         panelLayoutJson = encodePanelLayout(profile.panelLayout),
         applianceType = profile.applianceType?.name,
         keySchemaVersion = profile.keySchemaVersion,
-        brandIdx = profile.brandIdx,
-        buttonsJson = encodeButtons(profile.buttons)
+        brandIdx = profile.brandIdx
     )
 
-    fun toProfile(entity: RemoteEntity): RemoteProfile = RemoteProfile(
+    fun toButtonEntity(
+        remoteId: String,
+        sortOrder: Int,
+        button: RemoteButton
+    ): RemoteButtonEntity = RemoteButtonEntity(
+        remoteId = remoteId,
+        buttonId = button.id,
+        sortOrder = sortOrder,
+        label = button.label,
+        iconName = button.iconName,
+        row = button.row,
+        col = button.col,
+        spanCol = button.spanCol,
+        signalType = button.signalType.name,
+        frequencyHz = button.frequencyHz,
+        rawPatternJson = encodeIntList(button.rawPattern),
+        necAddress = button.necAddress,
+        necCommand = button.necCommand,
+        necExtended = button.necExtended,
+        sourceKeyType = button.sourceKeyType,
+        sourceSlot = button.sourceSlot,
+        alternateRawPatternJson = encodeIntList(button.alternateRawPattern),
+        alternateFrequencyHz = button.alternateFrequencyHz,
+        isLearned = button.isLearned,
+        acAction = button.acAction?.name,
+        builtinLabel = button.builtinLabel,
+        buttonKey = button.key?.name,
+        catalogLabelJson = encodeCatalogLabel(button.catalogLabel),
+        captureSource = button.captureSource?.name,
+        matchConclusionJson = encodeMatchConclusion(button.matchConclusion)
+    )
+
+    fun toButtonEntities(profile: RemoteProfile): List<RemoteButtonEntity> =
+        profile.buttons.mapIndexed { index, button ->
+            toButtonEntity(remoteId = profile.id, sortOrder = index, button = button)
+        }
+
+    fun toButton(entity: RemoteButtonEntity): RemoteButton = RemoteButton(
+        id = entity.buttonId,
+        label = entity.label,
+        iconName = entity.iconName,
+        row = entity.row,
+        col = entity.col,
+        spanCol = entity.spanCol,
+        signalType = SignalType.valueOf(entity.signalType),
+        frequencyHz = entity.frequencyHz,
+        rawPattern = compactStorageJson.decodeFromString(intListSerializer, entity.rawPatternJson),
+        necAddress = entity.necAddress,
+        necCommand = entity.necCommand,
+        sourceKeyType = entity.sourceKeyType,
+        sourceSlot = entity.sourceSlot,
+        alternateRawPattern = compactStorageJson.decodeFromString(intListSerializer, entity.alternateRawPatternJson),
+        alternateFrequencyHz = entity.alternateFrequencyHz,
+        isLearned = entity.isLearned,
+        acAction = entity.acAction?.let(AcAction::valueOf),
+        builtinLabel = entity.builtinLabel,
+        necExtended = entity.necExtended,
+        key = entity.buttonKey?.let(ButtonKey::valueOf),
+        catalogLabel = entity.catalogLabelJson?.let {
+            compactStorageJson.decodeFromString(CatalogLabelMetadata.serializer(), it)
+        },
+        captureSource = entity.captureSource?.let(CaptureSource::valueOf),
+        matchConclusion = entity.matchConclusionJson?.let {
+            compactStorageJson.decodeFromString(ButtonMatchConclusion.serializer(), it)
+        }
+    )
+
+    fun toProfile(
+        entity: RemoteEntity,
+        buttonEntities: List<RemoteButtonEntity>
+    ): RemoteProfile = RemoteProfile(
         id = entity.id,
         name = entity.name,
         brand = entity.brand,
         category = DeviceCategory.valueOf(entity.category),
-        buttons = compactStorageJson.decodeFromString(buttonsListSerializer, entity.buttonsJson),
+        buttons = buttonEntities.sortedBy { it.sortOrder }.map(::toButton),
         updatedAt = entity.updatedAt,
         isFavorite = entity.isFavorite,
         sourceRemoteId = entity.sourceRemoteId,
@@ -66,6 +142,15 @@ internal object RemoteEntityMapper {
         brandIdx = entity.brandIdx
     )
 
+    fun encodeIntList(values: List<Int>): String =
+        compactStorageJson.encodeToString(intListSerializer, values)
+
+    fun encodeCatalogLabel(metadata: CatalogLabelMetadata?): String? =
+        metadata?.let { compactStorageJson.encodeToString(CatalogLabelMetadata.serializer(), it) }
+
+    fun encodeMatchConclusion(conclusion: ButtonMatchConclusion?): String? =
+        conclusion?.let { compactStorageJson.encodeToString(ButtonMatchConclusion.serializer(), it) }
+
     fun encodeAcSettings(settings: AcSettings): String =
         compactStorageJson.encodeToString(AcSettings.serializer(), settings)
 
@@ -75,8 +160,8 @@ internal object RemoteEntityMapper {
     fun encodeVerifiedFunctions(functions: List<String>): String =
         compactStorageJson.encodeToString(stringListSerializer, functions)
 
-    fun encodeButtons(buttons: List<RemoteButton>): String =
-        compactStorageJson.encodeToString(buttonsListSerializer, buttons)
+    fun decodeButtonsJson(buttonsJson: String): List<RemoteButton> =
+        compactStorageJson.decodeFromString(buttonsListSerializer, buttonsJson)
 
     fun encodeProfile(profile: RemoteProfile): String =
         compactStorageJson.encodeToString(RemoteProfile.serializer(), profile)

@@ -6,7 +6,8 @@ import kotlinx.serialization.json.Json
 import org.qinyan.rimoat.data.RemoteButton
 import org.qinyan.rimoat.data.db.IrRemoteModel
 
-internal data class ProgressCheckpointKey(
+@androidx.annotation.VisibleForTesting
+data class ProgressCheckpointKey(
     val categoryId: Int?,
     val brandId: Int?,
     val step: AddRemoteStep,
@@ -19,7 +20,8 @@ internal data class ProgressCheckpointKey(
     val canUndoFeedback: Boolean
 )
 
-internal data class PairingSessionEvaluation(
+@androidx.annotation.VisibleForTesting
+data class PairingSessionEvaluation(
     val observations: Map<String, PairingObservation>,
     val verifiedFunctions: Set<String>,
     val distinguishingKeys: List<String>,
@@ -32,7 +34,8 @@ internal data class PairingSessionEvaluation(
     val canRestoreCandidates: Boolean
 )
 
-internal fun mergeModelPairingButtons(
+@androidx.annotation.VisibleForTesting
+fun mergeModelPairingButtons(
     primaryTestKey: RemoteButton?,
     secondaryTestKey: RemoteButton?,
     allPreviewButtons: List<RemoteButton>
@@ -45,7 +48,8 @@ internal fun mergeModelPairingButtons(
     return (preferred + allPreviewButtons).distinctBy { it.id }
 }
 
-internal class PairingProgressStore(private val savedStateHandle: SavedStateHandle) {
+@androidx.annotation.VisibleForTesting
+class PairingProgressStore(private val savedStateHandle: SavedStateHandle) {
     private val progressJson = Json { ignoreUnknownKeys = true }
     private val savedProgressJson: String? = savedStateHandle["pairing_progress"]
     var progress = decodeProgress(savedProgressJson)

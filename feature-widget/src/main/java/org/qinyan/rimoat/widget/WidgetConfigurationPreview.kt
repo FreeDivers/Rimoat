@@ -35,7 +35,8 @@ import org.qinyan.rimoat.ui.theme.ExpressiveSurface
  * preview uses the app's canonical canvas when launcher allocations
  * include space outside the widget's content view.
  */
-internal data class WidgetPreview(
+@androidx.annotation.VisibleForTesting
+data class WidgetPreview(
     val displaySize: DpSize,
     val views: android.widget.RemoteViews?,
     val failed: Boolean = false,
@@ -112,7 +113,8 @@ internal fun rememberConfigurationPreview(widgetId: Int, configuration: WidgetCo
 private const val PREVIEW_TIMEOUT_MS = 10_000L
 
 /** Encode versions and display inputs without reducing content to a collision-prone hash. */
-internal fun configurationPreviewKey(
+@androidx.annotation.VisibleForTesting
+fun configurationPreviewKey(
     configuration: WidgetConfiguration?,
     snapshot: WidgetSnapshot?,
     size: DpSize,
@@ -165,7 +167,8 @@ private enum class PreviewDisplayState { LOADING, READY, UNAVAILABLE }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun ConfigurationPreview(widgetId: Int, preview: WidgetPreview, kind: WidgetKind = WidgetKind.PANEL) {
+@androidx.annotation.VisibleForTesting
+fun ConfigurationPreview(widgetId: Int, preview: WidgetPreview, kind: WidgetKind = WidgetKind.PANEL) {
     val context = LocalContext.current
     var retryAttempt by remember(widgetId) { mutableIntStateOf(0) }
     val providerInfo = remember(context, widgetId, retryAttempt) {

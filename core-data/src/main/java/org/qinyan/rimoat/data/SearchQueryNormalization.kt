@@ -4,7 +4,8 @@ import android.icu.text.Transliterator
 import android.os.Build
 
 /** Normalize Hiragana (U+3041..U+3096) to Katakana (U+30A1..U+30F6) for Japanese search matching. */
-internal fun normalizeHiraganaToKatakana(text: String): String {
+@androidx.annotation.VisibleForTesting
+fun normalizeHiraganaToKatakana(text: String): String {
     var changed = false
     val chars = CharArray(text.length) { i ->
         val c = text[i]

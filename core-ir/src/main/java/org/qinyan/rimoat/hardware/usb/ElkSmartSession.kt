@@ -9,12 +9,14 @@ import kotlinx.coroutines.ensureActive
 import java.io.IOException
 
 /** Blocking USB calls belong on Dispatchers.IO; this boundary also allows transcript tests. */
-internal interface UsbBulkChannel {
+@androidx.annotation.VisibleForTesting
+interface UsbBulkChannel {
     fun read(buffer: ByteArray, timeoutMs: Int): Int
     fun write(data: ByteArray, timeoutMs: Int): Int
 }
 
-internal class ElkSmartSession(private val channel: UsbBulkChannel) {
+@androidx.annotation.VisibleForTesting
+class ElkSmartSession(private val channel: UsbBulkChannel) {
     suspend fun identify(): ElkSmartProtocolFormatter.Subtype {
         val buffer = ByteArray(64)
         // Bounded drain, including devices that continuously produce input.

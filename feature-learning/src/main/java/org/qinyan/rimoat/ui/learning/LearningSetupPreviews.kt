@@ -16,7 +16,8 @@ import org.qinyan.rimoat.ui.theme.ProvideExpressiveCanvas
 @Preview(widthDp = 480, heightDp = 320, locale = "ja", fontScale = 2f, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Preview(widthDp = 411, heightDp = 891, locale = "zh")
 @Composable
-internal fun LearningSetupPreview() {
+@androidx.annotation.VisibleForTesting
+fun LearningSetupPreview() {
     IrRemoteTheme(dynamicColor = false) {
         ProvideExpressiveCanvas {
             Box(Modifier.fillMaxSize().background(ExpressiveSurface.canvas)) {

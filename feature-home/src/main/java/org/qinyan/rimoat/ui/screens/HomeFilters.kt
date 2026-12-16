@@ -79,7 +79,8 @@ import org.qinyan.rimoat.ui.motion.AppMotion
 import org.qinyan.rimoat.ui.motion.isLifecycleResumed
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 
-internal data class CollapsedSearchMetrics(
+@androidx.annotation.VisibleForTesting
+data class CollapsedSearchMetrics(
     val boundsInWindow: IntRect,
     val iconCenterOffsetPx: Float? = null,
     val placeholderStartOffsetPx: Float? = null
@@ -102,13 +103,15 @@ internal val homeCategoryOptions = listOf(
 
 internal val remoteCategoryFilters = homeCategoryOptions.map { it.category }
 
-internal sealed interface HomeApplianceFilterOption {
+@androidx.annotation.VisibleForTesting
+sealed interface HomeApplianceFilterOption {
     data object All : HomeApplianceFilterOption
     data class BroadCategory(val category: DeviceCategory) : HomeApplianceFilterOption
     data class SpecificType(val applianceType: ApplianceType) : HomeApplianceFilterOption
 }
 
-internal fun buildHomeApplianceFilterOptions(
+@androidx.annotation.VisibleForTesting
+fun buildHomeApplianceFilterOptions(
     specificApplianceTypesByCategory: Map<DeviceCategory, List<ApplianceType>>,
     selectedApplianceType: ApplianceType? = null
 ): List<HomeApplianceFilterOption> = buildList {
@@ -193,7 +196,8 @@ internal fun homeTopBarSubtitle(
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun HomeBottomFloatingToolbar(
+@androidx.annotation.VisibleForTesting
+fun HomeBottomFloatingToolbar(
     searchBarState: SearchBarState,
     searchPlaceholder: String,
     searchCapsuleColor: Color,

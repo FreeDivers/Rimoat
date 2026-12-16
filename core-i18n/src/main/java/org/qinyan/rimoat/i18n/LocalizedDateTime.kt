@@ -1,5 +1,7 @@
 package org.qinyan.rimoat.i18n
 
+import androidx.annotation.VisibleForTesting
+
 import android.content.Context
 import android.text.format.DateFormat
 import androidx.compose.runtime.Composable
@@ -74,7 +76,8 @@ fun timerCalendarDay(nowEpochMs: Long, targetEpochMs: Long, timeZone: TimeZone):
     return TimerCalendarDay.OTHER_DATE
 }
 
-internal fun timerTargetDayResource(now: Long, minutes: Int, timeZone: TimeZone): Int {
+@VisibleForTesting
+fun timerTargetDayResource(now: Long, minutes: Int, timeZone: TimeZone): Int {
     val today = GregorianCalendar(timeZone).apply { timeInMillis = now }
     val end = GregorianCalendar(timeZone).apply { timeInMillis = now + minutes.toLong() * 60_000L }
     val sameDay = today.get(Calendar.ERA) == end.get(Calendar.ERA) &&

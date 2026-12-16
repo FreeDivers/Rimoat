@@ -83,7 +83,7 @@ class Protocol670PilotEncoderTest {
         }
 
     private fun newRollbackStore(): AcSignalStore =
-        AcSignalStore(app, useProtocol670Pilot = false).also {
+        AcSignalStore.createForTest(app, useProtocol670Pilot = false).also {
             assertFalse("Rollback store disables Protocol 670 legacy pilot", it.useProtocol670Pilot)
             storesToClose += it
         }

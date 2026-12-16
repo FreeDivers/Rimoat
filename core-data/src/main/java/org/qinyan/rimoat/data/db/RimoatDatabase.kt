@@ -7,20 +7,23 @@ import android.database.sqlite.SQLiteDatabase
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
 import java.io.File
 
 @Database(
     entities = [
         RemoteEntity::class,
+        RemoteButtonEntity::class,
         TrashRemoteEntity::class,
         RoomEntity::class,
         StorageMetaEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = true
 )
 abstract class RimoatDatabase : RoomDatabase() {
     abstract fun remoteDao(): RemoteDao
+    abstract fun remoteButtonDao(): RemoteButtonDao
     abstract fun trashRemoteDao(): TrashRemoteDao
     abstract fun roomDao(): RoomDao
     abstract fun storageMetaDao(): StorageMetaDao
@@ -36,6 +39,8 @@ abstract class RimoatDatabase : RoomDatabase() {
         const val LEGACY_CLEANUP_PATHS_META_KEY = "legacy_json_cleanup_paths_v1"
         const val MIGRATION_STATE_MIGRATED = "migrated"
         const val MIGRATION_STATE_DONE = "done"
+
+        val MIGRATION_1_TO_2: Migration = MIGRATION_1_2
 
         internal fun resolveTarget(context: Context): Target {
             val contextFilesDir = context.filesDir.normalizedFile()
@@ -60,6 +65,7 @@ abstract class RimoatDatabase : RoomDatabase() {
                 if (!parent.exists()) parent.mkdirs()
             }
             return Room.databaseBuilder(target.roomContext, RimoatDatabase::class.java, DB_NAME)
+                .addMigrations(MIGRATION_1_2)
                 .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
                 .build()
         }

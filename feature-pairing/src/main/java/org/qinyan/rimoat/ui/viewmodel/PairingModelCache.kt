@@ -11,7 +11,8 @@ import org.qinyan.rimoat.data.db.IrCatalog
 import org.qinyan.rimoat.data.db.IrRemoteModel
 import org.qinyan.rimoat.data.hasValidStaticSignal
 
-internal data class PreparedModelData(
+@androidx.annotation.VisibleForTesting
+data class PreparedModelData(
     val primaryTestKey: RemoteButton?,
     val secondaryTestKey: RemoteButton?,
     val allPreviewButtons: List<RemoteButton>,
@@ -20,7 +21,8 @@ internal data class PreparedModelData(
     val distinguishingKeys = rankPairingKeys(allPreviewButtons, signalGroups)
 }
 
-internal class PairingModelCache(private val irDbRepository: IrCatalog) {
+@androidx.annotation.VisibleForTesting
+class PairingModelCache(private val irDbRepository: IrCatalog) {
     private val preparedModels = mutableMapOf<String, PreparedModelData>()
     private val profileButtonsCache = mutableMapOf<String, List<RemoteButton>?>()
     private val acInitialTrialSignalsCache = mutableMapOf<String, Map<String, AcInitialTrialSignalKey>>()

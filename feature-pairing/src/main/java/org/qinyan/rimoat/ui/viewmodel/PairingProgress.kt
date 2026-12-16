@@ -7,7 +7,8 @@ import org.qinyan.rimoat.data.RemoteButton
 
 /** Preserve navigation and completed test observations, never a pending transmission or confirmation action. */
 @Serializable
-internal data class PairingProgress(
+@androidx.annotation.VisibleForTesting
+data class PairingProgress(
     val categoryId: Int? = null,
     val brandId: Int? = null,
     val step: AddRemoteStep = AddRemoteStep.CATEGORY,
@@ -17,7 +18,8 @@ internal data class PairingProgress(
 )
 
 @Serializable
-internal data class BrandProgress(
+@androidx.annotation.VisibleForTesting
+data class BrandProgress(
     val remoteId: String? = null,
     val name: String = "",
     /** Read old drafts without losing their previously confirmed observations. */
@@ -68,7 +70,8 @@ data class PairingObservation(
 }
 
 @Serializable
-internal data class PairingFeedbackRecord(
+@androidx.annotation.VisibleForTesting
+data class PairingFeedbackRecord(
     val sequence: Long,
     val remoteId: String,
     val buttonId: String,
@@ -85,7 +88,8 @@ internal fun distinguishingPairingKeys(current: List<RemoteButton>, other: List<
 
 private val HEX_DIGITS = "0123456789abcdef".toCharArray()
 
-internal fun pairingFingerprint(button: RemoteButton): String {
+@androidx.annotation.VisibleForTesting
+fun pairingFingerprint(button: RemoteButton): String {
     val digest = java.security.MessageDigest
         .getInstance("SHA-256")
         .digest(Json.encodeToString(button.copy(catalogLabel = null, matchConclusion = null)).toByteArray(Charsets.UTF_8))

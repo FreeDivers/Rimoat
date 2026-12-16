@@ -5,7 +5,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 
 /** A restored or previously visited capture is not a new reception. */
 @Composable
-internal fun CapturedSignalFeedback(key: WizardKeyItem?, active: Boolean = true, onCaptured: () -> Unit) {
+@androidx.annotation.VisibleForTesting
+fun CapturedSignalFeedback(key: WizardKeyItem?, active: Boolean = true, onCaptured: () -> Unit) {
     val token = key?.takeIf { it.status == KeyLearnStatus.CAPTURED }?.let {
         it.capturedSignal?.let { signal -> "${it.id}:${signal.hashCode()}" }
     }

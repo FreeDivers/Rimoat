@@ -12,6 +12,10 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+        unitTests.isIncludeAndroidResources = true
+    }
 }
 
 dependencies {
@@ -20,7 +24,8 @@ dependencies {
     implementation(project(":core-ir"))
     implementation(project(":core-data"))
     implementation(project(":core-ui"))
-    implementation(platform("androidx.compose:compose-bom:2026.11.01"))
+    val composeBom = platform("androidx.compose:compose-bom:2026.11.01")
+    implementation(composeBom)
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
@@ -30,4 +35,17 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.1")
     implementation("androidx.core:core-ktx:1.16.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+
+    testImplementation(testFixtures(project(":core-i18n")))
+    testImplementation(testFixtures(project(":core-ir")))
+    testImplementation(testFixtures(project(":core-data")))
+    testImplementation(testFixtures(project(":core-ui")))
+    testImplementation("androidx.room:room-runtime:2.8.5")
+    testImplementation("androidx.room:room-ktx:2.8.5")
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
+    testImplementation(composeBom)
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
+    testImplementation("org.robolectric:robolectric:4.14.1")
 }

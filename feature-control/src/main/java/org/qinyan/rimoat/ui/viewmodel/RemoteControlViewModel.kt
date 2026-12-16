@@ -27,40 +27,18 @@ import org.qinyan.rimoat.data.AcSignalEncoder
 import org.qinyan.rimoat.data.AcStateChoice
 import org.qinyan.rimoat.data.AcStateCommand
 import org.qinyan.rimoat.data.AcUnavailableReason
-import org.qinyan.rimoat.data.ApplianceType
 import org.qinyan.rimoat.data.ButtonKey
-import org.qinyan.rimoat.data.ButtonRepairConflictException
-import org.qinyan.rimoat.data.ButtonRepairConflictKind
-import org.qinyan.rimoat.data.CachedBrandCatalogRemotes
-import org.qinyan.rimoat.data.CatalogButtonRepairLookupStatus
-import org.qinyan.rimoat.data.MatchConclusionOutcome
-import org.qinyan.rimoat.data.MatchConclusionProvenance
 import org.qinyan.rimoat.data.RemoteButton
 import org.qinyan.rimoat.data.RemoteCommandExecutor
+import org.qinyan.rimoat.data.RemoteCommandResult
 import org.qinyan.rimoat.data.RemotePanelLayout
 import org.qinyan.rimoat.data.RemoteProfile
 import org.qinyan.rimoat.data.RemoteRepository
 import org.qinyan.rimoat.data.ResolvedAcControlState
-import org.qinyan.rimoat.data.SignalType
-import org.qinyan.rimoat.data.StaticButtonRepairReplacement
-import org.qinyan.rimoat.data.StaticButtonSignalPayload
-import org.qinyan.rimoat.data.buttonKey
 import org.qinyan.rimoat.data.db.IrBrand
 import org.qinyan.rimoat.data.db.IrCatalog
 import org.qinyan.rimoat.data.db.IrCategory
-import org.qinyan.rimoat.data.effectiveApplianceType
-import org.qinyan.rimoat.data.findCatalogButtonRepairCandidates
-import org.qinyan.rimoat.data.isDynamicAcButton
 import org.qinyan.rimoat.data.resolveAcControlState
-import org.qinyan.rimoat.data.resolveMatchConclusion
-import org.qinyan.rimoat.data.staticFunctionIdentity
-import org.qinyan.rimoat.data.supportsStaticButtonRepair
-import org.qinyan.rimoat.data.verifiedFunctionId
-import org.qinyan.rimoat.data.withRepairedStaticButton
-import org.qinyan.rimoat.data.withUpdatedButtonConclusion
-import org.qinyan.rimoat.data.withoutVerifiedButtons
-import org.qinyan.rimoat.ui.components.panelKey
-import org.qinyan.rimoat.hardware.CaptureSource
 import org.qinyan.rimoat.hardware.IrSignal
 import org.qinyan.rimoat.hardware.IrTransmitterManager
 import org.qinyan.rimoat.hardware.TransmissionReceipt
@@ -75,105 +53,6 @@ import org.qinyan.rimoat.i18n.UiText
 import org.qinyan.rimoat.i18n.UiTextException
 import org.qinyan.rimoat.i18n.toAppError
 import org.qinyan.rimoat.i18n.wrapped
-
-typealias AcMode = org.qinyan.rimoat.data.AcMode
-typealias AcFanSpeed = org.qinyan.rimoat.data.AcFanSpeed
-typealias AcControlState = org.qinyan.rimoat.data.AcSettings
-
-enum class MatchReverifyPhase {
-    IDLE,
-    SENDING,
-    AWAITING_CONFIRMATION,
-    DEMO_BLOCKED,
-    SEND_FAILED,
-    SAVING
-}
-
-data class MatchReverifyUiState(
-    val buttonId: String? = null,
-    val phase: MatchReverifyPhase = MatchReverifyPhase.IDLE,
-    val notice: UiText? = null
-)
-
-enum class ButtonRepairSourceKind {
-    ORIGINAL,
-    CATALOG_CANDIDATE,
-    LEARNED_CAPTURE
-}
-
-enum class ButtonRepairTrialPhase {
-    IDLE,
-    SENDING,
-    AWAITING_CONFIRMATION,
-    DEMO_BLOCKED,
-    SEND_FAILED,
-    SAVING,
-    CONFLICT,
-    SAVE_FAILED
-}
-
-data class ButtonRepairOption(
-    val optionId: String,
-    val sourceKind: ButtonRepairSourceKind,
-    val signalPayload: StaticButtonSignalPayload,
-    val supportingRemoteCount: Int = 0,
-    val sampleModelName: String? = null,
-    val sourceRemoteIds: List<String> = emptyList(),
-    val candidateIndex: Int = 0
-)
-
-data class ButtonRepairUiState(
-    val isOpen: Boolean = false,
-    val buttonId: String? = null,
-    val originalButtonSnapshot: RemoteButton? = null,
-    val isLoadingCandidates: Boolean = false,
-    val catalogLookupStatus: CatalogButtonRepairLookupStatus = CatalogButtonRepairLookupStatus.IDLE,
-    val catalogLoadError: UiText? = null,
-    val originalOption: ButtonRepairOption? = null,
-    val catalogOptions: List<ButtonRepairOption> = emptyList(),
-    val learnedOption: ButtonRepairOption? = null,
-    val selectedOptionId: String? = null,
-    val trialPhase: ButtonRepairTrialPhase = ButtonRepairTrialPhase.IDLE,
-    val confirmedRealTrialOptionId: String? = null,
-    val notice: UiText? = null,
-    val conflictKind: ButtonRepairConflictKind? = null,
-    val isLearningCaptureOpen: Boolean = false,
-    val canPickTemporaryBrand: Boolean = false,
-    val isBrandPickerOpen: Boolean = false,
-    val availableCategories: List<IrCategory> = emptyList(),
-    val selectedLookupCategory: IrCategory? = null,
-    val availableBrands: List<IrBrand> = emptyList(),
-    val isLoadingBrands: Boolean = false,
-    val brandSearchQuery: String = "",
-    val temporaryBrand: IrBrand? = null,
-    val temporaryFunctionKey: ButtonKey? = null,
-    val brandPickerError: UiText? = null
-) {
-    val allOptions: List<ButtonRepairOption>
-        get() = listOfNotNull(originalOption) + catalogOptions + listOfNotNull(learnedOption)
-
-    val selectedOption: ButtonRepairOption?
-        get() = allOptions.firstOrNull { it.optionId == selectedOptionId }
-
-    val isBusy: Boolean
-        get() = trialPhase == ButtonRepairTrialPhase.SENDING || trialPhase == ButtonRepairTrialPhase.SAVING
-
-    val canConfirmSave: Boolean
-        get() = isOpen &&
-            (trialPhase == ButtonRepairTrialPhase.AWAITING_CONFIRMATION ||
-                trialPhase == ButtonRepairTrialPhase.SAVE_FAILED) &&
-            confirmedRealTrialOptionId != null &&
-            confirmedRealTrialOptionId == selectedOptionId &&
-            selectedOption != null &&
-            originalButtonSnapshot != null
-}
-
-fun hasPhysicalIrReceiver(learnerType: LearnerType, isAvailable: Boolean): Boolean =
-    isAvailable && learnerType in setOf(
-        LearnerType.USB_TIQIAA,
-        LearnerType.USB_ELKSMART,
-        LearnerType.HUAWEI_OEM
-    )
 
 class RemoteControlViewModel(
     val remoteId: String,
@@ -190,368 +69,6 @@ class RemoteControlViewModel(
 
     private val operationLifetime = SupervisorJob()
     private val operationScope = CoroutineScope(viewModelScope.coroutineContext + operationLifetime)
-    private val panelSaveLock = Any()
-    private var pendingPanelLayout: RemotePanelLayout? = null
-    private var panelSaveActive = false
-
-    private val _isLearningMode = MutableStateFlow(false)
-    val isLearningMode: StateFlow<Boolean> = _isLearningMode.asStateFlow()
-
-    private val _learningDialogButton = MutableStateFlow<RemoteButton?>(null)
-    val learningDialogButton: StateFlow<RemoteButton?> = _learningDialogButton.asStateFlow()
-    private val _capturedLearningSignal = MutableStateFlow<Pair<String, IrSignal.Raw>?>(null)
-    val capturedLearningSignal: StateFlow<Pair<String, IrSignal.Raw>?> = _capturedLearningSignal.asStateFlow()
-
-    private val _reverifyState = MutableStateFlow(MatchReverifyUiState())
-    val reverifyState: StateFlow<MatchReverifyUiState> = _reverifyState.asStateFlow()
-
-    private val _repairState = MutableStateFlow(ButtonRepairUiState())
-    val repairState: StateFlow<ButtonRepairUiState> = _repairState.asStateFlow()
-    private var repairSessionId = 0
-    private var repairLookupJob: Job? = null
-    private var repairBrandSearchJob: Job? = null
-    private var repairCategoriesCache: List<IrCategory>? = null
-    private val repairBrandCache = mutableMapOf<Pair<Int, Int>, CachedBrandCatalogRemotes>()
-    private val repairTrialPressCounts = mutableMapOf<String, Int>()
-
-    fun clearReverifyState() {
-        _reverifyState.value = MatchReverifyUiState()
-    }
-
-    fun toggleLearningMode() {
-        _isLearningMode.value = !_isLearningMode.value
-    }
-
-    fun setLearningMode(enabled: Boolean) {
-        _isLearningMode.value = enabled
-    }
-
-    private val _panelSaveError = MutableStateFlow<UiText?>(null)
-    val panelSaveError: StateFlow<UiText?> = _panelSaveError.asStateFlow()
-    private val _panelSaveAppError = MutableStateFlow<AppError?>(null)
-    val panelSaveAppError: StateFlow<AppError?> = _panelSaveAppError.asStateFlow()
-    private var lastPanelLayout: RemotePanelLayout? = null
-    fun clearPanelSaveError() {
-        _panelSaveError.value = null
-        _panelSaveAppError.value = null
-    }
-    fun retrySavePanelLayout() {
-        lastPanelLayout?.let(::savePanelLayout)
-    }
-
-    fun savePanelLayout(layout: RemotePanelLayout) {
-        lastPanelLayout = layout
-        val shouldLaunch = synchronized(panelSaveLock) {
-            if (!operationLifetime.isActive) return
-            pendingPanelLayout = layout
-            if (panelSaveActive) false else {
-                panelSaveActive = true
-                true
-            }
-        }
-        if (!shouldLaunch) return
-        operationScope.launch {
-            try {
-                while (true) {
-                    val next = synchronized(panelSaveLock) {
-                        pendingPanelLayout.also { pendingPanelLayout = null }
-                            ?: run {
-                                panelSaveActive = false
-                                return@launch
-                            }
-                    }
-                    try {
-                        repository?.updatePanelLayout(remoteId, next)
-                        _manualProfile.value = _manualProfile.value?.copy(panelLayout = next)
-                        clearPanelSaveError()
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        val appError = e.toAppError(R.string.msg_storage_unavailable, ErrorAction.Retry)
-                            .wrapped(R.string.msg_remote_save_failed, ErrorAction.Retry)
-                        _panelSaveAppError.value = appError
-                        _panelSaveError.value = appError.message
-                    }
-                }
-            } finally {
-                synchronized(panelSaveLock) {
-                    panelSaveActive = false
-                }
-            }
-        }
-    }
-
-    /** Appends a new static custom button that can be immediately recorded or repaired from catalog. */
-    fun addCustomButton(
-        label: String,
-        semanticKey: ButtonKey? = null,
-        iconName: String? = null,
-        onAdded: (RemoteButton) -> Unit = {}
-    ) {
-        if (!operationLifetime.isActive) return
-        val trimmed = label.trim().take(MAX_BUTTON_LABEL_LENGTH)
-        if (trimmed.isEmpty()) return
-        val current = currentAuthoritativeProfile() ?: return
-        if (current.buttons.size >= MAX_REMOTE_BUTTONS) {
-            val appError = AppError.Resource(UiText.Resource(R.string.panel_editor_limit_reached))
-            _panelSaveAppError.value = appError
-            _panelSaveError.value = appError.message
-            return
-        }
-        val newButton = RemoteButton(
-            id = "custom_${UUID.randomUUID().toString().replace("-", "").take(12)}",
-            label = trimmed,
-            key = semanticKey,
-            iconName = iconName,
-            builtinLabel = null,
-            signalType = SignalType.RAW,
-            frequencyHz = 38000,
-            rawPattern = emptyList(),
-            row = 0,
-            col = 0,
-            spanCol = 1
-        )
-        operationScope.launch {
-            try {
-                withContext(NonCancellable) {
-                    repository?.updateButton(remoteId, newButton, invalidateConclusion = false)
-                }
-                if (repository == null) {
-                    _manualProfile.value = _manualProfile.value?.let { profile ->
-                        profile.copy(buttons = profile.buttons + newButton)
-                    }
-                }
-                clearPanelSaveError()
-                onAdded(newButton)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                val appError = e.toAppError(R.string.msg_storage_unavailable)
-                    .wrapped(R.string.msg_remote_save_failed)
-                _panelSaveAppError.value = appError
-                _panelSaveError.value = appError.message
-            }
-        }
-    }
-
-    /** Renames a button's display text while keeping its stable [ButtonKey], signal, and verification state. */
-    fun renameButton(
-        buttonId: String,
-        newLabel: String,
-        onRenamed: () -> Unit = {}
-    ) {
-        if (!operationLifetime.isActive) return
-        val trimmed = newLabel.trim().take(MAX_BUTTON_LABEL_LENGTH)
-        if (trimmed.isEmpty()) return
-        val existing = currentAuthoritativeProfile()?.buttons?.firstOrNull { it.id == buttonId } ?: return
-        val renamed = existing.copy(
-            label = trimmed,
-            builtinLabel = null,
-            catalogLabel = null,
-            sourceKeyType = null
-        )
-        operationScope.launch {
-            try {
-                withContext(NonCancellable) {
-                    repository?.updateButton(remoteId, renamed, invalidateConclusion = false)
-                }
-                if (repository == null) {
-                    _manualProfile.value = _manualProfile.value?.let { profile ->
-                        profile.copy(
-                            buttons = profile.buttons.map { if (it.id == buttonId) renamed else it }
-                        )
-                    }
-                }
-                clearPanelSaveError()
-                onRenamed()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                val appError = e.toAppError(R.string.msg_storage_unavailable)
-                    .wrapped(R.string.msg_remote_save_failed)
-                _panelSaveAppError.value = appError
-                _panelSaveError.value = appError.message
-            }
-        }
-    }
-
-    /** Deletes a static button from the remote and cleans up panel layout references. */
-    fun deleteButton(
-        buttonId: String,
-        onDeleted: () -> Unit = {}
-    ) {
-        if (!operationLifetime.isActive) return
-        val profile = currentAuthoritativeProfile() ?: return
-        val removed = profile.buttons.firstOrNull { it.id == buttonId } ?: return
-        val remaining = profile.buttons.filterNot { it.id == buttonId }
-        val keyRef = panelKey(removed)
-        val cleanedLayout = profile.panelLayout.copy(
-            hidden = profile.panelLayout.hidden - keyRef,
-            order = profile.panelLayout.order.filterNot { it == keyRef }
-        )
-        val stillHasFunction = remaining.any { it.verifiedFunctionId == removed.verifiedFunctionId }
-        val updatedVerified = if (stillHasFunction) {
-            profile.verifiedFunctions
-        } else {
-            profile.verifiedFunctions.filterNot { it == removed.verifiedFunctionId }
-        }
-        val updatedProfile = profile.copy(
-            buttons = remaining,
-            panelLayout = cleanedLayout,
-            verifiedFunctions = updatedVerified
-        )
-        operationScope.launch {
-            try {
-                withContext(NonCancellable) {
-                    repository?.saveRemote(updatedProfile)
-                }
-                if (repository == null) {
-                    _manualProfile.value = updatedProfile
-                }
-                clearPanelSaveError()
-                onDeleted()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                val appError = e.toAppError(R.string.msg_storage_unavailable)
-                    .wrapped(R.string.msg_remote_save_failed)
-                _panelSaveAppError.value = appError
-                _panelSaveError.value = appError.message
-            }
-        }
-    }
-
-    private var learningSession = 0
-    private val _learningError = MutableStateFlow<UiText?>(null)
-    val learningError = _learningError.asStateFlow()
-    private val _learningAppError = MutableStateFlow<AppError?>(null)
-    val learningAppError = _learningAppError.asStateFlow()
-    private var lastLearnedSave: Pair<RemoteButton, IrSignal.Raw>? = null
-
-    fun startLearningButton(button: RemoteButton) {
-        learningSession++
-        lastLearnedSave = null
-        _learningError.value = null
-        _learningAppError.value = null
-        clearOperationError()
-        _capturedLearningSignal.value = null
-        _learningDialogButton.value = button
-    }
-
-    fun updateLearningCapture(buttonId: String, signal: IrSignal.Raw?) {
-        if (_learningDialogButton.value?.id == buttonId) {
-            if (_capturedLearningSignal.value?.second !== signal) {
-                lastLearnedSave = null
-                _learningError.value = null
-                _learningAppError.value = null
-            }
-            _capturedLearningSignal.value = signal?.let { buttonId to it }
-        }
-    }
-
-    fun dismissLearningDialog() {
-        learnerManager?.cancel()
-        learningSession++
-        lastLearnedSave = null
-        _learningError.value = null
-        _learningAppError.value = null
-        clearOperationError()
-        _capturedLearningSignal.value = null
-        _learningDialogButton.value = null
-    }
-
-    private val _operationAppError = MutableStateFlow<AppError?>(null)
-    val operationAppError: StateFlow<AppError?> = _operationAppError.asStateFlow()
-    private val _operationError = MutableStateFlow<UiText?>(null)
-    val operationError: StateFlow<UiText?> = _operationError.asStateFlow()
-    private var lastPersistenceError: AppError? = null
-
-    private fun setOperationError(error: AppError?) {
-        _operationAppError.value = error
-        _operationError.value = error?.message
-    }
-    fun clearOperationError(expected: UiText? = null) {
-        if (expected == null || _operationError.value == expected) {
-            _operationError.value = null
-            _operationAppError.value = null
-        }
-    }
-    fun clearOperationAppError(expected: AppError? = null) {
-        if (expected == null || _operationAppError.value == expected) {
-            _operationAppError.value = null
-            _operationError.value = null
-        }
-    }
-    private val _isSavingButton = MutableStateFlow(false)
-    val isSavingButton = _isSavingButton.asStateFlow()
-
-    fun retrySaveLearnedButton() {
-        lastLearnedSave?.let { (button, signal) -> saveLearnedButton(button, signal) }
-    }
-
-    fun saveLearnedButton(button: RemoteButton, signal: IrSignal.Raw, onSaved: () -> Unit = {}) {
-        if (_isSavingButton.value || !operationLifetime.isActive) return
-        lastLearnedSave = null
-        if (signal.isDemo) {
-            val message = UiText.Resource(R.string.learning_demo_preview)
-            _learningError.value = message
-            _learningAppError.value = AppError.Resource(message)
-            return
-        }
-        _isSavingButton.value = true
-        val session = learningSession
-        _learningError.value = null
-        _learningAppError.value = null
-        clearOperationError()
-        operationScope.launch {
-            try {
-                val updatedButton = button.withLearnedSignal(signal)
-                withContext(NonCancellable) {
-                    repository?.updateButton(remoteId, updatedButton, invalidateConclusion = true)
-                }
-                _manualProfile.value?.let { profile ->
-                    val buttons = profile.buttons.toMutableList()
-                    val idx = buttons.indexOfFirst { it.id == updatedButton.id }
-                    if (idx >= 0) buttons[idx] = updatedButton else buttons.add(updatedButton)
-                    val invalidated = profile.withoutVerifiedButtons(listOf(button))
-                    _manualProfile.value = invalidated.copy(
-                        buttons = buttons.map { current ->
-                            if (current.key != null) current
-                            else current.copy(key = invalidated.buttons.firstOrNull { it.id == current.id }?.key)
-                        }
-                    )
-                }
-                if (session == learningSession) {
-                    dismissLearningDialog()
-                    onSaved()
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                if (session == learningSession) {
-                    lastLearnedSave = button to signal
-                    val appError = e.toAppError(R.string.control_unknown_error, ErrorAction.Retry)
-                        .wrapped(R.string.msg_captured_save_failed, ErrorAction.Retry)
-                    _learningAppError.value = appError
-                    _learningError.value = appError.message
-                }
-            } finally {
-                _isSavingButton.value = false
-            }
-        }
-    }
-
-    fun testTransmitSignal(signal: IrSignal.Raw) {
-        launchSend { beginTransmission ->
-            sendMutex.withLock {
-                transmitterManager?.transmitWithReceipt(
-                    listOf(signal),
-                    feedbackOwner,
-                    beforeTransmission = { beginTransmission() }
-                )
-            }
-        }
-    }
 
     private val _manualProfile = MutableStateFlow<RemoteProfile?>(initialProfile)
     private val manualInstanceVersion = MutableStateFlow(1L)
@@ -655,7 +172,6 @@ class RemoteControlViewModel(
                     if (!versionMatches || !baseMatches) {
                         throw UiTextException(UiText.Resource(R.string.msg_remote_changed))
                     }
-                    // Local calibration updates acSettings without fabricating a real-send timestamp.
                     _manualProfile.value = current.copy(acSettings = settings)
                 }
             )
@@ -664,8 +180,174 @@ class RemoteControlViewModel(
     private val feedbackOwner = UUID.randomUUID().toString()
     private val _feedback = MutableStateFlow<TransmitLog?>(null)
     val lastTransmitLog = _feedback.asStateFlow()
-    fun dismissFeedback(log: TransmitLog) { _feedback.compareAndSet(log, null) }
-    fun clearFeedback() { _feedback.value = null }
+
+    private val _operationAppError = MutableStateFlow<AppError?>(null)
+    val operationAppError: StateFlow<AppError?> = _operationAppError.asStateFlow()
+    private val _operationError = MutableStateFlow<UiText?>(null)
+    val operationError: StateFlow<UiText?> = _operationError.asStateFlow()
+    private var lastPersistenceError: AppError? = null
+
+    private val _isTransmitting = MutableStateFlow(false)
+    val isTransmitting: StateFlow<Boolean> = _isTransmitting.asStateFlow()
+
+    private val _lastSentButton = MutableStateFlow<RemoteButton?>(null)
+    val lastSentButton: StateFlow<RemoteButton?> = _lastSentButton.asStateFlow()
+
+    private val sendMutex = Mutex()
+    private val sendGateLock = Any()
+    private var screenActive = true
+    private val pendingSends = mutableSetOf<Job>()
+    private val acceptedSends = mutableSetOf<Job>()
+
+    private val editAndLearningController = RemotePanelEditAndLearningController(
+        remoteId = remoteId,
+        repository = repository,
+        learnerManager = learnerManager,
+        operationScope = operationScope,
+        isOperationLifetimeActive = { operationLifetime.isActive },
+        currentAuthoritativeProfile = ::currentAuthoritativeProfile,
+        manualProfile = _manualProfile,
+        clearOperationError = { clearOperationError() },
+        sendMutex = sendMutex,
+        isTransmitting = _isTransmitting,
+        lastSentButton = _lastSentButton,
+        setAdHocButtonForStandaloneSend = { adHocButtonForStandaloneSend = it },
+        activeExecutor = { activeExecutor },
+        feedbackOwner = feedbackOwner,
+        handleCommandResult = ::handleCommandResult,
+        launchSend = ::launchSend
+    )
+
+    private val repairController = ButtonRepairSessionController(
+        remoteId = remoteId,
+        repository = repository,
+        irCatalog = irCatalog,
+        learnerManager = learnerManager,
+        uiScope = viewModelScope,
+        operationScope = operationScope,
+        isOperationLifetimeActive = { operationLifetime.isActive },
+        currentAuthoritativeProfile = ::currentAuthoritativeProfile,
+        manualProfile = _manualProfile,
+        learnerType = learnerType,
+        isLearnerAvailable = isLearnerAvailable,
+        isLearnerForceMock = isLearnerForceMock,
+        sendMutex = sendMutex,
+        isTransmitting = _isTransmitting,
+        activeExecutor = { activeExecutor },
+        feedbackOwner = feedbackOwner,
+        clearReverifyState = editAndLearningController::clearReverifyState,
+        launchSend = ::launchSend
+    )
+
+    val isLearningMode: StateFlow<Boolean> get() = editAndLearningController.isLearningMode
+    val learningDialogButton: StateFlow<RemoteButton?> get() = editAndLearningController.learningDialogButton
+    val capturedLearningSignal: StateFlow<Pair<String, IrSignal.Raw>?> get() = editAndLearningController.capturedLearningSignal
+    val reverifyState: StateFlow<MatchReverifyUiState> get() = editAndLearningController.reverifyState
+    val panelSaveError: StateFlow<UiText?> get() = editAndLearningController.panelSaveError
+    val panelSaveAppError: StateFlow<AppError?> get() = editAndLearningController.panelSaveAppError
+    val learningError: StateFlow<UiText?> get() = editAndLearningController.learningError
+    val learningAppError: StateFlow<AppError?> get() = editAndLearningController.learningAppError
+    val isSavingButton: StateFlow<Boolean> get() = editAndLearningController.isSavingButton
+    val repairState: StateFlow<ButtonRepairUiState> get() = repairController.repairState
+
+    fun clearReverifyState() = editAndLearningController.clearReverifyState()
+    fun toggleLearningMode() = editAndLearningController.toggleLearningMode()
+    fun setLearningMode(enabled: Boolean) = editAndLearningController.setLearningMode(enabled)
+    fun clearPanelSaveError() = editAndLearningController.clearPanelSaveError()
+    fun retrySavePanelLayout() = editAndLearningController.retrySavePanelLayout()
+    fun savePanelLayout(layout: RemotePanelLayout) = editAndLearningController.savePanelLayout(layout)
+
+    fun addCustomButton(
+        label: String,
+        semanticKey: ButtonKey? = null,
+        iconName: String? = null,
+        onAdded: (RemoteButton) -> Unit = {}
+    ) = editAndLearningController.addCustomButton(label, semanticKey, iconName, onAdded)
+
+    fun renameButton(
+        buttonId: String,
+        newLabel: String,
+        onRenamed: () -> Unit = {}
+    ) = editAndLearningController.renameButton(buttonId, newLabel, onRenamed)
+
+    fun deleteButton(
+        buttonId: String,
+        onDeleted: () -> Unit = {}
+    ) = editAndLearningController.deleteButton(buttonId, onDeleted)
+
+    fun startLearningButton(button: RemoteButton) = editAndLearningController.startLearningButton(button)
+    fun updateLearningCapture(buttonId: String, signal: IrSignal.Raw?) =
+        editAndLearningController.updateLearningCapture(buttonId, signal)
+    fun dismissLearningDialog() = editAndLearningController.dismissLearningDialog()
+    fun retrySaveLearnedButton() = editAndLearningController.retrySaveLearnedButton()
+    fun saveLearnedButton(button: RemoteButton, signal: IrSignal.Raw, onSaved: () -> Unit = {}) =
+        editAndLearningController.saveLearnedButton(button, signal, onSaved)
+
+    fun testReverifyButton(button: RemoteButton) = editAndLearningController.testReverifyButton(button)
+    fun confirmReverifyButton(
+        buttonId: String,
+        responded: Boolean,
+        onConfirmed: () -> Unit = {}
+    ) = editAndLearningController.confirmReverifyButton(buttonId, responded, onConfirmed)
+
+    fun openButtonRepair(buttonId: String): Boolean = repairController.openButtonRepair(buttonId)
+    fun retryLoadRepairCandidates() = repairController.retryLoadRepairCandidates()
+    fun openRepairBrandPicker() = repairController.openRepairBrandPicker()
+    fun closeRepairBrandPicker() = repairController.closeRepairBrandPicker()
+    fun selectRepairLookupCategory(category: IrCategory) = repairController.selectRepairLookupCategory(category)
+    fun updateRepairBrandQuery(query: String) = repairController.updateRepairBrandQuery(query)
+    fun selectRepairTemporaryFunctionKey(key: ButtonKey?) = repairController.selectRepairTemporaryFunctionKey(key)
+    fun applyTemporaryRepairBrand(brand: IrBrand) = repairController.applyTemporaryRepairBrand(brand)
+    fun clearTemporaryRepairBrand() = repairController.clearTemporaryRepairBrand()
+    fun reloadButtonRepair() = repairController.reloadButtonRepair()
+    fun selectRepairOption(optionId: String) = repairController.selectRepairOption(optionId)
+    fun sendRepairTrial(optionId: String? = null) = repairController.sendRepairTrial(optionId)
+    fun markRepairTrialDidNotWork() = repairController.markRepairTrialDidNotWork()
+    fun confirmAndSaveRepair(onSaved: () -> Unit = {}) = repairController.confirmAndSaveRepair(onSaved)
+    fun openRepairLearningCapture() = repairController.openRepairLearningCapture()
+    fun closeRepairLearningCapture() = repairController.closeRepairLearningCapture()
+    fun acceptRepairLearnedSignal(signal: IrSignal.Raw) = repairController.acceptRepairLearnedSignal(signal)
+    fun cancelButtonRepair() = repairController.cancelButtonRepair()
+
+    private fun setOperationError(error: AppError?) {
+        _operationAppError.value = error
+        _operationError.value = error?.message
+    }
+
+    fun clearOperationError(expected: UiText? = null) {
+        if (expected == null || _operationError.value == expected) {
+            _operationError.value = null
+            _operationAppError.value = null
+        }
+    }
+
+    fun clearOperationAppError(expected: AppError? = null) {
+        if (expected == null || _operationAppError.value == expected) {
+            _operationAppError.value = null
+            _operationError.value = null
+        }
+    }
+
+    fun testTransmitSignal(signal: IrSignal.Raw) {
+        launchSend { beginTransmission ->
+            sendMutex.withLock {
+                transmitterManager?.transmitWithReceipt(
+                    listOf(signal),
+                    feedbackOwner,
+                    beforeTransmission = { beginTransmission() }
+                )
+            }
+        }
+    }
+
+    fun dismissFeedback(log: TransmitLog) {
+        _feedback.compareAndSet(log, null)
+    }
+
+    fun clearFeedback() {
+        _feedback.value = null
+    }
+
     fun onVisible() {
         clearFeedback()
         clearOperationError()
@@ -680,11 +362,6 @@ class RemoteControlViewModel(
         }
     }
 
-    private val sendGateLock = Any()
-    private var screenActive = true
-    private val pendingSends = mutableSetOf<Job>()
-    private val acceptedSends = mutableSetOf<Job>()
-
     fun onScreenStarted() {
         synchronized(sendGateLock) { screenActive = true }
     }
@@ -697,13 +374,7 @@ class RemoteControlViewModel(
         jobsToCancel.forEach { it.cancel() }
         clearFeedback()
         clearReverifyState()
-        val repair = _repairState.value
-        if (repair.isOpen && repair.trialPhase == ButtonRepairTrialPhase.SENDING) {
-            _repairState.value = repair.copy(
-                trialPhase = ButtonRepairTrialPhase.IDLE,
-                confirmedRealTrialOptionId = null
-            )
-        }
+        repairController.onScreenStopped()
     }
 
     override fun onCleared() {
@@ -742,12 +413,6 @@ class RemoteControlViewModel(
             else if (!screenActive && job !in acceptedSends) job.cancel()
         }
     }
-
-    private val _isTransmitting = MutableStateFlow(false)
-    val isTransmitting: StateFlow<Boolean> = _isTransmitting.asStateFlow()
-
-    private val _lastSentButton = MutableStateFlow<RemoteButton?>(null)
-    val lastSentButton: StateFlow<RemoteButton?> = _lastSentButton.asStateFlow()
 
     val isDemonstrating = transmitterType.combine(isForceMock) { type, forced ->
         type == TransmitterType.MOCK || forced
@@ -817,7 +482,6 @@ class RemoteControlViewModel(
         refreshResolvedAcState()
     }
 
-    private val sendMutex = Mutex()
     private val _availableAcActions = MutableStateFlow<Set<AcAction>>(emptySet())
     val availableAcActions = _availableAcActions.asStateFlow()
     private val _protocolDeclaredAcActions = MutableStateFlow<Set<AcAction>>(emptySet())
@@ -975,12 +639,12 @@ class RemoteControlViewModel(
     }
 
     fun repeatButton(button: RemoteButton) {
-        if (!_isTransmitting.value && !_isLearningMode.value) sendButton(button)
+        if (!_isTransmitting.value && !isLearningMode.value) sendButton(button)
     }
 
     fun sendButton(button: RemoteButton) {
         lastAttemptedButton = button
-        if (_isLearningMode.value) {
+        if (isLearningMode.value) {
             startLearningButton(button)
             return
         }
@@ -1035,7 +699,7 @@ class RemoteControlViewModel(
         reportSyncNotice: Boolean = false,
         onDelivered: (() -> Unit)? = null
     ) {
-        if (_isLearningMode.value) {
+        if (isLearningMode.value) {
             setOperationError(AppError.Resource(UiText.Resource(R.string.msg_tap_button_to_learn)))
             return
         }
@@ -1077,7 +741,7 @@ class RemoteControlViewModel(
         }
     }
 
-    private fun handleCommandResult(result: org.qinyan.rimoat.data.RemoteCommandResult?) {
+    private fun handleCommandResult(result: RemoteCommandResult?) {
         val committedSettings = result?.settings
         if (result != null && !result.simulated && result.persistenceError == null &&
             committedSettings != null && repository == null
@@ -1104,10 +768,6 @@ class RemoteControlViewModel(
         }
     }
 
-    /**
-     * Locally calibrates stored AC settings to match the physical appliance without transmitting IR
-     * and without fabricating a real-send timestamp.
-     */
     fun calibrateAcSettingsLocally(target: AcSettings, onSaved: () -> Unit = {}) {
         if (_isCalibratingAc.value || !operationLifetime.isActive) return
         _acSyncNotice.value = null
@@ -1142,7 +802,6 @@ class RemoteControlViewModel(
         }
     }
 
-    /** Actively submits one formal command carrying the target AC setting. */
     fun sendAcTargetSettings(target: AcSettings, onSent: () -> Unit = {}) {
         executeAc(
             command = AcStateCommand.ApplyTarget(target),
@@ -1151,7 +810,6 @@ class RemoteControlViewModel(
         )
     }
 
-    /** Explicitly transmits a discrete POWER_ON or POWER_OFF command when supported by protocol. */
     fun sendExplicitAcPower(powerOn: Boolean, onSent: () -> Unit = {}) {
         executeAc(
             command = AcStateCommand.PerformAction(if (powerOn) AcAction.POWER_ON else AcAction.POWER_OFF),
@@ -1161,13 +819,9 @@ class RemoteControlViewModel(
     }
 
     fun resendAcSettings() = executeAc(AcStateCommand.Resend)
-
     fun applyAcPreset(settings: AcSettings) = executeAc(AcStateCommand.ApplyPreset(settings))
-
     fun toggleAcPower() = executeAc(AcStateCommand.TogglePower)
-
     fun increaseTemp() = executeAc(AcStateCommand.StepTemperature(AcAction.TEMP_UP))
-
     fun decreaseTemp() = executeAc(AcStateCommand.StepTemperature(AcAction.TEMP_DOWN))
 
     fun protocolAcTempUnavailableReason(action: AcAction): AcUnavailableReason? {
@@ -1183,15 +837,13 @@ class RemoteControlViewModel(
     }
 
     fun cycleAcMode() = executeAc(AcStateCommand.PerformAction(AcAction.MODE))
-
     fun cycleAcFanSpeed() = executeAc(AcStateCommand.PerformAction(AcAction.FAN))
-
     fun toggleAcSwing() = executeAc(AcStateCommand.PerformAction(AcAction.SWING))
 
     suspend fun availableAcChoices(action: AcAction): List<AcStateChoice> {
         try {
             val profile = remoteProfile.value ?: return emptyList()
-            if (profile.useStaticAcButtons || _isLearningMode.value) return emptyList()
+            if (profile.useStaticAcButtons || isLearningMode.value) return emptyList()
             val protocol = profile.acProtocolId ?: return emptyList()
             val encoder = acSignalEncoder ?: return emptyList()
             val modes = if (action == AcAction.MODE) encoder.supportedModes(protocol) else emptyList()
@@ -1221,775 +873,6 @@ class RemoteControlViewModel(
         transmitterManager.setForceMockMode(!current)
     }
 
-    fun testReverifyButton(button: RemoteButton) {
-        if (_isLearningMode.value) return
-        val currentPhase = _reverifyState.value.phase
-        if (currentPhase == MatchReverifyPhase.SENDING || currentPhase == MatchReverifyPhase.SAVING) return
-        val profile = currentAuthoritativeProfile()
-        val canSend = button.hasSignal || (profile != null && profile.isDynamicAcButton(button))
-        if (!canSend) {
-            _reverifyState.value = MatchReverifyUiState(
-                buttonId = button.id,
-                phase = MatchReverifyPhase.SEND_FAILED,
-                notice = UiText.Resource(R.string.match_reverify_no_signal)
-            )
-            return
-        }
-        _reverifyState.value = MatchReverifyUiState(
-            buttonId = button.id,
-            phase = MatchReverifyPhase.SENDING
-        )
-        launchSend { beginTransmission ->
-            sendMutex.withLock {
-                _lastSentButton.value = button
-                _isTransmitting.value = true
-                if (repository == null) {
-                    val existing = _manualProfile.value?.buttons?.firstOrNull { it.id == button.id }
-                    if (existing == null || existing != button) {
-                        adHocButtonForStandaloneSend = button
-                    }
-                }
-                try {
-                    val result = activeExecutor.executeButton(
-                        remoteId = remoteId,
-                        buttonId = button.id,
-                        owner = feedbackOwner,
-                        beforeTransmission = { beginTransmission() }
-                    )
-                    handleCommandResult(result)
-                    if (_reverifyState.value.buttonId == button.id) {
-                        _reverifyState.value = when {
-                            result == null -> MatchReverifyUiState(
-                                buttonId = button.id,
-                                phase = MatchReverifyPhase.SEND_FAILED,
-                                notice = UiText.Resource(R.string.match_reverify_failed)
-                            )
-                            result.simulated -> MatchReverifyUiState(
-                                buttonId = button.id,
-                                phase = MatchReverifyPhase.DEMO_BLOCKED,
-                                notice = UiText.Resource(R.string.match_reverify_demo_blocked)
-                            )
-                            else -> MatchReverifyUiState(
-                                buttonId = button.id,
-                                phase = MatchReverifyPhase.AWAITING_CONFIRMATION
-                            )
-                        }
-                    }
-                } catch (e: CancellationException) {
-                    if (_reverifyState.value.buttonId == button.id &&
-                        _reverifyState.value.phase == MatchReverifyPhase.SENDING
-                    ) {
-                        _reverifyState.value = MatchReverifyUiState()
-                    }
-                    throw e
-                } catch (e: Exception) {
-                    if (_reverifyState.value.buttonId == button.id) {
-                        _reverifyState.value = MatchReverifyUiState(
-                            buttonId = button.id,
-                            phase = MatchReverifyPhase.SEND_FAILED,
-                            notice = e.toAppError(R.string.match_reverify_failed).message
-                        )
-                    }
-                } finally {
-                    adHocButtonForStandaloneSend = null
-                    _isTransmitting.value = false
-                }
-            }
-        }
-    }
-
-    fun confirmReverifyButton(
-        buttonId: String,
-        responded: Boolean,
-        onConfirmed: () -> Unit = {}
-    ) {
-        val current = _reverifyState.value
-        if (current.buttonId != buttonId ||
-            current.phase != MatchReverifyPhase.AWAITING_CONFIRMATION ||
-            !operationLifetime.isActive
-        ) {
-            return
-        }
-        _reverifyState.value = current.copy(phase = MatchReverifyPhase.SAVING, notice = null)
-        val outcome = if (responded) MatchConclusionOutcome.VALID else MatchConclusionOutcome.INVALID
-        operationScope.launch {
-            try {
-                withContext(NonCancellable) {
-                    repository?.updateButtonMatchConclusion(
-                        remoteId = remoteId,
-                        buttonId = buttonId,
-                        outcome = outcome,
-                        provenance = MatchConclusionProvenance.USER_CONFIRMED
-                    )
-                }
-                if (repository == null) {
-                    _manualProfile.value = _manualProfile.value?.withUpdatedButtonConclusion(
-                        buttonId = buttonId,
-                        outcome = outcome,
-                        provenance = MatchConclusionProvenance.USER_CONFIRMED
-                    )
-                }
-                _reverifyState.value = MatchReverifyUiState()
-                onConfirmed()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                if (_reverifyState.value.buttonId == buttonId) {
-                    _reverifyState.value = MatchReverifyUiState(
-                        buttonId = buttonId,
-                        phase = MatchReverifyPhase.AWAITING_CONFIRMATION,
-                        notice = e.toAppError(R.string.msg_remote_save_failed).message
-                    )
-                }
-            }
-        }
-    }
-
-    /** Opens the static single-button repair flow. Stateful AC actions stay on their dedicated AC flow. */
-    fun openButtonRepair(buttonId: String): Boolean {
-        val profile = currentAuthoritativeProfile() ?: return false
-        val button = profile.buttons.firstOrNull { it.id == buttonId } ?: return false
-        if (!profile.supportsStaticButtonRepair(button)) return false
-
-        clearReverifyState()
-        repairLookupJob?.cancel()
-        repairLookupJob = null
-        repairBrandSearchJob?.cancel()
-        repairBrandSearchJob = null
-        repairTrialPressCounts.clear()
-        val sessionId = ++repairSessionId
-
-        val originalOption = StaticButtonSignalPayload
-            .fromButton(button, strictStorageLimits = true)
-            ?.let { payload ->
-                ButtonRepairOption(
-                    optionId = REPAIR_ORIGINAL_OPTION_ID,
-                    sourceKind = ButtonRepairSourceKind.ORIGINAL,
-                    signalPayload = payload
-                )
-            }
-
-        val catalog = irCatalog
-        if (catalog == null) {
-            val status = when {
-                button.staticFunctionIdentity() == null && button.acAction?.buttonKey == null ->
-                    CatalogButtonRepairLookupStatus.AMBIGUOUS_FUNCTION
-                profile.brandIdx == null && profile.brand.isBlank() ->
-                    CatalogButtonRepairLookupStatus.NO_BRAND_OR_CATEGORY
-                else -> CatalogButtonRepairLookupStatus.NO_CATALOG_CANDIDATES
-            }
-            _repairState.value = ButtonRepairUiState(
-                isOpen = true,
-                buttonId = button.id,
-                originalButtonSnapshot = button,
-                isLoadingCandidates = false,
-                catalogLookupStatus = status,
-                originalOption = originalOption,
-                selectedOptionId = originalOption?.optionId,
-                canPickTemporaryBrand = false
-            )
-            return true
-        }
-
-        _repairState.value = ButtonRepairUiState(
-            isOpen = true,
-            buttonId = button.id,
-            originalButtonSnapshot = button,
-            isLoadingCandidates = true,
-            catalogLookupStatus = CatalogButtonRepairLookupStatus.IDLE,
-            originalOption = originalOption,
-            selectedOptionId = originalOption?.optionId,
-            canPickTemporaryBrand = true
-        )
-        loadRepairCandidates(sessionId, catalog, profile, button)
-        return true
-    }
-
-    private fun loadRepairCandidates(
-        sessionId: Int,
-        catalog: IrCatalog,
-        profile: RemoteProfile,
-        button: RemoteButton,
-        temporaryBrand: IrBrand? = null,
-        selectedLookupCategory: IrCategory? = null,
-        temporaryFunctionKey: ButtonKey? = null
-    ) {
-        repairLookupJob?.cancel()
-        repairLookupJob = viewModelScope.launch {
-            try {
-                val effectiveButton = if (
-                    temporaryFunctionKey != null &&
-                    button.staticFunctionIdentity() == null &&
-                    button.acAction?.buttonKey == null
-                ) {
-                    button.copy(key = temporaryFunctionKey)
-                } else {
-                    button
-                }
-                val baseLookupProfile = if (temporaryBrand != null) {
-                    val lookupAppliance = selectedLookupCategory?.code?.let { ApplianceType.fromCatalogCode(it) }
-                        ?: profile.effectiveApplianceType().takeUnless { it == ApplianceType.CUSTOM }
-                        ?: ApplianceType.TV
-                    profile.copy(
-                        brand = temporaryBrand.canonicalName,
-                        brandIdx = temporaryBrand.brandIdx,
-                        applianceType = lookupAppliance,
-                        category = lookupAppliance.category
-                    )
-                } else {
-                    profile
-                }
-                val effectiveProfile = if (effectiveButton !== button) {
-                    baseLookupProfile.copy(
-                        buttons = baseLookupProfile.buttons.map { if (it.id == button.id) effectiveButton else it }
-                    )
-                } else {
-                    baseLookupProfile
-                }
-                val result = findCatalogButtonRepairCandidates(
-                    catalog = catalog,
-                    profile = effectiveProfile,
-                    targetButton = effectiveButton,
-                    brandCache = repairBrandCache
-                )
-                if (sessionId != repairSessionId || !_repairState.value.isOpen) return@launch
-                val catalogOptions = result.candidates.mapIndexed { index, candidate ->
-                    ButtonRepairOption(
-                        optionId = "$REPAIR_CATALOG_OPTION_PREFIX$index",
-                        sourceKind = ButtonRepairSourceKind.CATALOG_CANDIDATE,
-                        signalPayload = candidate.payload,
-                        supportingRemoteCount = candidate.supportingRemoteCount,
-                        sampleModelName = candidate.sampleModelName,
-                        sourceRemoteIds = candidate.sourceRemoteIds,
-                        candidateIndex = index + 1
-                    )
-                }
-                val current = _repairState.value
-                val shouldFocusFirstCandidate = catalogOptions.isNotEmpty() &&
-                    current.learnedOption == null &&
-                    current.trialPhase == ButtonRepairTrialPhase.IDLE &&
-                    current.confirmedRealTrialOptionId == null &&
-                    (current.selectedOptionId == null ||
-                        temporaryBrand != null ||
-                        (current.selectedOptionId == REPAIR_ORIGINAL_OPTION_ID &&
-                            profile.resolveMatchConclusion(button).isInvalid))
-                val nextSelectedId = when {
-                    shouldFocusFirstCandidate -> catalogOptions.first().optionId
-                    current.selectedOptionId != null &&
-                        (current.selectedOptionId == REPAIR_ORIGINAL_OPTION_ID ||
-                            current.selectedOptionId == REPAIR_LEARNED_OPTION_ID ||
-                            catalogOptions.any { it.optionId == current.selectedOptionId }) -> current.selectedOptionId
-                    else -> current.originalOption?.optionId ?: catalogOptions.firstOrNull()?.optionId
-                }
-                _repairState.value = current.copy(
-                    isLoadingCandidates = false,
-                    catalogLookupStatus = result.status,
-                    catalogLoadError = null,
-                    catalogOptions = catalogOptions,
-                    selectedOptionId = nextSelectedId
-                )
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                if (sessionId != repairSessionId || !_repairState.value.isOpen) return@launch
-                val error = e.toAppError(R.string.control_unknown_error)
-                    .wrapped(R.string.button_repair_candidates_load_failed)
-                _repairState.value = _repairState.value.copy(
-                    isLoadingCandidates = false,
-                    catalogLookupStatus = CatalogButtonRepairLookupStatus.LOAD_ERROR,
-                    catalogLoadError = error.message
-                )
-            }
-        }
-    }
-
-    fun retryLoadRepairCandidates() {
-        val current = _repairState.value
-        if (!current.isOpen || current.isBusy || current.isLoadingCandidates) return
-        val catalog = irCatalog ?: return
-        val profile = currentAuthoritativeProfile() ?: return
-        val snapshot = current.originalButtonSnapshot ?: return
-        _repairState.value = current.copy(
-            isLoadingCandidates = true,
-            catalogLookupStatus = CatalogButtonRepairLookupStatus.IDLE,
-            catalogLoadError = null
-        )
-        loadRepairCandidates(
-            sessionId = repairSessionId,
-            catalog = catalog,
-            profile = profile,
-            button = snapshot,
-            temporaryBrand = current.temporaryBrand,
-            selectedLookupCategory = current.selectedLookupCategory,
-            temporaryFunctionKey = current.temporaryFunctionKey
-        )
-    }
-
-    fun openRepairBrandPicker() {
-        val current = _repairState.value
-        if (!current.isOpen || current.isBusy || !current.canPickTemporaryBrand) return
-        val catalog = irCatalog ?: return
-        val profile = currentAuthoritativeProfile() ?: return
-        val sessionId = repairSessionId
-        _repairState.value = current.copy(
-            isBrandPickerOpen = true,
-            isLoadingBrands = true,
-            brandPickerError = null
-        )
-        repairBrandSearchJob?.cancel()
-        repairBrandSearchJob = viewModelScope.launch {
-            try {
-                val (categories, chosenCategory, brands) = withContext(Dispatchers.IO) {
-                    val loadedCategories = repairCategoriesCache ?: catalog.getCategories().also {
-                        repairCategoriesCache = it
-                    }
-                    val preferredCode = profile.effectiveApplianceType().catalogCode
-                    val selected = _repairState.value.selectedLookupCategory
-                        ?: loadedCategories.firstOrNull { it.code.equals(preferredCode, ignoreCase = true) }
-                        ?: loadedCategories.firstOrNull { it.code.equals("tv", ignoreCase = true) }
-                        ?: loadedCategories.firstOrNull()
-                    val query = _repairState.value.brandSearchQuery.trim()
-                    val loadedBrands = if (selected != null) {
-                        catalog.getBrandsForCategory(selected.id, query).filterNot { it.isOther }
-                    } else {
-                        emptyList()
-                    }
-                    Triple(loadedCategories, selected, loadedBrands)
-                }
-                if (sessionId != repairSessionId || !_repairState.value.isOpen) return@launch
-                _repairState.value = _repairState.value.copy(
-                    availableCategories = categories,
-                    selectedLookupCategory = chosenCategory,
-                    availableBrands = brands,
-                    isLoadingBrands = false,
-                    brandPickerError = null
-                )
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                if (sessionId != repairSessionId || !_repairState.value.isOpen) return@launch
-                _repairState.value = _repairState.value.copy(
-                    isLoadingBrands = false,
-                    brandPickerError = e.toAppError(R.string.control_unknown_error).message
-                )
-            }
-        }
-    }
-
-    fun closeRepairBrandPicker() {
-        repairBrandSearchJob?.cancel()
-        repairBrandSearchJob = null
-        val current = _repairState.value
-        if (current.isOpen && current.isBrandPickerOpen) {
-            _repairState.value = current.copy(isBrandPickerOpen = false, isLoadingBrands = false)
-        }
-    }
-
-    fun selectRepairLookupCategory(category: IrCategory) {
-        val current = _repairState.value
-        if (!current.isOpen || !current.isBrandPickerOpen) return
-        if (current.selectedLookupCategory?.id == category.id) return
-        _repairState.value = current.copy(
-            selectedLookupCategory = category,
-            isLoadingBrands = true,
-            brandPickerError = null
-        )
-        loadRepairBrandsForPicker(category, current.brandSearchQuery)
-    }
-
-    fun updateRepairBrandQuery(query: String) {
-        val current = _repairState.value
-        if (!current.isOpen || !current.isBrandPickerOpen) return
-        _repairState.value = current.copy(
-            brandSearchQuery = query,
-            isLoadingBrands = true,
-            brandPickerError = null
-        )
-        val category = current.selectedLookupCategory ?: return
-        loadRepairBrandsForPicker(category, query)
-    }
-
-    fun selectRepairTemporaryFunctionKey(key: ButtonKey?) {
-        val current = _repairState.value
-        if (!current.isOpen) return
-        _repairState.value = current.copy(temporaryFunctionKey = key)
-    }
-
-    private fun loadRepairBrandsForPicker(category: IrCategory, query: String) {
-        val catalog = irCatalog ?: return
-        val sessionId = repairSessionId
-        repairBrandSearchJob?.cancel()
-        repairBrandSearchJob = viewModelScope.launch {
-            try {
-                val brands = withContext(Dispatchers.IO) {
-                    catalog.getBrandsForCategory(category.id, query.trim()).filterNot { it.isOther }
-                }
-                if (sessionId != repairSessionId || !_repairState.value.isOpen) return@launch
-                _repairState.value = _repairState.value.copy(
-                    availableBrands = brands,
-                    isLoadingBrands = false,
-                    brandPickerError = null
-                )
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                if (sessionId != repairSessionId || !_repairState.value.isOpen) return@launch
-                _repairState.value = _repairState.value.copy(
-                    isLoadingBrands = false,
-                    brandPickerError = e.toAppError(R.string.control_unknown_error).message
-                )
-            }
-        }
-    }
-
-    fun applyTemporaryRepairBrand(brand: IrBrand) {
-        val current = _repairState.value
-        if (!current.isOpen || current.isBusy) return
-        val catalog = irCatalog ?: return
-        val profile = currentAuthoritativeProfile() ?: return
-        val snapshot = current.originalButtonSnapshot ?: return
-        repairBrandSearchJob?.cancel()
-        repairBrandSearchJob = null
-        val selectedCategory = current.selectedLookupCategory
-        val tempKey = current.temporaryFunctionKey
-        _repairState.value = current.copy(
-            isBrandPickerOpen = false,
-            isLoadingBrands = false,
-            temporaryBrand = brand,
-            isLoadingCandidates = true,
-            catalogLookupStatus = CatalogButtonRepairLookupStatus.IDLE,
-            catalogLoadError = null,
-            catalogOptions = emptyList(),
-            trialPhase = ButtonRepairTrialPhase.IDLE,
-            confirmedRealTrialOptionId = null,
-            notice = null,
-            conflictKind = null
-        )
-        loadRepairCandidates(
-            sessionId = repairSessionId,
-            catalog = catalog,
-            profile = profile,
-            button = snapshot,
-            temporaryBrand = brand,
-            selectedLookupCategory = selectedCategory,
-            temporaryFunctionKey = tempKey
-        )
-    }
-
-    fun clearTemporaryRepairBrand() {
-        val current = _repairState.value
-        if (!current.isOpen || current.isBusy) return
-        val catalog = irCatalog ?: return
-        val profile = currentAuthoritativeProfile() ?: return
-        val snapshot = current.originalButtonSnapshot ?: return
-        _repairState.value = current.copy(
-            temporaryBrand = null,
-            temporaryFunctionKey = null,
-            isLoadingCandidates = true,
-            catalogLookupStatus = CatalogButtonRepairLookupStatus.IDLE,
-            catalogLoadError = null,
-            catalogOptions = emptyList(),
-            trialPhase = ButtonRepairTrialPhase.IDLE,
-            confirmedRealTrialOptionId = null,
-            notice = null,
-            conflictKind = null
-        )
-        loadRepairCandidates(
-            sessionId = repairSessionId,
-            catalog = catalog,
-            profile = profile,
-            button = snapshot
-        )
-    }
-
-    fun reloadButtonRepair() {
-        val buttonId = _repairState.value.buttonId ?: return
-        val profile = currentAuthoritativeProfile()
-        if (profile == null) {
-            _repairState.value = _repairState.value.copy(
-                trialPhase = ButtonRepairTrialPhase.CONFLICT,
-                conflictKind = ButtonRepairConflictKind.REMOTE_DELETED,
-                notice = UiText.Resource(R.string.button_repair_conflict_remote_deleted)
-            )
-            return
-        }
-        val button = profile.buttons.firstOrNull { it.id == buttonId }
-        if (button == null) {
-            _repairState.value = _repairState.value.copy(
-                trialPhase = ButtonRepairTrialPhase.CONFLICT,
-                conflictKind = ButtonRepairConflictKind.BUTTON_DELETED,
-                notice = UiText.Resource(R.string.button_repair_conflict_button_deleted)
-            )
-            return
-        }
-        if (!profile.supportsStaticButtonRepair(button)) {
-            _repairState.value = _repairState.value.copy(
-                trialPhase = ButtonRepairTrialPhase.CONFLICT,
-                conflictKind = ButtonRepairConflictKind.STATEFUL_AC_UNSUPPORTED,
-                notice = UiText.Resource(R.string.button_repair_conflict_stateful_ac)
-            )
-            return
-        }
-        openButtonRepair(buttonId)
-    }
-
-    fun selectRepairOption(optionId: String) {
-        val current = _repairState.value
-        if (!current.isOpen || current.isBusy || current.trialPhase == ButtonRepairTrialPhase.CONFLICT) return
-        if (current.allOptions.none { it.optionId == optionId }) return
-        if (current.selectedOptionId == optionId) return
-        _repairState.value = current.copy(
-            selectedOptionId = optionId,
-            trialPhase = ButtonRepairTrialPhase.IDLE,
-            confirmedRealTrialOptionId = null,
-            notice = null,
-            conflictKind = null
-        )
-    }
-
-    fun sendRepairTrial(optionId: String? = null) {
-        val current = _repairState.value
-        if (!current.isOpen || current.isBusy || current.trialPhase == ButtonRepairTrialPhase.CONFLICT) return
-        val targetOption = if (optionId != null) {
-            current.allOptions.firstOrNull { it.optionId == optionId }
-        } else {
-            current.selectedOption
-        } ?: return
-
-        val sessionId = repairSessionId
-        val pressIndex = repairTrialPressCounts[targetOption.optionId] ?: 0
-        repairTrialPressCounts[targetOption.optionId] = (pressIndex + 1) and 1
-        val signal = targetOption.signalPayload.toIrSignal(pressIndex)
-
-        _repairState.value = current.copy(
-            selectedOptionId = targetOption.optionId,
-            trialPhase = ButtonRepairTrialPhase.SENDING,
-            confirmedRealTrialOptionId = null,
-            notice = null,
-            conflictKind = null
-        )
-
-        launchSend { beginTransmission ->
-            sendMutex.withLock {
-                _isTransmitting.value = true
-                try {
-                    val receipt = activeExecutor.transmitEphemeralSignals(
-                        signals = listOf(signal),
-                        owner = feedbackOwner,
-                        beforeTransmission = { beginTransmission() }
-                    )
-                    val latest = _repairState.value
-                    if (sessionId == repairSessionId && latest.isOpen && latest.selectedOptionId == targetOption.optionId) {
-                        _repairState.value = if (receipt.simulated) {
-                            latest.copy(
-                                trialPhase = ButtonRepairTrialPhase.DEMO_BLOCKED,
-                                confirmedRealTrialOptionId = null,
-                                notice = UiText.Resource(R.string.button_repair_demo_blocked)
-                            )
-                        } else {
-                            latest.copy(
-                                trialPhase = ButtonRepairTrialPhase.AWAITING_CONFIRMATION,
-                                confirmedRealTrialOptionId = targetOption.optionId,
-                                notice = null
-                            )
-                        }
-                    }
-                } catch (e: CancellationException) {
-                    val latest = _repairState.value
-                    if (sessionId == repairSessionId && latest.trialPhase == ButtonRepairTrialPhase.SENDING) {
-                        _repairState.value = latest.copy(
-                            trialPhase = ButtonRepairTrialPhase.IDLE,
-                            confirmedRealTrialOptionId = null
-                        )
-                    }
-                    throw e
-                } catch (e: Exception) {
-                    val latest = _repairState.value
-                    if (sessionId == repairSessionId && latest.isOpen && latest.selectedOptionId == targetOption.optionId) {
-                        _repairState.value = latest.copy(
-                            trialPhase = ButtonRepairTrialPhase.SEND_FAILED,
-                            confirmedRealTrialOptionId = null,
-                            notice = e.toAppError(R.string.button_repair_send_failed).message
-                        )
-                    }
-                } finally {
-                    _isTransmitting.value = false
-                }
-            }
-        }
-    }
-
-    fun markRepairTrialDidNotWork() {
-        val current = _repairState.value
-        if (!current.isOpen || current.isBusy) return
-        val selected = current.selectedOption
-        val nextCatalogOption = when (selected?.sourceKind) {
-            ButtonRepairSourceKind.ORIGINAL -> current.catalogOptions.firstOrNull()
-            ButtonRepairSourceKind.CATALOG_CANDIDATE -> {
-                val index = current.catalogOptions.indexOfFirst { it.optionId == selected.optionId }
-                if (index >= 0) current.catalogOptions.getOrNull(index + 1) else null
-            }
-            else -> null
-        }
-        _repairState.value = if (nextCatalogOption != null) {
-            current.copy(
-                selectedOptionId = nextCatalogOption.optionId,
-                trialPhase = ButtonRepairTrialPhase.IDLE,
-                confirmedRealTrialOptionId = null,
-                notice = UiText.Resource(R.string.button_repair_advanced_next_candidate),
-                conflictKind = null
-            )
-        } else {
-            current.copy(
-                trialPhase = ButtonRepairTrialPhase.IDLE,
-                confirmedRealTrialOptionId = null,
-                notice = UiText.Resource(R.string.button_repair_no_more_candidates),
-                conflictKind = null
-            )
-        }
-    }
-
-    fun confirmAndSaveRepair(onSaved: () -> Unit = {}) {
-        val current = _repairState.value
-        if (!current.canConfirmSave || !operationLifetime.isActive) return
-        val buttonId = current.buttonId ?: return
-        val originalSnapshot = current.originalButtonSnapshot ?: return
-        val selected = current.selectedOption ?: return
-        if (current.confirmedRealTrialOptionId != selected.optionId) return
-        if (selected.signalPayload.captureSource == CaptureSource.DEMO) {
-            _repairState.value = current.copy(
-                trialPhase = ButtonRepairTrialPhase.DEMO_BLOCKED,
-                confirmedRealTrialOptionId = null,
-                notice = UiText.Resource(R.string.learning_demo_preview)
-            )
-            return
-        }
-
-        val sessionId = repairSessionId
-        val replacement = if (selected.sourceKind == ButtonRepairSourceKind.ORIGINAL) {
-            StaticButtonRepairReplacement.KeepOriginal
-        } else {
-            StaticButtonRepairReplacement.ReplaceSignal(selected.signalPayload)
-        }
-        _repairState.value = current.copy(
-            trialPhase = ButtonRepairTrialPhase.SAVING,
-            notice = null,
-            conflictKind = null
-        )
-
-        operationScope.launch {
-            try {
-                withContext(NonCancellable) {
-                    if (repository != null) {
-                        repository.repairStaticButtonChecked(
-                            remoteId = remoteId,
-                            buttonId = buttonId,
-                            expectedOriginalButton = originalSnapshot,
-                            replacement = replacement
-                        )
-                    } else {
-                        val latest = _manualProfile.value
-                            ?: throw ButtonRepairConflictException(
-                                kind = ButtonRepairConflictKind.REMOTE_DELETED,
-                                uiText = UiText.Resource(R.string.button_repair_conflict_remote_deleted)
-                            )
-                        _manualProfile.value = latest.withRepairedStaticButton(
-                            buttonId = buttonId,
-                            expectedOriginalButton = originalSnapshot,
-                            replacement = replacement
-                        )
-                    }
-                }
-                if (sessionId == repairSessionId) {
-                    repairLookupJob?.cancel()
-                    repairLookupJob = null
-                    repairTrialPressCounts.clear()
-                    _repairState.value = ButtonRepairUiState()
-                    onSaved()
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: ButtonRepairConflictException) {
-                if (sessionId == repairSessionId && _repairState.value.isOpen) {
-                    _repairState.value = _repairState.value.copy(
-                        trialPhase = ButtonRepairTrialPhase.CONFLICT,
-                        conflictKind = e.kind,
-                        notice = e.uiText
-                    )
-                }
-            } catch (e: Exception) {
-                if (sessionId == repairSessionId && _repairState.value.isOpen) {
-                    val appError = e.toAppError(R.string.msg_storage_unavailable)
-                        .wrapped(R.string.button_repair_save_failed)
-                    _repairState.value = _repairState.value.copy(
-                        trialPhase = ButtonRepairTrialPhase.SAVE_FAILED,
-                        notice = appError.message
-                    )
-                }
-            }
-        }
-    }
-
-    fun openRepairLearningCapture() {
-        val current = _repairState.value
-        if (!current.isOpen || current.isBusy || current.trialPhase == ButtonRepairTrialPhase.CONFLICT) return
-        if (!hasPhysicalIrReceiver(learnerType.value, isLearnerAvailable.value)) {
-            _repairState.value = current.copy(
-                notice = UiText.Resource(
-                    if (isLearnerForceMock.value) R.string.button_repair_receiver_demo_active
-                    else R.string.button_repair_no_receiver_title
-                )
-            )
-            return
-        }
-        _repairState.value = current.copy(
-            isLearningCaptureOpen = true,
-            notice = null
-        )
-    }
-
-    fun closeRepairLearningCapture() {
-        learnerManager?.cancel()
-        val current = _repairState.value
-        if (current.isOpen && current.isLearningCaptureOpen) {
-            _repairState.value = current.copy(isLearningCaptureOpen = false)
-        }
-    }
-
-    fun acceptRepairLearnedSignal(signal: IrSignal.Raw) {
-        val current = _repairState.value
-        if (!current.isOpen) return
-        if (signal.isDemo) {
-            _repairState.value = current.copy(
-                isLearningCaptureOpen = false,
-                notice = UiText.Resource(R.string.learning_demo_preview)
-            )
-            return
-        }
-        val payload = StaticButtonSignalPayload.fromLearnedSignal(signal)
-        if (payload == null) {
-            _repairState.value = current.copy(
-                isLearningCaptureOpen = false,
-                notice = UiText.Resource(R.string.msg_pulses_invalid)
-            )
-            return
-        }
-        val learnedOption = ButtonRepairOption(
-            optionId = REPAIR_LEARNED_OPTION_ID,
-            sourceKind = ButtonRepairSourceKind.LEARNED_CAPTURE,
-            signalPayload = payload
-        )
-        _repairState.value = current.copy(
-            isLearningCaptureOpen = false,
-            learnedOption = learnedOption,
-            selectedOptionId = REPAIR_LEARNED_OPTION_ID,
-            trialPhase = ButtonRepairTrialPhase.IDLE,
-            confirmedRealTrialOptionId = null,
-            notice = UiText.Resource(R.string.button_repair_learned_ready_to_test),
-            conflictKind = null
-        )
-    }
-
     fun refreshIrReceiver() {
         val manager = learnerManager ?: return
         viewModelScope.launch(Dispatchers.IO) {
@@ -2003,19 +886,6 @@ class RemoteControlViewModel(
         viewModelScope.launch(Dispatchers.IO) {
             manager.scanUsbDevices()
         }
-    }
-
-    fun cancelButtonRepair() {
-        if (_repairState.value.isLearningCaptureOpen) {
-            learnerManager?.cancel()
-        }
-        repairSessionId++
-        repairLookupJob?.cancel()
-        repairLookupJob = null
-        repairBrandSearchJob?.cancel()
-        repairBrandSearchJob = null
-        repairTrialPressCounts.clear()
-        _repairState.value = ButtonRepairUiState()
     }
 
     companion object {

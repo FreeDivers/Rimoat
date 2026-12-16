@@ -61,7 +61,8 @@ fun SerialIrSettingsDialog(manager: IrTransmitterManager, onDismiss: () -> Unit)
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun SerialIrSettingsForm(
+@androidx.annotation.VisibleForTesting
+fun SerialIrSettingsForm(
     saved: SerialIrSettings,
     devices: List<SerialDeviceOption>,
     onRequestPermission: (String) -> Unit,

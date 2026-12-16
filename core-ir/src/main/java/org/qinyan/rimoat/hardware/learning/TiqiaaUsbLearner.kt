@@ -90,9 +90,8 @@ class TiqiaaUsbLearner private constructor(
 
     override suspend fun startLearning(timeoutSeconds: Int): Result<IrSignal.Raw> = withContext(Dispatchers.IO) {
         if (closed.get() || !_isAvailable.value) {
-            val err = AppStrings.get(R.string.msg_tiqiaa_closed)
-            _state.value = LearningState.Error(err)
-            return@withContext Result.failure(IllegalStateException(err))
+            _state.value = LearningState.Error(reason = LearningErrorReason.TIQIAA_CLOSED)
+            return@withContext Result.failure(IllegalStateException(AppStrings.get(R.string.msg_tiqiaa_closed)))
         }
 
         cancelled.set(false)
@@ -107,9 +106,8 @@ class TiqiaaUsbLearner private constructor(
                 if (!drained) drained = connection.bulkTransfer(inEndpoint, staleBuffer, staleBuffer.size, 10) <= 0
             }
             if (!drained) {
-                val error = AppStrings.get(R.string.msg_tview_stale_data)
-                _state.value = LearningState.Error(error)
-                return@withContext Result.failure(IOException(error))
+                _state.value = LearningState.Error(reason = LearningErrorReason.TVIEW_STALE_DATA)
+                return@withContext Result.failure(IOException(AppStrings.get(R.string.msg_tview_stale_data)))
             }
 
             // 1. Send Mode 2 ('R' = Learn mode)
@@ -119,12 +117,17 @@ class TiqiaaUsbLearner private constructor(
                 currentCoroutineContext().ensureActive()
                 val rc = connection.bulkTransfer(outEndpoint, chunk, chunk.size, 400)
                 if (rc != chunk.size) {
-                    val err = if (closed.get() || !_isAvailable.value) {
+                    val reason = if (closed.get() || !_isAvailable.value) {
+                        LearningErrorReason.USB_DISCONNECTED
+                    } else {
+                        LearningErrorReason.TIQIAA_LEARN_START_FAILED
+                    }
+                    val err = if (reason == LearningErrorReason.USB_DISCONNECTED) {
                         AppStrings.get(R.string.msg_usb_disconnected)
                     } else {
                         AppStrings.get(R.string.msg_tiqiaa_learn_start_failed)
                     }
-                    _state.value = LearningState.Error(err)
+                    _state.value = LearningState.Error(reason = reason)
                     return@withContext Result.failure(IOException(err))
                 }
             }
@@ -167,9 +170,8 @@ class TiqiaaUsbLearner private constructor(
             }
 
             if (closed.get() || !_isAvailable.value) {
-                val err = AppStrings.get(R.string.msg_usb_disconnected)
-                _state.value = LearningState.Error(err)
-                return@withContext Result.failure(IOException(err))
+                _state.value = LearningState.Error(reason = LearningErrorReason.USB_DISCONNECTED)
+                return@withContext Result.failure(IOException(AppStrings.get(R.string.msg_usb_disconnected)))
             }
 
             if (cancelled.get()) {

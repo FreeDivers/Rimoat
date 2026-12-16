@@ -529,7 +529,8 @@ object RemoteBackupCodec {
         ).toByteArray(Charsets.UTF_8).size
 
     // Internal snapshots cover the entire local library, not a single external import.
-    internal fun encodeRecoverySnapshot(backup: RemoteBackup): String =
+    @androidx.annotation.VisibleForTesting
+    fun encodeRecoverySnapshot(backup: RemoteBackup): String =
         snapshotJson.encodeToString(RemoteBackup.serializer(), backup)
 
     internal fun decodeRecoverySnapshot(text: String): RemoteBackup =

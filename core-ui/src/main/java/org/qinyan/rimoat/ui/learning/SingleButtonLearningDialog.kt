@@ -79,8 +79,10 @@ import org.qinyan.rimoat.hardware.IrTransmitterManager
 import org.qinyan.rimoat.hardware.learning.IrLearnerManager
 import org.qinyan.rimoat.hardware.learning.IrSignalSanitizer
 import org.qinyan.rimoat.hardware.learning.LearnerType
+import org.qinyan.rimoat.hardware.learning.LearningErrorReason
 import org.qinyan.rimoat.hardware.learning.LearningState
 import org.qinyan.rimoat.hardware.learning.LearningTimeoutException
+import org.qinyan.rimoat.i18n.toUiText
 import org.qinyan.rimoat.ui.HapticHelper
 import kotlinx.coroutines.launch
 
@@ -237,7 +239,7 @@ fun SingleButtonLearningDialog(
                 errorMessage = null
             )
             else -> restoreCapturedOr(
-                fallbackState = LearningState.Error(message = "", cause = error),
+                fallbackState = LearningState.Error(reason = LearningErrorReason.UNKNOWN, cause = error),
                 previous = previous,
                 errorMessage = formatSingleButtonLearningError(error)
             )
@@ -504,8 +506,14 @@ fun SingleButtonLearningDialogContent(
                                 is LearningState.Timeout -> LearningDialogMessage(
                                     UiText.Resource(R.string.screen_no_valid_ir), error = true)
                                 is LearningState.Error -> LearningDialogMessage(
-                                    learningErrorMessage ?: visibleState.cause?.let(::formatSingleButtonLearningError)
-                                        ?: UiText.Resource(R.string.screen_learn_failed), error = true)
+                                    learningErrorMessage
+                                        ?: visibleState.takeIf {
+                                            it.reason != LearningErrorReason.UNKNOWN || !it.customMessage.isNullOrBlank()
+                                        }?.toUiText()
+                                        ?: visibleState.cause?.let(::formatSingleButtonLearningError)
+                                        ?: UiText.Resource(R.string.screen_learn_failed),
+                                    error = true
+                                )
                             }
                         }
                     }
@@ -581,7 +589,8 @@ fun isLearningTimeout(
         error is kotlinx.coroutines.TimeoutCancellationException ||
         observedStates.any { it is LearningState.Timeout }
 
-internal fun formatSingleButtonLearningError(error: Throwable): UiText {
+@androidx.annotation.VisibleForTesting
+fun formatSingleButtonLearningError(error: Throwable): UiText {
     val mapped = error.toAppError(R.string.screen_learn_failed)
     return if (mapped.message == UiText.Resource(R.string.screen_learn_failed)) {
         mapped.message

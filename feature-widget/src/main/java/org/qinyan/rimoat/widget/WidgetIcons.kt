@@ -53,7 +53,8 @@ internal fun widgetImage(vector: ImageVector): ImageProvider {
     return ImageProvider(checkNotNull(rendered))
 }
 
-internal fun widgetCommandVector(profile: RemoteProfile?, command: WidgetCommand, state: WidgetSnapshot, context: Context? = null): ImageVector {
+@androidx.annotation.VisibleForTesting
+fun widgetCommandVector(profile: RemoteProfile?, command: WidgetCommand, state: WidgetSnapshot, context: Context? = null): ImageVector {
     val action = widgetAcAction(profile, command)
     val learnedButton = profile?.buttons?.firstOrNull { it.id == command.id }?.isLearned == true
     if (profile?.isWidgetDynamicAc == true && action != null && !learnedButton) {

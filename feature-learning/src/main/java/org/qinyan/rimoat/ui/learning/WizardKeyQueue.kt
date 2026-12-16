@@ -4,7 +4,8 @@ import org.qinyan.rimoat.data.ApplianceType
 import org.qinyan.rimoat.i18n.R
 import org.qinyan.rimoat.i18n.UiText
 
-internal fun CustomRemoteWizardUiState.withApplianceType(
+@androidx.annotation.VisibleForTesting
+fun CustomRemoteWizardUiState.withApplianceType(
     type: ApplianceType,
     keepLearnedKeys: Boolean
 ): CustomRemoteWizardUiState {

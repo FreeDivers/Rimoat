@@ -31,7 +31,8 @@ internal val LocalWidgetFeedback = staticCompositionLocalOf<WidgetFeedback?> { n
 
 @android.annotation.SuppressLint("LocalContextConfigurationRead")
 @Composable
-internal fun RemoteWidgetContent(kind: WidgetKind, widgetId: Int, snapshot: WidgetSnapshot, feedback: WidgetFeedback?) {
+@androidx.annotation.VisibleForTesting
+fun RemoteWidgetContent(kind: WidgetKind, widgetId: Int, snapshot: WidgetSnapshot, feedback: WidgetFeedback?) {
     val sourceContext = LocalContext.current
     // Glance provides its own LocalContext, but no Compose UI LocalConfiguration.
     // Snapshot localeTags triggers recomposition when the application locale changes.

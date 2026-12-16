@@ -7,12 +7,14 @@ import org.qinyan.rimoat.i18n.AppStrings
 import org.qinyan.rimoat.hardware.IrSignal
 
 /** The native implementation serializes access to the original encoder's global buffer. */
-internal object NativeAcEncoder {
+@androidx.annotation.VisibleForTesting
+object NativeAcEncoder {
     private const val TAG = "NativeAcEncoder"
     private const val LIBRARY_NAME = "rimoat_encoder"
 
     @Volatile
-    internal var lastLoadDiagnostic: String? = null
+    @androidx.annotation.VisibleForTesting
+    var lastLoadDiagnostic: String? = null
         private set
 
     private val loaded: Boolean by lazy {

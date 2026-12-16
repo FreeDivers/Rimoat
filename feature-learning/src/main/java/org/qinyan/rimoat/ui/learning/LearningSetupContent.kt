@@ -27,7 +27,8 @@ import org.qinyan.rimoat.ui.theme.Spacing
 
 /** Step 1: Appliance type picker grid; tapping a category immediately starts learning. */
 @Composable
-internal fun LearningSetupContent(
+@androidx.annotation.VisibleForTesting
+fun LearningSetupContent(
     page: CustomRemoteWizardUiState,
     onCategory: (ApplianceType) -> Unit,
     modifier: Modifier = Modifier,

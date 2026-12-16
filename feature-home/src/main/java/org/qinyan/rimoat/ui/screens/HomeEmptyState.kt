@@ -114,7 +114,8 @@ internal fun EmptyStateView(
 }
 
 @Composable
-internal fun HomeFirstUseEmptyState(
+@androidx.annotation.VisibleForTesting
+fun HomeFirstUseEmptyState(
     hardwareState: HomeHardwareState,
     wide: Boolean,
     actionsEnabled: Boolean,

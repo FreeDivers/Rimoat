@@ -93,7 +93,8 @@ import org.qinyan.rimoat.ui.theme.ProvideStandardMotionScheme
  * TV, Set-Top Box, IPTV, and Streaming Box Layout:
  * Power/Source/Mute -> D-Pad -> Back/Home/Menu -> Vol & Ch -> Subtype Quick Card -> Collapsible Number Pad
  */
-internal fun LazyListScope.tvRemoteItems(
+@androidx.annotation.VisibleForTesting
+fun LazyListScope.tvRemoteItems(
     profile: RemoteProfile,
     onSendButton: (RemoteButton) -> Unit,
     onLearnButton: ((RemoteButton) -> Unit)? = null,

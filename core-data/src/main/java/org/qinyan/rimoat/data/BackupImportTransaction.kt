@@ -2,11 +2,11 @@ package org.qinyan.rimoat.data
 
 import android.content.Context
 import androidx.room.withTransaction
-import org.qinyan.rimoat.data.db.RemoteEntityMapper
 import org.qinyan.rimoat.data.db.RimoatDatabase
-import org.qinyan.rimoat.data.db.RoomEntity
 import org.qinyan.rimoat.data.db.StorageMetaEntity
-import org.qinyan.rimoat.data.db.materializeRow
+import org.qinyan.rimoat.data.db.insertNewRoomsIfAbsent
+import org.qinyan.rimoat.data.db.loadProfileById
+import org.qinyan.rimoat.data.db.upsertAllRemotesWithButtons
 import org.qinyan.rimoat.i18n.R
 import org.qinyan.rimoat.i18n.checkUiText
 
@@ -27,32 +27,23 @@ internal suspend fun RimoatDatabase.commitBackupImport(
     currentPreferences: PortablePreferences,
     transactionId: String? = null
 ): CommittedBackupImport {
-    val entities = planned.map(RemoteEntityMapper::toEntity)
     val roomsToInsert = (rooms + planned.map { it.room })
         .filter { it.isNotBlank() }
         .distinct()
-        .map { RoomEntity(name = it) }
     var preferencesWritten = false
     try {
         return withTransaction {
-            if (entities.isNotEmpty()) {
+            if (planned.isNotEmpty()) {
                 // Another writer may have created a destination while the snapshot was prepared.
                 val currentIds = remoteDao().getAllIds().toSet()
                 checkUiText(
-                    entities.all { (it.id in existingIds) == (it.id in currentIds) },
+                    planned.all { (it.id in existingIds) == (it.id in currentIds) },
                     R.string.backup_import_conflict_changed
                 )
-                remoteDao().upsertAll(entities)
+                upsertAllRemotesWithButtons(planned)
             }
-            val addedRooms = if (roomsToInsert.isEmpty()) {
-                emptyList()
-            } else {
-                val results = roomDao().insertIgnoreAll(roomsToInsert)
-                roomsToInsert.zip(results).mapNotNull { (entity, rowId) ->
-                    entity.name.takeIf { rowId != -1L }
-                }
-            }
-            if (transactionId != null && (entities.isNotEmpty() || addedRooms.isNotEmpty() || preferences != null)) {
+            val addedRooms = roomDao().insertNewRoomsIfAbsent(roomsToInsert)
+            if (transactionId != null && (planned.isNotEmpty() || addedRooms.isNotEmpty() || preferences != null)) {
                 storageMetaDao().put(
                     StorageMetaEntity(
                         key = LAST_IMPORT_UNDO_META_KEY,
@@ -88,12 +79,10 @@ internal suspend fun RimoatDatabase.commitBackupImportUndo(
     plan: BackupImportUndoPreview.Ready,
     currentPreferences: PortablePreferences
 ): List<String> {
-    val restoreEntities = plan.remotesToRestore.map(RemoteEntityMapper::toEntity)
     val restoredRooms = plan.remotesToRestore
         .map { it.room }
         .filter { it.isNotBlank() }
         .distinct()
-        .map { RoomEntity(name = it) }
     val prefsToRestore = plan.preferencesToRestore?.takeIf { it.hasAny() }
     var preferencesWritten = false
     try {
@@ -107,29 +96,27 @@ internal suspend fun RimoatDatabase.commitBackupImportUndo(
             // Re-verify every affected remote against the committed post-import fingerprint before mutating.
             for (restoreProfile in plan.remotesToRestore) {
                 val expectedFp = plan.expectedCommittedFingerprints[restoreProfile.id]
-                val row = remoteDao().getChunkedRowById(restoreProfile.id)
-                checkUiText(row != null && expectedFp != null, R.string.backup_undo_state_changed)
-                val currentProfile = RemoteEntityMapper.toProfile(remoteDao().materializeRow(checkNotNull(row)))
+                val currentProfile = loadProfileById(restoreProfile.id)
+                checkUiText(currentProfile != null && expectedFp != null, R.string.backup_undo_state_changed)
                 checkUiText(
-                    RemoteBackupCodec.profileUndoFingerprint(currentProfile) == expectedFp,
+                    RemoteBackupCodec.profileUndoFingerprint(checkNotNull(currentProfile)) == expectedFp,
                     R.string.backup_undo_state_changed
                 )
             }
             for (addedEntry in plan.remotesToRemove) {
-                val row = remoteDao().getChunkedRowById(addedEntry.id)
-                checkUiText(row != null, R.string.backup_undo_state_changed)
-                val currentProfile = RemoteEntityMapper.toProfile(remoteDao().materializeRow(checkNotNull(row)))
+                val currentProfile = loadProfileById(addedEntry.id)
+                checkUiText(currentProfile != null, R.string.backup_undo_state_changed)
                 checkUiText(
-                    RemoteBackupCodec.profileUndoFingerprint(currentProfile) == addedEntry.committedFingerprint,
+                    RemoteBackupCodec.profileUndoFingerprint(checkNotNull(currentProfile)) == addedEntry.committedFingerprint,
                     R.string.backup_undo_state_changed
                 )
             }
 
-            if (restoreEntities.isNotEmpty()) {
-                remoteDao().upsertAll(restoreEntities)
+            if (plan.remotesToRestore.isNotEmpty()) {
+                upsertAllRemotesWithButtons(plan.remotesToRestore)
             }
             if (restoredRooms.isNotEmpty()) {
-                roomDao().insertIgnoreAll(restoredRooms)
+                roomDao().insertNewRoomsIfAbsent(restoredRooms)
             }
             for (addedEntry in plan.remotesToRemove) {
                 val deleted = remoteDao().deleteById(addedEntry.id)
@@ -138,7 +125,7 @@ internal suspend fun RimoatDatabase.commitBackupImportUndo(
 
             val removedRooms = mutableListOf<String>()
             if (plan.roomsToRemove.isNotEmpty()) {
-                val stillUsedRooms = remoteDao().getAllChunkedRows()
+                val stillUsedRooms = remoteDao().getAll()
                     .mapNotNull { it.room.takeIf(String::isNotBlank) }
                     .toSet()
                 for (roomName in plan.roomsToRemove) {

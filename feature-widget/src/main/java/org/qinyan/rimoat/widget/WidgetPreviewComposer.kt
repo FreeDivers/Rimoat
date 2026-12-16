@@ -26,7 +26,8 @@ import kotlinx.coroutines.withTimeout
  * Requests therefore live in an application-lifetime scope and are cached, so closing the page
  * never interrupts a composition that already started.
  */
-internal object WidgetPreviewComposer {
+@androidx.annotation.VisibleForTesting
+object WidgetPreviewComposer {
     private const val COMPOSE_TIMEOUT_MS = 20_000L
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val lock = Mutex()

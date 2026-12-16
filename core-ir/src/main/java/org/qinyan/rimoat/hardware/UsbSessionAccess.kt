@@ -8,12 +8,14 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** Holder of an idle USB transmit session that must yield before learning or on detach. */
-internal interface UsbKeepAliveHolder {
+@androidx.annotation.VisibleForTesting
+interface UsbKeepAliveHolder {
     fun releaseKeepAlive(deviceName: String? = null)
 }
 
 /** Learning and transmission must never claim the same dongle simultaneously. */
-internal object UsbSessionAccess {
+@androidx.annotation.VisibleForTesting
+object UsbSessionAccess {
     val mutex = Mutex()
     class LearningSession {
         val released = CompletableDeferred<Unit>()

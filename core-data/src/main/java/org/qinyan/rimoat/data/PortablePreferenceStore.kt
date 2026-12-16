@@ -3,7 +3,8 @@ package org.qinyan.rimoat.data
 import android.content.Context
 
 /** Explicit allow-list. Never enumerate or copy Android or hardware preferences. */
-internal object PortablePreferenceStore {
+@androidx.annotation.VisibleForTesting
+object PortablePreferenceStore {
     private const val THEME_PREFS_NAME = "rimoat_theme_prefs"
     private const val TOUCHPAD_PREFS_NAME = "rimoat_touchpad_prefs"
     private const val KEY_TOUCHPAD_ENABLED_IDS = "touchpad_enabled_remote_ids"

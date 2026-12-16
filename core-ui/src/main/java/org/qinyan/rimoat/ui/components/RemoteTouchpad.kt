@@ -457,4 +457,5 @@ private fun List<PointerInputChange>.centroid(): Offset {
     return Offset(x / size, y / size)
 }
 
-internal const val TOUCHPAD_TEST_TAG = "remote_touchpad"
+@androidx.annotation.VisibleForTesting
+const val TOUCHPAD_TEST_TAG = "remote_touchpad"

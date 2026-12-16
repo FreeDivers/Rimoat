@@ -116,8 +116,7 @@ class MockIrLearner : IrLearner {
                                         Result.success(signal)
                                     }
                                     SimulationMode.ERROR -> {
-                                        val err = AppStrings.get(R.string.msg_mock_failure)
-                                        _state.value = LearningState.Error(err)
+                                        _state.value = LearningState.Error(reason = LearningErrorReason.MOCK_FAILURE)
                                         Result.failure(UiTextException(UiText.Resource(R.string.msg_mock_failure)))
                                     }
                                     SimulationMode.TIMEOUT -> {

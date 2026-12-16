@@ -163,14 +163,24 @@ class DirectionIdMigrationTest {
             assertEquals(123L, loaded.updatedAt)
             assertFalse("Migrated legacy remote JSON should be deleted after commit", file.exists())
 
-            fun readPersistedRow(id: String): Triple<Long, String, String> =
-                repository.openDatabaseForTest().openHelper.readableDatabase.query(
-                    "SELECT updatedAt, buttonsJson, panelLayoutJson FROM remotes WHERE id = ?",
+            fun readPersistedRow(id: String): Triple<Long, List<String>, String> {
+                val db = repository.openDatabaseForTest().openHelper.readableDatabase
+                val (updatedAt, layoutJson) = db.query(
+                    "SELECT updatedAt, panelLayoutJson FROM remotes WHERE id = ?",
                     arrayOf<Any>(id)
                 ).use { cursor ->
                     assertTrue("Expected migrated remote row in Room", cursor.moveToFirst())
-                    Triple(cursor.getLong(0), cursor.getString(1), cursor.getString(2))
+                    cursor.getLong(0) to cursor.getString(1)
                 }
+                val buttonIds = mutableListOf<String>()
+                db.query(
+                    "SELECT buttonId FROM remote_buttons WHERE remoteId = ? ORDER BY sortOrder ASC",
+                    arrayOf<Any>(id)
+                ).use { cursor ->
+                    while (cursor.moveToNext()) buttonIds += cursor.getString(0)
+                }
+                return Triple(updatedAt, buttonIds, layoutJson)
+            }
 
             val rowAfterFirstLoad = readPersistedRow("repo_tv")
             assertEquals(123L, rowAfterFirstLoad.first)

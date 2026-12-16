@@ -23,7 +23,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CoroutineScope
 
-internal class PairingTestSession(
+@androidx.annotation.VisibleForTesting
+class PairingTestSession(
     private val scope: CoroutineScope,
     private val uiState: MutableStateFlow<AddRemoteUiState>,
     private val transmitterManager: IrTransmitterManager,

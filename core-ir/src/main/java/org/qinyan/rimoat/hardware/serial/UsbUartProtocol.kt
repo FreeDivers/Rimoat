@@ -11,7 +11,8 @@ import kotlin.math.abs
 object UsbUartProtocol {
     fun isSerialDevice(device: UsbDevice): Boolean = probe(device) != null
 
-    internal fun probe(device: UsbDevice) = runCatching {
+    @androidx.annotation.VisibleForTesting
+    fun probe(device: UsbDevice) = runCatching {
         if ((device.vendorId == 0x10C4 || device.vendorId == 0x045E) && device.productId == 0x8468) null
         else UsbSerialProber.getDefaultProber().probeDevice(device)
     }.getOrNull()

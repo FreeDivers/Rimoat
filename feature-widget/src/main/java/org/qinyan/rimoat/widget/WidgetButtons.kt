@@ -17,7 +17,8 @@ import org.qinyan.rimoat.data.*
 import org.qinyan.rimoat.ui.components.controlAppearance
 
 @Composable
-internal fun MoreControls(remoteId: String = "", nested: Boolean = false) {
+@androidx.annotation.VisibleForTesting
+fun MoreControls(remoteId: String = "", nested: Boolean = false) {
     val controlSurface = if (nested) LocalWidgetSurfaces.current.nestedControl else LocalWidgetSurfaces.current.container
     CircleIconButton(widgetImage(Icons.Rounded.MoreHoriz), LocalContext.current.getString(R.string.widget_more_controls),
         actionStartActivity(remoteWidgetIntent(LocalContext.current, remoteId,

@@ -65,12 +65,12 @@ class RemoteBackupRegressionTest {
 
     private fun readRemoteRow(repo: RemoteRepository, id: String): List<Any?> {
         val db = repo.openDatabaseForTest().openHelper.writableDatabase
-        return db.query(
+        val remoteColumns = db.query(
             """
             SELECT id, name, brand, category, room, isFavorite, updatedAt, lastUsedAt, lastSentAt,
                    sourceRemoteId, acProtocolId, acSettingsJson, useStaticAcButtons,
                    verifiedFunctionsJson, catalogVersion, panelLayoutJson, applianceType,
-                   keySchemaVersion, brandIdx, buttonsJson
+                   keySchemaVersion, brandIdx
             FROM remotes
             WHERE id = ?
             """.trimIndent(),
@@ -81,6 +81,27 @@ class RemoteBackupRegressionTest {
                 if (cursor.isNull(index)) null else cursor.getString(index)
             }
         }
+        val buttonRows = db.query(
+            """
+            SELECT buttonId, sortOrder, label, iconName, row, col, spanCol, signalType, frequencyHz,
+                   rawPatternJson, necAddress, necCommand, necExtended, sourceKeyType, sourceSlot,
+                   alternateRawPatternJson, alternateFrequencyHz, isLearned, acAction, builtinLabel,
+                   buttonKey, catalogLabelJson, captureSource, matchConclusionJson
+            FROM remote_buttons
+            WHERE remoteId = ?
+            ORDER BY sortOrder ASC
+            """.trimIndent(),
+            arrayOf(id)
+        ).use { cursor ->
+            val rows = mutableListOf<List<String?>>()
+            while (cursor.moveToNext()) {
+                rows += List(cursor.columnCount) { index ->
+                    if (cursor.isNull(index)) null else cursor.getString(index)
+                }
+            }
+            rows
+        }
+        return remoteColumns + listOf(buttonRows)
     }
 
     private fun countTrashRow(repo: RemoteRepository, entryId: String): Int {
@@ -1143,7 +1164,7 @@ class RemoteBackupRegressionTest {
 
             // Corrupt one row directly in SQLite and reload so in-memory list only has the 2 healthy remotes.
             val db = sourceRepo.openDatabaseForTest().openHelper.writableDatabase
-            db.execSQL("UPDATE remotes SET buttonsJson = '{corrupt-json' WHERE id = ?", arrayOf(toCorrupt.id))
+            db.execSQL("UPDATE remotes SET panelLayoutJson = '{corrupt-json' WHERE id = ?", arrayOf(toCorrupt.id))
             sourceRepo.loadAllRemotes()
             assertEquals(setOf(healthyTv.id, healthyAc.id), sourceRepo.remotes.value.map { it.id }.toSet())
 

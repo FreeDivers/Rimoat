@@ -20,14 +20,16 @@ fun remoteFunctionGroup(button: RemoteButton): FunctionGroup = when (button.acAc
     else -> (button.key ?: button.acAction?.buttonKey)?.group ?: FunctionGroup.OTHER
 }
 
-internal sealed interface FunctionCard {
+@androidx.annotation.VisibleForTesting
+sealed interface FunctionCard {
     data class Single(val group: FunctionGroup, val buttons: List<RemoteButton>) : FunctionCard
     data class Merged(val groups: List<Pair<FunctionGroup, List<RemoteButton>>>) : FunctionCard
 }
 
 private const val SMALL_GROUP_THRESHOLD = 2
 
-internal fun buildFunctionCards(buttons: List<RemoteButton>): List<FunctionCard> {
+@androidx.annotation.VisibleForTesting
+fun buildFunctionCards(buttons: List<RemoteButton>): List<FunctionCard> {
     if (buttons.isEmpty()) return emptyList()
     val grouped: List<Pair<FunctionGroup, List<RemoteButton>>> =
         buttons.groupByTo(LinkedHashMap()) { remoteFunctionGroup(it) }.entries.map { it.key to it.value }

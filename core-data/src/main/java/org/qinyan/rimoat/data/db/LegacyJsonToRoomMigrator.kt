@@ -188,13 +188,12 @@ internal object LegacyJsonToRoomMigrator {
             .distinct()
             .sorted()
 
-        val remoteEntities = migratedRemotes.map(RemoteEntityMapper::toEntity)
         val roomEntities = mergedRooms.map { RoomEntity(name = it) }
         val uniqueCleanupPaths = cleanupPaths.distinct()
 
         database.withTransaction {
-            if (remoteEntities.isNotEmpty()) {
-                database.remoteDao().upsertAll(remoteEntities)
+            if (migratedRemotes.isNotEmpty()) {
+                database.upsertAllRemotesWithButtons(migratedRemotes)
             }
             if (migratedTrash.isNotEmpty()) {
                 database.trashRemoteDao().insertIgnoreAll(migratedTrash)
@@ -203,9 +202,9 @@ internal object LegacyJsonToRoomMigrator {
                 database.roomDao().insertIgnoreAll(roomEntities)
             }
 
-            val committedRemotes = database.remoteDao().countByIds(remoteEntities.map { it.id })
-            check(committedRemotes == remoteEntities.size) {
-                "Migrated remote count mismatch: expected ${remoteEntities.size}, found $committedRemotes"
+            val committedRemotes = database.remoteDao().countByIds(migratedRemotes.map { it.id })
+            check(committedRemotes == migratedRemotes.size) {
+                "Migrated remote count mismatch: expected ${migratedRemotes.size}, found $committedRemotes"
             }
             val committedTrash = database.trashRemoteDao().countByEntryIds(migratedTrash.map { it.entryId })
             check(committedTrash == migratedTrash.size) {
