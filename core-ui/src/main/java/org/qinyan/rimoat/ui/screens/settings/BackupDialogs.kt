@@ -16,10 +16,12 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -32,6 +34,7 @@ import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.MeetingRoom
 import androidx.compose.material.icons.rounded.SettingsInputAntenna
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialogDefaults
@@ -59,6 +62,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -103,63 +107,265 @@ enum class RemoteExportFormat {
     FLIPPER_IR
 }
 
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun RemoteExportFormatDialog(
     onDismiss: () -> Unit,
     onConfirm: (RemoteExportFormat) -> Unit,
-    initialFormat: RemoteExportFormat = RemoteExportFormat.RIMOAT_JSON
+    initialFormat: RemoteExportFormat = RemoteExportFormat.RIMOAT_JSON,
+    onDirectShare: ((RemoteExportFormat) -> Unit)? = null,
+    flipperIrEnabled: Boolean = true,
+    flipperIrDisabledReason: String? = null,
+    busy: Boolean = false
 ) {
-    var selectedFormat by rememberSaveable { mutableStateOf(initialFormat) }
-    MotionAlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.migration_export_format_title)) },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .selectableGroup(),
-                verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap)
-            ) {
-                ExpressiveSingleChoiceRow(
-                    title = stringResource(R.string.migration_export_format_json),
-                    description = stringResource(R.string.migration_export_format_json_desc),
-                    selected = selectedFormat == RemoteExportFormat.RIMOAT_JSON,
-                    onClick = { selectedFormat = RemoteExportFormat.RIMOAT_JSON },
-                    index = 0,
-                    count = 2,
-                    icon = Icons.Rounded.Description
-                )
-                ExpressiveSingleChoiceRow(
-                    title = stringResource(R.string.migration_export_format_flipper_ir),
-                    description = stringResource(R.string.migration_export_format_flipper_ir_desc),
-                    selected = selectedFormat == RemoteExportFormat.FLIPPER_IR,
-                    onClick = { selectedFormat = RemoteExportFormat.FLIPPER_IR },
-                    index = 1,
-                    count = 2,
-                    icon = Icons.Rounded.SettingsInputAntenna
-                )
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = { onConfirm(selectedFormat) },
-                modifier = Modifier.heightIn(min = 48.dp),
-                shapes = ButtonDefaults.shapes()
-            ) {
-                Text(stringResource(R.string.migration_export_confirm))
-            }
-        },
-        dismissButton = {
-            TextButton(
-                onClick = onDismiss,
-                modifier = Modifier.heightIn(min = 48.dp),
-                shapes = ButtonDefaults.shapes()
-            ) {
-                Text(stringResource(R.string.screen_cancel))
+    val colors = MaterialTheme.colorScheme
+    val initialSelection = if (!flipperIrEnabled && initialFormat == RemoteExportFormat.FLIPPER_IR) {
+        RemoteExportFormat.RIMOAT_JSON
+    } else {
+        initialFormat
+    }
+    var selectedFormat by rememberSaveable(flipperIrEnabled) { mutableStateOf(initialSelection) }
+    val effectiveFormat = if (!flipperIrEnabled && selectedFormat == RemoteExportFormat.FLIPPER_IR) {
+        RemoteExportFormat.RIMOAT_JSON
+    } else {
+        selectedFormat
+    }
+    val scrollState = rememberScrollState()
+    val flipperDescription = if (flipperIrEnabled) {
+        stringResource(R.string.migration_export_format_flipper_ir_desc)
+    } else {
+        flipperIrDisabledReason ?: stringResource(R.string.migration_ir_export_no_signals)
+    }
+
+    MotionBasicAlertDialog(onDismissRequest = { if (!busy) onDismiss() }, animateSize = false) {
+        Surface(shape = AlertDialogDefaults.shape, color = AlertDialogDefaults.containerColor) {
+            Column(Modifier.fillMaxWidth().heightIn(max = 640.dp)) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 24.dp, top = 24.dp, end = 24.dp, bottom = 12.dp)
+                ) {
+                    Text(
+                        text = stringResource(
+                            if (onDirectShare != null) R.string.home_share_dialog_title
+                            else R.string.migration_export_format_title
+                        ),
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = colors.onSurface,
+                        modifier = Modifier.semantics { heading() }
+                    )
+                }
+                ExportScrollBoundaryDivider(visible = { scrollState.canScrollBackward })
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .verticalScroll(scrollState)
+                        .padding(start = 24.dp, top = 4.dp, end = 24.dp, bottom = 12.dp)
+                        .selectableGroup(),
+                    verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap)
+                ) {
+                    ExpressiveSingleChoiceRow(
+                        title = stringResource(R.string.migration_export_format_json),
+                        description = stringResource(R.string.migration_export_format_json_desc),
+                        selected = effectiveFormat == RemoteExportFormat.RIMOAT_JSON,
+                        enabled = !busy,
+                        onClick = { selectedFormat = RemoteExportFormat.RIMOAT_JSON },
+                        index = 0,
+                        count = 2,
+                        icon = Icons.Rounded.Description,
+                        modifier = Modifier.testTag("export_format_json")
+                    )
+                    ExpressiveSingleChoiceRow(
+                        title = stringResource(R.string.migration_export_format_flipper_ir),
+                        description = flipperDescription,
+                        selected = flipperIrEnabled && effectiveFormat == RemoteExportFormat.FLIPPER_IR,
+                        enabled = !busy && flipperIrEnabled,
+                        onClick = { if (flipperIrEnabled) selectedFormat = RemoteExportFormat.FLIPPER_IR },
+                        index = 1,
+                        count = 2,
+                        icon = Icons.Rounded.SettingsInputAntenna,
+                        modifier = Modifier.testTag("export_format_flipper_ir")
+                    )
+                }
+                ExportScrollBoundaryDivider(visible = { scrollState.canScrollForward })
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 20.dp)
+                ) {
+                    ExpandSection(visible = busy) {
+                        Box(
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            LoadingIndicator(Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                        }
+                    }
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        TextButton(
+                            onClick = onDismiss,
+                            enabled = !busy,
+                            modifier = Modifier.heightIn(min = 48.dp),
+                            shapes = ButtonDefaults.shapes()
+                        ) {
+                            Text(stringResource(R.string.screen_cancel))
+                        }
+                        if (onDirectShare != null) {
+                            FilledTonalButton(
+                                onClick = { onConfirm(effectiveFormat) },
+                                enabled = !busy,
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("export_save_to_device_button"),
+                                shapes = ButtonDefaults.shapes()
+                            ) {
+                                Text(stringResource(R.string.home_share_save_to_device))
+                            }
+                            Button(
+                                onClick = { onDirectShare(effectiveFormat) },
+                                enabled = !busy,
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("export_direct_share_button"),
+                                shapes = ButtonDefaults.shapes()
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Share,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(ButtonDefaults.IconSize)
+                                )
+                                Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                                Text(
+                                    text = stringResource(
+                                        if (busy) R.string.home_share_direct_busy
+                                        else R.string.home_share_direct
+                                    ),
+                                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                                )
+                            }
+                        } else {
+                            Button(
+                                onClick = { onConfirm(effectiveFormat) },
+                                enabled = !busy,
+                                modifier = Modifier.heightIn(min = 48.dp),
+                                shapes = ButtonDefaults.shapes()
+                            ) {
+                                Text(stringResource(R.string.migration_export_confirm))
+                            }
+                        }
+                    }
+                }
             }
         }
-    )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun BackupExportActionDialog(
+    onDismiss: () -> Unit,
+    onDirectShare: () -> Unit,
+    onSaveToDevice: () -> Unit,
+    busy: Boolean = false
+) {
+    val colors = MaterialTheme.colorScheme
+    val scrollState = rememberScrollState()
+    MotionBasicAlertDialog(onDismissRequest = { if (!busy) onDismiss() }, animateSize = false) {
+        Surface(shape = AlertDialogDefaults.shape, color = AlertDialogDefaults.containerColor) {
+            Column(Modifier.fillMaxWidth().heightIn(max = 560.dp)) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 24.dp, top = 24.dp, end = 24.dp, bottom = 12.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.home_share_backup_dialog_title),
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = colors.onSurface,
+                        modifier = Modifier.semantics { heading() }
+                    )
+                }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .verticalScroll(scrollState)
+                        .padding(start = 24.dp, top = 4.dp, end = 24.dp, bottom = 12.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.home_share_backup_dialog_desc),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.onSurfaceVariant
+                    )
+                }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 20.dp)
+                ) {
+                    ExpandSection(visible = busy) {
+                        Box(
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            LoadingIndicator(Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                        }
+                    }
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        TextButton(
+                            onClick = onDismiss,
+                            enabled = !busy,
+                            modifier = Modifier.heightIn(min = 48.dp),
+                            shapes = ButtonDefaults.shapes()
+                        ) {
+                            Text(stringResource(R.string.screen_cancel))
+                        }
+                        FilledTonalButton(
+                            onClick = onSaveToDevice,
+                            enabled = !busy,
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("backup_export_save_to_device_button"),
+                            shapes = ButtonDefaults.shapes()
+                        ) {
+                            Text(stringResource(R.string.home_share_save_to_device))
+                        }
+                        Button(
+                            onClick = onDirectShare,
+                            enabled = !busy,
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("backup_export_direct_share_button"),
+                            shapes = ButtonDefaults.shapes()
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Share,
+                                contentDescription = null,
+                                modifier = Modifier.size(ButtonDefaults.IconSize)
+                            )
+                            Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                            Text(
+                                text = stringResource(
+                                    if (busy) R.string.home_share_direct_busy
+                                    else R.string.home_share_direct
+                                ),
+                                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -218,7 +424,8 @@ fun BackupExportResolutionDialog(
     busy: Boolean,
     onDismiss: () -> Unit,
     onExportOption: (BackupExportOption) -> Unit,
-    onReload: (() -> Unit)? = null
+    onReload: (() -> Unit)? = null,
+    onDirectShareOption: ((BackupExportOption) -> Unit)? = null
 ) {
     val context = LocalContext.current
     LocalConfiguration.current
@@ -493,19 +700,50 @@ fun BackupExportResolutionDialog(
                             }
                         }
                         if (options.isNotEmpty()) {
-                            Button(
-                                onClick = { selectedOption?.let(onExportOption) },
-                                enabled = !busy && selectedOption != null,
-                                modifier = Modifier.heightIn(min = 48.dp),
-                                shapes = ButtonDefaults.shapes()
-                            ) {
-                                Text(
-                                    text = stringResource(
-                                        if (busy) R.string.backup_export_busy
-                                        else R.string.migration_export_confirm
-                                    ),
-                                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
-                                )
+                            if (onDirectShareOption != null) {
+                                FilledTonalButton(
+                                    onClick = { selectedOption?.let(onExportOption) },
+                                    enabled = !busy && selectedOption != null,
+                                    modifier = Modifier.heightIn(min = 48.dp),
+                                    shapes = ButtonDefaults.shapes()
+                                ) {
+                                    Text(stringResource(R.string.home_share_save_to_device))
+                                }
+                                Button(
+                                    onClick = { selectedOption?.let(onDirectShareOption) },
+                                    enabled = !busy && selectedOption != null,
+                                    modifier = Modifier.heightIn(min = 48.dp),
+                                    shapes = ButtonDefaults.shapes()
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Share,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(ButtonDefaults.IconSize)
+                                    )
+                                    Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                                    Text(
+                                        text = stringResource(
+                                            if (busy) R.string.home_share_direct_busy
+                                            else R.string.home_share_direct
+                                        ),
+                                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                                    )
+                                }
+                            } else {
+                                Button(
+                                    onClick = { selectedOption?.let(onExportOption) },
+                                    enabled = !busy && selectedOption != null,
+                                    modifier = Modifier.heightIn(min = 48.dp),
+                                    shapes = ButtonDefaults.shapes()
+                                ) {
+                                    Text(
+                                        text = stringResource(
+                                            if (busy) R.string.backup_export_busy
+                                            else R.string.migration_export_confirm
+                                        ),
+                                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                                    )
+                                }
                             }
                         }
                     }

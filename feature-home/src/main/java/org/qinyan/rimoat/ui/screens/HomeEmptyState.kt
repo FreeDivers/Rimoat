@@ -92,6 +92,8 @@ internal fun EmptyStateView(
     hasSearchQuery: Boolean,
     actionsEnabled: Boolean,
     showAddAction: Boolean = true,
+    learningHardwareReady: Boolean = true,
+    learningUnavailableHint: UiText? = null
 ) {
     ExpressiveEmptyState(
         message = if (isSearch) {
@@ -122,6 +124,8 @@ internal fun EmptyStateView(
                         onMatchRemote = onMatchRemote,
                         onLearnRemote = onLearnRemote,
                         actionsEnabled = actionsEnabled,
+                        learningHardwareReady = learningHardwareReady,
+                        learningUnavailableHint = learningUnavailableHint,
                         modifier = Modifier.widthIn(max = HomeEmptyMaxContentWidth)
                     )
                 }
@@ -143,6 +147,8 @@ internal fun HomeFirstUseEmptyState(
     onHardwareAction: (HomeHardwareAction) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val learningHardwareReady = hardwareState.receive.isLearningHardwareReady
+    val learningUnavailableHint = hardwareState.receive.learningUnavailableHint()
     if (wide) {
         Row(
             modifier = modifier
@@ -173,6 +179,8 @@ internal fun HomeFirstUseEmptyState(
                     onRestoreBackup = onRestoreBackup,
                     actionsEnabled = actionsEnabled,
                     transferBusy = transferBusy,
+                    learningHardwareReady = learningHardwareReady,
+                    learningUnavailableHint = learningUnavailableHint,
                     modifier = Modifier
                         .widthIn(max = HomeEmptyMaxContentWidth)
                         .semantics {
@@ -236,6 +244,8 @@ internal fun HomeFirstUseEmptyState(
                 onRestoreBackup = onRestoreBackup,
                 actionsEnabled = actionsEnabled,
                 transferBusy = transferBusy,
+                learningHardwareReady = learningHardwareReady,
+                learningUnavailableHint = learningUnavailableHint,
                 modifier = Modifier
                     .widthIn(max = HomeEmptyMaxContentWidth)
                     .semantics {
@@ -588,6 +598,8 @@ private fun HomeFirstUseEntryActions(
     onRestoreBackup: () -> Unit,
     actionsEnabled: Boolean,
     transferBusy: Boolean,
+    learningHardwareReady: Boolean,
+    learningUnavailableHint: UiText?,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -599,6 +611,8 @@ private fun HomeFirstUseEntryActions(
             onMatchRemote = onMatchRemote,
             onLearnRemote = onLearnRemote,
             actionsEnabled = actionsEnabled,
+            learningHardwareReady = learningHardwareReady,
+            learningUnavailableHint = learningUnavailableHint,
             modifier = Modifier.fillMaxWidth()
         )
         TextButton(
@@ -629,6 +643,8 @@ private fun HomePrimaryDualActions(
     onMatchRemote: () -> Unit,
     onLearnRemote: () -> Unit,
     actionsEnabled: Boolean,
+    learningHardwareReady: Boolean = true,
+    learningUnavailableHint: UiText? = null,
     modifier: Modifier = Modifier
 ) {
     val matchLabel = stringResource(R.string.home_action_match_remote)
@@ -638,57 +654,112 @@ private fun HomePrimaryDualActions(
     val labelStyle = MaterialTheme.typography.labelLarge
     val matchWidth = textMeasurer.measure(AnnotatedString(matchLabel), labelStyle, maxLines = 1).size.width
     val learnWidth = textMeasurer.measure(AnnotatedString(learnLabel), labelStyle, maxLines = 1).size.width
-    BoxWithConstraints(
-        modifier = modifier.fillMaxWidth().testTag("home_empty_actions"),
-        contentAlignment = Alignment.Center
-    ) {
-        val buttonHorizontalChrome = 48.dp
-        val spacing = Spacing.medium
-        val neededSideBySide = with(density) { (matchWidth + learnWidth).toDp() } +
-            buttonHorizontalChrome * 2 + spacing
-        if (neededSideBySide <= maxWidth) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(spacing, Alignment.CenterHorizontally),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Button(
-                    onClick = onMatchRemote,
-                    enabled = actionsEnabled,
-                    modifier = Modifier.heightIn(min = 48.dp).testTag("home_empty_match_button"),
-                    shapes = ButtonDefaults.shapes()
-                ) {
-                    Text(matchLabel, textAlign = TextAlign.Center)
-                }
-                FilledTonalButton(
-                    onClick = onLearnRemote,
-                    enabled = actionsEnabled,
-                    modifier = Modifier.heightIn(min = 48.dp).testTag("home_empty_learn_button"),
-                    shapes = ButtonDefaults.shapes()
-                ) {
-                    Text(learnLabel, textAlign = TextAlign.Center)
-                }
-            }
-        } else {
+    StateSwap(
+        target = learningHardwareReady,
+        compact = true,
+        modifier = modifier.fillMaxWidth().testTag("home_empty_actions")
+    ) { receiverReady ->
+        if (!receiverReady) {
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(spacing)
+                verticalArrangement = Arrangement.spacedBy(Spacing.small)
             ) {
                 Button(
                     onClick = onMatchRemote,
                     enabled = actionsEnabled,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("home_empty_match_button"),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("home_empty_match_button"),
                     shapes = ButtonDefaults.shapes()
                 ) {
                     Text(matchLabel, textAlign = TextAlign.Center)
                 }
                 FilledTonalButton(
                     onClick = onLearnRemote,
-                    enabled = actionsEnabled,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("home_empty_learn_button"),
+                    enabled = false,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("home_empty_learn_button"),
                     shapes = ButtonDefaults.shapes()
                 ) {
+                    Icon(
+                        imageVector = Icons.Rounded.SensorsOff,
+                        contentDescription = null,
+                        modifier = Modifier.size(ButtonDefaults.IconSize)
+                    )
+                    Spacer(Modifier.width(ButtonDefaults.IconSpacing))
                     Text(learnLabel, textAlign = TextAlign.Center)
+                }
+                Text(
+                    text = learningUnavailableHint?.asString()
+                        ?: stringResource(R.string.home_learn_requires_receiver_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = Spacing.small)
+                        .semantics { liveRegion = LiveRegionMode.Polite }
+                        .testTag("home_empty_learn_hardware_hint")
+                )
+            }
+        } else {
+            BoxWithConstraints(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.Center
+            ) {
+                val buttonHorizontalChrome = 48.dp
+                val spacing = Spacing.medium
+                val neededSideBySide = with(density) { (matchWidth + learnWidth).toDp() } +
+                    buttonHorizontalChrome * 2 + spacing
+                if (neededSideBySide <= maxWidth) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(spacing, Alignment.CenterHorizontally),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Button(
+                            onClick = onMatchRemote,
+                            enabled = actionsEnabled,
+                            modifier = Modifier.heightIn(min = 48.dp).testTag("home_empty_match_button"),
+                            shapes = ButtonDefaults.shapes()
+                        ) {
+                            Text(matchLabel, textAlign = TextAlign.Center)
+                        }
+                        FilledTonalButton(
+                            onClick = onLearnRemote,
+                            enabled = actionsEnabled,
+                            modifier = Modifier.heightIn(min = 48.dp).testTag("home_empty_learn_button"),
+                            shapes = ButtonDefaults.shapes()
+                        ) {
+                            Text(learnLabel, textAlign = TextAlign.Center)
+                        }
+                    }
+                } else {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(spacing)
+                    ) {
+                        Button(
+                            onClick = onMatchRemote,
+                            enabled = actionsEnabled,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("home_empty_match_button"),
+                            shapes = ButtonDefaults.shapes()
+                        ) {
+                            Text(matchLabel, textAlign = TextAlign.Center)
+                        }
+                        FilledTonalButton(
+                            onClick = onLearnRemote,
+                            enabled = actionsEnabled,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("home_empty_learn_button"),
+                            shapes = ButtonDefaults.shapes()
+                        ) {
+                            Text(learnLabel, textAlign = TextAlign.Center)
+                        }
+                    }
                 }
             }
         }

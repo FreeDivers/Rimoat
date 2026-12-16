@@ -11,22 +11,31 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Sensors
+import androidx.compose.material.icons.rounded.SensorsOff
 import androidx.compose.material.icons.rounded.SettingsRemote
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButtonMenu
 import androidx.compose.material3.FloatingActionButtonMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.ToggleFloatingActionButton
 import androidx.compose.material3.ToggleFloatingActionButtonDefaults
@@ -44,11 +53,15 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
+import org.qinyan.rimoat.i18n.UiText
+import org.qinyan.rimoat.i18n.asString
 import org.qinyan.rimoat.ui.motion.AppMotion
 import org.qinyan.rimoat.ui.motion.FadeVisibility
+import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.ui.unit.IntSize
 
@@ -65,7 +78,9 @@ internal fun BoxScope.HomeFabMenu(
     onExpandedChange: (Boolean) -> Unit,
     onSizeChange: (IntSize) -> Unit,
     onAddRemoteClick: () -> Unit,
-    onLearnRemoteClick: () -> Unit
+    onLearnRemoteClick: () -> Unit,
+    learningHardwareReady: Boolean = true,
+    learningUnavailableShortHint: UiText? = null
 ) {
     val motion = AppMotion.current
     val addRemoteLabel = stringResource(R.string.screen_add_remote)
@@ -147,17 +162,80 @@ internal fun BoxScope.HomeFabMenu(
                         },
                         text = { Text(stringResource(R.string.home_action_match_remote)) },
                         icon = { Icon(Icons.Rounded.SettingsRemote, contentDescription = null) },
+                        containerColor = if (learningHardwareReady) {
+                            MaterialTheme.colorScheme.primaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.primary
+                        },
+                        contentColor = if (learningHardwareReady) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onPrimary
+                        },
                         modifier = Modifier.testTag("home_fab_match_remote")
                     )
-                    FloatingActionButtonMenuItem(
-                        onClick = {
-                            onExpandedChange(false)
-                            onLearnRemoteClick()
-                        },
-                        text = { Text(stringResource(R.string.home_action_learn_remote)) },
-                        icon = { Icon(Icons.Rounded.Sensors, contentDescription = null) },
-                        modifier = Modifier.testTag("home_fab_learn_remote")
-                    )
+                    if (learningHardwareReady) {
+                        FloatingActionButtonMenuItem(
+                            onClick = {
+                                onExpandedChange(false)
+                                onLearnRemoteClick()
+                            },
+                            text = { Text(stringResource(R.string.home_action_learn_remote)) },
+                            icon = { Icon(Icons.Rounded.Sensors, contentDescription = null) },
+                            modifier = Modifier.testTag("home_fab_learn_remote")
+                        )
+                    } else {
+                        val hintText = learningUnavailableShortHint?.asString()
+                            ?: stringResource(R.string.home_learn_requires_receiver_short)
+                        val disabledContainer = if (ExpressiveSurface.isDark) {
+                            MaterialTheme.colorScheme.surfaceContainerHigh
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerLow
+                        }
+                        val disabledLabelColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
+                        val disabledHintColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
+                        Surface(
+                            onClick = {},
+                            enabled = false,
+                            shape = RoundedCornerShape(28.dp),
+                            color = disabledContainer,
+                            contentColor = disabledLabelColor,
+                            shadowElevation = 2.dp,
+                            modifier = Modifier
+                                .heightIn(min = 56.dp)
+                                .widthIn(max = 280.dp)
+                                .testTag("home_fab_learn_remote")
+                                .semantics(mergeDescendants = true) {
+                                    disabled()
+                                }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.SensorsOff,
+                                    contentDescription = null,
+                                    tint = disabledLabelColor,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = stringResource(R.string.home_action_learn_remote),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = disabledLabelColor
+                                    )
+                                    Text(
+                                        text = hintText,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = disabledHintColor,
+                                        modifier = Modifier.testTag("home_fab_learn_hardware_hint")
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

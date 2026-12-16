@@ -650,7 +650,21 @@ class HomeHardwareOnboardingRoborazziTest {
             }
             compose.waitForIdle()
 
-            // Entry 2: Learn remote -> navigates to learning wizard -> system Back returns to first-use empty home.
+            // Entry 2: Learn remote is disabled without receiving hardware, then immediately enabled when USB receiver is attached & authorized.
+            compose.onNodeWithTag("home_empty_learn_button").assertIsDisplayed().assertIsNotEnabled()
+            compose.onNodeWithTag("home_empty_learn_hardware_hint").assertIsDisplayed()
+
+            val tiqiaa = fakeTiqiaaDevice()
+            shadowUsb.devices[tiqiaa.deviceName] = tiqiaa
+            shadowUsb.permissions[tiqiaa.deviceName] = true
+            app.sendBroadcast(Intent(UsbManager.ACTION_USB_DEVICE_ATTACHED).setPackage(app.packageName))
+            compose.waitUntil(5_000) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                entry.learnerManager.learnerType.value == LearnerType.USB_TIQIAA &&
+                    compose.onAllNodesWithTag("home_empty_learn_hardware_hint").fetchSemanticsNodes().isEmpty()
+            }
+            compose.waitForIdle()
+
             compose.onNodeWithTag("home_empty_learn_button").assertIsDisplayed().performClick()
             compose.waitUntil(5_000) {
                 Shadows.shadowOf(Looper.getMainLooper()).idle()
@@ -661,6 +675,11 @@ class HomeHardwareOnboardingRoborazziTest {
                 Shadows.shadowOf(Looper.getMainLooper()).idle()
                 compose.onAllNodesWithTag("home_first_use_empty").fetchSemanticsNodes().isNotEmpty()
             }
+            compose.waitForIdle()
+
+            shadowUsb.devices.clear()
+            shadowUsb.permissions.clear()
+            app.sendBroadcast(Intent(UsbManager.ACTION_USB_DEVICE_DETACHED).setPackage(app.packageName))
             compose.waitForIdle()
 
             // Entry 3: Restore backup -> cancel returns cleanly to first-use empty home; confirm populates grid & navigates.

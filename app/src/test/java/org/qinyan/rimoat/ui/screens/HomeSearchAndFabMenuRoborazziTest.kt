@@ -27,7 +27,9 @@ import androidx.core.view.WindowInsetsCompat
 import kotlinx.coroutines.launch
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
@@ -250,16 +252,19 @@ class HomeSearchAndFabMenuRoborazziTest {
             2f
         )
 
-        // Expand and trigger Match & Learn callbacks.
+        // Expand and trigger Match callback; Learn stays disabled with hint when no IR receiver hardware is present.
         compose.onNodeWithTag("home_fab_toggle").performClick()
         compose.waitForIdle()
-        compose.onNodeWithTag("home_fab_match_remote").performClick()
+        compose.onNodeWithTag("home_fab_match_remote").assertIsEnabled().performClick()
         assertEquals(1, matchClicks)
 
         compose.onNodeWithTag("home_fab_toggle").performClick()
         compose.waitForIdle()
-        compose.onNodeWithTag("home_fab_learn_remote").performClick()
-        assertEquals(1, learnClicks)
+        compose.onNodeWithTag("home_fab_learn_remote").assertIsDisplayed().assertIsNotEnabled()
+        compose.onNodeWithTag("home_fab_learn_hardware_hint", useUnmergedTree = true).assertIsDisplayed()
+        assertEquals(0, learnClicks)
+        compose.onNodeWithTag("home_fab_menu_scrim").performClick()
+        compose.waitForIdle()
 
         compose.onNodeWithContentDescription(app.getString(R.string.screen_settings)).performClick()
         assertEquals(1, settingsClicks)
@@ -297,20 +302,20 @@ class HomeSearchAndFabMenuRoborazziTest {
         compose.onNodeWithTag("home_hardware_transmit_row").assertIsDisplayed()
         compose.onNodeWithTag("home_hardware_receive_row").assertIsDisplayed()
 
-        val matchNode = compose.onNodeWithTag("home_empty_match_button").assertIsDisplayed()
-        val learnNode = compose.onNodeWithTag("home_empty_learn_button").assertIsDisplayed()
+        val matchNode = compose.onNodeWithTag("home_empty_match_button").assertIsDisplayed().assertIsEnabled()
+        val learnNode = compose.onNodeWithTag("home_empty_learn_button").assertIsDisplayed().assertIsNotEnabled()
+        compose.onNodeWithTag("home_empty_learn_hardware_hint").assertIsDisplayed()
         val restoreNode = compose.onNodeWithTag("home_empty_restore_backup_button").assertIsDisplayed()
         val matchBounds = matchNode.fetchSemanticsNode().boundsInRoot
         val learnBounds = learnNode.fetchSemanticsNode().boundsInRoot
         val restoreBounds = restoreNode.fetchSemanticsNode().boundsInRoot
-        assertTrue("Expected side-by-side buttons on 411dp width", matchBounds.right <= learnBounds.left)
-        assertTrue("Expected secondary restore backup action below primary pair", restoreBounds.top >= matchBounds.bottom)
+        assertTrue("Expected primary match button above muted learn button without IR receiver", matchBounds.bottom <= learnBounds.top)
+        assertTrue("Expected secondary restore backup action below learn action", restoreBounds.top >= learnBounds.bottom)
         capture("empty_portrait_light")
 
         matchNode.performClick()
-        learnNode.performClick()
         assertEquals(1, matchClicks)
-        assertEquals(1, learnClicks)
+        assertEquals(0, learnClicks)
     }
 
     @Test

@@ -201,6 +201,7 @@ fun RemoteGridCard(
     onEditName: () -> Unit = {},
     onEditRoom: () -> Unit = {},
     onEditBrand: () -> Unit = {},
+    onEditApplianceType: () -> Unit = {},
     onExport: () -> Unit = {},
     catalogBrand: IrBrand? = null,
     showRoom: Boolean = true,
@@ -281,6 +282,7 @@ fun RemoteGridCard(
                 onEditName = onEditName,
                 onEditRoom = onEditRoom,
                 onEditBrand = onEditBrand,
+                onEditApplianceType = onEditApplianceType,
                 onExport = onExport,
                 onDelete = onDelete,
                 iconTint = subtitleColor

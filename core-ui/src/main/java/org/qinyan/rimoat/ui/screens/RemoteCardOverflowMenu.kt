@@ -156,6 +156,7 @@ internal fun RemoteCardOverflowMenuButton(
     onEditName: () -> Unit,
     onEditRoom: () -> Unit,
     onEditBrand: () -> Unit,
+    onEditApplianceType: () -> Unit = {},
     onExport: () -> Unit,
     onDelete: () -> Unit,
     iconTint: Color = Color.Unspecified
@@ -384,9 +385,10 @@ internal fun RemoteCardOverflowMenuButton(
                         )
                         ExpressiveMenuItem(
                             onClick = { closeWithAction(onExport) },
-                            text = { Text(stringResource(R.string.screen_export_remote)) },
+                            text = { Text(stringResource(R.string.home_share_or_export_remote)) },
                             index = 2,
-                            count = 3
+                            count = 3,
+                            modifier = Modifier.testTag("remote_menu_export")
                         )
                     }
                     ExpressiveDropdownMenuGroup(index = 1, count = 2) {
@@ -449,22 +451,29 @@ internal fun RemoteCardOverflowMenuButton(
                                     onClick = { closeWithAction(onEditName) },
                                     text = { Text(stringResource(R.string.screen_name)) },
                                     index = 0,
-                                    count = 3,
+                                    count = 4,
                                     modifier = Modifier.testTag("remote_menu_edit_name")
                                 )
                                 ExpressiveMenuItem(
                                     onClick = { closeWithAction(onEditRoom) },
                                     text = { Text(stringResource(R.string.screen_room)) },
                                     index = 1,
-                                    count = 3,
+                                    count = 4,
                                     modifier = Modifier.testTag("remote_menu_edit_room")
                                 )
                                 ExpressiveMenuItem(
                                     onClick = { closeWithAction(onEditBrand) },
                                     text = { Text(stringResource(R.string.screen_brand)) },
                                     index = 2,
-                                    count = 3,
+                                    count = 4,
                                     modifier = Modifier.testTag("remote_menu_edit_brand")
+                                )
+                                ExpressiveMenuItem(
+                                    onClick = { closeWithAction(onEditApplianceType) },
+                                    text = { Text(stringResource(R.string.home_edit_appliance_type_menu)) },
+                                    index = 3,
+                                    count = 4,
+                                    modifier = Modifier.testTag("remote_menu_edit_appliance_type")
                                 )
                             }
                         }

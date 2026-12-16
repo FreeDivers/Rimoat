@@ -230,6 +230,7 @@ internal fun HomeRemoteGrid(
                         onEditName = { dialogs.editName(remote.id) },
                         onEditRoom = { dialogs.editRoom(remote.id) },
                         onEditBrand = { navigation.onEditBrandClick(remote.id) },
+                        onEditApplianceType = { dialogs.editApplianceType(remote.id) },
                         onExport = { dialogs.pendingExportRemoteId = remote.id },
                         catalogBrand = catalogBrands[remote.brandIdx],
                         showRoom = homeCardSubtitleMode.showRoom,
@@ -308,6 +309,8 @@ internal fun HomeRemoteGrid(
                                         hasSearchQuery = false,
                                         showAddAction = true,
                                         actionsEnabled = showEmptyState,
+                                        learningHardwareReady = hardwareState.receive.isLearningHardwareReady,
+                                        learningUnavailableHint = hardwareState.receive.learningUnavailableHint(),
                                         onResetSearch = {
                                             if (showEmptyState) {
                                                 viewModel.resetFilters()

@@ -13,6 +13,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.qinyan.rimoat.ui.screens.settings.ExportShareHelper
+import java.io.File
 
 data class PendingExportResolution(
     val blocked: BackupExportPreflight.Blocked,
@@ -169,13 +173,26 @@ class BackupViewModel(
         _pendingImport.value = checkNotNull(backupFiles).readDocument(uri, infrared = true)
     }
     fun commitImport(mode: ImportMode) =
-        commitImport(emptyMap(), null, copyAll = mode == ImportMode.COPIES)
+        commitImport(emptyMap(), null, copyAll = mode == ImportMode.COPIES, targetApplianceType = null)
 
-    fun commitImport(choices: Map<String, ConflictChoice>, preferences: PortablePreferences?) =
-        commitImport(choices, preferences, copyAll = false)
+    fun commitImport(
+        choices: Map<String, ConflictChoice>,
+        preferences: PortablePreferences?,
+        targetApplianceType: ApplianceType? = null
+    ) = commitImport(choices, preferences, copyAll = false, targetApplianceType = targetApplianceType)
 
-    private fun commitImport(choices: Map<String, ConflictChoice>, preferences: PortablePreferences?, copyAll: Boolean) {
-        val document = _pendingImport.value ?: return
+    private fun commitImport(
+        choices: Map<String, ConflictChoice>,
+        preferences: PortablePreferences?,
+        copyAll: Boolean,
+        targetApplianceType: ApplianceType?
+    ) {
+        val rawDocument = _pendingImport.value ?: return
+        val document = if (targetApplianceType != null && rawDocument.suggestedApplianceType != null) {
+            rawDocument.withApplianceType(targetApplianceType)
+        } else {
+            rawDocument
+        }
         val decisions = choices.toMap()
         val applicablePreferences = preferences?.let {
             if (isDynamicColorSupported) it else it.copy(dynamicColors = null)
@@ -318,6 +335,125 @@ class BackupViewModel(
             checkNotNull(backupFiles).write(uri, text, infrared = true)
             lastExportAction = null
             onSaved()
+        }
+    }
+
+    /**
+     * Prepares a validated Rimoat JSON export inside private share cache for one-tap `FileProvider`
+     * sharing without opening the SAF document picker first.
+     */
+    fun prepareShareExport(
+        cacheDir: File,
+        id: String?,
+        fileName: String,
+        preferences: PortablePreferences? = null,
+        includePreferences: Boolean = id == null,
+        onReadyToShare: (File, String) -> Unit
+    ) {
+        lastExportAction = {
+            prepareShareExport(cacheDir, id, fileName, preferences, includePreferences, onReadyToShare)
+        }
+        transfer(defaultAction = ErrorAction.Retry) {
+            val scope = if (id == null) {
+                BackupExportScope.Full(includePreferences = includePreferences)
+            } else {
+                BackupExportScope.SingleRemote(remoteId = id, includePreferences = includePreferences)
+            }
+            val exportedPreferences = preferences ?: if (includePreferences) repository.portablePreferences() else null
+            when (val preflight = repository.prepareBackupExport(scope, exportedPreferences)) {
+                is BackupExportPreflight.Ready -> {
+                    val file = withContext(Dispatchers.IO) {
+                        RemoteBackupCodec.verifyExternalBackupPayload(preflight.export.text)
+                        ExportShareHelper.writeShareFile(cacheDir, fileName, preflight.export.text)
+                    }
+                    lastExportAction = null
+                    _pendingExportResolution.value = null
+                    onReadyToShare(file, "application/json")
+                }
+                is BackupExportPreflight.Blocked -> {
+                    lastExportAction = null
+                    if (id == null) {
+                        _pendingExportResolution.value = PendingExportResolution(blocked = preflight)
+                    } else {
+                        setOperationError(AppError.Resource(preflight.summary))
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Prepares a validated Flipper `.ir` export inside private share cache for one-tap sharing.
+     */
+    fun prepareShareFlipperIr(
+        cacheDir: File,
+        id: String,
+        fileName: String,
+        onReadyToShare: (File, String) -> Unit
+    ) {
+        lastExportAction = { prepareShareFlipperIr(cacheDir, id, fileName, onReadyToShare) }
+        transfer(defaultAction = ErrorAction.Retry) {
+            val text = repository.exportFlipperIr(id)
+            val file = withContext(Dispatchers.IO) {
+                val decoded = IrFileImporter.decode(text, fileName)
+                RemoteBackupCodec.validateBackup(decoded.backup)
+                ExportShareHelper.writeShareFile(cacheDir, fileName, text)
+            }
+            lastExportAction = null
+            onReadyToShare(file, "text/plain")
+        }
+    }
+
+    /**
+     * Prepares a split/subset backup export option inside private share cache for one-tap sharing.
+     */
+    fun prepareShareExportOption(
+        cacheDir: File,
+        option: BackupExportOption,
+        onReadyToShare: (File, String) -> Unit
+    ) {
+        lastExportAction = { prepareShareExportOption(cacheDir, option, onReadyToShare) }
+        transfer(defaultAction = ErrorAction.Retry, routeErrorToResolution = true) {
+            _pendingExportResolution.value = _pendingExportResolution.value?.copy(inlineError = null)
+            val exportedPreferences = if (option.includesPreferences) repository.portablePreferences() else null
+            when (val preflight = repository.prepareBackupExport(option.scope, exportedPreferences)) {
+                is BackupExportPreflight.Ready -> {
+                    val file = withContext(Dispatchers.IO) {
+                        RemoteBackupCodec.verifyExternalBackupPayload(preflight.export.text)
+                        ExportShareHelper.writeShareFile(cacheDir, option.suggestedFileName, preflight.export.text)
+                    }
+                    lastExportAction = null
+                    val current = _pendingExportResolution.value
+                    val isMultiPart = option.kind == BackupExportOptionKind.BATCH_PART && (option.partTotal ?: 0) > 1
+                    if (current != null && isMultiPart) {
+                        val updatedCompleted = current.completedOptionIds + option.id
+                        val allBatchParts = current.blocked.options
+                            .filter { it.kind == BackupExportOptionKind.BATCH_PART }
+                            .mapTo(HashSet()) { it.id }
+                        if (allBatchParts.isNotEmpty() && updatedCompleted.containsAll(allBatchParts)) {
+                            _pendingExportResolution.value = null
+                        } else {
+                            _pendingExportResolution.value = current.copy(
+                                completedOptionIds = updatedCompleted,
+                                lastSavedOption = option,
+                                inlineError = null
+                            )
+                        }
+                    } else {
+                        _pendingExportResolution.value = null
+                    }
+                    onReadyToShare(file, "application/json")
+                }
+                is BackupExportPreflight.Blocked -> {
+                    lastExportAction = null
+                    val current = _pendingExportResolution.value
+                    if (current != null) {
+                        _pendingExportResolution.value = current.copy(inlineError = preflight.summary)
+                    } else {
+                        setOperationError(AppError.Resource(preflight.summary))
+                    }
+                }
+            }
         }
     }
 

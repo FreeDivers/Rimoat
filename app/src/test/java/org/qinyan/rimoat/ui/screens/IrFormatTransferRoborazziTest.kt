@@ -131,20 +131,22 @@ class IrFormatTransferRoborazziTest {
             }
             composeRule.waitForIdle()
 
-            // Open card overflow menu and click Export
+            // Open card overflow menu and click Share or export
             composeRule.onNodeWithContentDescription(app.getString(R.string.screen_manage_name, remote.name))
                 .assertIsDisplayed()
                 .performClick()
             composeRule.waitForIdle()
-            composeRule.onNodeWithText(app.getString(R.string.screen_export_remote))
+            composeRule.onNodeWithText(app.getString(R.string.home_share_or_export_remote))
                 .assertIsDisplayed()
                 .performClick()
             composeRule.waitForIdle()
 
-            // Format selection dialog appears with JSON selected by default
+            // Format selection dialog appears with JSON selected by default and Direct share / Save to device actions
             val jsonOption = app.getString(R.string.migration_export_format_json)
             val flipperOption = app.getString(R.string.migration_export_format_flipper_ir)
-            composeRule.onNodeWithText(app.getString(R.string.migration_export_format_title)).assertIsDisplayed()
+            composeRule.onNodeWithText(app.getString(R.string.home_share_dialog_title)).assertIsDisplayed()
+            composeRule.onNodeWithText(app.getString(R.string.home_share_direct)).assertIsDisplayed()
+            composeRule.onNodeWithText(app.getString(R.string.home_share_save_to_device)).assertIsDisplayed()
             composeRule.onNodeWithText(jsonOption)
                 .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
                 .assertIsSelected()
@@ -154,7 +156,7 @@ class IrFormatTransferRoborazziTest {
                 roborazziOptions = screenshotOptions
             )
 
-            // Select Flipper .ir and confirm
+            // Select Flipper .ir and choose Save to device (SAF)
             composeRule.onNodeWithText(flipperOption).performClick()
             composeRule.waitForIdle()
             composeRule.onNodeWithText(flipperOption).assertIsSelected()
@@ -164,7 +166,7 @@ class IrFormatTransferRoborazziTest {
                 roborazziOptions = screenshotOptions
             )
 
-            composeRule.onNodeWithText(app.getString(R.string.migration_export_confirm)).performClick()
+            composeRule.onNodeWithText(app.getString(R.string.home_share_save_to_device)).performClick()
             composeRule.waitForIdle()
 
             assertTrue(picker.launchedContract is ActivityResultContracts.CreateDocument)

@@ -192,6 +192,7 @@ fun RemoteCard(
     onEditName: () -> Unit = {},
     onEditRoom: () -> Unit = {},
     onEditBrand: () -> Unit = {},
+    onEditApplianceType: () -> Unit = {},
     onExport: () -> Unit = {},
     index: Int = 0,
     count: Int = 1,
@@ -240,6 +241,7 @@ fun RemoteCard(
                 onEditName = onEditName,
                 onEditRoom = onEditRoom,
                 onEditBrand = onEditBrand,
+                onEditApplianceType = onEditApplianceType,
                 onExport = onExport,
                 onDelete = onDelete
             )

@@ -42,6 +42,33 @@ sealed interface HomeReceiveCapability {
     data object DemoNoHardware : HomeReceiveCapability
 }
 
+internal val HomeReceiveCapability.isLearningHardwareReady: Boolean
+    get() = this is HomeReceiveCapability.Ready
+
+internal fun HomeReceiveCapability.learningUnavailableHint(): UiText? = when (this) {
+    is HomeReceiveCapability.Ready -> null
+    HomeReceiveCapability.WaitingUsbPermission,
+    HomeReceiveCapability.UsbPermissionRequired,
+    HomeReceiveCapability.UsbPermissionDenied ->
+        UiText.Resource(R.string.home_learn_requires_receiver_usb_permission_hint)
+    HomeReceiveCapability.Checking,
+    HomeReceiveCapability.DemoSelected,
+    HomeReceiveCapability.DemoNoHardware ->
+        UiText.Resource(R.string.home_learn_requires_receiver_hint)
+}
+
+internal fun HomeReceiveCapability.learningUnavailableShortHint(): UiText? = when (this) {
+    is HomeReceiveCapability.Ready -> null
+    HomeReceiveCapability.WaitingUsbPermission,
+    HomeReceiveCapability.UsbPermissionRequired,
+    HomeReceiveCapability.UsbPermissionDenied ->
+        UiText.Resource(R.string.home_learn_requires_receiver_usb_permission_short)
+    HomeReceiveCapability.Checking,
+    HomeReceiveCapability.DemoSelected,
+    HomeReceiveCapability.DemoNoHardware ->
+        UiText.Resource(R.string.home_learn_requires_receiver_short)
+}
+
 enum class HomeHardwareActionTarget {
     OPEN_CHANNEL_SHEET,
     OPEN_RECEIVER_DIALOG

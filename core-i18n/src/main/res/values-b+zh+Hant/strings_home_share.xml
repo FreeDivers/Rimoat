@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="home_learn_requires_receiver_short">需要紅外線接收硬體</string>
+    <string name="home_learn_requires_receiver_usb_permission_short">請先授權 USB 紅外線學習器</string>
+    <string name="home_learn_requires_receiver_hint">未偵測到紅外線接收硬體，插入支援的 USB 學習器後即可使用</string>
+    <string name="home_learn_requires_receiver_usb_permission_hint">已偵測到 USB 紅外線學習器，授權 USB 存取後即可開始學習</string>
+    <string name="home_edit_appliance_type_menu">電器類型</string>
+    <string name="home_edit_appliance_type_title">修改電器類型</string>
+    <string name="home_import_appliance_type_header">目標電器類型</string>
+    <string name="home_import_appliance_type_suggested">自動辨識：%1$s</string>
+    <string name="home_import_appliance_type_selector_desc">目標電器類型：%1$s</string>
+    <string name="home_share_or_export_remote">分享或匯出</string>
+    <string name="home_share_dialog_title">分享或匯出遙控器</string>
+    <string name="home_share_backup_dialog_title">分享或儲存備份</string>
+    <string name="home_share_backup_dialog_desc">可直接透過其他應用程式傳給好友，也可以儲存到本機裝置。</string>
+    <string name="home_share_direct">直接分享</string>
+    <string name="home_share_save_to_device">儲存到裝置</string>
+    <string name="home_share_direct_busy">正在準備分享…</string>
+    <string name="home_share_direct_failed">無法開啟分享面板，請重試或改用儲存到裝置</string>
+    <string name="home_share_flipper_ir_unavailable_dynamic_ac">動態碼庫冷氣按鍵依狀態即時編碼，無靜態訊號可匯出 .ir，請使用 Rimoat 備份 (.json)</string>
+</resources>
