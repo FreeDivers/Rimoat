@@ -34,25 +34,14 @@ class MainActivity : AppCompatActivity() {
     private val refreshRateController by lazy { DisplayRefreshRateController(this) }
     private val hardwareVolumeKeyDispatcher = HardwareVolumeKeyDispatcher()
     private var widgetDestination by mutableStateOf<AppScreen?>(null)
+    private var widgetTimerRemoteId by mutableStateOf<String?>(null)
     private var coldStartAutoOpenEligible by mutableStateOf(false)
     private var initialColdResumeConsumed = false
 
     private fun readWidgetDestination(intent: Intent?) {
-        RemoteShortcutManager.remoteIdFromIntent(intent)?.let {
-            widgetDestination = AppScreen.RemoteControl(it)
-            return
-        }
-        deepLinkRemoteIdFromIntent(intent)?.let {
-            widgetDestination = AppScreen.RemoteControl(it)
-            return
-        }
-        if (intent?.action != "org.qinyan.rimoat.OPEN_WIDGET") return
-        widgetDestination = when (intent.getStringExtra("widget_destination")) {
-            "add" -> AppScreen.AddRemote()
-            "list" -> AppScreen.RemoteList
-            else -> intent.getStringExtra("widget_remote_id")?.takeIf { it.isNotBlank() }
-                ?.let { AppScreen.RemoteControl(it) } ?: AppScreen.RemoteList
-        }
+        val parsed = parseWidgetNavigationTarget(intent) ?: return
+        widgetDestination = parsed.screen
+        widgetTimerRemoteId = parsed.timerRemoteId
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -139,7 +128,9 @@ class MainActivity : AppCompatActivity() {
                             widgetDestination = widgetDestination,
                             onWidgetDestinationConsumed = { widgetDestination = null },
                             allowColdStartAutoOpen = coldStartAutoOpenEligible,
-                            onColdStartAutoOpenConsumed = { coldStartAutoOpenEligible = false }
+                            onColdStartAutoOpenConsumed = { coldStartAutoOpenEligible = false },
+                            widgetTimerRemoteId = widgetTimerRemoteId,
+                            onWidgetTimerConsumed = { widgetTimerRemoteId = null }
                         )
                     }
                 }
@@ -147,7 +138,35 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    internal data class WidgetNavigationTarget(
+        val screen: AppScreen,
+        val timerRemoteId: String? = null
+    )
+
     internal companion object {
+        internal fun parseWidgetNavigationTarget(intent: Intent?): WidgetNavigationTarget? {
+            RemoteShortcutManager.remoteIdFromIntent(intent)?.let {
+                return WidgetNavigationTarget(AppScreen.RemoteControl(it))
+            }
+            deepLinkRemoteIdFromIntent(intent)?.let {
+                return WidgetNavigationTarget(AppScreen.RemoteControl(it))
+            }
+            if (intent?.action != "org.qinyan.rimoat.OPEN_WIDGET") return null
+            val remoteId = intent.getStringExtra("widget_remote_id")?.takeIf { it.isNotBlank() }
+            return when (intent.getStringExtra("widget_destination")) {
+                "add" -> WidgetNavigationTarget(AppScreen.AddRemote())
+                "list" -> WidgetNavigationTarget(AppScreen.RemoteList)
+                "timer" -> if (remoteId != null) {
+                    WidgetNavigationTarget(AppScreen.RemoteControl(remoteId), timerRemoteId = remoteId)
+                } else {
+                    WidgetNavigationTarget(AppScreen.RemoteList)
+                }
+                else -> WidgetNavigationTarget(
+                    remoteId?.let { AppScreen.RemoteControl(it) } ?: AppScreen.RemoteList
+                )
+            }
+        }
+
         internal fun deepLinkRemoteIdFromIntent(intent: Intent?): String? {
             val data = intent?.data ?: return null
             if (data.scheme != "rimoat" || data.authority != "remote") return null

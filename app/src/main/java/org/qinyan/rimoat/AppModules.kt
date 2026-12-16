@@ -15,6 +15,7 @@ import org.qinyan.rimoat.data.RemoteCommandExecutor
 import org.qinyan.rimoat.data.RemoteCommandJournal
 import org.qinyan.rimoat.data.RemoteRepository
 import org.qinyan.rimoat.data.RemoteShortcutManager
+import org.qinyan.rimoat.data.RemoteTouchpadPreferences
 import org.qinyan.rimoat.data.ThemePreferences
 import org.qinyan.rimoat.data.db.IrDatabaseRepository
 import org.qinyan.rimoat.hardware.IrTransmitterManager
@@ -61,10 +62,60 @@ private fun entryModule() = module {
     singleOf(::ShortcutSync)
     singleOf(::WidgetRuntime)
     singleOf(::WidgetEntryPoint)
-    singleOf(::AppStartup)
+    single {
+        val context: Context = get()
+        val scope: CoroutineScope = get()
+        val repository: RemoteRepository = get()
+        val themePreferences: ThemePreferences = get()
+        val shortcutSync: ShortcutSync = get()
+        val widgetRuntime: WidgetRuntime = get()
+        registerPermanentDeletionCleanup(
+            context = context,
+            scope = scope,
+            repository = repository,
+            themePreferences = themePreferences,
+            shortcutSync = shortcutSync,
+            widgetRuntime = widgetRuntime
+        )
+        AppStartup(
+            context = context,
+            applicationScope = scope,
+            shortcuts = shortcutSync,
+            widgets = widgetRuntime,
+            acSignals = get(),
+            transmitterManager = get(),
+            learnerManager = get()
+        )
+    }
     single { get<Context>().filesDir }
     singleOf(::AppViewModelFactories)
     singleOf(::MainEntryPoint)
+}
+
+internal fun registerPermanentDeletionCleanup(
+    context: Context,
+    scope: CoroutineScope,
+    repository: RemoteRepository,
+    themePreferences: ThemePreferences,
+    shortcutSync: ShortcutSync,
+    widgetRuntime: WidgetRuntime
+): (Set<String>) -> Unit {
+    val listener: (Set<String>) -> Unit = { deletedIds ->
+        if (deletedIds.isNotEmpty()) {
+            RemoteTouchpadPreferences.get(context).removeAll(deletedIds)
+            val currentManual = themePreferences.manualShortcutIds.value
+            val remainingManual = currentManual - deletedIds
+            if (remainingManual != currentManual) {
+                themePreferences.setManualShortcutIds(remainingManual)
+            }
+            shortcutSync.refresh()
+            scope.launch {
+                runCatching { widgetRuntime.pruneDeletedRemotes(deletedIds) }
+            }
+        }
+    }
+    repository.addPermanentDeletionListener(listener)
+    return listener
 }
 
 internal class MainEntryPoint(
@@ -75,5 +126,6 @@ internal class MainEntryPoint(
     val learnerManager: IrLearnerManager,
     val irDatabaseRepository: IrDatabaseRepository,
     val factories: AppViewModelFactories,
-    val startup: AppStartup
+    val startup: AppStartup,
+    val widgets: WidgetRuntime
 )

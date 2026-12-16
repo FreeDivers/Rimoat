@@ -1,6 +1,6 @@
 package org.qinyan.rimoat.widget
 
-// Keep each Glance widget class distinct so launcher previews match their target locale.
+// Legacy locale-specific widget classes kept for existing home-screen instances across upgrades.
 class EnSingleRemoteWidget : RemoteAppWidget(WidgetKind.SINGLE)
 class EnSingleRemoteWidgetReceiver : RemoteAppWidgetReceiver() { override val glanceAppWidget = EnSingleRemoteWidget() }
 class EnRemotePanelWidget : RemoteAppWidget(WidgetKind.PANEL)

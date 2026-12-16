@@ -45,7 +45,9 @@ internal fun AppNavHost(
     widgetDestination: AppScreen?,
     onWidgetDestinationConsumed: () -> Unit,
     allowColdStartAutoOpen: Boolean = false,
-    onColdStartAutoOpenConsumed: () -> Unit = {}
+    onColdStartAutoOpenConsumed: () -> Unit = {},
+    widgetTimerRemoteId: String? = null,
+    onWidgetTimerConsumed: () -> Unit = {}
 ) {
     val repository = entry.repository
     val transmitterManager = entry.transmitterManager
@@ -90,13 +92,41 @@ internal fun AppNavHost(
     }
     val currentKey = backStack.lastOrNull()
     val searchHandoffTarget = navigator.searchHandoffTarget
+    val pendingWidgetTimerRemoteIdState = rememberSaveable { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(widgetDestination) {
-        val destination = widgetDestination ?: return@LaunchedEffect
+    LaunchedEffect(widgetDestination, widgetTimerRemoteId) {
+        val destination = widgetDestination
+        val timerRemoteId = widgetTimerRemoteId
+        if (destination == null && timerRemoteId == null) return@LaunchedEffect
         coldStartAutoOpenConsumed = true
         latestOnColdStartConsumed()
-        navigator.openExternal(destination)
+        if (timerRemoteId != null) {
+            pendingWidgetTimerRemoteIdState.value = timerRemoteId
+        } else if (destination != null) {
+            pendingWidgetTimerRemoteIdState.value = null
+        }
+        if (destination != null) {
+            navigator.openExternal(destination)
+            if (timerRemoteId != null &&
+                !leaveCoordinator.isBlockingPromptVisible &&
+                backStack.lastOrNull() != AppScreen.RemoteControl(timerRemoteId)
+            ) {
+                pendingWidgetTimerRemoteIdState.value = null
+            }
+        }
         onWidgetDestinationConsumed()
+        onWidgetTimerConsumed()
+    }
+
+    LaunchedEffect(leaveCoordinator.isBlockingPromptVisible, currentKey, widgetDestination, widgetTimerRemoteId) {
+        val pending = pendingWidgetTimerRemoteIdState.value ?: return@LaunchedEffect
+        if (!leaveCoordinator.isBlockingPromptVisible &&
+            widgetDestination == null &&
+            widgetTimerRemoteId == null &&
+            currentKey != AppScreen.RemoteControl(pending)
+        ) {
+            pendingWidgetTimerRemoteIdState.value = null
+        }
     }
 
     LaunchedEffect(allowColdStartAutoOpen) {
@@ -238,7 +268,11 @@ internal fun AppNavHost(
                         entryProvider = appDestinations(
                             navigator, resultBus, factories, cardFlight, volumeKeyMapping,
                             externalOverlayActive = usbPromptActive || rotationPromptVisible,
-                            onLanguageChanged = entry.startup::refreshWidgets
+                            onLanguageChanged = entry.startup::refreshWidgets,
+                            pendingWidgetTimerRemoteIdState = pendingWidgetTimerRemoteIdState,
+                            onConsumeWidgetTimer = { pendingWidgetTimerRemoteIdState.value = null },
+                            repository = repository,
+                            widgets = entry.widgets
                         )
                     )
                 }

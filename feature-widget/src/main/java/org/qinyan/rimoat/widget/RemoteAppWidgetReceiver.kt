@@ -28,6 +28,11 @@ abstract class RemoteAppWidgetReceiver : GlanceAppWidgetReceiver() {
         WorkManager.getInstance(context).enqueue(OneTimeWorkRequestBuilder<RestoreWidgetsWorker>()
             .setInputData(workDataOf("old" to oldWidgetIds, "new" to newWidgetIds)).build())
     }
+
+    override fun onDisabled(context: Context) {
+        super.onDisabled(context)
+        WidgetPickerPreviews.onReceiverDisabled(context, this::class.java)
+    }
 }
 
 /** Only restores instance metadata. Never schedules or retries an IR command. */
