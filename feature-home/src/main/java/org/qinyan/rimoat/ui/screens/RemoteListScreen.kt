@@ -66,6 +66,7 @@ import kotlinx.coroutines.launch
 import org.qinyan.rimoat.data.ApplianceType
 import org.qinyan.rimoat.data.DeviceCategory
 import org.qinyan.rimoat.data.db.IrBrand
+import org.qinyan.rimoat.data.db.IrRemoteModel
 import org.qinyan.rimoat.i18n.homeLabelRes
 import org.qinyan.rimoat.ui.components.ActionIconButton
 import org.qinyan.rimoat.ui.components.AppSnackbarHost
@@ -95,7 +96,8 @@ internal class HomeNavigation(
     val onBrandClick: (IrBrand) -> Unit,
     val onLearnBrandClick: (IrBrand) -> Unit,
     val onEditBrandClick: (String) -> Unit,
-    val onManageRoomsClick: () -> Unit
+    val onManageRoomsClick: () -> Unit,
+    val onCatalogModelClick: (IrRemoteModel) -> Unit = {}
 )
 
 internal class HomeFlight(
@@ -119,6 +121,7 @@ fun RemoteListScreen(
     onLearnBrandClick: (IrBrand) -> Unit = {},
     onEditBrandClick: (String) -> Unit = {},
     onManageRoomsClick: () -> Unit = {},
+    onCatalogModelClick: (IrRemoteModel) -> Unit = {},
     onSearchNavigationStarting: () -> Unit = {},
     backupViewModel: BackupViewModel,
     flightRemoteId: String? = null,
@@ -136,7 +139,7 @@ fun RemoteListScreen(
     val gridState = rememberHomeGridState(wide, remotes)
     val navigation = HomeNavigation(
         onRemoteClick, onAddRemoteClick, onLearnRemoteClick, onBrandClick,
-        onLearnBrandClick, onEditBrandClick, onManageRoomsClick
+        onLearnBrandClick, onEditBrandClick, onManageRoomsClick, onCatalogModelClick
     )
     val flight = HomeFlight(
         flightRemoteId, hideFlightTarget, highlightedRemoteId, onFlightTargetReady,

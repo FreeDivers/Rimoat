@@ -337,6 +337,7 @@ internal fun HomeSearchSession.SearchOverlay(
                 val searchResults by viewModel.searchResults.collectAsStateWithLifecycle()
                 val roomSearchResults by viewModel.roomSearchResults.collectAsStateWithLifecycle()
                 val brandSearchResults by viewModel.brandSearchResults.collectAsStateWithLifecycle()
+                val catalogModelSearchResults by viewModel.catalogModelSearchResults.collectAsStateWithLifecycle()
                 val selectedSearchFilters by viewModel.selectedSearchFilters.collectAsStateWithLifecycle()
                 val availableSearchApplianceTypes by viewModel.availableSearchApplianceTypes.collectAsStateWithLifecycle()
                 val selectedSearchApplianceTypes by viewModel.selectedSearchApplianceTypes.collectAsStateWithLifecycle()
@@ -367,6 +368,7 @@ internal fun HomeSearchSession.SearchOverlay(
                             remoteResults = displayedSearchResults,
                             roomResults = roomSearchResults,
                             brandResults = brandSearchResults,
+                            modelResults = catalogModelSearchResults,
                             activeRoomRemotes = activeRoomRemotes,
                             catalogBrands = catalogBrands,
                             onToggleFilter = viewModel::toggleSearchFilter,
@@ -403,6 +405,9 @@ internal fun HomeSearchSession.SearchOverlay(
                             },
                             onLearnBrandClick = { brand ->
                                 navigateFromSearch(dialogKeyboard, dialogView) { navigation.onLearnBrandClick(brand) }
+                            },
+                            onCatalogModelClick = { model ->
+                                navigateFromSearch(dialogKeyboard, dialogView) { navigation.onCatalogModelClick(model) }
                             },
                             onMatchRemote = {
                                 navigateFromSearch(dialogKeyboard, dialogView, navigation.onAddRemoteClick)

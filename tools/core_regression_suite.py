@@ -26,6 +26,7 @@ STATIC_AUDITS: tuple[tuple[str, str], ...] = (
     ("i18n", "tools/audit_i18n.py"),
     ("public_files", "tools/audit_public_files.py"),
     ("open_source_licenses", "tools/sync_open_source_licenses.py"),
+    ("open_irdb_catalog", "tools/merge_open_irdb.py"),
     ("release_workflow", "tools/test_release_workflow.py"),
 )
 
@@ -107,6 +108,7 @@ MODULE_SUITES: tuple[ModuleSuite, ...] = (
             TestSelector("org.qinyan.rimoat.AcTimerRecordAndPreviewTest", ("timer",)),
             TestSelector("org.qinyan.rimoat.data.SkyworthTimer670Test", ("timer",)),
             TestSelector("org.qinyan.rimoat.data.AcProtocolEngineRegressionTest", ("pairing", "timer")),
+            TestSelector("org.qinyan.rimoat.data.OpenIrdbCatalogTest", ("pairing",)),
         ),
     ),
     ModuleSuite(

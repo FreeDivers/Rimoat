@@ -262,6 +262,21 @@ UPSTREAM_ATTRIBUTION_ENTRIES: tuple[dict, ...] = (
             "Licensed under the GNU Lesser General Public License v2.1 or (at your option) any later version."
         ),
     },
+    {
+        "id": "catalog:Lucaslhm/Flipper-IRDB",
+        "name": "Flipper-IRDB",
+        "version": "677dcea (post-2319685)",
+        "license": "CC0-1.0",
+        "licenseUrl": "https://github.com/Lucaslhm/Flipper-IRDB/blob/677dcea60a8bcfb4071062bbb6bf518768505628/LICENSE",
+        "debugOnly": False,
+        "notice_header": (
+            "Flipper-IRDB Community Infrared Signal Database (post-2319685 CC0-1.0 additions)\n"
+            "Source: https://github.com/Lucaslhm/Flipper-IRDB\n"
+            "Snapshot commit: 677dcea60a8bcfb4071062bbb6bf518768505628 (strictly commits after\n"
+            "2319685f2cbf0cd3f809609622cade14d24fb819, excluding _Converted_/ third-party dumps).\n"
+            "Dedicated to the public domain under Creative Commons Zero v1.0 Universal (CC0-1.0)."
+        ),
+    },
 )
 
 DOCUMENT_TEXTS: dict[str, str] = {

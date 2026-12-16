@@ -26,6 +26,7 @@ import org.qinyan.rimoat.data.CatalogUpgrade
 import org.qinyan.rimoat.data.LegacyRemoteMigration
 import org.qinyan.rimoat.data.advanceAcState
 import org.qinyan.rimoat.data.expandSearchQueries
+import org.qinyan.rimoat.data.matchesAnyQuery
 import org.qinyan.rimoat.data.matchingJapaneseBrandIds
 import org.qinyan.rimoat.hardware.IrSignal
 import kotlinx.coroutines.Dispatchers
@@ -172,6 +173,12 @@ interface IrCatalog {
         )
     }
     suspend fun searchBrands(searchQuery: String, limit: Int = 20): List<IrBrand> = emptyList()
+    suspend fun searchModels(
+        searchQuery: String,
+        categoryId: Int? = null,
+        brandIdx: Int? = null,
+        limit: Int = 20
+    ): List<IrRemoteModel> = emptyList()
     suspend fun getPopularBrands(limit: Int = 20): List<IrBrand> = emptyList()
     suspend fun getCategoriesForBrand(brandIdx: Int): List<IrCategory> = emptyList()
     suspend fun matchCapturedSignal(
@@ -227,6 +234,7 @@ class IrDatabaseRepository(
     private val dbFileName = "catalog_v1.db"
     private var database: SQLiteDatabase? = null
     @Volatile private var cachedCategories: List<IrCategory>? = null
+    @Volatile private var remotesHasModelName: Boolean? = null
     @Volatile private var signalIndexRef: SoftReference<Map<Int, List<IndexedCatalogSignal>>>? = null
     private val signalIndexMutex = Mutex()
     private val mutex = Mutex()
@@ -252,6 +260,7 @@ class IrDatabaseRepository(
             )
             database = db
             cachedCategories = null
+            remotesHasModelName = null
             signalIndexRef = null
             db
         }
@@ -394,6 +403,44 @@ class IrDatabaseRepository(
                 )
             }
         }
+        if (searchClause != null) {
+            val existingBrandIds = list.mapTo(HashSet()) { it.brandIdx }
+            val extraBrandIds = searchModelsInDb(
+                db = db,
+                searchQuery = searchQuery,
+                categoryId = categoryId,
+                brandIdx = null,
+                limit = 100
+            ).map { it.brandIdx }
+                .filter { it !in existingBrandIds }
+                .distinct()
+            if (extraBrandIds.isNotEmpty()) {
+                val placeholders = extraBrandIds.joinToString(",") { "?" }
+                val extraSql = """
+                    SELECT r.brand_idx, r.brand_cn, r.brand_en, b.pinyin, COUNT(r.remote_id) AS cnt
+                    FROM remotes r
+                    LEFT JOIN brands b ON r.brand_idx = b.brand_idx
+                    WHERE r.category_id = ? AND r.brand_idx IN ($placeholders)
+                    GROUP BY r.brand_idx, r.brand_cn, r.brand_en
+                    ORDER BY cnt DESC, r.brand_cn ASC
+                """.trimIndent()
+                val extraArgs = (listOf(categoryId.toString()) + extraBrandIds.map(Int::toString)).toTypedArray()
+                db.rawQuery(extraSql, extraArgs).use { extraCursor ->
+                    while (extraCursor.moveToNext()) {
+                        val brand = IrBrand(
+                            brandIdx = extraCursor.getInt(0),
+                            nameCn = extraCursor.getString(1) ?: "未知品牌",
+                            nameEn = extraCursor.getString(2) ?: "",
+                            pinyin = extraCursor.getString(3) ?: "",
+                            remoteCount = extraCursor.getInt(4)
+                        )
+                        if (existingBrandIds.add(brand.brandIdx)) {
+                            list.add(brand)
+                        }
+                    }
+                }
+            }
+        }
         list
     }
 
@@ -434,7 +481,216 @@ class IrDatabaseRepository(
                 )
             }
         }
+        if (list.size < limit) {
+            val existingBrandIds = list.mapTo(HashSet()) { it.brandIdx }
+            val extraBrandIds = searchModelsInDb(
+                db = db,
+                searchQuery = searchQuery,
+                categoryId = null,
+                brandIdx = null,
+                limit = maxOf(limit * 2, 40)
+            ).map { it.brandIdx }
+                .filter { !isOtherCatalogBrand(it) && it !in existingBrandIds }
+                .distinct()
+            if (extraBrandIds.isNotEmpty()) {
+                val placeholders = extraBrandIds.joinToString(",") { "?" }
+                val extraSql = """
+                    SELECT r.brand_idx,
+                           COALESCE(NULLIF(b.name_cn, ''), MAX(r.brand_cn)) AS name_cn,
+                           COALESCE(NULLIF(b.name_en, ''), MAX(r.brand_en)) AS name_en,
+                           COALESCE(b.pinyin, '') AS pinyin,
+                           COUNT(r.remote_id) AS cnt
+                    FROM remotes r
+                    LEFT JOIN brands b ON r.brand_idx = b.brand_idx
+                    WHERE r.brand_idx IN ($placeholders)
+                    GROUP BY r.brand_idx
+                """.trimIndent()
+                val byId = HashMap<Int, IrBrand>(extraBrandIds.size)
+                db.rawQuery(extraSql, extraBrandIds.map(Int::toString).toTypedArray()).use { extraCursor ->
+                    while (extraCursor.moveToNext()) {
+                        val brand = IrBrand(
+                            brandIdx = extraCursor.getInt(0),
+                            nameCn = extraCursor.getString(1) ?: "",
+                            nameEn = extraCursor.getString(2) ?: "",
+                            pinyin = extraCursor.getString(3) ?: "",
+                            remoteCount = extraCursor.getInt(4)
+                        )
+                        byId[brand.brandIdx] = brand
+                    }
+                }
+                for (id in extraBrandIds) {
+                    if (list.size >= limit) break
+                    val brand = byId[id] ?: continue
+                    if (existingBrandIds.add(brand.brandIdx)) {
+                        list.add(brand)
+                    }
+                }
+            }
+        }
         list
+    }
+
+    private fun hasModelNameColumn(db: SQLiteDatabase): Boolean {
+        remotesHasModelName?.let { return it }
+        var found = false
+        db.rawQuery("PRAGMA table_info(remotes)", null).use { cursor ->
+            val nameIdx = cursor.getColumnIndex("name")
+            while (cursor.moveToNext()) {
+                val colName = if (nameIdx >= 0) cursor.getString(nameIdx) else cursor.getString(1)
+                if (colName == "model_name") {
+                    found = true
+                    break
+                }
+            }
+        }
+        remotesHasModelName = found
+        return found
+    }
+
+    private fun compactSearchToken(value: String): String = buildString(value.length) {
+        for (ch in value) {
+            if (ch.isLetterOrDigit()) {
+                append(ch.lowercaseChar())
+            }
+        }
+    }
+
+    private data class ScoredModelCandidate(
+        val model: IrRemoteModel,
+        val exactMatch: Boolean,
+        val prefixMatch: Boolean,
+        val modelTokenHits: Int
+    )
+
+    private fun searchModelsInDb(
+        db: SQLiteDatabase,
+        searchQuery: String,
+        categoryId: Int?,
+        brandIdx: Int?,
+        limit: Int
+    ): List<IrRemoteModel> {
+        if (limit <= 0) return emptyList()
+        val trimmed = searchQuery.trim()
+        if (trimmed.length < 2) return emptyList()
+        val rawTokens = trimmed.split(Regex("\\s+")).filter { it.isNotEmpty() }
+        if (rawTokens.isEmpty() || rawTokens.none { token -> token.any(Char::isLetterOrDigit) }) {
+            return emptyList()
+        }
+        if (!hasModelNameColumn(db)) return emptyList()
+
+        data class PreparedToken(
+            val raw: String,
+            val expanded: List<String>,
+            val jpBrandIds: Set<Int>,
+            val compact: String
+        )
+
+        val preparedTokens = rawTokens.map { token ->
+            PreparedToken(
+                raw = token,
+                expanded = expandSearchQueries(token),
+                jpBrandIds = matchingJapaneseBrandIds(token),
+                compact = compactSearchToken(token)
+            )
+        }
+        val compactFullQuery = compactSearchToken(trimmed)
+
+        val whereClauses = mutableListOf(
+            "r.model_name != ''",
+            "r.model_name NOT LIKE '%\\_方案%' ESCAPE '\\'",
+            "r.model_name NOT LIKE '%\\_型号%' ESCAPE '\\'",
+            "r.model_name NOT LIKE '%\\_专用方案%' ESCAPE '\\'"
+        )
+        val args = ArrayList<String>(2)
+        if (categoryId != null) {
+            whereClauses += "r.category_id = ?"
+            args += categoryId.toString()
+        }
+        if (brandIdx != null) {
+            whereClauses += "r.brand_idx = ?"
+            args += brandIdx.toString()
+        }
+        val sql = """
+            SELECT r.remote_id, r.category_id, r.category_name, r.brand_idx, r.brand_cn, r.brand_en,
+                   r.model_id, r.model_name, r.key_count, COALESCE(b.pinyin, '')
+            FROM remotes r
+            LEFT JOIN brands b ON r.brand_idx = b.brand_idx
+            WHERE ${whereClauses.joinToString(" AND ")}
+        """.trimIndent()
+
+        val matches = ArrayList<ScoredModelCandidate>()
+        db.rawQuery(sql, args.toTypedArray()).use { cursor ->
+            while (cursor.moveToNext()) {
+                val model = IrRemoteModel(
+                    remoteId = cursor.getString(0) ?: continue,
+                    categoryId = cursor.getInt(1),
+                    categoryName = cursor.getString(2) ?: "",
+                    brandIdx = cursor.getInt(3),
+                    brandCn = cursor.getString(4) ?: "",
+                    brandEn = cursor.getString(5) ?: "",
+                    modelId = cursor.getInt(6),
+                    modelName = cursor.getString(7) ?: "",
+                    keyCount = cursor.getInt(8)
+                )
+                val realModel = model.realModelName ?: continue
+                val pinyin = cursor.getString(9) ?: ""
+                val compactModel = compactSearchToken(realModel)
+                val compactBrandEn = compactSearchToken(model.brandEn)
+
+                var allMatched = true
+                var modelHits = 0
+                for (token in preparedTokens) {
+                    val hitsModel = matchesAnyQuery(realModel, token.expanded) ||
+                        (token.compact.length >= 3 && compactModel.contains(token.compact))
+                    val hitsBrand = matchesAnyQuery(model.brandCn, token.expanded) ||
+                        matchesAnyQuery(model.brandEn, token.expanded) ||
+                        matchesAnyQuery(pinyin, token.expanded) ||
+                        (model.brandIdx in token.jpBrandIds) ||
+                        (token.compact.length >= 2 && compactBrandEn.contains(token.compact))
+                    if (!hitsModel && !hitsBrand) {
+                        allMatched = false
+                        break
+                    }
+                    if (hitsModel) {
+                        modelHits++
+                    }
+                }
+                if (!allMatched || modelHits == 0) continue
+
+                val exact = realModel.equals(trimmed, ignoreCase = true) ||
+                    (compactFullQuery.length >= 3 && compactModel == compactFullQuery)
+                val prefix = realModel.startsWith(trimmed, ignoreCase = true) ||
+                    (compactFullQuery.length >= 3 && compactModel.startsWith(compactFullQuery))
+                matches += ScoredModelCandidate(
+                    model = model,
+                    exactMatch = exact,
+                    prefixMatch = prefix,
+                    modelTokenHits = modelHits
+                )
+            }
+        }
+        return matches
+            .sortedWith(
+                compareByDescending<ScoredModelCandidate> { it.exactMatch }
+                    .thenByDescending { it.prefixMatch }
+                    .thenByDescending { it.modelTokenHits }
+                    .thenByDescending { it.model.keyCount }
+                    .thenBy { it.model.brandIdx }
+                    .thenBy { it.model.modelId }
+            )
+            .take(limit)
+            .map { it.model }
+    }
+
+    override suspend fun searchModels(
+        searchQuery: String,
+        categoryId: Int?,
+        brandIdx: Int?,
+        limit: Int
+    ): List<IrRemoteModel> = withContext(Dispatchers.IO) {
+        if (limit <= 0 || searchQuery.isBlank()) return@withContext emptyList()
+        val db = getDb()
+        searchModelsInDb(db, searchQuery, categoryId, brandIdx, limit)
     }
 
     override suspend fun getPopularBrands(limit: Int): List<IrBrand> = withContext(Dispatchers.IO) {
@@ -887,13 +1143,15 @@ class IrDatabaseRepository(
             ?: ApplianceType.fromSourceRemoteId(model.remoteId)
             ?: ApplianceType.fromCategory(mapCategory(model.categoryId))
         val category = applianceType.category
+        val brandName = model.brandCn.ifBlank { model.brandEn }
+        val fallbackSuffix = model.realModelName ?: model.categoryName
         val displayName = customName?.takeIf { it.isNotBlank() }
-            ?: "${model.brandCn} ${model.categoryName}"
+            ?: listOf(brandName, fallbackSuffix).filter { it.isNotBlank() }.joinToString(" ")
 
         org.qinyan.rimoat.data.LegacyRemoteMigration.normalizeKeys(RemoteProfile(
             id = UUID.randomUUID().toString(),
             name = displayName,
-            brand = model.brandCn,
+            brand = brandName,
             brandIdx = model.brandIdx,
             category = category,
             applianceType = applianceType,
@@ -975,20 +1233,8 @@ class IrDatabaseRepository(
         }
     }
 
-    private fun mapApplianceType(catId: Int): ApplianceType? = when (catId) {
-        1 -> ApplianceType.TV
-        2 -> ApplianceType.AC
-        3 -> ApplianceType.FAN
-        4 -> ApplianceType.PROJECTOR
-        5 -> ApplianceType.SET_TOP_BOX
-        6 -> ApplianceType.DVD
-        7 -> ApplianceType.CAMERA
-        8 -> ApplianceType.LIGHT
-        9 -> ApplianceType.AUDIO
-        10 -> ApplianceType.IPTV
-        11 -> ApplianceType.STREAMING_BOX
-        else -> null
-    }
+    private fun mapApplianceType(catId: Int): ApplianceType? =
+        ApplianceType.fromCatalogCategoryId(catId)
 
     private fun mapCategory(catId: Int): DeviceCategory {
         return mapApplianceType(catId)?.category ?: DeviceCategory.CUSTOM

@@ -16,17 +16,22 @@ import org.qinyan.rimoat.ui.motion.MotionContent
 import org.qinyan.rimoat.rememberAddRemoteRotationState
 import org.qinyan.rimoat.ui.motion.isLifecycleResumed
 import org.qinyan.rimoat.ui.motion.backPreview
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Sensors
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -43,14 +48,20 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.material3.MaterialTheme
 import org.qinyan.rimoat.data.RemoteProfile
+import org.qinyan.rimoat.data.db.IrRemoteModel
 import org.qinyan.rimoat.hardware.TransmitterType
 import org.qinyan.rimoat.hardware.learning.IrLearnerManager
 import org.qinyan.rimoat.hardware.learning.LearnerType
@@ -65,6 +76,9 @@ import org.qinyan.rimoat.ui.viewmodel.supportsBrandKindFilter
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import org.qinyan.rimoat.ui.components.ExpressiveCompactTopBar
 import org.qinyan.rimoat.ui.components.ExpressivePageTopBar
+import org.qinyan.rimoat.ui.components.ExpressiveSegmentedSurface
+import org.qinyan.rimoat.ui.components.ExpressiveShapeTokens
+import org.qinyan.rimoat.ui.components.SectionHeader
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 import org.qinyan.rimoat.ui.theme.ProvideExpressiveCanvas
 import org.qinyan.rimoat.ui.theme.Spacing
@@ -337,6 +351,18 @@ fun AddRemoteScreen(
                             },
                             precomputedGroupsCn = stepState.brandGroupsCn,
                             precomputedGroupsEn = stepState.brandGroupsEn,
+                            headerContent = stepState.matchingModels.takeIf { it.isNotEmpty() }?.let { models ->
+                                {
+                                    PairingMatchedModelsSection(
+                                        models = models,
+                                        enabled = !blocked && !stepState.isLoading,
+                                        onModelClick = { model ->
+                                            HapticHelper.performRemoteClick(haptic, context)
+                                            viewModel.selectCatalogModel(model)
+                                        }
+                                    )
+                                }
+                            },
                             searchAccessory = if (showAccessory) {
                                 {
                                     Column {
@@ -453,5 +479,77 @@ fun AddRemoteScreen(
             }
         )
     }
+    }
+}
+
+@Composable
+private fun PairingMatchedModelsSection(
+    models: List<IrRemoteModel>,
+    enabled: Boolean,
+    onModelClick: (IrRemoteModel) -> Unit
+) {
+    val context = LocalContext.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 12.dp)
+            .testTag("pairing_matched_models_section")
+    ) {
+        SectionHeader(
+            text = stringResource(R.string.search_section_catalog_models),
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp)
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap)) {
+            models.forEachIndexed { index, model ->
+                val brand = remember(model.brandIdx, model.brandCn, model.brandEn) { model.toCatalogBrand() }
+                val brandName = model.brandDisplayName(context)
+                val realModel = model.realModelName ?: model.modelName
+                val title = if (brandName.isNotBlank()) {
+                    stringResource(R.string.screen_default_remote_name, brandName, realModel)
+                } else {
+                    realModel
+                }
+                ExpressiveSegmentedSurface(
+                    index = index,
+                    count = models.size,
+                    onClick = {
+                        keyboard?.hide()
+                        onModelClick(model)
+                    },
+                    enabled = enabled,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 60.dp)
+                        .testTag("pairing_matched_model_${model.remoteId}")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 60.dp)
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        BrandMark(brand)
+                        Spacer(Modifier.width(16.dp))
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                }
+            }
+        }
     }
 }

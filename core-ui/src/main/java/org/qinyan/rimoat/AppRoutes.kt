@@ -30,7 +30,9 @@ sealed interface AppScreen : NavKey {
     @Serializable data class EditRemoteBrand(val remoteId: String) : AppScreen
     @Serializable data class AddRemote(
         val sessionId: String = UUID.randomUUID().toString(),
-        val initialBrand: IrBrand? = null
+        val initialBrand: IrBrand? = null,
+        val initialCategoryId: Int? = null,
+        val initialRemoteId: String? = null
     ) : AppScreen
     @Serializable data class CustomRemoteWizard(
         val category: DeviceCategory = DeviceCategory.CUSTOM,

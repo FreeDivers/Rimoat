@@ -37,6 +37,24 @@ enum class ApplianceType(val catalogCode: String, val category: DeviceCategory) 
             DeviceCategory.CUSTOM -> CUSTOM
         }
 
+        fun fromCatalogCategoryId(categoryId: Int): ApplianceType? = when (categoryId) {
+            1 -> TV
+            2 -> AC
+            3 -> FAN
+            4 -> PROJECTOR
+            5 -> SET_TOP_BOX
+            6 -> DVD
+            7 -> CAMERA
+            8 -> LIGHT
+            9 -> AUDIO
+            10 -> IPTV
+            11 -> STREAMING_BOX
+            12 -> AIR_PURIFIER
+            13 -> WATER_HEATER
+            14 -> ROBOT_VACUUM
+            else -> null
+        }
+
         fun fromCatalogCode(code: String?): ApplianceType? {
             val normalized = code?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: return null
             return entries.firstOrNull { it.catalogCode == normalized }
