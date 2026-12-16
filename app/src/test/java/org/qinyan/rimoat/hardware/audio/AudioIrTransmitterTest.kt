@@ -3,7 +3,9 @@ package org.qinyan.rimoat.hardware.audio
 import android.app.Application
 import android.content.Context
 import android.media.AudioDeviceInfo
+import android.media.AudioFormat
 import android.media.AudioManager
+import android.media.AudioProfile
 import android.media.AudioRouting
 import android.media.AudioTrack
 import android.os.Build
@@ -55,6 +57,7 @@ import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 import org.robolectric.annotation.RealObject
 import org.robolectric.shadows.AudioDeviceInfoBuilder
+import org.robolectric.shadows.AudioProfileBuilder
 import org.robolectric.shadows.ShadowAudioTrack
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
@@ -90,6 +93,7 @@ class FakeAudioTrackShadow : ShadowAudioTrack() {
 
     @Implementation
     override fun play() {
+        lastSampleRate = track.sampleRate
         playCount.incrementAndGet()
     }
 
@@ -107,6 +111,7 @@ class FakeAudioTrackShadow : ShadowAudioTrack() {
         var deliverRouteChange: (() -> Unit)? = null
         var onWrite: (() -> Unit)? = null
         var routeOverride: AudioDeviceInfo? = null
+        var lastSampleRate: Int = 0
         val writeCount = AtomicInteger(0)
         val playCount = AtomicInteger(0)
         val stopCount = AtomicInteger(0)
@@ -116,6 +121,7 @@ class FakeAudioTrackShadow : ShadowAudioTrack() {
             deliverRouteChange = null
             onWrite = null
             routeOverride = null
+            lastSampleRate = 0
             writeCount.set(0)
             playCount.set(0)
             stopCount.set(0)
@@ -146,7 +152,7 @@ class AudioIrTransmitterTest {
         audioManager = app.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         setOutputDeviceTypes(AudioDeviceInfo.TYPE_WIRED_HEADSET)
         shadowOf(audioManager).setStreamMaxVolume(15)
-        audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, 10, 0)
+        audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, 15, 0)
         shadowOf(audioManager).setIsStreamMute(AudioManager.STREAM_MUSIC, false)
         shadowOf(audioManager).setNextFocusRequestResponse(AudioManager.AUDIOFOCUS_REQUEST_GRANTED)
         tempDir = File(app.cacheDir, "audio-ir-test-${System.nanoTime()}").apply { mkdirs() }
@@ -295,6 +301,86 @@ class AudioIrTransmitterTest {
         assertEquals(app.getString(org.qinyan.rimoat.i18n.R.string.msg_audio_volume_muted), result.exceptionOrNull()?.message)
         assertEquals("AudioTrack must not play when media stream is muted", 0, FakeAudioTrackShadow.playCount.get())
         assertNull(shadowOf(audioManager).lastAudioFocusRequest)
+    }
+
+    @Test
+    fun rejectsTransmissionWhenMediaVolumeIsBelowDriveThreshold() = runBlocking {
+        shadowOf(audioManager).setStreamMaxVolume(15)
+        audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, 11, 0) // 73% < 80%
+        val transmitter = confirmedTransmitter()
+
+        val result = transmitter.transmit(sampleSignal())
+
+        assertTrue("Expected failure when STREAM_MUSIC volume is below 80%", result.isFailure)
+        assertEquals(
+            app.getString(org.qinyan.rimoat.i18n.R.string.msg_audio_volume_too_low, 73, AudioIrTransmitter.MIN_DRIVE_VOLUME_PERCENT),
+            result.exceptionOrNull()?.message
+        )
+        assertEquals("AudioTrack must not play at low volume", 0, FakeAudioTrackShadow.playCount.get())
+        assertNull(shadowOf(audioManager).lastAudioFocusRequest)
+
+        // Exact 80% threshold (12/15) must succeed.
+        audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, 12, 0)
+        transmitter.transmit(sampleSignal()).getOrThrow()
+        assertEquals(1, FakeAudioTrackShadow.writeCount.get())
+    }
+
+    @Test
+    fun handlesNonPositiveMaxVolumeDefensivelyWithoutCrashing() = runBlocking {
+        audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, 5, 0)
+        shadowOf(audioManager).setStreamMaxVolume(0)
+        assertEquals(5, audioManager.getStreamVolume(AudioManager.STREAM_MUSIC))
+        assertEquals(0, audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC))
+        val transmitter = confirmedTransmitter()
+
+        val result = transmitter.transmit(sampleSignal())
+        assertTrue("Non-positive maxVolume must not cause division error or false low-volume failure", result.isSuccess)
+        assertEquals(1, FakeAudioTrackShadow.writeCount.get())
+    }
+
+    @Test
+    fun upgradesSampleRateForHighFrequencyCarrierWhenDeviceSupports96k() = runBlocking {
+        val profile96k = AudioProfileBuilder.newBuilder()
+            .setFormat(AudioFormat.ENCODING_PCM_16BIT)
+            .setSamplingRates(intArrayOf(48_000, 96_000))
+            .setChannelMasks(intArrayOf(AudioFormat.CHANNEL_OUT_STEREO))
+            .setChannelIndexMasks(intArrayOf())
+            .setEncapsulationType(AudioProfile.AUDIO_ENCAPSULATION_TYPE_NONE)
+            .build()
+        val dac = AudioDeviceInfoBuilder.newBuilder()
+            .setType(AudioDeviceInfo.TYPE_USB_HEADSET)
+            .setProfiles(listOf(profile96k))
+            .build()
+        shadowOf(audioManager).setOutputDevices(listOf(dac))
+
+        val transmitter = confirmedTransmitter()
+
+        // 56 kHz carrier upgrades AudioTrack sample rate to 96 kHz.
+        transmitter.transmit(IrSignal.Raw(56_000, intArrayOf(1000, 1000))).getOrThrow()
+        assertEquals(96_000, FakeAudioTrackShadow.lastSampleRate)
+
+        // Standard 38 kHz carrier stays on 48 kHz.
+        transmitter.transmit(IrSignal.Raw(38_000, intArrayOf(1000, 1000))).getOrThrow()
+        assertEquals(48_000, FakeAudioTrackShadow.lastSampleRate)
+
+        // 48 kHz-only device rejects 56 kHz carrier cleanly.
+        val profile48k = AudioProfileBuilder.newBuilder()
+            .setFormat(AudioFormat.ENCODING_PCM_16BIT)
+            .setSamplingRates(intArrayOf(48_000))
+            .setChannelMasks(intArrayOf(AudioFormat.CHANNEL_OUT_STEREO))
+            .setChannelIndexMasks(intArrayOf())
+            .setEncapsulationType(AudioProfile.AUDIO_ENCAPSULATION_TYPE_NONE)
+            .build()
+        val jack48k = AudioDeviceInfoBuilder.newBuilder()
+            .setType(AudioDeviceInfo.TYPE_WIRED_HEADPHONES)
+            .setProfiles(listOf(profile48k))
+            .build()
+        shadowOf(audioManager).setOutputDevices(listOf(jack48k))
+        transmitter.refreshState()
+        assertTrue(transmitter.confirm(requireNotNull(transmitter.output.value.connection)))
+        val rejected = transmitter.transmit(IrSignal.Raw(56_000, intArrayOf(1000, 1000)))
+        assertTrue(rejected.isFailure)
+        assertTrue(rejected.exceptionOrNull() is IllegalArgumentException)
     }
 
     @Test
@@ -448,7 +534,7 @@ class AudioIrTransmitterTest {
             assertEquals(TransmitterType.AUDIO, log!!.transmitterType)
             assertFalse("Last transmit log must not be marked successful", log.isSuccess)
             assertEquals(0, FakeAudioTrackShadow.writeCount.get())
-            audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, 10, 0)
+            audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, 15, 0)
             manager.selectTransmitterType(null)
             manager.mockTransmitter.simulateDelayMs = 0
             assertTrue(changeTemperature().getOrThrow()!!.simulated)

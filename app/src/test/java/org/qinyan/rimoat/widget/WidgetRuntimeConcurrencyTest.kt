@@ -89,7 +89,7 @@ class WidgetRuntimeConcurrencyTest {
         val headset = AudioDeviceInfoBuilder.newBuilder().setType(AudioDeviceInfo.TYPE_USB_HEADSET).build()
         shadowOf(am).setOutputDevices(listOf(headset))
         shadowOf(am).setStreamMaxVolume(15)
-        am.setStreamVolume(AudioManager.STREAM_MUSIC, 10, 0)
+        am.setStreamVolume(AudioManager.STREAM_MUSIC, 15, 0)
         shadowOf(am).setNextFocusRequestResponse(AudioManager.AUDIOFOCUS_REQUEST_GRANTED)
         FakeAudioTrackShadow.resetCounts()
         val manager = app.transmitterManager

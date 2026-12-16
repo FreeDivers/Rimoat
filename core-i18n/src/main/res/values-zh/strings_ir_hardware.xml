@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="msg_builtin_carrier_unsupported">内置红外发射器不支持 %1$s kHz 载波（支持范围：%2$s kHz）</string>
+    <string name="msg_audio_volume_too_low">当前媒体音量过低（%1$d%%），请先调高至至少 %2$d%% 再发射音频红外信号。</string>
+    <string name="msg_audio_carrier_range_for_sample_rate">当前 %3$s kHz 采样率下音频红外载波必须在 %1$s–%2$s kHz 范围内：%4$s Hz</string>
+</resources>

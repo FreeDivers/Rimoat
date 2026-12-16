@@ -8,6 +8,8 @@ import org.robolectric.annotation.Implements
 @Implements(ConsumerIrManager::class)
 class FakeConsumerIrManager {
     var hasEmitter: Boolean = false
+    var carrierFrequencyRanges: Array<ConsumerIrManager.CarrierFrequencyRange>? = null
+    var carrierFrequenciesFailure: RuntimeException? = null
     var transmitFailure: RuntimeException? = null
     var transmitCount: Int = 0
         private set
@@ -23,6 +25,8 @@ class FakeConsumerIrManager {
         lastFrequency = null
         lastPattern = null
         transmitFailure = null
+        carrierFrequencyRanges = null
+        carrierFrequenciesFailure = null
     }
 
     @Implementation
@@ -31,6 +35,12 @@ class FakeConsumerIrManager {
 
     @Implementation
     protected fun hasIrEmitter(): Boolean = hasEmitter
+
+    @Implementation
+    protected fun getCarrierFrequencies(): Array<ConsumerIrManager.CarrierFrequencyRange>? {
+        carrierFrequenciesFailure?.let { throw it }
+        return carrierFrequencyRanges
+    }
 
     @Implementation
     protected fun transmit(carrierFrequency: Int, pattern: IntArray) {

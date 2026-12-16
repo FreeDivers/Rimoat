@@ -185,7 +185,7 @@ class IrTransmitterManagerMultiSourceTest {
         val app = configureWiredAudio(hasEmitter = false)
         val am = app.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         shadowOf(am).setStreamMaxVolume(15)
-        am.setStreamVolume(AudioManager.STREAM_MUSIC, 10, 0)
+        am.setStreamVolume(AudioManager.STREAM_MUSIC, 15, 0)
         shadowOf(am).setNextFocusRequestResponse(AudioManager.AUDIOFOCUS_REQUEST_GRANTED)
         FakeAudioTrackShadow.resetCounts()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
