@@ -1,0 +1,4 @@
+<resources>
+    <string name="about_project_license">项目开源协议</string>
+    <string name="about_project_license_summary">GNU GPL v3.0 及后续版本 (GPL-3.0-or-later)</string>
+</resources>

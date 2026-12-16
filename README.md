@@ -8,7 +8,7 @@
     <a href="https://github.com/FreeDivers/Rimoat/releases"><picture><source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/github/v/release/FreeDivers/Rimoat?style=flat&label=Release&labelColor=2A3320&color=4E7F08" /><source media="(prefers-color-scheme: light)" srcset="https://img.shields.io/github/v/release/FreeDivers/Rimoat?style=flat&label=Release&labelColor=E8EDE0&color=3E6700" /><img alt="GitHub Release" src="https://img.shields.io/github/v/release/FreeDivers/Rimoat?style=flat&label=Release&labelColor=E8EDE0&color=3E6700" /></picture></a>
     <a href="https://github.com/FreeDivers/Rimoat/commits"><picture><source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/github/last-commit/FreeDivers/Rimoat?style=flat&label=Last%20Commit&labelColor=2A3320&color=4E7F08" /><source media="(prefers-color-scheme: light)" srcset="https://img.shields.io/github/last-commit/FreeDivers/Rimoat?style=flat&label=Last%20Commit&labelColor=E8EDE0&color=3E6700" /><img alt="Last Commit" src="https://img.shields.io/github/last-commit/FreeDivers/Rimoat?style=flat&label=Last%20Commit&labelColor=E8EDE0&color=3E6700" /></picture></a>
     <picture><source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/badge/Language-Kotlin-4E7F08?style=flat&labelColor=2A3320" /><source media="(prefers-color-scheme: light)" srcset="https://img.shields.io/badge/Language-Kotlin-3E6700?style=flat&labelColor=E8EDE0" /><img alt="Language: Kotlin" src="https://img.shields.io/badge/Language-Kotlin-3E6700?style=flat&labelColor=E8EDE0" /></picture>
-    <a href="LICENSE"><picture><source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/badge/License-Apache--2.0-4E7F08?style=flat&labelColor=2A3320" /><source media="(prefers-color-scheme: light)" srcset="https://img.shields.io/badge/License-Apache--2.0-3E6700?style=flat&labelColor=E8EDE0" /><img alt="License: Apache-2.0" src="https://img.shields.io/badge/License-Apache--2.0-3E6700?style=flat&labelColor=E8EDE0" /></picture></a>
+    <a href="LICENSE"><picture><source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/badge/License-GPL--3.0-4E7F08?style=flat&labelColor=2A3320" /><source media="(prefers-color-scheme: light)" srcset="https://img.shields.io/badge/License-GPL--3.0-3E6700?style=flat&labelColor=E8EDE0" /><img alt="License: GPL-3.0" src="https://img.shields.io/badge/License-GPL--3.0-3E6700?style=flat&labelColor=E8EDE0" /></picture></a>
   </p>
 
   <p>
@@ -93,3 +93,7 @@ python -B tools/test_release_workflow.py
 ## 参与共建
 
 欢迎通过 [GitHub Issues](https://github.com/FreeDivers/Rimoat/issues) 或 [Pull Requests](https://github.com/FreeDivers/Rimoat/pulls) 为项目提供意见与建议，共同完善 Rimoat。
+
+## 开源协议
+
+本项目基于 [GNU General Public License v3.0 or later (`GPL-3.0-or-later`)](LICENSE) 开源，完整条款见根目录 [LICENSE](LICENSE)。

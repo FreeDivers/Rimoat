@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+
 package org.qinyan.rimoat.ui.screens
 
 import org.qinyan.rimoat.i18n.R
@@ -7,42 +9,44 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.res.Configuration
 import androidx.core.net.toUri
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Gavel
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import org.qinyan.rimoat.data.OpenSourceLicenseCatalog
 import org.qinyan.rimoat.ui.components.ActionIconButton
 import org.qinyan.rimoat.ui.components.AppSnackbarHost
 import org.qinyan.rimoat.ui.components.CategoryIconBadge
@@ -52,12 +56,15 @@ import org.qinyan.rimoat.ui.components.ExpressiveShapeTokens
 import org.qinyan.rimoat.ui.components.TwoPaneLayout
 import org.qinyan.rimoat.ui.components.rememberContentTopAppBarScrollBehavior
 import org.qinyan.rimoat.ui.components.rememberWideLayout
+import org.qinyan.rimoat.ui.motion.MotionAlertDialog
+import org.qinyan.rimoat.ui.motion.StateSwap
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 import org.qinyan.rimoat.ui.theme.IrRemoteTheme
 import org.qinyan.rimoat.ui.theme.ProvideExpressiveCanvas
-import kotlinx.coroutines.launch
 
 private const val ABOUT_BANNER_ASPECT_RATIO = 840f / 380f
+internal const val PROJECT_LICENSE_ID = "project:FreeDivers/Rimoat"
+private val aboutLicenseJson = Json { ignoreUnknownKeys = true }
 
 @Composable
 fun AboutScreen(onBack: () -> Unit, onLicensesClick: () -> Unit, modifier: Modifier = Modifier) {
@@ -78,6 +85,7 @@ private fun AboutContent(versionName: String, onBack: () -> Unit, onLicensesClic
     val unavailableMessage = stringResource(R.string.about_repository_unavailable)
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    var showProjectLicense by rememberSaveable { mutableStateOf(false) }
     val wide = rememberWideLayout()
     val compactCorners = wide && LocalDensity.current.fontScale >= 1.5f
     val identityCardShape = RoundedCornerShape(if (compactCorners) 20.dp else 28.dp)
@@ -166,7 +174,7 @@ private fun AboutContent(versionName: String, onBack: () -> Unit, onLicensesClic
             ) {
                 ExpressiveSegmentedListItem(
                     index = 0,
-                    count = 2,
+                    count = 3,
                     onLongClickLabel = copyLabel,
                     onLongClick = {
                         context.getSystemService(ClipboardManager::class.java)
@@ -190,7 +198,17 @@ private fun AboutContent(versionName: String, onBack: () -> Unit, onLicensesClic
                 )
                 ExpressiveSegmentedListItem(
                     index = 1,
-                    count = 2,
+                    count = 3,
+                    onClick = { showProjectLicense = true },
+                    minHeight = 64.dp,
+                    headlineContent = { Text(stringResource(R.string.about_project_license)) },
+                    supportingContent = { Text(stringResource(R.string.about_project_license_summary)) },
+                    leadingContent = { CategoryIconBadge(icon = Icons.Rounded.Gavel, size = 40.dp) },
+                    trailingContent = { Icon(Icons.Rounded.ChevronRight, contentDescription = null) }
+                )
+                ExpressiveSegmentedListItem(
+                    index = 2,
+                    count = 3,
                     onClick = onLicensesClick,
                     minHeight = 64.dp,
                     headlineContent = { Text(stringResource(R.string.about_license)) },
@@ -198,6 +216,89 @@ private fun AboutContent(versionName: String, onBack: () -> Unit, onLicensesClic
                     trailingContent = { Icon(Icons.Rounded.ChevronRight, contentDescription = null) }
                 )
             }
+        }
+        if (showProjectLicense) {
+            val licenseTextResult by produceState<Result<String>?>(null, context) {
+                value = try {
+                    Result.success(
+                        withContext(Dispatchers.IO) {
+                            val json = context.assets.open("open_source_licenses.json").bufferedReader().use { it.readText() }
+                            val catalog = aboutLicenseJson.decodeFromString<OpenSourceLicenseCatalog>(json).validateDocuments()
+                            val projectEntry = catalog.libraries.firstOrNull { it.id == PROJECT_LICENSE_ID }
+                                ?: error("Missing project license entry")
+                            projectEntry.documents.joinToString("\n\n") { docId -> catalog.documents.getValue(docId) }
+                        }
+                    )
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    Result.failure(error)
+                }
+            }
+            MotionAlertDialog(
+                onDismissRequest = { showProjectLicense = false },
+                animateSize = false,
+                title = { Text(stringResource(R.string.about_project_license)) },
+                text = {
+                    val stateKey = when {
+                        licenseTextResult == null -> 0
+                        licenseTextResult?.isSuccess == true -> 1
+                        else -> 2
+                    }
+                    StateSwap(
+                        target = stateKey,
+                        modifier = Modifier.fillMaxWidth()
+                    ) { key ->
+                        when (key) {
+                            0 -> Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 24.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                ContainedLoadingIndicator()
+                            }
+                            1 -> {
+                                val text = licenseTextResult?.getOrNull().orEmpty()
+                                Surface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = ExpressiveSurface.dialogCard,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(max = 320.dp)
+                                ) {
+                                    val dialogScroll = rememberScrollState()
+                                    SelectionContainer {
+                                        Text(
+                                            text = text,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .verticalScroll(dialogScroll)
+                                                .padding(14.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            else -> Text(
+                                text = stringResource(R.string.licenses_unavailable),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = { showProjectLicense = false },
+                        shapes = ButtonDefaults.shapes(),
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
+                        Text(stringResource(R.string.screen_close))
+                    }
+                }
+            )
         }
         if (wide) TwoPaneLayout(Modifier.fillMaxSize().padding(padding), primaryFraction = .4f,
             primary = { Column(Modifier.fillMaxSize().verticalScroll(identityScroll), horizontalAlignment = Alignment.CenterHorizontally) { identity() } },
