@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="control_panel_group_color_keys">カラーキー</string>
+    <string name="control_panel_group_program_quick">番組表とクイック操作</string>
+    <string name="control_panel_group_media_transport">メディア再生</string>
+    <string name="control_panel_group_focus_picture">フォーカスと画質</string>
+    <string name="control_panel_group_focus">フォーカス</string>
+    <string name="control_panel_group_zoom_picture">ズームと画質</string>
+    <string name="control_panel_group_light_power">電源スイッチ</string>
+    <string name="control_panel_group_light_adjust">明るさとモード</string>
+    <string name="control_panel_group_fan_airflow">風量と首振り</string>
+    <string name="control_panel_group_fan_mode">モードとタイマー</string>
+    <string name="control_panel_group_purifier_airflow">風量とモード</string>
+    <string name="control_panel_group_purifier_air">清浄と機能</string>
+    <string name="control_panel_group_heater_temp">温度と加熱</string>
+    <string name="control_panel_group_heater_schedule">モードと予約</string>
+    <string name="control_panel_group_vacuum_clean">清掃と吸引</string>
+    <string name="control_panel_group_vacuum_dock">充電とスケジュール</string>
+    <string name="control_panel_group_volume">音量調整</string>
+    <string name="control_panel_group_audio_input">電源と入力</string>
+
+    <string name="control_ac_power_off_banner">エアコンは停止中です。温度やモード、風量を調整する前に電源を入れてください。</string>
+    <string name="control_ac_power_off_running_only">この設定を変更するには先に電源を入れてください。</string>
+    <string name="control_ac_mode_temp_restricted">現在の%1$sモードでは温度を調整できません。</string>
+    <string name="control_ac_static_power_off_section">電源オフ</string>
+    <string name="control_ac_static_scenes_section">電源オンシーン</string>
+    <string name="control_ac_static_scene_send_hint">タップして送信</string>
+    <string name="control_ac_static_scene_learn_hint">タップして信号を記録</string>
+    <string name="control_ac_static_scene_missing_signal">信号未登録</string>
+    <string name="control_ac_static_other_controls">その他のキー</string>
+
+    <string name="panel_editor_add_button">カスタムボタンを追加</string>
+    <string name="panel_editor_add_dialog_title">カスタムボタンを追加</string>
+    <string name="panel_editor_button_name_label">ボタン名</string>
+    <string name="panel_editor_button_name_placeholder">例：スクリーン降下、おやすみ 27°C</string>
+    <string name="panel_editor_button_name_empty">ボタン名を入力してください。</string>
+    <string name="panel_editor_pick_icon_section">アイコンまたは機能（任意）</string>
+    <string name="panel_editor_icon_text_only">テキストのみ</string>
+    <string name="panel_editor_rename_title">ボタン名を変更</string>
+    <string name="panel_editor_delete_title">ボタンを削除</string>
+    <string name="panel_editor_delete_confirm">「%1$s」を削除しますか？保存済みの信号も削除されます。</string>
+    <string name="panel_editor_delete_action">削除</string>
+    <string name="panel_editor_tile_options">%1$s の操作</string>
+    <string name="panel_editor_needs_signal">未登録</string>
+    <string name="panel_editor_added_banner">「%1$s」を追加しました。赤外線学習またはコード検索で信号を設定できます。</string>
+    <string name="panel_editor_action_learn_now">赤外線学習</string>
+    <string name="panel_editor_action_repair_now">候補から選ぶ</string>
+    <string name="panel_editor_limit_reached">このリモコンのボタン数は上限に達しています。</string>
+
+    <string name="button_action_menu_a11y">%1$s を管理</string>
+    <string name="button_action_catalog_repair">データベースから候補信号を選択</string>
+    <string name="button_action_catalog_repair_sub">オフラインコードから同機能の候補信号を検索して試送</string>
+    <string name="button_action_ir_learn">赤外線受信機で学習</string>
+    <string name="button_action_ir_learn_sub">外付け赤外線受信機で元のリモコン信号を記録</string>
+    <string name="button_action_rename">ボタン名を変更</string>
+    <string name="button_action_rename_sub">機能はそのままに表示名だけを変更</string>
+    <string name="button_action_status_no_signal">赤外線信号が未保存です</string>
+
+    <string name="button_repair_pick_brand">ブランドを指定して検索</string>
+    <string name="button_repair_change_brand">検索ブランドを変更</string>
+    <string name="button_repair_clear_brand">クリア</string>
+    <string name="button_repair_temp_brand_banner">仮検索ブランド：%1$s</string>
+    <string name="button_repair_temp_brand_with_category">仮検索：%1$s（%2$s）</string>
+    <string name="button_repair_brand_dialog_title">検索するブランドを選択</string>
+    <string name="button_repair_brand_category_section">カテゴリ</string>
+    <string name="button_repair_brand_function_section">対象機能</string>
+    <string name="button_repair_brand_search_label">ブランドを検索</string>
+    <string name="button_repair_brand_loading">ブランドを読み込み中…</string>
+    <string name="button_repair_brand_empty">一致するブランドが見つかりません。</string>
+</resources>

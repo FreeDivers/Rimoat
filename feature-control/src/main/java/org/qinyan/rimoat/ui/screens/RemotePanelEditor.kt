@@ -13,6 +13,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
@@ -31,8 +32,15 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AcUnit
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.*
@@ -70,12 +78,19 @@ import org.qinyan.rimoat.i18n.labelRes
 import org.qinyan.rimoat.i18n.localizedAcRawButtonLabel
 import org.qinyan.rimoat.ui.components.*
 import org.qinyan.rimoat.ui.motion.AppMotion
+import org.qinyan.rimoat.ui.motion.ExpandSection
 import org.qinyan.rimoat.ui.motion.isLifecycleResumed
 import org.qinyan.rimoat.ui.motion.MotionAlertDialog
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 import org.qinyan.rimoat.ui.theme.ProvideExpressiveCanvas
+import org.qinyan.rimoat.ui.theme.Spacing
 
-private data class PanelEntry(val id: String, val label: String, val icon: ImageVector?)
+private data class PanelEntry(
+    val id: String,
+    val label: String,
+    val icon: ImageVector?,
+    val button: RemoteButton? = null
+)
 
 private data class PanelGroup(@StringRes val title: Int, val entries: List<PanelEntry>) {
     val ids = entries.map { it.id }
@@ -93,14 +108,15 @@ private val PanelLayoutSaver = Saver<RemotePanelLayout, String>(
     restore = { Json.decodeFromString(it) }
 )
 
-private fun buttonEntry(button: RemoteButton, label: String) = PanelEntry(panelKey(button), label, resolveButtonIcon(button))
+private fun buttonEntry(button: RemoteButton, label: String) =
+    PanelEntry(panelKey(button), label, resolveButtonIcon(button), button)
 
 private fun panelEditorGroups(
     profile: RemoteProfile,
     available: Set<AcAction>,
     labels: PanelEditorLabels
 ): List<PanelGroup> = buildList {
-    val dynamic = profile.category == DeviceCategory.AC && !profile.useStaticAcButtons && profile.acProtocolId != null
+    val dynamic = profile.effectiveCategory() == DeviceCategory.AC && !profile.useStaticAcButtons && profile.acProtocolId != null
     if (dynamic) {
         val main = setOf(AcAction.MODE, AcAction.FAN, AcAction.SWING, AcAction.HORIZONTAL_SWING, AcAction.WIND_DIRECTION)
         val actions = acPanelActions(profile.copy(panelLayout = RemotePanelLayout()), available, false)
@@ -117,7 +133,7 @@ private fun panelEditorGroups(
         val fixed = fixedPanelKeys(profile)
         val editable = profile.buttons.filter { it.id !in fixed }
         fun entry(button: RemoteButton) = buttonEntry(button, labels.buttons.getValue(button.id))
-        if (profile.category == DeviceCategory.TV) {
+        if (profile.effectiveCategory() == DeviceCategory.TV) {
             val standard = tvStandardButtons(profile)
             val top = listOfNotNull(standard.source, standard.mute)
             val nav = standard.navigation
@@ -129,7 +145,7 @@ private fun panelEditorGroups(
 }.filter { it.entries.isNotEmpty() }
 
 /** The preview and editable groups share the same saved visibility and ordering. */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun RemotePanelEditor(
     profile: RemoteProfile,
@@ -139,7 +155,12 @@ fun RemotePanelEditor(
     saveError: UiText? = null,
     saveAppError: AppError? = null,
     onRetrySave: () -> Unit = {},
-    onDismissSaveError: () -> Unit = {}
+    onDismissSaveError: () -> Unit = {},
+    onAddButton: ((label: String, semanticKey: ButtonKey?, onAdded: (RemoteButton) -> Unit) -> Unit)? = null,
+    onRenameButton: ((buttonId: String, newLabel: String) -> Unit)? = null,
+    onDeleteButton: ((buttonId: String) -> Unit)? = null,
+    onLearnButton: ((RemoteButton) -> Unit)? = null,
+    onRepairButton: ((RemoteButton) -> Unit)? = null
 ) {
     val motion = AppMotion.current
     var layout by rememberSaveable(profile.id, stateSaver = PanelLayoutSaver) {
@@ -152,6 +173,22 @@ fun RemotePanelEditor(
         if (draggingId == null) layout = profile.panelLayout
     }
     var confirmReset by rememberSaveable { mutableStateOf(false) }
+    var showAddDialog by rememberSaveable { mutableStateOf(false) }
+    var renamingButtonId by rememberSaveable { mutableStateOf<String?>(null) }
+    var deletingButtonId by rememberSaveable { mutableStateOf<String?>(null) }
+    var newlyAddedButtonId by rememberSaveable(profile.id) { mutableStateOf<String?>(null) }
+    val isDynamicAc = profile.effectiveCategory() == DeviceCategory.AC && !profile.useStaticAcButtons && profile.acProtocolId != null
+    val supportsAddButton = !isDynamicAc && onAddButton != null
+    val supportsTileActions = !isDynamicAc && (onRenameButton != null || onDeleteButton != null || onLearnButton != null || onRepairButton != null)
+    val newlyAddedButton = remember(profile.buttons, newlyAddedButtonId) {
+        newlyAddedButtonId?.let { id -> profile.buttons.firstOrNull { it.id == id } }
+    }
+    val renamingButton = remember(profile.buttons, renamingButtonId) {
+        renamingButtonId?.let { id -> profile.buttons.firstOrNull { it.id == id } }
+    }
+    val deletingButton = remember(profile.buttons, deletingButtonId) {
+        deletingButtonId?.let { id -> profile.buttons.firstOrNull { it.id == id } }
+    }
     val wide = rememberWideLayout()
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
@@ -284,6 +321,17 @@ fun RemotePanelEditor(
                     ActionIconButton(stringResource(R.string.screen_back), onClick = onBack) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.screen_back))
                     }
+                },
+                actions = {
+                    if (supportsAddButton) {
+                        ActionIconButton(
+                            label = stringResource(R.string.panel_editor_add_button),
+                            onClick = { showAddDialog = true },
+                            modifier = Modifier.testTag("panel_editor_add_top_action")
+                        ) {
+                            Icon(Icons.Rounded.Add, stringResource(R.string.panel_editor_add_button))
+                        }
+                    }
                 }
             )
         }
@@ -301,6 +349,87 @@ fun RemotePanelEditor(
             horizontalArrangement = Arrangement.spacedBy(org.qinyan.rimoat.ui.components.RemoteControlSizes.ColumnGap),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            if (supportsAddButton) {
+                item(key = "newly_added_banner", span = { GridItemSpan(maxLineSpan) }, contentType = "banner") {
+                    ExpandSection(visible = newlyAddedButton != null, compact = true) {
+                        newlyAddedButton?.let { added ->
+                            val addedLabel = localizedButtonLabel(added, context)
+                            Surface(
+                                shape = RoundedCornerShape(20.dp),
+                                color = ExpressiveSurface.card,
+                                contentColor = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 8.dp)
+                                    .testTag("panel_editor_added_banner")
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(Spacing.medium),
+                                    verticalArrangement = Arrangement.spacedBy(Spacing.small)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(Spacing.small)
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.panel_editor_added_banner, addedLabel),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        ActionIconButton(
+                                            label = stringResource(R.string.screen_close),
+                                            onClick = { newlyAddedButtonId = null }
+                                        ) {
+                                            Icon(Icons.Rounded.Close, stringResource(R.string.screen_close))
+                                        }
+                                    }
+                                    FlowRow(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(Spacing.small),
+                                        verticalArrangement = Arrangement.spacedBy(Spacing.small)
+                                    ) {
+                                        if (onLearnButton != null) {
+                                            FilledTonalButton(
+                                                onClick = {
+                                                    newlyAddedButtonId = null
+                                                    onLearnButton(added)
+                                                },
+                                                shapes = ButtonDefaults.shapes(),
+                                                modifier = Modifier
+                                                    .heightIn(min = 48.dp)
+                                                    .testTag("panel_editor_added_learn")
+                                            ) {
+                                                Icon(Icons.Rounded.School, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                Spacer(Modifier.width(Spacing.compact))
+                                                Text(stringResource(R.string.panel_editor_action_learn_now))
+                                            }
+                                        }
+                                        if (onRepairButton != null && profile.supportsStaticButtonRepair(added)) {
+                                            FilledTonalButton(
+                                                onClick = {
+                                                    newlyAddedButtonId = null
+                                                    onRepairButton(added)
+                                                },
+                                                shapes = ButtonDefaults.shapes(),
+                                                modifier = Modifier
+                                                    .heightIn(min = 48.dp)
+                                                    .testTag("panel_editor_added_repair")
+                                            ) {
+                                                Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                Spacer(Modifier.width(Spacing.compact))
+                                                Text(stringResource(R.string.panel_editor_action_repair_now))
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             groups.forEach { group ->
                 item(key = "title_${group.title}", span = { GridItemSpan(maxLineSpan) }, contentType = "title") {
                     SectionHeader(stringResource(group.title),
@@ -312,12 +441,27 @@ fun RemotePanelEditor(
                     val visible = entry.id !in layout.hidden
                     val moveBefore = stringResource(R.string.panel_move_before, entry.label)
                     val moveAfter = stringResource(R.string.panel_move_after, entry.label)
+                    val renameActionLabel = stringResource(R.string.button_action_rename)
+                    val deleteActionLabel = stringResource(R.string.panel_editor_delete_action)
+                    val entryButton = entry.button
                     DisposableEffect(entry.id) { onDispose { if (draggingId == entry.id) finishDrag() } }
                     PanelTile(
                         entry = entry, visible = visible, dragged = dragged,
                         onToggle = { show ->
                             update(layout.copy(hidden = if (show) layout.hidden - entry.id else layout.hidden + entry.id))
                         },
+                        onLearn = if (supportsTileActions && entryButton != null && onLearnButton != null) {
+                            { onLearnButton(entryButton) }
+                        } else null,
+                        onRepair = if (supportsTileActions && entryButton != null && onRepairButton != null && profile.supportsStaticButtonRepair(entryButton)) {
+                            { onRepairButton(entryButton) }
+                        } else null,
+                        onRename = if (supportsTileActions && entryButton != null && onRenameButton != null) {
+                            { renamingButtonId = entryButton.id }
+                        } else null,
+                        onDelete = if (supportsTileActions && entryButton != null && onDeleteButton != null) {
+                            { deletingButtonId = entryButton.id }
+                        } else null,
                         modifier = Modifier
                             .animateItem(fadeInSpec = null, fadeOutSpec = null,
                                 placementSpec = if (dragged) null else motion.defaultSpatialSpec())
@@ -343,6 +487,18 @@ fun RemotePanelEditor(
                                         reorder(currentIds, from, from + 1, true)
                                         true
                                     })
+                                    if (supportsTileActions && entryButton != null && onRenameButton != null) {
+                                        add(CustomAccessibilityAction(renameActionLabel) {
+                                            renamingButtonId = entryButton.id
+                                            true
+                                        })
+                                    }
+                                    if (supportsTileActions && entryButton != null && onDeleteButton != null) {
+                                        add(CustomAccessibilityAction(deleteActionLabel) {
+                                            deletingButtonId = entryButton.id
+                                            true
+                                        })
+                                    }
                                 }
                             },
                         // Inside the toggle so a finished drag consumes its release before the tap handler sees it.
@@ -369,8 +525,32 @@ fun RemotePanelEditor(
                     )
                 }
             }
+            if (supportsAddButton) {
+                item(key = "add_custom", span = { GridItemSpan(maxLineSpan) }, contentType = "add_custom") {
+                    FilledTonalButton(
+                        onClick = { showAddDialog = true },
+                        modifier = Modifier
+                            .padding(top = 20.dp)
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("panel_editor_add_button"),
+                        shapes = ButtonDefaults.shapes()
+                    ) {
+                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(Spacing.small))
+                        Text(stringResource(R.string.panel_editor_add_button))
+                    }
+                }
+            }
             item(key = "restore", span = { GridItemSpan(maxLineSpan) }, contentType = "restore") {
-                FilledTonalButton(onClick = { confirmReset = true }, modifier = Modifier.padding(top = 24.dp).fillMaxWidth().heightIn(min = 48.dp), shapes = ButtonDefaults.shapes()) {
+                FilledTonalButton(
+                    onClick = { confirmReset = true },
+                    modifier = Modifier
+                        .padding(top = if (supportsAddButton) 8.dp else 24.dp)
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp),
+                    shapes = ButtonDefaults.shapes()
+                ) {
                     Text(stringResource(R.string.panel_restore_default))
                 }
             }
@@ -396,13 +576,11 @@ fun RemotePanelEditor(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(vertical = 12.dp)) {
                             when {
-                                profile.category == DeviceCategory.AC && !profile.useStaticAcButtons && profile.acProtocolId != null -> item {
+                                profile.hasAcControlPanel() -> item {
                                     AcRemoteLayout(presented, profile.acSettings, false, {}, {}, {}, {}, {}, available,
                                         onAction = { _, _ -> }, onSendButton = {}, inlineExtensions = true)
                                 }
-                                profile.category == DeviceCategory.TV -> tvRemoteItems(presented, {}, inlineExtensions = true)
-                                profile.category == DeviceCategory.FAN -> fanRemoteItems(presented, {}, inlineExtensions = true)
-                                else -> genericRemoteItems(presented, {}, inlineExtensions = true)
+                                else -> dispatchStaticRemoteItems(presented, onSendButton = {}, inlineExtensions = true)
                             }
                         }
                     }
@@ -422,12 +600,59 @@ fun RemotePanelEditor(
             ) { Text(stringResource(R.string.panel_restore_default)) }
         },
         dismissButton = { TextButton(onClick = { confirmReset = false }, modifier = Modifier.heightIn(min = 48.dp), shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.common_cancel)) } })
+
+    if (isLifecycleResumed() && showAddDialog && onAddButton != null) {
+        AddCustomButtonDialog(
+            onConfirm = { label, semanticKey ->
+                showAddDialog = false
+                onAddButton(label, semanticKey) { created ->
+                    newlyAddedButtonId = created.id
+                }
+            },
+            onDismiss = { showAddDialog = false }
+        )
+    }
+
+    if (isLifecycleResumed() && renamingButton != null && onRenameButton != null) {
+        RenameButtonDialog(
+            initialLabel = localizedButtonLabel(renamingButton, context),
+            onConfirm = { newLabel ->
+                val targetId = renamingButton.id
+                renamingButtonId = null
+                onRenameButton(targetId, newLabel)
+            },
+            onDismiss = { renamingButtonId = null }
+        )
+    }
+
+    if (isLifecycleResumed() && deletingButton != null && onDeleteButton != null) {
+        DeleteButtonConfirmDialog(
+            buttonLabel = localizedButtonLabel(deletingButton, context),
+            onConfirm = {
+                val targetId = deletingButton.id
+                deletingButtonId = null
+                if (newlyAddedButtonId == targetId) newlyAddedButtonId = null
+                onDeleteButton(targetId)
+            },
+            onDismiss = { deletingButtonId = null }
+        )
+    }
 }
 
 /** A key preview with the same circle and label as the panel; the corner mark shows whether it is on the panel. */
 @Composable
-private fun PanelTile(entry: PanelEntry, visible: Boolean, dragged: Boolean, onToggle: (Boolean) -> Unit,
-    modifier: Modifier = Modifier, gestures: Modifier = Modifier) {
+private fun PanelTile(
+    entry: PanelEntry,
+    visible: Boolean,
+    dragged: Boolean,
+    onToggle: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    gestures: Modifier = Modifier,
+    onLearn: (() -> Unit)? = null,
+    onRepair: (() -> Unit)? = null,
+    onRename: (() -> Unit)? = null,
+    onDelete: (() -> Unit)? = null
+) {
     val motion = AppMotion.current
     val interactionSource = remember { MutableInteractionSource() }
     val tileShape = rememberExpressiveShape(interactionSource, RoundedCornerShape(18.dp), RoundedCornerShape(24.dp))
@@ -448,6 +673,9 @@ private fun PanelTile(entry: PanelEntry, visible: Boolean, dragged: Boolean, onT
     val container by animateColorAsState(if (visible) colors.secondaryContainer else Color.Transparent, motion.defaultEffectsSpec(), label = "PanelTileColor")
     val content = if (visible) colors.onSecondaryContainer else colors.onSurface.copy(alpha = .38f)
     val description = stringResource(R.string.panel_show_control, entry.label)
+    val hasTileMenu = onLearn != null || onRepair != null || onRename != null || onDelete != null
+    var menuExpanded by remember { mutableStateOf(false) }
+    val needsSignal = entry.button != null && !entry.button.hasSignal
     Surface(
         shape = tileShape,
         color = tileContainer,
@@ -482,6 +710,104 @@ private fun PanelTile(entry: PanelEntry, visible: Boolean, dragged: Boolean, onT
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(top = 4.dp, start = 4.dp, end = 4.dp).clearAndSetSemantics {}
                 )
+                if (needsSignal) {
+                    Text(
+                        text = stringResource(R.string.panel_editor_needs_signal),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.tertiary,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 2.dp, start = 4.dp, end = 4.dp).clearAndSetSemantics {}
+                    )
+                }
+            }
+            if (hasTileMenu && entry.button != null) {
+                val optionsLabel = stringResource(R.string.panel_editor_tile_options, entry.label)
+                Box(modifier = Modifier.align(Alignment.TopStart).padding(4.dp)) {
+                    Surface(
+                        shape = CircleShape,
+                        color = colors.surfaceContainerHighest,
+                        contentColor = colors.onSurfaceVariant,
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .clickable(
+                                role = Role.Button,
+                                onClickLabel = optionsLabel,
+                                onClick = { menuExpanded = true }
+                            )
+                            .semantics { contentDescription = optionsLabel }
+                            .testTag("panel_tile_menu_${entry.button.id}")
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(Icons.Rounded.MoreVert, contentDescription = null, modifier = Modifier.size(16.dp))
+                        }
+                    }
+                    val menuItems = buildList {
+                        if (onRepair != null) add("repair")
+                        if (onLearn != null) add("learn")
+                        if (onRename != null) add("rename")
+                        if (onDelete != null) add("delete")
+                    }
+                    ExpressiveDropdownMenu(
+                        expanded = menuExpanded,
+                        onDismissRequest = { menuExpanded = false }
+                    ) {
+                        menuItems.forEachIndexed { idx, action ->
+                            when (action) {
+                                "repair" -> ExpressiveMenuItem(
+                                    onClick = {
+                                        menuExpanded = false
+                                        onRepair?.invoke()
+                                    },
+                                    text = { Text(stringResource(R.string.button_action_catalog_repair)) },
+                                    index = idx,
+                                    count = menuItems.size,
+                                    leadingIcon = { Icon(Icons.Rounded.AutoFixHigh, contentDescription = null) },
+                                    modifier = Modifier.testTag("panel_tile_action_repair_${entry.button.id}")
+                                )
+                                "learn" -> ExpressiveMenuItem(
+                                    onClick = {
+                                        menuExpanded = false
+                                        onLearn?.invoke()
+                                    },
+                                    text = { Text(stringResource(R.string.button_action_ir_learn)) },
+                                    index = idx,
+                                    count = menuItems.size,
+                                    leadingIcon = { Icon(Icons.Rounded.School, contentDescription = null) },
+                                    modifier = Modifier.testTag("panel_tile_action_learn_${entry.button.id}")
+                                )
+                                "rename" -> ExpressiveMenuItem(
+                                    onClick = {
+                                        menuExpanded = false
+                                        onRename?.invoke()
+                                    },
+                                    text = { Text(stringResource(R.string.button_action_rename)) },
+                                    index = idx,
+                                    count = menuItems.size,
+                                    leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
+                                    modifier = Modifier.testTag("panel_tile_action_rename_${entry.button.id}")
+                                )
+                                "delete" -> ExpressiveMenuItem(
+                                    onClick = {
+                                        menuExpanded = false
+                                        onDelete?.invoke()
+                                    },
+                                    text = { Text(stringResource(R.string.panel_editor_delete_action)) },
+                                    index = idx,
+                                    count = menuItems.size,
+                                    leadingIcon = { Icon(Icons.Rounded.DeleteOutline, contentDescription = null) },
+                                    colors = MenuDefaults.itemColors(
+                                        textColor = colors.error,
+                                        leadingIconColor = colors.error
+                                    ),
+                                    modifier = Modifier.testTag("panel_tile_action_delete_${entry.button.id}")
+                                )
+                            }
+                        }
+                    }
+                }
             }
             Surface(
                 shape = CircleShape,

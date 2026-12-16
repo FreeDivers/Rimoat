@@ -39,7 +39,7 @@ import org.qinyan.rimoat.ui.components.RemoteButtonVariant
 import org.qinyan.rimoat.ui.components.RemoteButtonView
 
 /**
- * Fan Appliance Layout: Power -> Speed -> Oscillation -> Timer -> Mode
+ * Fan Appliance Layout: delegates to functional grouped layout while preserving compatibility signature.
  */
 internal fun LazyListScope.fanRemoteItems(
     profile: RemoteProfile,
@@ -50,83 +50,25 @@ internal fun LazyListScope.fanRemoteItems(
     morePage: Boolean = false,
     inlineExtensions: Boolean = false,
     onUnavailable: ((RemoteButton) -> Unit)? = null,
-    onInspectInvalidButton: ((RemoteButton) -> Unit)? = null
+    onInspectInvalidButton: ((RemoteButton) -> Unit)? = null,
+    onButtonActionMenu: ((RemoteButton) -> Unit)? = null
 ) {
-    if (morePage) {
-        remoteItem("fan_functions") {
-            RemoteFunctionGroups(
-                remoteExtraButtons(profile), onSendButton, onLearnButton, isLearningMode, onRepeatButton,
-                buttonContent = { button ->
-                    ControlPanelGridButton(
-                        profile = profile,
-                        button = button,
-                        onSendButton = onSendButton,
-                        onLearnButton = onLearnButton,
-                        isLearningMode = isLearningMode,
-                        onRepeatButton = onRepeatButton,
-                        onUnavailable = onUnavailable,
-                        onInspectInvalidButton = onInspectInvalidButton
-                    )
-                },
-                preserveOrder = profile.panelLayout.order.isNotEmpty(),
-                onUnavailable = onUnavailable
-            )
-        }
-        return
-    }
-
-    val powerBtn = profile.buttons.firstOrNull { it.isPowerKey() }
-    val otherButtons = profile.buttons.filter { it != powerBtn }
-
-    remoteItem("fan_power") {
-        if (powerBtn != null) {
-            RemoteKeyCard {
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    ControlPanelStandaloneButton(
-                        profile = profile,
-                        button = powerBtn,
-                        iconName = "power",
-                        onSendButton = onSendButton,
-                        onUnavailable = onUnavailable,
-                        onRepeatButton = onRepeatButton,
-                        onLearnButton = onLearnButton,
-                        onInspectInvalidButton = onInspectInvalidButton,
-                        isLearningMode = isLearningMode,
-                        variant = RemoteButtonVariant.POWER,
-                        diameter = 72.dp
-                    )
-                }
-            }
-            if (otherButtons.isNotEmpty()) Spacer(modifier = Modifier.height(Spacing.large))
-        }
-    }
-
-    remoteItem("fan_functions") {
-        val visibleButtons = if (inlineExtensions) otherButtons else otherButtons.take(org.qinyan.rimoat.ui.components.MAIN_PANEL_KEY_COUNT)
-        if (visibleButtons.isNotEmpty()) RemoteKeyCard {
-            RemoteFunctionGrid(
-                visibleButtons, onSendButton, onLearnButton, isLearningMode, onRepeatButton,
-                buttonContent = { button ->
-                    ControlPanelGridButton(
-                        profile = profile,
-                        button = button,
-                        onSendButton = onSendButton,
-                        onLearnButton = onLearnButton,
-                        isLearningMode = isLearningMode,
-                        onRepeatButton = onRepeatButton,
-                        onUnavailable = onUnavailable,
-                        onInspectInvalidButton = onInspectInvalidButton
-                    )
-                },
-                onUnavailable = onUnavailable
-            )
-        }
-    }
-
+    groupedApplianceRemoteItems(
+        profile = profile,
+        onSendButton = onSendButton,
+        onLearnButton = onLearnButton,
+        isLearningMode = isLearningMode,
+        onRepeatButton = onRepeatButton,
+        morePage = morePage,
+        inlineExtensions = inlineExtensions,
+        onUnavailable = onUnavailable,
+        onInspectInvalidButton = onInspectInvalidButton,
+        onButtonActionMenu = onButtonActionMenu
+    )
 }
 
 /**
- * Generic Grid Remote Layout for Audio, Projector, and Custom Profiles
+ * Generic Grid Remote Layout for Custom and Camera Profiles
  */
 internal fun LazyListScope.genericRemoteItems(
     profile: RemoteProfile,
@@ -139,7 +81,8 @@ internal fun LazyListScope.genericRemoteItems(
     onUnavailable: ((RemoteButton) -> Unit)? = null,
     onStartLearning: () -> Unit = {},
     onEdit: () -> Unit = {},
-    onInspectInvalidButton: ((RemoteButton) -> Unit)? = null
+    onInspectInvalidButton: ((RemoteButton) -> Unit)? = null,
+    onButtonActionMenu: ((RemoteButton) -> Unit)? = null
 ) {
     if (morePage) {
         remoteItem("generic_functions") {
@@ -154,7 +97,8 @@ internal fun LazyListScope.genericRemoteItems(
                         isLearningMode = isLearningMode,
                         onRepeatButton = onRepeatButton,
                         onUnavailable = onUnavailable,
-                        onInspectInvalidButton = onInspectInvalidButton
+                        onInspectInvalidButton = onInspectInvalidButton,
+                        onButtonActionMenu = onButtonActionMenu
                     )
                 },
                 preserveOrder = profile.panelLayout.order.isNotEmpty(),
@@ -190,6 +134,7 @@ internal fun LazyListScope.genericRemoteItems(
                         onRepeatButton = onRepeatButton,
                         onLearnButton = onLearnButton,
                         onInspectInvalidButton = onInspectInvalidButton,
+                        onButtonActionMenu = onButtonActionMenu,
                         isLearningMode = isLearningMode,
                         variant = RemoteButtonVariant.POWER,
                         diameter = 72.dp
@@ -240,7 +185,10 @@ internal fun LazyListScope.genericRemoteItems(
                         stringResource(R.string.screen_number_keys),
                         modifier = Modifier.padding(horizontal = 4.dp)
                     )
-                    GenericNumberPad(profile, numbers, onSendButton, onLearnButton, isLearningMode, onRepeatButton, onUnavailable, onInspectInvalidButton)
+                    GenericNumberPad(
+                        profile, numbers, onSendButton, onLearnButton, isLearningMode, onRepeatButton,
+                        onUnavailable, onInspectInvalidButton, onButtonActionMenu
+                    )
                 }
             }
             if (functions.isNotEmpty()) Spacer(Modifier.height(Spacing.large))
@@ -257,7 +205,8 @@ internal fun LazyListScope.genericRemoteItems(
                         isLearningMode = isLearningMode,
                         onRepeatButton = onRepeatButton,
                         onUnavailable = onUnavailable,
-                        onInspectInvalidButton = onInspectInvalidButton
+                        onInspectInvalidButton = onInspectInvalidButton,
+                        onButtonActionMenu = onButtonActionMenu
                     )
                 }
                 if (numbers.isNotEmpty()) {
@@ -285,7 +234,8 @@ private fun GenericNumberPad(
     isLearningMode: Boolean,
     onRepeatButton: ((RemoteButton) -> Unit)?,
     onUnavailable: ((RemoteButton) -> Unit)?,
-    onInspectInvalidButton: ((RemoteButton) -> Unit)? = null
+    onInspectInvalidButton: ((RemoteButton) -> Unit)? = null,
+    onButtonActionMenu: ((RemoteButton) -> Unit)? = null
 ) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val columns = ((maxWidth.value + 16f) / 72f).toInt().coerceIn(1, 3)
@@ -314,6 +264,7 @@ private fun GenericNumberPad(
                                 onUnavailable = onUnavailable,
                                 onLearnButton = onLearnButton,
                                 onInspectInvalidButton = onInspectInvalidButton,
+                                onButtonActionMenu = onButtonActionMenu,
                                 isLearningMode = isLearningMode,
                                 modifier = Modifier.width(56.dp),
                                 diameter = 56.dp

@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import org.qinyan.rimoat.data.AcAction
 import org.qinyan.rimoat.data.AcUnavailableReason
 import org.qinyan.rimoat.data.RemoteButton
 import org.qinyan.rimoat.data.RemoteTouchpadPreferences
@@ -52,6 +53,7 @@ import org.qinyan.rimoat.data.supportsStaticButtonRepair
 import org.qinyan.rimoat.i18n.AppError
 import org.qinyan.rimoat.i18n.ErrorAction
 import org.qinyan.rimoat.i18n.R
+import org.qinyan.rimoat.i18n.labelRes
 import org.qinyan.rimoat.i18n.localizedButtonLabel
 import org.qinyan.rimoat.ui.HapticHelper
 import org.qinyan.rimoat.ui.components.HardwareStatusButton
@@ -110,6 +112,9 @@ fun RemoteControlScreen(
         ) { editor ->
             if (editor) {
                 remote?.let { profile ->
+                    val isDynamicAc = profile.hasAcControlPanel() &&
+                        !profile.useStaticAcButtons &&
+                        profile.acProtocolId != null
                     RemotePanelEditor(
                         profile = profile,
                         available = available,
@@ -118,7 +123,34 @@ fun RemoteControlScreen(
                         saveError = panelSaveError,
                         saveAppError = viewModel.panelSaveAppError.collectAsStateWithLifecycle().value,
                         onRetrySave = viewModel::retrySavePanelLayout,
-                        onDismissSaveError = viewModel::clearPanelSaveError
+                        onDismissSaveError = viewModel::clearPanelSaveError,
+                        onAddButton = if (!isDynamicAc) {
+                            { label, semanticKey, onAdded ->
+                                viewModel.addCustomButton(
+                                    label = label,
+                                    semanticKey = semanticKey,
+                                    onAdded = onAdded
+                                )
+                            }
+                        } else null,
+                        onRenameButton = if (!isDynamicAc) {
+                            { buttonId, newLabel -> viewModel.renameButton(buttonId, newLabel) }
+                        } else null,
+                        onDeleteButton = if (!isDynamicAc) {
+                            { buttonId -> viewModel.deleteButton(buttonId) }
+                        } else null,
+                        onLearnButton = if (!isDynamicAc && viewModel.learnerManager != null && viewModel.transmitterManager != null) {
+                            { button ->
+                                showEditor = false
+                                viewModel.startLearningButton(button)
+                            }
+                        } else null,
+                        onRepairButton = if (!isDynamicAc) {
+                            { button ->
+                                showEditor = false
+                                viewModel.openButtonRepair(button.id)
+                            }
+                        } else null
                     )
                 }
             } else {
@@ -200,9 +232,12 @@ private fun RemoteControlContent(
     var showMatchSummarySheet by androidx.compose.runtime.saveable.rememberSaveable(viewModel.remoteId) { mutableStateOf(false) }
     var showAcSyncSheet by androidx.compose.runtime.saveable.rememberSaveable(viewModel.remoteId) { mutableStateOf(false) }
     var inspectedMatchButtonId by androidx.compose.runtime.saveable.rememberSaveable(viewModel.remoteId) { mutableStateOf<String?>(null) }
+    var actionMenuButtonId by androidx.compose.runtime.saveable.rememberSaveable(viewModel.remoteId) { mutableStateOf<String?>(null) }
+    var renamingButtonId by androidx.compose.runtime.saveable.rememberSaveable(viewModel.remoteId) { mutableStateOf<String?>(null) }
     var unavailableDetail by remember { mutableStateOf<UnavailableControl?>(null) }
     var menuExpanded by remember { mutableStateOf(false) }
     var childOverlayCount by remember { mutableIntStateOf(0) }
+    val currentAcState by viewModel.acState.collectAsStateWithLifecycle()
     val isStatefulAc = remote != null &&
         remote!!.hasAcControlPanel() &&
         !remote!!.useStaticAcButtons &&
@@ -210,6 +245,9 @@ private fun RemoteControlContent(
     androidx.compose.runtime.LaunchedEffect(isLearningMode, isStatefulAc) {
         if (isLearningMode || !isStatefulAc) {
             showAcSyncSheet = false
+        }
+        if (isLearningMode) {
+            actionMenuButtonId = null
         }
     }
     val onChildOverlayOpenChanged: (Boolean) -> Unit = remember {
@@ -220,15 +258,35 @@ private fun RemoteControlContent(
             snackbarHostState.currentSnackbarData?.dismiss()
             val temperatureLimit = reason == AcUnavailableReason.TEMPERATURE_MINIMUM ||
                 reason == AcUnavailableReason.TEMPERATURE_MAXIMUM
+            val stateRestricted = reason == AcUnavailableReason.STATE_RESTRICTED
+            val customRestrictedMessage = if (stateRestricted) {
+                when {
+                    isStatefulAc && !currentAcState.powerOn &&
+                        button.acAction in setOf(AcAction.TEMP_UP, AcAction.TEMP_DOWN) ->
+                        context.getString(R.string.control_ac_power_off_banner)
+                    isStatefulAc && !currentAcState.powerOn ->
+                        context.getString(R.string.control_ac_power_off_running_only)
+                    isStatefulAc && button.acAction in setOf(AcAction.TEMP_UP, AcAction.TEMP_DOWN) ->
+                        context.getString(
+                            R.string.control_ac_mode_temp_restricted,
+                            context.getString(currentAcState.mode.labelRes)
+                        )
+                    else -> context.getString(reason.messageResource())
+                }
+            } else null
+            val directInformative = temperatureLimit || stateRestricted
             val result = snackbarHostState.showSnackbar(
-                message = if (temperatureLimit) context.getString(reason.messageResource())
-                    else context.getString(R.string.control_unavailable_tapped, localizedButtonLabel(button)),
-                actionLabel = if (temperatureLimit) null else context.getString(R.string.control_show_reason),
+                message = when {
+                    temperatureLimit -> context.getString(reason.messageResource())
+                    customRestrictedMessage != null -> customRestrictedMessage
+                    else -> context.getString(R.string.control_unavailable_tapped, localizedButtonLabel(button))
+                },
+                actionLabel = if (directInformative) null else context.getString(R.string.control_show_reason),
                 withDismissAction = true,
                 // Keep the explicit Reason/Close actions available while TalkBack traverses the panel.
-                duration = if (temperatureLimit) androidx.compose.material3.SnackbarDuration.Short else androidx.compose.material3.SnackbarDuration.Indefinite)
-            if (!temperatureLimit && result == androidx.compose.material3.SnackbarResult.ActionPerformed)
-                unavailableDetail = UnavailableControl(button, reason)
+                duration = if (directInformative) androidx.compose.material3.SnackbarDuration.Short else androidx.compose.material3.SnackbarDuration.Indefinite)
+            if (!directInformative && result == androidx.compose.material3.SnackbarResult.ActionPerformed)
+                unavailableDetail = UnavailableControl(button, reason, customRestrictedMessage)
         }
     }
     val hasActiveOverlay = externalOverlayActive ||
@@ -238,6 +296,8 @@ private fun RemoteControlContent(
         showMatchSummarySheet ||
         showAcSyncSheet ||
         inspectedMatchButtonId != null ||
+        actionMenuButtonId != null ||
+        renamingButtonId != null ||
         unavailableDetail != null ||
         menuExpanded ||
         childOverlayCount > 0
@@ -358,7 +418,14 @@ private fun RemoteControlContent(
                     viewModel.cancelButtonRepair()
                     onBack()
                 },
-                onDismiss = viewModel::cancelButtonRepair
+                onDismiss = viewModel::cancelButtonRepair,
+                onOpenBrandPicker = viewModel::openRepairBrandPicker,
+                onCloseBrandPicker = viewModel::closeRepairBrandPicker,
+                onSelectLookupCategory = viewModel::selectRepairLookupCategory,
+                onUpdateBrandQuery = viewModel::updateRepairBrandQuery,
+                onSelectTemporaryFunctionKey = viewModel::selectRepairTemporaryFunctionKey,
+                onApplyTemporaryBrand = viewModel::applyTemporaryRepairBrand,
+                onClearTemporaryBrand = viewModel::clearTemporaryRepairBrand
             )
         }
     }
@@ -538,6 +605,13 @@ private fun RemoteControlContent(
                             viewModel.clearReverifyState()
                             inspectedMatchButtonId = button.id
                         },
+                        onButtonActionMenu = if (!isLearningMode) {
+                            { button ->
+                                if (remote?.supportsStaticButtonRepair(button) == true) {
+                                    actionMenuButtonId = button.id
+                                }
+                            }
+                        } else null,
                         onOpenAcSyncSheet = if (isStatefulAc && !isLearningMode) {
                             {
                                 viewModel.clearAcSyncNotice()
@@ -568,6 +642,58 @@ private fun RemoteControlContent(
                 viewModel.clearReverifyState()
                 inspectedMatchButtonId = button.id
             }
+        )
+    }
+
+    val actionMenuButton = remember(remote, actionMenuButtonId) {
+        val targetId = actionMenuButtonId ?: return@remember null
+        remote?.buttons?.firstOrNull { it.id == targetId }
+    }
+    if (screenActive && actionMenuButton != null && remote != null) {
+        val currentRemote = remote!!
+        val canRepair = currentRemote.supportsStaticButtonRepair(actionMenuButton)
+        val canLearn = viewModel.learnerManager != null && viewModel.transmitterManager != null
+        StaticButtonActionSheet(
+            button = actionMenuButton,
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            onDismiss = { actionMenuButtonId = null },
+            onCatalogRepair = if (canRepair) {
+                {
+                    actionMenuButtonId = null
+                    remote?.id?.let { touchpadPrefs.setEnabled(it, false) }
+                    viewModel.openButtonRepair(actionMenuButton.id)
+                }
+            } else null,
+            onIrLearn = if (canLearn) {
+                {
+                    actionMenuButtonId = null
+                    remote?.id?.let { touchpadPrefs.setEnabled(it, false) }
+                    viewModel.startLearningButton(actionMenuButton)
+                }
+            } else null,
+            onRename = {
+                val targetId = actionMenuButton.id
+                actionMenuButtonId = null
+                renamingButtonId = targetId
+            }
+        )
+    }
+
+    val renamingButton = remember(remote, renamingButtonId) {
+        val targetId = renamingButtonId ?: return@remember null
+        remote?.buttons?.firstOrNull { it.id == targetId }
+    }
+    if (screenActive && renamingButton != null) {
+        RenameButtonDialog(
+            initialLabel = localizedButtonLabel(renamingButton, context),
+            onConfirm = { newLabel ->
+                val targetId = renamingButton.id
+                renamingButtonId = null
+                viewModel.renameButton(targetId, newLabel) {
+                    HapticHelper.performSaveSuccess(haptic, context)
+                }
+            },
+            onDismiss = { renamingButtonId = null }
         )
     }
 

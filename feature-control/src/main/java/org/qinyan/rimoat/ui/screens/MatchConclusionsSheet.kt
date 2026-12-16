@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Cancel
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Circle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.School
@@ -75,6 +76,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import org.qinyan.rimoat.data.ButtonKey
 import org.qinyan.rimoat.data.RemoteButton
 import org.qinyan.rimoat.data.RemoteProfile
 import org.qinyan.rimoat.data.ResolvedButtonConclusion
@@ -129,6 +131,48 @@ internal fun ControlPanelInvalidKeyBadge(modifier: Modifier = Modifier) {
     }
 }
 
+internal data class SemanticColorKeyVisual(
+    val containerColor: Color,
+    val contentColor: Color,
+    val icon: ImageVector = Icons.Rounded.Circle
+)
+
+@Composable
+internal fun semanticColorKeyVisual(key: ButtonKey?): SemanticColorKeyVisual? {
+    val dark = ExpressiveSurface.isDark
+    return when (key) {
+        ButtonKey.RED -> SemanticColorKeyVisual(
+            containerColor = if (dark) Color(0xFF690005) else Color(0xFFFFDAD6),
+            contentColor = if (dark) Color(0xFFFFB4AB) else Color(0xFFC62828)
+        )
+        ButtonKey.GREEN -> SemanticColorKeyVisual(
+            containerColor = if (dark) Color(0xFF1B4322) else Color(0xFFC8E6C9),
+            contentColor = if (dark) Color(0xFFA5D6A7) else Color(0xFF2E7D32)
+        )
+        ButtonKey.YELLOW -> SemanticColorKeyVisual(
+            containerColor = if (dark) Color(0xFF4A3800) else Color(0xFFFFF0B3),
+            contentColor = if (dark) Color(0xFFFFE082) else Color(0xFF9A6700)
+        )
+        ButtonKey.BLUE -> SemanticColorKeyVisual(
+            containerColor = if (dark) Color(0xFF0D3B7A) else Color(0xFFD3E3FD),
+            contentColor = if (dark) Color(0xFF90CAF9) else Color(0xFF1565C0)
+        )
+        ButtonKey.ORANGE -> SemanticColorKeyVisual(
+            containerColor = if (dark) Color(0xFF562900) else Color(0xFFFFE0B2),
+            contentColor = if (dark) Color(0xFFFFCC80) else Color(0xFFE65100)
+        )
+        ButtonKey.CYAN -> SemanticColorKeyVisual(
+            containerColor = if (dark) Color(0xFF004D56) else Color(0xFFB2EBF2),
+            contentColor = if (dark) Color(0xFF80DEEA) else Color(0xFF006978)
+        )
+        ButtonKey.PURPLE -> SemanticColorKeyVisual(
+            containerColor = if (dark) Color(0xFF4A148C) else Color(0xFFE1BEE7),
+            contentColor = if (dark) Color(0xFFCE93D8) else Color(0xFF6A1B9A)
+        )
+        else -> null
+    }
+}
+
 @Composable
 internal fun RowScope.ControlPanelGridButton(
     profile: RemoteProfile,
@@ -139,44 +183,87 @@ internal fun RowScope.ControlPanelGridButton(
     onRepeatButton: ((RemoteButton) -> Unit)? = null,
     onUnavailable: ((RemoteButton) -> Unit)? = null,
     onInspectInvalidButton: ((RemoteButton) -> Unit)? = null,
+    onButtonActionMenu: ((RemoteButton) -> Unit)? = null,
     label: String = localizedButtonLabel(button),
     diameter: Dp = if (button.isPowerKey()) RemoteControlSizes.PowerDiameter else RemoteControlSizes.RegularDiameter,
     variant: RemoteButtonVariant = if (button.isPowerKey()) RemoteButtonVariant.POWER else RemoteButtonVariant.STANDARD
 ) {
     val isInvalid = !isLearningMode && button.hasSignal && profile.resolveMatchConclusion(button).isInvalid
+    val isUnlearnedCustom = !isLearningMode && !button.hasSignal && button.id.startsWith("custom_") && onButtonActionMenu != null
     val inspectActionLabel = if (isInvalid && onInspectInvalidButton != null) {
         stringResource(R.string.match_action_inspect_key)
     } else {
         null
     }
-    RemoteButtonView(
-        label = label,
-        iconName = button.iconName,
-        onClick = {
-            if (isInvalid && onInspectInvalidButton != null) onInspectInvalidButton(button)
-            else onSendButton(button)
-        },
-        modifier = Modifier.weight(1f),
-        onRepeat = if (isInvalid && onInspectInvalidButton != null) null else onRepeatButton?.let { { it(button) } },
-        onLongClick = onLearnButton?.let { { it(button) } },
-        isLearningMode = isLearningMode,
-        enabled = isLearningMode || button.hasSignal,
-        currentState = if (isInvalid) stringResource(R.string.match_key_state_invalid) else null,
-        onUnavailable = onUnavailable?.let { explain -> { explain(button) } },
-        diameter = diameter,
-        variant = variant,
-        buttonId = button.id,
-        builtinLabel = button.builtinLabel,
-        buttonKey = button.key,
-        badge = if (isInvalid) ({ ControlPanelInvalidKeyBadge(Modifier.align(Alignment.TopEnd)) }) else null,
-        extraAccessibilityActions = if (inspectActionLabel != null && onInspectInvalidButton != null) {
-            listOf(CustomAccessibilityAction(inspectActionLabel) {
+    val manageActionLabel = if (!isLearningMode && onButtonActionMenu != null) {
+        stringResource(R.string.button_action_menu_a11y, label)
+    } else {
+        null
+    }
+    val colorKeyVisual = if (!isLearningMode && variant == RemoteButtonVariant.STANDARD && button.hasSignal) {
+        semanticColorKeyVisual(button.key)
+    } else {
+        null
+    }
+    val effectiveContainerColor = when {
+        isUnlearnedCustom -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
+        colorKeyVisual != null -> colorKeyVisual.containerColor
+        else -> null
+    }
+    val effectiveContentColor = when {
+        isUnlearnedCustom -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+        colorKeyVisual != null -> colorKeyVisual.contentColor
+        else -> null
+    }
+    val extraActions = buildList {
+        if (inspectActionLabel != null && onInspectInvalidButton != null) {
+            add(CustomAccessibilityAction(inspectActionLabel) {
                 onInspectInvalidButton(button)
                 true
             })
-        } else {
-            emptyList()
         }
+        if (manageActionLabel != null && onButtonActionMenu != null) {
+            add(CustomAccessibilityAction(manageActionLabel) {
+                onButtonActionMenu(button)
+                true
+            })
+        }
+    }
+    RemoteButtonView(
+        label = label,
+        iconName = button.iconName,
+        icon = colorKeyVisual?.icon,
+        onClick = {
+            when {
+                isUnlearnedCustom && onButtonActionMenu != null -> onButtonActionMenu(button)
+                isInvalid && onInspectInvalidButton != null -> onInspectInvalidButton(button)
+                else -> onSendButton(button)
+            }
+        },
+        modifier = Modifier.weight(1f),
+        onRepeat = if ((isInvalid && onInspectInvalidButton != null) || onButtonActionMenu != null) null else onRepeatButton?.let { { it(button) } },
+        onLongClick = onLearnButton?.let { { it(button) } },
+        onSelectState = if (!isLearningMode && onButtonActionMenu != null && (button.hasSignal || isUnlearnedCustom)) {
+            { onButtonActionMenu(button) }
+        } else null,
+        showSelectionEntry = false,
+        isLearningMode = isLearningMode,
+        enabled = isLearningMode || button.hasSignal || isUnlearnedCustom,
+        currentState = when {
+            isUnlearnedCustom -> stringResource(R.string.panel_editor_needs_signal)
+            isInvalid -> stringResource(R.string.match_key_state_invalid)
+            else -> null
+        },
+        onUnavailable = onUnavailable?.let { explain -> { explain(button) } },
+        diameter = diameter,
+        variant = if (isUnlearnedCustom) RemoteButtonVariant.STANDARD else variant,
+        buttonId = button.id,
+        builtinLabel = button.builtinLabel,
+        buttonKey = button.key,
+        containerColor = effectiveContainerColor,
+        contentColor = effectiveContentColor,
+        badge = if (isInvalid) ({ ControlPanelInvalidKeyBadge(Modifier.align(Alignment.TopEnd)) }) else null,
+        extraAccessibilityActions = extraActions
     )
 }
 
@@ -190,6 +277,7 @@ internal fun ControlPanelStandaloneButton(
     onRepeatButton: ((RemoteButton) -> Unit)? = null,
     onUnavailable: ((RemoteButton) -> Unit)? = null,
     onInspectInvalidButton: ((RemoteButton) -> Unit)? = null,
+    onButtonActionMenu: ((RemoteButton) -> Unit)? = null,
     modifier: Modifier = Modifier,
     label: String = localizedButtonLabel(button),
     iconName: String? = button.iconName,
@@ -197,39 +285,81 @@ internal fun ControlPanelStandaloneButton(
     variant: RemoteButtonVariant = RemoteButtonVariant.STANDARD
 ) {
     val isInvalid = !isLearningMode && button.hasSignal && profile.resolveMatchConclusion(button).isInvalid
+    val isUnlearnedCustom = !isLearningMode && !button.hasSignal && button.id.startsWith("custom_") && onButtonActionMenu != null
     val inspectActionLabel = if (isInvalid && onInspectInvalidButton != null) {
         stringResource(R.string.match_action_inspect_key)
     } else {
         null
     }
-    RemoteButtonView(
-        label = label,
-        iconName = iconName,
-        onClick = {
-            if (isInvalid && onInspectInvalidButton != null) onInspectInvalidButton(button)
-            else onSendButton(button)
-        },
-        modifier = modifier,
-        onRepeat = if (isInvalid && onInspectInvalidButton != null) null else onRepeatButton?.let { { it(button) } },
-        onLongClick = onLearnButton?.let { { it(button) } },
-        isLearningMode = isLearningMode,
-        enabled = isLearningMode || button.hasSignal,
-        currentState = if (isInvalid) stringResource(R.string.match_key_state_invalid) else null,
-        onUnavailable = onUnavailable?.let { explain -> { explain(button) } },
-        diameter = diameter,
-        variant = variant,
-        buttonId = button.id,
-        builtinLabel = button.builtinLabel,
-        buttonKey = button.key,
-        badge = if (isInvalid) ({ ControlPanelInvalidKeyBadge(Modifier.align(Alignment.TopEnd)) }) else null,
-        extraAccessibilityActions = if (inspectActionLabel != null && onInspectInvalidButton != null) {
-            listOf(CustomAccessibilityAction(inspectActionLabel) {
+    val manageActionLabel = if (!isLearningMode && onButtonActionMenu != null) {
+        stringResource(R.string.button_action_menu_a11y, label)
+    } else {
+        null
+    }
+    val colorKeyVisual = if (!isLearningMode && variant == RemoteButtonVariant.STANDARD && button.hasSignal) {
+        semanticColorKeyVisual(button.key)
+    } else {
+        null
+    }
+    val effectiveContainerColor = when {
+        isUnlearnedCustom -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
+        colorKeyVisual != null -> colorKeyVisual.containerColor
+        else -> null
+    }
+    val effectiveContentColor = when {
+        isUnlearnedCustom -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+        colorKeyVisual != null -> colorKeyVisual.contentColor
+        else -> null
+    }
+    val extraActions = buildList {
+        if (inspectActionLabel != null && onInspectInvalidButton != null) {
+            add(CustomAccessibilityAction(inspectActionLabel) {
                 onInspectInvalidButton(button)
                 true
             })
-        } else {
-            emptyList()
         }
+        if (manageActionLabel != null && onButtonActionMenu != null) {
+            add(CustomAccessibilityAction(manageActionLabel) {
+                onButtonActionMenu(button)
+                true
+            })
+        }
+    }
+    RemoteButtonView(
+        label = label,
+        iconName = iconName,
+        icon = colorKeyVisual?.icon,
+        onClick = {
+            when {
+                isUnlearnedCustom && onButtonActionMenu != null -> onButtonActionMenu(button)
+                isInvalid && onInspectInvalidButton != null -> onInspectInvalidButton(button)
+                else -> onSendButton(button)
+            }
+        },
+        modifier = modifier,
+        onRepeat = if ((isInvalid && onInspectInvalidButton != null) || onButtonActionMenu != null) null else onRepeatButton?.let { { it(button) } },
+        onLongClick = onLearnButton?.let { { it(button) } },
+        onSelectState = if (!isLearningMode && onButtonActionMenu != null && (button.hasSignal || isUnlearnedCustom)) {
+            { onButtonActionMenu(button) }
+        } else null,
+        showSelectionEntry = false,
+        isLearningMode = isLearningMode,
+        enabled = isLearningMode || button.hasSignal || isUnlearnedCustom,
+        currentState = when {
+            isUnlearnedCustom -> stringResource(R.string.panel_editor_needs_signal)
+            isInvalid -> stringResource(R.string.match_key_state_invalid)
+            else -> null
+        },
+        onUnavailable = onUnavailable?.let { explain -> { explain(button) } },
+        diameter = diameter,
+        variant = if (isUnlearnedCustom) RemoteButtonVariant.STANDARD else variant,
+        buttonId = button.id,
+        builtinLabel = button.builtinLabel,
+        buttonKey = button.key,
+        containerColor = effectiveContainerColor,
+        contentColor = effectiveContentColor,
+        badge = if (isInvalid) ({ ControlPanelInvalidKeyBadge(Modifier.align(Alignment.TopEnd)) }) else null,
+        extraAccessibilityActions = extraActions
     )
 }
 

@@ -858,7 +858,7 @@ class ExpressiveRemoteControlsRoborazziTest {
                     Surface(Modifier.fillMaxSize(), color = ExpressiveSurface.canvas) {
                         Box(Modifier.padding(20.dp)) {
                             AcTemperatureCard(state.temperature, state.powerOn, false,
-                                canIncrease = supported, canDecrease = supported, canTogglePower = true,
+                                canIncrease = supported && state.powerOn, canDecrease = supported && state.powerOn, canTogglePower = true,
                                 isLearningMode = false, isTransmitting = busy,
                                 onIncrease = { sends++; state = state.apply(AcAction.TEMP_UP) },
                                 onDecrease = { sends++; state = state.apply(AcAction.TEMP_DOWN) },
@@ -872,26 +872,29 @@ class ExpressiveRemoteControlsRoborazziTest {
         compose.onNodeWithContentDescription(app.getString(R.string.control_power_on))
             .assertIsEnabled().assertIsOff().assertWidthIsEqualTo(72.dp).assertHeightIsEqualTo(72.dp)
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, app.getString(R.string.control_set_off)))
-        increase.assertIsEnabled()
+        increase.assertIsNotEnabled()
         capture("ac_power_${name}_off")
+        compose.onNodeWithContentDescription(app.getString(R.string.control_power_on)).performClick()
+        compose.runOnIdle { assertEquals(1, sends); assertEquals(AcSettings(powerOn = true, temperature = 26), state) }
+        compose.onNodeWithContentDescription(app.getString(R.string.control_power_off)).assertIsOn()
+        increase.assertIsEnabled()
         val increaseBounds = increase.fetchSemanticsNode().boundsInRoot
         increase.performTouchInput { down(center) }
-        compose.runOnIdle { assertEquals(0, sends) }
+        compose.runOnIdle { assertEquals(1, sends) }
         assertEquals(increaseBounds, increase.fetchSemanticsNode().boundsInRoot)
         capture("ac_power_${name}_temp_pressed")
         increase.performTouchInput { up() }
-        compose.runOnIdle { assertEquals(1, sends); assertEquals(AcSettings(temperature = 27), state) }
-        compose.onNodeWithContentDescription(app.getString(R.string.control_power_off)).assertIsOn()
+        compose.runOnIdle { assertEquals(2, sends); assertEquals(AcSettings(temperature = 27), state) }
         capture("ac_power_${name}_on")
         compose.runOnIdle { busy = true }
         increase.assertIsEnabled()
         increase.performTouchInput { click() }
-        compose.runOnIdle { assertEquals(2, sends); assertEquals(AcSettings(temperature = 28), state) }
+        compose.runOnIdle { assertEquals(3, sends); assertEquals(AcSettings(temperature = 28), state) }
         compose.onNodeWithContentDescription(app.getString(R.string.control_power_off)).assertIsEnabled()
         compose.runOnIdle { busy = false; supported = false; state = state.copy(powerOn = false) }
         increase.assertIsNotEnabled()
         compose.onNodeWithContentDescription(app.getString(R.string.control_power_on)).assertIsEnabled().performClick()
-        compose.runOnIdle { assertEquals(3, sends); assertTrue(state.powerOn) }
+        compose.runOnIdle { assertEquals(4, sends); assertTrue(state.powerOn) }
     }
 
     @Test fun extensionHeightBudgetIncludesLabelsAndPowerKeys() {

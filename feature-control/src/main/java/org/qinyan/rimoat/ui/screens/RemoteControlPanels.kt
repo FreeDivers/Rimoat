@@ -35,7 +35,8 @@ internal fun RemoteControlPanels(
     onChildOverlayOpenChanged: (Boolean) -> Unit,
     onEdit: () -> Unit,
     onInspectInvalidButton: ((RemoteButton) -> Unit)? = null,
-    onOpenAcSyncSheet: (() -> Unit)? = null
+    onOpenAcSyncSheet: (() -> Unit)? = null,
+    onButtonActionMenu: ((RemoteButton) -> Unit)? = null
 ) {
     val wide = rememberWideLayout()
     var selectedControlPage by androidx.compose.runtime.saveable.rememberSaveable(viewModel.remoteId) { mutableStateOf(0) }
@@ -93,7 +94,8 @@ internal fun RemoteControlPanels(
                             onInspectInvalidButton = onInspectInvalidButton,
                             resolvedAcState = resolvedAcState,
                             onOpenAcSyncSheet = onOpenAcSyncSheet,
-                            onRetryPendingAcSave = viewModel::retrySaveAcSettings
+                            onRetryPendingAcSave = viewModel::retrySaveAcSettings,
+                            onButtonActionMenu = onButtonActionMenu
                         )
                     } else {
                         PortraitRemotePanel(
@@ -119,7 +121,8 @@ internal fun RemoteControlPanels(
                             onInspectInvalidButton = onInspectInvalidButton,
                             resolvedAcState = resolvedAcState,
                             onOpenAcSyncSheet = onOpenAcSyncSheet,
-                            onRetryPendingAcSave = viewModel::retrySaveAcSettings
+                            onRetryPendingAcSave = viewModel::retrySaveAcSettings,
+                            onButtonActionMenu = onButtonActionMenu
                         )
                     }
                 }

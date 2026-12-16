@@ -10,7 +10,7 @@ fun panelKey(button: RemoteButton) = "key:${button.id}"
 fun panelKey(buttonId: String) = "key:$buttonId"
 fun panelAction(action: AcAction) = "ac:${action.name}"
 
-fun RemoteProfile.hasAcControlPanel(): Boolean = category == DeviceCategory.AC &&
+fun RemoteProfile.hasAcControlPanel(): Boolean = effectiveCategory() == DeviceCategory.AC &&
     (useStaticAcButtons || acProtocolId != null)
 
 private val NUMERIC_BUTTON_ID = Regex("(?:tv_)?num_(\\d)")
@@ -47,7 +47,7 @@ fun fixedPanelKeys(profile: RemoteProfile): Set<String> {
     val power = profile.buttons.firstOrNull { it.isPowerKey() }
     val fixed = mutableSetOf<String>()
     power?.let { fixed += it.id }
-    if (profile.category == DeviceCategory.TV) {
+    if (profile.effectiveCategory() == DeviceCategory.TV) {
         val standard = tvStandardButtons(profile)
         standard.dpadButtons.forEach { fixed += it.id }
         standard.rockers.forEach { fixed += it.id }
