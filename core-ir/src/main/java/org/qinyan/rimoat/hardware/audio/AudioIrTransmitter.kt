@@ -331,7 +331,8 @@ class AudioIrTransmitter(
             val samples = if (pcm.size < track.bufferSizeInFrames * 2) pcm.copyOf(track.bufferSizeInFrames * 2) else pcm
             val written = track.write(samples, 0, samples.size)
             if (written != samples.size) {
-                return@withContext Result.failure(IllegalStateException(AppStrings.get(R.string.msg_audio_write_incomplete, written.toString(), samples.size.toString())))
+                Log.w(TAG, "AudioTrack short write: $written/${samples.size}")
+                return@withContext Result.failure(IllegalStateException(AppStrings.get(R.string.msg_audio_write_incomplete)))
             }
 
             delay(AudioPcmBuilder.calculatePlaybackDurationMs(samples.size, sampleRate) + 60L)

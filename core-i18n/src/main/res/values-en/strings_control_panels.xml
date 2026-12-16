@@ -19,9 +19,9 @@
     <string name="control_panel_group_volume">Volume</string>
     <string name="control_panel_group_audio_input">Power &amp; input</string>
 
-    <string name="control_ac_power_off_banner">AC is off. Turn it on before adjusting temperature, mode, or fan.</string>
+    <string name="control_ac_power_off_banner">AC is off right now—turn it on to adjust temperature, mode, or fan speed.</string>
     <string name="control_ac_power_off_running_only">Turn on the AC first to change this setting.</string>
-    <string name="control_ac_mode_temp_restricted">Temperature adjustment is not supported in %1$s mode.</string>
+    <string name="control_ac_mode_temp_restricted">Temperature can\'t be adjusted in %1$s mode—try another mode.</string>
     <string name="control_ac_static_power_off_section">Power off</string>
     <string name="control_ac_static_scenes_section">Power-on scenes</string>
     <string name="control_ac_static_scene_send_hint">Tap to send scene</string>
@@ -38,7 +38,7 @@
     <string name="panel_editor_icon_text_only">Text only</string>
     <string name="panel_editor_rename_title">Rename button</string>
     <string name="panel_editor_delete_title">Delete button</string>
-    <string name="panel_editor_delete_confirm">Delete \"%1$s\"? Its saved signal will also be removed.</string>
+    <string name="panel_editor_delete_confirm">Deleting \"%1$s\" will remove this button along with its saved signal.</string>
     <string name="panel_editor_delete_action">Delete</string>
     <string name="panel_editor_tile_options">Options for %1$s</string>
     <string name="panel_editor_needs_signal">Needs signal</string>

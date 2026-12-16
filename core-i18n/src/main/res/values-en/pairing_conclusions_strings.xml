@@ -6,9 +6,9 @@
     <string name="match_summary_untested_count">Untested %1$d</string>
     <string name="match_summary_inferred_count">Inferred %1$d</string>
     <string name="match_summary_invalid_keys">No response: %1$s</string>
-    <string name="match_summary_partial_with_invalid">Partial match can be saved. Re-verify or learn unresponsive keys on the remote.</string>
-    <string name="match_summary_partial_untested">Partial match can be saved. Untested keys can be reviewed on the remote.</string>
-    <string name="match_summary_none_tested">No keys confirmed yet. You can still save and verify keys on the remote.</string>
+    <string name="match_summary_partial_with_invalid">You can save now and fix or learn any unresponsive buttons later on the remote panel.</string>
+    <string name="match_summary_partial_untested">You can save now and try any untested buttons anytime on the remote panel.</string>
+    <string name="match_summary_none_tested">Haven\'t tested yet? You can still save now and check buttons one by one on the remote panel.</string>
     <string name="match_summary_all_verified">All keys verified.</string>
     <string name="match_list_separator">", "</string>
     <string name="match_list_more_suffix">+%1$d</string>
@@ -34,8 +34,8 @@
     <string name="match_action_reverify_sending">Sending test…</string>
     <string name="match_action_learn_key">Learn this key</string>
     <string name="match_reverify_prompt">Did %1$s respond?</string>
-    <string name="match_reverify_demo_blocked">Demo mode cannot confirm a key. Switch to a real IR transmitter.</string>
-    <string name="match_reverify_failed">Could not send test signal. Please check your IR transmitter.</string>
-    <string name="match_reverify_no_signal">This key has no saved signal yet. Learn it first.</string>
+    <string name="match_reverify_demo_blocked">Can\'t record verification results in demo mode—switch to an IR transmitter first.</string>
+    <string name="match_reverify_failed">Couldn\'t send the test signal—check your IR transmitter and try again.</string>
+    <string name="match_reverify_no_signal">This button doesn\'t have a signal yet—learn it first.</string>
     <string name="match_sheet_empty_filter">No keys in this category.</string>
 </resources>

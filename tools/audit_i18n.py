@@ -1,9 +1,10 @@
 """Read-only audit of packaged translations, resource references, and catalog label coverage.
 
 Run: python -B tools/audit_i18n.py
-Prints JSON to stdout and returns nonzero for structural resource errors and disallowed
+Prints JSON to stdout and returns nonzero for structural resource errors, disallowed
 i18n patterns (AppStrings literal/Chinese fallbacks, localizedLabel Chinese literals, and
-U+00B7 separators). Catalog coverage and Japanese Han matches are reported for review.
+U+00B7 separators), and Chinese UX writing redlines (AGENTS.md section 5.2). Catalog
+coverage and Japanese Han matches are reported for review.
 No databases, assets, resources, or user data are modified.
 """
 
@@ -36,6 +37,51 @@ LOCALIZED_LABEL_CHINESE_LITERAL = re.compile(
 FORMAT = re.compile(r"%(?:(\d+)\$)?([-#+ 0,(<]*)(?:\d+)?(?:\.\d+)?([tT][a-zA-Z]|[a-zA-Z%])")
 REFERENCE = re.compile(r"(?<![\w.])(?:org\.qinyan\.rimoat\.)?R\.(string|plurals)\.(\w+)")
 LANGUAGE_NAMES = {"settings_language_traditional_chinese", "language_chinese", "language_english", "language_japanese"}
+CHINESE_UX_LOCALES = ("values-zh", "values-b+zh+Hant")
+UX_BANNED_TERMS = tuple(sorted({
+    "不是", "而是", "不仅", "不僅", "重新定义", "重新定義", "不止于", "不止於", "先别急着", "先別急著",
+    "咱", "就是说", "就是說", "摸清", "要稳", "要穩", "开小差", "開小差", "宝子", "寶子", "小主",
+    "赋能", "賦能", "抓手", "闭环", "閉環", "心智", "丝滑", "絲滑", "沉浸式", "保驾护航", "保駕護航",
+    "第二大脑", "第二大腦",
+    "不完全", "不足以证明", "不足以證明", "不能证明", "不能證明", "不能仅凭", "不能僅憑",
+    "只能证明", "只能證明", "不能只看", "不能只凭", "不能只憑", "不能仅看", "不能僅看",
+    "不能做", "不足以说明", "不足以說明", "不必然", "并非", "並非", "并不是", "並不是",
+    "不是说", "不是說", "尚不能", "不代表", "不能据此", "不能據此", "不等于", "不等於",
+    "不意味着", "不意味著", "不能确认", "不能確認", "不能简单", "不能簡單", "不构成", "不構成",
+    "不能", "不一定", "不能把", "不保证", "不保證", "更准确地说", "更準確地說", "不能承诺", "不能承諾",
+    "无法证明", "無法證明", "不能确定", "不能確定", "不能当作", "不能當作", "无法说明", "無法說明",
+    "不能断定", "不能斷定", "不能仅靠", "不能僅靠", "并不能", "並不能", "不能说明", "不能說明",
+    "不能推出", "不能断言", "不能斷言", "不能视为", "不能視為", "只能说明", "只能說明",
+    "不能认定", "不能認定", "并不", "並不", "不等同于", "不等同於", "不证明", "不證明",
+}, key=len, reverse=True))
+UX_MECHANICAL_SYNTAX = re.compile(
+    r"您|进行.{1,8}操作|進行.{1,8}操作|完成.{1,8}配置|实现.{1,8}功能|實現.{1,8}功能"
+    r"|被(?:系统|系統)?成功|没有.{1,10}也没有|沒有.{1,10}也沒有|[~～]|[哦呢呀][。！？!?]?$"
+)
+UX_LOW_LEVEL_JARGON = re.compile(
+    r"认领|認領|端点|端點|句柄|音频焦点|音訊焦點|编码器|編碼器|PCM|回滚|回滾"
+    r"|回退中断|回退中斷|提交的导入|提交的匯入|无法提交|無法提交|字节|位元組"
+    r"|标识|識別碼|缓冲区|緩衝區|完整性校验|完整性驗證|UsbManager"
+)
+UX_REDUNDANT_DISCLAIMER = re.compile(
+    r"数据未更新|資料未更新|原文件已保留|原檔案已保留|原遥控器已保留|原遙控器已保留"
+    r"|原码库已保留|原碼庫已保留|原配置已保留|原設定已保留|未被修改|未受影响|未受影響"
+    r"|保留现状|保留現狀"
+)
+EN_UX_REDLINES = re.compile(
+    r"(?i)ConsumerIrManager|UsbManager|START_LEARN|\bPCM\b|audio focus|claim\b[^\n]{0,30}\binterface"
+    r"|\bendpoints?\b|\bencoder\b|integrity verification|committed import|buffer response|checksum"
+    r"|\b(?:remote|button|widget|device) IDs?\b|data was not changed|current data was not modified"
+    r"|current data has been protected|the original(?: remote)? was kept|original configuration was kept"
+    r"|original changes were kept|nothing was changed"
+)
+JA_UX_REDLINES = re.compile(
+    r"ConsumerIrManager|UsbManager|START_LEARN|PCM|オーディオフォーカス|インターフェースを取得"
+    r"|エンドポイント|エンコーダー|整合性検証|確定済みの?インポート|バッファー応答"
+    r"|(?:リモコン|ボタン|ウィジェット|USB 機器)\s*ID|データは変更されていません"
+    r"|元の(?:ファイル|リモコン|ライブラリ|設定)は保持されています|元の設定を保持しました"
+    r"|現在のデータは保護されています"
+)
 
 
 def relative(path):
@@ -312,11 +358,60 @@ def audit_ui_i18n_counts(bundles, errors):
                         "quantity": quantity,
                     })
 
+    ux_copy_violations = 0
+    for locale in CHINESE_UX_LOCALES:
+        for key, entry in bundles.get(locale, {}).items():
+            if entry.get("translatable") == "false":
+                continue
+            for quantity, value in entry["values"].items():
+                matched_term = next((term for term in UX_BANNED_TERMS if term in value), None)
+                if matched_term:
+                    ux_copy_violations += 1
+                    errors.append({
+                        "kind": "ux_copy_banned_term",
+                        "locale": locale,
+                        "key": key,
+                        "quantity": quantity,
+                        "match": matched_term,
+                    })
+                for kind, pattern in (
+                    ("ux_copy_mechanical_syntax", UX_MECHANICAL_SYNTAX),
+                    ("ux_copy_low_level_jargon", UX_LOW_LEVEL_JARGON),
+                    ("ux_copy_redundant_disclaimer", UX_REDUNDANT_DISCLAIMER),
+                ):
+                    hit = pattern.search(value)
+                    if hit:
+                        ux_copy_violations += 1
+                        errors.append({
+                            "kind": kind,
+                            "locale": locale,
+                            "key": key,
+                            "quantity": quantity,
+                            "match": hit.group(0),
+                        })
+
+    for locale, pattern in (("values", EN_UX_REDLINES), ("values-en", EN_UX_REDLINES), ("values-ja", JA_UX_REDLINES)):
+        for key, entry in bundles.get(locale, {}).items():
+            if entry.get("translatable") == "false":
+                continue
+            for quantity, value in entry["values"].items():
+                hit = pattern.search(value)
+                if hit:
+                    ux_copy_violations += 1
+                    errors.append({
+                        "kind": "ux_copy_multilang_redline",
+                        "locale": locale,
+                        "key": key,
+                        "quantity": quantity,
+                        "match": hit.group(0),
+                    })
+
     return {
         "app_strings_get_literal_argument": app_strings_literal_argument,
         "app_strings_get_chinese_fallback": app_strings_chinese_fallback,
         "localized_label_chinese_literal": localized_label_chinese_literal,
         "resource_u00b7": resource_u00b7,
+        "chinese_ux_copy_violations": ux_copy_violations,
         "ui_and_widget_chinese_literals": {
             "total": sum(ui_and_widget_literals.values()),
             **ui_and_widget_literals,

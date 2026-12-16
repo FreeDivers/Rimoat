@@ -6,7 +6,7 @@
     <string name="audio_ir_title">已连接红外发射头？</string>
     <string name="audio_ir_message">普通耳机可能发出刺耳的高频声。</string>
     <string name="audio_ir_confirm">确认使用</string>
-    <string name="audio_ir_confirmation_required">请在发射通道中确认红外发射头后重试</string>
-    <string name="audio_ir_multiple_outputs">请断开其他有线音频设备，再确认红外发射头</string>
-    <string name="audio_ir_route_changed">音频输出已变化，请检查连接并重新确认红外发射头</string>
+    <string name="audio_ir_confirmation_required">先去发射通道确认下红外发射头，再试一次</string>
+    <string name="audio_ir_multiple_outputs">先拔掉其他有线耳机或音箱，再确认红外发射头</string>
+    <string name="audio_ir_route_changed">音频插口状态变了，检查下连接再重新确认发射头</string>
 </resources>

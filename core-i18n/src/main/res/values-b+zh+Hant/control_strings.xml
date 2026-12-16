@@ -236,7 +236,7 @@
     <string name="control_temperature_description">%1$s %2$d 攝氏度</string>
     <string name="control_port_count">%1$d 個串列埠</string>
     <string name="control_status_feedback">%1$s，%2$s</string>
-    <string name="control_send_failed">傳送失敗: %1$s</string>
+    <string name="control_send_failed">沒發出去：%1$s</string>
     <string name="control_sent_channel">已傳送 [%1$s]</string>
     <string name="control_unavailable_count">不可用通道（%1$d）</string>
     <string name="control_selected_status">已選：%1$s</string>

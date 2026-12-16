@@ -6,9 +6,9 @@
     <string name="match_summary_untested_count">未測試 %1$d</string>
     <string name="match_summary_inferred_count">推斷 %1$d</string>
     <string name="match_summary_invalid_keys">無回應按鍵：%1$s</string>
-    <string name="match_summary_partial_with_invalid">允許部分配對儲存，稍後可在遙控面板重新驗證或學習無效鍵。</string>
-    <string name="match_summary_partial_untested">允許部分配對儲存，未測試按鍵可在遙控面板查看。</string>
-    <string name="match_summary_none_tested">尚未確認按鍵，仍可儲存並在遙控面板逐項驗證。</string>
+    <string name="match_summary_partial_with_invalid">現在可以先存下來，沒反應的按鍵稍後在遙控面板裡單獨換碼或錄一下就行。</string>
+    <string name="match_summary_partial_untested">現在可以先存下來，還沒試過的按鍵稍後在遙控面板裡隨時能試。</string>
+    <string name="match_summary_none_tested">還沒試按也沒關係，可以先存下來，之後在遙控面板裡逐個試。</string>
     <string name="match_summary_all_verified">全部按鍵皆已驗證。</string>
     <string name="match_list_separator">、</string>
     <string name="match_list_more_suffix">等 %1$d 個</string>
@@ -34,8 +34,8 @@
     <string name="match_action_reverify_sending">正在傳送測試…</string>
     <string name="match_action_learn_key">學習此按鍵</string>
     <string name="match_reverify_prompt">%1$s 是否有回應？</string>
-    <string name="match_reverify_demo_blocked">示範模式無法寫入驗證結論，請切換至真實紅外線發射器。</string>
-    <string name="match_reverify_failed">測試訊號傳送失敗，請檢查紅外線發射器。</string>
-    <string name="match_reverify_no_signal">此按鍵暫無可用訊號，請先學習。</string>
+    <string name="match_reverify_demo_blocked">示範模式下沒法記錄驗證結果，先切到紅外線發射器吧。</string>
+    <string name="match_reverify_failed">測試訊號沒發出去，檢查下紅外線發射器再試。</string>
+    <string name="match_reverify_no_signal">這個按鍵還沒有訊號，先錄一下吧。</string>
     <string name="match_sheet_empty_filter">目前分類暫無按鍵。</string>
 </resources>

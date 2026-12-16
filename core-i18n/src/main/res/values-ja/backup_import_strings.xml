@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="backup_import_failed">読み込みに失敗しました。もう一度お試しください。</string>
+    <string name="backup_import_failed">バックアップを読み込めませんでした。もう一度お試しください。</string>
     <string name="backup_import_lines">%1$s\n%2$s</string>
     <string name="backup_import_copy_count">コピー：%1$d</string>
     <string name="backup_import_keep_count">保持：%1$d</string>
     <string name="backup_import_counts">リモコンの追加 %1$d 件、コピー %2$d 件、上書き %3$d 件、保持 %4$d 件。</string>
     <string name="backup_import_preferences">選択した設定を適用しました。</string>
     <string name="backup_import_unchanged">変更はありません。</string>
-    <string name="backup_import_conflict_changed">リモコンが変更されました。ファイルを開き直して競合を確認してください。</string>
+    <string name="backup_import_conflict_changed">直前にリモコン一覧が更新されました。ファイルを開き直して確認してください。</string>
     <plurals name="backup_import_kept">
         <item quantity="other">既存のリモコン %1$d 件を保持しました。</item>
     </plurals>

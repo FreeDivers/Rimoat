@@ -236,7 +236,7 @@
     <string name="control_temperature_description">%1$s 摂氏%2$d度</string>
     <string name="control_port_count">ポート数：%1$d</string>
     <string name="control_status_feedback">%1$s、%2$s</string>
-    <string name="control_send_failed">送信失敗：%1$s</string>
+    <string name="control_send_failed">送信できませんでした：%1$s</string>
     <string name="control_sent_channel">送信済み [%1$s]</string>
     <string name="control_unavailable_count">使用できないチャンネル（%1$d）</string>
     <string name="control_selected_status">選択中：%1$s</string>

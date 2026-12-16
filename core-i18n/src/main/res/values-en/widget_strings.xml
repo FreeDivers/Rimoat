@@ -11,7 +11,7 @@
     <string name="widget_single_shortcut_only">Select only one button for this widget</string>
     <string name="widget_wrong_remote">This shortcut belongs to a different remote</string>
     <string name="widget_invalid_shortcut">Invalid shortcut</string>
-    <string name="widget_invalid_id">Invalid widget ID</string>
+    <string name="widget_invalid_id">This widget needs to be set up again—remove and re-add it</string>
     <string name="widget_power">Power</string>
     <string name="widget_category_ac">Air conditioner</string>
     <string name="widget_category_tv">TV</string>
@@ -23,7 +23,7 @@
     <string name="widget_on">On</string>
     <string name="widget_config_read_failed">Unable to read widget settings</string>
     <string name="widget_select_remote_first">Select a remote first</string>
-    <string name="widget_shortcut_changed">Shortcut changed. Try again.</string>
+    <string name="widget_shortcut_changed">Shortcut just changed—tap again.</string>
     <string name="widget_remote_removed">Remote removed</string>
     <string name="widget_button_unavailable">Button unavailable. Select another.</string>
     <string name="widget_sending">Sending</string>
@@ -50,7 +50,7 @@
     <string name="widget_cancel_config">Cancel configuration</string>
     <string name="widget_cancel">Cancel</string>
     <string name="widget_select_shortcut">Select a shortcut</string>
-    <string name="widget_selected_button_changed">Selected button changed. Select again.</string>
+    <string name="widget_selected_button_changed">That button changed—pick it again.</string>
     <string name="widget_save_failed">Unable to save</string>
     <string name="widget_saving">Saving</string>
     <string name="widget_done">Done</string>

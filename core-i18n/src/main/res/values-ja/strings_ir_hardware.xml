@@ -2,5 +2,5 @@
 <resources>
     <string name="msg_builtin_carrier_unsupported">内蔵赤外線送信機は %1$s kHz の搬送波に対応していません（対応範囲：%2$s kHz）</string>
     <string name="msg_audio_volume_too_low">メディア音量が低すぎます（%1$d%%）。オーディオ赤外線送信機を駆動するには %2$d%% 以上に上げてください。</string>
-    <string name="msg_audio_carrier_range_for_sample_rate">%3$s kHz のサンプルレートではオーディオ赤外線搬送波は %1$s～%2$s kHz の範囲である必要があります：%4$s Hz</string>
+    <string name="msg_audio_carrier_range_for_sample_rate">この音声出力では %1$s～%2$s kHz の赤外線信号のみ送信できます</string>
 </resources>

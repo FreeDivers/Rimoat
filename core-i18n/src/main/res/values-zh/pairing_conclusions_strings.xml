@@ -6,9 +6,9 @@
     <string name="match_summary_untested_count">未测试 %1$d</string>
     <string name="match_summary_inferred_count">推断 %1$d</string>
     <string name="match_summary_invalid_keys">无响应按键：%1$s</string>
-    <string name="match_summary_partial_with_invalid">允许部分匹配保存，稍后可在遥控面板重新验证或学习无效键。</string>
-    <string name="match_summary_partial_untested">允许部分匹配保存，未测试按键可在遥控面板查看。</string>
-    <string name="match_summary_none_tested">尚未确认按键，仍可保存并在遥控面板逐项验证。</string>
+    <string name="match_summary_partial_with_invalid">现在可以先存下来，没反应的按键稍后在遥控面板里单独换码或录一下就行。</string>
+    <string name="match_summary_partial_untested">现在可以先存下来，还没试过的按键稍后在遥控面板里随时能试。</string>
+    <string name="match_summary_none_tested">还没试按也没关系，可以先存下来，之后在遥控面板里逐个试。</string>
     <string name="match_summary_all_verified">全部按键均已验证。</string>
     <string name="match_list_separator">、</string>
     <string name="match_list_more_suffix">等 %1$d 个</string>
@@ -34,8 +34,8 @@
     <string name="match_action_reverify_sending">正在发送测试…</string>
     <string name="match_action_learn_key">学习此按键</string>
     <string name="match_reverify_prompt">%1$s 是否有响应？</string>
-    <string name="match_reverify_demo_blocked">演示模式无法写入验证结论，请切换到真实红外发射器。</string>
-    <string name="match_reverify_failed">测试信号发送失败，请检查红外发射器。</string>
-    <string name="match_reverify_no_signal">此按键暂无可用信号，请先学习。</string>
+    <string name="match_reverify_demo_blocked">演示模式下没法记录验证结果，先切到红外发射器吧。</string>
+    <string name="match_reverify_failed">测试信号没发出去，检查下红外发射器再试。</string>
+    <string name="match_reverify_no_signal">这个按键还没有信号，先录一下吧。</string>
     <string name="match_sheet_empty_filter">当前分类暂无按键。</string>
 </resources>

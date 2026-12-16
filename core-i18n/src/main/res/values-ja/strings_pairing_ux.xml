@@ -17,9 +17,9 @@
     <string name="pairing_capture_match_subtitle_category">元のリモコンを押して%1$sコードを検索</string>
     <string name="pairing_capture_match_listening_hint">元のリモコンを赤外線受光部に向けて、ボタンを1回押してください。</string>
     <string name="pairing_capture_match_searching">コードセットを照合中…</string>
-    <string name="pairing_capture_match_no_match">一致するコードが見つかりませんでした。別のボタンで再試行してください。</string>
-    <string name="pairing_capture_match_timeout">タイムアウトしました。赤外線信号を受信できませんでした。近づけて再試行してください。</string>
-    <string name="pairing_capture_match_demo_blocked">元のリモコンからの識別には物理赤外線受信機が必要です。</string>
+    <string name="pairing_capture_match_no_match">一致する候補が見つかりませんでした。別のボタンを押してお試しください。</string>
+    <string name="pairing_capture_match_timeout">時間内に信号を受信できませんでした。受光部に近づけてもう一度押してください。</string>
+    <string name="pairing_capture_match_demo_blocked">元のリモコンから照合するには、赤外線受信機を接続してください。</string>
     <plurals name="pairing_capture_matched_candidates">
         <item quantity="other">受信信号から %1$d 件の候補コードが見つかりました</item>
     </plurals>

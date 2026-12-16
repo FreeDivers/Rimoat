@@ -1,26 +1,26 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <plurals name="pairing_auto_advanced_notice">
-        <item quantity="other">已排除 %1$d 套無回應方案，自動切換至下一個候選</item>
+        <item quantity="other">已略過 %1$d 套沒反應的方案，切到下一套了</item>
     </plurals>
-    <string name="pairing_scheme_group_active">有效候選方案（%1$d）</string>
-    <string name="pairing_scheme_group_excluded">已排除方案（%1$d）</string>
-    <string name="pairing_converged_title">已鎖定唯一匹配方案</string>
+    <string name="pairing_scheme_group_active">可用候選（%1$d）</string>
+    <string name="pairing_scheme_group_excluded">已排除（%1$d）</string>
+    <string name="pairing_converged_title">已鎖定這套方案</string>
     <plurals name="pairing_converged_subtitle">
-        <item quantity="other">已驗證 %1$d 個按鍵有效</item>
+        <item quantity="other">已測通 %1$d 個按鍵</item>
     </plurals>
     <string name="pairing_brand_filter_all">全部</string>
     <string name="pairing_brand_filter_broadcast">地區廣電</string>
     <string name="pairing_brand_filter_hardware">裝置品牌</string>
-    <string name="pairing_capture_match_title">依原遙控器辨識碼庫</string>
-    <string name="pairing_capture_match_subtitle_all">按下原遙控器任意鍵，離線檢索候選方案</string>
-    <string name="pairing_capture_match_subtitle_category">按下原遙控器按鍵，在%1$s碼庫中快速檢索</string>
-    <string name="pairing_capture_match_listening_hint">請將原遙控器對準紅外接收器並按一下任意按鍵</string>
-    <string name="pairing_capture_match_searching">正在配對方案…</string>
-    <string name="pairing_capture_match_no_match">未找到相符方案，請換按其他按鍵重試</string>
-    <string name="pairing_capture_match_timeout">等待逾時，未收到紅外訊號，請靠近接收器後重試</string>
-    <string name="pairing_capture_match_demo_blocked">需要實體紅外接收硬體才能透過原遙控器辨識碼庫</string>
+    <string name="pairing_capture_match_title">用原遙控器識碼</string>
+    <string name="pairing_capture_match_subtitle_all">按下原遙控器任意鍵，直接篩出相符的方案</string>
+    <string name="pairing_capture_match_subtitle_category">按下原遙控器按鍵，在%1$s碼庫裡快速篩選</string>
+    <string name="pairing_capture_match_listening_hint">把原遙控器對準接收器，按一下任意鍵</string>
+    <string name="pairing_capture_match_searching">正在篩選相符方案…</string>
+    <string name="pairing_capture_match_no_match">沒篩出相符的方案，換個按鍵再試一次</string>
+    <string name="pairing_capture_match_timeout">沒收到紅外線訊號，靠近接收器再按一下試試</string>
+    <string name="pairing_capture_match_demo_blocked">插上具接收功能的紅外線器，才能直接辨識原遙控器</string>
     <plurals name="pairing_capture_matched_candidates">
-        <item quantity="other">已透過收碼匹配到 %1$d 套候選方案</item>
+        <item quantity="other">已篩出 %1$d 套相符的候選方案</item>
     </plurals>
 </resources>

@@ -195,7 +195,9 @@ class HuaweiIrLearnerTest {
         val result = learner.startLearning(5)
         assertTrue(result.isFailure)
         assertTrue(learner.state.value is LearningState.Error)
-        assertTrue(result.exceptionOrNull()!!.message!!.contains("OEM read failed"))
+        val errorState = learner.state.value as LearningState.Error
+        assertFalse(errorState.message.contains("OEM read failed"))
+        assertEquals("OEM read failed", result.exceptionOrNull()?.cause?.message)
         assertTrue(oem.stopLearningCalled)
     }
 

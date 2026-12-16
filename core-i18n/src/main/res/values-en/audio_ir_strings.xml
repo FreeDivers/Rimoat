@@ -8,5 +8,5 @@
     <string name="audio_ir_confirm">Use accessory</string>
     <string name="audio_ir_confirmation_required">Confirm the IR accessory in the channel picker, then try again.</string>
     <string name="audio_ir_multiple_outputs">Disconnect other wired audio outputs to confirm the IR accessory.</string>
-    <string name="audio_ir_route_changed">Audio output changed. Check the connection and confirm the IR accessory again.</string>
+    <string name="audio_ir_route_changed">Audio output changed—check the plug and confirm your IR emitter again.</string>
 </resources>

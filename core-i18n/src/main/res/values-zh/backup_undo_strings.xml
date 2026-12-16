@@ -1,70 +1,70 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="backup_undo_action_title">撤销上次导入</string>
-    <string name="backup_undo_dialog_title">撤销上次导入</string>
+    <string name="backup_undo_dialog_title">撤销上次导入？</string>
     <string name="backup_undo_imported_at">导入时间：%1$s</string>
-    <string name="backup_undo_snapshot_at">快照时间：%1$s</string>
-    <string name="backup_undo_recoverable_header">可恢复内容</string>
+    <string name="backup_undo_snapshot_at">备份时间：%1$s</string>
+    <string name="backup_undo_recoverable_header">即将撤回的改动</string>
     <plurals name="backup_undo_restore_overwritten_count">
-        <item quantity="other">还原 %1$d 个被覆盖的遥控器</item>
+        <item quantity="other">找回 %1$d 个被覆盖的遥控器</item>
     </plurals>
     <plurals name="backup_undo_remove_added_count">
-        <item quantity="other">移除 %1$d 个本次新增的遥控器</item>
+        <item quantity="other">移除 %1$d 个上次新导入的遥控器</item>
     </plurals>
     <plurals name="backup_undo_remove_copied_count">
-        <item quantity="other">移除 %1$d 个本次复制的遥控器</item>
+        <item quantity="other">移除 %1$d 个上次导入的副本遥控器</item>
     </plurals>
     <plurals name="backup_undo_remove_rooms_count">
-        <item quantity="other">移除 %1$d 个未使用的导入房间</item>
+        <item quantity="other">清理 %1$d 个空置的导入房间</item>
     </plurals>
-    <string name="backup_undo_restore_preferences_detail">恢复偏好设置：%1$s</string>
+    <string name="backup_undo_restore_preferences_detail">恢复导入前的设置：%1$s</string>
     <plurals name="backup_undo_items_more">
-        <item quantity="other">另有 %1$d 项</item>
+        <item quantity="other">还有 %1$d 项</item>
     </plurals>
-    <string name="backup_undo_conflicts_header">冲突与受保护数据</string>
-    <string name="backup_undo_conflict_overwritten_edited">%1$s 在导入后已编辑，将保留当前版本。</string>
-    <string name="backup_undo_conflict_overwritten_deleted">%1$s 在导入后已删除，不会重新恢复。</string>
-    <string name="backup_undo_conflict_overwritten_missing_before">%1$s 缺少可读的导入前记录，将保留当前版本。</string>
-    <string name="backup_undo_conflict_added_edited">%1$s 在导入后已编辑，不会被移除。</string>
-    <string name="backup_undo_conflict_added_deleted">%1$s 在导入后已被删除。</string>
-    <string name="backup_undo_conflict_id_collision">%1$s 的 ID 已被其他遥控器占用，将保留当前数据。</string>
-    <string name="backup_undo_conflict_unreadable">%1$s 当前无法读取，将保留现状。</string>
-    <string name="backup_undo_conflict_room_in_use">房间“%1$s”仍有其他遥控器使用，将予以保留。</string>
-    <string name="backup_undo_conflict_room_removed">房间“%1$s”已被移除。</string>
-    <string name="backup_undo_conflict_preference_changed">%1$s 在导入后已修改，将保留当前设置。</string>
+    <string name="backup_undo_conflicts_header">跳过不动的项目</string>
+    <string name="backup_undo_conflict_overwritten_edited">%1$s 导入后又改过了，保留现在的版本。</string>
+    <string name="backup_undo_conflict_overwritten_deleted">%1$s 导入后已经删掉了，不再重新恢复。</string>
+    <string name="backup_undo_conflict_overwritten_missing_before">找不到 %1$s 导入前的旧记录，保留现在的版本。</string>
+    <string name="backup_undo_conflict_added_edited">%1$s 导入后又改过了，不会帮你删掉。</string>
+    <string name="backup_undo_conflict_added_deleted">%1$s 导入后已经删掉了。</string>
+    <string name="backup_undo_conflict_id_collision">%1$s 与现有遥控器存在冲突，保留现在的版本。</string>
+    <string name="backup_undo_conflict_unreadable">%1$s 暂时读不出来，先跳过不动。</string>
+    <string name="backup_undo_conflict_room_in_use">房间“%1$s”还有其他遥控器在用，继续留着。</string>
+    <string name="backup_undo_conflict_room_removed">房间“%1$s”已经移除了。</string>
+    <string name="backup_undo_conflict_preference_changed">%1$s 导入后又调过了，保留现在的设置。</string>
     <string name="backup_undo_pref_dynamic_colors">动态配色</string>
     <string name="backup_undo_pref_pure_black">纯黑背景</string>
     <string name="backup_undo_pref_volume_key_mapping">音量键映射</string>
     <string name="backup_undo_pref_home_card_subtitle">首页卡片副标题</string>
-    <string name="backup_undo_nothing_safe">上次导入的内容均已变动或移除，没有可安全撤销的项目，当前数据未受影响。</string>
-    <string name="backup_undo_legacy_unscoped_title">旧快照不支持自动撤销</string>
-    <string name="backup_undo_legacy_unscoped_body">该恢复快照未记录上次导入的具体变更范围（记录含 %1$d 个遥控器、%2$d 个房间）。为避免清空并覆盖现有数据，已停止自动撤销。</string>
-    <string name="backup_undo_legacy_unscoped_error">旧版恢复快照缺少可信的导入变更范围，无法自动撤销。</string>
-    <string name="backup_undo_corrupted_title">恢复快照已损坏</string>
-    <string name="backup_undo_corrupted_body">撤销快照未通过完整性校验，无法执行恢复。当前数据未被修改。</string>
-    <string name="backup_undo_snapshot_corrupted">恢复快照已损坏或不完整。</string>
-    <string name="backup_undo_uncommitted_title">快照与上次导入记录不一致</string>
-    <string name="backup_undo_uncommitted_body">当前快照无法对应已成功提交的导入操作，为保护现有数据已阻止自动撤销。</string>
-    <string name="backup_undo_snapshot_uncommitted">恢复快照无法对应上次已提交的导入操作。</string>
-    <string name="backup_undo_unavailable">暂无可撤销的已提交导入记录。</string>
-    <string name="backup_undo_already_applied_or_changed">上次导入已撤销或已被新的导入记录替代。</string>
-    <string name="backup_undo_state_changed">准备撤销期间数据已变化，请核对最新变更范围后再试。</string>
-    <string name="backup_undo_failed">撤销上次导入失败，当前数据未被修改。</string>
+    <string name="backup_undo_nothing_safe">上次导入的内容后来都改过或删掉了，没有需要撤回的项目。</string>
+    <string name="backup_undo_legacy_unscoped_title">旧恢复记录不支持自动撤销</string>
+    <string name="backup_undo_legacy_unscoped_body">这份旧恢复记录没记下当时具体导入了哪些项（共含 %1$d 个遥控器、%2$d 个房间），为防误删后来添的遥控器，已停下自动撤销。</string>
+    <string name="backup_undo_legacy_unscoped_error">旧版恢复记录没记下具体导入范围，没法自动撤销。</string>
+    <string name="backup_undo_corrupted_title">恢复记录已损坏</string>
+    <string name="backup_undo_corrupted_body">上次导入前存下的恢复记录损坏了，没法自动撤回，需要的话请在列表里手动删改。</string>
+    <string name="backup_undo_snapshot_corrupted">恢复记录已损坏或不完整。</string>
+    <string name="backup_undo_uncommitted_title">恢复记录与上次导入对不上</string>
+    <string name="backup_undo_uncommitted_body">这份恢复记录和上次导入对不上，为防误删现有遥控器，已停下自动撤销。</string>
+    <string name="backup_undo_snapshot_uncommitted">恢复记录和上次导入对不上，没法自动撤销。</string>
+    <string name="backup_undo_unavailable">暂时没有可撤销的导入记录。</string>
+    <string name="backup_undo_already_applied_or_changed">上次导入已经撤回过了，或者已被新的导入覆盖。</string>
+    <string name="backup_undo_state_changed">刚刚列表数据有变动，重新核对一下变更内容再试吧。</string>
+    <string name="backup_undo_failed">没能撤回上次导入，稍后再试一次。</string>
     <string name="backup_undo_confirm">确认撤销</string>
     <string name="backup_undo_busy">正在撤销…</string>
     <plurals name="backup_undo_done_restored">
-        <item quantity="other">已还原 %1$d 个被覆盖的遥控器。</item>
+        <item quantity="other">已找回 %1$d 个被覆盖的遥控器。</item>
     </plurals>
     <plurals name="backup_undo_done_removed">
-        <item quantity="other">已移除 %1$d 个本次导入的遥控器。</item>
+        <item quantity="other">已移除 %1$d 个上次导入的遥控器。</item>
     </plurals>
     <plurals name="backup_undo_done_rooms">
-        <item quantity="other">已移除 %1$d 个导入房间。</item>
+        <item quantity="other">已清理 %1$d 个导入房间。</item>
     </plurals>
     <string name="backup_undo_done_preferences">已恢复导入前的偏好设置。</string>
     <plurals name="backup_undo_done_protected">
-        <item quantity="other">已保护并跳过 %1$d 个冲突项。</item>
+        <item quantity="other">已跳过 %1$d 个后来改过的项目。</item>
     </plurals>
-    <string name="backup_undo_done_summary_fallback">已撤销上次导入。</string>
+    <string name="backup_undo_done_summary_fallback">已撤回上次导入。</string>
     <string name="backup_undo_list_join">%1$s、%2$s</string>
 </resources>

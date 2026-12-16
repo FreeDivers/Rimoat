@@ -13,7 +13,7 @@
     <string name="ac_timer_record_sent_meta">%1$s 已傳送 %2$s</string>
     <string name="ac_timer_record_past_off">已過預計關機時間 %1$s</string>
     <string name="ac_timer_record_past_on">已過預計開機時間 %1$s</string>
-    <string name="ac_timer_record_past_on_note">無法確認冷氣是否已開機</string>
+    <string name="ac_timer_record_past_on_note">請留意冷氣實際運作狀態</string>
     <string name="ac_timer_record_unknown_time_off">已設定 %1$s 後關機</string>
     <string name="ac_timer_record_unknown_time_on">已設定 %1$s 後開機</string>
     <string name="ac_timer_record_uncertain_off">定時關機後傳送了其他按鍵</string>

@@ -1,26 +1,26 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <plurals name="pairing_auto_advanced_notice">
-        <item quantity="other">已排除 %1$d 套无响应方案，自动切换至下一候选</item>
+        <item quantity="other">已跳过 %1$d 套没反应的方案，切到下一套了</item>
     </plurals>
-    <string name="pairing_scheme_group_active">有效候选方案（%1$d）</string>
-    <string name="pairing_scheme_group_excluded">已排除方案（%1$d）</string>
-    <string name="pairing_converged_title">已锁定唯一匹配方案</string>
+    <string name="pairing_scheme_group_active">可用候选（%1$d）</string>
+    <string name="pairing_scheme_group_excluded">已排除（%1$d）</string>
+    <string name="pairing_converged_title">已锁定这套方案</string>
     <plurals name="pairing_converged_subtitle">
-        <item quantity="other">已验证 %1$d 个按键有效</item>
+        <item quantity="other">已测通 %1$d 个按键</item>
     </plurals>
     <string name="pairing_brand_filter_all">全部</string>
     <string name="pairing_brand_filter_broadcast">地区广电</string>
     <string name="pairing_brand_filter_hardware">设备品牌</string>
-    <string name="pairing_capture_match_title">按原遥控器识库</string>
-    <string name="pairing_capture_match_subtitle_all">按下原遥控器任意键，离线检索候选方案</string>
-    <string name="pairing_capture_match_subtitle_category">按下原遥控器按键，在%1$s码库中快速检索</string>
-    <string name="pairing_capture_match_listening_hint">请将原遥控器对准红外接收器并按一下任意按键</string>
-    <string name="pairing_capture_match_searching">正在匹配方案…</string>
-    <string name="pairing_capture_match_no_match">未找到匹配方案，请换按其他按键重试</string>
-    <string name="pairing_capture_match_timeout">等待超时，未收到红外信号，请靠近接收器后重试</string>
-    <string name="pairing_capture_match_demo_blocked">需要物理红外接收硬件才能通过原遥控器识库</string>
+    <string name="pairing_capture_match_title">用原遥控器识码</string>
+    <string name="pairing_capture_match_subtitle_all">按下原遥控器任意键，直接筛出匹配的方案</string>
+    <string name="pairing_capture_match_subtitle_category">按下原遥控器按键，在%1$s码库里快速筛选</string>
+    <string name="pairing_capture_match_listening_hint">把原遥控器对准接收器，按一下任意键</string>
+    <string name="pairing_capture_match_searching">正在筛选匹配方案…</string>
+    <string name="pairing_capture_match_no_match">没筛出匹配的方案，换个按键再试一次</string>
+    <string name="pairing_capture_match_timeout">没收到红外信号，靠近接收器再按一下试试</string>
+    <string name="pairing_capture_match_demo_blocked">插上带接收功能的红外器，才能直接识别原遥控器</string>
     <plurals name="pairing_capture_matched_candidates">
-        <item quantity="other">已通过拍码匹配到 %1$d 套候选方案</item>
+        <item quantity="other">已筛出 %1$d 套匹配的候选方案</item>
     </plurals>
 </resources>

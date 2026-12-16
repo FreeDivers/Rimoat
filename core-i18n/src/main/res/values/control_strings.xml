@@ -238,7 +238,7 @@
     <string name="control_temperature_description">%1$s %2$d degrees Celsius</string>
     <string name="control_port_count">Ports: %1$d</string>
     <string name="control_status_feedback">%1$s, %2$s</string>
-    <string name="control_send_failed">Send failed: %1$s</string>
+    <string name="control_send_failed">Couldn\'t send: %1$s</string>
     <string name="control_sent_channel">Sent [%1$s]</string>
     <string name="control_unavailable_count">Unavailable channels (%1$d)</string>
     <string name="control_selected_status">Selected: %1$s</string>

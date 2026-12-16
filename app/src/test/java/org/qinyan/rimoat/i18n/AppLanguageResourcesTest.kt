@@ -296,4 +296,52 @@ class AppLanguageResourcesTest {
         AppLanguage.initialize(app)
         assertEquals("zh-Hant", AppLanguage.selectedTag(app))
     }
+
+    @Test
+    @Config(sdk = [35])
+    fun chineseUxCopyShieldsLowLevelJargonDisclaimersAndBannedTerms() {
+        for (tag in listOf("zh-CN", "zh-Hant", "en", "ja")) {
+            val context = app.createConfigurationContext(Configuration(app.resources.configuration).apply {
+                setLocales(LocaleList.forLanguageTags(tag))
+            })
+            val operationFailed = context.getString(
+                R.string.msg_operation_failed,
+                context.getString(R.string.error_storage_full)
+            )
+            for (disclaimer in listOf("未更新", "Data was not changed", "データは変更されていません")) {
+                assertTrue("$tag shields '$disclaimer': $operationFailed", disclaimer !in operationFailed)
+            }
+
+            val addressRange = context.getString(R.string.msg_module_address_range)
+            assertTrue("$tag states 00..FF range: $addressRange", "00" in addressRange && "FF" in addressRange)
+            assertTrue("$tag excludes FA: $addressRange", "FA" in addressRange)
+            if (tag.startsWith("zh")) {
+                assertTrue("$tag avoids banned word '不能'", "不能" !in addressRange)
+            }
+
+            for (resId in listOf(
+                R.string.msg_audio_write_incomplete,
+                R.string.msg_irtoy_send_incomplete,
+                R.string.msg_tview_write_incomplete,
+                R.string.msg_tview_send_not_confirmed,
+                R.string.msg_huawei_learning_unavailable,
+                R.string.msg_huawei_learning_read_failed,
+                R.string.msg_elksmart_claim_failed,
+                R.string.msg_usb_endpoints_missing,
+                R.string.msg_audio_pcm_empty,
+                R.string.msg_builtin_manager_missing,
+                R.string.msg_elksmart_learn_start_failed,
+                R.string.backup_undo_nothing_safe
+            )) {
+                val resolved = context.getString(resId)
+                for (forbidden in listOf(
+                    "PCM", "ConsumerIrManager", "UsbManager", "START_LEARN",
+                    "字节", "位元組", "认领", "認領", "端点", "端點", "未受影响", "未受影響", "未被修改",
+                    "endpoints", "claim", "protected", "エンドポイント", "インターフェース", "保護されています"
+                )) {
+                    assertTrue("$tag res=$resId must not leak '$forbidden': $resolved", !resolved.contains(forbidden, ignoreCase = true))
+                }
+            }
+        }
+    }
 }

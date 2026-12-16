@@ -13,7 +13,7 @@
     <string name="ac_timer_record_sent_meta">Sent %1$s (%2$s)</string>
     <string name="ac_timer_record_past_off">Past estimated off time: %1$s</string>
     <string name="ac_timer_record_past_on">Past estimated on time: %1$s</string>
-    <string name="ac_timer_record_past_on_note">Cannot confirm whether the AC turned on</string>
+    <string name="ac_timer_record_past_on_note">Check the AC directly to see if it\'s running</string>
     <string name="ac_timer_record_unknown_time_off">Off timer: %1$s</string>
     <string name="ac_timer_record_unknown_time_on">On timer: %1$s</string>
     <string name="ac_timer_record_uncertain_off">Other controls were sent after the off timer</string>

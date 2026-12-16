@@ -34,8 +34,8 @@
     <string name="learning_continuous_capture">Auto-listen next</string>
     <string name="learning_confirm_and_record_next">Confirm &amp; record next</string>
     <string name="learning_finish_early_preview">Skip remaining &amp; preview (%1$d)</string>
-    <string name="learning_disconnect_with_learned">Receiver disconnected. Save your %1$d learned buttons now, or switch to offline catalog matching.</string>
-    <string name="learning_no_receiver_guidance">No IR receiver connected. Attach a supported USB IR receiver to record signals, or switch to offline catalog matching.</string>
+    <string name="learning_disconnect_with_learned">IR receiver disconnected—save the %1$d buttons you\'ve recorded, or switch to catalog matching.</string>
+    <string name="learning_no_receiver_guidance">No IR receiver connected yet—plug in a supported USB receiver to record, or match directly from the catalog.</string>
     <string name="learning_save_learned_now">Save learned buttons (%1$d)</string>
     <string name="learning_switch_to_catalog">Switch to catalog matching</string>
     <string name="learning_catalog_fallback_title">Match from offline catalog</string>

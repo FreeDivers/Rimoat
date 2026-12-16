@@ -42,15 +42,15 @@
     <string name="ac_source_action_calibrate_local_state">赤外線を送信せずローカル状態のみ更新</string>
     <string name="ac_source_action_send_target">目標設定を送信</string>
     <string name="ac_source_action_send_target_demo">目標設定をシミュレーション送信</string>
-    <string name="ac_source_action_send_target_state">目標設定のコマンドを1回送信</string>
-    <string name="ac_source_action_send_target_demo_state">デモモードのため保存済み設定は上書きしません</string>
-    <string name="ac_source_action_retry_save">ローカル保存を再試行</string>
-    <string name="ac_source_section_explicit_power">明示的な電源操作</string>
+    <string name="ac_source_action_send_target_state">この設定を今すぐエアコンへ送信します</string>
+    <string name="ac_source_action_send_target_demo_state">デモモードのみ送信し、保存済みの設定は変更しません</string>
+    <string name="ac_source_action_retry_save">端末に保存し直す</string>
+    <string name="ac_source_section_explicit_power">個別の電源送信</string>
     <string name="ac_source_action_explicit_power_on">電源オンを送信</string>
     <string name="ac_source_action_explicit_power_off">電源オフを送信</string>
-    <string name="ac_source_action_explicit_power_on_state">明示的な電源オンコマンドを送信</string>
-    <string name="ac_source_action_explicit_power_off_state">明示的な電源オフコマンドを送信</string>
+    <string name="ac_source_action_explicit_power_on_state">エアコンへ電源オン信号を直接送信します</string>
+    <string name="ac_source_action_explicit_power_off_state">エアコンへ電源オフ信号を直接送信します</string>
     <string name="ac_source_a11y_state_with_detail">%1$s、%2$s</string>
-    <string name="ac_source_calibration_save_failed">ローカル校正の保存に失敗しました：%1$s</string>
-    <string name="ac_source_target_mode_unsupported">現在のエアコンプロトコルはこのモードに対応していません。</string>
+    <string name="ac_source_calibration_save_failed">校正データを保存できませんでした：%1$s</string>
+    <string name="ac_source_target_mode_unsupported">このエアコンはこのモードに対応していません。</string>
 </resources>

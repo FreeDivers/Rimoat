@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="backup_import_failed">导入失败，请重试。</string>
+    <string name="backup_import_failed">没导进去，再试一次？</string>
     <string name="backup_import_lines">%1$s\n%2$s</string>
     <string name="backup_import_copy_count">复制：%1$d</string>
     <string name="backup_import_keep_count">保留：%1$d</string>
     <string name="backup_import_counts">遥控器新增 %1$d，复制 %2$d，覆盖 %3$d，保留 %4$d。</string>
-    <string name="backup_import_preferences">已应用所选偏好。</string>
-    <string name="backup_import_unchanged">没有更改任何配置。</string>
-    <string name="backup_import_conflict_changed">遥控器已变动，请重新打开文件核对冲突。</string>
+    <string name="backup_import_preferences">偏好设置已生效。</string>
+    <string name="backup_import_unchanged">这次没改动任何内容。</string>
+    <string name="backup_import_conflict_changed">本地遥控器刚变动过，重新打开备份文件核对下冲突吧。</string>
     <plurals name="backup_import_kept">
         <item quantity="other">已保留 %1$d 个现有遥控器。</item>
     </plurals>

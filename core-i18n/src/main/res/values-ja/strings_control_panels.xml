@@ -19,9 +19,9 @@
     <string name="control_panel_group_volume">音量調整</string>
     <string name="control_panel_group_audio_input">電源と入力</string>
 
-    <string name="control_ac_power_off_banner">エアコンは停止中です。温度やモード、風量を調整する前に電源を入れてください。</string>
-    <string name="control_ac_power_off_running_only">この設定を変更するには先に電源を入れてください。</string>
-    <string name="control_ac_mode_temp_restricted">現在の%1$sモードでは温度を調整できません。</string>
+    <string name="control_ac_power_off_banner">エアコンは現在オフです。電源を入れると温度・モード・風量を調整できます。</string>
+    <string name="control_ac_power_off_running_only">先に電源を入れるとこの設定を変更できます。</string>
+    <string name="control_ac_mode_temp_restricted">%1$sモードでは温度を変えられません。別のモードをお試しください。</string>
     <string name="control_ac_static_power_off_section">電源オフ</string>
     <string name="control_ac_static_scenes_section">電源オンシーン</string>
     <string name="control_ac_static_scene_send_hint">タップして送信</string>
@@ -38,7 +38,7 @@
     <string name="panel_editor_icon_text_only">テキストのみ</string>
     <string name="panel_editor_rename_title">ボタン名を変更</string>
     <string name="panel_editor_delete_title">ボタンを削除</string>
-    <string name="panel_editor_delete_confirm">「%1$s」を削除しますか？保存済みの信号も削除されます。</string>
+    <string name="panel_editor_delete_confirm">「%1$s」を削除すると、このボタンと記録済みの信号が一緒に消去されます。</string>
     <string name="panel_editor_delete_action">削除</string>
     <string name="panel_editor_tile_options">%1$s の操作</string>
     <string name="panel_editor_needs_signal">未登録</string>

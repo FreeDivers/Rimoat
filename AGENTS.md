@@ -9,17 +9,17 @@
 ### Android UI 与功能验证规范（分级双轨制）
 
 1. **第一顺位（日常 90% 场景，默认强制使用）：Robolectric + Roborazzi**
-   - 凡是修改 Jetpack Compose 界面布局、样式、文案、主题适配、表单输入、按钮点击、页面状态流转以及常规 Bug 修复，一律在 `src/test/` 下编写或更新与改动相关的 JVM 本地测试，不需要用户每次另行要求。
-   - 使用 `./gradlew :app:recordRoborazziDebug --tests '<相关测试类>' --console=plain -q`（Windows 使用 `.\gradlew.bat`，其他模块替换 `:app:`），运行相关交互，通过 `captureRoboImage()` 导出交互前后的**无损 WebP**截图，并直接打开图片做视觉验收，确认真实界面、文字和操作结果正常，不是白屏或黑屏。WebP 是用户确认的长期格式，不改回 PNG。
-   - 保持 `isIncludeAndroidResources = true` 和 `GraphicsMode.NATIVE`；复用真实页面和资源，使用有意义的交互、状态断言。已有参考图先检查差异，确认变化符合预期再更新，不能靠重新录图掩盖回归；需要比对时使用对应的 `verifyRoborazziDebug` 任务。
-   - MD3E 组件与动效修改须覆盖实际点击、选择、忙碌禁用和操作结果，并同步校验截图。弹簧动画按状态收敛等待，不依赖旧的固定补间时长。Dialog 等独立宿主的大字号测试在创建内容前用 `RuntimeEnvironment.setFontScale()` 设置真实资源字号，核对实际 `fontScale` 和按钮滚动可达性，不能只在外层覆盖 `LocalDensity`。
-   - **严禁**在上述常规开发中启动 Android CLI 无头模拟器（QEMU）或调用 ADB；不能因本地测试尚未编写、依赖下载或编译失败就改走模拟器。
+   - 凡修改 Jetpack Compose 界面布局、样式、文案、主题适配、表单输入、按钮点击、页面状态流转及常规 Bug 修复，一律在 `src/test/` 编写或更新相关 JVM 本地测试，无需用户另行要求。
+   - 使用 `./gradlew :app:recordRoborazziDebug --tests '<相关测试类>' --console=plain -q`（Windows 用 `.\gradlew.bat`，其他模块替换 `:app:`）运行交互，通过 `captureRoboImage()` 导出交互前后的**无损 WebP** 截图（长期格式，不改回 PNG），并直接打开图片做视觉验收，确认界面、文字和操作结果正常，非白屏或黑屏。
+   - 保持 `isIncludeAndroidResources = true` 与 `GraphicsMode.NATIVE`；复用真实页面与资源，编写有意义的交互与状态断言。已有参考图先核对差异，符合预期再更新，严禁重录掩盖回归；比对使用 `verifyRoborazziDebug`。
+   - MD3E 组件与动效修改须覆盖点击、选择、忙碌禁用与操作结果并校验截图；弹簧动画按状态收敛等待，不依赖固定补间时长。Dialog 等独立宿主的大字号测试在创建内容前调用 `RuntimeEnvironment.setFontScale()` 设置真实资源字号，核对实际 `fontScale` 与按钮滚动可达性，不得仅在外层覆盖 `LocalDensity`。
+   - **严禁**在常规开发中启动 Android CLI 无头模拟器（QEMU）或调用 ADB；不得因测试未写、依赖下载或编译失败改走模拟器。
 
-2. **第二顺位（特殊 10% 场景，仅作为备用方案）：Android CLI + 无头 QEMU + ADB**
-   - 仅当本次改动涉及以下 JVM 无法真实模拟的能力，或进行大功能最终验收时，才允许启用：WebView 网页渲染、视频播放、地图组件、相机预览；系统原生权限弹窗、真实软键盘弹出遮挡、通知栏或跨应用跳转；整个大功能彻底完工后的最终全链路冒烟验收。
-   - **启用前必须说明原因**：启动 QEMU 前，先用一句话向用户说明“为什么 Roborazzi 测不了这项功能，需要临时启用备用模拟器”，指出本次具体能力或最终全链路验收范围。
-   - **用完即焚（强制内存回收）**：本次启动的每个无头 QEMU 模拟器，无论测试成功、失败、异常或中断，都必须在结束前关闭。使用 `try/finally` 或等价清理流程，执行 `adb -s <本次模拟器序列号> emu kill`；ADB 不可用时，仅停止已核实属于本次启动的 QEMU 进程。核验目标已退出，绝不留在后台常驻，也不得误关用户已有的其他实例。
-   - 现有 Android CLI / 无头 QEMU / ADB 测试脚本和配置完整保留作为备用，不删除、覆盖或破坏。
+2. **第二顺位（特殊 10% 场景，仅作备用）：Android CLI + 无头 QEMU + ADB**
+   - 仅当涉及 JVM 无法真实模拟的能力（WebView、视频播放、地图、相机预览、系统原生权限弹窗、真实软键盘遮挡、通知栏、跨应用跳转）或大功能彻底完工后的最终全链路冒烟验收时，才允许启用。
+   - **启用前必须说明原因**：启动前先用一句话向用户说明为何 Roborazzi 无法覆盖该能力或本次全链路验收范围。
+   - **用完即焚（强制回收）**：本次启动的每个无头 QEMU 无论成败或中断，结束前必须通过 `try/finally` 执行 `adb -s <本次序列号> emu kill`（ADB 不可用时仅停止已核实属于本次启动的 QEMU 进程），核验退出，绝不常驻后台或误关用户已有实例。
+   - 完整保留现有 Android CLI / 无头 QEMU / ADB 脚本与配置作为备用，不删除或破坏。
 
 ### 执行范围与失败上限
 
@@ -30,12 +30,12 @@
 
 ### Git 提交与一键发版
 
-- 每次完成一个小功能并经用户确认没问题后，主动执行一次规范的 `git commit`，无需用户另行催促。提交信息使用英语，采用 `type(scope): summary` 格式（scope 可省略），准确描述本次改动；仅提交该功能相关且已确认的内容。
-- 严禁随意删除、覆盖或破坏现有 APK 签名配置、签名密钥及 GitHub Secrets 设置，保持构建脚本与工作流中的签名引用有效；不得为绕过构建失败而移除签名或更换密钥。
-- 用户说“发版”或“发布新版本”时，自动按以下固定顺序执行，无需用户逐步指挥：
+- 每完成一个小功能并经用户确认后，主动执行一次规范 `git commit`（英语 `type(scope): summary`，scope 可省），仅提交已确认的相关改动。
+- 严禁删除、覆盖或破坏 APK 签名配置、密钥及 GitHub Secrets，保持构建脚本与工作流签名引用有效，不得为绕过构建失败移除签名或换密钥。
+- 用户说“发版”或“发布新版本”时，自动按以下固定顺序执行：
 
-1. **检查本地改动**：检查本地代码是否有未保存、未提交的改动，用 `git status` 和差异检查核对暂存、未暂存及未跟踪文件，明确本次发布范围；保留已有工作，不擅自丢弃改动或混入无关文件。Git 状态只能反映磁盘文件，不能据此断言编辑器没有未保存内容。
-2. **编写更新说明**：以上一个发布版本的 git tag 为基准，审阅该 tag 到当前待发布内容的全部代码改动，包括拟纳入发布的本地改动。用面向普通用户、通俗易懂的简体中文和英文概括实际变化，覆盖保存到项目根目录 `RELEASE_NOTES.md`，不追加历史版本或开发流水账。固定模板如下：
+1. **检查本地改动**：用 `git status` 与 diff 核对暂存、未暂存及未跟踪文件，明确发布范围；保留已有工作，不擅自丢弃或混入无关文件（Git 仅反映磁盘状态，不得据此断言编辑器无未保存内容）。
+2. **编写更新说明**：以上一发布 git tag 为基准，审阅至今全部代码改动（含拟发布本地改动），用面向普通用户、通俗易懂的简体中文和英文概括变化，覆盖保存至根目录 `RELEASE_NOTES.md`（不追加历史或流水账），固定模板：
 
    ```markdown
    ### 简体中文
@@ -46,8 +46,8 @@
    English release notes for this version.
    ```
 
-3. **建议版本并等待确认**：根据改动大小建议新版本号：小修补递增最后一位（如 `v1.0.1`），新增功能递增中间一位并将最后一位归零（如 `v1.1.0`）。将建议的版本号和写好的完整中英文更新说明一起发给用户确认；如需同步应用版本字段，一并说明。此时等待用户回复“确认”或“可以”，尚未确认不得执行发布提交、打 tag 或推送。
-4. **确认后自动发布**：收到用户对上述版本号和更新说明的确认后，按现有版本管理方式同步必要的版本字段，以英语提交信息将 `RELEASE_NOTES.md`、必要的版本变更及已确认纳入发布的代码提交到 Git，创建对应版本号的 tag，并将发布分支代码和该 tag 一起推送到 GitHub，触发现有自动打包工作流，无需再次逐项确认。核对推送结果和工作流触发状态；失败时如实说明，不擅自覆盖已有 tag 或强制推送。
+3. **建议版本并等待确认**：小修补递增末位（如 `v1.0.1`），新功能递增中位并归零末位（如 `v1.1.0`）。将建议版本号、完整中英文更新说明及需同步的版本字段一并发给用户；未收到“确认/可以”前严禁提交、打 tag 或推送。
+4. **确认后自动发布**：收到确认后同步版本字段，以英语提交信息提交 `RELEASE_NOTES.md`、版本变更与已确认代码，创建对应 tag 并连同发布分支一起推送 GitHub 触发打包工作流。核对推送与工作流状态；失败如实说明，严禁擅自覆盖已有 tag 或强制推送。
 
 本文件保留核心约束与现行工具索引：
 
@@ -76,10 +76,9 @@
 - **应用入口**：`:app`（`IrRemoteApplication`、`AppModules`、`MainActivity`、`AppNavHost`、`SettingsScreen`、`RemoteShortcutManager`、`app/src/main/assets/`、`cpp/` 与集成/Roborazzi 测试 `app/src/test/`）。
 
 ## 3. 核心硬件抽象层（统一接口）
-UI 层与小组件层不得感知红外信号由内置红外、USB 外设、串口模块还是音频口发送，所有发射必须统一经过 `IrTransmitterManager`（或封装它的 `RemoteCommandExecutor`）路由：
-- **接口与信号定义**：以 `:core-model` 的 `hardware/IrSignal.kt`（`IrSignal.Raw` 微秒脉冲数组、`IrSignal.Nec` 标准地址与命令码）和 `:core-ir` 的 `hardware/IrTransmitter.kt`（`IrTransmitter` 接口、`TransmitterType` 通道枚举）为准。
-- **协议编码转换**：当 `IrSignal.Nec` 传入仅支持脉冲发射的通道（如 `BuiltInIrTransmitter`）时，先通过 `IrProtocolEncoder` 转换为 `IrSignal.Raw`（38000Hz + 微秒脉冲数组），再调用底层硬件接口。
-- **通道路由策略**：若已连接并授权外置 USB / 串口红外设备，优先路由至对应外置发射器（除非用户手动指定发射通道）；否则回退至 `BuiltInIrTransmitter` 或模拟模式。
+UI 与小组件层不得感知信号发送通道，所有发射统一经 `IrTransmitterManager`（或 `RemoteCommandExecutor`）路由：
+- **接口与信号**：以 `:core-model` 的 `hardware/IrSignal.kt`（`IrSignal.Raw` 微秒脉冲、`IrSignal.Nec` 地址与命令码）和 `:core-ir` 的 `hardware/IrTransmitter.kt`（`IrTransmitter`、`TransmitterType`）为准。
+- **编码转换与路由**：`IrSignal.Nec` 发往仅支持脉冲的通道（如 `BuiltInIrTransmitter`）前经 `IrProtocolEncoder` 转为 38000Hz `IrSignal.Raw`；已连接并授权外置 USB/串口设备时优先路由外置（除非用户手动指定通道），否则回退内置红外或模拟模式。
 
 ## 4. 本地数据模型与持久化
 - **Room 权威库（`rimoat.db`，WAL，schema 导出至 `core-data/schemas/`）**：含 `remotes`（分块读取防 2 MiB `CursorWindow` 溢出）、`trash_remotes`、`rooms`、`storage_meta`（迁移与撤销导入事务标记）；按键、布局、空调状态与验证结论以 JSON 存于列内。旧 `filesDir/remotes/*.json`、`.trash`、`rooms.json` 及挂起日志由 `LegacyJsonToRoomMigrator` 原子迁入。
@@ -88,27 +87,57 @@ UI 层与小组件层不得感知红外信号由内置红外、USB 外设、串�
 - **兼容性**：演进 `@Serializable` 模型须给新增字段默认值，不破坏 `AcSettings.isLegacyState()`/`nativeState()`/`stateKey()` 及旧库/备份反序列化；改 Room 结构须导出 schema 并补迁移测试。
 
 ## 5. 严格编码规范
-1. **禁止传统 XML 界面布局**：应用页面使用 Jetpack Compose，小组件主体使用 Jetpack Glance。保留 `AndroidManifest.xml`、USB filter 和 Widget provider 元数据；允许必要的字符串、颜色、尺寸、主题、drawable 等 Android XML 资源。`res/layout` 仅允许系统小组件预览、初始加载和组合失败回退所需的最小布局（优先复用 Glance 内置资源），不得借此新增 XML 应用页面或另做一套 XML 小组件主界面。详见第 8 节。
-2. **触觉与无声点击**：Compose 中每次遥控按键触发都必须调用 `LocalHapticFeedback.current.performHapticFeedback(HapticFeedbackType.LongPress)` 或 `VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK)`，模拟实体按键触感。所有应用点击音保持关闭：主题统一使用 `SoundEffectOnInteraction(enabled = false)`，Dialog、Popup 等独立宿主也须保持无声，不局部开启 Compose `clickable` 默认音效或添加自定义点击音；保留现有触觉反馈。
-3. **非阻塞硬件 I/O**：将 `ConsumerIrManager.transmit()` 与 USB/串口传输封装在 `withContext(Dispatchers.IO)` 中执行，确保高频连按不会阻塞主线程与 UI 帧率。
-4. **防御性硬件检查**：妥善处理缺失 `FEATURE_CONSUMER_IR` 及 USB 动态插拔事件，严禁崩溃；在无红外硬件的设备或模拟器上提供模拟/日志模式。
-5. **复用成熟协议实现（避免重复造轮子）**：当遇到红外发射失败、硬件通信、协议编码或码库异常时，优先对照 [USB 红外协议说明](docs/USB_IR_PROTOCOLS.md) 与成熟的开源红外协议实现（Android 原生 `ConsumerIrManager`、各类 USB 红外外设帧格式、NEC/Raw/空调状态码编码逻辑）进行排查。
+1. **禁止传统 XML 界面布局**：应用页用 Jetpack Compose，小组件主体用 Jetpack Glance。保留 `AndroidManifest.xml`、USB filter、Widget provider 元数据及必要资源；`res/layout` 仅限小组件预览、初始加载与失败回退最小布局（优先复用 Glance 内置资源，详见第 8 节），禁止新增 XML 页面或小组件主界面。
+2. **触觉与无声点击**：遥控按键触发须调用 `LocalHapticFeedback.current.performHapticFeedback(HapticFeedbackType.LongPress)` 或 `VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK)`。全局关闭点击音：主题及 Dialog/Popup 等独立宿主统一 `SoundEffectOnInteraction(enabled = false)`，不开启默认点击音或新增自定义音效，保留现有触觉。
+3. **非阻塞硬件 I/O**：`ConsumerIrManager.transmit()` 与 USB/串口传输置于 `withContext(Dispatchers.IO)`，确保高频连按不阻塞主线程。
+4. **防御性硬件检查**：妥善处理缺失 `FEATURE_CONSUMER_IR` 与 USB 动态插拔，严禁崩溃；无硬件时提供模拟/日志模式。
+5. **复用成熟协议**：红外发射、通信、编码或码库异常优先对照 [USB 红外协议说明](docs/USB_IR_PROTOCOLS.md) 与开源成熟协议规范排查，避免重复造轮子。
 
 
 ### 5.1 Android 国际化与多语言规范（i18n）
 
-1. **用户可见文案资源化**：Kotlin、Compose、Glance 与允许保留的 XML 中不得硬编码应用提供的用户可见文案，包括标题、按钮、提示、错误、状态和无障碍名称。先在 `res/values/` 定义资源，再通过 `stringResource`、`getString` 或统一资源访问封装读取；XML 使用 `@string/...`。允许按模块拆分为 `strings.xml`、`screen_strings.xml`、`widget_strings.xml` 等，翻译放在对应语言目录，资源键保持一致。纯 JVM 测试所需回退限于统一封装或测试夹具，不得成为另一套独立维护的翻译来源。
-2. **命名约定**：新增资源键使用小写 snake_case，按 `<screen_or_module>_<element>_<description>` 命名，如 `settings_title_theme`、`remote_btn_power`；跨页面复用文案可用 `common_` 前缀。键名表达用途，不含语言标识，不因译文变化而改名。
-3. **完整句子与位置占位符**：动态文案使用完整句子资源及 `%1$s`、`%2$d` 等位置占位符，不使用无编号的 `%s`、`%d`，不通过拼接已翻译片段构造句子。各语言必须保持参数索引和类型一致，允许按语言调整词序。
-4. **Android XML 转义**：字符串内容中的 ASCII 单引号、双引号分别使用 `\'`、`\"` 转义；同时遵守 XML 对 `&`、`<` 等字符的转义要求。翻译编辑先静态检查 XML 转义，再按第 0 节第一顺位运行相关本地测试与截图验收。
-5. **复数与不可翻译资源**：数量影响措辞或语法时使用 `<plurals>`，通过 `pluralStringResource` 或 `getQuantityString` 选择数量形式，并按需传入格式参数。固定品牌标识、URL、协议标识及仅供开发者使用的调试文本若放入字符串资源，应标记 `translatable="false"`；已有官方本地化名称的品牌不一概禁译，用户可见的错误提示也不能以“调试文本”为由跳过翻译。
-6. **布局适应性**：文字按钮与文本容器优先使用内容自适应、最小尺寸、权重、换行或滚动，避免固定宽高造成译文截断。项目规定的正圆遥控按钮、图标和触控目标可保留固定尺寸，长标签在控件外换行并提供完整无障碍名称，不缩小触控区域迁就译文。布局间距与对齐优先使用 `start` / `end`；物理方向按键及具有明确方向语义的图标不能机械镜像。视觉细节遵循第 7 节与现有主题实现。
-7. **展示与持久化分离**：语言切换不得改写用户填写的遥控器名称、房间名、自定义按键名或已保存信号。内置按键、枚举和码库名称在展示边界按稳定 ID / 来源映射本地化；业务判断、协议编码和序列化不得依赖翻译后的文字，也不得批量替换持久化中文标签。
-8. **语言切换与验收**：保持默认资源与已支持语言键和占位符一致，不得静态永久缓存译文；日常多语言界面使用第一顺位配置语言、字号和主题进行本地验收，涉及系统能力或最终全链路验收时才按第二顺位检查设备，未运行的检查不得记为通过。
-9. **语言资源目录**：当前字符串统一维护于 `core-i18n/src/main/res/`（默认英语 `values/` 与 `values-en/` 保持一致，另有 `values-zh/`、`values-b+zh+Hant/`、`values-ja/`）；地区限定须用 `values-en-rUS`、`values-zh-rTW` 或 BCP 47（如 `values-b+zh+Hant`），不得写成 `values-en-US` / `values-zh-TW`。语言列表、Manifest `localeConfig` 与 `app/src/main/res/xml/locales_config.xml` 保持一致，新增变体须保留完整默认资源。
-10. **ViewModel 文案状态**：不得仅为读取字符串向 ViewModel 注入或保存 Activity、View 或其 Context。新增或重构的提示/错误状态使用 `UiText` 密封类型或等价结构，携带 `@StringRes` 资源 ID、格式参数，复数另携带 `@PluralsRes` ID 和数量，在 Compose/Glance 展示边界按当前应用语言解析；`DynamicString` 仅用于用户输入或确实动态的外部文本，不能绕过应用文案资源化。底层返回稳定错误类型，由展示层映射资源，不根据中文或译文的前缀判断错误类型。Application Context 不等同于 Activity 泄漏，但已有 `AppStrings` 全局读取不能成为在 ViewModel 中缓存已翻译文案的理由；相关本地测试按第 0 节第一顺位编写和运行，回退仍遵循第 1 条。
-11. **应用语言 API 与非 Activity 适配**：`MainActivity` 与 `WidgetConfigurationActivity` 已继承 `AppCompatActivity`，应用内切换统一由 `AppLanguage` 调用 `AppCompatDelegate.setApplicationLocales(LocaleListCompat)`，与 Android 13+ `LocaleManager`、`app/src/main/res/xml/locales_config.xml` 及 Android 12 及以下 `rimoat_language` 偏好共享单一来源；`AppLanguage.wrap(context)` 仅用于 Widget 与后台非 Activity Context，不得复制回 Activity `attachBaseContext`，也不得用 `Resources.updateConfiguration()` 或仅改 `Locale.setDefault()` 替代。
-12. **日期、时长与数字**：回收站时间、定时预计开关机时间和数字按当前应用资源 Locale 格式化，不假定 `Locale.getDefault()` 等于应用内选择。日期/时间采用本地化格式器并遵循系统 12/24 小时制与明确时区；定时时长按持续时间处理（搭配本地化单位与复数）。最低 API 为 24，使用 `java.time.DateTimeFormatter` 前需核对核心库脱糖支持，否则用兼容 API。数字使用 `NumberFormat`；协议数值、JSON、稳定 ID 与机器日志保持机器格式，不写回本地化展示文本。
+1. **文案资源化**：Kotlin、Compose、Glance 与允许保留的 XML 中禁止硬编码用户可见文案（标题、按钮、提示、错误、状态、无障碍名称）。统一在 `res/values/` 定义并通过 `stringResource`、`getString` 或统一封装读取（XML 用 `@string/...`）；可按模块拆分为 `strings.xml`、`screen_strings.xml`、`widget_strings.xml` 等，各语言目录键名一致。纯 JVM 测试回退限于统一封装或测试夹具，不得另建独立翻译源。
+2. **命名约定**：新增键名用小写 `snake_case`，按 `<screen_or_module>_<element>_<description>` 命名（跨页复用可用 `common_` 前缀）；键名表达用途，不含语言标识，不随译文改名。
+3. **完整句子与位置占位符**：动态文案采用完整句子与 `%1$s`、`%2$d` 位置占位符，禁用无编号 `%s`/`%d` 或拼接已译片段；各语言参数索引与类型必须一致，允许按语法调整词序。
+4. **XML 转义**：ASCII 单/双引号用 `\'`、`\"` 转义，遵守 `&`、`<` 等 XML 转义规则；编辑后先做静态校验，再按第 0 节第一顺位运行本地测试与截图验收。
+5. **复数与禁译标记**：数量影响措辞时用 `<plurals>`（`pluralStringResource` / `getQuantityString`）。固定品牌标识、URL、协议名及纯开发调试文本标记 `translatable="false"`；有官方译名的品牌不一概禁译，用户可见错误不得标为调试文本跳过翻译。
+6. **布局适应性**：文本容器与按钮优先自适应、权重、换行或滚动，防译文截断；正圆遥控键、图标与 `>=48dp` 触控热区保持规定尺寸，长标签在控件外换行并配完整无障碍名称。间距与对齐用 `start`/`end`，物理方向键与方向语义图标不随 RTL 机械镜像。
+7. **展示与持久化分离**：切换语言不得改写用户自定义遥控器名、房间名、按键名或已存信号。内置键、枚举与码库名在展示边界按稳定 ID 映射本地化；业务逻辑、编码与序列化严禁依赖译文或批量改写持久化中文标签。
+8. **切换与目录约束**：资源集中维护于 `core-i18n/src/main/res/`（默认英语 `values/` 与 `values-en/` 完全一致，另有 `values-zh/`、`values-b+zh+Hant/`、`values-ja/`），禁止静态永久缓存译文。地区限定须用 `values-en-rUS`、`values-zh-rTW` 或 BCP 47（`values-b+zh+Hant`），禁用 `values-en-US`/`values-zh-TW`；Manifest `localeConfig` 与 `app/src/main/res/xml/locales_config.xml` 保持同步。
+9. **ViewModel 文案状态**：禁止为读字符串向 ViewModel 注入或持有 Activity/View Context。提示与错误统一用 `UiText` 携带 `@StringRes`/`@PluralsRes` 与参数在展示层解析（`DynamicString` 仅限用户输入或外部动态文本）；底层返回稳定错误类型（`AppError`），禁止按译文前缀判断错误类型或在 ViewModel 中缓存已译字符串。
+10. **语言切换 API 与日期数字**：应用内切换统一由 `AppLanguage` 调用 `AppCompatDelegate.setApplicationLocales(LocaleListCompat)`，与 Android 13+ `LocaleManager`、`locales_config.xml` 及 Android ≤12 `rimoat_language` 共享单一来源；`AppLanguage.wrap(context)` 仅限 Widget 与后台非 Activity Context，严禁放入 Activity `attachBaseContext` 或改用 `updateConfiguration()` / `Locale.setDefault()`。日期、预计时间、持续时长与数字（`NumberFormat`）按应用资源 Locale 格式化并遵循 12/24 小时制、明确时区与 `minSdk 24` 兼容性；协议数值、JSON、稳定 ID 与机器日志保持机器格式。
+
+### 5.2 产品文案设计规范（UX Writing）
+
+- **适用范围与多语言协同**：适用于应用及小组件配置/提示中的全部用户可见文案（简 `values-zh/`、繁 `values-b+zh+Hant/`、英 `values/` 与 `values-en/`、日 `values-ja/` 同步保持自然真人语调、原因裁剪与去免责原则，由 `tools/audit_i18n.py` 统一校验；第 1、5 条中文句法与禁用词专用于简/繁中文）。标准遥控按键短名（如“电源”“音量+”）、硬件与协议专有名词（如 `NEC`、`Flipper .ir`、`YS-IRTM`、`IR Toy`）、桌面小组件盘面静态标签、开源许可原文及机器日志保持原有规范。凡增删占位符或调整语义，必须同步修改 Kotlin 调用处与五套语言目录，确保参数签名一致。
+- **产品语调基准**：面向轻松 C 端生活工具，沟通姿态像懂行、靠谱、说话利索的同事当面提醒——有温度但克制，不端架子当说明书，也绝不刻意卖萌套近乎；同时严守状态真实性（明确区分物理红外发射、演示/模拟与未连接/未授权，不伪造电器实时状态）。
+
+1. **中文气口与句法（省主语、不断气、去翻译腔）**：
+   - **顺势省主语**：同一语境果断删掉多余的“您/你的/我们/系统/该操作”（能说“改好了”，绝不说“您的设置已被系统成功修改”）。
+   - **消灭伪动词与被动句**：删掉“进行…操作”“完成…配置”“实现…功能”“被成功…”等说明书语法，直接用具体动词（如“再试一次”替代“进行重试操作”）。
+   - **句间自然黏合**：单条提示含两句话时，绝不拆成两句孤立断气的短句；在转折、因果或递进处自然带上“不过、顺便、如果…就…、先…再…”或句末轻助词“了”，让上下句一口气顺下来。
+2. **密度与跳读设计（分层留白，一处只说一件事）**：
+   - **拒绝高密度长句**：单句不超过一个核心信息点，保证用户 1 秒跳读抓住重点。
+   - **结构化呼吸感**：弹窗（Modal）、空状态（Empty State）与功能引导严格按【标题直接给核心状态或确认问题】+【正文用一句平实人话解释后果或下一步，绝不复读标题】+【按钮直接写具体动作动词】分层。
+   - **节奏随场景起伏**：报错、阻断与按钮文案短促干脆，直给解法；首次引导与完成态可放慢半拍，以长短句结合带出具体使用画面。
+3. **内容质感（具体白描替代空洞拔高，回应潜台词）**：
+   - **只讲可感知的具体变化**：删掉自嗨式价值拔高与抽象形容词，换成具体动作或结果。
+   - **点破当下潜台词**：针对用户此刻最担心的顾虑补半句定心丸（如学习或编辑保存受阻时，自然交代“刚录好的信号还在，别担心”）。
+4. **原因裁剪法则（屏蔽底层死因，只留可感知结果与动作）**：
+   - **屏蔽用户修不了的底层死因**：严禁向用户暴露代码级概念（接口认领、端点、句柄、音频焦点、编码器、PCM 样本、事务提交/回滚、字节计数、ID 标识校验、原始异常类名）。硬件或系统异常统一折叠为“没连上 / 发送中断 + 重新插拔 / 检查授权 / 重试”，底层细节仅写入 `Log`。
+   - **删掉理所当然的状态免责**：操作、读取、校验或删除失败时，严禁画蛇添足解释“数据未更新”“原文件已保留”“当前数据未被修改/未受影响”（唯一例外：目标文件确实可能已被清空或只写入一部分、需提示用户换新文件名重新导出时，才如实说明）。
+   - **只在用户可动手调整时给具体区间**：仅在填写表单、调高音量或配置硬件参数（波特率、串口序号、模块地址、字数/数量上限、载波范围）时给出合法区间；其余场景只给下一步动作。
+5. **绝对禁区（负面清单 — 出现即重写，由 `tools/audit_i18n.py` 强制拦截）**：
+   - **禁用否定对比与说教句式**：严禁“不是…而是…”“不仅…更是…”“没有…也没有…”“先别急着…先…”“重新定义”“不止于…”。
+   - **禁用伪口语与油腻卖萌**：严禁“咱、就是说、摸清、要稳”及刻意儿化音；严禁“开小差啦、亲、宝子、小主”，禁止滥用波浪号`~`及句末“哦、呢、呀”。
+   - **禁用怪异缩句与排比强迫症**：禁止“宾语前置+单字动词”口号体（如“进度看清，账目算准”）；禁止为凑字数对称硬拼三个四字短语或连续三句相同句式。
+   - **禁用互联网黑话与空洞比喻**：严禁“赋能、抓手、闭环、心智、丝滑、沉浸式、保驾护航、第二大脑”及生硬文学比喻。
+   - **禁用论证腔与消极否定词**：严禁出现“不是、而是、不完全、不足以证明、不能证明、不能仅凭、只能证明、不能只看、不能只凭、不能仅看、不能做、不足以说明、不必然、并非、并不是、不是说、尚不能、不代表、不能据此、不等于、不意味着、不能确认、不能简单、不构成、不能、不一定、不能把、不保证、更准确地说、不能承诺、无法证明、不能确定、不能当作、无法说明、不能断定、不能仅靠、并不能、不能说明、不能推出、不能断言、不能视为、只能说明、不能认定、并不、不等同于、不证明”及同类词汇（界面表达限制时改用正向表述，如“仅支持…”“请填…（…除外）”“暂不支持…”）。
+6. **语感校准标尺（正反参考）**：
+   - *异常提示（黏合断气句 + 屏蔽死因/回应顾虑）*：❌ `USB 接口认领失败。您的数据未更新。请检查连接后进行重试操作。` → ✅ `没连上 USB 红外器，拔下来重插一下再试试？`
+   - *确认弹窗（信息分层 + 动词按钮）*：❌ `您确定要退出当前学习页面吗？未保存的学习信息将被系统永久清除。 [确定] [取消]` → ✅ 标题 `还没保存，确定退出吗？` / 正文 `现在退出的话，刚录的按键就白学了。` / 按钮 `[继续学习]` `[放弃并退出]`
+   - *引导与更新说明（去否定对比、缩句与黑话）*：❌ `这不仅是一次匹配升级，更是遥控体验的重构！先别急着翻列表，把原遥控摸清，方案找准。` → ✅ `对码现在能直接识别原遥控器的信号了。对着接收器按一下，就能筛出匹配的方案。`
+   - *轻提示（省主语 + 去被动翻译腔）*：❌ `您的备份导出任务已被系统成功保存，请前往文件夹进行查看。` → ✅ `备份存好了，也可以直接分享给其他设备。`
 
 ## 6. Android 开发与验证
 
@@ -123,46 +152,28 @@ UI 层与小组件层不得感知红外信号由内置红外、USB 外设、串�
 
 ## 7. 设计规范
 
-- 界面视觉、配色、字体、间距、组件样式、动效与交互细节以 [DESIGN.md](DESIGN.md) 与 `ui/theme/`（`Color.kt`、`Shape.kt`、`Spacing.kt`、`Theme.kt`、`Type.kt`）为准；修改 UI 前须先对照 [DESIGN.md](DESIGN.md)。
-- 应用采用 MD3E：主题使用 `MaterialExpressiveTheme` 与 `MotionScheme.expressive()`，高频密集遥控区局部使用 `MotionScheme.standard()`，从 `MaterialTheme.motionScheme` 或 `AppMotion` 读取弹簧参数。严格区分 Spatial（位移、尺寸、缩放、旋转、形变）与 Effects（颜色、透明度、阴影抬升、确定进度，均 `dampingRatio = 1.0f` 零过冲）；退场/收起/移出类空间动效统一临界阻尼（`1.0f`）零回弹；严禁对欠阻尼 Spatial 进度做 `coerceIn(0f, 1f)` 硬截断，也禁止在业务组件中私改 `SpringSpec` 系数或另建固定时长补间表。弹窗、浮层与同界面内容切换必须统一复用 `ui/motion/` 原语（`MotionContent` / `MotionAlertDialog` / `MotionBasicAlertDialog` / `MotionPopup` / `ExpressiveAnchoredDropdownMenu` / `ExpandSection` / `InlineNotice` / `StateSwap` / `StateFade` / `animateLayoutChange` / `animateItem`），禁止裸写原生弹窗/浮层或无过渡条件硬切，并由 `ui/motion/` 下的 JVM 守卫测试自动拦截；物理基线、语义令牌及分元素选型表见 [DESIGN.md](DESIGN.md) 第 6 节。
-- 全屏页面通过 `ProvideExpressiveCanvas` 与 `ExpressiveSurface` 维持四级表面阶梯，严格遵循 [DESIGN.md](DESIGN.md) 的选中态 `primaryContainer` 规则、统一分组标题与弹窗按钮主次规范；禁止在无边框页面混用硬边 `BorderStroke` / `OutlinedButton`，禁止在 `ModalBottomSheet` 或 `AlertDialog` 中直接复用深色 `ExpressiveSurface.canvas`。顶栏按页面角色选用浏览管理页 `ExpressivePageTopBar`（首页复用之，右侧置发射源与设置，不设底部 Navigation Bar；竖屏 `MediumFlexibleTopAppBar` / 横屏紧凑 `TopAppBar`）或操作区 `ExpressiveCompactTopBar`；双页切换使用 `ExpressivePageSwitcher`。
-- 短筛选与定时预设使用 `ToggleButton`，全宽单选列表使用 `ExpressiveSingleChoiceRow` 并保留 `Role.RadioButton` / `selected` 语义；首页有数据时底部使用 `HorizontalFloatingToolbar`（内嵌同心 `SearchBar` 展开 `BottomExpandedFullScreenSearchBar` 及级联筛选菜单）配右下角 `FloatingActionButtonMenu`（“匹配遥控器”与“学习遥控器”平级，空库时隐藏浮栏与 FAB 并居中展示硬件能力引导与入口按钮）；单功能或窄屏底栏直接放置胶囊按钮，不额外套用外层 `HorizontalFloatingToolbar`，其他多动作入口按场景评估 `SplitButtonLayout`。加载使用 `LoadingIndicator` / `ContainedLoadingIndicator` / `LinearWavyProgressIndicator`，真倒计时与确定进度不使用装饰动画。窄屏、大字号与长译文通过换行、滚动或纵向布局适配。
-- 涉及 MD3E 组件、Compose / Glance 或系统 API 时，优先查阅 Android Developers 官方文档（`https://developer.android.com`）与 Material Design 3 规范（`https://m3.material.io/components`），并结合当前工程依赖版本核实默认令牌与行为。
-- 完整保留 Material You 动态取色与 `pureBlackBackground`（AMOLED 纯黑仅覆盖既定基础表面，小组件边界见第 8 节）。UI 调整不得改动 ViewModel 业务逻辑、`hardware/`、`cpp/`，普通 App UI 任务不顺带修改 `widget/`。
+- 视觉、配色、字体、间距、组件样式、动效与交互细则以 [DESIGN.md](DESIGN.md) 与 `ui/theme/`（`Color.kt`、`Shape.kt`、`Spacing.kt`、`Theme.kt`、`Type.kt`）为准；改 UI 前先对照 [DESIGN.md](DESIGN.md)，涉及官方组件与 API 结合当前依赖查阅 `https://developer.android.com` 与 `https://m3.material.io/components`。
+- 采用 MD3E（`MaterialExpressiveTheme` + `MotionScheme.expressive()`，高频遥控区局部 `MotionScheme.standard()`），从 `MaterialTheme.motionScheme` 或 `AppMotion` 读取弹簧：严格区分 Spatial 与 Effects（`dampingRatio = 1.0f` 零过冲），退场空间动效统一临界阻尼（`1.0f`），严禁硬截断欠阻尼 Spatial 进度、私改 `SpringSpec` 系数或建固定补间表。弹窗、浮层与同屏切换统一复用 `ui/motion/` 原语（`MotionContent` / `MotionAlertDialog` / `MotionBasicAlertDialog` / `MotionPopup` / `ExpressiveAnchoredDropdownMenu` / `ExpandSection` / `InlineNotice` / `StateSwap` / `StateFade` / `animateLayoutChange` / `animateItem`），由 JVM 守卫测试自动拦截裸写。
+- 全屏页以 `ProvideExpressiveCanvas` 与 `ExpressiveSurface` 维持四级表面阶梯，遵守选中态 `primaryContainer`、统一分组标题与弹窗按钮主次规范；无边框页禁用硬边 `BorderStroke` / `OutlinedButton`，`ModalBottomSheet` 与 `AlertDialog` 内禁用深色 `ExpressiveSurface.canvas`。顶栏按角色选用 `ExpressivePageTopBar`（无底部 Navigation Bar）或 `ExpressiveCompactTopBar`；双页切换用 `ExpressivePageSwitcher`；短筛选/预设用 `ToggleButton`，全宽单选用 `ExpressiveSingleChoiceRow`（保留 `Role.RadioButton` / `selected`）；首页有数据时用底部 `HorizontalFloatingToolbar`（同心 `SearchBar` + `BottomExpandedFullScreenSearchBar` + 级联筛选）配右下角 `FloatingActionButtonMenu`，空库隐藏浮栏与 FAB；加载用 `LoadingIndicator` / `ContainedLoadingIndicator` / `LinearWavyProgressIndicator`。
+- 完整保留 Material You 动态取色与 `pureBlackBackground`（AMOLED 纯黑仅覆盖既定基础表面）。UI 调整不得改动 ViewModel 业务逻辑、`hardware/`、`cpp/`，普通 App UI 任务不顺带修改 `widget/`。
 
 ## 8. 桌面小组件工程边界
 
-桌面小组件的视觉、官方依据表、响应式断点、系统圆角及按钮/文案禁令统一以 [DESIGN.md](DESIGN.md) 第 9 节为准；工程实现、配置与生命周期须遵守以下边界：
+视觉、响应式断点、系统圆角及按钮/文案禁令以 [DESIGN.md](DESIGN.md) 第 9 节为准；工程实现遵守以下边界：
 
-- 主体使用 Glance `1.2.0`，通过静态形状、主次容器、配色和字重表达 MD3E，与应用 Compose 界面独立维护；不嵌入 `MaterialExpressiveTheme`、Compose 控件、按压形变或 `MotionScheme` 弹簧。配置页使用 Compose，允许满足系统结果契约的最小配置 Activity。新小组件先说明场景、信息、首要操作与至少三种空间布局，再确定依赖、SizeMode、状态及验收方案。核对当前 Gradle 兼容性，不假定 Compose BOM 管理 Glance，不为套用示例自动升级工具链。
-- Glance 独立组合没有 Compose UI `LocalOwner`；应用启动与 Robolectric 共用 `ComposeCompatibility.initialize()`，仅关闭 `ComposeUiFlags.isVectorDrawCacheSharingEnabled`，R8 保持相同值。保留其他 Compose 优化与独立矢量缓存，不使用仅测试生效的绕过。升级依赖时核对该兼容开关，并通过真实小组件预览测试验证后再调整。
-- 发射统一经过共用仓库、命令提交管线与 `IrTransmitterManager`，支持冷进程初始化和共享互斥。按 AppWidget id 持久化绑定，Action 使用稳定 ID 并重新读取、校验最新数据；模拟状态不得覆盖真实已保存状态，模拟通道沿用 App 设置，不提供独立演示模式选项。
-- 快速点击采用明确的有界策略，不能静默合并加减或积累无界队列；不把物理发射交给延迟重试任务，不在授权、重连、恢复或刷新时自动重放。刷新只读取本地数据；默认 `updatePeriodMillis=0`。
-- 以实际 Host 空间布局，共享 `WidgetLayoutSizes` 与预览尺寸桶，不能把 options 或 LocalSize 当作精确测量。主操作保持突出；副操作可按布局使用 `CircleIconButton`、`SquareIconButton` 或静态胶囊，热区不小于 48dp、间距不小于 8dp，关键文字使用适当字重。尺寸变化调整信息和列数，不等比缩小内容；具体形状、颜色与文字规则见 `DESIGN.md` 第 9 节。
-- 修改小组件视觉后同步校验真实 Glance 内容、配置预览和 Launcher 静态预览，覆盖四种语言、日夜、窄高尺寸与 200% 字号。配置预览允许滚动但禁止执行发射、跳转或播放音效；滚动新增的行同样受此限制。选择器图片复用 `WidgetPickerPreviewRoborazziTest` 生成并审阅后同步到对应 drawable，不另画一套布局。
-- 日夜、动态色和 App 颜色模式变化须同步更新。`WidgetVisualTheme` 从主 App 默认或动态方案映射颜色，`LocalWidgetSurfaces` 区分背景与内部容器；主键/电源使用 `SquareIconButton` 和主色，副键使用 `CircleIconButton` 及容器色。该桥接不等于在 RemoteViews 嵌入 Compose 主题；当前小组件未读取 `pureBlackBackground`，不得宣称已继承 AMOLED 覆盖。
-- 数据持久化后更新所有受影响实例，并处理活跃 Glance 会话、加载/错误回退、删除、恢复、ID 映射及失效绑定。配置先设 `RESULT_CANCELED`，保存更新后用相同 ID 返回 `RESULT_OK`；取消重配保留旧配置，删除 Widget 只删除实例设置。
-- 保留各具体 `GlanceAppWidget` 的独立类身份及 `ActionCallback` 反射入口；R8 映射检查、optimized 包及真实 Launcher 验证的启动边界按第 0 节执行，未验证项不得记为通过。
+- 主体使用 Glance `1.2.0`（不受 Compose BOM 管理，不自动升级工具链），与 App Compose 独立维护，不嵌入 `MaterialExpressiveTheme`、Compose 控件或弹簧；配置页用 Compose（最小配置 Activity 先设 `RESULT_CANCELED`，保存后同 ID 返回 `RESULT_OK`，取消保留旧配置，删组件只删实例设置）。新组件先明确场景、首要操作、至少三种空间布局及验收方案。
+- 应用启动与 Robolectric 共用 `ComposeCompatibility.initialize()`（仅关闭 `ComposeUiFlags.isVectorDrawCacheSharingEnabled`，R8 一致，不作仅测试绕过）。保留各 `GlanceAppWidget` 独立类身份与 `ActionCallback` 反射入口。
+- 发射统一经共用仓库、命令管线与 `IrTransmitterManager`（支持冷启动与互斥，按 AppWidget id 绑定，Action 用稳定 ID 重读最新数据；模拟状态不覆盖已存状态，沿用 App 通道设置）。快速点击采用有界策略，不静默合并加减、不积无界队列、不延迟重试或自动重放；默认 `updatePeriodMillis=0`。
+- 共享 `WidgetLayoutSizes` 与预览尺寸桶（不把 options / `LocalSize` 当精确测量），热区 `>=48dp`、间距 `>=8dp`，按尺寸增减信息与列数而非等比缩放。`WidgetVisualTheme` 与 `LocalWidgetSurfaces` 同步日夜、动态色与颜色模式（不含 `pureBlackBackground`，不得宣称小组件支持 AMOLED 纯黑）。数据变更后同步刷新实例并处理加载/错误回退、删除恢复与失效绑定。
+- 修改小组件视觉须校验真实 Glance 内容、配置预览（允许滚动，屏蔽发射/跳转/音效）和四语言日夜/窄高/200% 字号预览；选择器静态图由 `WidgetPickerPreviewRoborazziTest` 生成审阅并经 `tools/sync_widget_previews.py` 同步。
 
 ## 9. 公开仓库合规与洁净规范（强制执行）
 
-本项目作为通用开源软件发布，所有受 Git 跟踪的文件（源码、注释、字符串资源、测试、配置、脚本、Markdown 文档与 Git 提交信息）必须严格保持干净、通用、专业，严禁引入以下 5 类内容：
+受 Git 跟踪的全部文件（源码、注释、字符串资源、测试、配置、脚本、文档与提交信息）须保持通用专业，严禁引入以下 5 类内容：
 
-1. **严禁版权与私有协议来源敏感词**：
-   - 严禁在任何受跟踪文件或注释中提及闭源安装包拆解、二进制协议分析、通信流量截取或第三方闭源软件名称。
-   - 协议与数据结构注释一律只写客观、中立的技术规格（如字节偏移、帧结构、脉冲时序），不得引用未入库的外部或本地参考目录。
-2. **严禁个人设备痕迹与隐私信息**：
-   - 严禁写入个人电脑用户主目录绝对路径、开发者个人真机品牌/具体型号、真实设备或模拟器序列号（ADB serial）、MAC 地址、内网 IP 或真实密钥/口令。
-   - 测试夹具与文档示例统一使用中性的通用占位符；提交前通过 `python -B tools/audit_public_files.py` 校验。
-3. **严禁开发流水账**：
-   - 严禁在代码注释、测试命名、资源或文档中记录过程性废话（如修改轮次、阶段编号、日期戳、AI 调试过程或修复流水账）。
-   - 代码注释只解释当前设计“是什么 / 为什么”，不记录“以前是什么 / 哪天改了什么”。
-4. **严禁 AI 防御性套话**：
-   - 严禁在代码注释、工具脚本、应用文案或仓库文档中写入生硬的 AI 免责声明或防御性过渡套话。
-   - 对话汇报时直接用事实说明“实际运行并通过的测试项”与“未运行的检查项”，不写八股免责套话。
-5. **严禁撰写过程验证与日志归档文档**：
-   - **彻底禁止**在仓库内创建或追加任何过程性验证报告、工程维护日记、单独的设计流水文档、命令行日志归档、证据 JSON 或手工排查记录。
-   - 所有验证结论、测试耗时、截图验收结果**仅在当前对话回复中直接向用户说明**。
-   - 仓库内允许保留的截图与测试产物仅限：`app/src/test/screenshots/*.webp`（Roborazzi 自动化基准图）和 `docs/images/*.webp`（`README.md` 展示图）。验证过程中产生的临时文件或构建日志必须在任务结束前清理干净。
-6. **规则文件体积预算与静态检查**：
-   - 根目录 `AGENTS.md` 保持 UTF-8 文件小于 32,768 字节（建议控制在 24 KiB 内）；修改 `AGENTS.md` 后做静态检查，核对 `(Get-Item -LiteralPath AGENTS.md).Length`、本地链接有效性及 `python -B tools/audit_public_files.py`，不运行 Gradle 或模拟器。
+1. **版权与私有协议敏感词**：严禁提及闭源安装包拆解、二进制协议分析、流量截取或第三方闭源软件名；协议注释只写客观技术规格（字节偏移、帧结构、脉冲时序），不引用未入库外部/本地目录。
+2. **个人设备痕迹与隐私**：严禁写入个人主目录绝对路径、开发者真机品牌/型号、真实或模拟器序列号（ADB serial）、MAC、内网 IP 或真实密钥/口令；夹具与示例用中性占位符，提交前经 `python -B tools/audit_public_files.py` 校验。
+3. **开发流水账**：严禁在注释、测试名、资源或文档记录修改轮次、阶段号、日期戳或 AI 调试流水账；注释只写当前“是什么 / 为什么”。
+4. **AI 防御性套话**：严禁在代码、脚本、文案或文档写入生硬免责套话；汇报直接陈述实际通过的测试与未运行项。
+5. **过程验证与日志归档文档**：**彻底禁止**在仓库内新增或追加过程性验证报告、维护日记、独立设计流水文档、命令日志、证据 JSON 或排查记录；验证结论、耗时与截图验收结果仅在当前对话回复说明。仓库允许保留的截图仅限 `app/src/test/screenshots/*.webp` 与 `docs/images/*.webp`，临时产物结束前清理干净。
+6. **规则文件体积预算与静态检查**：根目录 `AGENTS.md` 保持 UTF-8 小于 32,768 字节（建议 24 KiB 内）；修改后核对 `(Get-Item -LiteralPath AGENTS.md).Length`、本地链接有效性及 `python -B tools/audit_public_files.py`，纯规则修改不跑 Gradle 或模拟器。

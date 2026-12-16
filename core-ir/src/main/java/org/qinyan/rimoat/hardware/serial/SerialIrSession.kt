@@ -116,7 +116,10 @@ internal class SerialIrSession(private val port: SerialPortIo) {
         resetToy()
         write(byteArrayOf('S'.code.toByte()))
         val protocol = readExact(3).toString(Charsets.US_ASCII)
-        if (protocol != "S01") throw IOException(AppStrings.get(R.string.msg_irtoy_protocol_unsupported, (protocol).toString()))
+        if (protocol != "S01") {
+            try { android.util.Log.w("SerialIrSession", "Unsupported IR Toy sampling protocol: $protocol") } catch (_: Throwable) {}
+            throw IOException(AppStrings.get(R.string.msg_irtoy_protocol_unsupported))
+        }
     }
 
     private suspend fun transmitIrToy(signal: IrSignal.Raw) {
@@ -125,7 +128,8 @@ internal class SerialIrSession(private val port: SerialPortIo) {
         write(byteArrayOf('v'.code.toByte()))
         val version = readExact(4).toString(Charsets.US_ASCII)
         if (!version.matches(Regex("V2[0-9]{2}")) || version.substring(2).toInt() < 22) {
-            throw IOException(AppStrings.get(R.string.msg_irtoy_firmware_required, (version).toString()))
+            try { android.util.Log.w("SerialIrSession", "Unsupported IR Toy firmware: $version") } catch (_: Throwable) {}
+            throw IOException(AppStrings.get(R.string.msg_irtoy_firmware_required))
         }
         var streaming = false
         try {
@@ -146,7 +150,8 @@ internal class SerialIrSession(private val port: SerialPortIo) {
             streaming = false
             val count = ((report[1].toInt() and 255) shl 8) or (report[2].toInt() and 255)
             if (report[0] != 't'.code.toByte() || count != payload.size || report[3] !in byteArrayOf(0x43, 0x63)) {
-                throw IOException(AppStrings.get(R.string.msg_irtoy_send_incomplete, (count).toString(), (payload.size).toString()))
+                try { android.util.Log.w("SerialIrSession", "Incomplete IR Toy transmit report: $count/${payload.size}, tag=${report[0]}, status=${report[3]}") } catch (_: Throwable) {}
+                throw IOException(AppStrings.get(R.string.msg_irtoy_send_incomplete))
             }
             samplingMode()
         } catch (failure: Exception) {

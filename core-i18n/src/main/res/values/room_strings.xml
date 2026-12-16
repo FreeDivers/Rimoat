@@ -7,5 +7,5 @@
     <string name="trash_action_empty">Empty</string>
     <string name="trash_action_restore">Restore</string>
     <string name="trash_empty_title">Empty trash?</string>
-    <string name="trash_empty_message">All remotes in the trash will be permanently deleted. This cannot be undone.</string>
+    <string name="trash_empty_message">Emptying the trash removes these remotes for good.</string>
 </resources>

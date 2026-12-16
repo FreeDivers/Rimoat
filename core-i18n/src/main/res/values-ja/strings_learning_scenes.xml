@@ -34,8 +34,8 @@
     <string name="learning_continuous_capture">連続記録</string>
     <string name="learning_confirm_and_record_next">確定して次を記録</string>
     <string name="learning_finish_early_preview">残りをスキップして保存 (%1$d)</string>
-    <string name="learning_disconnect_with_learned">赤外線受信機が切断されました。記録済みの %1$d 個のボタンを保存するか、コード庫マッチングに切り替えられます。</string>
-    <string name="learning_no_receiver_guidance">赤外線受信機が接続されていません。対応 USB 受信機を接続するか、オフラインコード庫からリモコンをマッチングしてください。</string>
+    <string name="learning_disconnect_with_learned">赤外線受信機が外れました。記録済みの %1$d 個のボタンを先に保存するか、コードライブラリからの照合に切り替えられます。</string>
+    <string name="learning_no_receiver_guidance">赤外線受信機がまだつながっていません。対応 USB 受信機を挿して記録するか、コードライブラリから直接照合できます。</string>
     <string name="learning_save_learned_now">記録済みボタンを保存 (%1$d)</string>
     <string name="learning_switch_to_catalog">コード庫マッチングへ</string>
     <string name="learning_catalog_fallback_title">オフラインコード庫でマッチング</string>

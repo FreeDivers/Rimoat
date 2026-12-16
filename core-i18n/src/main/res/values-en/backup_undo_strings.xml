@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="backup_undo_action_title">Undo last import</string>
-    <string name="backup_undo_dialog_title">Undo last import</string>
-    <string name="backup_undo_imported_at">Imported on %1$s</string>
-    <string name="backup_undo_snapshot_at">Snapshot from %1$s</string>
-    <string name="backup_undo_recoverable_header">Changes to undo</string>
+    <string name="backup_undo_dialog_title">Undo last import?</string>
+    <string name="backup_undo_imported_at">Imported: %1$s</string>
+    <string name="backup_undo_snapshot_at">Backup time: %1$s</string>
+    <string name="backup_undo_recoverable_header">Changes to roll back</string>
     <plurals name="backup_undo_restore_overwritten_count">
         <item quantity="one">Restore %1$d overwritten remote</item>
         <item quantity="other">Restore %1$d overwritten remotes</item>
@@ -14,47 +14,47 @@
         <item quantity="other">Remove %1$d newly imported remotes</item>
     </plurals>
     <plurals name="backup_undo_remove_copied_count">
-        <item quantity="one">Remove %1$d copied remote</item>
-        <item quantity="other">Remove %1$d copied remotes</item>
+        <item quantity="one">Remove %1$d imported copy</item>
+        <item quantity="other">Remove %1$d imported copies</item>
     </plurals>
     <plurals name="backup_undo_remove_rooms_count">
-        <item quantity="one">Remove %1$d unused imported room</item>
-        <item quantity="other">Remove %1$d unused imported rooms</item>
+        <item quantity="one">Clean up %1$d empty imported room</item>
+        <item quantity="other">Clean up %1$d empty imported rooms</item>
     </plurals>
-    <string name="backup_undo_restore_preferences_detail">Restore preferences: %1$s</string>
+    <string name="backup_undo_restore_preferences_detail">Restore earlier settings: %1$s</string>
     <plurals name="backup_undo_items_more">
-        <item quantity="one">And %1$d more item</item>
-        <item quantity="other">And %1$d more items</item>
+        <item quantity="one">%1$d more item</item>
+        <item quantity="other">%1$d more items</item>
     </plurals>
-    <string name="backup_undo_conflicts_header">Conflicts and protected data</string>
-    <string name="backup_undo_conflict_overwritten_edited">%1$s was edited after import and will be kept.</string>
-    <string name="backup_undo_conflict_overwritten_deleted">%1$s was deleted after import and will not be restored.</string>
-    <string name="backup_undo_conflict_overwritten_missing_before">%1$s has no readable pre-import copy and will be kept.</string>
-    <string name="backup_undo_conflict_added_edited">%1$s was edited after import and will not be removed.</string>
+    <string name="backup_undo_conflicts_header">Items left untouched</string>
+    <string name="backup_undo_conflict_overwritten_edited">%1$s was edited after import, so your current version will stay.</string>
+    <string name="backup_undo_conflict_overwritten_deleted">%1$s was deleted after import and won\'t be brought back.</string>
+    <string name="backup_undo_conflict_overwritten_missing_before">No earlier record found for %1$s, so your current version will stay.</string>
+    <string name="backup_undo_conflict_added_edited">%1$s was edited after import, so it won\'t be removed.</string>
     <string name="backup_undo_conflict_added_deleted">%1$s was already deleted after import.</string>
-    <string name="backup_undo_conflict_id_collision">%1$s now belongs to a different remote with the same ID and will be kept.</string>
-    <string name="backup_undo_conflict_unreadable">%1$s could not be read and will be kept.</string>
-    <string name="backup_undo_conflict_room_in_use">Room \"%1$s\" is still used by remaining remotes and will be kept.</string>
+    <string name="backup_undo_conflict_id_collision">%1$s conflicts with an existing remote, so your current version will stay.</string>
+    <string name="backup_undo_conflict_unreadable">%1$s couldn\'t be read right now and will be skipped.</string>
+    <string name="backup_undo_conflict_room_in_use">Room \"%1$s\" is still used by other remotes, so it\'ll stay.</string>
     <string name="backup_undo_conflict_room_removed">Room \"%1$s\" was already removed.</string>
-    <string name="backup_undo_conflict_preference_changed">%1$s was changed after import and will be kept.</string>
+    <string name="backup_undo_conflict_preference_changed">%1$s was adjusted after import, so your current setting will stay.</string>
     <string name="backup_undo_pref_dynamic_colors">Dynamic colors</string>
     <string name="backup_undo_pref_pure_black">Pure black background</string>
     <string name="backup_undo_pref_volume_key_mapping">Volume key mapping</string>
     <string name="backup_undo_pref_home_card_subtitle">Home card subtitle</string>
-    <string name="backup_undo_nothing_safe">No untouched changes remain from the last import. Your current data has been protected.</string>
-    <string name="backup_undo_legacy_unscoped_title">Older snapshot cannot be undone automatically</string>
-    <string name="backup_undo_legacy_unscoped_body">This recovery snapshot does not record the exact scope of the last import (%1$d remotes, %2$d rooms recorded). Automatic undo was stopped to avoid clearing current data.</string>
-    <string name="backup_undo_legacy_unscoped_error">This older recovery snapshot has no verified import scope and cannot be undone automatically.</string>
-    <string name="backup_undo_corrupted_title">Recovery snapshot is damaged</string>
-    <string name="backup_undo_corrupted_body">The undo snapshot failed integrity verification and cannot be applied. Your current data was not modified.</string>
-    <string name="backup_undo_snapshot_corrupted">The recovery snapshot is damaged or incomplete.</string>
-    <string name="backup_undo_uncommitted_title">Snapshot does not match last import</string>
-    <string name="backup_undo_uncommitted_body">The stored snapshot does not match a committed import transaction. Automatic undo was blocked to protect your current data.</string>
-    <string name="backup_undo_snapshot_uncommitted">The recovery snapshot does not match the last committed import.</string>
-    <string name="backup_undo_unavailable">No committed import is available to undo.</string>
-    <string name="backup_undo_already_applied_or_changed">The last import has already been undone or superseded.</string>
-    <string name="backup_undo_state_changed">Data changed while preparing undo. Review the updated summary before trying again.</string>
-    <string name="backup_undo_failed">Could not undo the last import. Your data was not changed.</string>
+    <string name="backup_undo_nothing_safe">Everything from the last import was later edited or removed, so there\'s nothing left to undo.</string>
+    <string name="backup_undo_legacy_unscoped_title">Older recovery record can\'t undo automatically</string>
+    <string name="backup_undo_legacy_unscoped_body">This older recovery record didn\'t note which exact items were imported (%1$d remotes, %2$d rooms recorded), so automatic undo was stopped to avoid removing remotes you added later.</string>
+    <string name="backup_undo_legacy_unscoped_error">This older recovery record didn\'t note what was imported, so it can\'t be undone automatically.</string>
+    <string name="backup_undo_corrupted_title">Recovery record is damaged</string>
+    <string name="backup_undo_corrupted_body">The recovery record saved before your last import is damaged and can\'t undo automatically—adjust remotes in your list manually if needed.</string>
+    <string name="backup_undo_snapshot_corrupted">Recovery record is damaged or incomplete.</string>
+    <string name="backup_undo_uncommitted_title">Recovery record doesn\'t match last import</string>
+    <string name="backup_undo_uncommitted_body">This recovery record doesn\'t match the last import, so automatic undo was stopped to avoid removing existing remotes.</string>
+    <string name="backup_undo_snapshot_uncommitted">Recovery record doesn\'t match the last import.</string>
+    <string name="backup_undo_unavailable">No recent import is available to undo.</string>
+    <string name="backup_undo_already_applied_or_changed">The last import was already undone or replaced by a newer import.</string>
+    <string name="backup_undo_state_changed">Your list changed just now—review the updated items and try again.</string>
+    <string name="backup_undo_failed">Couldn\'t undo the last import—try again in a moment.</string>
     <string name="backup_undo_confirm">Undo import</string>
     <string name="backup_undo_busy">Undoing…</string>
     <plurals name="backup_undo_done_restored">
@@ -66,13 +66,13 @@
         <item quantity="other">Removed %1$d imported remotes.</item>
     </plurals>
     <plurals name="backup_undo_done_rooms">
-        <item quantity="one">Removed %1$d imported room.</item>
-        <item quantity="other">Removed %1$d imported rooms.</item>
+        <item quantity="one">Cleaned up %1$d imported room.</item>
+        <item quantity="other">Cleaned up %1$d imported rooms.</item>
     </plurals>
-    <string name="backup_undo_done_preferences">Restored imported preferences.</string>
+    <string name="backup_undo_done_preferences">Restored your pre-import preferences.</string>
     <plurals name="backup_undo_done_protected">
-        <item quantity="one">Kept %1$d conflicting item unchanged.</item>
-        <item quantity="other">Kept %1$d conflicting items unchanged.</item>
+        <item quantity="one">Skipped %1$d item edited after import.</item>
+        <item quantity="other">Skipped %1$d items edited after import.</item>
     </plurals>
     <string name="backup_undo_done_summary_fallback">Undid the last import.</string>
     <string name="backup_undo_list_join">%1$s, %2$s</string>

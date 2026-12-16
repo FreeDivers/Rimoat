@@ -34,8 +34,8 @@
     <string name="learning_continuous_capture">連續錄碼</string>
     <string name="learning_confirm_and_record_next">確認並錄下一鍵</string>
     <string name="learning_finish_early_preview">跳過剩餘去預覽儲存（%1$d 鍵）</string>
-    <string name="learning_disconnect_with_learned">紅外接收器已斷線。你可以先儲存已學好的 %1$d 個實機按鍵，或改去離線碼庫配對。</string>
-    <string name="learning_no_receiver_guidance">未連接可用的紅外接收器。請接入支援的 USB 紅外接收外設，或改去離線碼庫直接配對遙控器。</string>
+    <string name="learning_disconnect_with_learned">紅外接收器斷開了，先存好剛錄的 %1$d 個實機按鍵，或者改去碼庫直接配對吧。</string>
+    <string name="learning_no_receiver_guidance">還沒連上紅外接收器，插上支援的 USB 接收器就能錄，也可以直接去碼庫配對。</string>
     <string name="learning_save_learned_now">先儲存已學按鍵（%1$d）</string>
     <string name="learning_switch_to_catalog">改去碼庫配對</string>
     <string name="learning_catalog_fallback_title">離線碼庫配對</string>

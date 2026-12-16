@@ -13,13 +13,13 @@
     <string name="button_repair_empty_no_candidates">同品牌碼庫中暫無其他候選訊號。</string>
     <string name="button_repair_empty_ambiguous_function">未配對到對應功能，請指定品牌與功能尋找。</string>
     <string name="button_repair_empty_no_brand">未設定品牌，請指定品牌尋找候選訊號。</string>
-    <string name="button_repair_candidates_load_failed">載入同品牌候選訊號失敗：%1$s</string>
+    <string name="button_repair_candidates_load_failed">沒讀出同品牌候選訊號：%1$s</string>
     <string name="button_repair_reload_candidates">重新尋找候選</string>
     <string name="button_repair_action_trial_original">重試原訊號</string>
     <string name="button_repair_action_trial_candidate">暫時試發此訊號</string>
     <string name="button_repair_action_trial_sending">正在試發…</string>
-    <string name="button_repair_demo_blocked">示範模式無法確認或替換按鍵，請先切換至紅外線發射器。</string>
-    <string name="button_repair_send_failed">試發訊號失敗，請檢查紅外線發射器後重試。</string>
+    <string name="button_repair_demo_blocked">示範模式下沒法確認或替換按鍵，先切到紅外線發射器吧。</string>
+    <string name="button_repair_send_failed">試發沒出去，檢查下紅外線發射器再試一次。</string>
     <string name="button_repair_confirm_original_prompt">重試原訊號後，%1$s 是否有回應？</string>
     <string name="button_repair_confirm_replace_prompt">試發後 %1$s 是否有回應？</string>
     <string name="button_repair_action_no_response">無回應</string>
@@ -38,10 +38,10 @@
     <string name="button_repair_action_refresh_receiver">重新偵測接收器</string>
     <string name="button_repair_action_switch_transmitter">切換發射通道</string>
     <string name="button_repair_action_return_library">返回遙控器清單</string>
-    <string name="button_repair_conflict_remote_deleted">目標遙控器已被刪除，已中止儲存並保留現狀。</string>
-    <string name="button_repair_conflict_button_deleted">目標按鍵已被移除，未寫入變更，已保留目前設定。</string>
-    <string name="button_repair_conflict_button_modified">原按鍵在修復期間已被修改，為避免覆蓋已中止儲存。</string>
-    <string name="button_repair_conflict_stateful_ac">狀態型冷氣動作請使用原有的冷氣控制與配對流程。</string>
-    <string name="button_repair_save_failed">儲存按鍵修復失敗，已保留原設定：%1$s</string>
+    <string name="button_repair_conflict_remote_deleted">這個遙控器已經被刪掉了，沒法再儲存按鍵修復。</string>
+    <string name="button_repair_conflict_button_deleted">這個按鍵已經被移除了，沒法再替換訊號。</string>
+    <string name="button_repair_conflict_button_modified">修復期間這個按鍵剛被改過，先重新讀取一下再試吧。</string>
+    <string name="button_repair_conflict_stateful_ac">冷氣連動按鍵請直接在冷氣面板裡調整或重新配對。</string>
+    <string name="button_repair_save_failed">沒能儲存新按鍵訊號：%1$s</string>
     <string name="button_repair_action_reload_button">重新讀取目前按鍵</string>
 </resources>

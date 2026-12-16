@@ -88,9 +88,10 @@ class UsbSerialTransmitter(context: Context, private val scope: CoroutineScope) 
                 else -> AppStrings.get(R.string.msg_serial_status, (config.module.label).toString(), (config.baudRate).toString(), (config.portIndex).toString())
             }
         } catch (e: Exception) {
+            try { android.util.Log.w("UsbSerialTransmitter", "Failed to refresh serial status: ${e.message}", e) } catch (_: Throwable) {}
             _devices.value = emptyList()
             _isReady.value = false
-            _status.value = AppStrings.get(R.string.msg_serial_status_unavailable, (e.message ?: e.javaClass.simpleName))
+            _status.value = AppStrings.get(R.string.msg_serial_status_unavailable)
         }
     }
 

@@ -7,5 +7,5 @@
     <string name="trash_action_empty">空にする</string>
     <string name="trash_action_restore">復元</string>
     <string name="trash_empty_title">ゴミ箱を空にしますか？</string>
-    <string name="trash_empty_message">ゴミ箱内のすべてのリモコンを完全に削除します。この操作は取り消せません。</string>
+    <string name="trash_empty_message">ゴミ箱を空にすると、中のリモコンは元に戻せなくなります。</string>
 </resources>

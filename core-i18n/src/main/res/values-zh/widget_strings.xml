@@ -3,7 +3,7 @@
     <string name="widget_single_shortcut_only">单键组件只能选择一个按键</string>
     <string name="widget_wrong_remote">快捷键不属于所选遥控器</string>
     <string name="widget_invalid_shortcut">快捷键无效</string>
-    <string name="widget_invalid_id">小组件标识无效</string>
+    <string name="widget_invalid_id">小组件信息已失效，移除后重新添加试试</string>
     <string name="widget_power">电源</string>
     <string name="widget_category_ac">空调</string>
     <string name="widget_category_tv">电视</string>
@@ -15,7 +15,7 @@
     <string name="widget_on">开</string>
     <string name="widget_config_read_failed">无法读取小组件配置</string>
     <string name="widget_select_remote_first">请先选择遥控器</string>
-    <string name="widget_shortcut_changed">快捷键已改变，请重新操作</string>
+    <string name="widget_shortcut_changed">快捷按键刚变动过，再点一次试试</string>
     <string name="widget_remote_removed">遥控器已移除</string>
     <string name="widget_button_unavailable">按键不可用，请重新选择</string>
     <string name="widget_sending">发送中</string>
@@ -42,7 +42,7 @@
     <string name="widget_cancel_config">取消配置</string>
     <string name="widget_cancel">取消</string>
     <string name="widget_select_shortcut">请选择一个快捷键</string>
-    <string name="widget_selected_button_changed">所选按键已改变，请重新选择</string>
+    <string name="widget_selected_button_changed">刚选的按键有变动，重新选一下吧</string>
     <string name="widget_save_failed">保存失败</string>
     <string name="widget_saving">正在保存</string>
     <string name="widget_done">完成</string>

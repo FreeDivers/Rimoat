@@ -2,8 +2,8 @@
 <resources>
     <string name="home_learn_requires_receiver_short">赤外線受信ハードウェアが必要</string>
     <string name="home_learn_requires_receiver_usb_permission_short">USB 赤外線学習器の許可が必要</string>
-    <string name="home_learn_requires_receiver_hint">赤外線受信ハードウェアが見つかりません。対応する USB 学習器を接続すると有効になります。</string>
-    <string name="home_learn_requires_receiver_usb_permission_hint">USB 赤外線学習器を検出しました。USB アクセスを許可すると学習を開始できます。</string>
+    <string name="home_learn_requires_receiver_hint">対応する USB 赤外線受信機を挿すと、元のリモコンのボタンを記録できます。</string>
+    <string name="home_learn_requires_receiver_usb_permission_hint">USB 赤外線受信機を検出しました。USB アクセスを許可するとボタンの記録を始められます。</string>
     <string name="home_edit_appliance_type_menu">家電の種類</string>
     <string name="home_edit_appliance_type_title">家電の種類を変更</string>
     <string name="home_import_appliance_type_header">対象の家電の種類</string>
@@ -14,6 +14,6 @@
     <string name="home_share_direct">直接共有</string>
     <string name="home_share_save_to_device">端末に保存</string>
     <string name="home_share_direct_busy">共有を準備中…</string>
-    <string name="home_share_direct_failed">共有シートを開けませんでした。再試行するか端末に保存してください。</string>
+    <string name="home_share_direct_failed">共有シートを開けませんでした。もう一度試すか、端末に直接保存してください。</string>
     <string name="home_share_flipper_ir_unavailable_dynamic_ac">状態制御エアコンは .ir 書き出しに対応していません</string>
 </resources>

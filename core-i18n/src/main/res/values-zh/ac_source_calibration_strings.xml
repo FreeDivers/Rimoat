@@ -42,15 +42,15 @@
     <string name="ac_source_action_calibrate_local_state">仅更新本地记录，不发射红外信号</string>
     <string name="ac_source_action_send_target">发送目标设定</string>
     <string name="ac_source_action_send_target_demo">模拟发送目标设定</string>
-    <string name="ac_source_action_send_target_state">主动提交一次目标设定指令</string>
-    <string name="ac_source_action_send_target_demo_state">演示模式仅模拟发送，不覆盖已保存设定</string>
-    <string name="ac_source_action_retry_save">重试本地保存</string>
-    <string name="ac_source_section_explicit_power">明确开关机</string>
-    <string name="ac_source_action_explicit_power_on">明确开机</string>
-    <string name="ac_source_action_explicit_power_off">明确关机</string>
-    <string name="ac_source_action_explicit_power_on_state">直接发送明确开机指令</string>
-    <string name="ac_source_action_explicit_power_off_state">直接发送明确关机指令</string>
+    <string name="ac_source_action_send_target_state">立即向空调发一次这套设定</string>
+    <string name="ac_source_action_send_target_demo_state">演示模式仅模拟发送，不会改掉已存设定</string>
+    <string name="ac_source_action_retry_save">重新保存到本地</string>
+    <string name="ac_source_section_explicit_power">单独发开关机</string>
+    <string name="ac_source_action_explicit_power_on">单独发开机</string>
+    <string name="ac_source_action_explicit_power_off">单独发关机</string>
+    <string name="ac_source_action_explicit_power_on_state">直接向空调发一次开机信号</string>
+    <string name="ac_source_action_explicit_power_off_state">直接向空调发一次关机信号</string>
     <string name="ac_source_a11y_state_with_detail">%1$s，%2$s</string>
-    <string name="ac_source_calibration_save_failed">本地校准保存失败：%1$s</string>
-    <string name="ac_source_target_mode_unsupported">当前空调协议不支持该模式。</string>
+    <string name="ac_source_calibration_save_failed">校准记录没存上：%1$s</string>
+    <string name="ac_source_target_mode_unsupported">这款空调暂不支持该模式。</string>
 </resources>

@@ -13,7 +13,7 @@
     <string name="ac_timer_record_sent_meta">%1$s に %2$s を送信</string>
     <string name="ac_timer_record_past_off">電源オフ予定時刻を経過：%1$s</string>
     <string name="ac_timer_record_past_on">電源オン予定時刻を経過：%1$s</string>
-    <string name="ac_timer_record_past_on_note">エアコンの電源が入ったかは確認できません</string>
+    <string name="ac_timer_record_past_on_note">エアコン本体の運転状態をご確認ください</string>
     <string name="ac_timer_record_unknown_time_off">切タイマー：%1$s</string>
     <string name="ac_timer_record_unknown_time_on">入タイマー：%1$s</string>
     <string name="ac_timer_record_uncertain_off">切タイマー送信後に別の操作が行われました</string>

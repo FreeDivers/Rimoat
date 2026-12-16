@@ -7,5 +7,5 @@
     <string name="trash_action_empty">清空</string>
     <string name="trash_action_restore">恢复</string>
     <string name="trash_empty_title">清空回收站？</string>
-    <string name="trash_empty_message">回收站中的所有遥控器将被永久删除，无法恢复。</string>
+    <string name="trash_empty_message">清空后，回收站里的遥控器就彻底找不回来了。</string>
 </resources>

@@ -23,6 +23,7 @@ import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.LosslessWebPImageIoFormat
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.captureRoboImage
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -34,6 +35,8 @@ import org.qinyan.rimoat.i18n.AppError
 import org.qinyan.rimoat.i18n.AppStrings
 import org.qinyan.rimoat.i18n.ErrorAction
 import org.qinyan.rimoat.i18n.UiText
+import org.qinyan.rimoat.i18n.toAppError
+import org.qinyan.rimoat.i18n.wrapped
 import org.qinyan.rimoat.ui.components.AppSnackbarHost
 import org.qinyan.rimoat.ui.components.TransmitFeedbackBanner
 import org.qinyan.rimoat.ui.components.showAppError
@@ -61,6 +64,11 @@ class ErrorActionUiRoborazziTest {
     private val options = RoborazziOptions(
         recordOptions = RoborazziOptions.RecordOptions(imageIoFormat = LosslessWebPImageIoFormat())
     )
+
+    @After
+    fun resetFontScale() {
+        RuntimeEnvironment.setFontScale(1f)
+    }
 
     @Test
     fun appSnackbarHostShowsLearnActionAndInvokesCallback() {
@@ -194,5 +202,125 @@ class ErrorActionUiRoborazziTest {
             "src/test/screenshots/transmit_failure_banner.webp",
             roborazziOptions = options
         )
+    }
+
+    @Test
+    @Config(qualifiers = "zh-rCN-w320dp-h640dp-mdpi")
+    fun wrappedStorageErrorSnackbarRendersWithoutDisclaimerAtDoubleFontScale() {
+        RuntimeEnvironment.setFontScale(2f)
+        AppStrings.initialize(app)
+        var invokedAction: ErrorAction? = null
+        val error = java.io.IOException("ENOSPC (No space left on device)")
+            .toAppError(R.string.msg_storage_unavailable)
+            .wrapped(R.string.msg_operation_failed)
+        composeRule.setContent {
+            IrRemoteTheme(darkTheme = true, dynamicColor = false) {
+                ProvideExpressiveCanvas {
+                    val snackbar = remember { SnackbarHostState() }
+                    LaunchedEffect(Unit) {
+                        snackbar.showAppError(app, error)
+                    }
+                    Scaffold(
+                        containerColor = ExpressiveSurface.canvas,
+                        snackbarHost = {
+                            AppSnackbarHost(snackbar, onErrorAction = { invokedAction = it })
+                        }
+                    ) { padding ->
+                        Box(Modifier.fillMaxSize().padding(padding))
+                    }
+                }
+            }
+        }
+        val expectedMessage = app.getString(
+            R.string.msg_operation_failed,
+            app.getString(R.string.error_storage_full)
+        )
+        composeRule.onNodeWithText(expectedMessage).assertIsDisplayed()
+        composeRule.onNodeWithText(app.getString(R.string.error_action_storage_settings)).assertIsDisplayed()
+        composeRule.onRoot().captureRoboImage(
+            "src/test/screenshots/error_snackbar_storage_large_dark.webp",
+            roborazziOptions = options
+        )
+        composeRule.onNodeWithText(app.getString(R.string.error_action_storage_settings)).performClick()
+        composeRule.runOnIdle {
+            assertEquals(ErrorAction.OpenStorageSettings, invokedAction)
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w360dp-h640dp-mdpi")
+    fun englishStorageErrorSnackbarAndBackupDialogRenderNaturalCopy() {
+        assertLocalizedStorageErrorAndBackupDialog(
+            snackbarPath = "src/test/screenshots/error_snackbar_storage_en.webp",
+            dialogPath = "src/test/screenshots/backup_saved_dialog_en.webp",
+            darkTheme = false
+        )
+    }
+
+    @Test
+    @Config(qualifiers = "ja-rJP-w360dp-h640dp-mdpi")
+    fun japaneseStorageErrorSnackbarAndBackupDialogRenderNaturalCopy() {
+        assertLocalizedStorageErrorAndBackupDialog(
+            snackbarPath = "src/test/screenshots/error_snackbar_storage_ja.webp",
+            dialogPath = "src/test/screenshots/backup_saved_dialog_ja.webp",
+            darkTheme = true
+        )
+    }
+
+    private fun assertLocalizedStorageErrorAndBackupDialog(
+        snackbarPath: String,
+        dialogPath: String,
+        darkTheme: Boolean
+    ) {
+        AppStrings.initialize(app)
+        var invokedAction: ErrorAction? = null
+        var showSavedDialog by mutableStateOf(false)
+        val error = java.io.IOException("ENOSPC (No space left on device)")
+            .toAppError(R.string.msg_storage_unavailable)
+            .wrapped(R.string.msg_operation_failed)
+        composeRule.setContent {
+            IrRemoteTheme(darkTheme = darkTheme, dynamicColor = false) {
+                ProvideExpressiveCanvas {
+                    val snackbar = remember { SnackbarHostState() }
+                    LaunchedEffect(Unit) {
+                        snackbar.showAppError(app, error)
+                    }
+                    Scaffold(
+                        containerColor = ExpressiveSurface.canvas,
+                        snackbarHost = {
+                            AppSnackbarHost(snackbar, onErrorAction = {
+                                invokedAction = it
+                                showSavedDialog = true
+                            })
+                        }
+                    ) { padding ->
+                        Box(Modifier.fillMaxSize().padding(padding))
+                    }
+                    if (showSavedDialog) {
+                        BackupSavedDialog(
+                            savedUri = "file:///storage/emulated/0/Documents/rimoat_backup.json",
+                            onDismiss = { showSavedDialog = false },
+                            onError = {}
+                        )
+                    }
+                }
+            }
+        }
+        val expectedMessage = app.getString(
+            R.string.msg_operation_failed,
+            app.getString(R.string.error_storage_full)
+        )
+        composeRule.onNodeWithText(expectedMessage).assertIsDisplayed()
+        composeRule.onNodeWithText(app.getString(R.string.error_action_storage_settings)).assertIsDisplayed()
+        composeRule.onRoot().captureRoboImage(snackbarPath, roborazziOptions = options)
+        composeRule.onNodeWithText(app.getString(R.string.error_action_storage_settings)).performClick()
+        composeRule.runOnIdle {
+            assertEquals(ErrorAction.OpenStorageSettings, invokedAction)
+        }
+        composeRule.onNodeWithText(app.getString(R.string.screen_backup_saved)).assertIsDisplayed()
+        composeRule.onNodeWithText(
+            app.getString(R.string.screen_backup_saved_file, "rimoat_backup.json")
+        ).assertIsDisplayed()
+        composeRule.onNode(isDialog()).captureRoboImage(dialogPath, roborazziOptions = options)
     }
 }

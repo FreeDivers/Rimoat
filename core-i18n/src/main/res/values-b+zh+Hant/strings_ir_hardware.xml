@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="msg_builtin_carrier_unsupported">內建紅外線發射器不支援 %1$s kHz 載波（支援範圍：%2$s kHz）</string>
-    <string name="msg_audio_volume_too_low">目前媒體音量過低（%1$d%%），請先調高至至少 %2$d%% 再發射音訊紅外線訊號。</string>
-    <string name="msg_audio_carrier_range_for_sample_rate">目前 %3$s kHz 取樣率下音訊紅外線載波必須在 %1$s–%2$s kHz 範圍內：%4$s Hz</string>
+    <string name="msg_builtin_carrier_unsupported">手機內建紅外線暫不支援 %1$s kHz 訊號（僅支援 %2$s kHz）</string>
+    <string name="msg_audio_volume_too_low">媒體音量太小（%1$d%%），先調到 %2$d%% 以上再發，紅外頭才能正常驅動。</string>
+    <string name="msg_audio_carrier_range_for_sample_rate">目前音訊發射頭僅支援 %1$s–%2$s kHz 的紅外線訊號</string>
 </resources>

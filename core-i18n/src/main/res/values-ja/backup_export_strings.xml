@@ -7,7 +7,7 @@
     <string name="backup_export_summary_room_limit">部屋が %1$d 件あり、1 ファイルの上限（%2$d 件）を超えています。</string>
     <string name="backup_export_summary_size_limit">バックアップサイズは %1$s で、1 ファイルの上限（%2$s）を超えています。</string>
     <plurals name="backup_export_summary_unreadable">
-        <item quantity="other">%1$d 件のリモコンを読み込めず欠落するため、完全バックアップを中止しました。</item>
+        <item quantity="other">%1$d 件のリモコンを読み込めないため、不完全なバックアップを防ぐため一括書き出しを止めました。</item>
     </plurals>
     <string name="backup_export_summary_single_unreadable">このリモコンのデータが破損しているため、書き出せません。</string>
     <string name="backup_export_summary_single_too_large">このリモコンは %1$s あり、バックアップ上限（%2$s）を超えています。</string>
@@ -30,7 +30,7 @@
     <plurals name="backup_export_status_excludes_unreadable">
         <item quantity="other">破損 %1$d 件を除く</item>
     </plurals>
-    <string name="backup_export_saved_part_notice">%1$s を保存しました。次の分割を選択して続行できます。</string>
+    <string name="backup_export_saved_part_notice">%1$s を保存しました。続けて次の分割分を書き出せます。</string>
     <string name="backup_export_busy">書き出し中…</string>
     <string name="backup_export_no_options_hint">ホーム画面からリモコンを個別に書き出せます。</string>
     <string name="backup_export_size_kb">%1$s KB</string>

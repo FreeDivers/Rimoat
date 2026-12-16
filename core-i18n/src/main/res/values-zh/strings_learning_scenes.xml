@@ -34,8 +34,8 @@
     <string name="learning_continuous_capture">连续录码</string>
     <string name="learning_confirm_and_record_next">确认并录下一键</string>
     <string name="learning_finish_early_preview">跳过剩余去预览保存（%1$d 键）</string>
-    <string name="learning_disconnect_with_learned">红外接收器已断开。你可以先保存已学好的 %1$d 个真机按键，或改去离线码库匹配。</string>
-    <string name="learning_no_receiver_guidance">未连接可用的红外接收器。请接入支持的 USB 红外接收外设，或改去离线码库直接匹配遥控器。</string>
+    <string name="learning_disconnect_with_learned">红外接收器断开了，先存好刚录的 %1$d 个真机按键，或者改去码库直接匹配吧。</string>
+    <string name="learning_no_receiver_guidance">还没连上红外接收器，插上支持的 USB 接收器就能录，也可以直接去码库匹配。</string>
     <string name="learning_save_learned_now">先保存已学按键（%1$d）</string>
     <string name="learning_switch_to_catalog">改去码库匹配</string>
     <string name="learning_catalog_fallback_title">离线码库匹配</string>

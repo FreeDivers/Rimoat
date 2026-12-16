@@ -19,9 +19,9 @@
     <string name="control_panel_group_volume">音量調節</string>
     <string name="control_panel_group_audio_input">電源與信源</string>
 
-    <string name="control_ac_power_off_banner">冷氣目前已關機，請先開機再調整溫度、模式或風速。</string>
-    <string name="control_ac_power_off_running_only">請先開機後再調整此項設定。</string>
-    <string name="control_ac_mode_temp_restricted">目前%1$s模式不支援調整溫度。</string>
+    <string name="control_ac_power_off_banner">冷氣現在關著，先開機就能調溫度、模式和風速了。</string>
+    <string name="control_ac_power_off_running_only">先開機就能調整這項設定了。</string>
+    <string name="control_ac_mode_temp_restricted">%1$s模式下調不了溫度，換個模式試試。</string>
     <string name="control_ac_static_power_off_section">獨立關機</string>
     <string name="control_ac_static_scenes_section">開機狀態場景</string>
     <string name="control_ac_static_scene_send_hint">點擊傳送此狀態</string>
@@ -38,7 +38,7 @@
     <string name="panel_editor_icon_text_only">純文字</string>
     <string name="panel_editor_rename_title">重新命名按鍵</string>
     <string name="panel_editor_delete_title">刪除按鍵</string>
-    <string name="panel_editor_delete_confirm">確定要刪除「%1$s」嗎？該按鍵及其已儲存訊號將被移除。</string>
+    <string name="panel_editor_delete_confirm">刪掉「%1$s」後，這個按鍵和錄好的訊號都會一起清掉。</string>
     <string name="panel_editor_delete_action">刪除</string>
     <string name="panel_editor_tile_options">%1$s 的更多操作</string>
     <string name="panel_editor_needs_signal">待錄碼</string>

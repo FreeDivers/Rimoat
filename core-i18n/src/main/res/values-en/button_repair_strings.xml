@@ -14,13 +14,13 @@
     <string name="button_repair_empty_no_candidates">No other candidate signals found in this brand\'s code library.</string>
     <string name="button_repair_empty_ambiguous_function">No matching function found. Choose a brand and function to search.</string>
     <string name="button_repair_empty_no_brand">No brand set. Choose a brand to search candidate signals.</string>
-    <string name="button_repair_candidates_load_failed">Unable to load same-brand candidates: %1$s</string>
+    <string name="button_repair_candidates_load_failed">Couldn\'t load same-brand candidates: %1$s</string>
     <string name="button_repair_reload_candidates">Retry candidate lookup</string>
     <string name="button_repair_action_trial_original">Retry original signal</string>
     <string name="button_repair_action_trial_candidate">Send trial signal</string>
     <string name="button_repair_action_trial_sending">Sending trial…</string>
-    <string name="button_repair_demo_blocked">Demo mode cannot confirm or replace a button. Switch to an IR transmitter first.</string>
-    <string name="button_repair_send_failed">Trial transmission failed. Check your IR transmitter and try again.</string>
+    <string name="button_repair_demo_blocked">Can\'t verify or replace buttons in demo mode—switch to an IR transmitter first.</string>
+    <string name="button_repair_send_failed">Couldn\'t send the trial signal—check your IR transmitter and try again.</string>
     <string name="button_repair_confirm_original_prompt">Did %1$s respond to the original signal?</string>
     <string name="button_repair_confirm_replace_prompt">Did %1$s respond?</string>
     <string name="button_repair_action_no_response">No response</string>
@@ -39,10 +39,10 @@
     <string name="button_repair_action_refresh_receiver">Check receiver again</string>
     <string name="button_repair_action_switch_transmitter">Switch transmitter</string>
     <string name="button_repair_action_return_library">Back to remotes</string>
-    <string name="button_repair_conflict_remote_deleted">This remote was deleted before saving. Nothing was changed.</string>
-    <string name="button_repair_conflict_button_deleted">This button was removed before saving. Original configuration was kept.</string>
-    <string name="button_repair_conflict_button_modified">This button was edited elsewhere during repair. Original changes were kept.</string>
-    <string name="button_repair_conflict_stateful_ac">Stateful AC actions use the dedicated AC control flow instead of single-button signal replacement.</string>
-    <string name="button_repair_save_failed">Could not save button repair. Original configuration was kept: %1$s</string>
+    <string name="button_repair_conflict_remote_deleted">This remote was deleted, so the repair could not be saved.</string>
+    <string name="button_repair_conflict_button_deleted">This button was removed, so its signal could not be replaced.</string>
+    <string name="button_repair_conflict_button_modified">This button was modified during repair. Reload it and try again.</string>
+    <string name="button_repair_conflict_stateful_ac">For linked AC controls, adjust settings or re-match directly on the AC panel.</string>
+    <string name="button_repair_save_failed">Could not save the repaired button: %1$s</string>
     <string name="button_repair_action_reload_button">Reload current button</string>
 </resources>

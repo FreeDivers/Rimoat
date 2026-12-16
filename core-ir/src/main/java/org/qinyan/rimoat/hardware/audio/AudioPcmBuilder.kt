@@ -80,14 +80,12 @@ object AudioPcmBuilder {
         require(maxCarrierHz >= MIN_CARRIER_HZ) { AppStrings.get(R.string.msg_audio_carrier_nyquist) }
         require(carrierHz in MIN_CARRIER_HZ..maxCarrierHz) {
             if (sampleRate == SAMPLE_RATE_HZ) {
-                AppStrings.get(R.string.msg_audio_carrier_range, carrierHz.toString())
+                AppStrings.get(R.string.msg_audio_carrier_range)
             } else {
                 AppStrings.get(
                     R.string.msg_audio_carrier_range_for_sample_rate,
                     formatKhz(MIN_CARRIER_HZ),
-                    formatKhz(maxCarrierHz),
-                    formatKhz(sampleRate),
-                    carrierHz.toString()
+                    formatKhz(maxCarrierHz)
                 )
             }
         }

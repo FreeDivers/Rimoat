@@ -28,7 +28,10 @@ internal class TiqiaaSession(private val channel: UsbBulkChannel, private val re
         for (packet in packets) {
             currentCoroutineContext().ensureActive()
             val written = channel.write(packet, 1000)
-            if (written != packet.size) throw IOException(AppStrings.get(R.string.msg_tview_write_incomplete, (written).toString(), (packet.size).toString()))
+            if (written != packet.size) {
+                try { android.util.Log.w("TiqiaaSession", "Short USB frame write: $written/${packet.size}") } catch (_: Throwable) {}
+                throw IOException(AppStrings.get(R.string.msg_tview_write_incomplete))
+            }
         }
         val durationMs = TiqiaaProtocolFormatter.calculatePostTransmitDelayMs(signal.patternMicros)
         val timeout = replyTimeoutMs?.toLong() ?: (durationMs + 500).coerceAtLeast(600)
@@ -44,7 +47,8 @@ internal class TiqiaaSession(private val channel: UsbBulkChannel, private val re
             // Observed on the physical 10c4:8468 Tview: D -> O, meta 09 (send state).
             // A write-only success or an unrelated earlier mode reply is insufficient.
             if (parsed.type != 4 || parsed.meta != 0x09) {
-                throw IOException(AppStrings.get(R.string.msg_tview_send_not_confirmed, (frame[3].toInt().toChar()).toString(), (parsed.meta).toString()))
+                try { android.util.Log.w("TiqiaaSession", "Unexpected Tview reply: tag=${frame[3].toInt().toChar()}, meta=${parsed.meta}") } catch (_: Throwable) {}
+                throw IOException(AppStrings.get(R.string.msg_tview_send_not_confirmed))
             }
             val remaining = durationMs - (System.nanoTime() - startedAt) / 1_000_000
             if (remaining > 0) delay(remaining)

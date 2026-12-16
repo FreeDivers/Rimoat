@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="backup_import_failed">Import failed. Try importing again.</string>
+    <string name="backup_import_failed">Couldn\'t import the backup—please try again.</string>
     <string name="backup_import_lines">%1$s\n%2$s</string>
     <string name="backup_import_copy_count">Copied: %1$d</string>
     <string name="backup_import_keep_count">Kept: %1$d</string>
     <string name="backup_import_counts">Remotes added: %1$d, copied: %2$d, replaced: %3$d, kept: %4$d.</string>
     <string name="backup_import_preferences">Applied the selected preferences.</string>
     <string name="backup_import_unchanged">No changes were made.</string>
-    <string name="backup_import_conflict_changed">Your remotes changed. Reopen the file to review conflicts.</string>
+    <string name="backup_import_conflict_changed">Your remotes changed just now—reopen the file to review conflicts.</string>
     <plurals name="backup_import_kept">
         <item quantity="one">Kept %1$d existing remote.</item>
         <item quantity="other">Kept %1$d existing remotes.</item>

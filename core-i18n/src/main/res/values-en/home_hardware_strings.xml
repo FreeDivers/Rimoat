@@ -6,8 +6,8 @@
     <string name="home_hardware_rx_label">IR learning</string>
     <string name="home_hardware_tx_serial_config_required">Setup required (USB serial module)</string>
     <string name="home_hardware_tx_selected_disconnected">Selected channel disconnected</string>
-    <string name="home_hardware_next_usb_waiting">Next: Approve USB access in the system dialog.</string>
-    <string name="home_hardware_next_serial_setup">Next: Configure the USB serial module in channel settings to transmit.</string>
-    <string name="home_hardware_next_channel_disconnected">Next: Reconnect the selected accessory or switch back to automatic selection.</string>
+    <string name="home_hardware_next_usb_waiting">Tap Allow in the USB prompt to get started.</string>
+    <string name="home_hardware_next_serial_setup">Set up your USB serial module in channel settings to start sending.</string>
+    <string name="home_hardware_next_channel_disconnected">Plug your selected accessory back in, or switch back to Auto in channel settings.</string>
     <string name="home_hardware_action_select_receiver">Select receiver</string>
 </resources>

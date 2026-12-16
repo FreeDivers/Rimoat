@@ -6,9 +6,9 @@
     <string name="match_summary_untested_count">未テスト %1$d</string>
     <string name="match_summary_inferred_count">推定 %1$d</string>
     <string name="match_summary_invalid_keys">反応なしのボタン: %1$s</string>
-    <string name="match_summary_partial_with_invalid">一部一致のまま保存できます。反応しないボタンは後でリモコン画面から再検証または学習できます。</string>
-    <string name="match_summary_partial_untested">一部一致のまま保存できます。未テストのボタンはリモコン画面で確認できます。</string>
-    <string name="match_summary_none_tested">確認済みのボタンはまだありません。このまま保存してリモコン画面で検証できます。</string>
+    <string name="match_summary_partial_with_invalid">このまま保存して、反応しないボタンはあとからリモコンパネルで個別に変更・学習できます。</string>
+    <string name="match_summary_partial_untested">このまま保存して、まだ試していないボタンはあとからリモコンパネルでいつでも試せます。</string>
+    <string name="match_summary_none_tested">まだ試していなくても大丈夫です。先に保存して、あとでリモコンパネルから順番に確認できます。</string>
     <string name="match_summary_all_verified">すべてのボタンが検証済みです。</string>
     <string name="match_list_separator">、</string>
     <string name="match_list_more_suffix">ほか%1$d件</string>
@@ -34,8 +34,8 @@
     <string name="match_action_reverify_sending">テスト送信中…</string>
     <string name="match_action_learn_key">このボタンを学習</string>
     <string name="match_reverify_prompt">%1$s は反応しましたか？</string>
-    <string name="match_reverify_demo_blocked">デモモードでは検証結果を記録できません。実際の赤外線送信機へ切り替えてください。</string>
-    <string name="match_reverify_failed">テスト信号を送信できませんでした。赤外線送信機を確認してください。</string>
-    <string name="match_reverify_no_signal">このボタンには信号がありません。先に学習してください。</string>
+    <string name="match_reverify_demo_blocked">デモモードでは確認結果を記録できません。先に赤外線送信機へ切り替えてください。</string>
+    <string name="match_reverify_failed">テスト信号を送信できませんでした。赤外線送信機を確認してもう一度お試しください。</string>
+    <string name="match_reverify_no_signal">このボタンにはまだ信号がありません。先に学習してください。</string>
     <string name="match_sheet_empty_filter">この分類のボタンはありません。</string>
 </resources>

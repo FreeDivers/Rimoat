@@ -6,7 +6,7 @@
     <string name="audio_ir_title">已連接紅外線發射器？</string>
     <string name="audio_ir_message">一般耳機可能會發出刺耳的高頻聲。</string>
     <string name="audio_ir_confirm">確認使用</string>
-    <string name="audio_ir_confirmation_required">請在發射通道中確認紅外線發射器後再試</string>
-    <string name="audio_ir_multiple_outputs">請中斷其他有線音訊裝置的連線，再確認紅外線發射器</string>
-    <string name="audio_ir_route_changed">音訊輸出已變更，請檢查連線並重新確認紅外線發射器</string>
+    <string name="audio_ir_confirmation_required">先去發射通道確認下紅外線發射器，再試一次</string>
+    <string name="audio_ir_multiple_outputs">先拔掉其他有線耳機或喇叭，再確認紅外線發射器</string>
+    <string name="audio_ir_route_changed">音訊插孔狀態變了，檢查下連線再重新確認發射器</string>
 </resources>

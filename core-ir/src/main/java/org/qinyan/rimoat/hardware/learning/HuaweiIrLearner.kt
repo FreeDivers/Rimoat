@@ -154,7 +154,8 @@ class HuaweiIrLearner internal constructor(
             readIRFrequency = clazz.getMethod("readIRFrequency")
             readIRCode = clazz.getMethod("readIRCode")
         } catch (t: Throwable) {
-            val err = AppStrings.get(R.string.msg_huawei_learning_unavailable, (t.message ?: t.javaClass.simpleName).toString())
+            logE(TAG, "Huawei IR learning API unavailable", t)
+            val err = AppStrings.get(R.string.msg_huawei_learning_unavailable)
             _state.value = LearningState.Error(err, t)
             return@withContext Result.failure(IllegalStateException(err, t))
         }
@@ -203,8 +204,8 @@ class HuaweiIrLearner internal constructor(
                     freq to code
                 } catch (t: Throwable) {
                     val cause = (t as? java.lang.reflect.InvocationTargetException)?.targetException ?: t
-                    val err = AppStrings.get(R.string.msg_huawei_learning_read_failed, (cause.message ?: cause.javaClass.simpleName).toString())
-                    logE(TAG, err, cause)
+                    val err = AppStrings.get(R.string.msg_huawei_learning_read_failed)
+                    logE(TAG, "Huawei IR read failed: ${cause.message}", cause)
                     _state.value = LearningState.Error(err, cause)
                     return@withContext Result.failure(IllegalStateException(err, cause))
                 }

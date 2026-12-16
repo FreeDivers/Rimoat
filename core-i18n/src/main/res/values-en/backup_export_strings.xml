@@ -7,8 +7,8 @@
     <string name="backup_export_summary_room_limit">You have %1$d rooms, exceeding the %2$d-room limit per backup file.</string>
     <string name="backup_export_summary_size_limit">This backup is %1$s, exceeding the %2$s limit per file.</string>
     <plurals name="backup_export_summary_unreadable">
-        <item quantity="one">%1$d remote could not be read and would be missing. A full backup was not created.</item>
-        <item quantity="other">%1$d remotes could not be read and would be missing. A full backup was not created.</item>
+        <item quantity="one">%1$d remote couldn\'t be read, so full export stopped to avoid an incomplete backup.</item>
+        <item quantity="other">%1$d remotes couldn\'t be read, so full export stopped to avoid an incomplete backup.</item>
     </plurals>
     <string name="backup_export_summary_single_unreadable">This remote record could not be read and cannot be exported.</string>
     <string name="backup_export_summary_single_too_large">This remote is %1$s and exceeds the %2$s backup file limit.</string>
@@ -34,7 +34,7 @@
         <item quantity="one">excludes %1$d unreadable</item>
         <item quantity="other">excludes %1$d unreadable</item>
     </plurals>
-    <string name="backup_export_saved_part_notice">Saved %1$s. Select the next batch to continue.</string>
+    <string name="backup_export_saved_part_notice">Saved %1$s—pick the next batch whenever you\'re ready.</string>
     <string name="backup_export_busy">Exporting…</string>
     <string name="backup_export_no_options_hint">Export individual remotes from the home screen.</string>
     <string name="backup_export_size_kb">%1$s KB</string>
