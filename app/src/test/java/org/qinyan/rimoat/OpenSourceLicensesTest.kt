@@ -1,15 +1,35 @@
 package org.qinyan.rimoat
 
 import java.io.File
+import java.security.MessageDigest
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.*
 import org.junit.Test
 import org.qinyan.rimoat.data.OpenSourceLicenseCatalog
+import org.qinyan.rimoat.ui.screens.PROJECT_LICENSE_ID
 import org.qinyan.rimoat.ui.screens.licenseCoordinateDisplay
 
 class OpenSourceLicensesTest {
+    private fun catalogFile() = listOf(
+        File("src/main/assets/open_source_licenses.json"),
+        File("app/src/main/assets/open_source_licenses.json")
+    ).first { it.isFile }
+
+    private fun rootLicenseFile() = listOf(
+        File("../LICENSE"),
+        File("LICENSE")
+    ).first { it.isFile }
+
+    private fun sha256Hex(text: String): String =
+        MessageDigest.getInstance("SHA-256")
+            .digest(text.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+
     private fun catalog() = Json { ignoreUnknownKeys = true }.decodeFromString<OpenSourceLicenseCatalog>(
-        File("src/main/assets/open_source_licenses.json").readText()
+        catalogFile().readText()
     )
 
     @Test fun missingReferencedDocumentFailsDuringLoading() {
@@ -67,5 +87,90 @@ class OpenSourceLicensesTest {
         val pyIrToy = byId.getValue("reference:crleblanc/PyIrToy")
         assertEquals("CC-BY-SA-3.0", pyIrToy.license)
         assertTrue(pyIrToy.documents.any { catalog.documents.getValue(it).contains("Chris LeBlanc") })
+    }
+
+    @Test fun rootLicenseAndProjectCatalogEntryUseCompleteGpl3Terms() {
+        val rawRootLicense = rootLicenseFile().readText(Charsets.UTF_8).replace("\r\n", "\n")
+        val lines = rawRootLicense.lines().let { if (it.lastOrNull() == "") it.dropLast(1) else it }
+        assertEquals(674, lines.size)
+        assertEquals("GNU GENERAL PUBLIC LICENSE", lines[0].trim())
+        assertEquals("Version 3, 29 June 2007", lines[1].trim())
+        assertTrue(rawRootLicense.contains("END OF TERMS AND CONDITIONS"))
+        assertTrue(rawRootLicense.contains("How to Apply These Terms to Your New Programs"))
+        assertEquals(
+            "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+            sha256Hex(rawRootLicense)
+        )
+
+        val catalog = catalog()
+        val project = catalog.libraries.single { it.id == PROJECT_LICENSE_ID }
+        assertEquals("Rimoat", project.name)
+        assertEquals("GPL-3.0-or-later", project.license)
+        assertFalse(project.debugOnly)
+        val bundledText = catalog.documents.getValue(project.documents.single())
+        assertEquals(rawRootLicense.trimEnd('\n'), bundledText)
+    }
+
+    @Test fun allCatalogEntriesComplyWithGpl3AndApache2CompatibilityWhitelist() {
+        val allowedCodeLicenses = setOf(
+            "CC0-1.0",
+            "Public Domain",
+            "Unlicense",
+            "0BSD",
+            "MIT",
+            "BSD-2-Clause",
+            "BSD-3-Clause",
+            "ISC",
+            "Apache-2.0",
+            "EPL-2.0",
+            "LGPL-2.1-or-later",
+            "LGPL-3.0",
+            "LGPL-3.0-only",
+            "LGPL-3.0-or-later",
+            "GPL-2.0-or-later",
+            "GPL-3.0",
+            "GPL-3.0-only",
+            "GPL-3.0-or-later"
+        )
+        val allowedReferenceLicenses = setOf(
+            "CC-BY-3.0",
+            "CC-BY-4.0",
+            "CC-BY-SA-3.0",
+            "CC-BY-SA-4.0"
+        )
+        val allowedAll = allowedCodeLicenses + allowedReferenceLicenses
+
+        val catalog = catalog()
+        catalog.libraries.forEach { entry ->
+            assertNotEquals("GPL-2.0-only is incompatible with Apache-2.0: ${entry.id}", "GPL-2.0-only", entry.license)
+            assertNotEquals("Ambiguous bare GPL-2.0 is disallowed: ${entry.id}", "GPL-2.0", entry.license)
+            assertFalse("probonopd/irdb custom terms are disallowed: ${entry.id}", entry.id.contains("probonopd/irdb", ignoreCase = true))
+            assertTrue("Unapproved license ${entry.license} on ${entry.id}", entry.license in allowedAll)
+            if (entry.license in allowedReferenceLicenses) {
+                assertTrue(
+                    "Documentation/reference license ${entry.license} cannot be used on Maven code artifact ${entry.id}",
+                    entry.id.startsWith("reference:") || entry.id.startsWith("doc:")
+                )
+            }
+        }
+
+        val rawJson = Json.parseToJsonElement(catalogFile().readText()).jsonObject
+        val standardRegistry = rawJson.getValue("standardLicenses").jsonObject
+        for (required in listOf(
+            "GPL-3.0",
+            "GPL-3.0-or-later",
+            "GPL-3.0-only",
+            "LGPL-2.1-or-later",
+            "LGPL-3.0",
+            "LGPL-3.0-or-later",
+            "GPL-2.0-or-later",
+            "CC0-1.0"
+        )) {
+            val spec = standardRegistry.getValue(required).jsonObject
+            assertTrue(spec.getValue("url").jsonPrimitive.content.startsWith("https://"))
+            val hashes = spec.getValue("documentSha256").jsonArray
+            assertTrue(hashes.isNotEmpty())
+            hashes.forEach { h -> assertEquals(64, h.jsonPrimitive.content.length) }
+        }
     }
 }

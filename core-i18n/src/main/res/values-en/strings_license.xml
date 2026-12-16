@@ -1,0 +1,4 @@
+<resources>
+    <string name="about_project_license">Project license</string>
+    <string name="about_project_license_summary">GNU GPL v3.0 or later (GPL-3.0-or-later)</string>
+</resources>

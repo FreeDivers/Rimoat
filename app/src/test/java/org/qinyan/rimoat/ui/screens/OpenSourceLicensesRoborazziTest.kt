@@ -43,10 +43,11 @@ class OpenSourceLicensesRoborazziTest {
 
     private val app get() = RuntimeEnvironment.getApplication()
     private val options = RoborazziOptions(recordOptions = RoborazziOptions.RecordOptions(imageIoFormat = LosslessWebPImageIoFormat()))
-    private fun capture(name: String) {
+    private fun capture(name: String, dialog: Boolean = false) {
         composeRule.waitForIdle()
         screenshotDifferences.collectScreenshotDifference {
-            composeRule.onRoot().captureRoboImage("src/test/screenshots/licenses_$name.webp", roborazziOptions = options)
+            val target = if (dialog) composeRule.onNode(isDialog()) else composeRule.onRoot()
+            target.captureRoboImage("src/test/screenshots/licenses_$name.webp", roborazziOptions = options)
         }
     }
 
@@ -164,5 +165,66 @@ class OpenSourceLicensesRoborazziTest {
         assertEquals(scrollPosition, restoredList.config[SemanticsProperties.VerticalScrollAxisRange].value(), 0f)
         assertEquals(libraryBounds, library.fetchSemanticsNode().boundsInRoot)
         capture("scrolled_return")
+    }
+
+    @Test
+    fun aboutScreenDisplaysProjectGpl3LicenseAndOpensDialog() {
+        AppStrings.initialize(app)
+        var openedLicenses = 0
+        composeRule.setContent {
+            IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                AboutScreen(
+                    onBack = {},
+                    onLicensesClick = { openedLicenses++ }
+                )
+            }
+        }
+        composeRule.onNodeWithText(app.getString(R.string.about_project_license)).assertIsDisplayed()
+        composeRule.onNodeWithText(app.getString(R.string.about_project_license_summary)).assertIsDisplayed()
+        capture("about_gpl3_entry")
+
+        composeRule.onNodeWithText(app.getString(R.string.about_project_license)).performClick()
+        composeRule.waitUntil(10_000) {
+            composeRule.onAllNodes(hasText("GNU GENERAL PUBLIC LICENSE", substring = true))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNode(isDialog()).assertIsDisplayed()
+        composeRule.onNode(hasText("Version 3, 29 June 2007", substring = true)).assertIsDisplayed()
+        capture("about_gpl3_dialog", dialog = true)
+
+        composeRule.onNodeWithText(app.getString(R.string.screen_close)).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNode(isDialog()).assertDoesNotExist()
+
+        composeRule.onNodeWithText(app.getString(R.string.about_license)).performClick()
+        assertEquals(1, openedLicenses)
+    }
+
+    @Test
+    fun projectGpl3EntryIsSearchableAndReadableInOpenSourceLicenses() {
+        AppStrings.initialize(app)
+        var libraryId by mutableStateOf<String?>(null)
+        composeRule.setContent {
+            IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                OpenSourceLicensesScreen(
+                    libraryId = libraryId,
+                    onBack = { libraryId = null },
+                    onLibraryClick = { libraryId = it }
+                )
+            }
+        }
+        composeRule.waitUntil(10_000) {
+            composeRule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNode(hasSetTextAction()).performClick().performTextInput("GPL-3.0-or-later")
+        composeRule.onNodeWithText("Rimoat").assertIsDisplayed()
+        composeRule.onNodeWithText(app.getString(R.string.licenses_version_license, "main", "GPL-3.0-or-later"))
+            .assertIsDisplayed()
+
+        composeRule.onNodeWithText("Rimoat").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(PROJECT_LICENSE_ID).assertIsDisplayed()
+        composeRule.onNode(hasText("GNU GENERAL PUBLIC LICENSE", substring = true)).assertIsDisplayed()
+        capture("project_gpl3_detail")
     }
 }

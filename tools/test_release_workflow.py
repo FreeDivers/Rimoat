@@ -17,6 +17,7 @@ if str(TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(TOOLS_DIR))
 
 import core_regression_suite as suite  # noqa: E402
+import sync_open_source_licenses as license_sync  # noqa: E402
 import verify_elf_page_size as elf_verifier  # noqa: E402
 
 
@@ -677,6 +678,193 @@ class ElfPageAlignmentVerifierTest(unittest.TestCase):
             kinds = {e["kind"] for e in failed["errors"]}
             self.assertIn("invalid_pt_load_alignment", kinds)
             self.assertIn("missing_required_abi", kinds)
+
+
+class OpenSourceLicenseSyncAndWhitelistTest(unittest.TestCase):
+    def test_repository_license_catalog_and_root_gpl3_pass_integrity_check(self):
+        report = license_sync.check_catalog(ROOT)
+        self.assertEqual("PASS", report["status"], report)
+        self.assertEqual("GPL-3.0-or-later", report["project_license"])
+        self.assertEqual([], report["errors"])
+
+        root_license = (ROOT / "LICENSE").read_text(encoding="utf-8").replace("\r\n", "\n")
+        self.assertEqual(674, len(root_license.splitlines()))
+        self.assertEqual(
+            license_sync.ROOT_GPL_3_0_FILE_SHA256,
+            license_sync.sha256_text(root_license),
+        )
+        for readme_name in ("README.md", "README.en.md"):
+            readme = (ROOT / readme_name).read_text(encoding="utf-8")
+            self.assertIn("License-GPL--3.0", readme)
+            self.assertIn("License: GPL-3.0", readme)
+            self.assertIn("GPL-3.0-or-later", readme)
+            self.assertNotIn("License-Apache--2.0", readme)
+
+    def test_builtin_standard_licenses_have_complete_texts_canonical_urls_and_sha256(self):
+        self.assertEqual([], license_sync.verify_builtin_license_registry())
+        required_ids = (
+            "GPL-3.0",
+            "GPL-3.0-or-later",
+            "GPL-3.0-only",
+            "LGPL-2.1-or-later",
+            "LGPL-3.0",
+            "LGPL-3.0-only",
+            "LGPL-3.0-or-later",
+            "GPL-2.0-or-later",
+            "CC0-1.0",
+            "Apache-2.0",
+            "CC-BY-SA-3.0",
+        )
+        for lic_id in required_ids:
+            with self.subTest(license=lic_id):
+                resolved = license_sync.resolve_standard_license(lic_id)
+                self.assertTrue(resolved["url"].startswith("https://"))
+                self.assertTrue(resolved["documents"])
+                for doc in resolved["documents"]:
+                    self.assertGreater(len(doc["text"]), 500)
+                    self.assertEqual(doc["sha256"], license_sync.sha256_text(doc["text"]))
+
+    def test_whitelist_accepts_all_bidirectional_gpl3_apache2_compatible_licenses(self):
+        generic_doc = "Permissive license notice.\n" + ("Terms and conditions line.\n" * 30)
+        generic_hash = license_sync.sha256_text(generic_doc)
+        docs = {generic_hash: generic_doc}
+        for key, text in license_sync.DOCUMENT_TEXTS.items():
+            docs[license_sync.EXPECTED_DOCUMENT_SHA256[key]] = text
+
+        expected_code = {
+            "CC0-1.0",
+            "Public Domain",
+            "Unlicense",
+            "0BSD",
+            "MIT",
+            "BSD-2-Clause",
+            "BSD-3-Clause",
+            "ISC",
+            "Apache-2.0",
+            "EPL-2.0",
+            "LGPL-2.1-or-later",
+            "LGPL-3.0-only",
+            "LGPL-3.0-or-later",
+            "GPL-2.0-or-later",
+            "GPL-3.0-only",
+            "GPL-3.0-or-later",
+        }
+        self.assertTrue(expected_code.issubset(license_sync.COMPATIBLE_CODE_LICENSES))
+
+        for lic in sorted(expected_code):
+            with self.subTest(code_license=lic):
+                spec = license_sync.STANDARD_LICENSE_SPECS.get(lic)
+                doc_refs = (
+                    [license_sync.EXPECTED_DOCUMENT_SHA256[k] for k in spec["document_keys"]]
+                    if spec
+                    else [generic_hash]
+                )
+                entry = {
+                    "id": "org.example:decoder:1.0.0",
+                    "name": "Example Decoder",
+                    "version": "1.0.0",
+                    "license": lic,
+                    "licenseUrl": spec["url"] if spec else "https://opensource.org/licenses",
+                    "documents": doc_refs,
+                }
+                self.assertEqual([], license_sync.validate_license_entry(entry, docs))
+
+        for cc_lic in ("CC-BY-3.0", "CC-BY-4.0", "CC-BY-SA-3.0", "CC-BY-SA-4.0"):
+            with self.subTest(reference_license=cc_lic):
+                spec = license_sync.STANDARD_LICENSE_SPECS.get(cc_lic)
+                doc_refs = (
+                    [license_sync.EXPECTED_DOCUMENT_SHA256[k] for k in spec["document_keys"]]
+                    if spec
+                    else [generic_hash]
+                )
+                ref_entry = {
+                    "id": "reference:example/protocol-doc",
+                    "name": "Protocol Doc",
+                    "version": "1.0",
+                    "license": cc_lic,
+                    "licenseUrl": "https://creativecommons.org/licenses/",
+                    "documents": doc_refs,
+                }
+                self.assertEqual([], license_sync.validate_license_entry(ref_entry, docs))
+
+                maven_cc_entry = dict(ref_entry, id="org.example:linked-code:1.0.0")
+                maven_errors = license_sync.validate_license_entry(maven_cc_entry, docs)
+                self.assertIn(
+                    "doc_reference_license_on_code_dependency",
+                    {e.get("reason") for e in maven_errors},
+                )
+
+    def test_validator_and_pom_normalizer_reject_gpl2_only_custom_irdb_and_unknown_licenses(self):
+        generic_doc = "Custom terms.\n" + ("Redistribution clause line.\n" * 30)
+        generic_hash = license_sync.sha256_text(generic_doc)
+        sample_obligation_doc = (
+            "Database License\n"
+            + ("Redistribution of signal tables is permitted under the following terms.\n" * 12)
+            + "Commercial hardware manufacturers must send a free sample of the device and notify the author.\n"
+        )
+        sample_hash = license_sync.sha256_text(sample_obligation_doc)
+        truncated_gpl3 = "GNU GENERAL PUBLIC LICENSE Version 3 summary only.\n" * 15
+        truncated_hash = license_sync.sha256_text(truncated_gpl3)
+        docs = {
+            generic_hash: generic_doc,
+            sample_hash: sample_obligation_doc,
+            truncated_hash: truncated_gpl3,
+        }
+
+        rejected_cases = (
+            ("GPL-2.0-only", "org.example:legacy:1.0", generic_hash, "incompatible_license"),
+            ("GPL-2.0", "org.example:ambiguous-gpl2:1.0", generic_hash, "incompatible_license"),
+            ("GPLv2", "org.example:gplv2:1.0", generic_hash, "incompatible_license"),
+            ("LGPL-2.1-only", "org.example:lgpl21-only:1.0", generic_hash, "incompatible_license"),
+            ("AGPL-3.0-only", "org.example:agpl:1.0", generic_hash, "incompatible_license"),
+            ("", "org.example:blank:1.0", generic_hash, "incompatible_license"),
+            ("   ", "org.example:spaces:1.0", generic_hash, "incompatible_license"),
+            ("Unknown", "org.example:unknown:1.0", generic_hash, "incompatible_license"),
+            ("irdb", "reference:custom/irdb", generic_hash, "forbidden_custom_license"),
+            ("MIT", "reference:probonopd/irdb", generic_hash, "forbidden_custom_license"),
+            ("MIT", "reference:vendor/signals", sample_hash, "forbidden_license_obligation"),
+            ("GPL-3.0-or-later", "reference:vendor/abridged", truncated_hash, "incomplete_standard_license_text"),
+        )
+        for lic, entry_id, doc_id, expected_kind in rejected_cases:
+            with self.subTest(license=lic, id=entry_id, expected=expected_kind):
+                entry = {
+                    "id": entry_id,
+                    "name": "Test Entry",
+                    "version": "1.0",
+                    "license": lic,
+                    "licenseUrl": "https://example.org/LICENSE",
+                    "documents": [doc_id],
+                }
+                errs = license_sync.validate_license_entry(entry, docs)
+                self.assertIn(expected_kind, {e["kind"] for e in errs}, errs)
+
+        for bad_pom in (
+            [("GPL-2.0-only", "https://www.gnu.org/licenses/old-licenses/gpl-2.0.txt")],
+            [("GNU General Public License, Version 2", "http://www.gnu.org/licenses/gpl-2.0.txt")],
+            [("LGPL-2.1-only", "https://www.gnu.org/licenses/old-licenses/lgpl-2.1.txt")],
+            [("probonopd/irdb custom license", "https://github.com/probonopd/irdb")],
+        ):
+            with self.assertRaises(ValueError):
+                license_sync.normalize_license("org.example", "bad", bad_pom)
+
+        self.assertEqual(
+            ("LGPL-2.1-or-later", license_sync.LGPL_2_1_URL, ("lgpl_2_1",)),
+            license_sync.normalize_license("org.example", "ir", [("LGPL-2.1-or-later", "")]),
+        )
+        self.assertEqual(
+            ("GPL-2.0-or-later", license_sync.GPL_2_0_URL, ("gpl_2_0",)),
+            license_sync.normalize_license("org.example", "ir", [("GPL-2.0-or-later", "")]),
+        )
+        self.assertEqual(
+            ("CC0-1.0", license_sync.CC0_1_0_URL, ("cc0_1_0",)),
+            license_sync.normalize_license("org.example", "ir-db", [("CC0-1.0", "")]),
+        )
+
+        with tempfile.TemporaryDirectory(prefix="root-license-check-") as tmp:
+            bad_root = Path(tmp)
+            (bad_root / "LICENSE").write_text("Apache License Version 2.0 summary\n", encoding="utf-8")
+            root_errs = license_sync.check_root_license_file(bad_root)
+            self.assertIn("invalid_root_license_sha256", {e["kind"] for e in root_errs})
 
 
 if __name__ == "__main__":
