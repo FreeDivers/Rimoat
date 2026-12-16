@@ -14,14 +14,14 @@ import kotlin.math.roundToInt
 internal enum class AcSampleEvidenceKind {
     /**
      * Expected fields come from an independent protocol specification or standalone codec rule
-     * outside the bundled `ac_states.db` lookup table (e.g., `SkyworthTimer670` hour restoration,
-     * `AcTimerOptions` duration bounds, and 112-bit pulse-distance modulo-256 checksum framing).
+     * (e.g., `SkyworthTimer670` hour/minute fields, `AcTimerOptions` duration bounds, and 112-bit
+     * pulse-distance modulo-256 checksum framing).
      */
     INDEPENDENT_REFERENCE,
 
     /**
-     * Expected frames capture the deterministic behavior of `AcSignalStore` and the bundled
-     * `ac_states.db` table generated from the SHA-256-pinned native encoder binary.
+     * Expected frames capture the deterministic golden waveform behavior of `AcSignalStore`
+     * across verified Protocol 670 states.
      */
     BEHAVIOR_SNAPSHOT,
 
@@ -377,7 +377,7 @@ internal object Protocol670StandardSamples {
             id = "P670-SNAP-POWER-ON-DRY-24-LOW",
             description = "Power ON in non-thermal DRY 24°C LOW fan emits wake frame followed by MODE restore frame",
             evidenceKind = AcSampleEvidenceKind.BEHAVIOR_SNAPSHOT,
-            evidenceBasis = "AcSignalStore non-thermal POWER_ON restore rule (modes outside COOL/HEAT restore via MODE with counter + 1) + bundled ac_states.db.",
+            evidenceBasis = "AcSignalStore non-thermal POWER_ON restore rule (modes outside COOL/HEAT restore via MODE).",
             inputSettings = AcSettings(
                 powerOn = true,
                 temperature = 24,
@@ -421,7 +421,7 @@ internal object Protocol670StandardSamples {
             id = "P670-SNAP-POWER-OFF-COOL-26",
             description = "Power OFF emits a single shutdown frame with power bit cleared",
             evidenceKind = AcSampleEvidenceKind.BEHAVIOR_SNAPSHOT,
-            evidenceBasis = "Bundled ac_states.db single-frame shutdown output (also matches catalog_v1.db AC_670_K800_P0_M4_T26_W4_S0).",
+            evidenceBasis = "Single-frame shutdown output (matches catalog_v1.db AC_670_K800_P0_M4_T26_W4_S0).",
             inputSettings = AcSettings(
                 powerOn = false,
                 temperature = 26,
@@ -451,7 +451,7 @@ internal object Protocol670StandardSamples {
             id = "P670-SNAP-TEMP-MIN-16-DOWN",
             description = "Lower temperature boundary 16°C encodes temperature byte 0x40 with TEMP_DOWN command 0x01",
             evidenceKind = AcSampleEvidenceKind.BEHAVIOR_SNAPSHOT,
-            evidenceBasis = "Bundled ac_states.db floor state (16°C -> 0x40 | 0 = 0x40, command 0x01).",
+            evidenceBasis = "Temperature floor state (16°C -> 0x40 | 0 = 0x40, command 0x01).",
             inputSettings = AcSettings(
                 powerOn = true,
                 temperature = AC_TEMP_RANGE.first,

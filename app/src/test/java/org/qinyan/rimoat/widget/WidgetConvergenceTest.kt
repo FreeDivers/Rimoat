@@ -234,15 +234,10 @@ class WidgetConvergenceTest {
                 shadowOf(Looper.getMainLooper()).idle()
                 composeRule.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty()
             }
-            // On ARM devices TIMER encodes and transmits via hardware; on non-ARM JVM where liblocalirdb.so
-            // is absent, performAcAction routes to RemoteCommandExecutor and surfaces the unsupported-action feedback.
-            val unsupportedLabel = app.getString(R.string.msg_action_unsupported)
-            val libraryUnavailableLabel = app.getString(R.string.msg_ac_state_library_unavailable)
+            // Pure-Kotlin AC engine encodes and transmits Protocol 670 TIMER directly via IrTransmitterManager.
             composeRule.waitUntil(10_000) {
                 shadowOf(Looper.getMainLooper()).idle()
-                irHardware.transmitCount >= 1 ||
-                    composeRule.onAllNodesWithText(unsupportedLabel, substring = true).fetchSemanticsNodes().isNotEmpty() ||
-                    composeRule.onAllNodesWithText(libraryUnavailableLabel, substring = true).fetchSemanticsNodes().isNotEmpty()
+                irHardware.transmitCount >= 1
             }
             controller.recreate()
             controller.visible()

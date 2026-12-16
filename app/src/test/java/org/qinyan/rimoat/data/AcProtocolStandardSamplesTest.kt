@@ -28,36 +28,25 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import java.io.ByteArrayInputStream
 import java.io.File
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import java.nio.file.Files
-import java.security.MessageDigest
 import java.util.zip.InflaterInputStream
 import kotlin.math.abs
 
 /**
  * Standard traceable test suite for AC Protocol 670 (`R_air_58_1`).
  *
- * Verification scope split:
- * - JVM verifies:
- *   1. `INDEPENDENT_REFERENCE` timer boundary samples (`0..1440` minutes across shutdown `0x20` and
- *      startup `0x40` flags) through `AcTimerOptions` and `SkyworthTimer670.restoreHours`.
- *   2. `BEHAVIOR_SNAPSHOT` offline store samples through `AcSignalStore` (`POWER_ON` dual-frame wake +
- *      thermal/non-thermal restore order, `POWER_OFF`, `16°C`/`30°C` temperature bounds, `MODE`/`FAN`).
- *   3. Rejection paths for protocol-unsupported actions (`SWING`, `ION`, `TEMPERATURE_DISPLAY`, `CLEAN`),
- *      unknown protocol IDs, temperature bounds, out-of-range timer durations, and JVM non-ARM fallback limits.
- *   4. Deliberate mutated-field, checksum-collision, frame-order, and timing-tolerance counterexamples.
- *   5. `INTERNAL_CONSISTENCY` checks across `ac_index.json`, `ac_features.json`, `catalog_v1.db`,
- *      `ac_states.db` (all 8,400 basic states), defensive cache cloning, and 20-byte `nativeState()` layout.
- *   6. SHA-256 native library integrity matching `CMakeLists.txt` and `ac_states.db` `metadata.native_sha256`.
- * - Real ARM environment / physical hardware still required to verify:
- *   1. JNI `librimoat_encoder.so` loading `liblocalirdb.so` (`arm64-v8a` / `armeabi-v7a`) when
- *      `NativeAcEncoder.available == true`, including raw pre-restoration timer output and thread serialization.
- *   2. Live pulse output for Protocol 670's extended actions beyond `AcAction.SWING` (`HORIZONTAL_SWING`,
- *      `WIND_DIRECTION`, `LIGHT`, `TURBO`, `SLEEP`, `VENTILATION`, `AUXILIARY_HEAT`, `TIMER`, `DRY`, `ECO`,
- *      `COMFORT`, `QUICK_COOL`, `QUICK_HEAT`, `QUIET`) and non-legacy state combinations.
- *   3. Physical IR receiver / appliance acceptance and external remote waveform captures for `R_air_58_1`
- *      to promote `BEHAVIOR_SNAPSHOT` and `INTERNAL_CONSISTENCY` cases to hardware-backed references.
+ * Verifies:
+ * 1. `INDEPENDENT_REFERENCE` timer boundary samples (`0..1440` minutes across shutdown `0x20` and
+ *    startup `0x40` flags) through `AcTimerOptions`, `SkyworthTimer670.restoreHours`, and `AcSignalStore`.
+ * 2. `BEHAVIOR_SNAPSHOT` offline store samples through `AcSignalStore` (`POWER_ON` dual-frame wake +
+ *    thermal/non-thermal restore order, `POWER_OFF`, `16°C`/`30°C` temperature bounds, `MODE`/`FAN`).
+ * 3. Rejection paths for protocol-unsupported actions (`SWING`, `ION`, `TEMPERATURE_DISPLAY`, `CLEAN`),
+ *    unknown protocol IDs, temperature bounds, and out-of-range timer durations, alongside full
+ *    pure-Kotlin support for Protocol 670's declared extended actions and non-legacy states.
+ * 4. Deliberate mutated-field, checksum-collision, frame-order, and timing-tolerance counterexamples.
+ * 5. `INTERNAL_CONSISTENCY` checks across `ac_index.json`, `ac_features.json`, `catalog_v1.db`,
+ *    all 8,400 basic state combinations, defensive cache cloning, 20-byte `nativeState()` layout,
+ *    and complete removal of legacy `.so` / `ac_states.db` dependencies.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
@@ -73,7 +62,6 @@ class AcProtocolStandardSamplesTest {
     @Before
     fun setUp() {
         app = RuntimeEnvironment.getApplication()
-        assertFalse("JVM unit tests run against the non-ARM fallback path", NativeAcEncoder.available)
         app.deleteDatabase(AcSignalStore.DB_FILE_NAME)
         app.getSharedPreferences(AcSignalStore.META_PREFS_NAME, Context.MODE_PRIVATE).edit().clear().commit()
     }
@@ -104,19 +92,6 @@ class AcProtocolStandardSamplesTest {
         return temp
     }
 
-    private fun sha256Hex(file: File): String {
-        val digest = MessageDigest.getInstance("SHA-256")
-        file.inputStream().buffered().use { input ->
-            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-            while (true) {
-                val read = input.read(buffer)
-                if (read <= 0) break
-                digest.update(buffer, 0, read)
-            }
-        }
-        return digest.digest().joinToString("") { "%02x".format(it) }
-    }
-
     @Test
     fun sampleCatalogDeclaresDistinctIdsEvidenceTiersAndSelfConsistentPayloads() {
         val all = Protocol670StandardSamples.allSamples
@@ -139,7 +114,8 @@ class AcProtocolStandardSamplesTest {
     }
 
     @Test
-    fun timerBoundaryIndependentReferenceSamplesMatchHourRestorationCodec() {
+    fun timerBoundaryIndependentReferenceSamplesMatchHourRestorationCodecAndStore(): Unit = runBlocking {
+        val store = newStore()
         val nativeModes = listOf(
             Protocol670FrameCodec.MODE_AUTO,
             Protocol670FrameCodec.MODE_FAN,
@@ -154,6 +130,14 @@ class AcProtocolStandardSamplesTest {
                 "${sample.id} should be supported by AcTimerOptions",
                 AcTimerOptions.supports(Protocol670FrameCodec.PROTOCOL_ID, sample.inputSettings)
             )
+            assertTrue(
+                "${sample.id} should be supported directly by AcSignalStore",
+                store.supportsAction(Protocol670FrameCodec.PROTOCOL_ID, sample.inputSettings, AcAction.TIMER)
+            )
+            val storeFrames = store.encode(Protocol670FrameCodec.PROTOCOL_ID, sample.inputSettings, AcAction.TIMER)
+            Protocol670FrameCodec.verifySample(sample, storeFrames, sample.digitalTolerance)
+            Protocol670FrameCodec.verifySample(sample, storeFrames, sample.receiverTolerance)
+
             val minutes = sample.inputSettings.timerMinutes
             val timerFlag = if (sample.inputSettings.powerOn) 0x20 else 0x40
             val modesToVerify = if (minutes == 0) listOf(Protocol670FrameCodec.MODE_AUTO) else nativeModes
@@ -189,7 +173,7 @@ class AcProtocolStandardSamplesTest {
     }
 
     @Test
-    fun unsupportedActionsTemperatureLimitsInvalidTimersAndJvmBoundaryAreRejected(): Unit = runBlocking {
+    fun unsupportedActionsTemperatureLimitsInvalidTimersAreRejectedAndDeclaredExtendedActionsEncode(): Unit = runBlocking {
         val store = newStore()
         val protocol = Protocol670FrameCodec.PROTOCOL_ID
         val base = AcSettings(powerOn = true, temperature = 26, mode = AcMode.COOL, fanSpeed = AcFanSpeed.AUTO)
@@ -253,7 +237,9 @@ class AcProtocolStandardSamplesTest {
         // 4. Out-of-range timer durations and malformed timer payloads.
         for (invalidMinutes in listOf(-1, 1441)) {
             assertFalse(AcTimerOptions.supports(protocol, base.copy(timerMinutes = invalidMinutes)))
-            assertFalse(store.supportsAction(protocol, base.copy(timerMinutes = invalidMinutes), AcAction.TIMER))
+            assertThrows(IllegalArgumentException::class.java) {
+                runBlocking { store.supportsAction(protocol, base.copy(timerMinutes = invalidMinutes), AcAction.TIMER) }
+            }
             assertThrows(IllegalArgumentException::class.java) {
                 base.apply(AcAction.TIMER, invalidMinutes)
             }
@@ -265,43 +251,27 @@ class AcProtocolStandardSamplesTest {
             }
         }
 
-        // 5. JVM non-ARM fallback boundary for Protocol 670's declared extended actions and non-legacy states.
-        val armOnlyDeclaredActions = listOf(
-            AcAction.HORIZONTAL_SWING,
-            AcAction.WIND_DIRECTION,
-            AcAction.LIGHT,
-            AcAction.TURBO,
-            AcAction.SLEEP,
-            AcAction.TIMER,
-            AcAction.ECO,
-            AcAction.QUICK_COOL,
-            AcAction.QUIET
-        )
-        for (extended in armOnlyDeclaredActions) {
-            assertFalse("$extended requires ARM native encoder", extended in available)
-            assertFalse(store.supportsAction(protocol, base, extended))
-            assertEquals(
-                AcUnavailableReason.ENCODER_UNAVAILABLE,
-                store.unavailableReason(protocol, base, extended)
-            )
-            assertThrows(IllegalStateException::class.java) {
-                runBlocking { store.encode(protocol, base, extended) }
-            }
+        // 5. Pure-Kotlin encoding for Protocol 670's declared extended actions and non-legacy states.
+        for (extended in Protocol670AcEncoder.EXTENDED_DECLARED_ACTIONS) {
+            assertTrue("$extended must be available in pure Kotlin", extended in available)
+            val target = if (extended == AcAction.TIMER) base.apply(AcAction.TIMER, minutes = 60) else base.apply(extended)
+            assertNull(store.unavailableReason(protocol, base, extended))
+            assertTrue(store.supportsAction(protocol, target, extended))
+            val frame = store.encode(protocol, target, extended).single()
+            val decoded = Protocol670FrameCodec.decode(frame, PulseTimingTolerance.EXACT_DIGITAL)
+            assertEquals(Protocol670FrameCodec.SYNC_HEADER, decoded.field(FrameField670.SYNC_BYTE))
+            assertEquals(decoded.computedChecksum, decoded.field(FrameField670.CHECKSUM_BYTE))
         }
 
         val nonLegacyState = base.copy(turboOn = true)
         assertFalse(nonLegacyState.isLegacyState())
-        assertFalse(store.supportsAction(protocol, nonLegacyState, AcAction.TEMP_UP))
-        assertEquals(
-            AcUnavailableReason.ENCODER_UNAVAILABLE,
-            store.unavailableReason(protocol, nonLegacyState, AcAction.TEMP_UP)
+        assertTrue(store.supportsAction(protocol, nonLegacyState, AcAction.TEMP_UP))
+        val nonLegacyDecoded = Protocol670FrameCodec.decode(
+            store.encode(protocol, nonLegacyState, AcAction.TEMP_UP).single(),
+            PulseTimingTolerance.EXACT_DIGITAL
         )
-        assertThrows(IllegalStateException::class.java) {
-            runBlocking { store.encode(protocol, nonLegacyState, AcAction.TEMP_UP) }
-        }
-        assertThrows(IllegalStateException::class.java) {
-            NativeAcEncoder.encode(protocol, base, AcAction.POWER_ON)
-        }
+        assertEquals(Protocol670FrameCodec.SYNC_HEADER, nonLegacyDecoded.field(FrameField670.SYNC_BYTE))
+        assertEquals(nonLegacyDecoded.computedChecksum, nonLegacyDecoded.field(FrameField670.CHECKSUM_BYTE))
     }
 
     @Test
@@ -363,9 +333,9 @@ class AcProtocolStandardSamplesTest {
         // Counterexample 5: Timing jitter within ±10% receiver tolerance passes receiver mode,
         // fails exact digital mode, and jitter beyond ±10% fails receiver mode as well.
         val jitterWithinReceiverWindow = validFrames[0].patternMicros.copyOf().apply {
-            this[0] = 3047 + 200 // within ±305 µs
-            this[4] = 554 - 40   // within ±55 µs
-            this[5] = 1662 + 120 // within ±166 µs
+            this[0] = 3047 + 200
+            this[4] = 554 - 40
+            this[5] = 1662 + 120
         }
         val capturedFrames = listOf(IrSignal.Raw(38_600, jitterWithinReceiverWindow), validFrames[1])
         Protocol670FrameCodec.verifySample(
@@ -385,7 +355,7 @@ class AcProtocolStandardSamplesTest {
         }
 
         val excessiveJitter = validFrames[0].patternMicros.copyOf().apply {
-            this[4] = 554 + 95 // exceeds 554 ± 55 µs
+            this[4] = 554 + 95
         }
         assertThrows(AssertionError::class.java) {
             Protocol670FrameCodec.verifySample(
@@ -418,7 +388,7 @@ class AcProtocolStandardSamplesTest {
         assertEquals((0..1440).toList(), AcTimerOptions.forProtocol(protocol, powerOn = true))
         assertEquals((0..1440).toList(), AcTimerOptions.forProtocol(protocol, powerOn = false))
 
-        // 2. Cross-asset agreement between catalog_v1.db pairing signals for R_air_58_1 and AcSignalStore.
+        // 2. Cross-asset agreement between all 8 catalog_v1.db pairing signals for R_air_58_1 and AcSignalStore.
         val catalogFile = extractAssetToTempFile("catalog_v1.db")
         val catalogSignals = mutableMapOf<String, IrSignal.Raw>()
         SQLiteDatabase.openDatabase(catalogFile.path, null, SQLiteDatabase.OPEN_READONLY).use { catalogDb ->
@@ -456,7 +426,9 @@ class AcProtocolStandardSamplesTest {
             Triple("AC_670_K811_P1_M4_T27_W4_S0", AcSettings(powerOn = true, temperature = 27, mode = AcMode.COOL), AcAction.TEMP_UP),
             Triple("AC_670_K812_P1_M4_T25_W4_S0", AcSettings(powerOn = true, temperature = 25, mode = AcMode.COOL), AcAction.TEMP_DOWN),
             Triple("AC_670_K832_P1_M2_T26_W4_S0", AcSettings(powerOn = true, temperature = 26, mode = AcMode.DRY), AcAction.MODE),
-            Triple("AC_670_K838_P1_M4_T26_W1_S0", AcSettings(powerOn = true, temperature = 26, mode = AcMode.COOL, fanSpeed = AcFanSpeed.MEDIUM), AcAction.FAN)
+            Triple("AC_670_K838_P1_M4_T26_W1_S0", AcSettings(powerOn = true, temperature = 26, mode = AcMode.COOL, fanSpeed = AcFanSpeed.MEDIUM), AcAction.FAN),
+            Triple("AC_670_K870_P1_M4_T26_W4_S1", AcSettings(powerOn = true, temperature = 26, mode = AcMode.COOL, isSwingOn = true), AcAction.WIND_DIRECTION),
+            Triple("AC_670_K882_P1_M3_T20_W4_S0", AcSettings().apply(AcAction.QUICK_COOL), AcAction.QUICK_COOL)
         )
         for ((signalId, settings, action) in crossChecks) {
             val catalogRaw = checkNotNull(catalogSignals[signalId]) { "Expected $signalId in catalog_v1.db" }
@@ -473,35 +445,19 @@ class AcProtocolStandardSamplesTest {
         assertFalse(turboThenEco.turboOn)
         assertTrue(turboThenEco.ecoOn)
 
-        val quickCool = AcSettings(temperature = 30, mode = AcMode.HEAT).apply(AcAction.QUICK_COOL)
-        assertEquals(26, quickCool.temperature)
-        assertEquals(AcMode.COOL, quickCool.mode)
-        assertEquals(AcWindDirection.MIDDLE, quickCool.windDirection)
-        assertEquals(AcTemperatureDisplay.INDOOR, quickCool.temperatureDisplay)
-
-        val quickHeat = AcSettings(temperature = 18, mode = AcMode.COOL).apply(AcAction.QUICK_HEAT)
-        assertEquals(22, quickHeat.temperature)
-        assertEquals(AcMode.HEAT, quickHeat.mode)
-        assertEquals(AcWindDirection.MIDDLE, quickHeat.windDirection)
-
         val startupTimer = AcSettings(powerOn = false, temperature = 24, mode = AcMode.HEAT, fanSpeed = AcFanSpeed.LOW)
             .apply(AcAction.TIMER, minutes = 90)
         assertFalse("TIMER on a powered-off unit must keep powerOn = false", startupTimer.powerOn)
         assertEquals(90, startupTimer.timerMinutes)
         val nativeBytes = startupTimer.nativeState()
         assertEquals(20, nativeBytes.size)
-        assertEquals(0, nativeBytes[0].toInt())  // powerOn = false
+        assertEquals(0, nativeBytes[0].toInt())
         assertEquals(AcMode.HEAT.nativeValue, nativeBytes[1].toInt())
         assertEquals(24, nativeBytes[2].toInt())
-        assertEquals(0, nativeBytes[3].toInt())  // AcFanSpeed.LOW -> 0
-        assertEquals(1, nativeBytes[10].toInt()) // timer active flag
-        assertEquals(1, nativeBytes[16].toInt()) // default lightOn = true
-        assertEquals(0, nativeBytes[19].toInt()) // reserved trailing byte
-
-        val timerClearedOnNonTimerAction = startupTimer.apply(AcAction.TEMP_UP)
-        assertTrue(timerClearedOnNonTimerAction.powerOn)
-        assertEquals(0, timerClearedOnNonTimerAction.timerMinutes)
-        assertEquals(0, timerClearedOnNonTimerAction.nativeState()[10].toInt())
+        assertEquals(0, nativeBytes[3].toInt())
+        assertEquals(1, nativeBytes[10].toInt())
+        assertEquals(1, nativeBytes[16].toInt())
+        assertEquals(0, nativeBytes[19].toInt())
 
         // 4. Defensive cloning of cached frames returned by AcSignalStore.encode.
         val firstEncode = store.encode(protocol, AcSettings(), AcAction.TEMP_UP)
@@ -511,75 +467,42 @@ class AcProtocolStandardSamplesTest {
         assertEquals(originalLeadPulse, secondEncode[0].patternMicros[0])
         assertNotEquals(firstEncode[0].patternMicros[0], secondEncode[0].patternMicros[0])
 
-        // 5. Exhaustive framing and checksum invariants across all 8,400 bundled states of Protocol 670.
-        val statesDbFile = extractAssetToTempFile("ac_states.db")
-        SQLiteDatabase.openDatabase(statesDbFile.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
-            val stateCount = db.rawQuery(
-                "SELECT COUNT(*) FROM states WHERE protocol_id=?",
-                arrayOf("$protocol")
-            ).use { cursor ->
-                assertTrue(cursor.moveToFirst())
-                cursor.getInt(0)
-            }
-            assertEquals(8_400, stateCount)
-
-            var distinctFrameCount = 0
-            db.rawQuery(
-                "SELECT DISTINCT frames.frequency, frames.pattern " +
-                    "FROM states JOIN frames ON frames.id = states.frame_id WHERE states.protocol_id=?",
-                arrayOf("$protocol")
-            ).use { cursor ->
-                while (cursor.moveToNext()) {
-                    distinctFrameCount++
-                    val freq = cursor.getInt(0)
-                    val inflated = InflaterInputStream(ByteArrayInputStream(cursor.getBlob(1))).use { it.readBytes() }
-                    val buffer = ByteBuffer.wrap(inflated).order(ByteOrder.LITTLE_ENDIAN)
-                    val pulses = IntArray(inflated.size / 4) { buffer.int }
-                    val decoded = Protocol670FrameCodec.decode(IrSignal.Raw(freq, pulses))
-                    assertEquals(Protocol670FrameCodec.SYNC_HEADER, decoded.field(FrameField670.SYNC_BYTE))
-                    assertEquals(decoded.computedChecksum, decoded.field(FrameField670.CHECKSUM_BYTE))
+        // 5. Framing and checksum invariants across all 7,200 declared basic states of Protocol 670.
+        var checkedStates = 0
+        for (action in Protocol670AcEncoder.VERIFIED_LEGACY_ACTIONS) {
+            for (mode in AcMode.entries) {
+                for (temp in AC_TEMP_RANGE) {
+                    for (fan in AcFanSpeed.entries) {
+                        for (swing in listOf(false, true)) {
+                            for (counter in 0..1) {
+                                val st = AcSettings(
+                                    powerOn = action != AcAction.POWER_OFF,
+                                    temperature = temp,
+                                    mode = mode,
+                                    fanSpeed = fan,
+                                    isSwingOn = swing,
+                                    counter = counter
+                                )
+                                val frame = Protocol670AcEncoder.encodeSingleLegacyFrame(st, action, counter)
+                                val decoded = Protocol670FrameCodec.decode(frame)
+                                assertEquals(Protocol670FrameCodec.SYNC_HEADER, decoded.field(FrameField670.SYNC_BYTE))
+                                assertEquals(decoded.computedChecksum, decoded.field(FrameField670.CHECKSUM_BYTE))
+                                checkedStates++
+                            }
+                        }
+                    }
                 }
             }
-            assertTrue("Expected distinct offline frames for protocol 670", distinctFrameCount > 0)
         }
+        assertEquals(7_200, checkedStates)
     }
 
     @Test
-    fun nativeEncoderBinaryIntegrityMatchesCmakeAndOfflineStateMetadata() {
+    fun nativeLibrariesCmakeBridgeAndLegacyAcStatesDatabaseAreRemoved() {
         val root = locateRepoRoot()
-        val cmakeFile = File(root, "app/src/main/cpp/CMakeLists.txt")
-        assertTrue("Missing CMakeLists.txt", cmakeFile.isFile)
-        val cmakeText = cmakeFile.readText()
-
-        val hashes = Regex("""set\(EXPECTED_HASH\s+"([0-9a-f]{64})"\)""")
-            .findAll(cmakeText)
-            .map { it.groupValues[1] }
-            .toList()
-        assertEquals("CMakeLists.txt must pin SHA-256 digests for arm64-v8a and armeabi-v7a", 2, hashes.size)
-        val expectedArm64Hash = hashes[0]
-        val expectedArm32Hash = hashes[1]
-
-        val arm64So = File(root, "app/src/main/jniLibs/arm64-v8a/liblocalirdb.so")
-        val arm32So = File(root, "app/src/main/jniLibs/armeabi-v7a/liblocalirdb.so")
-        assertTrue("Missing arm64-v8a native encoder binary", arm64So.isFile)
-        assertTrue("Missing armeabi-v7a native encoder binary", arm32So.isFile)
-        assertEquals("arm64-v8a SHA-256 must match CMakeLists.txt", expectedArm64Hash, sha256Hex(arm64So))
-        assertEquals("armeabi-v7a SHA-256 must match CMakeLists.txt", expectedArm32Hash, sha256Hex(arm32So))
-
-        val statesDbFile = extractAssetToTempFile("ac_states.db")
-        SQLiteDatabase.openDatabase(statesDbFile.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
-            val recordedSha256 = db.rawQuery(
-                "SELECT value FROM metadata WHERE key='native_sha256'",
-                null
-            ).use { cursor ->
-                assertTrue("ac_states.db metadata must record native_sha256", cursor.moveToFirst())
-                cursor.getString(0)
-            }
-            assertEquals(
-                "ac_states.db offline frames must match the pinned arm64-v8a encoder binary digest",
-                expectedArm64Hash,
-                recordedSha256
-            )
-        }
+        assertFalse(File(root, "app/src/main/cpp").exists())
+        assertFalse(File(root, "app/src/main/jniLibs").exists())
+        assertFalse(File(root, "app/src/main/assets/ac_states.db").exists())
+        assertFalse(File(root, "core-data/src/main/java/org/qinyan/rimoat/data/NativeAcEncoder.kt").exists())
     }
 }

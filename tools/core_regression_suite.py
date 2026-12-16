@@ -45,9 +45,6 @@ REQUIRED_DOMAINS: tuple[str, ...] = (
 
 LFS_ASSETS: tuple[tuple[str, bytes], ...] = (
     ("app/src/main/assets/catalog_v1.db", b"SQLite format 3\x00"),
-    ("app/src/main/assets/ac_states.db", b"SQLite format 3\x00"),
-    ("app/src/main/jniLibs/arm64-v8a/liblocalirdb.so", b"\x7fELF"),
-    ("app/src/main/jniLibs/armeabi-v7a/liblocalirdb.so", b"\x7fELF"),
 )
 
 LFS_POINTER_PREFIX = b"version https://git-lfs.github.com/spec/v1"
@@ -109,6 +106,7 @@ MODULE_SUITES: tuple[ModuleSuite, ...] = (
             TestSelector("org.qinyan.rimoat.i18n.AppErrorMappingTest", ("ui_conventions",)),
             TestSelector("org.qinyan.rimoat.AcTimerRecordAndPreviewTest", ("timer",)),
             TestSelector("org.qinyan.rimoat.data.SkyworthTimer670Test", ("timer",)),
+            TestSelector("org.qinyan.rimoat.data.AcProtocolEngineRegressionTest", ("pairing", "timer")),
         ),
     ),
     ModuleSuite(

@@ -6,8 +6,7 @@ Checks that every PT_LOAD segment in every inspected ELF binary satisfies:
 
 Usage:
     python -B tools/verify_elf_page_size.py --apk app/build/outputs/apk/release/app-release-unsigned.apk
-    python -B tools/verify_elf_page_size.py --dir app/build/intermediates/cxx
-    python -B tools/verify_elf_page_size.py --file path/to/librimoat_encoder.so
+    python -B tools/verify_elf_page_size.py --file path/to/library.so
 """
 
 from __future__ import annotations
@@ -28,7 +27,7 @@ ELFDATA2LSB = 1
 ELFDATA2MSB = 2
 PT_LOAD = 1
 PAGE_SIZE_16K = 0x4000
-DEFAULT_EXACT_16K_LIBS = ("librimoat_encoder.so",)
+DEFAULT_EXACT_16K_LIBS: tuple[str, ...] = ()
 
 
 def inspect_elf_bytes(
@@ -170,6 +169,7 @@ def verify_apk(
     *,
     exact_16k_libs: Sequence[str] = DEFAULT_EXACT_16K_LIBS,
     require_libs: Sequence[str] = (),
+    forbid_libs: Sequence[str] = (),
     require_abis: Sequence[str] = (),
 ) -> dict:
     """Inspect all lib/<abi>/*.so files inside an APK archive."""
@@ -227,6 +227,12 @@ def verify_apk(
             if req_lib not in all_libs:
                 errors.append({"kind": "missing_required_library", "library": req_lib})
 
+    if forbid_libs:
+        forbid_set = set(forbid_libs)
+        for abi, libs in sorted(found_by_abi.items()):
+            for forbidden in sorted(libs & forbid_set):
+                errors.append({"kind": "forbidden_library_present", "abi": abi, "library": forbidden})
+
     return {
         "status": "PASS" if not errors else "FAIL",
         "source": str(apk_path),
@@ -244,6 +250,7 @@ def verify_paths(
     file_paths: Sequence[Path] = (),
     exact_16k_libs: Sequence[str] = DEFAULT_EXACT_16K_LIBS,
     require_libs: Sequence[str] = (),
+    forbid_libs: Sequence[str] = (),
     require_abis: Sequence[str] = (),
 ) -> dict:
     """Verify one or more APKs, directories, and/or individual .so files."""
@@ -256,6 +263,7 @@ def verify_paths(
             apk_path,
             exact_16k_libs=exact_16k_libs,
             require_libs=require_libs,
+            forbid_libs=forbid_libs,
             require_abis=require_abis,
         )
         libraries.extend(apk_report["libraries"])
@@ -284,6 +292,8 @@ def verify_paths(
         for req_lib in require_libs:
             if req_lib not in found_libs:
                 errors.append({"kind": "missing_required_library", "path": str(dir_path), "library": req_lib})
+        for forbidden in sorted(found_libs & set(forbid_libs)):
+            errors.append({"kind": "forbidden_library_present", "path": str(dir_path), "library": forbidden})
 
     for file_path in file_paths:
         if not file_path.is_file():
@@ -320,13 +330,19 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--exact-16k-lib",
         action="append",
         default=None,
-        help="Library basename requiring exact p_align == 0x4000 (default: librimoat_encoder.so).",
+        help="Library basename requiring exact p_align == 0x4000.",
     )
     parser.add_argument(
         "--require-lib",
         action="append",
         default=[],
         help="Library basename that must be present in each inspected APK/directory.",
+    )
+    parser.add_argument(
+        "--forbid-lib",
+        action="append",
+        default=[],
+        help="Library basename that must NOT be present in any inspected APK/directory.",
     )
     parser.add_argument(
         "--require-abi",
@@ -343,6 +359,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         file_paths=args.file,
         exact_16k_libs=exact_libs,
         require_libs=args.require_lib,
+        forbid_libs=args.forbid_lib,
         require_abis=args.require_abi,
     )
     print(json.dumps(report, ensure_ascii=False, indent=2))

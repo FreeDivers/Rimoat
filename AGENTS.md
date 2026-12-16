@@ -64,16 +64,16 @@
 | 品牌图标与矢量资源校验 | [tools/verify_brand_assets.py](tools/verify_brand_assets.py) |
 
 ## 1. 技术栈与运行环境
-- **语言与构建**：Kotlin `2.2.10`（AGP 内置）、KSP `2.3.6`、AGP `9.5.2`、Gradle `9.6.0`、JDK 21、`compileSdk 37.1`（`minSdk 24`/`targetSdk 35`）、NDK `27.2.12479018` + CMake `3.22.1`（`app/src/main/cpp/CMakeLists.txt`）。本机 JDK 路径仅在当前进程配置，不写入受跟踪文件。
+- **语言与构建**：Kotlin `2.2.10`（AGP 内置）、KSP `2.3.6`、AGP `9.5.2`、Gradle `9.6.0`、JDK 21、`compileSdk 37.1`（`minSdk 24`/`targetSdk 35`，纯 Kotlin/JVM 构建，无 NDK/CMake 依赖）。本机 JDK 路径仅在当前进程配置，不写入受跟踪文件。
 - **UI、导航与 DI**：Compose BOM `2026.11.01`、MD3E、Navigation 3 `1.2.2`、AppCompat `1.7.1`、Lifecycle `2.11.1`、Koin `4.1.1`（`AppModules.kt` 前台与小组件共享进程图）；`MainActivity` 与 `WidgetConfigurationActivity` 均继承 `AppCompatActivity`。
 - **测试与小组件**：Robolectric `4.14.1` + Roborazzi `1.79.0`（原生图形 + 无损 WebP，见第 0 节）；Glance `1.2.0` + WorkManager `2.11.2`（不受 Compose BOM 管理，见第 8 节）。
 - **持久化与硬件**：Room `2.8.5`（SQLite WAL `rimoat.db`）+ `kotlinx.serialization-json` `1.7.3` + `SharedPreferences`（纯离线）；内置 `ConsumerIrManager`、USB/串口（`usb-serial-for-android` `3.9.0`）、音频发射与外置接收学习。
 
 ## 2. 模块与包结构规范
 11 模块分层（`settings.gradle.kts`），核心层单向依赖由 `ModuleBoundaryTest` 守卫，特性模块仅依赖核心层且彼此隔离：
-- **核心层**（自底向上）：`:core-model`（`Models`/`AcSettings`/`AcTimerSchedule`/`ApplianceType`/`IrSignal` 及纯单测 `AcTimerStateTest`）→ `:core-i18n`（`core-i18n/src/main/res/values*/`、`AppLanguage`/`AppStrings`/`UiText`/`AtomicLocalFile` 与格式化映射）→ `:core-ir`（`IrTransmitter`/`IrTransmitterManager`/`IrProtocolEncoder`、内置/USB/串口/音频发射及 `hardware/learning/`）→ `:core-data`（`RimoatDatabase`、迁移、`RemoteRepository`、`RemoteBackupCodec`、`RemoteCommandExecutor`、`AcSignalStore`/`NativeAcEncoder`/`Protocol670AcEncoder`、`IrDatabaseRepository`、`CatalogButtonRepairCandidates` 与偏好）→ `:core-ui`（`ui/theme/`、`ui/motion/`、`ui/components/`、备份与学习通用弹窗）。
+- **核心层**（自底向上）：`:core-model`（`Models`/`AcSettings`/`AcTimerSchedule`/`ApplianceType`/`IrSignal` 及纯单测 `AcTimerStateTest`）→ `:core-i18n`（`core-i18n/src/main/res/values*/`、`AppLanguage`/`AppStrings`/`UiText`/`AtomicLocalFile` 与格式化映射）→ `:core-ir`（`IrTransmitter`/`IrTransmitterManager`/`IrProtocolEncoder`、内置/USB/串口/音频发射及 `hardware/learning/`）→ `:core-data`（`RimoatDatabase`、迁移、`RemoteRepository`、`RemoteBackupCodec`、`RemoteCommandExecutor`、`AcSignalStore`/纯 Kotlin 101 协议空调编码引擎 `ac/AcProtocolEngine`、`Protocol670AcEncoder`、`IrDatabaseRepository`、`CatalogButtonRepairCandidates` 与偏好）→ `:core-ui`（`ui/theme/`、`ui/motion/`、`ui/components/`、备份与学习通用弹窗）。
 - **特性层**：`:feature-home`（首页、悬浮搜索与级联筛选）、`:feature-control`（遥控面板、空调校准、验证结论与单键修复）、`:feature-pairing`（码库匹配与推荐）、`:feature-learning`（学习向导与草稿）、`:feature-widget`（Glance 小组件、配置页与 `WidgetRuntime`）。
-- **应用入口**：`:app`（`IrRemoteApplication`、`AppModules`、`MainActivity`、`AppNavHost`、`SettingsScreen`、`RemoteShortcutManager`、`app/src/main/assets/`、`cpp/` 与集成/Roborazzi 测试 `app/src/test/`）。
+- **应用入口**：`:app`（`IrRemoteApplication`、`AppModules`、`MainActivity`、`AppNavHost`、`SettingsScreen`、`RemoteShortcutManager`、`app/src/main/assets/` 与集成/Roborazzi 测试 `app/src/test/`）。
 
 ## 3. 核心硬件抽象层（统一接口）
 UI 与小组件层不得感知信号发送通道，所有发射统一经 `IrTransmitterManager`（或 `RemoteCommandExecutor`）路由：
@@ -148,14 +148,14 @@ UI 与小组件层不得感知信号发送通道，所有发射统一经 `IrTran
 
 测试、CI 与码库约束：
 - 纯模块单测位于所属模块（如 `:core-model:testDebugUnitTest` 的 `AcTimerStateTest`）；集成、ViewModel、`ModuleBoundaryTest`、`MotionConventionGuardTest` 与 Roborazzi 在 `:app`。PR（`.github/workflows/ci.yml`）与标签发布（`.github/workflows/release.yml`）共用 `python -B tools/core_regression_suite.py`（仅跑干净检出可用的功能单测与静态审计，强制核验每类 XML 命中 `> 0`）。
-- `app/src/main/assets/` 下 `catalog_v1.db`、`ac_states.db` 与 `liblocalirdb.so` 由 Git LFS 跟踪；更新时同步维护 `ac_index.json` 与 `CatalogUpgrade.VERSION`。协议 670 支持小时恢复（0–1440 分钟），非 ARM 默认以纯 Kotlin `Protocol670AcEncoder` 试点覆盖 6 项经典动作（ARM 及定时/扩展动作留原生边界）。
+- `app/src/main/assets/` 下 `catalog_v1.db` 由 Git LFS 跟踪，101 套空调协议（913 套码库遥控器、39 套定时协议与扩展动作）统一由 `:core-data` 纯 Kotlin 参数化协议引擎离线合成；更新码库时同步维护 `ac_index.json`、`ac_features.json` 与 `CatalogUpgrade.VERSION`。
 
 ## 7. 设计规范
 
 - 视觉、配色、字体、间距、组件样式、动效与交互细则以 [DESIGN.md](DESIGN.md) 与 `ui/theme/`（`Color.kt`、`Shape.kt`、`Spacing.kt`、`Theme.kt`、`Type.kt`）为准；改 UI 前先对照 [DESIGN.md](DESIGN.md)，涉及官方组件与 API 结合当前依赖查阅 `https://developer.android.com` 与 `https://m3.material.io/components`。
 - 采用 MD3E（`MaterialExpressiveTheme` + `MotionScheme.expressive()`，高频遥控区局部 `MotionScheme.standard()`），从 `MaterialTheme.motionScheme` 或 `AppMotion` 读取弹簧：严格区分 Spatial 与 Effects（`dampingRatio = 1.0f` 零过冲），退场空间动效统一临界阻尼（`1.0f`），严禁硬截断欠阻尼 Spatial 进度、私改 `SpringSpec` 系数或建固定补间表。弹窗、浮层与同屏切换统一复用 `ui/motion/` 原语（`MotionContent` / `MotionAlertDialog` / `MotionBasicAlertDialog` / `MotionPopup` / `ExpressiveAnchoredDropdownMenu` / `ExpandSection` / `InlineNotice` / `StateSwap` / `StateFade` / `animateLayoutChange` / `animateItem`），由 JVM 守卫测试自动拦截裸写。
 - 全屏页以 `ProvideExpressiveCanvas` 与 `ExpressiveSurface` 维持四级表面阶梯，遵守选中态 `primaryContainer`、统一分组标题与弹窗按钮主次规范；无边框页禁用硬边 `BorderStroke` / `OutlinedButton`，`ModalBottomSheet` 与 `AlertDialog` 内禁用深色 `ExpressiveSurface.canvas`。顶栏按角色选用 `ExpressivePageTopBar`（无底部 Navigation Bar）或 `ExpressiveCompactTopBar`；双页切换用 `ExpressivePageSwitcher`；短筛选/预设用 `ToggleButton`，全宽单选用 `ExpressiveSingleChoiceRow`（保留 `Role.RadioButton` / `selected`）；首页有数据时用底部 `HorizontalFloatingToolbar`（同心 `SearchBar` + `BottomExpandedFullScreenSearchBar` + 级联筛选）配右下角 `FloatingActionButtonMenu`，空库隐藏浮栏与 FAB；加载用 `LoadingIndicator` / `ContainedLoadingIndicator` / `LinearWavyProgressIndicator`。
-- 完整保留 Material You 动态取色与 `pureBlackBackground`（AMOLED 纯黑仅覆盖既定基础表面）。UI 调整不得改动 ViewModel 业务逻辑、`hardware/`、`cpp/`，普通 App UI 任务不顺带修改 `widget/`。
+- 完整保留 Material You 动态取色与 `pureBlackBackground`（AMOLED 纯黑仅覆盖既定基础表面）。UI 调整不得改动 ViewModel 业务逻辑或 `hardware/`，普通 App UI 任务不顺带修改 `widget/`。
 
 ## 8. 桌面小组件工程边界
 

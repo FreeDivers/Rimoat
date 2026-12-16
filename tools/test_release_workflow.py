@@ -332,8 +332,8 @@ class WorkflowSecurityAndGatingTest(unittest.TestCase):
         elf_step = steps["Verify 16KB ELF page alignment"]["run"]
         self.assertIn("tools/verify_elf_page_size.py", elf_step)
         self.assertIn("app/build/outputs/apk/release/app-release-unsigned.apk", elf_step)
-        self.assertIn("app/build/intermediates/cxx/RelWithDebInfo", elf_step)
-        self.assertIn("--require-lib librimoat_encoder.so", elf_step)
+        self.assertIn("--forbid-lib librimoat_encoder.so", elf_step)
+        self.assertIn("--forbid-lib liblocalirdb.so", elf_step)
         for abi in ("arm64-v8a", "armeabi-v7a", "x86_64", "x86"):
             self.assertIn(f"--require-abi {abi}", elf_step)
 
@@ -374,6 +374,8 @@ class WorkflowSecurityAndGatingTest(unittest.TestCase):
         release_elf_step = steps["Verify 16KB ELF page alignment"]["run"]
         self.assertIn("tools/verify_elf_page_size.py", release_elf_step)
         self.assertIn("app/build/outputs/apk/release/app-release.apk", release_elf_step)
+        self.assertIn("--forbid-lib librimoat_encoder.so", release_elf_step)
+        self.assertIn("--forbid-lib liblocalirdb.so", release_elf_step)
         self.assertEqual("always()", steps["Clean up signing files"]["if"])
         self.assertEqual("softprops/action-gh-release@v2", steps["Create GitHub Release"]["uses"])
         self.assertEqual(
@@ -617,15 +619,34 @@ def _synthetic_elf(is_64bit: bool, segments: list[tuple[int, int, int]]) -> byte
 
 
 class ElfPageAlignmentVerifierTest(unittest.TestCase):
-    def test_cmake_configures_16kb_page_size_and_hidden_visibility(self):
-        cmake = (ROOT / "app/src/main/cpp/CMakeLists.txt").read_text(encoding="utf-8")
-        self.assertIn("-Wl,-z,max-page-size=16384", cmake)
-        self.assertIn("-fvisibility=hidden", cmake)
+    def test_repository_removes_native_ac_binaries_cmake_bridge_and_ac_states_db(self):
+        self.assertFalse((ROOT / "app/src/main/cpp").exists())
+        self.assertFalse((ROOT / "app/src/main/jniLibs").exists())
+        self.assertFalse((ROOT / "app/src/main/assets/ac_states.db").exists())
+        self.assertFalse((ROOT / "core-data/src/main/java/org/qinyan/rimoat/data/NativeAcEncoder.kt").exists())
 
-    def test_bundled_jnilibs_satisfy_16kb_alignment(self):
-        report = elf_verifier.verify_paths(dir_paths=[ROOT / "app/src/main/jniLibs"])
-        self.assertEqual("PASS", report["status"], report)
-        self.assertGreaterEqual(report["checked_libraries"], 2)
+    def test_verify_apk_rejects_forbidden_native_ac_libraries(self):
+        good_64 = _synthetic_elf(True, [(0x0, 0x0, 0x4000)])
+        with tempfile.TemporaryDirectory(prefix="elf-forbid-") as tmp:
+            clean_apk = Path(tmp) / "clean.apk"
+            with zipfile.ZipFile(clean_apk, "w") as zf:
+                zf.writestr("lib/arm64-v8a/libandroidx.graphics.path.so", good_64)
+            clean_report = elf_verifier.verify_apk(
+                clean_apk,
+                forbid_libs=("librimoat_encoder.so", "liblocalirdb.so"),
+            )
+            self.assertEqual("PASS", clean_report["status"], clean_report)
+
+            forbidden_apk = Path(tmp) / "forbidden.apk"
+            with zipfile.ZipFile(forbidden_apk, "w") as zf:
+                zf.writestr("lib/arm64-v8a/libandroidx.graphics.path.so", good_64)
+                zf.writestr("lib/arm64-v8a/liblocalirdb.so", good_64)
+            forbidden_report = elf_verifier.verify_apk(
+                forbidden_apk,
+                forbid_libs=("librimoat_encoder.so", "liblocalirdb.so"),
+            )
+            self.assertEqual("FAIL", forbidden_report["status"])
+            self.assertIn("forbidden_library_present", {e["kind"] for e in forbidden_report["errors"]})
 
     def test_elf64_and_elf32_alignment_pass_and_fail_cases(self):
         for is_64 in (True, False):

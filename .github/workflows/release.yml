@@ -62,7 +62,7 @@ jobs:
         run: ./gradlew :app:assembleRelease --console=plain -q
 
       - name: Verify 16KB ELF page alignment
-        run: python3 -B tools/verify_elf_page_size.py --apk app/build/outputs/apk/release/app-release.apk --require-lib librimoat_encoder.so --require-abi arm64-v8a --require-abi armeabi-v7a --require-abi x86_64 --require-abi x86
+        run: python3 -B tools/verify_elf_page_size.py --apk app/build/outputs/apk/release/app-release.apk --forbid-lib librimoat_encoder.so --forbid-lib liblocalirdb.so --require-abi arm64-v8a --require-abi armeabi-v7a --require-abi x86_64 --require-abi x86
 
       - name: Prepare release artifact
         run: |

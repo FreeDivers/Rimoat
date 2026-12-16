@@ -823,12 +823,12 @@ class CoreDataFoundationTest {
             store.unavailableReason(184, AcSettings(powerOn = true, temperature = 24, mode = AcMode.AUTO), AcAction.TEMP_UP)
         )
 
-        // NativeAcEncoder logs a clear diagnostic on JVM when the native .so cannot be loaded.
-        assertFalse(NativeAcEncoder.available)
-        val diagnostic = NativeAcEncoder.lastLoadDiagnostic
-        assertNotNull("Expected NativeAcEncoder load diagnostic when unavailable", diagnostic)
-        assertTrue(diagnostic!!.contains("rimoat_encoder"))
-        assertTrue(diagnostic.contains("offline"))
+        // Pure-Kotlin engine supports declared extended and timer actions offline without extracting ac_states_v2.db.
+        assertFalse(app.getDatabasePath(AcSignalStore.DB_FILE_NAME).exists())
+        val extendedState = AcSettings(powerOn = true, temperature = 24, mode = AcMode.COOL, horizontalSwingOn = true)
+        assertTrue(store.supportsAction(628, extendedState, AcAction.HORIZONTAL_SWING))
+        assertTrue(store.encode(628, extendedState, AcAction.HORIZONTAL_SWING).single().patternMicros.isNotEmpty())
+        assertFalse(app.getDatabasePath(AcSignalStore.DB_FILE_NAME).exists())
     }
 
     // ── 4. Offline signal matching, broadcast operator classification, catalog_v1.db integrity ──

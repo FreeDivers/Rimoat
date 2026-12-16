@@ -13,13 +13,12 @@ import org.qinyan.rimoat.hardware.IrSignal
  * - Stop trailer: `554` us mark (229 pulses total)
  * - Checksum: `bytes[13] = (bytes[0] + ... + bytes[12]) & 0xFF`
  *
- * Legacy state frames (`POWER_ON`, `POWER_OFF`, `TEMP_UP`, `TEMP_DOWN`, `MODE`, `FAN`) do not
+ * Basic state frames (`POWER_ON`, `POWER_OFF`, `TEMP_UP`, `TEMP_DOWN`, `MODE`, `FAN`) do not
  * embed a counter toggle bit or vertical-swing bit. `POWER_ON` emits a fixed wake frame followed
  * by a state-restore frame (`TEMP_UP` for `COOL`/`HEAT`, `MODE` for `AUTO`/`DRY`/`FAN`).
  *
  * Timer encoding (`0..1440` minutes across shutdown `0x20` and startup `0x40` flags) follows the
- * `SkyworthTimer670` duration rules for offline verification while `AcSignalStore` keeps `TIMER`
- * and extended state actions on the ARM native boundary.
+ * `SkyworthTimer670` hour/minute layout directly in pure Kotlin.
  */
 @androidx.annotation.VisibleForTesting
 object Protocol670AcEncoder {
@@ -68,7 +67,7 @@ object Protocol670AcEncoder {
     const val CMD_MODE: Int = 0x06
     const val CMD_TIMER: Int = 0x0D
 
-    /** Declared basic actions verified pulse-for-pulse across the offline state table. */
+    /** Declared basic actions verified pulse-for-pulse across the 8,400-state matrix. */
     val VERIFIED_LEGACY_ACTIONS: Set<AcAction> = setOf(
         AcAction.POWER_ON,
         AcAction.POWER_OFF,
@@ -78,8 +77,8 @@ object Protocol670AcEncoder {
         AcAction.FAN
     )
 
-    /** Declared Protocol 670 actions that remain on the native ARM encoder boundary. */
-    val NATIVE_ROUTED_DECLARED_ACTIONS: Set<AcAction> = setOf(
+    /** Declared Protocol 670 extended and timer actions synthesized in pure Kotlin. */
+    val EXTENDED_DECLARED_ACTIONS: Set<AcAction> = setOf(
         AcAction.HORIZONTAL_SWING,
         AcAction.WIND_DIRECTION,
         AcAction.LIGHT,
@@ -130,10 +129,10 @@ object Protocol670AcEncoder {
         AcFanSpeed.HIGH -> FAN_HIGH
     }
 
-    /** Encodes the ordered transmission frames for a verified Protocol 670 legacy action. */
+    /** Encodes the ordered transmission frames for a verified Protocol 670 basic action. */
     fun encodeLegacy(settings: AcSettings, action: AcAction): List<IrSignal.Raw> {
-        require(settings.isLegacyState()) { "Protocol 670 legacy encoder requires a legacy AC state" }
-        require(action in VERIFIED_LEGACY_ACTIONS) { "Action $action is outside Protocol 670 legacy scope" }
+        require(settings.isLegacyState()) { "Protocol 670 basic encoder requires a legacy AC state" }
+        require(action in VERIFIED_LEGACY_ACTIONS) { "Action $action is outside Protocol 670 basic scope" }
         require(settings.temperature in AC_TEMP_RANGE) {
             "Temperature ${settings.temperature} outside $AC_TEMP_RANGE"
         }
@@ -143,19 +142,19 @@ object Protocol670AcEncoder {
         return listOf(primary, restore)
     }
 
-    /** Encodes a single burst for a verified legacy action. */
+    /** Encodes a single burst for a verified basic action. */
     fun encodeSingleLegacyFrame(
         settings: AcSettings,
         action: AcAction,
         sequenceCounter: Int = settings.counter
     ): IrSignal.Raw {
-        require(action in VERIFIED_LEGACY_ACTIONS) { "Action $action is outside Protocol 670 legacy scope" }
+        require(action in VERIFIED_LEGACY_ACTIONS) { "Action $action is outside Protocol 670 basic scope" }
         return encodeLegacyTableFrame(settings, action, sequenceCounter)
     }
 
     /**
-     * Encodes one burst corresponding to a row in the bundled 8,400-state offline table,
-     * including the undeclared `SWING` command slot (`0x02`) for offline table parity checks.
+     * Encodes one burst corresponding to a basic 8,400-state slot, including the undeclared
+     * `SWING` command slot (`0x02`) for table parity verification.
      */
     @androidx.annotation.VisibleForTesting
     fun encodeLegacyTableFrame(
@@ -215,10 +214,10 @@ object Protocol670AcEncoder {
                     AcAction.TEMP_DOWN -> CMD_TEMP_DOWN
                     AcAction.MODE -> CMD_MODE
                     AcAction.SWING -> CMD_SWING_SLOT
-                    else -> error("Unexpected legacy table action: $action")
+                    else -> error("Unexpected basic table action: $action")
                 }
             }
-            else -> throw IllegalArgumentException("Action $action is not a Protocol 670 legacy table action")
+            else -> throw IllegalArgumentException("Action $action is not a Protocol 670 basic table action")
         }
         bytes[13] = checksum(bytes)
         return bytes

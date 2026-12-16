@@ -52,21 +52,21 @@
 
 Rimoat 采用离线优先的 11 模块分层架构（见 [settings.gradle.kts](settings.gradle.kts)，依赖方向由 `ModuleBoundaryTest` 校验）：
 
-- **核心层**（自底向上单向依赖）：`:core-model`（领域模型与纯业务单测）、`:core-i18n`（多语言资源与本地化封装）、`:core-ir`（内置/USB/串口/音频发射与红外接收学习）、`:core-data`（Room 数据库、码库查询、备份/撤销与命令执行）、`:core-ui`（MD3E 主题、动效原语与通用组件）。
+- **核心层**（自底向上单向依赖）：`:core-model`（领域模型与纯业务单测）、`:core-i18n`（多语言资源与本地化封装）、`:core-ir`（内置/USB/串口/音频发射与红外接收学习）、`:core-data`（Room 数据库、码库查询、纯 Kotlin 参数化空调协议引擎、备份/撤销与命令执行）、`:core-ui`（MD3E 主题、动效原语与通用组件）。
 - **特性层**（仅依赖核心层，彼此隔离）：`:feature-home`（首页、搜索与筛选）、`:feature-control`（通用/空调遥控面板、状态校准与单键修复）、`:feature-pairing`（离线码库匹配与反馈推荐）、`:feature-learning`（自定义红外学习向导）、`:feature-widget`（Jetpack Glance 桌面小组件与配置页）。
-- **应用入口**：`:app`（Koin 依赖图 `AppModules`、`MainActivity`、Navigation 3 导航、设置页、桌面快捷方式、离线资产 `app/src/main/assets/`、原生 `cpp/` 与集成/Roborazzi 测试）。
+- **应用入口**：`:app`（Koin 依赖图 `AppModules`、`MainActivity`、Navigation 3 导航、设置页、桌面快捷方式、离线资产 `app/src/main/assets/` 与集成/Roborazzi 测试）。
 
 遥控器、房间、红外码库与偏好数据 100% 本地离线保存在设备端，无云端账号、无后台统计或数据上传。应用声明的网络（`INTERNET`）与安装（`REQUEST_INSTALL_PACKAGES`）权限仅用于用户在「设置 -> 检查更新」中手动检查并安装 GitHub Releases 新版本（默认仅直连 GitHub 官方地址；仅在直连失败且经用户弹窗明确确认后，才通过展示的第三方代理镜像重试）：
 
 - **Room 数据库（`rimoat.db`，WAL 模式）**：遥控器、回收站、房间与存储元数据的权威存储；旧版 JSON 文件在首次升级时由 `LegacyJsonToRoomMigrator` 原子迁移入库。
-- **离线只读码库资产**：`app/src/main/assets/` 下的 `catalog_v1.db`、`ac_states.db`、`ac_index.json`、`ac_features.json`（其中 `.db` 与 `.so` 经 Git LFS 跟踪）。
+- **离线只读码库资产**：`app/src/main/assets/` 下的 `catalog_v1.db`（经 Git LFS 跟踪）、`ac_index.json` 与 `ac_features.json`，配合 `:core-data` 纯 Kotlin 参数化空调编码引擎离线生成全部 101 套空调协议的基础状态、定时与扩展动作波形。
 - **JSON 与轻量偏好**：外部备份（`RemoteBackup` JSON v2，导出前执行与导入一致的容量与往返校验；另支持 Flipper `.ir` / Pronto Hex / LIRC 导入导出）、导入撤销快照（`migration/before-import.json`）、追加式命令日志（`remote-commands.json` + `.log`）、小组件配置（`widgets.json`）、串口配置（`serial_ir.json`）、学习草稿（`wizard-drafts/`）以及 `SharedPreferences`（外观、冷启动、触控板、发射源与 Android 12 及以下语言）。
 
 详细界面规范与外设协议分别见 [DESIGN.md](DESIGN.md) 与 [docs/USB_IR_PROTOCOLS.md](docs/USB_IR_PROTOCOLS.md)。
 
 ## 构建与验证
 
-构建环境需要 JDK 21、Android SDK（`compileSdk 37.1`、`minSdk 24`、`targetSdk 35`）、NDK `27.2.12479018`、CMake `3.22.1` 及 Git LFS 资产（克隆后执行 `git lfs pull`）。Windows 下可将 `./gradlew` 替换为 `.\gradlew.bat`：
+构建环境需要 JDK 21、Android SDK（`compileSdk 37.1`、`minSdk 24`、`targetSdk 35`）及 Git LFS 资产（克隆后执行 `git lfs pull`）。Windows 下可将 `./gradlew` 替换为 `.\gradlew.bat`：
 
 ```bash
 # 构建 Debug APK
