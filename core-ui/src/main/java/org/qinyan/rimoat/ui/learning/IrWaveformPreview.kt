@@ -46,7 +46,8 @@ fun IrWaveformPreview(
     frequencyHz: Int = 38000,
     modifier: Modifier = Modifier,
     barColor: Color = MaterialTheme.colorScheme.primary,
-    baselineColor: Color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+    baselineColor: Color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+    toggleProtocolBadge: String? = null
 ) {
     if (pulses.isEmpty()) return
 
@@ -149,6 +150,12 @@ fun IrWaveformPreview(
                 WaveformMetric(stringResource(R.string.screen_pulse_count, pulses.size))
                 WaveformMetric(stringResource(R.string.screen_duration_ms, durationText))
                 WaveformMetric(stringResource(R.string.screen_frequency_khz, frequencyKhzText))
+                if (!toggleProtocolBadge.isNullOrBlank()) {
+                    WaveformMetric(
+                        text = toggleProtocolBadge,
+                        highlighted = true
+                    )
+                }
             }
     }
 }
@@ -156,22 +163,35 @@ fun IrWaveformPreview(
 @Composable
 fun IrWaveformPreview(
     signal: IrSignal.Raw,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    toggleProtocolBadge: String? = null
 ) {
     IrWaveformPreview(
         pulses = remember(signal) { signal.patternMicros.toList() },
         frequencyHz = signal.frequencyHz,
-        modifier = modifier
+        modifier = modifier,
+        toggleProtocolBadge = toggleProtocolBadge
     )
 }
 
 @Composable
-private fun WaveformMetric(text: String) {
+private fun WaveformMetric(
+    text: String,
+    highlighted: Boolean = false
+) {
     val inDialog = LocalExpressiveDialogSurface.current
     Surface(
         shape = CircleShape,
-        color = if (inDialog) ExpressiveSurface.dialogCard else MaterialTheme.colorScheme.surfaceContainerHigh,
-        contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+        color = when {
+            highlighted -> MaterialTheme.colorScheme.primaryContainer
+            inDialog -> ExpressiveSurface.dialogCard
+            else -> MaterialTheme.colorScheme.surfaceContainerHigh
+        },
+        contentColor = if (highlighted) {
+            MaterialTheme.colorScheme.onPrimaryContainer
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        }
     ) {
         Text(
             text = text,

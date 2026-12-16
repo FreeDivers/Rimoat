@@ -37,24 +37,24 @@ import androidx.compose.ui.input.key.type
 import org.qinyan.rimoat.ui.theme.Spacing
 import org.qinyan.rimoat.ui.motion.MotionAlertDialog
 
-/** Default queue labels are translated for display; custom key names remain untouched. */
+/** Default queue labels and presets are translated for display; custom key names remain untouched. */
 @Composable
-internal fun WizardKeyItem.displayLabel(): String {
-    return if (builtinLabel != null && key != null) stringResource(defaultLearningLabelRes(key, acAction)) else label
+internal fun WizardKeyItem.displayLabel(): String = when {
+    preset != null -> stringResource(preset.labelRes)
+    builtinLabel != null && key != null -> stringResource(defaultLearningLabelRes(key, acAction))
+    else -> label
 }
 
 internal fun CustomRemoteWizardUiState.suggestedAcAction(context: android.content.Context): AcAction? {
     val item = currentKey ?: return null
-    if (category != DeviceCategory.AC || item.builtinLabel != null || item.acAction != null) return null
+    if (category != DeviceCategory.AC || item.isDefaultTemplateKey || item.acAction != null) return null
     return CustomRemoteWizardViewModel.generateDefaultQueue(ApplianceType.AC).firstOrNull { candidate ->
         val action = candidate.acAction ?: return@firstOrNull false
         val key = candidate.key ?: return@firstOrNull false
         val matches = item.label.equals(context.getString(defaultLearningLabelRes(key, action)), ignoreCase = true) ||
-            item.label.equals(context.getString(action.labelRes), ignoreCase = true) ||
-            (key == ButtonKey.TEMPERATURE_UP && item.label == "+") ||
-            (key == ButtonKey.TEMPERATURE_DOWN && item.label in setOf("-", "−"))
+            item.label.equals(context.getString(action.labelRes), ignoreCase = true)
         matches && keyQueue.none {
-            it.id != item.id && it.acAction == action && (it.capturedSignal != null || it.builtinLabel == null)
+            it.id != item.id && it.acAction == action && (it.capturedSignal != null || !it.isDefaultTemplateKey)
         }
     }?.acAction
 }

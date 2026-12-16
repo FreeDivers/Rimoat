@@ -7,9 +7,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import org.qinyan.rimoat.hardware.IrSignal
 import org.qinyan.rimoat.hardware.IrTransmitterManager
 import org.qinyan.rimoat.hardware.TransmitFailureReason
 import org.qinyan.rimoat.hardware.TransmitLog
@@ -33,6 +33,8 @@ internal class WizardSignalSession(
     private var keyBeforeLearning: WizardKeyItem? = null
     private var testJob: Job? = null
     private var testEpoch = 0
+    private var lastTestedKeyId: String? = null
+    private var testPressIndex = 0
 
     private val feedbackOwner = UUID.randomUUID().toString()
     private val _feedback = MutableStateFlow<TransmitLog?>(null)
@@ -68,9 +70,11 @@ internal class WizardSignalSession(
 
         fun restoreAfterFailure(error: Throwable) {
             if (epoch != learningEpoch) return
-            val timeout = isLearningTimeout(error,
+            val timeout = isLearningTimeout(
+                error,
                 learnerManager?.state?.value ?: LearningState.Idle,
-                learnerManager?.activeLearner?.value?.state?.value ?: LearningState.Idle)
+                learnerManager?.activeLearner?.value?.state?.value ?: LearningState.Idle
+            )
             val retained = timeout && currentKey.capturedSignal != null
             val restored = if (retained) currentKey.copy(status = KeyLearnStatus.CAPTURED) else currentKey
             state.update { current ->
@@ -103,23 +107,73 @@ internal class WizardSignalSession(
                 }
                 val result = lm.startLearning(timeoutSeconds = 30)
                 if (epoch != learningEpoch) return@launch
-                result.fold(onSuccess = { signal ->
+                result.fold(onSuccess = { rawSignal ->
+                    val dual = resolveDualLearnedCapture(rawSignal)
+                    val primary = dual.primarySignal
                     state.update { current ->
                         if (current.step != WizardStep.LEARNING || current.currentKey?.id != currentKey.id) return@update current
-                        val item = currentKey.copy(status = KeyLearnStatus.CAPTURED,
-                            capturedSignal = signal, pulseCount = signal.patternMicros.size,
-                            durationMs = signal.patternMicros.sumOf { kotlin.math.abs(it.toLong()) } / 1000.0)
-                        current.copy(keyQueue = current.keyQueue.map { if (it.id == item.id) item else it },
-                            errorMessage = null, learningNotice = null)
+                        val item = currentKey.copy(
+                            status = KeyLearnStatus.CAPTURED,
+                            capturedSignal = primary,
+                            alternateSignal = dual.alternateSignal,
+                            detectedToggleProtocol = dual.detectedToggle?.protocol?.let(::toggleProtocolShortName),
+                            pulseCount = primary.patternMicros.size,
+                            durationMs = primary.patternMicros.sumOf { kotlin.math.abs(it.toLong()) } / 1000.0
+                        )
+                        current.copy(
+                            keyQueue = current.keyQueue.map { if (it.id == item.id) item else it },
+                            errorMessage = null,
+                            learningNotice = null
+                        )
                     }
+                    lastTestedKeyId = currentKey.id
+                    testPressIndex = 0
                 }, onFailure = ::restoreAfterFailure)
             } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
                 restoreAfterFailure(e)
-            } catch (e: CancellationException) { throw e }
-            catch (e: Exception) {
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
                 restoreAfterFailure(e)
             } finally {
-                if (epoch == learningEpoch) { activeLearningJob = null; keyBeforeLearning = null }
+                if (epoch == learningEpoch) {
+                    activeLearningJob = null
+                    keyBeforeLearning = null
+                }
+            }
+        }
+    }
+
+    /** Captures a single IR frame outside the key queue (used by AC quick-match). */
+    fun captureSingleFrame(
+        timeoutSeconds: Int = 30,
+        onResult: suspend (Result<IrSignal.Raw>) -> Unit
+    ) {
+        cancelCurrentKeyLearning()
+        cancelTest()
+        val epoch = ++learningEpoch
+        activeLearningJob = scope.launch {
+            try {
+                val lm = learnerManager
+                if (lm == null) {
+                    if (epoch == learningEpoch) {
+                        onResult(Result.failure(IllegalStateException("IR receiver unavailable")))
+                    }
+                    return@launch
+                }
+                val result = lm.startLearning(timeoutSeconds = timeoutSeconds)
+                if (epoch != learningEpoch) return@launch
+                onResult(result.map { raw -> resolveDualLearnedCapture(raw).primarySignal })
+            } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+                if (epoch == learningEpoch) onResult(Result.failure(e))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (epoch == learningEpoch) onResult(Result.failure(e))
+            } finally {
+                if (epoch == learningEpoch) {
+                    activeLearningJob = null
+                }
             }
         }
     }
@@ -152,7 +206,15 @@ internal class WizardSignalSession(
 
     fun testTransmitCurrentKey() {
         if (state.value.isTestingTransmit) return
-        val signal = state.value.currentKey?.capturedSignal ?: return
+        val key = state.value.currentKey ?: return
+        val primary = key.capturedSignal ?: return
+        val alternate = key.alternateSignal
+        if (lastTestedKeyId != key.id) {
+            lastTestedKeyId = key.id
+            testPressIndex = 0
+        }
+        val signal = if (alternate != null && (testPressIndex and 1) == 1) alternate else primary
+        testPressIndex++
         val epoch = ++testEpoch
         state.update { it.copy(isTestingTransmit = true) }
         testJob = scope.launch {
@@ -220,5 +282,12 @@ internal class WizardSignalSession(
                 if (epoch == testEpoch) state.update { it.copy(isTestingTransmit = false) }
             }
         }
+    }
+
+    /** Sends an arbitrary trial signal list (used by AC quick-match and catalog fallback). */
+    suspend fun transmitTrialSignals(signals: List<IrSignal>): Result<Boolean> {
+        val tm = transmitterManager
+            ?: return Result.failure(IllegalStateException("IR transmitter unavailable"))
+        return tm.transmitWithReceipt(signals, ownerId = feedbackOwner).map { it.simulated }
     }
 }

@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="learning_ac_scene_cool_26">冷房 26℃ オン</string>
+    <string name="learning_ac_scene_heat_24">暖房 24℃ オン</string>
+    <string name="learning_ac_scene_dry">除湿 オン</string>
+    <string name="learning_ac_scene_sleep_suggestion">おやすみ 27℃ オン</string>
+    <string name="learning_ac_scene_auto_suggestion">自動 オン</string>
+    <string name="learning_ac_scene_fan_suggestion">送風 オン</string>
+    <string name="learning_ac_scene_record_hint">元のリモコンで目標温度とモードを合わせてから、受信部に向けて一括信号を送信してください。</string>
+    <string name="learning_ac_power_off_hint">元のリモコンを受信部に向けて電源オフを押し、専用の停止信号を記録してください。</string>
+    <string name="learning_ac_add_scene">状態シーンを追加</string>
+    <string name="learning_ac_scene_name_label">シーン名（例：冷房 25℃ オン）</string>
+    <string name="learning_ac_scenes_section">状態シーンと電源オフ</string>
+    <string name="learning_ac_match_title">動的エアコンコードを一発検索</string>
+    <string name="learning_ac_match_message">エアコンのリモコンは操作ごとに全状態を一括送信します。元のリモコンを 1 回押して動的コード庫を照合すると、温度や運転モードを自在に操作できます。</string>
+    <string name="learning_ac_match_capture_action">元のリモコンを押して照合</string>
+    <string name="learning_ac_match_skip_to_static">状態シーン学習に進む</string>
+    <string name="learning_ac_match_listening">元のエアコンリモコンを受信部に向けていずれかのボタンを 1 回押してください</string>
+    <string name="learning_ac_match_searching">オフラインコード庫を照合中…</string>
+    <string name="learning_ac_match_found_title">動的エアコンコードを検出しました</string>
+    <string name="learning_ac_match_candidate_summary">一致度 %1$s、%2$s</string>
+    <string name="learning_ac_match_dynamic_protocol">動的プロトコル #%1$d</string>
+    <string name="learning_ac_match_static_catalog">オフラインコードセット</string>
+    <string name="learning_ac_match_adopt">この動的リモコンを採用</string>
+    <string name="learning_ac_match_test">動作テスト</string>
+    <string name="learning_ac_match_no_match">オフラインコード庫に一致する動的エアコンコードが見つかりませんでした。再試行するか、状態シーン学習に進めます。</string>
+    <string name="learning_ac_match_quick_entry">信号でコード照合</string>
+    <string name="learning_key_brightness_up">明るさ +</string>
+    <string name="learning_key_brightness_down">明るさ −</string>
+    <string name="learning_key_color_temp">色温度</string>
+    <string name="learning_key_vacuum_clean_pause">清掃 / 一時停止</string>
+    <string name="learning_key_vacuum_dock">充電に戻る</string>
+    <string name="learning_key_vacuum_spot">スポット清掃</string>
+    <string name="learning_key_vacuum_suction">吸引力</string>
+    <string name="learning_toggle_pair_badge">%1$s トグル復元済</string>
+    <string name="learning_continuous_capture">連続記録</string>
+    <string name="learning_confirm_and_record_next">確定して次を記録</string>
+    <string name="learning_finish_early_preview">残りをスキップして保存 (%1$d)</string>
+    <string name="learning_disconnect_with_learned">赤外線受信機が切断されました。記録済みの %1$d 個のボタンを保存するか、コード庫マッチングに切り替えられます。</string>
+    <string name="learning_no_receiver_guidance">赤外線受信機が接続されていません。対応 USB 受信機を接続するか、オフラインコード庫からリモコンをマッチングしてください。</string>
+    <string name="learning_save_learned_now">記録済みボタンを保存 (%1$d)</string>
+    <string name="learning_switch_to_catalog">コード庫マッチングへ</string>
+    <string name="learning_catalog_fallback_title">オフラインコード庫でマッチング</string>
+    <string name="learning_catalog_fallback_empty">このブランドと種別に対応するオフラインコードが見つかりません。</string>
+</resources>

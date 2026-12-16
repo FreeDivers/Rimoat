@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="learning_ac_scene_cool_26">Cool 26°C On</string>
+    <string name="learning_ac_scene_heat_24">Heat 24°C On</string>
+    <string name="learning_ac_scene_dry">Dry On</string>
+    <string name="learning_ac_scene_sleep_suggestion">Sleep 27°C On</string>
+    <string name="learning_ac_scene_auto_suggestion">Auto On</string>
+    <string name="learning_ac_scene_fan_suggestion">Fan Only On</string>
+    <string name="learning_ac_scene_record_hint">Set the target temperature and mode on the original remote first, then aim at the receiver to send the full state.</string>
+    <string name="learning_ac_power_off_hint">Aim the original remote at the receiver and press Power Off to record the dedicated off command.</string>
+    <string name="learning_ac_add_scene">Add state scene</string>
+    <string name="learning_ac_scene_name_label">Scene name (e.g. Cool 25°C On)</string>
+    <string name="learning_ac_scenes_section">State scenes and power off</string>
+    <string name="learning_ac_match_title">Quick-match dynamic AC library</string>
+    <string name="learning_ac_match_message">AC remotes send a full state packet on every press. Press any button on the original remote once to try matching a dynamic AC protocol with full temperature and mode control.</string>
+    <string name="learning_ac_match_capture_action">Press original remote to match</string>
+    <string name="learning_ac_match_skip_to_static">Use static scene learning</string>
+    <string name="learning_ac_match_listening">Aim the original AC remote at the receiver and press any button once</string>
+    <string name="learning_ac_match_searching">Searching offline AC library…</string>
+    <string name="learning_ac_match_found_title">Dynamic AC library matched</string>
+    <string name="learning_ac_match_candidate_summary">Match %1$s, %2$s</string>
+    <string name="learning_ac_match_dynamic_protocol">Dynamic AC protocol #%1$d</string>
+    <string name="learning_ac_match_static_catalog">Offline catalog code set</string>
+    <string name="learning_ac_match_adopt">Use dynamic AC remote</string>
+    <string name="learning_ac_match_test">Test response</string>
+    <string name="learning_ac_match_no_match">No matching AC protocol was found in the offline library. You can retry capture or continue with static state scene learning.</string>
+    <string name="learning_ac_match_quick_entry">Quick-match library</string>
+    <string name="learning_key_brightness_up">Brightness +</string>
+    <string name="learning_key_brightness_down">Brightness −</string>
+    <string name="learning_key_color_temp">Color temp</string>
+    <string name="learning_key_vacuum_clean_pause">Clean / pause</string>
+    <string name="learning_key_vacuum_dock">Return to dock</string>
+    <string name="learning_key_vacuum_spot">Spot clean</string>
+    <string name="learning_key_vacuum_suction">Suction level</string>
+    <string name="learning_toggle_pair_badge">%1$s dual-state</string>
+    <string name="learning_continuous_capture">Auto-listen next</string>
+    <string name="learning_confirm_and_record_next">Confirm &amp; record next</string>
+    <string name="learning_finish_early_preview">Skip remaining &amp; preview (%1$d)</string>
+    <string name="learning_disconnect_with_learned">Receiver disconnected. Save your %1$d learned buttons now, or switch to offline catalog matching.</string>
+    <string name="learning_no_receiver_guidance">No IR receiver connected. Attach a supported USB IR receiver to record signals, or switch to offline catalog matching.</string>
+    <string name="learning_save_learned_now">Save learned buttons (%1$d)</string>
+    <string name="learning_switch_to_catalog">Switch to catalog matching</string>
+    <string name="learning_catalog_fallback_title">Match from offline catalog</string>
+    <string name="learning_catalog_fallback_empty">No offline code sets are available for this brand and type.</string>
+</resources>

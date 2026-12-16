@@ -1,6 +1,7 @@
 package org.qinyan.rimoat.ui.learning
 
 import androidx.compose.runtime.Composable
+import org.qinyan.rimoat.data.db.IrBrand
 import org.qinyan.rimoat.i18n.asString
 import org.qinyan.rimoat.i18n.displayText
 import org.qinyan.rimoat.ui.screens.RemoteBrandPickerContent
@@ -10,7 +11,8 @@ internal fun WizardBrandPicker(
     viewModel: CustomRemoteWizardViewModel,
     state: CustomRemoteWizardUiState,
     wide: Boolean,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onCatalogBrandChosen: ((IrBrand) -> Unit)? = null
 ) {
     val currentBrandText = state.catalogBrand?.displayText?.asString() ?: state.brand.trim()
     RemoteBrandPickerContent(
@@ -19,11 +21,17 @@ internal fun WizardBrandPicker(
         wide = wide,
         loadBrands = viewModel::brandsFor,
         onSelectCatalogBrand = { brand ->
-            viewModel.selectCatalogBrand(brand)
-            onBack()
+            if (onCatalogBrandChosen != null) {
+                onCatalogBrandChosen(brand)
+            } else {
+                viewModel.selectCatalogBrand(brand)
+                onBack()
+            }
         },
         onApplyCustomBrand = { brand ->
-            viewModel.setBrand(brand)
+            if (onCatalogBrandChosen == null) {
+                viewModel.setBrand(brand)
+            }
             onBack()
         },
         onBack = onBack

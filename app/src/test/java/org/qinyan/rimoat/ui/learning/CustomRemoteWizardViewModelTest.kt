@@ -109,7 +109,14 @@ class CustomRemoteWizardViewModelTest {
 
         viewModel.setCategory(DeviceCategory.AC)
         assertEquals(DeviceCategory.AC, viewModel.uiState.value.category)
-        assertTrue(viewModel.uiState.value.keyQueue.any { it.key == ButtonKey.SWING })
+        assertTrue(viewModel.uiState.value.keyQueue.any { it.key == ButtonKey.POWER_OFF && it.acAction == AcAction.POWER_OFF })
+        assertEquals(
+            listOf(WizardKeyPreset.AC_SCENE_COOL_26, WizardKeyPreset.AC_SCENE_HEAT_24, WizardKeyPreset.AC_SCENE_DRY),
+            viewModel.uiState.value.keyQueue.mapNotNull { it.preset }
+        )
+        assertTrue(viewModel.uiState.value.keyQueue.none {
+            it.key in setOf(ButtonKey.TEMPERATURE_UP, ButtonKey.TEMPERATURE_DOWN, ButtonKey.MODE, ButtonKey.FAN_SPEED, ButtonKey.SWING)
+        })
 
         viewModel.setCategory(DeviceCategory.FAN)
         assertEquals(DeviceCategory.FAN, viewModel.uiState.value.category)
@@ -676,9 +683,10 @@ class CustomRemoteWizardViewModelTest {
         assertEquals(powerSignal, state.keyQueue[0].capturedSignal)
         assertEquals(volumeSignal, state.keyQueue[1].capturedSignal)
         assertEquals("Bedtime", state.keyQueue[2].label)
-        assertEquals(9, state.keyQueue.size)
+        assertEquals(7, state.keyQueue.size)
         assertEquals(null, state.keyQueue[0].acAction)
-        assertEquals(6, state.keyQueue.count { it.acAction != null })
+        assertEquals(1, state.keyQueue.count { it.acAction == AcAction.POWER_OFF })
+        assertEquals(3, state.keyQueue.count { it.preset?.isAcScene == true })
         assertTrue(state.keyQueue.none { it.key == ButtonKey.MUTE })
 
         var saved: RemoteProfile? = null
@@ -724,8 +732,10 @@ class CustomRemoteWizardViewModelTest {
         assertEquals(ApplianceType.AC, state.templateApplianceType)
         assertEquals(0, state.learnedCount)
         assertEquals(0, state.currentIndex)
-        assertEquals(6, state.keyQueue.size)
-        assertTrue(state.keyQueue.all { it.status == KeyLearnStatus.PENDING && it.capturedSignal == null && it.acAction != null })
+        assertEquals(4, state.keyQueue.size)
+        assertTrue(state.keyQueue.all { it.status == KeyLearnStatus.PENDING && it.capturedSignal == null })
+        assertEquals(3, state.keyQueue.count { it.preset?.isAcScene == true })
+        assertEquals(1, state.keyQueue.count { it.acAction == AcAction.POWER_OFF })
         assertEquals("Bedroom", state.remoteName)
     }
 
@@ -745,29 +755,48 @@ class CustomRemoteWizardViewModelTest {
         ApplianceType.entries.forEach { type ->
             val queue = CustomRemoteWizardViewModel.generateDefaultQueue(type)
             assertTrue(queue.isNotEmpty())
-            assertEquals(queue.size, queue.map { it.key to it.acAction }.distinct().size)
+            assertEquals(queue.size, queue.map { Triple(it.key, it.acAction, it.preset) }.distinct().size)
             queue.forEach { item ->
-                val key = requireNotNull(item.key)
-                assertEquals(key.name, item.label)
-                assertEquals(key.name, item.builtinLabel)
+                if (item.preset != null) {
+                    assertEquals(null, item.key)
+                    assertEquals(null, item.builtinLabel)
+                    assertEquals(null, item.acAction)
+                    assertEquals(item.preset!!.name, item.label)
+                } else {
+                    val key = requireNotNull(item.key)
+                    assertEquals(key.name, item.label)
+                    assertEquals(key.name, item.builtinLabel)
+                }
             }
         }
     }
 
-    @Test fun acTemplateSavesLearnedSignalsWithTheirStandardActions() {
+    @Test fun acTemplateSavesStateSceneSnapshotsAndDedicatedPowerOff() {
         val vm = tracked(CustomRemoteWizardViewModel(learnerManager = learnerManager, initialCategory = DeviceCategory.AC))
         vm.setRemoteName("Bedroom")
         assertTrue(vm.proceedToLearning())
-        val actions = listOf(AcAction.POWER_ON, AcAction.TEMP_UP, AcAction.TEMP_DOWN, AcAction.MODE, AcAction.FAN, AcAction.SWING)
-        assertEquals(actions, vm.uiState.value.keyQueue.map { it.acAction })
-        val signals = actions.map { learnCurrentKey(vm) }
+        assertEquals(
+            listOf(WizardKeyPreset.AC_SCENE_COOL_26, WizardKeyPreset.AC_SCENE_HEAT_24, WizardKeyPreset.AC_SCENE_DRY, null),
+            vm.uiState.value.keyQueue.map { it.preset }
+        )
+        assertEquals(
+            listOf(null, null, null, AcAction.POWER_OFF),
+            vm.uiState.value.keyQueue.map { it.acAction }
+        )
+        val signals = vm.uiState.value.keyQueue.indices.map { learnCurrentKey(vm) }
         var saved: RemoteProfile? = null
         vm.saveRemote { saved = it }
         assertTrue(awaitCondition { saved != null })
         assertTrue(saved!!.useStaticAcButtons)
-        assertEquals(actions, saved!!.buttons.map { it.acAction })
+        assertEquals(listOf(null, null, null, AcAction.POWER_OFF), saved!!.buttons.map { it.acAction })
         assertEquals(signals.map { it.patternMicros.toList() }, saved!!.buttons.map { it.rawPattern })
-        assertTrue(saved!!.buttons.all { it.isLearned && it.key != null && it.builtinLabel == it.key?.name })
+        val sceneButtons = saved!!.buttons.take(3)
+        assertTrue(sceneButtons.all { it.isLearned && it.key == null && it.builtinLabel == null && it.label.isNotBlank() })
+        val offButton = saved!!.buttons.last()
+        assertTrue(offButton.isLearned)
+        assertEquals(ButtonKey.POWER_OFF, offButton.key)
+        assertEquals(ButtonKey.POWER_OFF.name, offButton.builtinLabel)
+        assertEquals(AcAction.POWER_OFF, offButton.acAction)
     }
 
     @Test fun defaultDirectionKeysKeepACompleteDpadAfterSaving() {
@@ -809,27 +838,27 @@ class CustomRemoteWizardViewModelTest {
 
     @Test fun customStandardActionBindingIsExplicitAndDoesNotDuplicateTheSlot() {
         val vm = tracked(CustomRemoteWizardViewModel(learnerManager = learnerManager, initialCategory = DeviceCategory.AC))
-        vm.addCustomKey("+")
+        vm.addCustomKey("Shutdown")
         val custom = vm.uiState.value.keyQueue.last()
         assertEquals(null, custom.acAction)
         assertEquals(null, custom.key)
-        assertTrue(vm.bindCustomKeyToAcAction(custom.id, AcAction.TEMP_UP))
-        assertEquals(6, vm.uiState.value.keyQueue.size)
-        val bound = vm.uiState.value.keyQueue.single { it.acAction == AcAction.TEMP_UP }
+        assertTrue(vm.bindCustomKeyToAcAction(custom.id, AcAction.POWER_OFF))
+        assertEquals(4, vm.uiState.value.keyQueue.size)
+        val bound = vm.uiState.value.keyQueue.single { it.acAction == AcAction.POWER_OFF }
         assertEquals(custom.id, bound.id)
-        assertEquals("+", bound.label)
+        assertEquals("Shutdown", bound.label)
         assertEquals(null, bound.builtinLabel)
-        assertEquals(ButtonKey.TEMPERATURE_UP, bound.key)
+        assertEquals(ButtonKey.POWER_OFF, bound.key)
         vm.setRemoteName("Custom AC")
         assertTrue(vm.proceedToLearning())
         vm.selectKey(vm.uiState.value.keyQueue.indexOf(bound))
         val signal = learnCurrentKey(vm)
-        vm.addCustomKey("Another +")
+        vm.addCustomKey("Another Shutdown")
         val other = vm.uiState.value.keyQueue.last()
-        assertFalse(vm.bindCustomKeyToAcAction(other.id, AcAction.TEMP_UP))
-        assertEquals(1, vm.uiState.value.keyQueue.count { it.acAction == AcAction.TEMP_UP })
+        assertFalse(vm.bindCustomKeyToAcAction(other.id, AcAction.POWER_OFF))
+        assertEquals(1, vm.uiState.value.keyQueue.count { it.acAction == AcAction.POWER_OFF })
         assertEquals(null, vm.uiState.value.keyQueue.last().acAction)
-        assertEquals(signal, vm.uiState.value.keyQueue.single { it.acAction == AcAction.TEMP_UP }.capturedSignal)
+        assertEquals(signal, vm.uiState.value.keyQueue.single { it.acAction == AcAction.POWER_OFF }.capturedSignal)
     }
 
     @Test fun customActionBindingThroughAddKeepsTheUserNameWhenSaved() {

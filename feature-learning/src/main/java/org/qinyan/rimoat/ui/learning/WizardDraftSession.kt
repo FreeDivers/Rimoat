@@ -6,6 +6,8 @@ import org.qinyan.rimoat.i18n.toAppError
 import org.qinyan.rimoat.i18n.wrapped
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.SavedStateHandle
+import org.qinyan.rimoat.data.AcAction
+import org.qinyan.rimoat.data.ButtonKey
 import org.qinyan.rimoat.data.DeviceCategory
 import org.qinyan.rimoat.data.ApplianceType
 import org.qinyan.rimoat.data.LegacyRemoteMigration
@@ -39,6 +41,7 @@ private data class WizardDraftSnapshot(
     val category: DeviceCategory,
     val keyQueue: List<WizardKeyItem>,
     val currentIndex: Int,
+    val continuousCapture: Boolean = false,
     val applianceType: ApplianceType?,
     val templateApplianceType: ApplianceType?,
     val keySchemaVersion: Int,
@@ -58,9 +61,19 @@ private fun CustomRemoteWizardUiState.toDraftSnapshot(): WizardDraftSnapshot = W
     category = category,
     keyQueue = keyQueue,
     currentIndex = currentIndex,
+    continuousCapture = continuousCapture,
     applianceType = applianceType,
     templateApplianceType = templateApplianceType,
     keySchemaVersion = keySchemaVersion
+)
+
+private val LEGACY_SCHEMA0_AC_ACTIONS: List<Pair<ButtonKey, AcAction>> = listOf(
+    ButtonKey.POWER to AcAction.POWER_ON,
+    ButtonKey.TEMPERATURE_UP to AcAction.TEMP_UP,
+    ButtonKey.TEMPERATURE_DOWN to AcAction.TEMP_DOWN,
+    ButtonKey.MODE to AcAction.MODE,
+    ButtonKey.FAN_SPEED to AcAction.FAN,
+    ButtonKey.SWING to AcAction.SWING
 )
 
 private fun normalizeRestored(state: CustomRemoteWizardUiState): CustomRemoteWizardUiState {
@@ -75,16 +88,26 @@ private fun normalizeRestored(state: CustomRemoteWizardUiState): CustomRemoteWiz
         )
     }
     val defaults = WizardKeyTemplates.generateDefaultQueue(state.selectedApplianceType)
+    val builtinKeys = normalizedQueue.filter { it.builtinLabel != null }.map { it.key }
+    val matchesLegacyAcTemplate = state.keySchemaVersion == 0 &&
+        state.selectedApplianceType == ApplianceType.AC &&
+        builtinKeys == LEGACY_SCHEMA0_AC_ACTIONS.map { it.first }
     val template = state.templateApplianceType ?: state.selectedApplianceType.takeIf {
         state.keySchemaVersion == 0 &&
-            normalizedQueue.filter { it.builtinLabel != null }.map { it.key } == defaults.map { it.key }
+            (matchesLegacyAcTemplate || builtinKeys == defaults.map { it.key })
     }
-    val actionsByKey = defaults.associate { it.key to it.acAction }
+    val actionsByKey = if (matchesLegacyAcTemplate) {
+        LEGACY_SCHEMA0_AC_ACTIONS.toMap()
+    } else {
+        defaults.associate { it.key to it.acAction }
+    }
     return state.copy(
         isSaving = false,
         isTestingTransmit = false,
         isRestoring = false,
         pendingApplianceType = null,
+        acQuickMatch = null,
+        catalogFallback = null,
         templateApplianceType = template,
         keySchemaVersion = 1,
         keyQueue = normalizedQueue.map { item ->

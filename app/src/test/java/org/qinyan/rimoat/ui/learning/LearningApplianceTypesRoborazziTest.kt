@@ -61,6 +61,9 @@ class LearningApplianceTypesRoborazziTest {
         ApplianceType.LIGHT to R.string.screen_category_light,
         ApplianceType.STREAMING_BOX to R.string.screen_category_streaming_box,
         ApplianceType.IPTV to R.string.screen_category_iptv,
+        ApplianceType.AIR_PURIFIER to R.string.screen_category_air_purifier,
+        ApplianceType.WATER_HEATER to R.string.screen_category_water_heater,
+        ApplianceType.ROBOT_VACUUM to R.string.screen_category_robot_vacuum,
         ApplianceType.CUSTOM to R.string.screen_category_custom
     )
 
@@ -183,14 +186,17 @@ class LearningApplianceTypesRoborazziTest {
         AppStrings.initialize(app)
         val catalog = IrDatabaseRepository(app)
         val categories = catalog.getCategories()
-        val types = ApplianceType.entries.filter { it != ApplianceType.CUSTOM }
-        assertEquals(categories.map { it.code }.toSet(), types.map { it.catalogCode }.toSet())
+        val catalogCodes = categories.map { it.code }.toSet()
+        val types = ApplianceType.entries.filter { it.catalogCode in catalogCodes }
+        assertEquals(catalogCodes, types.map { it.catalogCode }.toSet())
         val vm = CustomRemoteWizardViewModel(brandLibrary = catalog).also { store.put("brands", it) }
         types.forEach { type ->
             val category = categories.single { it.code == type.catalogCode }
             val expected = catalog.getBrandsForCategory(category.id).distinctBy { it.nameCn to it.nameEn }
             assertTrue(expected.isNotEmpty())
             assertEquals(expected, vm.brandsFor(type))
+        }
+        ApplianceType.entries.forEach { type ->
             val profile = RemoteProfile("learned", "Remote", category = type.category, applianceType = type)
             val restored = Json.decodeFromString<RemoteProfile>(Json.encodeToString(profile))
             assertSame(getCategoryIcon(type.catalogCode), getCategoryIcon(restored))
@@ -291,9 +297,14 @@ class LearningApplianceTypesRoborazziTest {
                 assertEquals(retained, newQueue.take(retained.size))
                 assertEquals(1, vm.uiState.value.learnedCount)
                 assertTrue(newQueue.none { it.key == ButtonKey.VOLUME_UP })
-                assertTrue(defaults.all { expected -> newQueue.any { it.acAction == expected.acAction } })
+                assertTrue(defaults.all { expected ->
+                    newQueue.any { it.acAction == expected.acAction && it.preset == expected.preset }
+                })
             } else {
-                assertEquals(defaults.map { it.key to it.acAction }, newQueue.map { it.key to it.acAction })
+                assertEquals(
+                    defaults.map { Triple(it.key, it.acAction, it.preset) },
+                    newQueue.map { Triple(it.key, it.acAction, it.preset) }
+                )
                 assertTrue(newQueue.all { it.status == KeyLearnStatus.PENDING && it.capturedSignal == null })
                 assertEquals(0, vm.uiState.value.learnedCount)
                 assertTrue(newQueue.none { it.id in expectedQueue.map(WizardKeyItem::id) })
@@ -318,8 +329,8 @@ class LearningApplianceTypesRoborazziTest {
         compose.waitForIdle()
     }
 
-    @Test fun customPlusKeyCanBecomeTheStandardTemperatureControl() {
-        assignmentFlow("assign_light", assign = true, customLabel = "+")
+    @Test fun customPowerOffKeyCanBecomeTheDedicatedAcPowerOffControl() {
+        assignmentFlow("assign_light", assign = true)
     }
 
     @Test fun customKeyCanRemainIndependentAfterTheAssignmentPrompt() {
@@ -344,7 +355,7 @@ class LearningApplianceTypesRoborazziTest {
         pureBlack: Boolean = false,
         dynamic: Boolean = false,
         assign: Boolean,
-        customLabel: String = app.getString(ButtonKey.TEMPERATURE_UP.labelRes)
+        customLabel: String = app.getString(ButtonKey.POWER_OFF.labelRes)
     ) {
         AppStrings.initialize(app)
         val learner = IrLearnerManager(context = null)
@@ -367,7 +378,7 @@ class LearningApplianceTypesRoborazziTest {
             capture("${screenshot}_before")
             compose.onNodeWithText(app.getString(R.string.screen_record_signal)).performTouchInput { click() }
             compose.onNodeWithTag("wizard_assign_ac_key_dialog").assertExists()
-            compose.onNodeWithText(app.getString(R.string.wizard_assign_ac_key_title, app.getString(AcAction.TEMP_UP.labelRes)))
+            compose.onNodeWithText(app.getString(R.string.wizard_assign_ac_key_title, app.getString(AcAction.POWER_OFF.labelRes)))
                 .assertIsDisplayed()
             assertNull(vm.uiState.value.currentKey?.acAction)
             assertEquals(KeyLearnStatus.PENDING, vm.uiState.value.currentKey?.status)
@@ -385,10 +396,10 @@ class LearningApplianceTypesRoborazziTest {
             assertEquals(customId, learned.id)
             assertEquals(customLabel, learned.label)
             assertNull(learned.builtinLabel)
-            assertEquals(if (assign) AcAction.TEMP_UP else null, learned.acAction)
-            assertEquals(if (assign) ButtonKey.TEMPERATURE_UP else null, learned.key)
-            assertEquals(1, vm.uiState.value.keyQueue.count { it.acAction == AcAction.TEMP_UP })
-            val standardKey = vm.uiState.value.keyQueue.single { it.acAction == AcAction.TEMP_UP }
+            assertEquals(if (assign) AcAction.POWER_OFF else null, learned.acAction)
+            assertEquals(if (assign) ButtonKey.POWER_OFF else null, learned.key)
+            assertEquals(1, vm.uiState.value.keyQueue.count { it.acAction == AcAction.POWER_OFF })
+            val standardKey = vm.uiState.value.keyQueue.single { it.acAction == AcAction.POWER_OFF }
             if (assign) assertEquals(customId, standardKey.id) else assertNotEquals(customId, standardKey.id)
             assertEquals(signal.frequencyHz, learned.capturedSignal?.frequencyHz)
             assertArrayEquals(signal.patternMicros, learned.capturedSignal?.patternMicros)

@@ -334,7 +334,7 @@ class AdversarialUiWorkflowTest {
 
         // Rapid cycling through all categories
         val sequence = listOf(
-            DeviceCategory.AC to 6,
+            DeviceCategory.AC to 4,
             DeviceCategory.FAN to 5,
             DeviceCategory.PROJECTOR to 10,
             DeviceCategory.AUDIO to 8,

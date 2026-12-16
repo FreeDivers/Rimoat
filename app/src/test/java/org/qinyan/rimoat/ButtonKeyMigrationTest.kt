@@ -21,17 +21,33 @@ class ButtonKeyMigrationTest {
 
     @Test fun allChineseDefaultQueuesReceiveStableKeysWithoutChangingLegacyFields() {
         for (type in ApplianceType.entries) {
-            val buttons = CustomRemoteWizardViewModel.generateDefaultQueue(type).mapIndexed { index, item ->
+            val queue = CustomRemoteWizardViewModel.generateDefaultQueue(type)
+            val buttons = queue.mapIndexed { index, item ->
                 RemoteButton("key_$index", item.label, iconName = item.iconName, builtinLabel = item.builtinLabel,
                     rawPattern = listOf(9000, 4500, 560), isLearned = true)
             }
             val result = migrate(*buttons.toTypedArray())
             assertEquals(LegacyRemoteMigration.KEY_SCHEMA_VERSION, result.keySchemaVersion)
-            result.buttons.zip(buttons).forEach { (actual, before) ->
-                assertNotNull("$type: ${before.label}", actual.key)
-                assertEquals(before, actual.copy(key = null))
+            queue.indices.forEach { index ->
+                val item = queue[index]
+                val before = buttons[index]
+                val actual = result.buttons[index]
+                if (item.preset != null) {
+                    assertNull("$type preset ${item.preset} should stay custom without a legacy ButtonKey", actual.key)
+                    assertEquals(before, actual)
+                } else {
+                    assertNotNull("$type: ${before.label}", actual.key)
+                    assertEquals(item.key, actual.key)
+                    assertEquals(before, actual.copy(key = null))
+                }
             }
         }
+        val acQueue = CustomRemoteWizardViewModel.generateDefaultQueue(ApplianceType.AC)
+        assertTrue(acQueue.any { it.key == ButtonKey.POWER_OFF && it.acAction == AcAction.POWER_OFF })
+        assertTrue(acQueue.any { it.preset?.isAcScene == true })
+        assertTrue(acQueue.none {
+            it.key in setOf(ButtonKey.TEMPERATURE_UP, ButtonKey.TEMPERATURE_DOWN, ButtonKey.MODE, ButtonKey.FAN_SPEED, ButtonKey.SWING)
+        })
     }
 
     @Test fun englishCustomNamesRequireExactMatchesAndNeverUseMisleadingIdsOrIcons() {
