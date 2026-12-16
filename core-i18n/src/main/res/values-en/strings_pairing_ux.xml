@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="pairing_auto_advanced_notice">
+        <item quantity="one">Excluded %1$d unresponsive code set and switched to the next candidate</item>
+        <item quantity="other">Excluded %1$d unresponsive code sets and switched to the next candidate</item>
+    </plurals>
+    <string name="pairing_scheme_group_active">Active candidates (%1$d)</string>
+    <string name="pairing_scheme_group_excluded">Excluded schemes (%1$d)</string>
+    <string name="pairing_converged_title">Matching code set confirmed</string>
+    <plurals name="pairing_converged_subtitle">
+        <item quantity="one">%1$d button verified effective. Ready to save.</item>
+        <item quantity="other">%1$d buttons verified effective. Ready to save.</item>
+    </plurals>
+    <string name="pairing_brand_filter_all">All</string>
+    <string name="pairing_brand_filter_broadcast">Regional TV</string>
+    <string name="pairing_brand_filter_hardware">Device brands</string>
+    <string name="pairing_capture_match_title">Match from original remote</string>
+    <string name="pairing_capture_match_subtitle_all">Press any key on the original remote to search the offline catalog</string>
+    <string name="pairing_capture_match_subtitle_category">Press a key on the original remote to search %1$s codes</string>
+    <string name="pairing_capture_match_listening_hint">Aim the original remote at the IR receiver and press a button once.</string>
+    <string name="pairing_capture_match_searching">Searching offline catalog...</string>
+    <string name="pairing_capture_match_no_match">No matching code set found. Try pressing another button on the original remote.</string>
+    <string name="pairing_capture_match_timeout">No infrared signal received in time. Aim closer and retry.</string>
+    <string name="pairing_capture_match_demo_blocked">Physical IR receiver hardware is required to match from an original remote.</string>
+    <plurals name="pairing_capture_matched_candidates">
+        <item quantity="one">Matched %1$d candidate from captured signal</item>
+        <item quantity="other">Matched %1$d candidates from captured signal</item>
+    </plurals>
+</resources>

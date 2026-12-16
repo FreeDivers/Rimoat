@@ -716,12 +716,12 @@ class PairingMatchQualityEvaluationTest {
                 val cache = PairingModelCache(catalog)
                 val prepared = cache.prepare(remotes.first(), remotes)
                 assertTrue(
-                    "Stateful AC brand ${brand.nameEn} must stay outside static PairingSignalGroups",
-                    cache.allSignalGroups.isEmpty()
+                    "Stateful AC brand ${brand.nameEn} should index initial-trial AC signal groups",
+                    cache.allSignalGroups.isNotEmpty()
                 )
                 assertTrue(
-                    "Stateful AC brand ${brand.nameEn} must have empty static distinguishingKeys",
-                    prepared.distinguishingKeys.isEmpty()
+                    "Stateful AC brand ${brand.nameEn} should rank distinguishing AC trial keys when protocols differ",
+                    remotes.size <= 1 || prepared.distinguishingKeys.isNotEmpty()
                 )
 
                 for (remote in remotes) {

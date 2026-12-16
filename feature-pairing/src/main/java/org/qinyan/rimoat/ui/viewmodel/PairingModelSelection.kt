@@ -42,6 +42,9 @@ internal class PairingModelSelection(
     private val isSelectingBrand: Boolean get() = pendingBrandKey != null
     val busy: Boolean get() = isSwitchingModel || isSelectingBrand
 
+    fun initialAcTrialSignalKey(remoteId: String, buttonId: String): AcInitialTrialSignalKey? =
+        modelCache.initialAcTrialSignalKey(remoteId, buttonId)
+
     fun isPending(brandKey: String) = pendingBrandKey == brandKey
 
     fun reset() {
@@ -86,9 +89,30 @@ internal class PairingModelSelection(
         uiState.update { it.copy(isLoading = false, error = mapped.message, errorAction = mapped.action) }
     }
 
-    fun applySessionFeedback(pendingNoResponseButton: RemoteButton? = uiState.value.pendingNoResponseButton) {
+    private fun findBestActiveCandidateIndex(
+        remotes: List<IrRemoteModel>,
+        currentIndex: Int,
+        activeIds: Set<String>,
+        matchCounts: Map<String, Int>
+    ): Int? {
+        val activeIndices = remotes.indices.filter { remotes[it].remoteId in activeIds }
+        if (activeIndices.isEmpty()) return null
+        val bestMatch = activeIndices.maxOf { matchCounts[remotes[it].remoteId] ?: 0 }
+        val preferred = activeIndices.filter { (matchCounts[remotes[it].remoteId] ?: 0) == bestMatch }
+        return preferred.firstOrNull { it > currentIndex } ?: preferred.first()
+    }
+
+    fun applySessionFeedback(
+        pendingNoResponseButton: RemoteButton? = uiState.value.pendingNoResponseButton,
+        autoAdvanceIfExcluded: Boolean = false
+    ) {
+        val previousActiveIds = uiState.value.activeCandidateIds
+        var autoAdvanceTarget: Pair<Int, PairingAutoAdvanceNotice>? = null
         uiState.update { state ->
-            val currentModel = state.currentRemote ?: return@update state.copy(pendingNoResponseButton = null)
+            val currentModel = state.currentRemote ?: return@update state.copy(
+                pendingNoResponseButton = null,
+                autoAdvanceNotice = null
+            )
             val allKeys = mergeModelPairingButtons(
                 state.primaryTestKey,
                 state.secondaryTestKey,
@@ -103,8 +127,42 @@ internal class PairingModelSelection(
                 loadedButtonsByRemote = modelCache.loadedButtons,
                 signalGroupsByRemote = modelCache.allSignalGroups
             )
-            val validPending = pendingNoResponseButton?.takeIf { btn ->
-                eval.observations[btn.id]?.result == PairingResult.INVALID
+            val shouldAutoAdvance = autoAdvanceIfExcluded &&
+                pendingNoResponseButton != null &&
+                state.remotes.size > 1 &&
+                currentModel.remoteId !in eval.activeCandidateIds &&
+                eval.activeCandidateIds.isNotEmpty()
+            val targetIndex = if (shouldAutoAdvance) {
+                findBestActiveCandidateIndex(
+                    remotes = state.remotes,
+                    currentIndex = state.currentRemoteIndex,
+                    activeIds = eval.activeCandidateIds,
+                    matchCounts = eval.candidateMatchCounts
+                )
+            } else {
+                null
+            }
+            val targetAndNotice = if (targetIndex != null && targetIndex != state.currentRemoteIndex) {
+                val previousPool = if (previousActiveIds.isEmpty()) {
+                    state.remotes.map { it.remoteId }.toSet()
+                } else {
+                    previousActiveIds
+                }
+                val eliminatedCount = (previousPool - eval.activeCandidateIds).size.coerceAtLeast(1)
+                targetIndex to PairingAutoAdvanceNotice(
+                    fromSchemeNumber = state.currentRemoteIndex + 1,
+                    eliminatedCount = eliminatedCount
+                )
+            } else {
+                null
+            }
+            autoAdvanceTarget = targetAndNotice
+            val validPending = if (targetAndNotice != null) {
+                null
+            } else {
+                pendingNoResponseButton?.takeIf { btn ->
+                    eval.observations[btn.id]?.result == PairingResult.INVALID
+                }
             }
             state.copy(
                 verifiedFunctions = eval.verifiedFunctions,
@@ -116,9 +174,13 @@ internal class PairingModelSelection(
                 candidateMismatchCounts = eval.candidateMismatchCounts,
                 candidateStatus = eval.candidateStatus,
                 pendingNoResponseButton = validPending,
+                autoAdvanceNotice = targetAndNotice?.second,
                 canUndoFeedback = eval.canUndoFeedback,
                 canRestoreCandidates = eval.canRestoreCandidates
             )
+        }
+        autoAdvanceTarget?.let { (targetIndex, notice) ->
+            updateModelIndex(targetIndex, preserveAutoAdvanceNotice = notice)
         }
     }
 
@@ -184,9 +246,90 @@ internal class PairingModelSelection(
                         candidateMismatchCounts = eval.candidateMismatchCounts,
                         candidateStatus = eval.candidateStatus,
                         pendingNoResponseButton = null,
+                        autoAdvanceNotice = null,
                         canUndoFeedback = eval.canUndoFeedback,
                         canRestoreCandidates = eval.canRestoreCandidates,
                         acTrialState = acTrial,
+                        isCaptureMatchedSession = false,
+                        captureMatchReturnStep = null,
+                        testedButton = null,
+                        canConfirmTest = false,
+                        isLoading = false,
+                        error = null,
+                        errorAction = null
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (epoch == loadEpoch) loadFailed(e, retry)
+            }
+        }
+    }
+
+    fun selectCapturedCandidates(
+        category: IrCategory,
+        brand: IrBrand,
+        remotes: List<IrRemoteModel>,
+        returnStep: AddRemoteStep,
+        retry: () -> Unit
+    ) {
+        if (remotes.isEmpty()) return
+        val targetKey = progressStore.brandKey(category.id, brand.brandIdx)
+        val epoch = beginLoading()
+        modelCache.clear()
+        progressStore.clearBrandSession(category.id, brand.brandIdx)
+        progressStore.progress = progressStore.progress.copy(
+            brands = progressStore.progress.brands - targetKey
+        )
+        pendingBrandKey = targetKey
+        loadJob = scope.launch {
+            try {
+                val firstRemote = remotes.first()
+                val prepared = modelCache.prepare(firstRemote, remotes)
+                val (primaryKey, secondaryKey, previewKeys) = prepared
+                val defaultName = UiText.resource(R.string.screen_default_remote_name, brand.displayText, category.displayText)
+                val allKeys = mergeModelPairingButtons(primaryKey, secondaryKey, previewKeys)
+                prepareAcTrial(firstRemote, allKeys)
+                if (epoch != loadEpoch) return@launch
+                val eval = progressStore.evaluateSession(
+                    categoryId = category.id,
+                    brandIdx = brand.brandIdx,
+                    remotes = remotes,
+                    currentRemoteId = firstRemote.remoteId,
+                    currentButtons = allKeys,
+                    loadedButtonsByRemote = modelCache.loadedButtons,
+                    signalGroupsByRemote = modelCache.allSignalGroups
+                )
+                val acTrial = currentAcTrialState(firstRemote, allKeys)
+                finishLoading()
+                uiState.update {
+                    it.copy(
+                        step = AddRemoteStep.WIZARD,
+                        selectedCategory = category,
+                        selectedBrand = brand,
+                        remotes = remotes,
+                        currentRemoteIndex = 0,
+                        primaryTestKey = primaryKey,
+                        secondaryTestKey = secondaryKey,
+                        allPreviewButtons = previewKeys,
+                        customRemoteName = "",
+                        defaultRemoteName = defaultName,
+                        verifiedFunctions = eval.verifiedFunctions,
+                        observations = eval.observations,
+                        distinguishingKeys = eval.distinguishingKeys.toSet(),
+                        recommendedKeyId = eval.recommendedKeyId,
+                        activeCandidateIds = eval.activeCandidateIds,
+                        candidateMatchCounts = eval.candidateMatchCounts,
+                        candidateMismatchCounts = eval.candidateMismatchCounts,
+                        candidateStatus = eval.candidateStatus,
+                        pendingNoResponseButton = null,
+                        autoAdvanceNotice = null,
+                        canUndoFeedback = eval.canUndoFeedback,
+                        canRestoreCandidates = eval.canRestoreCandidates,
+                        acTrialState = acTrial,
+                        isCaptureMatchedSession = true,
+                        captureMatchReturnStep = returnStep,
                         testedButton = null,
                         canConfirmTest = false,
                         isLoading = false,
@@ -205,17 +348,15 @@ internal class PairingModelSelection(
     fun nextModel() {
         val state = uiState.value
         val baseIndex = pendingModelIndex ?: state.currentRemoteIndex
-        if (baseIndex < state.remotes.size - 1) {
-            updateModelIndex(baseIndex + 1)
-        }
+        val targetIndex = state.nextActiveCandidateIndex(baseIndex) ?: return
+        updateModelIndex(targetIndex)
     }
 
     fun prevModel() {
         val state = uiState.value
         val baseIndex = pendingModelIndex ?: state.currentRemoteIndex
-        if (baseIndex > 0) {
-            updateModelIndex(baseIndex - 1)
-        }
+        val targetIndex = state.prevActiveCandidateIndex(baseIndex) ?: return
+        updateModelIndex(targetIndex)
     }
 
     fun selectModel(index: Int) {
@@ -232,21 +373,21 @@ internal class PairingModelSelection(
         val current = state.currentRemote ?: return
         val activeIds = state.activeCandidateIds
         if (current.remoteId !in activeIds && activeIds.isNotEmpty()) {
-            val activeIndices = remotes.indices.filter { remotes[it].remoteId in activeIds }
-            if (activeIndices.isNotEmpty()) {
-                val bestMatch = activeIndices.maxOf { state.candidateMatchCounts[remotes[it].remoteId] ?: 0 }
-                val preferred = activeIndices.filter {
-                    (state.candidateMatchCounts[remotes[it].remoteId] ?: 0) == bestMatch
-                }
-                val targetIndex = preferred.firstOrNull { it > state.currentRemoteIndex }
-                    ?: preferred.first()
+            val targetIndex = findBestActiveCandidateIndex(
+                remotes = remotes,
+                currentIndex = state.currentRemoteIndex,
+                activeIds = activeIds,
+                matchCounts = state.candidateMatchCounts
+            )
+            if (targetIndex != null) {
                 updateModelIndex(targetIndex)
                 return
             }
         }
         if (state.recommendedKeyId == null && remotes.size > 1) {
-            val nextIndex = (state.currentRemoteIndex + 1) % remotes.size
-            updateModelIndex(nextIndex)
+            val targetIndex = state.nextActiveCandidateIndex(state.currentRemoteIndex)
+                ?: ((state.currentRemoteIndex + 1) % remotes.size)
+            updateModelIndex(targetIndex)
             return
         }
         applySessionFeedback(pendingNoResponseButton = null)
@@ -262,10 +403,15 @@ internal class PairingModelSelection(
             it.copy(
                 testedButton = null,
                 canConfirmTest = false,
-                pendingNoResponseButton = null
+                pendingNoResponseButton = null,
+                autoAdvanceNotice = null
             )
         }
-        applySessionFeedback(pendingNoResponseButton = null)
+        applySessionFeedback(pendingNoResponseButton = null, autoAdvanceIfExcluded = false)
+        val undoneIndex = state.remotes.indexOfFirst { it.remoteId == undone.remoteId }
+        if (undoneIndex >= 0 && undoneIndex != uiState.value.currentRemoteIndex) {
+            updateModelIndex(undoneIndex)
+        }
         return undone.sequence > 0L
     }
 
@@ -278,14 +424,20 @@ internal class PairingModelSelection(
             it.copy(
                 testedButton = null,
                 canConfirmTest = false,
-                pendingNoResponseButton = null
+                pendingNoResponseButton = null,
+                autoAdvanceNotice = null
             )
         }
         applySessionFeedback(pendingNoResponseButton = null)
         return true
     }
 
-    private fun applyPreparedModel(newIndex: Int, model: IrRemoteModel, data: PreparedModelData) {
+    private fun applyPreparedModel(
+        newIndex: Int,
+        model: IrRemoteModel,
+        data: PreparedModelData,
+        autoAdvanceNotice: PairingAutoAdvanceNotice? = null
+    ) {
         val allKeys = mergeModelPairingButtons(
             data.primaryTestKey,
             data.secondaryTestKey,
@@ -313,6 +465,7 @@ internal class PairingModelSelection(
                 candidateMismatchCounts = eval.candidateMismatchCounts,
                 candidateStatus = eval.candidateStatus,
                 pendingNoResponseButton = null,
+                autoAdvanceNotice = autoAdvanceNotice,
                 canUndoFeedback = eval.canUndoFeedback,
                 canRestoreCandidates = eval.canRestoreCandidates,
                 acTrialState = acTrial,
@@ -328,14 +481,22 @@ internal class PairingModelSelection(
         }
     }
 
-    private fun updateModelIndex(newIndex: Int) {
+    private fun updateModelIndex(
+        newIndex: Int,
+        preserveAutoAdvanceNotice: PairingAutoAdvanceNotice? = null
+    ) {
         val state = uiState.value
         if (state.isSendingTest || state.isSaving || isSelectingBrand || (state.isLoading && !isSwitchingModel)) return
         val remotes = state.remotes
         val model = remotes.getOrNull(newIndex) ?: return
         if (newIndex == state.currentRemoteIndex && !isSwitchingModel) {
-            if (state.pendingNoResponseButton != null) {
-                uiState.update { it.copy(pendingNoResponseButton = null) }
+            if (state.pendingNoResponseButton != null || state.autoAdvanceNotice != preserveAutoAdvanceNotice) {
+                uiState.update {
+                    it.copy(
+                        pendingNoResponseButton = null,
+                        autoAdvanceNotice = preserveAutoAdvanceNotice
+                    )
+                }
             }
             return
         }
@@ -344,7 +505,7 @@ internal class PairingModelSelection(
         clearFeedback()
         modelCache[model.remoteId]?.let { cached ->
             cancelLoad()
-            applyPreparedModel(newIndex, model, cached)
+            applyPreparedModel(newIndex, model, cached, autoAdvanceNotice = preserveAutoAdvanceNotice)
             return
         }
 
@@ -361,11 +522,11 @@ internal class PairingModelSelection(
                 prepareAcTrial(model, allKeys)
                 if (epoch != loadEpoch) return@launch
                 finishLoading()
-                applyPreparedModel(newIndex, model, prepared)
+                applyPreparedModel(newIndex, model, prepared, autoAdvanceNotice = preserveAutoAdvanceNotice)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (epoch == loadEpoch) loadFailed(e) { updateModelIndex(newIndex) }
+                if (epoch == loadEpoch) loadFailed(e) { updateModelIndex(newIndex, preserveAutoAdvanceNotice) }
             }
         }
     }

@@ -136,4 +136,81 @@ class PairingModelCacheTest {
         assertTrue(refreshed.signalGroups.getValue("power").unknown.isEmpty())
         assertEquals(listOf("m1", "m2", "m3", "m3"), reads)
     }
+
+    @Test fun acInitialTrialSignalsBuildGroupsAndSeparateRedundantProtocols() = runBlocking {
+        val models = listOf(
+            IrRemoteModel("ac_1", 2, "空调", 20, "TestAC", "TestAC", 1, "M1", 2),
+            IrRemoteModel("ac_2", 2, "空调", 20, "TestAC", "TestAC", 2, "M2", 2),
+            IrRemoteModel("ac_3", 2, "空调", 20, "TestAC", "TestAC", 3, "M3", 2)
+        )
+        val encoder = object : org.qinyan.rimoat.data.AcSignalEncoder {
+            override suspend fun protocolFor(sourceRemoteId: String): Int = when (sourceRemoteId) {
+                "ac_1", "ac_2" -> 628
+                else -> 637
+            }
+            override suspend fun supportedModes(protocol: Int) = listOf(org.qinyan.rimoat.data.AcMode.COOL)
+            override suspend fun supportsAction(
+                protocol: Int,
+                settings: org.qinyan.rimoat.data.AcSettings,
+                action: org.qinyan.rimoat.data.AcAction
+            ) = true
+            override suspend fun encode(
+                protocol: Int,
+                settings: org.qinyan.rimoat.data.AcSettings,
+                action: org.qinyan.rimoat.data.AcAction
+            ) = listOf(
+                org.qinyan.rimoat.hardware.IrSignal.Raw(
+                    38000,
+                    intArrayOf(9000, 4500, protocol * 100 + action.ordinal)
+                )
+            )
+        }
+        fun acButtons(remoteId: String) = listOf(
+            RemoteButton(
+                id = "${remoteId}_power_on",
+                label = "开机",
+                key = ButtonKey.POWER_ON,
+                acAction = org.qinyan.rimoat.data.AcAction.POWER_ON,
+                rawPattern = listOf(9000, 4500, 560)
+            ),
+            RemoteButton(
+                id = "${remoteId}_temp_up",
+                label = "升温",
+                key = ButtonKey.TEMPERATURE_UP,
+                acAction = org.qinyan.rimoat.data.AcAction.TEMP_UP,
+                rawPattern = listOf(9000, 4500, 561)
+            )
+        )
+        val acCatalog = object : IrCatalog by catalog {
+            override suspend fun getTestKeysForRemote(remoteId: String) = acButtons(remoteId).let { it[0] to it[1] }
+            override suspend fun buildRemoteProfile(model: IrRemoteModel, customName: String?) = RemoteProfile(
+                id = model.remoteId,
+                name = model.modelName,
+                category = org.qinyan.rimoat.data.DeviceCategory.AC,
+                sourceRemoteId = model.remoteId,
+                acProtocolId = encoder.protocolFor(model.remoteId),
+                buttons = acButtons(model.remoteId)
+            )
+            override suspend fun initialAcTrialSettings(model: IrRemoteModel) = org.qinyan.rimoat.data.AcSettings()
+            override suspend fun prepareAcTrialStep(
+                model: IrRemoteModel,
+                button: RemoteButton,
+                currentSettings: org.qinyan.rimoat.data.AcSettings
+            ) = org.qinyan.rimoat.data.db.prepareStatefulAcTrialStep(
+                encoder = encoder,
+                protocol = encoder.protocolFor(model.remoteId),
+                base = currentSettings,
+                action = checkNotNull(button.acAction)
+            )
+        }
+        val cache = PairingModelCache(acCatalog)
+        val prepared = cache.prepare(models.first(), models)
+        val powerGroup = checkNotNull(prepared.signalGroups["ac_1_power_on"])
+        assertEquals(setOf("ac_1", "ac_2"), powerGroup.same)
+        assertEquals(setOf("ac_3"), powerGroup.different)
+        assertTrue(powerGroup.unknown.isEmpty())
+        assertEquals(2, powerGroup.groupCount)
+        assertEquals(2L, powerGroup.separatedPairs)
+        assertTrue("ac_1_power_on" in prepared.distinguishingKeys)
+    }
 }

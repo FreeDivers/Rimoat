@@ -28,6 +28,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Sensors
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import org.qinyan.rimoat.ui.components.ActionIconButton
@@ -51,16 +52,22 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
 import org.qinyan.rimoat.data.RemoteProfile
 import org.qinyan.rimoat.hardware.TransmitterType
+import org.qinyan.rimoat.hardware.learning.IrLearnerManager
+import org.qinyan.rimoat.hardware.learning.LearnerType
 import org.qinyan.rimoat.ui.HapticHelper
 import org.qinyan.rimoat.ui.components.HardwareStatusButton
 import org.qinyan.rimoat.ui.components.TransmitFeedbackBanner
 import org.qinyan.rimoat.ui.viewmodel.AddRemoteStep
 import org.qinyan.rimoat.ui.viewmodel.AddRemoteViewModel
+import org.qinyan.rimoat.ui.viewmodel.CaptureMatchState
+import org.qinyan.rimoat.ui.viewmodel.isPhysicalReceiverReady
+import org.qinyan.rimoat.ui.viewmodel.supportsBrandKindFilter
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import org.qinyan.rimoat.ui.components.ExpressiveCompactTopBar
 import org.qinyan.rimoat.ui.components.ExpressivePageTopBar
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 import org.qinyan.rimoat.ui.theme.ProvideExpressiveCanvas
+import org.qinyan.rimoat.ui.theme.Spacing
 import org.qinyan.rimoat.ui.motion.MotionAlertDialog
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -70,13 +77,20 @@ fun AddRemoteScreen(
     onBack: () -> Unit,
     onRemoteCreated: (RemoteProfile) -> Unit,
     onRemoteCreatedWithBounds: ((RemoteProfile, Rect?, String?) -> Unit)? = null,
-    hideConfirmPreviewCard: Boolean = false
+    hideConfirmPreviewCard: Boolean = false,
+    learnerManager: IrLearnerManager? = viewModel.learnerManager
 ) {
     val liveUiState by viewModel.uiState.collectAsStateWithLifecycle()
     val transmitterType by viewModel.transmitterManager.transmitterType.collectAsStateWithLifecycle()
     val isHardwareReady by viewModel.transmitterManager.isReady.collectAsStateWithLifecycle()
     val isForceMock by viewModel.transmitterManager.forceMockMode.collectAsStateWithLifecycle()
     val lastTransmitLog by viewModel.lastTransmitLog.collectAsStateWithLifecycle()
+    val activeLearnerManager = learnerManager ?: viewModel.learnerManager
+    val learnerType = activeLearnerManager?.learnerType?.collectAsStateWithLifecycle()?.value ?: LearnerType.NONE
+    val isLearnerAvailable = activeLearnerManager?.isAvailable?.collectAsStateWithLifecycle()?.value ?: false
+    val isLearnerForceMock = activeLearnerManager?.forceMockMode?.collectAsStateWithLifecycle()?.value ?: false
+    val hasPhysicalReceiver = activeLearnerManager != null &&
+        isPhysicalReceiverReady(learnerType, isLearnerAvailable, isLearnerForceMock)
 
     val screenActive = isLifecycleResumed()
     val rotationState = rememberAddRemoteRotationState(viewModel.uiState)
@@ -145,7 +159,10 @@ fun AddRemoteScreen(
     val wide = rememberWideLayout()
     var saveCompleted by remember(uiState.sessionRevision) { mutableStateOf(false) }
     var previewCardBounds by remember { mutableStateOf<Rect?>(null) }
-    val blocked = uiState.isSaving || uiState.isSendingTest || saveCompleted
+    val blocked = uiState.isSaving ||
+        uiState.isSendingTest ||
+        saveCompleted ||
+        uiState.captureMatchState is CaptureMatchState.Searching
     BackHandler(enabled = screenActive && blocked) { }
     MotionContent(
         targetState = uiState,
@@ -176,6 +193,7 @@ fun AddRemoteScreen(
             stepState.sessionRevision,
             stepState.selectedCategory?.id,
             stepState.brandSearchQuery,
+            stepState.brandKindFilter,
             saver = LazyListState.Saver
         ) { LazyListState() }
         val scrollContent = when (stepState.step) {
@@ -222,6 +240,19 @@ fun AddRemoteScreen(
                         title = title,
                         navigationIcon = navIcon,
                         actions = {
+                            if (hasPhysicalReceiver) {
+                                ActionIconButton(
+                                    stringResource(R.string.pairing_capture_match_title),
+                                    onClick = {
+                                        HapticHelper.performSelection(haptic, context)
+                                        viewModel.startCaptureMatch(activeLearnerManager)
+                                    },
+                                    enabled = !blocked && !stepState.isLoading
+                                ) {
+                                    Icon(Icons.Rounded.Sensors, contentDescription = null)
+                                }
+                                Spacer(Modifier.width(4.dp))
+                            }
                             org.qinyan.rimoat.ui.components.ScreenRotationIconButton()
                             Spacer(Modifier.width(4.dp))
                             ActionIconButton(
@@ -270,6 +301,20 @@ fun AddRemoteScreen(
                             categories = stepState.categories,
                             isLoading = stepState.isLoading,
                             categoryGridState = categoryGridState,
+                            headerContent = if (hasPhysicalReceiver) {
+                                {
+                                    CaptureMatchEntryCard(
+                                        subtitle = stringResource(R.string.pairing_capture_match_subtitle_all),
+                                        enabled = !blocked && !stepState.isLoading,
+                                        onClick = {
+                                            HapticHelper.performRemoteClick(haptic, context)
+                                            viewModel.startCaptureMatch(activeLearnerManager)
+                                        }
+                                    )
+                                }
+                            } else {
+                                null
+                            },
                             onCategoryClick = { cat ->
                                 HapticHelper.performRemoteClick(haptic, context)
                                 viewModel.selectCategory(cat)
@@ -277,6 +322,8 @@ fun AddRemoteScreen(
                         )
                     }
                     AddRemoteStep.BRAND -> {
+                        val showBrandKindFilter = stepState.selectedCategory.supportsBrandKindFilter()
+                        val showAccessory = showBrandKindFilter || hasPhysicalReceiver
                         BrandSelectionView(
                             brands = stepState.brands,
                             listState = brandListState,
@@ -289,7 +336,41 @@ fun AddRemoteScreen(
                                 viewModel.selectBrand(brand)
                             },
                             precomputedGroupsCn = stepState.brandGroupsCn,
-                            precomputedGroupsEn = stepState.brandGroupsEn
+                            precomputedGroupsEn = stepState.brandGroupsEn,
+                            searchAccessory = if (showAccessory) {
+                                {
+                                    Column {
+                                        if (showBrandKindFilter) {
+                                            BrandKindFilterBar(
+                                                selectedFilter = stepState.brandKindFilter,
+                                                onFilterSelected = viewModel::setBrandKindFilter,
+                                                enabled = !blocked && !stepState.isLoading,
+                                                wide = wide
+                                            )
+                                        }
+                                        if (hasPhysicalReceiver) {
+                                            CaptureMatchEntryCard(
+                                                subtitle = stepState.selectedCategory?.displayName(context)
+                                                    ?.takeIf(String::isNotBlank)
+                                                    ?.let { categoryLabel ->
+                                                        stringResource(R.string.pairing_capture_match_subtitle_category, categoryLabel)
+                                                    } ?: stringResource(R.string.pairing_capture_match_subtitle_all),
+                                                enabled = !blocked && !stepState.isLoading,
+                                                onClick = {
+                                                    HapticHelper.performRemoteClick(haptic, context)
+                                                    viewModel.startCaptureMatch(activeLearnerManager)
+                                                },
+                                                modifier = Modifier.padding(
+                                                    horizontal = if (wide) Spacing.small else Spacing.large,
+                                                    vertical = Spacing.compact
+                                                )
+                                            )
+                                        }
+                                    }
+                                }
+                            } else {
+                                null
+                            }
                         )
                     }
                     AddRemoteStep.WIZARD -> {
@@ -373,6 +454,19 @@ fun AddRemoteScreen(
             transmitterManager = viewModel.transmitterManager,
             sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
             onDismissRequest = { showTransmitterSheet = false }
+        )
+    }
+    if (uiState.captureMatchState != CaptureMatchState.Idle && screenActive) {
+        CaptureMatchDialog(
+            state = uiState.captureMatchState,
+            onRetry = {
+                HapticHelper.performSelection(haptic, context)
+                viewModel.startCaptureMatch(activeLearnerManager)
+            },
+            onDismiss = {
+                HapticHelper.performSelection(haptic, context)
+                viewModel.dismissCaptureMatch()
+            }
         )
     }
     }

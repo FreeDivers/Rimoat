@@ -73,7 +73,8 @@ internal data class PairingFeedbackRecord(
     val remoteId: String,
     val buttonId: String,
     val fingerprint: String,
-    val result: PairingResult
+    val result: PairingResult,
+    val matchesInitialAcGroup: Boolean = true
 )
 
 /** Only compare complete, independent static signals for the same unambiguous function. */

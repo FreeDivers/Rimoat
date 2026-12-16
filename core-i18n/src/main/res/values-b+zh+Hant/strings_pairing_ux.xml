@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="pairing_auto_advanced_notice">
+        <item quantity="other">已排除 %1$d 套無回應方案，自動切換至下一個候選</item>
+    </plurals>
+    <string name="pairing_scheme_group_active">有效候選方案（%1$d）</string>
+    <string name="pairing_scheme_group_excluded">已排除方案（%1$d）</string>
+    <string name="pairing_converged_title">已鎖定唯一匹配方案</string>
+    <plurals name="pairing_converged_subtitle">
+        <item quantity="other">已驗證 %1$d 個按鍵有效，可直接儲存使用</item>
+    </plurals>
+    <string name="pairing_brand_filter_all">全部</string>
+    <string name="pairing_brand_filter_broadcast">地區廣電</string>
+    <string name="pairing_brand_filter_hardware">裝置品牌</string>
+    <string name="pairing_capture_match_title">依原遙控器辨識碼庫</string>
+    <string name="pairing_capture_match_subtitle_all">按下原遙控器任意鍵，離線檢索候選方案</string>
+    <string name="pairing_capture_match_subtitle_category">按下原遙控器按鍵，在%1$s碼庫中快速檢索</string>
+    <string name="pairing_capture_match_listening_hint">請將原遙控器對準紅外接收器並按一下任意按鍵</string>
+    <string name="pairing_capture_match_searching">正在離線碼庫中檢索匹配方案…</string>
+    <string name="pairing_capture_match_no_match">未找到匹配的離線碼庫方案，請換按原遙控器其他按鍵重試</string>
+    <string name="pairing_capture_match_timeout">等待逾時，未收到紅外訊號，請靠近接收器後重試</string>
+    <string name="pairing_capture_match_demo_blocked">需要實體紅外接收硬體才能透過原遙控器辨識碼庫</string>
+    <plurals name="pairing_capture_matched_candidates">
+        <item quantity="other">已透過收碼匹配到 %1$d 套候選方案</item>
+    </plurals>
+</resources>
