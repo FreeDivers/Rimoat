@@ -31,7 +31,11 @@ class AppUpdateRepositoryTest {
     private val directory get() = File(app.cacheDir, "updates")
     private val release = AppRelease("v1.2.0", "", ReleaseAsset("app.apk",
         "https://github.com/FreeDivers/Rimoat/releases/download/v1.2.0/app.apk", 4))
-    @After fun cleanup() { directory.listFiles()?.forEach { it.delete() } }
+    @After fun cleanup() {
+        directory.listFiles()?.forEach { it.delete() }
+        app.getSharedPreferences(AppUpdateRepository.PREFS_NAME, android.content.Context.MODE_PRIVATE)
+            .edit().clear().commit()
+    }
 
     private class Connection(val status: Int = 200, val stream: () -> InputStream) : HttpURLConnection(URL("https://example.com")) {
         val disconnected = CountDownLatch(1)
@@ -120,14 +124,16 @@ class AppUpdateRepositoryTest {
         val requested = mutableListOf<String>()
         val repo = AppUpdateRepository(app) { url ->
             requested += url
-            if (url == official) throw SocketTimeoutException("unreachable")
             Connection { ByteArrayInputStream(byteArrayOf(1, 2, 3, 4)) }
         }
         try {
-            repo.download(release.copy(asset = release.asset.copy(digest = "sha256:invalid"))) { _, _ -> }
+            repo.download(
+                release.copy(asset = release.asset.copy(digest = "sha256:invalid")),
+                route = UpdateRoute.PROXY_ONLY,
+            ) { _, _ -> }
             fail("Expected digest rejection")
         } catch (error: UpdateException) { assertEquals(UpdateFailure.INVALID_APK, error.failure) }
-        assertEquals(listOf(official, "https://gh-proxy.com/$official"), requested)
+        assertEquals(listOf("https://gh-proxy.com/$official"), requested)
         assertTrue(directory.listFiles().orEmpty().isEmpty())
     }
 
@@ -137,7 +143,7 @@ class AppUpdateRepositoryTest {
             requests++
             Connection { ByteArrayInputStream("""{"tag_name":"v1.2.0-beta","prerelease":true}""".toByteArray()) }
         }
-        try { repo.latestRelease(); fail("Expected invalid release") }
+        try { repo.latestRelease(UpdateRoute.DIRECT_THEN_PROXY); fail("Expected invalid release") }
         catch (error: UpdateException) { assertEquals(UpdateFailure.INVALID_RELEASE, error.failure) }
         assertEquals(1, requests)
     }
@@ -146,7 +152,7 @@ class AppUpdateRepositoryTest {
         var requests = 0
         val failure = IllegalStateException("Invalid local configuration")
         val repo = AppUpdateRepository(app) { requests++; throw failure }
-        try { repo.download(release) { _, _ -> }; fail("Expected local failure") }
+        try { repo.download(release, route = UpdateRoute.DIRECT_THEN_PROXY) { _, _ -> }; fail("Expected local failure") }
         catch (error: Exception) {
             assertTrue(error is IllegalStateException)
             assertEquals(failure.message, error.message)
@@ -154,8 +160,28 @@ class AppUpdateRepositoryTest {
         assertEquals(1, requests)
     }
 
-    @Test fun httpFailuresStillTryAllDownloadSources() = runBlocking {
-        val official = release.asset!!.browser_download_url
+    @Test fun defaultDirectRouteNeverContactsProxiesOnTimeoutNetworkOrHttpErrors() = runBlocking {
+        val officialApi = "https://api.github.com/repos/FreeDivers/Rimoat/releases/latest"
+        val apiScenarios: List<Pair<() -> HttpURLConnection, (Throwable) -> Unit>> = listOf(
+            ({ throw SocketTimeoutException("blocked") }) to { err -> assertTrue(err is SocketTimeoutException) },
+            ({ throw IOException("unreachable") }) to { err -> assertEquals(UpdateFailure.NETWORK, (err as UpdateException).failure) },
+            ({ Connection(403) { error("Must not read error body") } }) to { err -> assertEquals(UpdateFailure.RATE_LIMIT, (err as UpdateException).failure) },
+            ({ Connection(429) { error("Must not read error body") } }) to { err -> assertEquals(UpdateFailure.RATE_LIMIT, (err as UpdateException).failure) },
+            ({ Connection(500) { error("Must not read error body") } }) to { err -> assertEquals(UpdateFailure.NETWORK, (err as UpdateException).failure) },
+            ({ Connection(404) { error("Must not read error body") } }) to { err -> assertEquals(UpdateFailure.NO_RELEASE, (err as UpdateException).failure) },
+        )
+        for ((connector, verifyError) in apiScenarios) {
+            val requested = mutableListOf<String>()
+            val repo = AppUpdateRepository(app) { url ->
+                requested += url
+                connector()
+            }
+            try { repo.latestRelease(); fail("Expected direct failure") }
+            catch (error: Exception) { verifyError(error) }
+            assertEquals(listOf(officialApi), requested)
+        }
+
+        val officialApk = release.asset!!.browser_download_url
         for (status in listOf(403, 404, 429, 500)) {
             val requested = mutableListOf<String>()
             val repo = AppUpdateRepository(app) { url ->
@@ -170,8 +196,20 @@ class AppUpdateRepositoryTest {
                     else -> UpdateFailure.DOWNLOAD
                 }, error.failure)
             }
-            assertEquals(listOf(official, "https://gh-proxy.com/$official", "https://gh-proxy.org/$official"), requested)
+            assertEquals(listOf(officialApk), requested)
         }
+    }
+
+    @Test fun proxyConsentDefaultsToFalseAndPersistsAcrossInstances() {
+        val repo1 = AppUpdateRepository(app) { error("unused") }
+        assertFalse(repo1.isProxyConsentRemembered)
+        assertEquals(listOf("gh-proxy.com", "gh-proxy.org"), repo1.proxyHosts)
+
+        repo1.setProxyConsentRemembered(true)
+        assertTrue(AppUpdateRepository(app) { error("unused") }.isProxyConsentRemembered)
+
+        repo1.setProxyConsentRemembered(false)
+        assertFalse(AppUpdateRepository(app) { error("unused") }.isProxyConsentRemembered)
     }
 
     @Test fun cancellationClosesConnectionAndDeletesPartialDownload() = runBlocking {
@@ -254,14 +292,13 @@ class AppUpdateRepositoryTest {
         assertTrue(recent.exists())
     }
 
-    @Test fun latestReleaseSilentlyFallsBackThroughProxiesWhenGithubIsUnavailable() = runBlocking {
+    @Test fun explicitProxyOnlyRouteUsesOnlyDisclosedMirrorsAndHeaders() = runBlocking {
         val official = "https://api.github.com/repos/FreeDivers/Rimoat/releases/latest"
         val requested = mutableListOf<String>()
         val headers = mutableMapOf<String, String?>()
         val repo = AppUpdateRepository(app) { url ->
             requested += url
             when (url) {
-                official -> throw SocketTimeoutException("blocked")
                 "https://gh-proxy.com/$official" -> Connection(502) { ByteArrayInputStream(ByteArray(0)) }
                 "https://gh-proxy.org/$official" -> object : HttpURLConnection(URL(url)) {
                     override fun connect() = Unit
@@ -276,9 +313,9 @@ class AppUpdateRepositoryTest {
                 else -> error("Unexpected url $url")
             }
         }
-        assertEquals("v1.2.0", repo.latestRelease().tag)
+        assertEquals("v1.2.0", repo.latestRelease(UpdateRoute.PROXY_ONLY).tag)
         assertEquals(
-            listOf(official, "https://gh-proxy.com/$official", "https://gh-proxy.org/$official"),
+            listOf("https://gh-proxy.com/$official", "https://gh-proxy.org/$official"),
             requested,
         )
         assertEquals("application/vnd.github+json", headers["Accept"])
@@ -287,17 +324,38 @@ class AppUpdateRepositoryTest {
         val firstMirrorRepo = AppUpdateRepository(app) { url ->
             requested += url
             when (url) {
-                official -> Connection(403) { ByteArrayInputStream(ByteArray(0)) }
                 "https://gh-proxy.com/$official" -> Connection { ByteArrayInputStream("""{"tag_name":"v1.3.0"}""".toByteArray()) }
                 else -> error("Should not fall back further once gh-proxy.com succeeds: $url")
             }
         }
-        assertEquals("v1.3.0", firstMirrorRepo.latestRelease().tag)
-        assertEquals(listOf(official, "https://gh-proxy.com/$official"), requested)
+        assertEquals("v1.3.0", firstMirrorRepo.latestRelease(UpdateRoute.PROXY_ONLY).tag)
+        assertEquals(listOf("https://gh-proxy.com/$official"), requested)
     }
 
-    @Test fun latestReleaseReportsGithubErrorWhenAllSourcesFail() = runBlocking {
+    @Test fun directThenProxyRouteFallsBackAfterRememberedConsentAndSurfacesPrimaryError() = runBlocking {
         val official = "https://api.github.com/repos/FreeDivers/Rimoat/releases/latest"
+        val requested = mutableListOf<String>()
+        val fallbackSuccess = AppUpdateRepository(app) { url ->
+            requested += url
+            when (url) {
+                official -> Connection(403) { ByteArrayInputStream(ByteArray(0)) }
+                "https://gh-proxy.com/$official" -> Connection { ByteArrayInputStream("""{"tag_name":"v1.3.0"}""".toByteArray()) }
+                else -> error("Unexpected url $url")
+            }
+        }
+        assertEquals("v1.3.0", fallbackSuccess.latestRelease(UpdateRoute.DIRECT_THEN_PROXY).tag)
+        assertEquals(listOf(official, "https://gh-proxy.com/$official"), requested)
+
+        // Direct 404 means no published release on GitHub and does not trigger proxy fallback.
+        requested.clear()
+        val directNotFound = AppUpdateRepository(app) { url ->
+            requested += url
+            Connection(404) { ByteArrayInputStream(ByteArray(0)) }
+        }
+        try { directNotFound.latestRelease(UpdateRoute.DIRECT_THEN_PROXY); fail("Expected NO_RELEASE") }
+        catch (error: UpdateException) { assertEquals(UpdateFailure.NO_RELEASE, error.failure) }
+        assertEquals(listOf(official), requested)
+
         val rateLimited = AppUpdateRepository(app) { url ->
             when (url) {
                 official -> Connection(403) { ByteArrayInputStream(ByteArray(0)) }
@@ -305,23 +363,23 @@ class AppUpdateRepositoryTest {
                 else -> Connection(502) { ByteArrayInputStream(ByteArray(0)) }
             }
         }
-        try { rateLimited.latestRelease(); fail("Expected GitHub rate limit error") }
+        try { rateLimited.latestRelease(UpdateRoute.DIRECT_THEN_PROXY); fail("Expected GitHub rate limit error") }
         catch (error: UpdateException) { assertEquals(UpdateFailure.RATE_LIMIT, error.failure) }
 
         val partialTimeout = AppUpdateRepository(app) { url ->
             if (url == official) throw SocketTimeoutException("official timeout")
             throw IOException("proxy unreachable")
         }
-        try { partialTimeout.latestRelease(); fail("Expected network error") }
+        try { partialTimeout.latestRelease(UpdateRoute.DIRECT_THEN_PROXY); fail("Expected network error") }
         catch (error: UpdateException) { assertEquals(UpdateFailure.NETWORK, error.failure) }
 
         val allTimeout = AppUpdateRepository(app) { throw SocketTimeoutException("timeout") }
-        try { allTimeout.latestRelease(); fail("Expected timeout") }
+        try { allTimeout.latestRelease(UpdateRoute.DIRECT_THEN_PROXY); fail("Expected timeout") }
         catch (_: SocketTimeoutException) {}
     }
 
     @Test @Suppress("DEPRECATION")
-    fun downloadSilentlyFallsBackToProxiesAndVerifiesApk() = runBlocking {
+    fun explicitProxyDownloadVerifiesApkAcrossMirrors() = runBlocking {
         val pm = Shadows.shadowOf(app.packageManager)
         val installed = pm.getInternalMutablePackageInfo(app.packageName)
         installed.versionName = "1.1.0"
@@ -332,7 +390,6 @@ class AppUpdateRepositoryTest {
         val repo = AppUpdateRepository(app) { url ->
             requested += url
             when (url) {
-                official -> throw IOException("official blocked")
                 "https://gh-proxy.com/$official" -> Connection { ByteArrayInputStream(byteArrayOf(1, 2)) }
                 "https://gh-proxy.org/$official" -> Connection {
                     val archive = PackageInfo().apply {
@@ -348,14 +405,14 @@ class AppUpdateRepositoryTest {
             }
         }
         val progress = mutableListOf<Long>()
-        val file = repo.download(release) { bytes, _ -> progress.add(bytes) }
+        val file = repo.download(release, route = UpdateRoute.PROXY_ONLY) { bytes, _ -> progress.add(bytes) }
         assertTrue(file.isFile)
         assertEquals(4L, file.length())
         assertEquals(
-            listOf(official, "https://gh-proxy.com/$official", "https://gh-proxy.org/$official"),
+            listOf("https://gh-proxy.com/$official", "https://gh-proxy.org/$official"),
             requested,
         )
-        assertEquals(listOf(0L, 2L, 0L, 4L), progress)
+        assertEquals(listOf(2L, 0L, 4L), progress)
         assertEquals(1, directory.listFiles().orEmpty().size)
     }
 }

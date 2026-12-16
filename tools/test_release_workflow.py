@@ -4,17 +4,20 @@ import os
 from pathlib import Path
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
 import textwrap
 import unittest
+import zipfile
 
 TOOLS_DIR = Path(__file__).resolve().parent
 if str(TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(TOOLS_DIR))
 
 import core_regression_suite as suite  # noqa: E402
+import verify_elf_page_size as elf_verifier  # noqa: E402
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -294,6 +297,7 @@ class WorkflowSecurityAndGatingTest(unittest.TestCase):
             parse_workflow_yaml("name: dup\nname: dup2\n")
 
     def test_ci_workflow_uses_read_only_permissions_and_shared_selector_without_secrets_or_roborazzi(self):
+        self.assertEqual({"branches": ["main"]}, self.ci["on"]["push"])
         self.assertIn("pull_request", self.ci["on"])
         self.assertIn("workflow_call", self.ci["on"])
         self.assertEqual({"contents": "read"}, self.ci["permissions"])
@@ -320,9 +324,21 @@ class WorkflowSecurityAndGatingTest(unittest.TestCase):
             "python3 -B tools/core_regression_suite.py",
             steps["Run core regression suite"]["run"],
         )
+        self.assertEqual(
+            "./gradlew :app:assembleRelease --console=plain -q",
+            steps["Build unsigned release APK"]["run"],
+        )
+        elf_step = steps["Verify 16KB ELF page alignment"]["run"]
+        self.assertIn("tools/verify_elf_page_size.py", elf_step)
+        self.assertIn("app/build/outputs/apk/release/app-release-unsigned.apk", elf_step)
+        self.assertIn("app/build/intermediates/cxx/RelWithDebInfo", elf_step)
+        self.assertIn("--require-lib librimoat_encoder.so", elf_step)
+        for abi in ("arm64-v8a", "armeabi-v7a", "x86_64", "x86"):
+            self.assertIn(f"--require-abi {abi}", elf_step)
 
         self.assertNotIn("secrets.", self.ci_text)
-        for forbidden in ("recordRoborazzi", "verifyRoborazzi", "compareRoborazzi", "assembleRelease", "gh-release"):
+        self.assertNotIn("keystore.properties", self.ci_text)
+        for forbidden in ("recordRoborazzi", "verifyRoborazzi", "compareRoborazzi", "gh-release"):
             self.assertNotIn(forbidden, self.ci_text)
 
     def test_release_workflow_gates_publishing_on_shared_core_regression_and_isolates_secrets(self):
@@ -354,6 +370,9 @@ class WorkflowSecurityAndGatingTest(unittest.TestCase):
             "./gradlew :app:assembleRelease --console=plain -q",
             steps["Build release APK"]["run"],
         )
+        release_elf_step = steps["Verify 16KB ELF page alignment"]["run"]
+        self.assertIn("tools/verify_elf_page_size.py", release_elf_step)
+        self.assertIn("app/build/outputs/apk/release/app-release.apk", release_elf_step)
         self.assertEqual("always()", steps["Clean up signing files"]["if"])
         self.assertEqual("softprops/action-gh-release@v2", steps["Create GitHub Release"]["uses"])
         self.assertEqual(
@@ -486,13 +505,27 @@ class CoreRegressionSuiteTest(unittest.TestCase):
             self.assertTrue(keep.exists())
 
     def test_verify_junit_reports_passes_when_every_filter_matches_and_passes(self):
+        expected_classes = sum(len(mod_suite.tests) for mod_suite in suite.MODULE_SUITES)
+        app_classes = {
+            selector.class_name
+            for mod_suite in suite.MODULE_SUITES
+            if mod_suite.module == "app"
+            for selector in mod_suite.tests
+        }
+        for required in (
+            "org.qinyan.rimoat.ui.motion.MotionConventionGuardTest",
+            "org.qinyan.rimoat.data.update.AppUpdateRepositoryTest",
+            "org.qinyan.rimoat.ui.viewmodel.AppUpdateViewModelTest",
+            "org.qinyan.rimoat.OpenSourceLicensesTest",
+        ):
+            self.assertIn(required, app_classes)
         with tempfile.TemporaryDirectory(prefix="junit-pass-") as tmp:
             tmp_root = Path(tmp)
             self._write_passing_reports(tmp_root)
             result = suite.verify_junit_reports(tmp_root)
             self.assertEqual("PASS", result["status"])
-            self.assertEqual(19, result["total_classes"])
-            self.assertEqual(38, result["total_tests"])
+            self.assertEqual(expected_classes, result["total_classes"])
+            self.assertEqual(expected_classes * 2, result["total_tests"])
             self.assertEqual([], result["errors"])
 
             proc = subprocess.run(
@@ -548,6 +581,102 @@ class CoreRegressionSuiteTest(unittest.TestCase):
                 [{"kind": "lfs_pointer_not_checked_out", "path": suite.LFS_ASSETS[0][0]}],
                 errors,
             )
+
+
+def _synthetic_elf(is_64bit: bool, segments: list[tuple[int, int, int]]) -> bytes:
+    """Build a minimal valid little-endian ELF32/ELF64 binary with given (p_offset, p_vaddr, p_align) PT_LOAD segments."""
+    if is_64bit:
+        e_phoff = 64
+        e_phentsize = 56
+        header = bytearray(64)
+        header[0:4] = b"\x7fELF"
+        header[4] = 2  # ELFCLASS64
+        header[5] = 1  # ELFDATA2LSB
+        header[6] = 1  # EV_CURRENT
+        struct.pack_into("<HHIQQQIHHHHHH", header, 16, 3, 183, 1, 0, e_phoff, 0, 0, 64, e_phentsize, len(segments), 0, 0, 0)
+        ph_table = b"".join(
+            struct.pack("<IIQQQQQQ", 1, 5, p_offset, p_vaddr, p_vaddr, 0x100, 0x100, p_align)
+            for p_offset, p_vaddr, p_align in segments
+        )
+        return bytes(header) + ph_table
+
+    e_phoff = 52
+    e_phentsize = 32
+    header = bytearray(52)
+    header[0:4] = b"\x7fELF"
+    header[4] = 1  # ELFCLASS32
+    header[5] = 1  # ELFDATA2LSB
+    header[6] = 1  # EV_CURRENT
+    struct.pack_into("<HHIIIIIHHHHHH", header, 16, 3, 40, 1, 0, e_phoff, 0, 0, 52, e_phentsize, len(segments), 0, 0, 0)
+    ph_table = b"".join(
+        struct.pack("<IIIIIIII", 1, p_offset, p_vaddr, p_vaddr, 0x100, 0x100, 5, p_align)
+        for p_offset, p_vaddr, p_align in segments
+    )
+    return bytes(header) + ph_table
+
+
+class ElfPageAlignmentVerifierTest(unittest.TestCase):
+    def test_cmake_configures_16kb_page_size_and_hidden_visibility(self):
+        cmake = (ROOT / "app/src/main/cpp/CMakeLists.txt").read_text(encoding="utf-8")
+        self.assertIn("-Wl,-z,max-page-size=16384", cmake)
+        self.assertIn("-fvisibility=hidden", cmake)
+
+    def test_bundled_jnilibs_satisfy_16kb_alignment(self):
+        report = elf_verifier.verify_paths(dir_paths=[ROOT / "app/src/main/jniLibs"])
+        self.assertEqual("PASS", report["status"], report)
+        self.assertGreaterEqual(report["checked_libraries"], 2)
+
+    def test_elf64_and_elf32_alignment_pass_and_fail_cases(self):
+        for is_64 in (True, False):
+            good = _synthetic_elf(is_64, [(0x0, 0x0, 0x4000), (0x4120, 0x8120, 0x4000)])
+            res_good = elf_verifier.inspect_elf_bytes(good, "librimoat_encoder.so", require_exact_16k=True)
+            self.assertEqual([], res_good["errors"])
+
+            bad_4k = _synthetic_elf(is_64, [(0x0, 0x0, 0x1000)])
+            res_4k = elf_verifier.inspect_elf_bytes(bad_4k, "librimoat_encoder.so", require_exact_16k=True)
+            self.assertEqual(["invalid_pt_load_alignment"], [e["kind"] for e in res_4k["errors"]])
+
+            bad_mod = _synthetic_elf(is_64, [(0x1000, 0x2000, 0x4000)])
+            res_mod = elf_verifier.inspect_elf_bytes(bad_mod, "librimoat_encoder.so", require_exact_16k=True)
+            self.assertEqual(["misaligned_vaddr_offset"], [e["kind"] for e in res_mod["errors"]])
+
+        elf_64k = _synthetic_elf(True, [(0x0, 0x0, 0x10000)])
+        self.assertEqual([], elf_verifier.inspect_elf_bytes(elf_64k, "libother.so", require_exact_16k=False)["errors"])
+        self.assertEqual(
+            ["invalid_pt_load_alignment"],
+            [e["kind"] for e in elf_verifier.inspect_elf_bytes(elf_64k, "librimoat_encoder.so", require_exact_16k=True)["errors"]],
+        )
+
+    def test_verify_apk_enforces_required_abis_and_libraries(self):
+        good_64 = _synthetic_elf(True, [(0x0, 0x0, 0x4000)])
+        good_32 = _synthetic_elf(False, [(0x0, 0x0, 0x4000)])
+        bad_64 = _synthetic_elf(True, [(0x0, 0x0, 0x1000)])
+        with tempfile.TemporaryDirectory(prefix="elf-apk-") as tmp:
+            apk = Path(tmp) / "test.apk"
+            with zipfile.ZipFile(apk, "w") as zf:
+                zf.writestr("lib/arm64-v8a/librimoat_encoder.so", good_64)
+                zf.writestr("lib/armeabi-v7a/librimoat_encoder.so", good_32)
+                zf.writestr("lib/x86_64/librimoat_encoder.so", good_64)
+                zf.writestr("lib/x86/librimoat_encoder.so", good_32)
+            passed = elf_verifier.verify_apk(
+                apk,
+                require_libs=("librimoat_encoder.so",),
+                require_abis=("arm64-v8a", "armeabi-v7a", "x86_64", "x86"),
+            )
+            self.assertEqual("PASS", passed["status"], passed)
+
+            bad_apk = Path(tmp) / "bad.apk"
+            with zipfile.ZipFile(bad_apk, "w") as zf:
+                zf.writestr("lib/arm64-v8a/librimoat_encoder.so", bad_64)
+            failed = elf_verifier.verify_apk(
+                bad_apk,
+                require_libs=("librimoat_encoder.so",),
+                require_abis=("arm64-v8a", "armeabi-v7a"),
+            )
+            self.assertEqual("FAIL", failed["status"])
+            kinds = {e["kind"] for e in failed["errors"]}
+            self.assertIn("invalid_pt_load_alignment", kinds)
+            self.assertIn("missing_required_abi", kinds)
 
 
 if __name__ == "__main__":

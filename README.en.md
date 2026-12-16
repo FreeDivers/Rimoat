@@ -56,7 +56,7 @@ Rimoat is structured as an offline-first 11-module layered Android project (see 
 - **Feature layers** (depend only on core layers, isolated from each other): `:feature-home` (library, search, and cascading filters), `:feature-control` (remote/AC panels, AC state calibration, and single-button repair), `:feature-pairing` (offline catalog code matching and recommendation), `:feature-learning` (custom remote learning wizard), and `:feature-widget` (Jetpack Glance home screen widgets and configuration).
 - **Application entry**: `:app` (Koin dependency graph in `AppModules`, `MainActivity`, Navigation 3 `AppNavHost`, Settings, launcher shortcuts, offline assets under `app/src/main/assets/`, native `cpp/`, and integration/Roborazzi tests).
 
-All data stays local on the device with no cloud dependency:
+Remotes, rooms, bundled IR catalogs, and preferences are stored 100% locally offline on the device with no cloud account, telemetry, or background uploads. The `INTERNET` and `REQUEST_INSTALL_PACKAGES` permissions are used solely when you manually trigger **Check for updates** in Settings to fetch and install GitHub Releases (direct GitHub connection only by default; third-party proxy mirrors are never contacted unless a direct connection fails and you explicitly confirm them in the update dialog):
 
 - **Room database (`rimoat.db`, WAL mode)**: authoritative store for remotes, trash, rooms, and storage metadata; legacy file-based JSON data is migrated atomically once via `LegacyJsonToRoomMigrator`.
 - **Bundled read-only offline catalogs**: `catalog_v1.db`, `ac_states.db`, `ac_index.json`, and `ac_features.json` under `app/src/main/assets/` (`.db` and `.so` binaries tracked via Git LFS).

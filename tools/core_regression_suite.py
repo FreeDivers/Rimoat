@@ -25,6 +25,7 @@ ROOT = Path(__file__).resolve().parents[1]
 STATIC_AUDITS: tuple[tuple[str, str], ...] = (
     ("i18n", "tools/audit_i18n.py"),
     ("public_files", "tools/audit_public_files.py"),
+    ("open_source_licenses", "tools/sync_open_source_licenses.py"),
     ("release_workflow", "tools/test_release_workflow.py"),
 )
 
@@ -36,6 +37,10 @@ REQUIRED_DOMAINS: tuple[str, ...] = (
     "ac_recovery",
     "timer",
     "widget_concurrency",
+    "module_boundary",
+    "ui_conventions",
+    "app_update",
+    "licenses",
 )
 
 LFS_ASSETS: tuple[tuple[str, bytes], ...] = (
@@ -106,6 +111,13 @@ MODULE_SUITES: tuple[ModuleSuite, ...] = (
             TestSelector("org.qinyan.rimoat.widget.WidgetRuntimeConcurrencyTest", ("widget_concurrency",)),
             # Module dependency boundary guard
             TestSelector("org.qinyan.rimoat.ModuleBoundaryTest", ("module_boundary",)),
+            # Motion and MD3E UI convention guard
+            TestSelector("org.qinyan.rimoat.ui.motion.MotionConventionGuardTest", ("ui_conventions",)),
+            # App update explicit proxy consent and state machine
+            TestSelector("org.qinyan.rimoat.data.update.AppUpdateRepositoryTest", ("app_update",)),
+            TestSelector("org.qinyan.rimoat.ui.viewmodel.AppUpdateViewModelTest", ("app_update",)),
+            # Open-source license catalog integrity
+            TestSelector("org.qinyan.rimoat.OpenSourceLicensesTest", ("licenses",)),
         ),
     ),
 )

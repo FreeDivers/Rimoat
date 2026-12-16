@@ -21,10 +21,23 @@ import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.suspendCancellableCoroutine
 
+internal enum class UpdateRoute {
+    DIRECT_ONLY,
+    PROXY_ONLY,
+    DIRECT_THEN_PROXY,
+}
+
 internal interface UpdateRepository {
     val installedVersion: String
-    suspend fun latestRelease(): AppRelease
-    suspend fun download(release: AppRelease, progress: (Long, Long) -> Unit): File
+    val proxyHosts: List<String> get() = AppUpdateRepository.PROXY_HOSTS
+    val isProxyConsentRemembered: Boolean get() = false
+    fun setProxyConsentRemembered(remembered: Boolean) = Unit
+    suspend fun latestRelease(route: UpdateRoute = UpdateRoute.DIRECT_ONLY): AppRelease
+    suspend fun download(
+        release: AppRelease,
+        route: UpdateRoute = UpdateRoute.DIRECT_ONLY,
+        progress: (Long, Long) -> Unit,
+    ): File
 }
 
 internal class AppUpdateRepository(
@@ -33,12 +46,20 @@ internal class AppUpdateRepository(
 ) : UpdateRepository {
     private val app = context.applicationContext
     private val packages = app.packageManager
+    private val preferences = app.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val installed = packageInfo()
     override val installedVersion = installed.versionName.orEmpty()
+    override val proxyHosts: List<String> = PROXY_HOSTS
+    override val isProxyConsentRemembered: Boolean
+        get() = preferences.getBoolean(KEY_ALLOW_PROXY_MIRROR, false)
 
-    override suspend fun latestRelease(): AppRelease {
+    override fun setProxyConsentRemembered(remembered: Boolean) {
+        preferences.edit().putBoolean(KEY_ALLOW_PROXY_MIRROR, remembered).apply()
+    }
+
+    override suspend fun latestRelease(route: UpdateRoute): AppRelease {
         var cleaned = false
-        return withMirrors(LATEST_RELEASE, isApi = true, connectTimeoutMs = 8_000, readTimeoutMs = 8_000) { connection, active ->
+        return withRoute(LATEST_RELEASE, route, isApi = true, connectTimeoutMs = 8_000, readTimeoutMs = 8_000) { connection, active ->
             if (!cleaned) {
                 removeExpiredDownloads()
                 cleaned = true
@@ -59,10 +80,15 @@ internal class AppUpdateRepository(
         }
     }
 
-    override suspend fun download(release: AppRelease, progress: (Long, Long) -> Unit): File {
+    override suspend fun download(
+        release: AppRelease,
+        route: UpdateRoute,
+        progress: (Long, Long) -> Unit,
+    ): File {
         val asset = release.asset ?: throw UpdateException(UpdateFailure.NO_APK)
-        return withMirrors(
+        return withRoute(
             asset.browser_download_url,
+            route = route,
             isApi = false,
             connectTimeoutMs = 10_000,
             readTimeoutMs = 30_000,
@@ -160,19 +186,25 @@ internal class AppUpdateRepository(
         }
     }
 
-    /** Silently falls back through configured proxies when GitHub is unavailable, surfacing the primary error if all fail. */
-    private suspend fun <T> withMirrors(
+    /** Connects directly to GitHub unless third-party proxy mirrors were explicitly authorized. */
+    private suspend fun <T> withRoute(
         officialUrl: String,
+        route: UpdateRoute,
         isApi: Boolean,
         connectTimeoutMs: Int,
         readTimeoutMs: Int,
         onRetry: () -> Unit = {},
         block: (HttpURLConnection, () -> Boolean) -> T,
     ): T {
-        val candidates = listOf(officialUrl) + MIRROR_PREFIXES.map { it + officialUrl }
+        val candidates = when (route) {
+            UpdateRoute.DIRECT_ONLY -> listOf(officialUrl to false)
+            UpdateRoute.PROXY_ONLY -> MIRROR_PREFIXES.map { (it + officialUrl) to true }
+            UpdateRoute.DIRECT_THEN_PROXY -> listOf(officialUrl to false) + MIRROR_PREFIXES.map { (it + officialUrl) to true }
+        }
         var primaryError: Exception? = null
         var allTimedOut = true
-        for ((index, url) in candidates.withIndex()) {
+        for ((index, candidate) in candidates.withIndex()) {
+            val (url, isProxy) = candidate
             if (index > 0) onRetry()
             try {
                 return request(url, isApi, connectTimeoutMs, readTimeoutMs, block)
@@ -180,7 +212,8 @@ internal class AppUpdateRepository(
                 throw cancelled
             } catch (error: Exception) {
                 if (error !is SocketTimeoutException) allTimedOut = false
-                val retryable = error is SocketTimeoutException || (error is UpdateException && error.failure in RETRYABLE_FAILURES)
+                val retryableFailures = if (isProxy) PROXY_RETRYABLE_FAILURES else DIRECT_RETRYABLE_FAILURES
+                val retryable = error is SocketTimeoutException || (error is UpdateException && error.failure in retryableFailures)
                 if (!retryable) throw error
                 if (primaryError == null) primaryError = error
             }
@@ -236,9 +269,17 @@ internal class AppUpdateRepository(
         }
 
     companion object {
+        internal const val PREFS_NAME = "rimoat_update_prefs"
+        internal const val KEY_ALLOW_PROXY_MIRROR = "allow_proxy_mirror"
         private const val LATEST_RELEASE = "https://api.github.com/repos/FreeDivers/Rimoat/releases/latest"
-        private val MIRROR_PREFIXES = listOf("https://gh-proxy.com/", "https://gh-proxy.org/")
-        private val RETRYABLE_FAILURES = setOf(
+        internal val MIRROR_PREFIXES = listOf("https://gh-proxy.com/", "https://gh-proxy.org/")
+        internal val PROXY_HOSTS = MIRROR_PREFIXES.map { URL(it).host }
+        private val DIRECT_RETRYABLE_FAILURES = setOf(
+            UpdateFailure.NETWORK,
+            UpdateFailure.RATE_LIMIT,
+            UpdateFailure.DOWNLOAD,
+        )
+        private val PROXY_RETRYABLE_FAILURES = setOf(
             UpdateFailure.NETWORK,
             UpdateFailure.RATE_LIMIT,
             UpdateFailure.NO_RELEASE,

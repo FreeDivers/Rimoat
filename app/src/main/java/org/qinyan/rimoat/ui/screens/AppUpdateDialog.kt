@@ -9,6 +9,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -20,6 +21,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -38,6 +40,7 @@ import org.qinyan.rimoat.data.update.AppUpdateRepository
 import org.qinyan.rimoat.data.update.ReleaseAsset
 import org.qinyan.rimoat.data.update.UpdateFailure
 import org.qinyan.rimoat.data.update.UpdateInstaller
+import org.qinyan.rimoat.ui.components.ExpressiveCheckboxRow
 import org.qinyan.rimoat.ui.components.expressiveDestructiveButtonColors
 import org.qinyan.rimoat.ui.motion.AppMotion
 import org.qinyan.rimoat.ui.motion.ExpandSection
@@ -45,6 +48,7 @@ import org.qinyan.rimoat.ui.motion.InlineNotice
 import org.qinyan.rimoat.ui.motion.MotionAlertDialog
 import org.qinyan.rimoat.ui.motion.StateFade
 import org.qinyan.rimoat.ui.motion.StateSwap
+import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 import org.qinyan.rimoat.ui.theme.IrRemoteTheme
 import org.qinyan.rimoat.ui.theme.Spacing
 import org.qinyan.rimoat.ui.viewmodel.AppUpdateState
@@ -97,6 +101,7 @@ internal fun AppUpdateHost(viewModel: AppUpdateViewModel, modifier: Modifier = M
             } catch (_: Exception) { viewModel.permissionUnavailable() }
         },
         onMinimize = viewModel::minimize,
+        onRetryWithProxy = viewModel::retryWithProxy,
         modifier = modifier)
 }
 
@@ -111,6 +116,7 @@ internal fun AppUpdateDialog(
     onPermission: () -> Unit,
     modifier: Modifier = Modifier,
     onMinimize: () -> Unit = {},
+    onRetryWithProxy: (rememberConsent: Boolean) -> Unit = {},
 ) {
     if (state.phase == UpdatePhase.CLOSED || state.minimized) return
     val guardedPhase = state.phase in setOf(
@@ -120,9 +126,15 @@ internal fun AppUpdateDialog(
         UpdatePhase.DOWNLOADED,
     )
     var confirmCancel by remember { mutableStateOf(false) }
+    var rememberProxyConsent by remember(state.phase, state.proxyConsentRequired, state.errorStage) {
+        mutableStateOf(false)
+    }
     LaunchedEffect(guardedPhase, state.minimized) {
         if (!guardedPhase || state.minimized) confirmCancel = false
     }
+    val showProxyConsent = state.phase == UpdatePhase.ERROR &&
+        state.proxyConsentRequired &&
+        state.proxyHosts.isNotEmpty()
     val title = when (state.phase) {
         UpdatePhase.AVAILABLE -> R.string.update_title_available
         UpdatePhase.DOWNLOADING -> R.string.update_title_downloading
@@ -145,11 +157,16 @@ internal fun AppUpdateDialog(
         UpdatePhase.AVAILABLE -> if (state.release?.asset != null) R.string.update_now to onDownload
             else R.string.update_retry to onCheck
         UpdatePhase.DOWNLOADING -> R.string.update_background_download to onMinimize
-        UpdatePhase.ERROR -> R.string.update_retry to if (state.release?.asset != null) onDownload else onCheck
+        UpdatePhase.ERROR -> if (showProxyConsent) {
+            R.string.update_proxy_retry_action to { onRetryWithProxy(rememberProxyConsent) }
+        } else {
+            R.string.update_retry to if (state.release?.asset != null) onDownload else onCheck
+        }
         UpdatePhase.PERMISSION -> R.string.update_open_settings to onPermission
         UpdatePhase.DOWNLOADED -> R.string.update_install to onInstall
         else -> null
     }
+    val latestAction by rememberUpdatedState(action)
     val configuration = LocalConfiguration.current
     // Keep dialog window bounds fixed across phase transitions so expanding release notes
     // animates inside Compose instead of triggering per-frame WindowManager relayouts.
@@ -166,19 +183,31 @@ internal fun AppUpdateDialog(
             StateSwap(
                 target = state,
                 modifier = Modifier.fillMaxWidth(),
-                contentKey = { it.phase },
+                contentKey = { it.phase to (it.phase == UpdatePhase.ERROR && it.proxyConsentRequired) },
                 enterSpec = fastFadeSpec,
                 crossfade = false,
                 compact = true,
             ) { displayed ->
-                UpdateDialogBody(displayed, installedVersion)
+                UpdateDialogBody(
+                    state = displayed,
+                    installedVersion = installedVersion,
+                    rememberProxyConsent = rememberProxyConsent,
+                    onRememberProxyConsentChange = { rememberProxyConsent = it },
+                )
             }
         },
         confirmButton = {
-            StateFade(action, contentKey = { it?.first }, enterSpec = fastFadeSpec, exitSpec = fastFadeSpec) { currentAction ->
-                currentAction?.let { (label, callback) ->
-                    Button(onClick = callback, modifier = Modifier.heightIn(min = 48.dp), shapes = ButtonDefaults.shapes()) {
-                        Text(stringResource(label))
+            StateFade(action?.first, enterSpec = fastFadeSpec, exitSpec = fastFadeSpec) { label ->
+                label?.let {
+                    Button(
+                        onClick = {
+                            val current = latestAction
+                            if (current?.first == it) current.second()
+                        },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                        shapes = ButtonDefaults.shapes(),
+                    ) {
+                        Text(stringResource(it))
                     }
                 }
             }
@@ -230,7 +259,13 @@ internal fun AppUpdateDialog(
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun UpdateDialogBody(state: AppUpdateState, installedVersion: String, modifier: Modifier = Modifier) {
+private fun UpdateDialogBody(
+    state: AppUpdateState,
+    installedVersion: String,
+    rememberProxyConsent: Boolean,
+    onRememberProxyConsentChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val configuration = LocalConfiguration.current
     val context = LocalContext.current
     val locale = configuration.locales[0]
@@ -307,6 +342,46 @@ private fun UpdateDialogBody(state: AppUpdateState, installedVersion: String, mo
         }
         InlineNotice(state.failure) { failure ->
             StatusText(stringResource(failure.messageResource()), error = true)
+        }
+        if (state.phase == UpdatePhase.ERROR && state.proxyConsentRequired && state.proxyHosts.isNotEmpty()) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = ExpressiveSurface.dialogCard,
+                modifier = Modifier.fillMaxWidth().testTag("update_proxy_notice"),
+            ) {
+                Column(
+                    modifier = Modifier.padding(Spacing.large),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.medium),
+                ) {
+                    Text(
+                        text = stringResource(R.string.update_proxy_prompt_message),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(Spacing.compact)) {
+                        Text(
+                            text = stringResource(R.string.update_proxy_hosts_label),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.semantics { heading() },
+                        )
+                        SelectionContainer {
+                            Text(
+                                text = state.proxyHosts.joinToString("\n"),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.testTag("update_proxy_hosts"),
+                            )
+                        }
+                    }
+                }
+            }
+            ExpressiveCheckboxRow(
+                title = stringResource(R.string.update_proxy_remember),
+                checked = rememberProxyConsent,
+                onCheckedChange = onRememberProxyConsentChange,
+                modifier = Modifier.testTag("update_proxy_remember"),
+            )
         }
     }
 }

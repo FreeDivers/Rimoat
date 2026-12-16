@@ -14,3 +14,14 @@ endforeach()
 add_library(rimoat_encoder SHARED ac_encoder.cpp)
 target_link_libraries(rimoat_encoder dl)
 target_compile_features(rimoat_encoder PRIVATE cxx_std_17)
+target_compile_options(rimoat_encoder PRIVATE
+    -fvisibility=hidden
+    -fvisibility-inlines-hidden
+    -ffunction-sections
+    -fdata-sections
+)
+target_link_options(rimoat_encoder PRIVATE
+    "-Wl,-z,max-page-size=16384"
+    "-Wl,--gc-sections"
+    "-Wl,--exclude-libs,ALL"
+)

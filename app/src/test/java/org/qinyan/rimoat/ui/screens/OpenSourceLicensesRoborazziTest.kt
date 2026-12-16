@@ -153,7 +153,7 @@ class OpenSourceLicensesRoborazziTest {
         capture("scrolled_list")
 
         library.performTouchInput { click() }
-        val coordinate = "androidx.graphics:graphics-path:1.0.1"
+        val coordinate = "androidx.graphics:graphics-path:1.1.0"
         composeRule.onNodeWithText(coordinate).assertIsDisplayed()
         capture("scrolled_detail")
 
