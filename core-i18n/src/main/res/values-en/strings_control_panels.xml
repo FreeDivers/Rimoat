@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="control_panel_group_color_keys">Color keys</string>
+    <string name="control_panel_group_program_quick">Guide &amp; quick actions</string>
+    <string name="control_panel_group_media_transport">Media playback</string>
+    <string name="control_panel_group_focus_picture">Focus &amp; picture</string>
+    <string name="control_panel_group_focus">Focus</string>
+    <string name="control_panel_group_zoom_picture">Zoom &amp; picture</string>
+    <string name="control_panel_group_light_power">Light switch</string>
+    <string name="control_panel_group_light_adjust">Brightness &amp; mode</string>
+    <string name="control_panel_group_fan_airflow">Speed &amp; swing</string>
+    <string name="control_panel_group_fan_mode">Mode &amp; timer</string>
+    <string name="control_panel_group_purifier_airflow">Airflow &amp; mode</string>
+    <string name="control_panel_group_purifier_air">Purification &amp; features</string>
+    <string name="control_panel_group_heater_temp">Temperature &amp; heating</string>
+    <string name="control_panel_group_heater_schedule">Mode &amp; bath timer</string>
+    <string name="control_panel_group_vacuum_clean">Cleaning &amp; suction</string>
+    <string name="control_panel_group_vacuum_dock">Dock &amp; schedule</string>
+    <string name="control_panel_group_volume">Volume</string>
+    <string name="control_panel_group_audio_input">Power &amp; input</string>
+
+    <string name="control_ac_power_off_banner">AC is off. Turn it on before adjusting temperature, mode, or fan.</string>
+    <string name="control_ac_power_off_running_only">Turn on the AC first to change this setting.</string>
+    <string name="control_ac_mode_temp_restricted">Temperature adjustment is not supported in %1$s mode.</string>
+    <string name="control_ac_static_power_off_section">Power off</string>
+    <string name="control_ac_static_scenes_section">Power-on scenes</string>
+    <string name="control_ac_static_scene_send_hint">Tap to send scene</string>
+    <string name="control_ac_static_scene_learn_hint">Tap to record signal</string>
+    <string name="control_ac_static_scene_missing_signal">No signal yet</string>
+    <string name="control_ac_static_other_controls">Other controls</string>
+
+    <string name="panel_editor_add_button">Add custom button</string>
+    <string name="panel_editor_add_dialog_title">Add custom button</string>
+    <string name="panel_editor_button_name_label">Button name</string>
+    <string name="panel_editor_button_name_placeholder">e.g. Screen down or Sleep 27°C</string>
+    <string name="panel_editor_button_name_empty">Enter a button name.</string>
+    <string name="panel_editor_pick_icon_section">Icon or function (optional)</string>
+    <string name="panel_editor_icon_text_only">Text only</string>
+    <string name="panel_editor_rename_title">Rename button</string>
+    <string name="panel_editor_delete_title">Delete button</string>
+    <string name="panel_editor_delete_confirm">Delete \"%1$s\"? Its saved signal will also be removed.</string>
+    <string name="panel_editor_delete_action">Delete</string>
+    <string name="panel_editor_tile_options">Options for %1$s</string>
+    <string name="panel_editor_needs_signal">Needs signal</string>
+    <string name="panel_editor_added_banner">Added \"%1$s\". Record an IR signal or choose one from the catalog.</string>
+    <string name="panel_editor_action_learn_now">Record IR</string>
+    <string name="panel_editor_action_repair_now">Pick from catalog</string>
+    <string name="panel_editor_limit_reached">This remote already has the maximum number of buttons.</string>
+
+    <string name="button_action_menu_a11y">Manage %1$s</string>
+    <string name="button_action_catalog_repair">Replace from catalog</string>
+    <string name="button_action_catalog_repair_sub">Browse and test matching signals from the offline catalog</string>
+    <string name="button_action_ir_learn">Learn with IR receiver</string>
+    <string name="button_action_ir_learn_sub">Record a new waveform from the original remote</string>
+    <string name="button_action_rename">Rename button</string>
+    <string name="button_action_rename_sub">Keep the button\'s function while changing its display name</string>
+    <string name="button_action_status_no_signal">No IR signal saved yet</string>
+
+    <string name="button_repair_pick_brand">Choose a brand to search</string>
+    <string name="button_repair_change_brand">Change search brand</string>
+    <string name="button_repair_clear_brand">Clear</string>
+    <string name="button_repair_temp_brand_banner">Searching brand: %1$s</string>
+    <string name="button_repair_temp_brand_with_category">Searching %1$s (%2$s)</string>
+    <string name="button_repair_brand_dialog_title">Choose a brand to search</string>
+    <string name="button_repair_brand_category_section">Device category</string>
+    <string name="button_repair_brand_function_section">Target function</string>
+    <string name="button_repair_brand_search_label">Search brand</string>
+    <string name="button_repair_brand_loading">Loading brands…</string>
+    <string name="button_repair_brand_empty">No matching brands found.</string>
+</resources>

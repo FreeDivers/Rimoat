@@ -13,6 +13,9 @@ import org.qinyan.rimoat.i18n.labelRes
 import org.qinyan.rimoat.ui.components.panelKey
 import org.qinyan.rimoat.ui.components.remoteButtonNumber
 import org.qinyan.rimoat.ui.components.remoteExtraButtons
+import org.qinyan.rimoat.ui.components.SectionHeader
+import org.qinyan.rimoat.ui.components.stbQuickButtons
+import org.qinyan.rimoat.ui.components.streamingBoxQuickButtons
 import org.qinyan.rimoat.ui.components.tvStandardButtons
 import org.qinyan.rimoat.ui.components.RemoteFunctionGroups
 import org.qinyan.rimoat.ui.components.RemoteFunctionGrid
@@ -71,8 +74,10 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import org.qinyan.rimoat.data.ApplianceType
 import org.qinyan.rimoat.data.RemoteButton
 import org.qinyan.rimoat.data.RemoteProfile
+import org.qinyan.rimoat.data.effectiveApplianceType
 import org.qinyan.rimoat.data.resolveMatchConclusion
 import org.qinyan.rimoat.ui.components.DpadController
 import org.qinyan.rimoat.ui.components.RemoteButtonView
@@ -85,7 +90,8 @@ import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 import org.qinyan.rimoat.ui.theme.ProvideStandardMotionScheme
 
 /**
- * TV Appliance Layout: Power/Source/Mute -> D-Pad -> Back/Home/Menu -> Vol & Ch -> Number Pad
+ * TV, Set-Top Box, IPTV, and Streaming Box Layout:
+ * Power/Source/Mute -> D-Pad -> Back/Home/Menu -> Vol & Ch -> Subtype Quick Card -> Collapsible Number Pad
  */
 internal fun LazyListScope.tvRemoteItems(
     profile: RemoteProfile,
@@ -98,9 +104,14 @@ internal fun LazyListScope.tvRemoteItems(
     onUnavailable: ((RemoteButton) -> Unit)? = null,
     showNumberPad: Boolean? = null,
     onNumberPadChange: ((Boolean) -> Unit)? = null,
-    onInspectInvalidButton: ((RemoteButton) -> Unit)? = null
+    onInspectInvalidButton: ((RemoteButton) -> Unit)? = null,
+    onButtonActionMenu: ((RemoteButton) -> Unit)? = null
 ) {
+    val applianceType = profile.effectiveApplianceType()
+    val isStreamingBox = applianceType == ApplianceType.STREAMING_BOX
     val standard = tvStandardButtons(profile)
+    val stbQuick = stbQuickButtons(profile)
+    val streamingQuick = streamingBoxQuickButtons(profile)
     val powerBtn = standard.power
     val sourceBtn = standard.source
     val muteBtn = standard.mute
@@ -130,7 +141,8 @@ internal fun LazyListScope.tvRemoteItems(
                         isLearningMode = isLearningMode,
                         onRepeatButton = onRepeatButton,
                         onUnavailable = onUnavailable,
-                        onInspectInvalidButton = onInspectInvalidButton
+                        onInspectInvalidButton = onInspectInvalidButton,
+                        onButtonActionMenu = onButtonActionMenu
                     )
                 },
                 preserveOrder = profile.panelLayout.order.isNotEmpty(),
@@ -155,7 +167,8 @@ internal fun LazyListScope.tvRemoteItems(
                             isLearningMode = isLearningMode,
                             onRepeatButton = onRepeatButton,
                             onUnavailable = onUnavailable,
-                            onInspectInvalidButton = onInspectInvalidButton
+                            onInspectInvalidButton = onInspectInvalidButton,
+                            onButtonActionMenu = onButtonActionMenu
                         )
                     },
                     onUnavailable = onUnavailable
@@ -215,7 +228,8 @@ internal fun LazyListScope.tvRemoteItems(
                             isLearningMode = isLearningMode,
                             onRepeatButton = onRepeatButton,
                             onUnavailable = onUnavailable,
-                            onInspectInvalidButton = onInspectInvalidButton
+                            onInspectInvalidButton = onInspectInvalidButton,
+                            onButtonActionMenu = onButtonActionMenu
                         )
                     },
                     onUnavailable = onUnavailable
@@ -226,13 +240,17 @@ internal fun LazyListScope.tvRemoteItems(
     }
 
     remoteItem("tv_section_3") {
-        if (listOfNotNull(volUpBtn, volDownBtn, chUpBtn, chDownBtn).isEmpty()) return@remoteItem
-        // 4. Dual Pill Rockers: Volume & Channel
+        val showVolumeRocker = volUpBtn != null || volDownBtn != null
+        val showChannelRocker = (chUpBtn != null || chDownBtn != null) && (
+            !isStreamingBox || isLearningMode || chUpBtn?.hasSignal == true || chDownBtn?.hasSignal == true
+        )
+        if (!showVolumeRocker && !showChannelRocker) return@remoteItem
+        // 4. Dual Pill Rockers: Volume & Channel (Streaming boxes omit empty channel rockers)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally)
         ) {
-            if (volUpBtn != null || volDownBtn != null) {
+            if (showVolumeRocker) {
                 TvRockerCard(
                     modifier = Modifier.weight(1f).widthIn(max = 148.dp),
                     profile = profile,
@@ -247,11 +265,12 @@ internal fun LazyListScope.tvRemoteItems(
                     isLearningMode = isLearningMode,
                     onRepeatButton = onRepeatButton,
                     onUnavailable = onUnavailable,
-                    onInspectInvalidButton = onInspectInvalidButton
+                    onInspectInvalidButton = onInspectInvalidButton,
+                    onButtonActionMenu = onButtonActionMenu
                 )
             }
 
-            if (chUpBtn != null || chDownBtn != null) {
+            if (showChannelRocker) {
                 TvRockerCard(
                     modifier = Modifier.weight(1f).widthIn(max = 148.dp),
                     profile = profile,
@@ -266,12 +285,49 @@ internal fun LazyListScope.tvRemoteItems(
                     isLearningMode = isLearningMode,
                     onRepeatButton = onRepeatButton,
                     onUnavailable = onUnavailable,
-                    onInspectInvalidButton = onInspectInvalidButton
+                    onInspectInvalidButton = onInspectInvalidButton,
+                    onButtonActionMenu = onButtonActionMenu
                 )
             }
         }
 
         Spacer(modifier = Modifier.height(Spacing.large))
+    }
+
+    if (!stbQuick.isEmpty) {
+        remoteItem("stb_quick_card") {
+            StbQuickSectionCard(
+                profile = profile,
+                colorKeys = stbQuick.colorKeys,
+                programQuick = stbQuick.programQuick,
+                onSendButton = onSendButton,
+                onLearnButton = onLearnButton,
+                isLearningMode = isLearningMode,
+                onRepeatButton = onRepeatButton,
+                onUnavailable = onUnavailable,
+                onInspectInvalidButton = onInspectInvalidButton,
+                onButtonActionMenu = onButtonActionMenu
+            )
+            Spacer(modifier = Modifier.height(Spacing.large))
+        }
+    }
+
+    if (streamingQuick.isNotEmpty()) {
+        remoteItem("streaming_quick_card") {
+            SectionedRemoteKeyCard(
+                profile = profile,
+                titleRes = R.string.control_panel_group_media_transport,
+                buttons = streamingQuick,
+                onSendButton = onSendButton,
+                onLearnButton = onLearnButton,
+                isLearningMode = isLearningMode,
+                onRepeatButton = onRepeatButton,
+                onUnavailable = onUnavailable,
+                onInspectInvalidButton = onInspectInvalidButton,
+                onButtonActionMenu = onButtonActionMenu
+            )
+            Spacer(modifier = Modifier.height(Spacing.large))
+        }
     }
 
     // Keep every configured key accessible, including brand-specific functions.
@@ -325,6 +381,7 @@ internal fun LazyListScope.tvRemoteItems(
                                         onUnavailable = onUnavailable,
                                         onLearnButton = onLearnButton,
                                         onInspectInvalidButton = onInspectInvalidButton,
+                                        onButtonActionMenu = onButtonActionMenu,
                                         isLearningMode = isLearningMode,
                                         modifier = Modifier.width(56.dp),
                                         diameter = 56.dp
@@ -353,7 +410,8 @@ internal fun LazyListScope.tvRemoteItems(
                             isLearningMode = isLearningMode,
                             onRepeatButton = onRepeatButton,
                             onUnavailable = onUnavailable,
-                            onInspectInvalidButton = onInspectInvalidButton
+                            onInspectInvalidButton = onInspectInvalidButton,
+                            onButtonActionMenu = onButtonActionMenu
                         )
                     },
                     onUnavailable = onUnavailable
@@ -365,7 +423,7 @@ internal fun LazyListScope.tvRemoteItems(
 }
 
 @Composable
-private fun TvRockerCard(
+internal fun TvRockerCard(
     modifier: Modifier,
     profile: RemoteProfile,
     topLabel: String,
@@ -379,7 +437,8 @@ private fun TvRockerCard(
     isLearningMode: Boolean,
     onRepeatButton: ((RemoteButton) -> Unit)?,
     onUnavailable: ((RemoteButton) -> Unit)?,
-    onInspectInvalidButton: ((RemoteButton) -> Unit)? = null
+    onInspectInvalidButton: ((RemoteButton) -> Unit)? = null,
+    onButtonActionMenu: ((RemoteButton) -> Unit)? = null
 ) {
     EnsureSilentInteraction {
         ProvideStandardMotionScheme {
@@ -401,7 +460,8 @@ private fun TvRockerCard(
                             isLearningMode = isLearningMode,
                             onRepeatButton = onRepeatButton,
                             onUnavailable = onUnavailable,
-                            onInspectInvalidButton = onInspectInvalidButton
+                            onInspectInvalidButton = onInspectInvalidButton,
+                            onButtonActionMenu = onButtonActionMenu
                         )
                     }
                     if (topButton != null && bottomButton != null) {
@@ -422,7 +482,8 @@ private fun TvRockerCard(
                             isLearningMode = isLearningMode,
                             onRepeatButton = onRepeatButton,
                             onUnavailable = onUnavailable,
-                            onInspectInvalidButton = onInspectInvalidButton
+                            onInspectInvalidButton = onInspectInvalidButton,
+                            onButtonActionMenu = onButtonActionMenu
                         )
                     }
                 }
@@ -446,7 +507,8 @@ private fun TvRockerHalf(
     isLearningMode: Boolean,
     onRepeatButton: ((RemoteButton) -> Unit)?,
     onUnavailable: ((RemoteButton) -> Unit)?,
-    onInspectInvalidButton: ((RemoteButton) -> Unit)? = null
+    onInspectInvalidButton: ((RemoteButton) -> Unit)? = null,
+    onButtonActionMenu: ((RemoteButton) -> Unit)? = null
 ) {
     val enabled = isLearningMode || button.hasSignal
     val isInvalid = !isLearningMode && button.hasSignal && profile.resolveMatchConclusion(button).isInvalid
@@ -473,6 +535,9 @@ private fun TvRockerHalf(
     val invalidStateLabel = if (isInvalid) stringResource(R.string.match_key_state_invalid) else null
     val inspectActionLabel = if (isInvalid && onInspectInvalidButton != null) {
         stringResource(R.string.match_action_inspect_key)
+    } else null
+    val manageActionLabel = if (!isLearningMode && onButtonActionMenu != null) {
+        stringResource(R.string.button_action_menu_a11y, label)
     } else null
     val contentColor = when {
         isLearningMode -> MaterialTheme.colorScheme.primary
@@ -509,11 +574,26 @@ private fun TvRockerHalf(
                                 true
                             })
                         }
+                        if (manageActionLabel != null && onButtonActionMenu != null) {
+                            add(CustomAccessibilityAction(manageActionLabel) {
+                                onButtonActionMenu(button)
+                                true
+                            })
+                        }
                     }
                     if (actions.isNotEmpty()) customActions = actions
                 } else if (onUnavailable != null) {
                     onClick(unavailableActionLabel, controller.diagnose)
-                    customActions = listOf(CustomAccessibilityAction(reasonActionLabel, controller.showReason))
+                    val actions = buildList {
+                        add(CustomAccessibilityAction(reasonActionLabel, controller.showReason))
+                        if (manageActionLabel != null && onButtonActionMenu != null) {
+                            add(CustomAccessibilityAction(manageActionLabel) {
+                                onButtonActionMenu(button)
+                                true
+                            })
+                        }
+                    }
+                    customActions = actions
                 }
             }
     ) {

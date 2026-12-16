@@ -31,23 +31,25 @@ internal fun RemoteUnavailableDialog(
     val missingSignal = detail.reason == AcUnavailableReason.MISSING_SIGNAL
     val temperatureLimit = detail.reason == AcUnavailableReason.TEMPERATURE_MINIMUM ||
         detail.reason == AcUnavailableReason.TEMPERATURE_MAXIMUM
+    val stateRestricted = detail.reason == AcUnavailableReason.STATE_RESTRICTED
+    val infoOnly = temperatureLimit || stateRestricted
     MotionAlertDialog(onDismissRequest = onDismiss,
         title = { Text(localizedButtonLabel(detail.button)) },
         text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (missingSignal) {
                 Text(
-                    stringResource(R.string.control_reason_missing_signal_details),
+                    detail.customMessage ?: stringResource(R.string.control_reason_missing_signal_details),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-            } else if (temperatureLimit) {
+            } else if (infoOnly) {
                 Text(
-                    stringResource(detail.reason.messageResource()),
+                    detail.customMessage ?: stringResource(detail.reason.messageResource()),
                     style = MaterialTheme.typography.bodyMedium
                 )
             } else {
                 Text(
-                    stringResource(detail.reason.messageResource()),
+                    detail.customMessage ?: stringResource(detail.reason.messageResource()),
                     style = MaterialTheme.typography.bodyMedium
                 )
                 Text(
@@ -58,7 +60,7 @@ internal fun RemoteUnavailableDialog(
             }
         } },
         confirmButton = {
-            if (temperatureLimit) {
+            if (infoOnly) {
                 FilledTonalButton(onClick = onDismiss, shapes = ButtonDefaults.shapes()) {
                     Text(stringResource(R.string.screen_close))
                 }
@@ -74,7 +76,7 @@ internal fun RemoteUnavailableDialog(
                 }
             }
         },
-        dismissButton = if (temperatureLimit) null else {
+        dismissButton = if (infoOnly) null else {
             {
                 TextButton(onClick = onDismiss, shapes = ButtonDefaults.shapes()) {
                     Text(stringResource(R.string.screen_close))
@@ -94,4 +96,8 @@ internal fun AcUnavailableReason.messageResource(): Int = when (this) {
     AcUnavailableReason.TEMPERATURE_MAXIMUM -> R.string.control_reason_temperature_maximum
 }
 
-internal data class UnavailableControl(val button: RemoteButton, val reason: AcUnavailableReason)
+internal data class UnavailableControl(
+    val button: RemoteButton,
+    val reason: AcUnavailableReason,
+    val customMessage: String? = null
+)

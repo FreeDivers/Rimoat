@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
@@ -20,7 +19,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import org.qinyan.rimoat.data.AcAction
 import org.qinyan.rimoat.data.AcUnavailableReason
-import org.qinyan.rimoat.data.DeviceCategory
 import org.qinyan.rimoat.data.RemoteButton
 import org.qinyan.rimoat.data.RemoteProfile
 import org.qinyan.rimoat.data.ResolvedAcControlState
@@ -71,7 +69,8 @@ internal fun PortraitRemotePanel(
     onInspectInvalidButton: ((RemoteButton) -> Unit)? = null,
     resolvedAcState: ResolvedAcControlState? = null,
     onOpenAcSyncSheet: (() -> Unit)? = null,
-    onRetryPendingAcSave: (() -> Unit)? = null
+    onRetryPendingAcSave: (() -> Unit)? = null,
+    onButtonActionMenu: ((RemoteButton) -> Unit)? = null
 ) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val acPanel = profile.hasAcControlPanel()
@@ -80,21 +79,8 @@ internal fun PortraitRemotePanel(
         RemoteControlPages(hasMore = hasMore, selectedPage = selectedPage, onPageSelected = onPageSelected) { morePage ->
             CompositionLocalProvider(LocalCompactRemoteButtons provides false) {
                 val panelItems: LazyListScope.() -> Unit = {
-                    when {
-                        profile.category == DeviceCategory.TV -> {
-                            tvRemoteItems(
-                                profile = profile,
-                                onSendButton = { viewModel.sendButton(it) },
-                                onLearnButton = { viewModel.startLearningButton(it) },
-                                isLearningMode = isLearningMode,
-                                onRepeatButton = { viewModel.repeatButton(it) }, morePage = morePage,
-                                inlineExtensions = inline,
-                                showNumberPad = showNumberPad, onNumberPadChange = onNumberPadChange,
-                                onUnavailable = { explainUnavailable(it, AcUnavailableReason.MISSING_SIGNAL) },
-                                onInspectInvalidButton = onInspectInvalidButton
-                            )
-                        }
-                        acPanel && profile.category == DeviceCategory.AC -> remoteItem("ac_controls") {
+                    if (acPanel) {
+                        remoteItem("ac_controls") {
                             AcRemoteLayout(
                                 profile = profile,
                                 controls = controls,
@@ -116,45 +102,42 @@ internal fun PortraitRemotePanel(
                                 onLearnButton = { viewModel.startLearningButton(it) },
                                 isLearningMode = isLearningMode,
                                 isTransmitting = isTransmitting,
-                                onRepeatButton = viewModel::repeatButton, morePage = morePage,
+                                onRepeatButton = viewModel::repeatButton,
+                                morePage = morePage,
                                 onOverlayOpenChanged = onChildOverlayOpenChanged,
                                 isPendingConfirmation = isPendingConfirmation,
                                 onInspectInvalidButton = onInspectInvalidButton,
                                 resolvedAcState = resolvedAcState,
                                 onOpenSyncSheet = onOpenAcSyncSheet,
-                                onRetryPendingSave = onRetryPendingAcSave
+                                onRetryPendingSave = onRetryPendingAcSave,
+                                onButtonActionMenu = onButtonActionMenu
                             )
                             if (dynamicAc && (morePage || inline) && !isLearningMode) {
                                 Spacer(Modifier.height(Spacing.large))
-                                AcPresetCard(profile,
-                                    onResend = viewModel::resendAcSettings, onPreset = viewModel::applyAcPreset)
+                                AcPresetCard(
+                                    profile,
+                                    onResend = viewModel::resendAcSettings,
+                                    onPreset = viewModel::applyAcPreset
+                                )
                             }
                         }
-                        profile.category == DeviceCategory.FAN -> {
-                            fanRemoteItems(
-                                profile = profile,
-                                onSendButton = { viewModel.sendButton(it) },
-                                onLearnButton = { viewModel.startLearningButton(it) },
-                                isLearningMode = isLearningMode,
-                                onRepeatButton = viewModel::repeatButton, morePage = morePage,
-                                inlineExtensions = inline,
-                                onUnavailable = { explainUnavailable(it, AcUnavailableReason.MISSING_SIGNAL) },
-                                onInspectInvalidButton = onInspectInvalidButton
-                            )
-                        }
-                        else -> {
-                            genericRemoteItems(
-                                profile = profile,
-                                onSendButton = { viewModel.sendButton(it) },
-                                onLearnButton = { viewModel.startLearningButton(it) },
-                                isLearningMode = isLearningMode,
-                                onRepeatButton = viewModel::repeatButton, morePage = morePage,
-                                inlineExtensions = inline,
-                                onUnavailable = { explainUnavailable(it, AcUnavailableReason.MISSING_SIGNAL) },
-                                onStartLearning = { viewModel.setLearningMode(true) }, onEdit = onEdit,
-                                onInspectInvalidButton = onInspectInvalidButton
-                            )
-                        }
+                    } else {
+                        dispatchStaticRemoteItems(
+                            profile = profile,
+                            onSendButton = { viewModel.sendButton(it) },
+                            onLearnButton = { viewModel.startLearningButton(it) },
+                            isLearningMode = isLearningMode,
+                            onRepeatButton = viewModel::repeatButton,
+                            morePage = morePage,
+                            inlineExtensions = inline,
+                            onUnavailable = { explainUnavailable(it, AcUnavailableReason.MISSING_SIGNAL) },
+                            showNumberPad = showNumberPad,
+                            onNumberPadChange = onNumberPadChange,
+                            onStartLearning = { viewModel.setLearningMode(true) },
+                            onEdit = onEdit,
+                            onInspectInvalidButton = onInspectInvalidButton,
+                            onButtonActionMenu = onButtonActionMenu
+                        )
                     }
 
                     remoteItem("footer") {
@@ -192,6 +175,9 @@ private fun BoxWithConstraintsScope.extensionPages(
     acPanel: Boolean,
     dynamicAc: Boolean
 ): PanelPages {
+    if (acPanel && hasStaticAcScenes(profile)) {
+        return PanelPages(inline = true, hasMore = false)
+    }
     val context = androidx.compose.ui.platform.LocalContext.current
     val mainAc = MainAcActions
     val extras = remember(profile, acPanel) { if (acPanel) emptyList() else remoteExtraButtons(profile) }

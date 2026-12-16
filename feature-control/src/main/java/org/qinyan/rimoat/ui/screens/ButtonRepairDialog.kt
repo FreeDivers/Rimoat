@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.School
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Sensors
 import androidx.compose.material.icons.rounded.SettingsInputAntenna
 import androidx.compose.material.icons.rounded.Tune
@@ -45,6 +46,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.ToggleButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -65,20 +67,30 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import org.qinyan.rimoat.data.ButtonKey
 import org.qinyan.rimoat.data.ButtonRepairConflictKind
 import org.qinyan.rimoat.data.CatalogButtonRepairLookupStatus
 import org.qinyan.rimoat.data.RemoteProfile
 import org.qinyan.rimoat.data.ResolvedMatchState
+import org.qinyan.rimoat.data.buttonKey
+import org.qinyan.rimoat.data.db.IrBrand
+import org.qinyan.rimoat.data.db.IrCategory
+import org.qinyan.rimoat.data.effectiveApplianceType
 import org.qinyan.rimoat.data.resolveMatchConclusion
+import org.qinyan.rimoat.data.staticFunctionIdentity
 import org.qinyan.rimoat.i18n.R
 import org.qinyan.rimoat.i18n.asString
+import org.qinyan.rimoat.i18n.displayText
+import org.qinyan.rimoat.i18n.labelRes
 import org.qinyan.rimoat.i18n.localizedButtonLabel
 import org.qinyan.rimoat.ui.HapticHelper
 import org.qinyan.rimoat.ui.components.ExpressiveButtonLoadingIndicator
 import org.qinyan.rimoat.ui.components.ExpressiveShapeTokens
 import org.qinyan.rimoat.ui.components.ExpressiveSingleChoiceRow
+import org.qinyan.rimoat.ui.components.ExpressiveTextField
 import org.qinyan.rimoat.ui.components.SectionHeader
 import org.qinyan.rimoat.ui.components.TwoPaneLayout
+import org.qinyan.rimoat.ui.components.expressiveToggleButtonColors
 import org.qinyan.rimoat.ui.components.isWideLayout
 import org.qinyan.rimoat.ui.motion.AppMotion
 import org.qinyan.rimoat.ui.motion.ExpandSection
@@ -121,7 +133,14 @@ internal fun ButtonRepairDialog(
     onExitDemoReceiver: () -> Unit,
     onOpenTransmitterSheet: (() -> Unit)?,
     onReturnToLibrary: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onOpenBrandPicker: () -> Unit = {},
+    onCloseBrandPicker: () -> Unit = {},
+    onSelectLookupCategory: (IrCategory) -> Unit = {},
+    onUpdateBrandQuery: (String) -> Unit = {},
+    onSelectTemporaryFunctionKey: (ButtonKey?) -> Unit = {},
+    onApplyTemporaryBrand: (IrBrand) -> Unit = {},
+    onClearTemporaryBrand: () -> Unit = {}
 ) {
     val button = state.originalButtonSnapshot ?: return
     val context = LocalContext.current
@@ -162,27 +181,53 @@ internal fun ButtonRepairDialog(
     )
 
     MotionBasicAlertDialog(
-        onDismissRequest = { if (!busy) onDismiss() },
-        modifier = (if (splitDialog) Modifier.widthIn(max = 960.dp).fillMaxWidth(0.96f) else Modifier)
+        onDismissRequest = {
+            when {
+                busy -> Unit
+                state.isBrandPickerOpen -> onCloseBrandPicker()
+                else -> onDismiss()
+            }
+        },
+        modifier = (if (splitDialog && !state.isBrandPickerOpen) Modifier.widthIn(max = 960.dp).fillMaxWidth(0.96f) else Modifier)
             .heightIn(max = availableHeight),
         properties = DialogProperties(
             dismissOnBackPress = !busy,
             dismissOnClickOutside = !busy,
-            usePlatformDefaultWidth = !splitDialog
+            usePlatformDefaultWidth = !(splitDialog && !state.isBrandPickerOpen)
         ),
         animateSize = false
     ) {
         Surface(
             shape = AlertDialogDefaults.shape,
             color = AlertDialogDefaults.containerColor,
-            modifier = Modifier.testTag("button_repair_dialog")
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag(if (state.isBrandPickerOpen) "repair_brand_picker_dialog" else "button_repair_dialog")
         ) {
             SilenceWindowClickSounds()
             val dialogPadding = if (availableWidth < 360.dp) 16.dp else 24.dp
-            Column(
-                modifier = Modifier.padding(dialogPadding),
-                verticalArrangement = Arrangement.spacedBy(if (availableWidth < 360.dp) 12.dp else 16.dp)
-            ) {
+            StateSwap(
+                target = state.isBrandPickerOpen,
+                contentKey = { it },
+                crossfade = false,
+                modifier = Modifier.fillMaxWidth()
+            ) { brandPickerOpen ->
+                if (brandPickerOpen) {
+                    RepairBrandPickerBody(
+                        state = state,
+                        needsFunctionKey = button.staticFunctionIdentity() == null && button.acAction?.buttonKey == null,
+                        dialogPadding = dialogPadding,
+                        onSelectCategory = onSelectLookupCategory,
+                        onUpdateQuery = onUpdateBrandQuery,
+                        onSelectFunctionKey = onSelectTemporaryFunctionKey,
+                        onPickBrand = onApplyTemporaryBrand,
+                        onDismiss = onCloseBrandPicker
+                    )
+                } else {
+                    Column(
+                        modifier = Modifier.padding(dialogPadding),
+                        verticalArrangement = Arrangement.spacedBy(if (availableWidth < 360.dp) 12.dp else 16.dp)
+                    ) {
                 Text(
                     text = stringResource(R.string.button_repair_dialog_title, buttonLabel),
                     style = MaterialTheme.typography.headlineSmall,
@@ -228,6 +273,71 @@ internal fun ButtonRepairDialog(
 
                     SectionHeader(text = stringResource(R.string.button_repair_section_signals))
 
+                    state.temporaryBrand?.let { tempBrand ->
+                        val brandDisplay = tempBrand.displayText.asString()
+                        val selectedCategory = state.selectedLookupCategory
+                        val showCategoryInBanner = selectedCategory != null &&
+                            !selectedCategory.code.equals(profile?.effectiveApplianceType()?.catalogCode, ignoreCase = true)
+                        val bannerText = if (showCategoryInBanner && selectedCategory != null) {
+                            stringResource(
+                                R.string.button_repair_temp_brand_with_category,
+                                brandDisplay,
+                                selectedCategory.displayText.asString()
+                            )
+                        } else {
+                            stringResource(R.string.button_repair_temp_brand_banner, brandDisplay)
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = ExpressiveSurface.dialogCard,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("button_repair_temp_brand_banner")
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(Spacing.medium),
+                                verticalArrangement = Arrangement.spacedBy(Spacing.small)
+                            ) {
+                                Text(
+                                    text = bannerText,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                FlowRow(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(Spacing.small),
+                                    verticalArrangement = Arrangement.spacedBy(Spacing.small)
+                                ) {
+                                    FilledTonalButton(
+                                        onClick = onOpenBrandPicker,
+                                        enabled = !busy,
+                                        shapes = ButtonDefaults.shapes(),
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .testTag("button_repair_change_brand")
+                                    ) {
+                                        Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(Spacing.compact))
+                                        Text(stringResource(R.string.button_repair_change_brand))
+                                    }
+                                    TextButton(
+                                        onClick = onClearTemporaryBrand,
+                                        enabled = !busy,
+                                        shapes = ButtonDefaults.shapes(),
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .testTag("button_repair_clear_brand")
+                                    ) {
+                                        Text(stringResource(R.string.button_repair_clear_brand))
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     val options = state.allOptions
                     if (options.isNotEmpty()) {
                         Column(
@@ -260,6 +370,8 @@ internal fun ButtonRepairDialog(
                     StateSwap(
                         target = candidateState,
                         contentKey = { it },
+                        crossfade = false,
+                        compact = true,
                         modifier = Modifier.fillMaxWidth()
                     ) { panelState ->
                         when (panelState) {
@@ -336,6 +448,31 @@ internal fun ButtonRepairDialog(
                                                 Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                                                 Spacer(Modifier.width(Spacing.compact))
                                                 Text(stringResource(R.string.button_repair_reload_candidates))
+                                            }
+                                        }
+                                        if (state.canPickTemporaryBrand &&
+                                            state.catalogLookupStatus in setOf(
+                                                CatalogButtonRepairLookupStatus.NO_BRAND_OR_CATEGORY,
+                                                CatalogButtonRepairLookupStatus.NO_CATALOG_CANDIDATES,
+                                                CatalogButtonRepairLookupStatus.AMBIGUOUS_FUNCTION
+                                            )
+                                        ) {
+                                            FilledTonalButton(
+                                                onClick = onOpenBrandPicker,
+                                                enabled = !busy,
+                                                shapes = ButtonDefaults.shapes(),
+                                                modifier = Modifier
+                                                    .heightIn(min = 48.dp)
+                                                    .testTag("button_repair_pick_brand")
+                                            ) {
+                                                Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                Spacer(Modifier.width(Spacing.compact))
+                                                Text(
+                                                    stringResource(
+                                                        if (state.temporaryBrand != null) R.string.button_repair_change_brand
+                                                        else R.string.button_repair_pick_brand
+                                                    )
+                                                )
                                             }
                                         }
                                     }
@@ -693,6 +830,8 @@ internal fun ButtonRepairDialog(
                     }
                 }
             }
+                }
+            }
         }
     }
 }
@@ -737,4 +876,229 @@ private fun RepairOptionRow(
         icon = icon,
         modifier = Modifier.testTag("repair_option_${option.optionId}")
     )
+}
+
+private enum class RepairBrandListState {
+    LOADING,
+    ERROR,
+    EMPTY,
+    READY
+}
+
+private val REPAIR_TEMPORARY_FUNCTION_KEYS: List<ButtonKey> = listOf(
+    ButtonKey.POWER,
+    ButtonKey.SOURCE,
+    ButtonKey.MUTE,
+    ButtonKey.VOLUME_UP,
+    ButtonKey.VOLUME_DOWN,
+    ButtonKey.CHANNEL_UP,
+    ButtonKey.CHANNEL_DOWN,
+    ButtonKey.MENU,
+    ButtonKey.HOME,
+    ButtonKey.BACK,
+    ButtonKey.OK,
+    ButtonKey.PLAY_PAUSE,
+    ButtonKey.STOP,
+    ButtonKey.LIGHT,
+    ButtonKey.BRIGHTNESS,
+    ButtonKey.MODE,
+    ButtonKey.FAN_SPEED,
+    ButtonKey.SWING,
+    ButtonKey.TIMER,
+    ButtonKey.FOCUS_PLUS,
+    ButtonKey.FOCUS_MINUS,
+    ButtonKey.ZOOM_IN,
+    ButtonKey.ZOOM_OUT,
+    ButtonKey.EJECT
+)
+
+@Composable
+private fun RepairBrandPickerBody(
+    state: ButtonRepairUiState,
+    needsFunctionKey: Boolean,
+    dialogPadding: androidx.compose.ui.unit.Dp,
+    onSelectCategory: (IrCategory) -> Unit,
+    onUpdateQuery: (String) -> Unit,
+    onSelectFunctionKey: (ButtonKey?) -> Unit,
+    onPickBrand: (IrBrand) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(dialogPadding),
+        verticalArrangement = Arrangement.spacedBy(Spacing.medium)
+    ) {
+        Text(
+            text = stringResource(R.string.button_repair_brand_dialog_title),
+            style = MaterialTheme.typography.headlineSmall,
+            modifier = Modifier.semantics { heading() }
+        )
+
+        Column(
+            modifier = Modifier
+                .weight(1f, fill = false)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(Spacing.medium)
+        ) {
+            if (state.availableCategories.size > 1) {
+                SectionHeader(text = stringResource(R.string.button_repair_brand_category_section))
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.small),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.small)
+                ) {
+                    state.availableCategories.forEach { category ->
+                        ToggleButton(
+                            checked = state.selectedLookupCategory?.id == category.id,
+                            onCheckedChange = { onSelectCategory(category) },
+                            colors = expressiveToggleButtonColors(),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("repair_category_${category.code}")
+                        ) {
+                            Text(
+                                text = category.displayText.asString(),
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (needsFunctionKey) {
+                SectionHeader(text = stringResource(R.string.button_repair_brand_function_section))
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.small),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.small)
+                ) {
+                    REPAIR_TEMPORARY_FUNCTION_KEYS.forEach { key ->
+                        ToggleButton(
+                            checked = state.temporaryFunctionKey == key,
+                            onCheckedChange = {
+                                onSelectFunctionKey(if (state.temporaryFunctionKey == key) null else key)
+                            },
+                            colors = expressiveToggleButtonColors(),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("repair_function_${key.name}")
+                        ) {
+                            Text(
+                                text = stringResource(key.labelRes),
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                        }
+                    }
+                }
+            }
+
+            ExpressiveTextField(
+                value = state.brandSearchQuery,
+                onValueChange = onUpdateQuery,
+                label = { Text(stringResource(R.string.button_repair_brand_search_label)) },
+                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("repair_brand_search_input")
+            )
+
+            val listState = when {
+                state.isLoadingBrands -> RepairBrandListState.LOADING
+                state.brandPickerError != null -> RepairBrandListState.ERROR
+                state.availableBrands.isEmpty() -> RepairBrandListState.EMPTY
+                else -> RepairBrandListState.READY
+            }
+            StateSwap(
+                target = listState,
+                contentKey = { it },
+                crossfade = false,
+                compact = true,
+                modifier = Modifier.fillMaxWidth()
+            ) { targetState ->
+                when (targetState) {
+                    RepairBrandListState.LOADING -> {
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = ExpressiveSurface.dialogCard,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(Spacing.medium),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(Spacing.medium)
+                            ) {
+                                ExpressiveButtonLoadingIndicator()
+                                Text(
+                                    text = stringResource(R.string.button_repair_brand_loading),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                    RepairBrandListState.ERROR -> {
+                        Text(
+                            text = state.brandPickerError?.asString().orEmpty(),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                    RepairBrandListState.EMPTY -> {
+                        Text(
+                            text = stringResource(R.string.button_repair_brand_empty),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    RepairBrandListState.READY -> {
+                        val visibleBrands = remember(state.availableBrands) {
+                            state.availableBrands.take(80)
+                        }
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("repair_brand_list"),
+                            verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap)
+                        ) {
+                            visibleBrands.forEachIndexed { index, brand ->
+                                ExpressiveSingleChoiceRow(
+                                    title = brand.displayText.asString(),
+                                    selected = state.temporaryBrand?.brandIdx == brand.brandIdx,
+                                    onClick = {
+                                        HapticHelper.performSelection(haptic, context)
+                                        onPickBrand(brand)
+                                    },
+                                    index = index,
+                                    count = visibleBrands.size,
+                                    modifier = Modifier.testTag("repair_brand_row_${brand.brandIdx}")
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End
+        ) {
+            TextButton(
+                onClick = onDismiss,
+                shapes = ButtonDefaults.shapes(),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("repair_brand_picker_cancel")
+            ) {
+                Text(stringResource(R.string.common_cancel))
+            }
+        }
+    }
 }

@@ -10,10 +10,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.VolumeDown
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -31,6 +33,7 @@ import org.qinyan.rimoat.data.*
 import org.qinyan.rimoat.hardware.TransmitterType
 import org.qinyan.rimoat.i18n.localizedButtonLabel
 import org.qinyan.rimoat.i18n.localizedAcRawButtonLabel
+import org.qinyan.rimoat.i18n.localizedLabel
 import org.qinyan.rimoat.i18n.labelRes
 import org.qinyan.rimoat.ui.components.*
 import org.qinyan.rimoat.ui.motion.ExpandSection
@@ -56,17 +59,30 @@ internal data class RemotePaneButtons(
 internal fun remotePaneButtons(profile: RemoteProfile): RemotePaneButtons {
     val buttons = profile.buttons.distinctBy { it.id }
     val numeric = buttons.filter { remoteButtonNumber(it) != null }
-    if (profile.category == DeviceCategory.TV) {
+    val type = profile.effectiveApplianceType()
+    if (profile.effectiveCategory() == DeviceCategory.TV) {
         val standard = tvStandardButtons(profile)
         val primary = (standard.dpadButtons +
             standard.navigation.sortedBy { profile.panelLayout.rank(panelKey(it)) }).distinctBy { it.id }
         val primaryIds = primary.map { it.id }.toSet()
+        val effectiveRockers = if (type == ApplianceType.STREAMING_BOX) {
+            listOfNotNull(standard.volUp, standard.volDown) +
+                listOfNotNull(standard.chUp, standard.chDown).takeIf { list -> list.any { it.hasSignal } }.orEmpty()
+        } else {
+            standard.rockers
+        }
         val common = (listOfNotNull(standard.power) +
             listOfNotNull(standard.source, standard.mute).sortedBy { profile.panelLayout.rank(panelKey(it)) } +
-            standard.rockers).distinctBy { it.id }.filter { it.id !in primaryIds }
+            effectiveRockers).distinctBy { it.id }.filter { it.id !in primaryIds }
         val commonIds = common.map { it.id }.toSet()
-        val numbers = numeric.filter { it.id !in primaryIds && it.id !in commonIds }
-        val used = primaryIds + commonIds + numbers.map { it.id }
+        val subtypeIds = when (type) {
+            ApplianceType.SET_TOP_BOX, ApplianceType.IPTV -> stbQuickButtons(profile).all.map { it.id }.toSet()
+            ApplianceType.STREAMING_BOX -> streamingBoxQuickButtons(profile).map { it.id }.toSet()
+            else -> emptySet()
+        }
+        val numbers = numeric.filter { it.id !in primaryIds && it.id !in commonIds && it.id !in subtypeIds }
+        val used = primaryIds + commonIds + subtypeIds + numbers.map { it.id } +
+            if (type == ApplianceType.STREAMING_BOX) listOfNotNull(standard.chUp, standard.chDown).map { it.id } else emptyList()
         if (primary.isNotEmpty()) return RemotePaneButtons(primary, common, numbers, buttons.filter { it.id !in used })
     } else {
         val power = buttons.firstOrNull { it.isPowerKey() }
@@ -153,10 +169,13 @@ internal fun LandscapeRemotePanel(
     onInspectInvalidButton: ((RemoteButton) -> Unit)? = null,
     resolvedAcState: ResolvedAcControlState? = null,
     onOpenAcSyncSheet: (() -> Unit)? = null,
-    onRetryPendingAcSave: (() -> Unit)? = null
+    onRetryPendingAcSave: (() -> Unit)? = null,
+    onButtonActionMenu: ((RemoteButton) -> Unit)? = null
 ) {
     val acPanel = profile.hasAcControlPanel()
     val dynamicAc = acPanel && !profile.useStaticAcButtons && profile.acProtocolId != null
+    val staticSceneAc = acPanel && hasStaticAcScenes(profile)
+    val applianceType = profile.effectiveApplianceType()
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
     val explain: (RemoteButton) -> Unit = { onUnavailable(it, AcUnavailableReason.MISSING_SIGNAL) }
@@ -175,11 +194,25 @@ internal fun LandscapeRemotePanel(
             onInspectInvalidButton = onInspectInvalidButton,
             resolvedAcState = resolvedAcState,
             onOpenSyncSheet = onOpenAcSyncSheet,
-            onRetryPendingSave = onRetryPendingAcSave
+            onRetryPendingSave = onRetryPendingAcSave,
+            onButtonActionMenu = onButtonActionMenu
         )
     }
     CompositionLocalProvider(LocalCompactRemoteButtons provides true) {
-        if (acPanel) {
+        if (acPanel && staticSceneAc) {
+            TwoPaneLayout(
+                primary = {
+                    PanelScroll("remote_primary", primaryScroll) {
+                        acContent(AcLayoutPart.TEMPERATURE)
+                    }
+                },
+                secondary = {
+                    PanelScroll("remote_secondary", secondaryScroll) {
+                        acContent(AcLayoutPart.FUNCTIONS)
+                    }
+                }
+            )
+        } else if (acPanel) {
             TwoPaneLayout(primary = {
                 PanelScroll("remote_primary", primaryScroll) {
                     acContent(AcLayoutPart.TEMPERATURE)
@@ -232,9 +265,9 @@ internal fun LandscapeRemotePanel(
                     }
                 }
             })
-        } else if (profile.buttons.isEmpty() && !(isLearningMode && profile.category == DeviceCategory.TV)) {
+        } else if (profile.buttons.isEmpty() && !(isLearningMode && profile.effectiveCategory() == DeviceCategory.TV)) {
             CenteredRemotePanel(primaryScroll) { RemoteEmptyState(onStartLearning, onEdit, isLearningMode) }
-        } else if (singleConfiguredKey && !(isLearningMode && profile.category == DeviceCategory.TV)) {
+        } else if (singleConfiguredKey && !(isLearningMode && profile.effectiveCategory() == DeviceCategory.TV)) {
             CenteredRemotePanel(primaryScroll) {
                 Surface(
                     shape = RoundedCornerShape(28.dp),
@@ -286,53 +319,115 @@ internal fun LandscapeRemotePanel(
                             onRepeatButton = onRepeatButton,
                             onUnavailable = explain,
                             onInspectInvalidButton = onInspectInvalidButton,
+                            onButtonActionMenu = onButtonActionMenu,
                             diameter = 72.dp,
                             variant = if (button.isPowerKey()) RemoteButtonVariant.POWER else RemoteButtonVariant.STANDARD
                         )
                     }
                 }
             }
+        } else if (applianceType in SpecializedNonTvAppliances) {
+            LandscapeSpecializedAppliancePanel(
+                profile = profile,
+                applianceType = applianceType,
+                transmitterType = transmitterType,
+                selectedPage = selectedPage,
+                onPageSelected = onPageSelected,
+                showNumberPad = showNumberPad,
+                onNumberPadChange = onNumberPadChange,
+                primaryScroll = primaryScroll,
+                secondaryScroll = secondaryScroll,
+                onSendButton = onSendButton,
+                onLearnButton = onLearnButton,
+                isLearningMode = isLearningMode,
+                onRepeatButton = onRepeatButton,
+                onUnavailable = explain,
+                onInspectInvalidButton = onInspectInvalidButton,
+                onButtonActionMenu = onButtonActionMenu
+            )
         } else {
-            val paneProfile = if (isLearningMode && profile.category == DeviceCategory.TV) tvLearningProfile(profile) else profile
+            val paneProfile = if (isLearningMode && profile.effectiveCategory() == DeviceCategory.TV) tvLearningProfile(profile) else profile
             val split = remember(paneProfile, isLearningMode) { remotePaneButtons(paneProfile) }
+            val stbQuick = remember(paneProfile) { stbQuickButtons(paneProfile) }
+            val streamingQuick = remember(paneProfile) { streamingBoxQuickButtons(paneProfile) }
             val extensionItems = remember(split.extensions, configuration) {
                 split.extensions.map { it.extensionLayoutItem(localizedButtonLabel(it, context)) }
             }
             TwoPaneLayout(primary = {
                 PanelScroll("remote_primary", primaryScroll) {
                     if (split.primary.isEmpty()) RemoteIdentity(profile, transmitterType)
-                    else PrimaryRemoteControls(paneProfile, split.primary, onSendButton, onLearnButton, isLearningMode, onRepeatButton, explain, onInspectInvalidButton)
+                    else PrimaryRemoteControls(
+                        paneProfile, split.primary, onSendButton, onLearnButton, isLearningMode,
+                        onRepeatButton, explain, onInspectInvalidButton, onButtonActionMenu
+                    )
                 }
             }, secondary = {
                 BoxWithConstraints(Modifier.fillMaxSize()) {
                     val availableHeight = maxHeight
                     PanelScroll("remote_secondary", secondaryScroll) {
-                        if ((split.common + split.numbers + split.extensions).isEmpty()) RemoteIdentity(profile, transmitterType)
-                        MeasuredPanelSections(availableHeight, hasCommon = split.common.isNotEmpty(), common = {
-                            if (split.common.isNotEmpty()) {
-                                RemoteKeyCard {
-                                    RemoteFunctionGrid(
-                                        split.common, onSendButton, onLearnButton, isLearningMode, onRepeatButton,
-                                        buttonContent = { button ->
-                                            ControlPanelGridButton(
-                                                profile = paneProfile,
-                                                button = button,
-                                                onSendButton = onSendButton,
-                                                onLearnButton = onLearnButton,
-                                                isLearningMode = isLearningMode,
-                                                onRepeatButton = onRepeatButton,
-                                                onUnavailable = explain,
-                                                onInspectInvalidButton = onInspectInvalidButton
+                        val hasSecondary = (split.common + split.numbers + split.extensions + stbQuick.all + streamingQuick).isNotEmpty()
+                        if (!hasSecondary) RemoteIdentity(profile, transmitterType)
+                        MeasuredPanelSections(
+                            availableHeight,
+                            hasCommon = split.common.isNotEmpty() || !stbQuick.isEmpty || streamingQuick.isNotEmpty(),
+                            common = {
+                                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                                    if (split.common.isNotEmpty()) {
+                                        RemoteKeyCard {
+                                            RemoteFunctionGrid(
+                                                split.common, onSendButton, onLearnButton, isLearningMode, onRepeatButton,
+                                                buttonContent = { button ->
+                                                    ControlPanelGridButton(
+                                                        profile = paneProfile,
+                                                        button = button,
+                                                        onSendButton = onSendButton,
+                                                        onLearnButton = onLearnButton,
+                                                        isLearningMode = isLearningMode,
+                                                        onRepeatButton = onRepeatButton,
+                                                        onUnavailable = explain,
+                                                        onInspectInvalidButton = onInspectInvalidButton,
+                                                        onButtonActionMenu = onButtonActionMenu
+                                                    )
+                                                },
+                                                onUnavailable = explain
                                             )
-                                        },
-                                        onUnavailable = explain
-                                    )
+                                        }
+                                    }
+                                    if (!stbQuick.isEmpty) {
+                                        StbQuickSectionCard(
+                                            profile = paneProfile,
+                                            colorKeys = stbQuick.colorKeys,
+                                            programQuick = stbQuick.programQuick,
+                                            onSendButton = onSendButton,
+                                            onLearnButton = onLearnButton,
+                                            isLearningMode = isLearningMode,
+                                            onRepeatButton = onRepeatButton,
+                                            onUnavailable = explain,
+                                            onInspectInvalidButton = onInspectInvalidButton,
+                                            onButtonActionMenu = onButtonActionMenu
+                                        )
+                                    }
+                                    if (streamingQuick.isNotEmpty()) {
+                                        SectionedRemoteKeyCard(
+                                            profile = paneProfile,
+                                            titleRes = R.string.control_panel_group_media_transport,
+                                            buttons = streamingQuick,
+                                            onSendButton = onSendButton,
+                                            onLearnButton = onLearnButton,
+                                            isLearningMode = isLearningMode,
+                                            onRepeatButton = onRepeatButton,
+                                            onUnavailable = explain,
+                                            onInspectInvalidButton = onInspectInvalidButton,
+                                            onButtonActionMenu = onButtonActionMenu
+                                        )
+                                    }
                                 }
                             }
-                        }) { remainingHeight ->
+                        ) { remainingHeight ->
                             BoxWithConstraints(Modifier.fillMaxWidth()) {
                                 val inline = compactExtensionsFit(listOf(extensionItems), maxWidth, remainingHeight)
-                                val tabs = split.extensions.isNotEmpty() && !inline && (split.common.isNotEmpty() || split.numbers.isNotEmpty())
+                                val tabs = split.extensions.isNotEmpty() && !inline &&
+                                    (split.common.isNotEmpty() || split.numbers.isNotEmpty() || !stbQuick.isEmpty || streamingQuick.isNotEmpty())
                                 Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                                     if (tabs) {
                                         PanelTabs(selectedPage, onPageSelected)
@@ -348,7 +443,11 @@ internal fun LandscapeRemotePanel(
                                                         )
                                                         ExpandSection(visible = showNumberPad, revealOnExpand = true, anchor = numpadAnchor) {
                                                             Box(Modifier.padding(top = 16.dp)) {
-                                                                NumberGrid(paneProfile, split.numbers, onSendButton, onLearnButton, isLearningMode, onRepeatButton, explain, onInspectInvalidButton)
+                                                                NumberGrid(
+                                                                    paneProfile, split.numbers, onSendButton, onLearnButton,
+                                                                    isLearningMode, onRepeatButton, explain, onInspectInvalidButton,
+                                                                    onButtonActionMenu
+                                                                )
                                                             }
                                                         }
                                                     }
@@ -365,7 +464,8 @@ internal fun LandscapeRemotePanel(
                                                                 isLearningMode = isLearningMode,
                                                                 onRepeatButton = onRepeatButton,
                                                                 onUnavailable = explain,
-                                                                onInspectInvalidButton = onInspectInvalidButton
+                                                                onInspectInvalidButton = onInspectInvalidButton,
+                                                                onButtonActionMenu = onButtonActionMenu
                                                             )
                                                         },
                                                         preserveOrder = profile.panelLayout.order.isNotEmpty(),
@@ -385,7 +485,11 @@ internal fun LandscapeRemotePanel(
                                                 )
                                                 ExpandSection(visible = showNumberPad, revealOnExpand = true, anchor = numpadAnchor) {
                                                     Box(Modifier.padding(top = 16.dp)) {
-                                                        NumberGrid(paneProfile, split.numbers, onSendButton, onLearnButton, isLearningMode, onRepeatButton, explain, onInspectInvalidButton)
+                                                        NumberGrid(
+                                                            paneProfile, split.numbers, onSendButton, onLearnButton,
+                                                            isLearningMode, onRepeatButton, explain, onInspectInvalidButton,
+                                                            onButtonActionMenu
+                                                        )
                                                     }
                                                 }
                                             }
@@ -401,7 +505,8 @@ internal fun LandscapeRemotePanel(
                                                     isLearningMode = isLearningMode,
                                                     onRepeatButton = onRepeatButton,
                                                     onUnavailable = explain,
-                                                    onInspectInvalidButton = onInspectInvalidButton
+                                                    onInspectInvalidButton = onInspectInvalidButton,
+                                                    onButtonActionMenu = onButtonActionMenu
                                                 )
                                             },
                                             preserveOrder = profile.panelLayout.order.isNotEmpty(),
@@ -418,6 +523,337 @@ internal fun LandscapeRemotePanel(
     }
 }
 
+private val SpecializedNonTvAppliances = setOf(
+    ApplianceType.AUDIO,
+    ApplianceType.DVD,
+    ApplianceType.PROJECTOR,
+    ApplianceType.LIGHT,
+    ApplianceType.FAN,
+    ApplianceType.AIR_PURIFIER,
+    ApplianceType.WATER_HEATER,
+    ApplianceType.ROBOT_VACUUM
+)
+
+@Composable
+private fun LandscapeSpecializedAppliancePanel(
+    profile: RemoteProfile,
+    applianceType: ApplianceType,
+    transmitterType: TransmitterType,
+    selectedPage: Int,
+    onPageSelected: (Int) -> Unit,
+    showNumberPad: Boolean,
+    onNumberPadChange: (Boolean) -> Unit,
+    primaryScroll: ScrollState,
+    secondaryScroll: ScrollState,
+    onSendButton: (RemoteButton) -> Unit,
+    onLearnButton: (RemoteButton) -> Unit,
+    isLearningMode: Boolean,
+    onRepeatButton: (RemoteButton) -> Unit,
+    onUnavailable: (RemoteButton) -> Unit,
+    onInspectInvalidButton: ((RemoteButton) -> Unit)?,
+    onButtonActionMenu: ((RemoteButton) -> Unit)?
+) {
+    val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    val extras = remember(profile) { remoteExtraButtons(profile) }
+    val extensionItems = remember(extras, configuration) {
+        extras.map { it.extensionLayoutItem(localizedButtonLabel(it, context)) }
+    }
+
+    @Composable
+    fun GridCard(buttons: List<RemoteButton>, titleRes: Int? = null) {
+        if (buttons.isEmpty()) return
+        if (titleRes != null) {
+            SectionedRemoteKeyCard(
+                profile = profile,
+                titleRes = titleRes,
+                buttons = buttons,
+                onSendButton = onSendButton,
+                onLearnButton = onLearnButton,
+                isLearningMode = isLearningMode,
+                onRepeatButton = onRepeatButton,
+                onUnavailable = onUnavailable,
+                onInspectInvalidButton = onInspectInvalidButton,
+                onButtonActionMenu = onButtonActionMenu
+            )
+        } else {
+            RemoteKeyCard {
+                RemoteFunctionGrid(
+                    buttons, onSendButton, onLearnButton, isLearningMode, onRepeatButton,
+                    buttonContent = { button ->
+                        ControlPanelGridButton(
+                            profile = profile,
+                            button = button,
+                            onSendButton = onSendButton,
+                            onLearnButton = onLearnButton,
+                            isLearningMode = isLearningMode,
+                            onRepeatButton = onRepeatButton,
+                            onUnavailable = onUnavailable,
+                            onInspectInvalidButton = onInspectInvalidButton,
+                            onButtonActionMenu = onButtonActionMenu
+                        )
+                    },
+                    onUnavailable = onUnavailable
+                )
+            }
+        }
+    }
+
+    val numbers: List<RemoteButton>
+    val primaryContent: @Composable ColumnScope.() -> Unit
+    val secondaryCommonContent: @Composable ColumnScope.() -> Unit
+
+    when (applianceType) {
+        ApplianceType.AUDIO, ApplianceType.DVD -> {
+            val media = remember(profile) { mediaApplianceButtons(profile) }
+            numbers = media.numbers
+            primaryContent = {
+                if (media.hasFullDpad) {
+                    ApplianceDpad(media.dpad, onSendButton, onLearnButton, isLearningMode, onRepeatButton, onUnavailable)
+                    GridCard(media.navigation)
+                } else {
+                    GridCard(media.header)
+                    if (media.volUp != null || media.volDown != null) {
+                        TvRockerCard(
+                            modifier = Modifier.widthIn(min = 128.dp, max = 160.dp),
+                            profile = profile,
+                            topLabel = stringResource(R.string.screen_volume_up),
+                            topIcon = Icons.AutoMirrored.Rounded.VolumeUp,
+                            topButton = media.volUp,
+                            bottomLabel = stringResource(R.string.screen_volume_down),
+                            bottomIcon = Icons.AutoMirrored.Rounded.VolumeDown,
+                            bottomButton = media.volDown,
+                            onSendButton = onSendButton,
+                            onLearnButton = onLearnButton,
+                            isLearningMode = isLearningMode,
+                            onRepeatButton = onRepeatButton,
+                            onUnavailable = onUnavailable,
+                            onInspectInvalidButton = onInspectInvalidButton,
+                            onButtonActionMenu = onButtonActionMenu
+                        )
+                    }
+                    if (media.header.isEmpty() && media.volume.isEmpty()) RemoteIdentity(profile, transmitterType)
+                }
+            }
+            secondaryCommonContent = {
+                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    if (media.hasFullDpad) {
+                        GridCard(media.header + media.volume)
+                    } else {
+                        GridCard(media.navigation, R.string.control_navigation_group)
+                    }
+                    GridCard(media.transport, R.string.control_panel_group_media_transport)
+                    GridCard(media.fallbackMain)
+                }
+            }
+        }
+        ApplianceType.PROJECTOR -> {
+            val pjt = remember(profile) { projectorApplianceButtons(profile) }
+            numbers = pjt.numbers
+            primaryContent = {
+                if (pjt.hasFullDpad) {
+                    ApplianceDpad(pjt.dpad, onSendButton, onLearnButton, isLearningMode, onRepeatButton, onUnavailable)
+                    GridCard(pjt.navigation)
+                } else {
+                    GridCard(pjt.header)
+                    if (pjt.header.isEmpty()) RemoteIdentity(profile, transmitterType)
+                }
+            }
+            secondaryCommonContent = {
+                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    if (pjt.hasFullDpad) GridCard(pjt.header + pjt.volume)
+                    else {
+                        GridCard(pjt.volume, R.string.control_panel_group_volume)
+                        GridCard(pjt.navigation, R.string.control_navigation_group)
+                    }
+                    val optics = buildList {
+                        if (pjt.focus.isNotEmpty()) add(ApplianceControlSection(R.string.control_panel_group_focus, pjt.focus))
+                        if (pjt.zoomAndPicture.isNotEmpty()) add(ApplianceControlSection(R.string.control_panel_group_zoom_picture, pjt.zoomAndPicture))
+                    }
+                    MultiSectionRemoteKeyCard(
+                        profile = profile,
+                        sections = optics,
+                        onSendButton = onSendButton,
+                        onLearnButton = onLearnButton,
+                        isLearningMode = isLearningMode,
+                        onRepeatButton = onRepeatButton,
+                        onUnavailable = onUnavailable,
+                        onInspectInvalidButton = onInspectInvalidButton,
+                        onButtonActionMenu = onButtonActionMenu
+                    )
+                    GridCard(pjt.fallbackMain)
+                }
+            }
+        }
+        ApplianceType.LIGHT -> {
+            val light = remember(profile) { lightApplianceButtons(profile) }
+            numbers = light.numbers
+            primaryContent = {
+                GridCard(light.power)
+                if (light.hasFullDpad) {
+                    ApplianceDpad(light.dpad, onSendButton, onLearnButton, isLearningMode, onRepeatButton, onUnavailable)
+                }
+                if (light.power.isEmpty() && !light.hasFullDpad) RemoteIdentity(profile, transmitterType)
+            }
+            secondaryCommonContent = {
+                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    val sections = buildList {
+                        if (light.brightness.isNotEmpty() && light.modeAndColor.isNotEmpty()) {
+                            add(ApplianceControlSection(R.string.control_brightness, light.brightness))
+                            add(ApplianceControlSection(R.string.control_mode_group, light.modeAndColor))
+                        } else if (light.brightness.isNotEmpty() || light.modeAndColor.isNotEmpty()) {
+                            add(ApplianceControlSection(R.string.control_panel_group_light_adjust, light.brightness + light.modeAndColor))
+                        }
+                    }
+                    MultiSectionRemoteKeyCard(
+                        profile = profile,
+                        sections = sections,
+                        onSendButton = onSendButton,
+                        onLearnButton = onLearnButton,
+                        isLearningMode = isLearningMode,
+                        onRepeatButton = onRepeatButton,
+                        onUnavailable = onUnavailable,
+                        onInspectInvalidButton = onInspectInvalidButton,
+                        onButtonActionMenu = onButtonActionMenu
+                    )
+                    GridCard(light.fallbackMain)
+                }
+            }
+        }
+        else -> {
+            val grouped = remember(profile) { groupedApplianceButtons(profile) }
+            numbers = grouped.numbers
+            primaryContent = {
+                GridCard(grouped.power)
+                if (grouped.hasFullDpad) {
+                    ApplianceDpad(grouped.dpad, onSendButton, onLearnButton, isLearningMode, onRepeatButton, onUnavailable)
+                }
+                if (grouped.power.isEmpty() && !grouped.hasFullDpad) RemoteIdentity(profile, transmitterType)
+            }
+            secondaryCommonContent = {
+                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    MultiSectionRemoteKeyCard(
+                        profile = profile,
+                        sections = grouped.sections,
+                        onSendButton = onSendButton,
+                        onLearnButton = onLearnButton,
+                        isLearningMode = isLearningMode,
+                        onRepeatButton = onRepeatButton,
+                        onUnavailable = onUnavailable,
+                        onInspectInvalidButton = onInspectInvalidButton,
+                        onButtonActionMenu = onButtonActionMenu
+                    )
+                    GridCard(grouped.fallbackMain)
+                }
+            }
+        }
+    }
+
+    TwoPaneLayout(
+        primary = {
+            PanelScroll("remote_primary", primaryScroll) {
+                primaryContent()
+            }
+        },
+        secondary = {
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                val availableHeight = maxHeight
+                PanelScroll("remote_secondary", secondaryScroll) {
+                    MeasuredPanelSections(
+                        availableHeight = availableHeight,
+                        hasCommon = true,
+                        common = { secondaryCommonContent() }
+                    ) { remainingHeight ->
+                        BoxWithConstraints(Modifier.fillMaxWidth()) {
+                            val inline = compactExtensionsFit(listOf(extensionItems), maxWidth, remainingHeight)
+                            val tabs = extras.isNotEmpty() && !inline
+                            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                                if (tabs) {
+                                    PanelTabs(selectedPage, onPageSelected)
+                                    StateSwap(selectedPage) { page ->
+                                        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                                            if (numbers.isNotEmpty() && page == 0) {
+                                                CollapsibleNumberPadCard(
+                                                    profile = profile,
+                                                    numbers = numbers,
+                                                    showNumberPad = showNumberPad,
+                                                    onNumberPadChange = onNumberPadChange,
+                                                    onSendButton = onSendButton,
+                                                    onLearnButton = onLearnButton,
+                                                    isLearningMode = isLearningMode,
+                                                    onRepeatButton = onRepeatButton,
+                                                    onUnavailable = onUnavailable,
+                                                    onInspectInvalidButton = onInspectInvalidButton,
+                                                    onButtonActionMenu = onButtonActionMenu
+                                                )
+                                            }
+                                            if (page == 1) {
+                                                RemoteFunctionGroups(
+                                                    extras, onSendButton, onLearnButton, isLearningMode, onRepeatButton,
+                                                    buttonContent = { button ->
+                                                        ControlPanelGridButton(
+                                                            profile = profile,
+                                                            button = button,
+                                                            onSendButton = onSendButton,
+                                                            onLearnButton = onLearnButton,
+                                                            isLearningMode = isLearningMode,
+                                                            onRepeatButton = onRepeatButton,
+                                                            onUnavailable = onUnavailable,
+                                                            onInspectInvalidButton = onInspectInvalidButton,
+                                                            onButtonActionMenu = onButtonActionMenu
+                                                        )
+                                                    },
+                                                    preserveOrder = profile.panelLayout.order.isNotEmpty(),
+                                                    onUnavailable = onUnavailable
+                                                )
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    if (numbers.isNotEmpty()) {
+                                        CollapsibleNumberPadCard(
+                                            profile = profile,
+                                            numbers = numbers,
+                                            showNumberPad = showNumberPad,
+                                            onNumberPadChange = onNumberPadChange,
+                                            onSendButton = onSendButton,
+                                            onLearnButton = onLearnButton,
+                                            isLearningMode = isLearningMode,
+                                            onRepeatButton = onRepeatButton,
+                                            onUnavailable = onUnavailable,
+                                            onInspectInvalidButton = onInspectInvalidButton,
+                                            onButtonActionMenu = onButtonActionMenu
+                                        )
+                                    }
+                                    if (extras.isNotEmpty()) {
+                                        RemoteFunctionGroups(
+                                            extras, onSendButton, onLearnButton, isLearningMode, onRepeatButton,
+                                            buttonContent = { button ->
+                                                ControlPanelGridButton(
+                                                    profile = profile,
+                                                    button = button,
+                                                    onSendButton = onSendButton,
+                                                    onLearnButton = onLearnButton,
+                                                    isLearningMode = isLearningMode,
+                                                    onRepeatButton = onRepeatButton,
+                                                    onUnavailable = onUnavailable,
+                                                    onInspectInvalidButton = onInspectInvalidButton,
+                                                    onButtonActionMenu = onButtonActionMenu
+                                                )
+                                            },
+                                            preserveOrder = profile.panelLayout.order.isNotEmpty(),
+                                            onUnavailable = onUnavailable
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    )
+}
 
 /** Measure the common controls before budgeting extensions, without a state write between frames. */
 @Composable
@@ -449,9 +885,12 @@ private fun MeasuredPanelSections(
 @Composable
 private fun CenteredRemotePanel(state: ScrollState, content: @Composable ColumnScope.() -> Unit) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxWidth().verticalScroll(state).heightIn(min = maxHeight).padding(Spacing.large),
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(state).heightIn(min = maxHeight).padding(Spacing.large),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(Spacing.medium, Alignment.CenterVertically), content = content)
+            verticalArrangement = Arrangement.spacedBy(Spacing.medium, Alignment.CenterVertically),
+            content = content
+        )
     }
 }
 
@@ -460,7 +899,8 @@ private fun PanelScroll(tag: String, state: ScrollState, content: @Composable Co
     val expandScrollHost = rememberExpandScrollHost(state, topMargin = 8.dp, bottomMargin = 12.dp)
     Column(
         Modifier.fillMaxSize().testTag(tag).expandScrollViewport(expandScrollHost)
-            .then(if (tag == "remote_secondary") Modifier.scrollEdgeFade(state, vertical = true, fadeColor = ExpressiveSurface.canvas) else Modifier).verticalScroll(state).padding(vertical = 8.dp),
+            .then(if (tag == "remote_secondary") Modifier.scrollEdgeFade(state, vertical = true, fadeColor = ExpressiveSurface.canvas) else Modifier)
+            .verticalScroll(state).padding(vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
@@ -481,6 +921,7 @@ private fun PanelTabs(selected: Int, onSelect: (Int) -> Unit) {
 
 @Composable
 private fun RemoteIdentity(profile: RemoteProfile, transmitterType: TransmitterType) {
+    val context = LocalContext.current
     Surface(
         shape = ExpressiveShapeTokens.FunctionCard,
         color = ExpressiveSurface.card,
@@ -489,27 +930,32 @@ private fun RemoteIdentity(profile: RemoteProfile, transmitterType: TransmitterT
         Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(profile.name, style = MaterialTheme.typography.titleLarge, modifier = Modifier.fillMaxWidth().semantics { heading() })
             if (profile.room.isNotBlank()) Text(profile.room, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.fillMaxWidth())
-            val category = when (profile.category) {
-                DeviceCategory.TV -> R.string.screen_category_tv
-                DeviceCategory.AC -> R.string.screen_category_ac
-                DeviceCategory.FAN -> R.string.screen_category_fan
-                DeviceCategory.AUDIO -> R.string.screen_category_audio
-                DeviceCategory.PROJECTOR -> R.string.screen_category_projector
-                DeviceCategory.CUSTOM -> R.string.screen_category_custom
-            }
-            Text(stringResource(category), style = MaterialTheme.typography.bodySmall, modifier = Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                localizedLabel(profile.effectiveApplianceType(), context),
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.fillMaxWidth(),
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
             Text(transmitterType.displayName, style = MaterialTheme.typography.bodySmall, modifier = Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
 
 @Composable
-private fun PrimaryRemoteControls(profile: RemoteProfile, buttons: List<RemoteButton>, onSend: (RemoteButton) -> Unit,
-    onLearn: (RemoteButton) -> Unit, learning: Boolean, onRepeat: (RemoteButton) -> Unit, onUnavailable: (RemoteButton) -> Unit,
-    onInspectInvalidButton: ((RemoteButton) -> Unit)? = null) {
-    val directions = if (profile.category == DeviceCategory.TV) tvStandardButtons(profile).dpad
+private fun PrimaryRemoteControls(
+    profile: RemoteProfile,
+    buttons: List<RemoteButton>,
+    onSend: (RemoteButton) -> Unit,
+    onLearn: (RemoteButton) -> Unit,
+    learning: Boolean,
+    onRepeat: (RemoteButton) -> Unit,
+    onUnavailable: (RemoteButton) -> Unit,
+    onInspectInvalidButton: ((RemoteButton) -> Unit)? = null,
+    onButtonActionMenu: ((RemoteButton) -> Unit)? = null
+) {
+    val directions = if (profile.effectiveCategory() == DeviceCategory.TV) tvStandardButtons(profile).dpad
     else genericDirectionButtons(buttons)
-    val useDpad = directions.isNotEmpty() && (profile.category == DeviceCategory.TV || directions.keys.containsAll(DpadDirection.cardinal))
+    val useDpad = directions.isNotEmpty() && (profile.effectiveCategory() == DeviceCategory.TV || directions.keys.containsAll(DpadDirection.cardinal))
     val dpadKeys = if (useDpad) directions.values.map { it.id }.toSet() else emptySet()
     if (useDpad) {
         val dpadPlaceholders = DpadDirection.entries.associateWith {
@@ -526,7 +972,7 @@ private fun PrimaryRemoteControls(profile: RemoteProfile, buttons: List<RemoteBu
             onRepeat = { direction -> directions[direction]?.let(onRepeat) },
             onLearn = { direction -> onLearn(dpadPlaceholders.getValue(direction)) },
             onUnavailable = { direction -> onUnavailable(dpadPlaceholders.getValue(direction)) },
-            visibleKeys = if (learning && profile.category == DeviceCategory.TV) directions.keys else DpadDirection.entries.toSet()
+            visibleKeys = if (learning && profile.effectiveCategory() == DeviceCategory.TV) directions.keys else DpadDirection.entries.toSet()
         )
     }
     val remaining = buttons.filter { it.id !in dpadKeys }
@@ -543,7 +989,8 @@ private fun PrimaryRemoteControls(profile: RemoteProfile, buttons: List<RemoteBu
                         isLearningMode = learning,
                         onRepeatButton = onRepeat,
                         onUnavailable = onUnavailable,
-                        onInspectInvalidButton = onInspectInvalidButton
+                        onInspectInvalidButton = onInspectInvalidButton,
+                        onButtonActionMenu = onButtonActionMenu
                     )
                 },
                 onUnavailable = onUnavailable
@@ -553,9 +1000,17 @@ private fun PrimaryRemoteControls(profile: RemoteProfile, buttons: List<RemoteBu
 }
 
 @Composable
-private fun NumberGrid(profile: RemoteProfile, buttons: List<RemoteButton>, onSend: (RemoteButton) -> Unit, onLearn: (RemoteButton) -> Unit,
-    learning: Boolean, onRepeat: (RemoteButton) -> Unit, onUnavailable: (RemoteButton) -> Unit,
-    onInspectInvalidButton: ((RemoteButton) -> Unit)? = null) {
+private fun NumberGrid(
+    profile: RemoteProfile,
+    buttons: List<RemoteButton>,
+    onSend: (RemoteButton) -> Unit,
+    onLearn: (RemoteButton) -> Unit,
+    learning: Boolean,
+    onRepeat: (RemoteButton) -> Unit,
+    onUnavailable: (RemoteButton) -> Unit,
+    onInspectInvalidButton: ((RemoteButton) -> Unit)? = null,
+    onButtonActionMenu: ((RemoteButton) -> Unit)? = null
+) {
     Surface(
         shape = ExpressiveShapeTokens.NumberPad,
         color = ExpressiveSurface.card,
@@ -576,6 +1031,7 @@ private fun NumberGrid(profile: RemoteProfile, buttons: List<RemoteButton>, onSe
                                 onRepeatButton = onRepeat,
                                 onUnavailable = onUnavailable,
                                 onInspectInvalidButton = onInspectInvalidButton,
+                                onButtonActionMenu = onButtonActionMenu,
                                 modifier = Modifier.width(56.dp),
                                 diameter = 56.dp
                             )

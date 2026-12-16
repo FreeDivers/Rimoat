@@ -1,5 +1,6 @@
 package org.qinyan.rimoat.ui.components
 
+import androidx.annotation.StringRes
 import org.qinyan.rimoat.i18n.R
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
@@ -120,17 +121,624 @@ fun tvStandardButtons(profile: RemoteProfile): TvStandardKeys {
     )
 }
 
-fun remoteExtraButtons(profile: RemoteProfile): List<RemoteButton> {
-    if (profile.category == DeviceCategory.TV) {
-        val used = tvStandardButtons(profile).all.map { it.id }.toSet() +
-            (0..9).mapNotNull { number -> profile.buttons.firstOrNull { remoteButtonNumber(it) == number }?.id }
-        return profile.buttons.filter { it.id !in used }
+/** Set-top box and IPTV primary quick-access keys promoted to the main control page. */
+data class StbQuickKeys(
+    val colorKeys: List<RemoteButton> = emptyList(),
+    val programQuick: List<RemoteButton> = emptyList()
+) {
+    val all: List<RemoteButton> get() = colorKeys + programQuick
+    val isEmpty: Boolean get() = colorKeys.isEmpty() && programQuick.isEmpty()
+}
+
+private val STB_COLOR_KEY_ORDER = listOf(
+    ButtonKey.RED,
+    ButtonKey.GREEN,
+    ButtonKey.YELLOW,
+    ButtonKey.BLUE
+)
+
+private val STB_PROGRAM_QUICK_ORDER = listOf(
+    ButtonKey.RECALL,
+    ButtonKey.INFO,
+    ButtonKey.FAVORITE,
+    ButtonKey.AUDIO_CHANNEL,
+    ButtonKey.EXIT
+)
+
+fun stbQuickButtons(profile: RemoteProfile): StbQuickKeys {
+    val type = profile.effectiveApplianceType()
+    if (type != ApplianceType.SET_TOP_BOX && type != ApplianceType.IPTV) return StbQuickKeys()
+    val standardIds = tvStandardButtons(profile).all.mapTo(mutableSetOf()) { it.id }
+    val remaining = profile.buttons.filter { it.id !in standardIds && remoteButtonNumber(it) == null }
+    val hasCustomOrder = profile.panelLayout.order.isNotEmpty()
+    val colorKeys = STB_COLOR_KEY_ORDER.mapNotNull { key ->
+        remaining.firstOrNull { it.key == key }
+    }.let { list ->
+        if (hasCustomOrder) list.sortedBy { profile.panelLayout.rank(panelKey(it)) } else list
     }
-    val power = profile.buttons.firstOrNull { it.isPowerKey() }
-    if (profile.category == DeviceCategory.FAN) return profile.buttons.filter { it != power }.drop(MAIN_PANEL_KEY_COUNT)
-    val directions = genericDirectionButtons(profile.buttons)
-    val useDpad = directions.keys.containsAll(DpadDirection.cardinal)
-    return profile.buttons.filter {
-        it != power && (!useDpad || it !in directions.values) && remoteButtonNumber(it) == null
-    }.drop(MAIN_PANEL_KEY_COUNT)
+    val usedIds = colorKeys.mapTo(mutableSetOf()) { it.id }
+    val programQuick = STB_PROGRAM_QUICK_ORDER.mapNotNull { key ->
+        remaining.firstOrNull { it.id !in usedIds && it.key == key }
+    }.let { list ->
+        if (hasCustomOrder) list.sortedBy { profile.panelLayout.rank(panelKey(it)) } else list
+    }
+    return StbQuickKeys(colorKeys = colorKeys, programQuick = programQuick)
+}
+
+private val STREAMING_QUICK_ORDER = listOf(
+    ButtonKey.PLAY_PAUSE,
+    ButtonKey.PLAY,
+    ButtonKey.PAUSE,
+    ButtonKey.REWIND,
+    ButtonKey.FAST_FORWARD,
+    ButtonKey.SETTINGS
+)
+
+fun streamingBoxQuickButtons(profile: RemoteProfile): List<RemoteButton> {
+    if (profile.effectiveApplianceType() != ApplianceType.STREAMING_BOX) return emptyList()
+    val standardIds = tvStandardButtons(profile).all.mapTo(mutableSetOf()) { it.id }
+    val remaining = profile.buttons.filter { it.id !in standardIds && remoteButtonNumber(it) == null }
+    val picked = STREAMING_QUICK_ORDER.mapNotNull { key ->
+        remaining.firstOrNull { it.key == key }
+    }
+    return if (profile.panelLayout.order.isNotEmpty()) {
+        picked.sortedBy { profile.panelLayout.rank(panelKey(it)) }
+    } else {
+        picked
+    }
+}
+
+/** Structured main-screen partition for Audio/Amplifier and DVD remotes. */
+data class MediaApplianceKeys(
+    val header: List<RemoteButton> = emptyList(),
+    val volUp: RemoteButton? = null,
+    val volDown: RemoteButton? = null,
+    val transport: List<RemoteButton> = emptyList(),
+    val dpad: Map<DpadDirection, RemoteButton> = emptyMap(),
+    val navigation: List<RemoteButton> = emptyList(),
+    val numbers: List<RemoteButton> = emptyList(),
+    val fallbackMain: List<RemoteButton> = emptyList()
+) {
+    val hasFullDpad: Boolean get() = dpad.keys.containsAll(DpadDirection.cardinal)
+    val volume: List<RemoteButton> get() = listOfNotNull(volUp, volDown)
+    val usedIds: Set<String>
+        get() = (header + volume + transport + (if (hasFullDpad) dpad.values else emptyList()) +
+            navigation + numbers + fallbackMain).mapTo(mutableSetOf()) { it.id }
+}
+
+private val MEDIA_HEADER_KEYS = listOf(
+    ButtonKey.SOURCE,
+    ButtonKey.MUTE,
+    ButtonKey.VIDEO,
+    ButtonKey.SIGNAL,
+    ButtonKey.SWITCH
+)
+
+private val MEDIA_TRANSPORT_KEYS = listOf(
+    ButtonKey.PLAY_PAUSE,
+    ButtonKey.PLAY,
+    ButtonKey.PAUSE,
+    ButtonKey.STOP,
+    ButtonKey.PREVIOUS,
+    ButtonKey.NEXT,
+    ButtonKey.REWIND,
+    ButtonKey.FAST_FORWARD,
+    ButtonKey.EJECT,
+    ButtonKey.RECORD,
+    ButtonKey.SLOW_PLAY
+)
+
+private val MEDIA_NAV_KEYS = listOf(
+    ButtonKey.BACK,
+    ButtonKey.HOME,
+    ButtonKey.MENU,
+    ButtonKey.TOP_MENU,
+    ButtonKey.POPUP_MENU,
+    ButtonKey.EXIT,
+    ButtonKey.TITLE
+)
+
+fun mediaApplianceButtons(profile: RemoteProfile): MediaApplianceKeys {
+    val buttons = profile.buttons.distinctBy { it.id }
+    val hasCustomOrder = profile.panelLayout.order.isNotEmpty()
+    val used = mutableSetOf<String>()
+    fun takeMatching(keys: List<ButtonKey>, preservePowerFirst: Boolean = false): List<RemoteButton> {
+        val list = keys.mapNotNull { key -> buttons.firstOrNull { it.id !in used && it.key == key } }
+        list.forEach { used += it.id }
+        return if (hasCustomOrder && !preservePowerFirst) list.sortedBy { profile.panelLayout.rank(panelKey(it)) } else list
+    }
+
+    val power = buttons.firstOrNull { it.isPowerKey() }?.also { used += it.id }
+    val headerRest = takeMatching(MEDIA_HEADER_KEYS)
+    val header = listOfNotNull(power) + headerRest
+    val volUp = buttons.firstOrNull { it.id !in used && it.key == ButtonKey.VOLUME_UP }?.also { used += it.id }
+    val volDown = buttons.firstOrNull { it.id !in used && it.key == ButtonKey.VOLUME_DOWN }?.also { used += it.id }
+    val transport = takeMatching(MEDIA_TRANSPORT_KEYS)
+    val dpadCandidates = genericDirectionButtons(buttons.filter { it.id !in used })
+    val dpad = if (dpadCandidates.keys.containsAll(DpadDirection.cardinal)) {
+        dpadCandidates.values.forEach { used += it.id }
+        dpadCandidates
+    } else {
+        emptyMap()
+    }
+    val navigation = takeMatching(MEDIA_NAV_KEYS)
+    val numbers = buttons.filter { it.id !in used && remoteButtonNumber(it) != null }
+        .also { list -> list.forEach { used += it.id } }
+
+    val hasStructured = (headerRest + listOfNotNull(volUp, volDown) + transport + navigation).isNotEmpty()
+    val fallbackMain = if (!hasStructured) {
+        buttons.filter { it.id !in used }.take(MAIN_PANEL_KEY_COUNT)
+    } else {
+        emptyList()
+    }
+    return MediaApplianceKeys(
+        header = header,
+        volUp = volUp,
+        volDown = volDown,
+        transport = transport,
+        dpad = dpad,
+        navigation = navigation,
+        numbers = numbers,
+        fallbackMain = fallbackMain
+    )
+}
+
+/** Structured main-screen partition for Projector remotes. */
+data class ProjectorApplianceKeys(
+    val header: List<RemoteButton> = emptyList(),
+    val focus: List<RemoteButton> = emptyList(),
+    val zoomAndPicture: List<RemoteButton> = emptyList(),
+    val dpad: Map<DpadDirection, RemoteButton> = emptyMap(),
+    val navigation: List<RemoteButton> = emptyList(),
+    val volUp: RemoteButton? = null,
+    val volDown: RemoteButton? = null,
+    val numbers: List<RemoteButton> = emptyList(),
+    val fallbackMain: List<RemoteButton> = emptyList()
+) {
+    val hasFullDpad: Boolean get() = dpad.keys.containsAll(DpadDirection.cardinal)
+    val volume: List<RemoteButton> get() = listOfNotNull(volUp, volDown)
+    val usedIds: Set<String>
+        get() = (header + focus + zoomAndPicture + (if (hasFullDpad) dpad.values else emptyList()) +
+            navigation + volume + numbers + fallbackMain).mapTo(mutableSetOf()) { it.id }
+}
+
+private val PROJECTOR_HEADER_KEYS = listOf(
+    ButtonKey.SOURCE,
+    ButtonKey.SIGNAL,
+    ButtonKey.VIDEO,
+    ButtonKey.COMPUTER,
+    ButtonKey.MUTE
+)
+
+private val PROJECTOR_FOCUS_KEYS = listOf(
+    ButtonKey.FOCUS_PLUS,
+    ButtonKey.FOCUS_MINUS
+)
+
+private val PROJECTOR_ZOOM_PICTURE_KEYS = listOf(
+    ButtonKey.ZOOM_IN,
+    ButtonKey.ZOOM_OUT,
+    ButtonKey.FREEZE,
+    ButtonKey.BRIGHTNESS,
+    ButtonKey.OSD,
+    ButtonKey.AUTO,
+    ButtonKey.PICTURE_IN_PICTURE,
+    ButtonKey.RESET
+)
+
+private val PROJECTOR_NAV_KEYS = listOf(
+    ButtonKey.BACK,
+    ButtonKey.HOME,
+    ButtonKey.MENU,
+    ButtonKey.EXIT,
+    ButtonKey.SETTINGS,
+    ButtonKey.INFO
+)
+
+fun projectorApplianceButtons(profile: RemoteProfile): ProjectorApplianceKeys {
+    val buttons = profile.buttons.distinctBy { it.id }
+    val hasCustomOrder = profile.panelLayout.order.isNotEmpty()
+    val used = mutableSetOf<String>()
+    fun takeMatching(keys: List<ButtonKey>): List<RemoteButton> {
+        val list = keys.mapNotNull { key -> buttons.firstOrNull { it.id !in used && it.key == key } }
+        list.forEach { used += it.id }
+        return if (hasCustomOrder) list.sortedBy { profile.panelLayout.rank(panelKey(it)) } else list
+    }
+
+    val power = buttons.firstOrNull { it.isPowerKey() }?.also { used += it.id }
+    val headerRest = takeMatching(PROJECTOR_HEADER_KEYS)
+    val header = listOfNotNull(power) + headerRest
+    val focus = takeMatching(PROJECTOR_FOCUS_KEYS)
+    val zoomAndPicture = takeMatching(PROJECTOR_ZOOM_PICTURE_KEYS)
+    val dpadCandidates = genericDirectionButtons(buttons.filter { it.id !in used })
+    val dpad = if (dpadCandidates.keys.containsAll(DpadDirection.cardinal)) {
+        dpadCandidates.values.forEach { used += it.id }
+        dpadCandidates
+    } else {
+        emptyMap()
+    }
+    val navigation = takeMatching(PROJECTOR_NAV_KEYS)
+    val volUp = buttons.firstOrNull { it.id !in used && it.key == ButtonKey.VOLUME_UP }?.also { used += it.id }
+    val volDown = buttons.firstOrNull { it.id !in used && it.key == ButtonKey.VOLUME_DOWN }?.also { used += it.id }
+    val numbers = buttons.filter { it.id !in used && remoteButtonNumber(it) != null }
+        .also { list -> list.forEach { used += it.id } }
+
+    val hasStructured = (headerRest + focus + zoomAndPicture + navigation + listOfNotNull(volUp, volDown)).isNotEmpty()
+    val fallbackMain = if (!hasStructured) {
+        buttons.filter { it.id !in used }.take(MAIN_PANEL_KEY_COUNT)
+    } else {
+        emptyList()
+    }
+    return ProjectorApplianceKeys(
+        header = header,
+        focus = focus,
+        zoomAndPicture = zoomAndPicture,
+        dpad = dpad,
+        navigation = navigation,
+        volUp = volUp,
+        volDown = volDown,
+        numbers = numbers,
+        fallbackMain = fallbackMain
+    )
+}
+
+/** Structured main-screen partition for Light / Switch remotes. */
+data class LightApplianceKeys(
+    val power: List<RemoteButton> = emptyList(),
+    val brightness: List<RemoteButton> = emptyList(),
+    val modeAndColor: List<RemoteButton> = emptyList(),
+    val dpad: Map<DpadDirection, RemoteButton> = emptyMap(),
+    val numbers: List<RemoteButton> = emptyList(),
+    val fallbackMain: List<RemoteButton> = emptyList()
+) {
+    val hasFullDpad: Boolean get() = dpad.keys.containsAll(DpadDirection.cardinal)
+    val usedIds: Set<String>
+        get() = (power + brightness + modeAndColor + (if (hasFullDpad) dpad.values else emptyList()) +
+            numbers + fallbackMain).mapTo(mutableSetOf()) { it.id }
+}
+
+private val LIGHT_POWER_KEYS = listOf(
+    ButtonKey.POWER,
+    ButtonKey.POWER_ON,
+    ButtonKey.POWER_OFF,
+    ButtonKey.SECOND_POWER,
+    ButtonKey.SWITCH
+)
+
+private val LIGHT_BRIGHTNESS_KEYS = listOf(
+    ButtonKey.BRIGHTNESS,
+    ButtonKey.CONTINUOUS_UP,
+    ButtonKey.CONTINUOUS_DOWN,
+    ButtonKey.TEMPERATURE_UP,
+    ButtonKey.TEMPERATURE_DOWN,
+    ButtonKey.CONTINUOUS_LEFT,
+    ButtonKey.CONTINUOUS_RIGHT
+)
+
+private val LIGHT_MODE_COLOR_KEYS = listOf(
+    ButtonKey.MODE,
+    ButtonKey.LIGHT,
+    ButtonKey.SLEEP,
+    ButtonKey.TIMER,
+    ButtonKey.AUTO,
+    ButtonKey.RED,
+    ButtonKey.GREEN,
+    ButtonKey.BLUE,
+    ButtonKey.YELLOW,
+    ButtonKey.ORANGE,
+    ButtonKey.CYAN,
+    ButtonKey.PURPLE,
+    ButtonKey.MEMORY,
+    ButtonKey.MEMORY_1,
+    ButtonKey.MEMORY_2,
+    ButtonKey.LOCK
+)
+
+fun lightApplianceButtons(profile: RemoteProfile): LightApplianceKeys {
+    val buttons = profile.buttons.distinctBy { it.id }
+    val hasCustomOrder = profile.panelLayout.order.isNotEmpty()
+    val used = mutableSetOf<String>()
+    fun takeMatching(keys: List<ButtonKey>, allowMultiplePower: Boolean = false): List<RemoteButton> {
+        val list = if (allowMultiplePower) {
+            buttons.filter { it.id !in used && it.key in keys }
+        } else {
+            keys.mapNotNull { key -> buttons.firstOrNull { it.id !in used && it.key == key } }
+        }
+        list.forEach { used += it.id }
+        return if (hasCustomOrder && !allowMultiplePower) {
+            list.sortedBy { profile.panelLayout.rank(panelKey(it)) }
+        } else {
+            list
+        }
+    }
+
+    val power = takeMatching(LIGHT_POWER_KEYS, allowMultiplePower = true)
+    val brightness = takeMatching(LIGHT_BRIGHTNESS_KEYS)
+    val modeAndColor = takeMatching(LIGHT_MODE_COLOR_KEYS)
+    val dpadCandidates = genericDirectionButtons(buttons.filter { it.id !in used })
+    val dpad = if (dpadCandidates.keys.containsAll(DpadDirection.cardinal)) {
+        dpadCandidates.values.forEach { used += it.id }
+        dpadCandidates
+    } else {
+        emptyMap()
+    }
+    val numbers = buttons.filter { it.id !in used && remoteButtonNumber(it) != null }
+        .also { list -> list.forEach { used += it.id } }
+
+    val hasStructured = (brightness + modeAndColor).isNotEmpty()
+    val fallbackMain = if (!hasStructured) {
+        buttons.filter { it.id !in used }.take(MAIN_PANEL_KEY_COUNT)
+    } else {
+        emptyList()
+    }
+    return LightApplianceKeys(
+        power = power,
+        brightness = brightness,
+        modeAndColor = modeAndColor,
+        dpad = dpad,
+        numbers = numbers,
+        fallbackMain = fallbackMain
+    )
+}
+
+/** Named functional section displayed on the main control screen for grouped smart appliances. */
+data class ApplianceControlSection(
+    @StringRes val titleRes: Int,
+    val buttons: List<RemoteButton>
+)
+
+data class GroupedApplianceKeys(
+    val power: List<RemoteButton> = emptyList(),
+    val dpad: Map<DpadDirection, RemoteButton> = emptyMap(),
+    val sections: List<ApplianceControlSection> = emptyList(),
+    val numbers: List<RemoteButton> = emptyList(),
+    val fallbackMain: List<RemoteButton> = emptyList()
+) {
+    val hasFullDpad: Boolean get() = dpad.keys.containsAll(DpadDirection.cardinal)
+    val sectionButtons: List<RemoteButton> get() = sections.flatMap { it.buttons }
+    val usedIds: Set<String>
+        get() = (power + (if (hasFullDpad) dpad.values else emptyList()) + sectionButtons + numbers + fallbackMain)
+            .mapTo(mutableSetOf()) { it.id }
+}
+
+private val FAN_AIRFLOW_KEYS = listOf(
+    ButtonKey.FAN_SPEED,
+    ButtonKey.AIRFLOW,
+    ButtonKey.OSCILLATION,
+    ButtonKey.SWING,
+    ButtonKey.VERTICAL_SWING,
+    ButtonKey.HORIZONTAL_SWING,
+    ButtonKey.WIND_DIRECTION,
+    ButtonKey.WIND_TYPE,
+    ButtonKey.COOL_WIND,
+    ButtonKey.CONTINUOUS_UP,
+    ButtonKey.CONTINUOUS_DOWN
+)
+
+private val FAN_MODE_TIMER_KEYS = listOf(
+    ButtonKey.MODE,
+    ButtonKey.TIMER,
+    ButtonKey.SLEEP,
+    ButtonKey.TURBO,
+    ButtonKey.AUTO
+)
+
+private val PURIFIER_AIRFLOW_KEYS = listOf(
+    ButtonKey.FAN_SPEED,
+    ButtonKey.AIRFLOW,
+    ButtonKey.MODE,
+    ButtonKey.AUTO,
+    ButtonKey.TURBO,
+    ButtonKey.SLEEP,
+    ButtonKey.ECO,
+    ButtonKey.COMFORT,
+    ButtonKey.WIND_TYPE,
+    ButtonKey.OSCILLATION,
+    ButtonKey.SWING,
+    ButtonKey.MUTE
+)
+
+private val PURIFIER_AIR_KEYS = listOf(
+    ButtonKey.ION,
+    ButtonKey.HUMIDIFY,
+    ButtonKey.VENTILATION,
+    ButtonKey.DRY,
+    ButtonKey.CLEAN,
+    ButtonKey.LIGHT,
+    ButtonKey.TEMPERATURE_DISPLAY,
+    ButtonKey.LOCK,
+    ButtonKey.TIMER,
+    ButtonKey.RESET
+)
+
+private val HEATER_TEMP_KEYS = listOf(
+    ButtonKey.TEMPERATURE_UP,
+    ButtonKey.TEMPERATURE_DOWN,
+    ButtonKey.CONTINUOUS_UP,
+    ButtonKey.CONTINUOUS_DOWN,
+    ButtonKey.KEEP_WARM,
+    ButtonKey.QUICK_HEAT,
+    ButtonKey.AUXILIARY_HEAT,
+    ButtonKey.TURBO
+)
+
+private val HEATER_SCHEDULE_KEYS = listOf(
+    ButtonKey.MODE,
+    ButtonKey.BATH_TIMER,
+    ButtonKey.TIMER,
+    ButtonKey.ECO,
+    ButtonKey.COMFORT,
+    ButtonKey.AUTO,
+    ButtonKey.SLEEP,
+    ButtonKey.MEMORY,
+    ButtonKey.MEMORY_1,
+    ButtonKey.MEMORY_2,
+    ButtonKey.LOCK,
+    ButtonKey.TEMPERATURE_DISPLAY,
+    ButtonKey.CLEAN
+)
+
+private val VACUUM_POWER_KEYS = listOf(
+    ButtonKey.POWER,
+    ButtonKey.POWER_ON,
+    ButtonKey.POWER_OFF,
+    ButtonKey.PLAY_PAUSE,
+    ButtonKey.PLAY,
+    ButtonKey.PAUSE,
+    ButtonKey.STOP
+)
+
+private val VACUUM_CLEAN_KEYS = listOf(
+    ButtonKey.CLEAN,
+    ButtonKey.AUTO,
+    ButtonKey.MODE,
+    ButtonKey.FAN_SPEED,
+    ButtonKey.AIRFLOW,
+    ButtonKey.TURBO,
+    ButtonKey.ECO,
+    ButtonKey.SLEEP,
+    ButtonKey.SWING,
+    ButtonKey.MUTE
+)
+
+private val VACUUM_DOCK_KEYS = listOf(
+    ButtonKey.HOME,
+    ButtonKey.TIMER,
+    ButtonKey.SETTINGS,
+    ButtonKey.LOCK,
+    ButtonKey.LIGHT,
+    ButtonKey.RESET,
+    ButtonKey.INFO
+)
+
+fun groupedApplianceButtons(profile: RemoteProfile): GroupedApplianceKeys {
+    val type = profile.effectiveApplianceType()
+    val buttons = profile.buttons.distinctBy { it.id }
+    val hasCustomOrder = profile.panelLayout.order.isNotEmpty()
+    val used = mutableSetOf<String>()
+
+    fun takeSection(titleRes: Int, keys: List<ButtonKey>): ApplianceControlSection? {
+        val list = buttons.filter { it.id !in used && it.key in keys }
+        if (list.isEmpty()) return null
+        list.forEach { used += it.id }
+        val ordered = if (hasCustomOrder) {
+            list.sortedBy { profile.panelLayout.rank(panelKey(it)) }
+        } else {
+            list.sortedBy { keys.indexOf(it.key) }
+        }
+        return ApplianceControlSection(titleRes, ordered)
+    }
+
+    val power = if (type == ApplianceType.ROBOT_VACUUM) {
+        buttons.filter { it.key in VACUUM_POWER_KEYS }
+            .sortedBy { VACUUM_POWER_KEYS.indexOf(it.key) }
+    } else {
+        buttons.filter { it.isPowerKey() }
+    }.also { list -> list.forEach { used += it.id } }
+
+    val dpad = if (type == ApplianceType.ROBOT_VACUUM) {
+        val candidates = genericDirectionButtons(buttons.filter { it.id !in used })
+        if (candidates.keys.containsAll(DpadDirection.cardinal)) {
+            candidates.values.forEach { used += it.id }
+            candidates
+        } else {
+            emptyMap()
+        }
+    } else {
+        emptyMap()
+    }
+
+    val sections = when (type) {
+        ApplianceType.FAN -> listOfNotNull(
+            takeSection(R.string.control_panel_group_fan_airflow, FAN_AIRFLOW_KEYS),
+            takeSection(R.string.control_panel_group_fan_mode, FAN_MODE_TIMER_KEYS)
+        )
+        ApplianceType.AIR_PURIFIER -> listOfNotNull(
+            takeSection(R.string.control_panel_group_purifier_airflow, PURIFIER_AIRFLOW_KEYS),
+            takeSection(R.string.control_panel_group_purifier_air, PURIFIER_AIR_KEYS)
+        )
+        ApplianceType.WATER_HEATER -> listOfNotNull(
+            takeSection(R.string.control_panel_group_heater_temp, HEATER_TEMP_KEYS),
+            takeSection(R.string.control_panel_group_heater_schedule, HEATER_SCHEDULE_KEYS)
+        )
+        ApplianceType.ROBOT_VACUUM -> listOfNotNull(
+            takeSection(R.string.control_panel_group_vacuum_clean, VACUUM_CLEAN_KEYS),
+            takeSection(R.string.control_panel_group_vacuum_dock, VACUUM_DOCK_KEYS)
+        )
+        else -> emptyList()
+    }
+
+    val numbers = if (type != ApplianceType.FAN) {
+        buttons.filter { it.id !in used && remoteButtonNumber(it) != null }
+            .also { list -> list.forEach { used += it.id } }
+    } else {
+        emptyList()
+    }
+
+    val fallbackMain = if (sections.isEmpty()) {
+        buttons.filter { it.id !in used }.take(MAIN_PANEL_KEY_COUNT)
+    } else {
+        emptyList()
+    }
+
+    return GroupedApplianceKeys(
+        power = power,
+        dpad = dpad,
+        sections = sections,
+        numbers = numbers,
+        fallbackMain = fallbackMain
+    )
+}
+
+fun remoteExtraButtons(profile: RemoteProfile): List<RemoteButton> {
+    return when (profile.effectiveApplianceType()) {
+        ApplianceType.TV -> {
+            val used = tvStandardButtons(profile).all.map { it.id }.toSet() +
+                (0..9).mapNotNull { number -> profile.buttons.firstOrNull { remoteButtonNumber(it) == number }?.id }
+            profile.buttons.filter { it.id !in used }
+        }
+        ApplianceType.SET_TOP_BOX,
+        ApplianceType.IPTV -> {
+            val used = tvStandardButtons(profile).all.map { it.id }.toSet() +
+                stbQuickButtons(profile).all.map { it.id } +
+                (0..9).mapNotNull { number -> profile.buttons.firstOrNull { remoteButtonNumber(it) == number }?.id }
+            profile.buttons.filter { it.id !in used }
+        }
+        ApplianceType.STREAMING_BOX -> {
+            val used = tvStandardButtons(profile).all.map { it.id }.toSet() +
+                streamingBoxQuickButtons(profile).map { it.id } +
+                (0..9).mapNotNull { number -> profile.buttons.firstOrNull { remoteButtonNumber(it) == number }?.id }
+            profile.buttons.filter { it.id !in used }
+        }
+        ApplianceType.AUDIO,
+        ApplianceType.DVD -> {
+            val used = mediaApplianceButtons(profile).usedIds
+            profile.buttons.filter { it.id !in used }
+        }
+        ApplianceType.PROJECTOR -> {
+            val used = projectorApplianceButtons(profile).usedIds
+            profile.buttons.filter { it.id !in used }
+        }
+        ApplianceType.LIGHT -> {
+            val used = lightApplianceButtons(profile).usedIds
+            profile.buttons.filter { it.id !in used }
+        }
+        ApplianceType.FAN,
+        ApplianceType.AIR_PURIFIER,
+        ApplianceType.WATER_HEATER,
+        ApplianceType.ROBOT_VACUUM -> {
+            val used = groupedApplianceButtons(profile).usedIds
+            profile.buttons.filter { it.id !in used }
+        }
+        ApplianceType.AC,
+        ApplianceType.CAMERA,
+        ApplianceType.CUSTOM -> {
+            val power = profile.buttons.firstOrNull { it.isPowerKey() }
+            val directions = genericDirectionButtons(profile.buttons)
+            val useDpad = directions.keys.containsAll(DpadDirection.cardinal)
+            profile.buttons.filter {
+                it != power && (!useDpad || it !in directions.values) && remoteButtonNumber(it) == null
+            }.drop(MAIN_PANEL_KEY_COUNT)
+        }
+    }
 }

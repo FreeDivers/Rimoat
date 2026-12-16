@@ -27,6 +27,8 @@ import org.qinyan.rimoat.data.AcSignalEncoder
 import org.qinyan.rimoat.data.AcStateChoice
 import org.qinyan.rimoat.data.AcStateCommand
 import org.qinyan.rimoat.data.AcUnavailableReason
+import org.qinyan.rimoat.data.ApplianceType
+import org.qinyan.rimoat.data.ButtonKey
 import org.qinyan.rimoat.data.ButtonRepairConflictException
 import org.qinyan.rimoat.data.ButtonRepairConflictKind
 import org.qinyan.rimoat.data.CachedBrandCatalogRemotes
@@ -39,19 +41,25 @@ import org.qinyan.rimoat.data.RemotePanelLayout
 import org.qinyan.rimoat.data.RemoteProfile
 import org.qinyan.rimoat.data.RemoteRepository
 import org.qinyan.rimoat.data.ResolvedAcControlState
+import org.qinyan.rimoat.data.SignalType
 import org.qinyan.rimoat.data.StaticButtonRepairReplacement
 import org.qinyan.rimoat.data.StaticButtonSignalPayload
 import org.qinyan.rimoat.data.buttonKey
+import org.qinyan.rimoat.data.db.IrBrand
 import org.qinyan.rimoat.data.db.IrCatalog
+import org.qinyan.rimoat.data.db.IrCategory
+import org.qinyan.rimoat.data.effectiveApplianceType
 import org.qinyan.rimoat.data.findCatalogButtonRepairCandidates
 import org.qinyan.rimoat.data.isDynamicAcButton
 import org.qinyan.rimoat.data.resolveAcControlState
 import org.qinyan.rimoat.data.resolveMatchConclusion
 import org.qinyan.rimoat.data.staticFunctionIdentity
 import org.qinyan.rimoat.data.supportsStaticButtonRepair
+import org.qinyan.rimoat.data.verifiedFunctionId
 import org.qinyan.rimoat.data.withRepairedStaticButton
 import org.qinyan.rimoat.data.withUpdatedButtonConclusion
 import org.qinyan.rimoat.data.withoutVerifiedButtons
+import org.qinyan.rimoat.ui.components.panelKey
 import org.qinyan.rimoat.hardware.CaptureSource
 import org.qinyan.rimoat.hardware.IrSignal
 import org.qinyan.rimoat.hardware.IrTransmitterManager
@@ -129,7 +137,17 @@ data class ButtonRepairUiState(
     val confirmedRealTrialOptionId: String? = null,
     val notice: UiText? = null,
     val conflictKind: ButtonRepairConflictKind? = null,
-    val isLearningCaptureOpen: Boolean = false
+    val isLearningCaptureOpen: Boolean = false,
+    val canPickTemporaryBrand: Boolean = false,
+    val isBrandPickerOpen: Boolean = false,
+    val availableCategories: List<IrCategory> = emptyList(),
+    val selectedLookupCategory: IrCategory? = null,
+    val availableBrands: List<IrBrand> = emptyList(),
+    val isLoadingBrands: Boolean = false,
+    val brandSearchQuery: String = "",
+    val temporaryBrand: IrBrand? = null,
+    val temporaryFunctionKey: ButtonKey? = null,
+    val brandPickerError: UiText? = null
 ) {
     val allOptions: List<ButtonRepairOption>
         get() = listOfNotNull(originalOption) + catalogOptions + listOfNotNull(learnedOption)
@@ -191,6 +209,8 @@ class RemoteControlViewModel(
     val repairState: StateFlow<ButtonRepairUiState> = _repairState.asStateFlow()
     private var repairSessionId = 0
     private var repairLookupJob: Job? = null
+    private var repairBrandSearchJob: Job? = null
+    private var repairCategoriesCache: List<IrCategory>? = null
     private val repairBrandCache = mutableMapOf<Pair<Int, Int>, CachedBrandCatalogRemotes>()
     private val repairTrialPressCounts = mutableMapOf<String, Int>()
 
@@ -257,6 +277,146 @@ class RemoteControlViewModel(
                 synchronized(panelSaveLock) {
                     panelSaveActive = false
                 }
+            }
+        }
+    }
+
+    /** Appends a new static custom button that can be immediately recorded or repaired from catalog. */
+    fun addCustomButton(
+        label: String,
+        semanticKey: ButtonKey? = null,
+        iconName: String? = null,
+        onAdded: (RemoteButton) -> Unit = {}
+    ) {
+        if (!operationLifetime.isActive) return
+        val trimmed = label.trim().take(MAX_BUTTON_LABEL_LENGTH)
+        if (trimmed.isEmpty()) return
+        val current = currentAuthoritativeProfile() ?: return
+        if (current.buttons.size >= MAX_REMOTE_BUTTONS) {
+            val appError = AppError.Resource(UiText.Resource(R.string.panel_editor_limit_reached))
+            _panelSaveAppError.value = appError
+            _panelSaveError.value = appError.message
+            return
+        }
+        val newButton = RemoteButton(
+            id = "custom_${UUID.randomUUID().toString().replace("-", "").take(12)}",
+            label = trimmed,
+            key = semanticKey,
+            iconName = iconName,
+            builtinLabel = null,
+            signalType = SignalType.RAW,
+            frequencyHz = 38000,
+            rawPattern = emptyList(),
+            row = 0,
+            col = 0,
+            spanCol = 1
+        )
+        operationScope.launch {
+            try {
+                withContext(NonCancellable) {
+                    repository?.updateButton(remoteId, newButton, invalidateConclusion = false)
+                }
+                if (repository == null) {
+                    _manualProfile.value = _manualProfile.value?.let { profile ->
+                        profile.copy(buttons = profile.buttons + newButton)
+                    }
+                }
+                clearPanelSaveError()
+                onAdded(newButton)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val appError = e.toAppError(R.string.msg_storage_unavailable)
+                    .wrapped(R.string.msg_remote_save_failed)
+                _panelSaveAppError.value = appError
+                _panelSaveError.value = appError.message
+            }
+        }
+    }
+
+    /** Renames a button's display text while keeping its stable [ButtonKey], signal, and verification state. */
+    fun renameButton(
+        buttonId: String,
+        newLabel: String,
+        onRenamed: () -> Unit = {}
+    ) {
+        if (!operationLifetime.isActive) return
+        val trimmed = newLabel.trim().take(MAX_BUTTON_LABEL_LENGTH)
+        if (trimmed.isEmpty()) return
+        val existing = currentAuthoritativeProfile()?.buttons?.firstOrNull { it.id == buttonId } ?: return
+        val renamed = existing.copy(
+            label = trimmed,
+            builtinLabel = null,
+            catalogLabel = null,
+            sourceKeyType = null
+        )
+        operationScope.launch {
+            try {
+                withContext(NonCancellable) {
+                    repository?.updateButton(remoteId, renamed, invalidateConclusion = false)
+                }
+                if (repository == null) {
+                    _manualProfile.value = _manualProfile.value?.let { profile ->
+                        profile.copy(
+                            buttons = profile.buttons.map { if (it.id == buttonId) renamed else it }
+                        )
+                    }
+                }
+                clearPanelSaveError()
+                onRenamed()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val appError = e.toAppError(R.string.msg_storage_unavailable)
+                    .wrapped(R.string.msg_remote_save_failed)
+                _panelSaveAppError.value = appError
+                _panelSaveError.value = appError.message
+            }
+        }
+    }
+
+    /** Deletes a static button from the remote and cleans up panel layout references. */
+    fun deleteButton(
+        buttonId: String,
+        onDeleted: () -> Unit = {}
+    ) {
+        if (!operationLifetime.isActive) return
+        val profile = currentAuthoritativeProfile() ?: return
+        val removed = profile.buttons.firstOrNull { it.id == buttonId } ?: return
+        val remaining = profile.buttons.filterNot { it.id == buttonId }
+        val keyRef = panelKey(removed)
+        val cleanedLayout = profile.panelLayout.copy(
+            hidden = profile.panelLayout.hidden - keyRef,
+            order = profile.panelLayout.order.filterNot { it == keyRef }
+        )
+        val stillHasFunction = remaining.any { it.verifiedFunctionId == removed.verifiedFunctionId }
+        val updatedVerified = if (stillHasFunction) {
+            profile.verifiedFunctions
+        } else {
+            profile.verifiedFunctions.filterNot { it == removed.verifiedFunctionId }
+        }
+        val updatedProfile = profile.copy(
+            buttons = remaining,
+            panelLayout = cleanedLayout,
+            verifiedFunctions = updatedVerified
+        )
+        operationScope.launch {
+            try {
+                withContext(NonCancellable) {
+                    repository?.saveRemote(updatedProfile)
+                }
+                if (repository == null) {
+                    _manualProfile.value = updatedProfile
+                }
+                clearPanelSaveError()
+                onDeleted()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val appError = e.toAppError(R.string.msg_storage_unavailable)
+                    .wrapped(R.string.msg_remote_save_failed)
+                _panelSaveAppError.value = appError
+                _panelSaveError.value = appError.message
             }
         }
     }
@@ -1194,6 +1354,8 @@ class RemoteControlViewModel(
         clearReverifyState()
         repairLookupJob?.cancel()
         repairLookupJob = null
+        repairBrandSearchJob?.cancel()
+        repairBrandSearchJob = null
         repairTrialPressCounts.clear()
         val sessionId = ++repairSessionId
 
@@ -1223,7 +1385,8 @@ class RemoteControlViewModel(
                 isLoadingCandidates = false,
                 catalogLookupStatus = status,
                 originalOption = originalOption,
-                selectedOptionId = originalOption?.optionId
+                selectedOptionId = originalOption?.optionId,
+                canPickTemporaryBrand = false
             )
             return true
         }
@@ -1235,7 +1398,8 @@ class RemoteControlViewModel(
             isLoadingCandidates = true,
             catalogLookupStatus = CatalogButtonRepairLookupStatus.IDLE,
             originalOption = originalOption,
-            selectedOptionId = originalOption?.optionId
+            selectedOptionId = originalOption?.optionId,
+            canPickTemporaryBrand = true
         )
         loadRepairCandidates(sessionId, catalog, profile, button)
         return true
@@ -1245,15 +1409,47 @@ class RemoteControlViewModel(
         sessionId: Int,
         catalog: IrCatalog,
         profile: RemoteProfile,
-        button: RemoteButton
+        button: RemoteButton,
+        temporaryBrand: IrBrand? = null,
+        selectedLookupCategory: IrCategory? = null,
+        temporaryFunctionKey: ButtonKey? = null
     ) {
         repairLookupJob?.cancel()
         repairLookupJob = viewModelScope.launch {
             try {
+                val effectiveButton = if (
+                    temporaryFunctionKey != null &&
+                    button.staticFunctionIdentity() == null &&
+                    button.acAction?.buttonKey == null
+                ) {
+                    button.copy(key = temporaryFunctionKey)
+                } else {
+                    button
+                }
+                val baseLookupProfile = if (temporaryBrand != null) {
+                    val lookupAppliance = selectedLookupCategory?.code?.let { ApplianceType.fromCatalogCode(it) }
+                        ?: profile.effectiveApplianceType().takeUnless { it == ApplianceType.CUSTOM }
+                        ?: ApplianceType.TV
+                    profile.copy(
+                        brand = temporaryBrand.canonicalName,
+                        brandIdx = temporaryBrand.brandIdx,
+                        applianceType = lookupAppliance,
+                        category = lookupAppliance.category
+                    )
+                } else {
+                    profile
+                }
+                val effectiveProfile = if (effectiveButton !== button) {
+                    baseLookupProfile.copy(
+                        buttons = baseLookupProfile.buttons.map { if (it.id == button.id) effectiveButton else it }
+                    )
+                } else {
+                    baseLookupProfile
+                }
                 val result = findCatalogButtonRepairCandidates(
                     catalog = catalog,
-                    profile = profile,
-                    targetButton = button,
+                    profile = effectiveProfile,
+                    targetButton = effectiveButton,
                     brandCache = repairBrandCache
                 )
                 if (sessionId != repairSessionId || !_repairState.value.isOpen) return@launch
@@ -1274,11 +1470,15 @@ class RemoteControlViewModel(
                     current.trialPhase == ButtonRepairTrialPhase.IDLE &&
                     current.confirmedRealTrialOptionId == null &&
                     (current.selectedOptionId == null ||
+                        temporaryBrand != null ||
                         (current.selectedOptionId == REPAIR_ORIGINAL_OPTION_ID &&
                             profile.resolveMatchConclusion(button).isInvalid))
                 val nextSelectedId = when {
                     shouldFocusFirstCandidate -> catalogOptions.first().optionId
-                    current.selectedOptionId != null -> current.selectedOptionId
+                    current.selectedOptionId != null &&
+                        (current.selectedOptionId == REPAIR_ORIGINAL_OPTION_ID ||
+                            current.selectedOptionId == REPAIR_LEARNED_OPTION_ID ||
+                            catalogOptions.any { it.optionId == current.selectedOptionId }) -> current.selectedOptionId
                     else -> current.originalOption?.optionId ?: catalogOptions.firstOrNull()?.optionId
                 }
                 _repairState.value = current.copy(
@@ -1314,7 +1514,192 @@ class RemoteControlViewModel(
             catalogLookupStatus = CatalogButtonRepairLookupStatus.IDLE,
             catalogLoadError = null
         )
-        loadRepairCandidates(repairSessionId, catalog, profile, snapshot)
+        loadRepairCandidates(
+            sessionId = repairSessionId,
+            catalog = catalog,
+            profile = profile,
+            button = snapshot,
+            temporaryBrand = current.temporaryBrand,
+            selectedLookupCategory = current.selectedLookupCategory,
+            temporaryFunctionKey = current.temporaryFunctionKey
+        )
+    }
+
+    fun openRepairBrandPicker() {
+        val current = _repairState.value
+        if (!current.isOpen || current.isBusy || !current.canPickTemporaryBrand) return
+        val catalog = irCatalog ?: return
+        val profile = currentAuthoritativeProfile() ?: return
+        val sessionId = repairSessionId
+        _repairState.value = current.copy(
+            isBrandPickerOpen = true,
+            isLoadingBrands = true,
+            brandPickerError = null
+        )
+        repairBrandSearchJob?.cancel()
+        repairBrandSearchJob = viewModelScope.launch {
+            try {
+                val (categories, chosenCategory, brands) = withContext(Dispatchers.IO) {
+                    val loadedCategories = repairCategoriesCache ?: catalog.getCategories().also {
+                        repairCategoriesCache = it
+                    }
+                    val preferredCode = profile.effectiveApplianceType().catalogCode
+                    val selected = _repairState.value.selectedLookupCategory
+                        ?: loadedCategories.firstOrNull { it.code.equals(preferredCode, ignoreCase = true) }
+                        ?: loadedCategories.firstOrNull { it.code.equals("tv", ignoreCase = true) }
+                        ?: loadedCategories.firstOrNull()
+                    val query = _repairState.value.brandSearchQuery.trim()
+                    val loadedBrands = if (selected != null) {
+                        catalog.getBrandsForCategory(selected.id, query).filterNot { it.isOther }
+                    } else {
+                        emptyList()
+                    }
+                    Triple(loadedCategories, selected, loadedBrands)
+                }
+                if (sessionId != repairSessionId || !_repairState.value.isOpen) return@launch
+                _repairState.value = _repairState.value.copy(
+                    availableCategories = categories,
+                    selectedLookupCategory = chosenCategory,
+                    availableBrands = brands,
+                    isLoadingBrands = false,
+                    brandPickerError = null
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (sessionId != repairSessionId || !_repairState.value.isOpen) return@launch
+                _repairState.value = _repairState.value.copy(
+                    isLoadingBrands = false,
+                    brandPickerError = e.toAppError(R.string.control_unknown_error).message
+                )
+            }
+        }
+    }
+
+    fun closeRepairBrandPicker() {
+        repairBrandSearchJob?.cancel()
+        repairBrandSearchJob = null
+        val current = _repairState.value
+        if (current.isOpen && current.isBrandPickerOpen) {
+            _repairState.value = current.copy(isBrandPickerOpen = false, isLoadingBrands = false)
+        }
+    }
+
+    fun selectRepairLookupCategory(category: IrCategory) {
+        val current = _repairState.value
+        if (!current.isOpen || !current.isBrandPickerOpen) return
+        if (current.selectedLookupCategory?.id == category.id) return
+        _repairState.value = current.copy(
+            selectedLookupCategory = category,
+            isLoadingBrands = true,
+            brandPickerError = null
+        )
+        loadRepairBrandsForPicker(category, current.brandSearchQuery)
+    }
+
+    fun updateRepairBrandQuery(query: String) {
+        val current = _repairState.value
+        if (!current.isOpen || !current.isBrandPickerOpen) return
+        _repairState.value = current.copy(
+            brandSearchQuery = query,
+            isLoadingBrands = true,
+            brandPickerError = null
+        )
+        val category = current.selectedLookupCategory ?: return
+        loadRepairBrandsForPicker(category, query)
+    }
+
+    fun selectRepairTemporaryFunctionKey(key: ButtonKey?) {
+        val current = _repairState.value
+        if (!current.isOpen) return
+        _repairState.value = current.copy(temporaryFunctionKey = key)
+    }
+
+    private fun loadRepairBrandsForPicker(category: IrCategory, query: String) {
+        val catalog = irCatalog ?: return
+        val sessionId = repairSessionId
+        repairBrandSearchJob?.cancel()
+        repairBrandSearchJob = viewModelScope.launch {
+            try {
+                val brands = withContext(Dispatchers.IO) {
+                    catalog.getBrandsForCategory(category.id, query.trim()).filterNot { it.isOther }
+                }
+                if (sessionId != repairSessionId || !_repairState.value.isOpen) return@launch
+                _repairState.value = _repairState.value.copy(
+                    availableBrands = brands,
+                    isLoadingBrands = false,
+                    brandPickerError = null
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (sessionId != repairSessionId || !_repairState.value.isOpen) return@launch
+                _repairState.value = _repairState.value.copy(
+                    isLoadingBrands = false,
+                    brandPickerError = e.toAppError(R.string.control_unknown_error).message
+                )
+            }
+        }
+    }
+
+    fun applyTemporaryRepairBrand(brand: IrBrand) {
+        val current = _repairState.value
+        if (!current.isOpen || current.isBusy) return
+        val catalog = irCatalog ?: return
+        val profile = currentAuthoritativeProfile() ?: return
+        val snapshot = current.originalButtonSnapshot ?: return
+        repairBrandSearchJob?.cancel()
+        repairBrandSearchJob = null
+        val selectedCategory = current.selectedLookupCategory
+        val tempKey = current.temporaryFunctionKey
+        _repairState.value = current.copy(
+            isBrandPickerOpen = false,
+            isLoadingBrands = false,
+            temporaryBrand = brand,
+            isLoadingCandidates = true,
+            catalogLookupStatus = CatalogButtonRepairLookupStatus.IDLE,
+            catalogLoadError = null,
+            catalogOptions = emptyList(),
+            trialPhase = ButtonRepairTrialPhase.IDLE,
+            confirmedRealTrialOptionId = null,
+            notice = null,
+            conflictKind = null
+        )
+        loadRepairCandidates(
+            sessionId = repairSessionId,
+            catalog = catalog,
+            profile = profile,
+            button = snapshot,
+            temporaryBrand = brand,
+            selectedLookupCategory = selectedCategory,
+            temporaryFunctionKey = tempKey
+        )
+    }
+
+    fun clearTemporaryRepairBrand() {
+        val current = _repairState.value
+        if (!current.isOpen || current.isBusy) return
+        val catalog = irCatalog ?: return
+        val profile = currentAuthoritativeProfile() ?: return
+        val snapshot = current.originalButtonSnapshot ?: return
+        _repairState.value = current.copy(
+            temporaryBrand = null,
+            temporaryFunctionKey = null,
+            isLoadingCandidates = true,
+            catalogLookupStatus = CatalogButtonRepairLookupStatus.IDLE,
+            catalogLoadError = null,
+            catalogOptions = emptyList(),
+            trialPhase = ButtonRepairTrialPhase.IDLE,
+            confirmedRealTrialOptionId = null,
+            notice = null,
+            conflictKind = null
+        )
+        loadRepairCandidates(
+            sessionId = repairSessionId,
+            catalog = catalog,
+            profile = profile,
+            button = snapshot
+        )
     }
 
     fun reloadButtonRepair() {
@@ -1627,6 +2012,8 @@ class RemoteControlViewModel(
         repairSessionId++
         repairLookupJob?.cancel()
         repairLookupJob = null
+        repairBrandSearchJob?.cancel()
+        repairBrandSearchJob = null
         repairTrialPressCounts.clear()
         _repairState.value = ButtonRepairUiState()
     }
@@ -1635,5 +2022,7 @@ class RemoteControlViewModel(
         const val REPAIR_ORIGINAL_OPTION_ID = "original"
         const val REPAIR_CATALOG_OPTION_PREFIX = "catalog_"
         const val REPAIR_LEARNED_OPTION_ID = "learned"
+        const val MAX_REMOTE_BUTTONS = 256
+        const val MAX_BUTTON_LABEL_LENGTH = 100
     }
 }
