@@ -23,4 +23,8 @@
     <plurals name="pairing_capture_matched_candidates">
         <item quantity="other">已筛出 %1$d 套匹配的候选方案</item>
     </plurals>
+    <string name="pairing_action_switch_key">换个按键</string>
+    <string name="pairing_all_unresponsive_title">试了一圈都没反应？</string>
+    <string name="pairing_all_unresponsive_message">把发射口对准电器再靠近一点，换别的按键继续试，或者清空记录从头来过。</string>
+    <string name="pairing_action_continue_trying">继续手动试</string>
 </resources>

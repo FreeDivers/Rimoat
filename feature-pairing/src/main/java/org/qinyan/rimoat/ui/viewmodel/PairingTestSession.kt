@@ -437,4 +437,45 @@ internal class PairingTestSession(
             onSessionFeedbackUpdated.invoke(if (responded) null else button)
         }
     }
+
+    fun cancelPendingConfirmation() {
+        val state = uiState.value
+        if (!state.canConfirmTest && state.testedButton == null) return
+        val button = state.testedButton
+        val modelId = state.currentRemote?.remoteId
+        if (button?.acAction != null && modelId != null) {
+            val key = AcTrialKey(modelId, simulated = false)
+            val existing = acTrialEntries[key]
+            if (existing != null &&
+                existing.status == AcTrialStatus.SENT_UNCONFIRMED &&
+                existing.lastSentButtonId == button.id
+            ) {
+                acTrialEntries[key] = existing.copy(
+                    settings = existing.lastBaseSettings.copy(counter = existing.settings.counter),
+                    status = if (existing.lastConfirmedSequence != null) {
+                        AcTrialStatus.CONFIRMED_EFFECTIVE
+                    } else {
+                        AcTrialStatus.INITIAL
+                    }
+                )
+            }
+        }
+        uiState.update { current ->
+            val allKeys = mergeModelPairingButtons(
+                current.primaryTestKey,
+                current.secondaryTestKey,
+                current.allPreviewButtons
+            )
+            current.copy(
+                testedButton = null,
+                canConfirmTest = false,
+                pendingNoResponseButton = null,
+                acTrialState = if (button?.acAction != null) {
+                    displayStateFor(current.currentRemote, allKeys)
+                } else {
+                    current.acTrialState
+                }
+            )
+        }
+    }
 }

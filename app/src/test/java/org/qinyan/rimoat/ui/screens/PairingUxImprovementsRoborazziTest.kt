@@ -439,7 +439,9 @@ class PairingUxImprovementsRoborazziTest {
             compose.onNodeWithText(app.getString(R.string.screen_responded)).performClick()
             compose.waitForIdle()
             assertTrue(vm.uiState.value.isConvergedReadyToSave)
-            compose.onNodeWithTag("pairing_converged_save_banner").assertIsDisplayed()
+            compose.onNodeWithTag("pairing_converged_save_banner").assertDoesNotExist()
+            compose.onNodeWithTag("pairing_ac_trial_card").assertDoesNotExist()
+            compose.onNodeWithText(app.getString(R.string.screen_use_code)).assertIsDisplayed().assertIsEnabled()
             compose.onRoot().captureRoboImage(
                 "src/test/screenshots/pairing_ac_converged_narrow_large.webp",
                 roborazziOptions = screenshotOptions

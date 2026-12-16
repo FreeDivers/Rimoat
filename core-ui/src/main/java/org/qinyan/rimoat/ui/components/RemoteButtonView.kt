@@ -29,6 +29,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -71,7 +72,9 @@ fun RemoteButtonView(
     contentColor: Color? = null,
     badge: (@Composable BoxScope.() -> Unit)? = null,
     throttleRepeat: Boolean = false,
-    extraAccessibilityActions: List<CustomAccessibilityAction> = emptyList()
+    extraAccessibilityActions: List<CustomAccessibilityAction> = emptyList(),
+    labelStyle: TextStyle? = null,
+    labelTopSpacing: Dp? = null
 ) {
     EnsureSilentInteraction {
     ProvideStandardMotionScheme {
@@ -177,7 +180,8 @@ fun RemoteButtonView(
         }
         if (!textKey && label.isNotEmpty()) {
             val compact = LocalCompactRemoteButtons.current
-            val labelTopPadding = RemoteControlSizes.labelTopPadding(compact)
+            val labelTopPadding = labelTopSpacing ?: RemoteControlSizes.labelTopPadding(compact)
+            val resolvedLabelStyle = labelStyle ?: MaterialTheme.typography.labelLarge
             if (showSelectionEntry && onSelectState != null && enabled && !isLearningMode) {
                 val selectionLabel = stringResource(R.string.control_select_current, label, accessibilityLabel)
                 Box(
@@ -200,7 +204,7 @@ fun RemoteButtonView(
                     ) {
                         Text(
                             label,
-                            style = MaterialTheme.typography.labelLarge,
+                            style = resolvedLabelStyle,
                             color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.weight(1f, fill = false),
                             textAlign = TextAlign.Center,
@@ -222,7 +226,7 @@ fun RemoteButtonView(
                 label,
                 modifier = Modifier
                     .clearAndSetSemantics {},
-                style = MaterialTheme.typography.labelLarge,
+                style = resolvedLabelStyle,
                 textAlign = TextAlign.Center,
                 color = if (enabled) MaterialTheme.colorScheme.onSurface
                     else MaterialTheme.colorScheme.onSurface.copy(alpha = .38f),

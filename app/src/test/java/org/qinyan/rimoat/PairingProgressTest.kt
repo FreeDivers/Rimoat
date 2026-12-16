@@ -1710,4 +1710,90 @@ class PairingProgressTest {
         } finally { cleanupTestResources(store, managerRef, repoRef, dir) }
     }
 
+    @Test fun singleKeyStageCyclesWithoutLoopingAndPromptsOnceWhenAllCandidatesUnresponsive() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val dir = Files.createTempDirectory("pairing_single_key_stage_").toFile()
+        val context = createTestContext(dir)
+        val store = ViewModelStore()
+        var repoRef: RemoteRepository? = null
+        var managerRef: IrTransmitterManager? = null
+        try {
+            val category = IrCategory(1, "电视", "TV", "tv")
+            val brand = IrBrand(1, "示例", "Example", "example", 2)
+            val models = listOf(
+                IrRemoteModel("tv_1", 1, "电视", 1, "示例", "Example", 1, "方案1", 3),
+                IrRemoteModel("tv_2", 1, "电视", 1, "示例", "Example", 2, "方案2", 3)
+            )
+            fun keysFor(id: String, powerPulse: Int) = listOf(
+                RemoteButton("${id}_power", "电源", key = ButtonKey.POWER, iconName = "power", rawPattern = listOf(9000, 4500, powerPulse)),
+                RemoteButton("${id}_vol_up", "音量+", key = ButtonKey.VOLUME_UP, iconName = "volume_up", rawPattern = listOf(9000, 4500, 570)),
+                RemoteButton("${id}_mute", "静音", key = ButtonKey.MUTE, iconName = "mute", rawPattern = listOf(9000, 4500, 580))
+            )
+            val catalog = object : IrCatalog {
+                override suspend fun getCategories() = listOf(category)
+                override suspend fun getCategoriesForBrand(brandIdx: Int) = listOf(category)
+                override suspend fun getBrandsForCategory(categoryId: Int, searchQuery: String) = listOf(brand)
+                override suspend fun getRemotesForBrand(categoryId: Int, brandIdx: Int) = models
+                override suspend fun getTestKeysForRemote(remoteId: String) =
+                    keysFor(remoteId, if (remoteId == "tv_1") 560 else 565).let { it[0] to it[1] }
+                override suspend fun buildRemoteProfile(model: IrRemoteModel, customName: String?) =
+                    RemoteProfile(
+                        model.remoteId,
+                        customName ?: model.modelName,
+                        buttons = keysFor(model.remoteId, if (model.remoteId == "tv_1") 560 else 565)
+                    )
+            }
+            val repo = RemoteRepository(context, backgroundScope).also { repoRef = it }
+            val manager = IrTransmitterManager(context, backgroundScope).also { managerRef = it }
+            val vm = AddRemoteViewModel(catalog, repo, manager, initialBrand = brand) { _, _ ->
+                Result.success(TransmissionReceipt(simulated = false))
+            }.also { store.put("single_stage", it) }
+
+            awaitUiState(vm) { it.step == AddRemoteStep.WIZARD && !it.isLoading }
+            val firstId = checkNotNull(activePairingStageButton(vm.uiState.value)).id
+            vm.switchTestKey()
+            val secondId = checkNotNull(activePairingStageButton(vm.uiState.value)).id
+            vm.switchTestKey()
+            val thirdId = checkNotNull(activePairingStageButton(vm.uiState.value)).id
+            vm.switchTestKey()
+            val wrappedId = checkNotNull(activePairingStageButton(vm.uiState.value)).id
+            assertEquals(3, setOf(firstId, secondId, thirdId).size)
+            assertEquals(firstId, wrappedId)
+
+            // Switching key while awaiting confirmation cancels pending confirmation cleanly.
+            val stageBeforeSend = checkNotNull(activePairingStageButton(vm.uiState.value))
+            vm.testSignal(stageBeforeSend)
+            awaitUiState(vm) { it.canConfirmTest && !it.isSendingTest }
+            vm.switchTestKey()
+            assertFalse(vm.uiState.value.canConfirmTest)
+            assertNull(vm.uiState.value.testedButton)
+            assertNotEquals(stageBeforeSend.id, activePairingStageButton(vm.uiState.value)?.id)
+
+            // Exhaust both candidates -> triggers guided dialog once; dismissing does not re-trigger on further manual tries.
+            vm.restartMatching()
+            awaitUiState(vm) { it.currentRemote?.remoteId == "tv_1" && !it.isLoading && it.observations.isEmpty() }
+            vm.testSignal(checkNotNull(activePairingStageButton(vm.uiState.value)))
+            awaitUiState(vm) { it.canConfirmTest && !it.isSendingTest }
+            vm.confirmTest(false)
+            awaitUiState(vm) { it.currentRemote?.remoteId == "tv_2" && !it.isLoading }
+            assertFalse(vm.uiState.value.showAllNoResponseDialog)
+
+            vm.testSignal(checkNotNull(activePairingStageButton(vm.uiState.value)))
+            awaitUiState(vm) { it.canConfirmTest && !it.isSendingTest }
+            vm.confirmTest(false)
+            runCurrent()
+            assertEquals(PairingCandidateStatus.ALL_NO_RESPONSE, vm.uiState.value.candidateStatus)
+            assertTrue(vm.uiState.value.showAllNoResponseDialog)
+
+            vm.dismissAllNoResponseDialog()
+            assertFalse(vm.uiState.value.showAllNoResponseDialog)
+
+            vm.testSignal(checkNotNull(activePairingStageButton(vm.uiState.value)))
+            awaitUiState(vm) { it.canConfirmTest && !it.isSendingTest }
+            vm.confirmTest(false)
+            runCurrent()
+            assertFalse(vm.uiState.value.showAllNoResponseDialog)
+        } finally { cleanupTestResources(store, managerRef, repoRef, dir) }
+    }
+
 }

@@ -310,26 +310,29 @@ class AddLearningLandscapeRoborazziTest {
         show {
             CodeMatchingWizardView(state, onTestKey = {}, onNextModel = {}, onPrevModel = {}, onMatched = {})
         }
-        compose.onNode(hasContentDescription("Power") and SemanticsMatcher.expectValue(
-            androidx.compose.ui.semantics.SemanticsProperties.StateDescription,
-            app.getString(R.string.pairing_result_valid)
-        )).assertIsDisplayed()
-        compose.onNode(hasContentDescription("Mute") and SemanticsMatcher.expectValue(
-            androidx.compose.ui.semantics.SemanticsProperties.StateDescription,
-            app.getString(R.string.pairing_result_invalid)
-        )).assertIsDisplayed()
         compose.onNode(hasContentDescription("Power On") and SemanticsMatcher.expectValue(
             androidx.compose.ui.semantics.SemanticsProperties.StateDescription,
             app.getString(R.string.pairing_result_untested)
         )).assertIsDisplayed()
+        compose.onNodeWithContentDescription("Power").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Mute").assertDoesNotExist()
         compose.onNodeWithText(app.getString(R.string.pairing_result_valid)).assertDoesNotExist()
         compose.onNodeWithText(app.getString(R.string.pairing_result_invalid)).assertDoesNotExist()
-        val powerBounds = compose.onNodeWithContentDescription("Power").fetchSemanticsNode().boundsInRoot
-        val muteBounds = compose.onNodeWithContentDescription("Mute").fetchSemanticsNode().boundsInRoot
-        val powerOnBounds = compose.onNodeWithContentDescription("Power On").fetchSemanticsNode().boundsInRoot
-        assertEquals(powerBounds.top, muteBounds.top, 1f)
-        assertEquals(powerBounds.top, powerOnBounds.top, 1f)
+
+        compose.onNodeWithTag("pairing_switch_key_button").assertIsDisplayed().performClick()
+        compose.waitForIdle()
+        compose.onNode(hasContentDescription("Power") and SemanticsMatcher.expectValue(
+            androidx.compose.ui.semantics.SemanticsProperties.StateDescription,
+            app.getString(R.string.pairing_result_valid)
+        )).assertIsDisplayed()
         capture("pairing_state_badges")
+
+        compose.onNodeWithTag("pairing_switch_key_button").performClick()
+        compose.waitForIdle()
+        compose.onNode(hasContentDescription("Mute") and SemanticsMatcher.expectValue(
+            androidx.compose.ui.semantics.SemanticsProperties.StateDescription,
+            app.getString(R.string.pairing_result_invalid)
+        )).assertIsDisplayed()
     }
 
     @Test fun pairingButtonsMaintainUniformSizeAndAlignmentWithPowerKeys() {
@@ -345,16 +348,21 @@ class AddLearningLandscapeRoborazziTest {
             CodeMatchingWizardView(state, onTestKey = {}, onNextModel = {}, onPrevModel = {}, onMatched = {})
         }
         capture("pairing_uniform_buttons")
-        val powerBounds = compose.onNodeWithContentDescription("Power").fetchSemanticsNode().boundsInRoot
-        val muteBounds = compose.onNodeWithContentDescription("Mute").fetchSemanticsNode().boundsInRoot
-        val powerOnBounds = compose.onNodeWithContentDescription("Power On").fetchSemanticsNode().boundsInRoot
-        // Width and height of circular buttons must be equal (64dp standard diameter)
+        val powerBounds = compose.onNodeWithContentDescription("Power").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertEquals(powerBounds.width, powerBounds.height, 1f)
+
+        compose.onNodeWithTag("pairing_switch_key_button").performClick()
+        compose.waitForIdle()
+        val muteBounds = compose.onNodeWithContentDescription("Mute").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         assertEquals(powerBounds.width, muteBounds.width, 1f)
         assertEquals(powerBounds.height, muteBounds.height, 1f)
+        assertEquals(powerBounds.top, muteBounds.top, 1f)
+
+        compose.onNodeWithTag("pairing_switch_key_button").performClick()
+        compose.waitForIdle()
+        val powerOnBounds = compose.onNodeWithContentDescription("Power On").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         assertEquals(powerBounds.width, powerOnBounds.width, 1f)
         assertEquals(powerBounds.height, powerOnBounds.height, 1f)
-        // Buttons in the same row must be vertically aligned
-        assertEquals(powerBounds.top, muteBounds.top, 1f)
         assertEquals(powerBounds.top, powerOnBounds.top, 1f)
     }
 

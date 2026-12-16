@@ -494,6 +494,29 @@ class AddRemoteViewModel(
     fun skipNoResponse(): Unit = selection.skipNoResponse()
     fun undoLastFeedback(): Boolean = selection.undoLastFeedback()
     fun restoreAllCandidates(): Boolean = selection.restoreAllCandidates()
+    fun dismissAllNoResponseDialog(): Unit = selection.dismissAllNoResponseDialog()
+
+    fun switchTestKey() {
+        val initial = _uiState.value
+        if (initial.isSendingTest || initial.isSaving || initial.isLoading || selection.busy) return
+        if (initial.canConfirmTest || initial.testedButton != null) {
+            tests.cancelPendingConfirmation()
+        }
+        _uiState.update { state ->
+            val candidates = switchablePairingStageKeys(state)
+            if (candidates.size <= 1) return@update state
+            val current = activePairingStageButton(state)
+            val currentIdx = candidates.indexOfFirst { it.id == current?.id }
+            val next = candidates[if (currentIdx >= 0) (currentIdx + 1) % candidates.size else 0]
+            state.copy(
+                focusedKeyId = next.id,
+                testedButton = null,
+                canConfirmTest = false,
+                pendingNoResponseButton = null,
+                autoAdvanceNotice = null
+            )
+        }
+    }
 
     fun startCaptureMatch(learner: IrLearnerManager? = learnerManager) {
         val state = _uiState.value
@@ -774,6 +797,8 @@ class AddRemoteViewModel(
                 canUndoFeedback = false,
                 canRestoreCandidates = false,
                 acTrialState = null,
+                focusedKeyId = null,
+                showAllNoResponseDialog = false,
                 customRemoteName = ""
             )
         }

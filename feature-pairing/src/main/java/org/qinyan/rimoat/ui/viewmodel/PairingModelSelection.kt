@@ -35,6 +35,7 @@ internal class PairingModelSelection(
     private var pendingModelIndex: Int? = null
     private var pendingBrandKey: String? = null
     private var loadingIndicatorJob: Job? = null
+    private var allNoResponsePrompted = false
 
     private var loadJob: Job? = null
     private var loadEpoch = 0
@@ -50,6 +51,13 @@ internal class PairingModelSelection(
     fun reset() {
         cancelLoad()
         modelCache.clear()
+        allNoResponsePrompted = false
+    }
+
+    fun dismissAllNoResponseDialog() {
+        uiState.update {
+            if (it.showAllNoResponseDialog) it.copy(showAllNoResponseDialog = false) else it
+        }
     }
 
     fun cancelLoad() {
@@ -108,10 +116,12 @@ internal class PairingModelSelection(
     ) {
         val previousActiveIds = uiState.value.activeCandidateIds
         var autoAdvanceTarget: Pair<Int, PairingAutoAdvanceNotice>? = null
+        var promptAllNoResponse = false
         uiState.update { state ->
             val currentModel = state.currentRemote ?: return@update state.copy(
                 pendingNoResponseButton = null,
-                autoAdvanceNotice = null
+                autoAdvanceNotice = null,
+                focusedKeyId = null
             )
             val allKeys = mergeModelPairingButtons(
                 state.primaryTestKey,
@@ -127,6 +137,26 @@ internal class PairingModelSelection(
                 loadedButtonsByRemote = modelCache.loadedButtons,
                 signalGroupsByRemote = modelCache.allSignalGroups
             )
+            val shouldPromptExhausted = if (
+                autoAdvanceIfExcluded &&
+                pendingNoResponseButton != null &&
+                !allNoResponsePrompted &&
+                eval.candidateStatus == PairingCandidateStatus.ALL_NO_RESPONSE
+            ) {
+                if (state.remotes.size > 1) {
+                    true
+                } else {
+                    val availableCount = allKeys.count { it.isAvailableForPairing() }
+                    val invalidCount = eval.observations.values.count { it.result == PairingResult.INVALID }
+                    invalidCount >= minOf(2, availableCount.coerceAtLeast(1))
+                }
+            } else {
+                false
+            }
+            if (shouldPromptExhausted) {
+                allNoResponsePrompted = true
+                promptAllNoResponse = true
+            }
             val shouldAutoAdvance = autoAdvanceIfExcluded &&
                 pendingNoResponseButton != null &&
                 state.remotes.size > 1 &&
@@ -176,11 +206,17 @@ internal class PairingModelSelection(
                 pendingNoResponseButton = validPending,
                 autoAdvanceNotice = targetAndNotice?.second,
                 canUndoFeedback = eval.canUndoFeedback,
-                canRestoreCandidates = eval.canRestoreCandidates
+                canRestoreCandidates = eval.canRestoreCandidates,
+                focusedKeyId = null,
+                showAllNoResponseDialog = state.showAllNoResponseDialog || shouldPromptExhausted
             )
         }
         autoAdvanceTarget?.let { (targetIndex, notice) ->
-            updateModelIndex(targetIndex, preserveAutoAdvanceNotice = notice)
+            updateModelIndex(
+                targetIndex,
+                preserveAutoAdvanceNotice = notice,
+                preserveAllNoResponseDialog = promptAllNoResponse
+            )
         }
     }
 
@@ -188,6 +224,7 @@ internal class PairingModelSelection(
         val targetKey = progressStore.brandKey(category.id, brand.brandIdx)
         val epoch = beginLoading()
         modelCache.clear()
+        allNoResponsePrompted = false
         val saved = progressStore.progress.brands[targetKey]
         pendingBrandKey = targetKey
         loadJob = scope.launch {
@@ -252,6 +289,8 @@ internal class PairingModelSelection(
                         acTrialState = acTrial,
                         isCaptureMatchedSession = false,
                         captureMatchReturnStep = null,
+                        focusedKeyId = null,
+                        showAllNoResponseDialog = false,
                         testedButton = null,
                         canConfirmTest = false,
                         isLoading = false,
@@ -278,6 +317,7 @@ internal class PairingModelSelection(
         val targetKey = progressStore.brandKey(category.id, brand.brandIdx)
         val epoch = beginLoading()
         modelCache.clear()
+        allNoResponsePrompted = false
         progressStore.clearBrandSession(category.id, brand.brandIdx)
         progressStore.progress = progressStore.progress.copy(
             brands = progressStore.progress.brands - targetKey
@@ -330,6 +370,8 @@ internal class PairingModelSelection(
                         acTrialState = acTrial,
                         isCaptureMatchedSession = true,
                         captureMatchReturnStep = returnStep,
+                        focusedKeyId = null,
+                        showAllNoResponseDialog = false,
                         testedButton = null,
                         canConfirmTest = false,
                         isLoading = false,
@@ -397,6 +439,7 @@ internal class PairingModelSelection(
         val state = uiState.value
         if (state.isSendingTest || state.isSaving || busy || state.isLoading) return false
         val undone = progressStore.undoLastFeedback(state, modelCache.loadedButtons) ?: return false
+        allNoResponsePrompted = false
         clearFeedback()
         onFeedbackUndone(undone.remoteId, undone.sequence)
         uiState.update {
@@ -404,7 +447,9 @@ internal class PairingModelSelection(
                 testedButton = null,
                 canConfirmTest = false,
                 pendingNoResponseButton = null,
-                autoAdvanceNotice = null
+                autoAdvanceNotice = null,
+                focusedKeyId = null,
+                showAllNoResponseDialog = false
             )
         }
         applySessionFeedback(pendingNoResponseButton = null, autoAdvanceIfExcluded = false)
@@ -420,12 +465,15 @@ internal class PairingModelSelection(
         if (state.isSendingTest || state.isSaving || busy || state.isLoading) return false
         val restored = progressStore.restoreAllCandidates(state, modelCache.loadedButtons)
         if (!restored) return false
+        allNoResponsePrompted = false
         uiState.update {
             it.copy(
                 testedButton = null,
                 canConfirmTest = false,
                 pendingNoResponseButton = null,
-                autoAdvanceNotice = null
+                autoAdvanceNotice = null,
+                focusedKeyId = null,
+                showAllNoResponseDialog = false
             )
         }
         applySessionFeedback(pendingNoResponseButton = null)
@@ -436,7 +484,8 @@ internal class PairingModelSelection(
         newIndex: Int,
         model: IrRemoteModel,
         data: PreparedModelData,
-        autoAdvanceNotice: PairingAutoAdvanceNotice? = null
+        autoAdvanceNotice: PairingAutoAdvanceNotice? = null,
+        showAllNoResponseDialog: Boolean = false
     ) {
         val allKeys = mergeModelPairingButtons(
             data.primaryTestKey,
@@ -469,6 +518,8 @@ internal class PairingModelSelection(
                 canUndoFeedback = eval.canUndoFeedback,
                 canRestoreCandidates = eval.canRestoreCandidates,
                 acTrialState = acTrial,
+                focusedKeyId = null,
+                showAllNoResponseDialog = showAllNoResponseDialog,
                 testedButton = null,
                 canConfirmTest = false,
                 primaryTestKey = data.primaryTestKey,
@@ -483,18 +534,23 @@ internal class PairingModelSelection(
 
     private fun updateModelIndex(
         newIndex: Int,
-        preserveAutoAdvanceNotice: PairingAutoAdvanceNotice? = null
+        preserveAutoAdvanceNotice: PairingAutoAdvanceNotice? = null,
+        preserveAllNoResponseDialog: Boolean = false
     ) {
         val state = uiState.value
         if (state.isSendingTest || state.isSaving || isSelectingBrand || (state.isLoading && !isSwitchingModel)) return
         val remotes = state.remotes
         val model = remotes.getOrNull(newIndex) ?: return
         if (newIndex == state.currentRemoteIndex && !isSwitchingModel) {
-            if (state.pendingNoResponseButton != null || state.autoAdvanceNotice != preserveAutoAdvanceNotice) {
+            if (state.pendingNoResponseButton != null ||
+                state.autoAdvanceNotice != preserveAutoAdvanceNotice ||
+                state.showAllNoResponseDialog != preserveAllNoResponseDialog
+            ) {
                 uiState.update {
                     it.copy(
                         pendingNoResponseButton = null,
-                        autoAdvanceNotice = preserveAutoAdvanceNotice
+                        autoAdvanceNotice = preserveAutoAdvanceNotice,
+                        showAllNoResponseDialog = preserveAllNoResponseDialog
                     )
                 }
             }
@@ -505,7 +561,13 @@ internal class PairingModelSelection(
         clearFeedback()
         modelCache[model.remoteId]?.let { cached ->
             cancelLoad()
-            applyPreparedModel(newIndex, model, cached, autoAdvanceNotice = preserveAutoAdvanceNotice)
+            applyPreparedModel(
+                newIndex,
+                model,
+                cached,
+                autoAdvanceNotice = preserveAutoAdvanceNotice,
+                showAllNoResponseDialog = preserveAllNoResponseDialog
+            )
             return
         }
 
@@ -522,11 +584,21 @@ internal class PairingModelSelection(
                 prepareAcTrial(model, allKeys)
                 if (epoch != loadEpoch) return@launch
                 finishLoading()
-                applyPreparedModel(newIndex, model, prepared, autoAdvanceNotice = preserveAutoAdvanceNotice)
+                applyPreparedModel(
+                    newIndex,
+                    model,
+                    prepared,
+                    autoAdvanceNotice = preserveAutoAdvanceNotice,
+                    showAllNoResponseDialog = preserveAllNoResponseDialog
+                )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (epoch == loadEpoch) loadFailed(e) { updateModelIndex(newIndex, preserveAutoAdvanceNotice) }
+                if (epoch == loadEpoch) {
+                    loadFailed(e) {
+                        updateModelIndex(newIndex, preserveAutoAdvanceNotice, preserveAllNoResponseDialog)
+                    }
+                }
             }
         }
     }

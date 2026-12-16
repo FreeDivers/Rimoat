@@ -305,11 +305,10 @@ class ExpressiveScreensRoborazziTest {
         val respondedNode = compose.onNode(hasText(responded) and hasClickAction())
         fun assertAnswerLayout() {
             compose.onNodeWithTag("pairing_answers_overflow").assertDoesNotExist()
+            compose.onNodeWithTag("pairing_confirmation_toolbar").assertDoesNotExist()
             val noBounds = noResponseNode.assertIsDisplayed().fetchSemanticsNode().boundsInRoot
             val yesBounds = respondedNode.assertIsDisplayed().fetchSemanticsNode().boundsInRoot
             val groupBounds = compose.onNodeWithTag("pairing_answers_group")
-                .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-            val toolbarBounds = compose.onNodeWithTag("pairing_confirmation_toolbar")
                 .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
             val minimumTouchSize = with(compose.density) { 48.dp.toPx() }
             assertTrue("Both answer buttons keep full 48dp touch height",
@@ -322,8 +321,6 @@ class ExpressiveScreensRoborazziTest {
             assertTrue("Answer buttons do not overlap each other",
                 noBounds.right <= yesBounds.left || yesBounds.right <= noBounds.left ||
                     noBounds.bottom <= yesBounds.top || yesBounds.bottom <= noBounds.top)
-            assertTrue("The confirmation toolbar remains below the answer group",
-                groupBounds.bottom < toolbarBounds.top)
             for (label in listOf(noResponse, responded)) {
                 val layouts = mutableListOf<TextLayoutResult>()
                 compose.onNode(hasText(label) and hasClickAction()).performSemanticsAction(SemanticsActions.GetTextLayoutResult) {

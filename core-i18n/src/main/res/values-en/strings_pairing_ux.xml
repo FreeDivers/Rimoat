@@ -26,4 +26,8 @@
         <item quantity="one">Matched %1$d candidate from captured signal</item>
         <item quantity="other">Matched %1$d candidates from captured signal</item>
     </plurals>
+    <string name="pairing_action_switch_key">Try another key</string>
+    <string name="pairing_all_unresponsive_title">Still no response?</string>
+    <string name="pairing_all_unresponsive_message">Aim closer at the appliance and keep trying other keys, or clear your test history to start over.</string>
+    <string name="pairing_action_continue_trying">Keep trying</string>
 </resources>

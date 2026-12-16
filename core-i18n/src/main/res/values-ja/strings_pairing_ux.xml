@@ -23,4 +23,8 @@
     <plurals name="pairing_capture_matched_candidates">
         <item quantity="other">受信信号から %1$d 件の候補コードが見つかりました</item>
     </plurals>
+    <string name="pairing_action_switch_key">別のボタンを試す</string>
+    <string name="pairing_all_unresponsive_title">どの候補も反応しませんか？</string>
+    <string name="pairing_all_unresponsive_message">送信部を機器に近づけて別のボタンを試すか、履歴を消去して最初からやり直せます。</string>
+    <string name="pairing_action_continue_trying">手動で続ける</string>
 </resources>

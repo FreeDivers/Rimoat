@@ -139,6 +139,8 @@ data class AddRemoteUiState(
     val captureMatchState: CaptureMatchState = CaptureMatchState.Idle,
     val isCaptureMatchedSession: Boolean = false,
     val captureMatchReturnStep: AddRemoteStep? = null,
+    val focusedKeyId: String? = null,
+    val showAllNoResponseDialog: Boolean = false,
     val sessionRevision: Int = 0
 ) {
     val verifiedCount: Int
@@ -243,4 +245,70 @@ data class PairingSaveSummary(
     val invalidCount: Int get() = userInvalid.size + inferredInvalid.size
     val untestedCount: Int get() = untested.size
     val allInvalid: List<RemoteButton> get() = userInvalid + inferredInvalid
+}
+
+internal fun prioritizedPairingStageKeys(state: AddRemoteUiState): List<RemoteButton> {
+    val available = mergeModelPairingButtons(
+        state.primaryTestKey,
+        state.secondaryTestKey,
+        state.allPreviewButtons
+    ).filter { it.isAvailableForPairing() }
+    if (available.isEmpty()) return emptyList()
+    val acSettings = state.acTrialState?.settings
+    val actionable = available.filter { btn ->
+        val action = btn.acAction
+        action == null || acSettings?.temperatureBoundaryReason(action) == null
+    }.ifEmpty { available }
+
+    val byId = actionable.associateBy { it.id }
+    val untested = actionable.filter { state.observations[it.id]?.isConfirmed != true }
+    val valid = actionable.filter { state.observations[it.id]?.result == PairingResult.VALID }
+    val invalid = actionable.filter { state.observations[it.id]?.result == PairingResult.INVALID }
+
+    return buildList {
+        state.recommendedKeyId?.let { id ->
+            byId[id]?.takeIf { state.observations[id]?.isConfirmed != true }?.let(::add)
+        }
+        state.distinguishingKeys.forEach { id ->
+            byId[id]?.takeIf { state.observations[id]?.isConfirmed != true }?.let(::add)
+        }
+        addAll(untested.filter { it.key in corePairingVerificationKeys && it.label.toIntOrNull() == null })
+        addAll(untested.filter { it.label.toIntOrNull() == null })
+        addAll(untested)
+        addAll(valid.filter { it.key in corePairingVerificationKeys && it.label.toIntOrNull() == null })
+        addAll(valid.filter { it.label.toIntOrNull() == null })
+        addAll(valid)
+        addAll(invalid.filter { it.label.toIntOrNull() == null })
+        addAll(invalid)
+        addAll(available)
+    }.distinctBy { it.id }
+}
+
+internal fun switchablePairingStageKeys(state: AddRemoteUiState): List<RemoteButton> {
+    val prioritized = prioritizedPairingStageKeys(state)
+    val acSettings = state.acTrialState?.settings ?: return prioritized
+    return prioritized.filter { btn ->
+        val action = btn.acAction
+        action == null || acSettings.temperatureBoundaryReason(action) == null
+    }.ifEmpty { prioritized }
+}
+
+internal fun activePairingStageButton(state: AddRemoteUiState): RemoteButton? {
+    val available = mergeModelPairingButtons(
+        state.primaryTestKey,
+        state.secondaryTestKey,
+        state.allPreviewButtons
+    ).filter { it.isAvailableForPairing() }
+    if (available.isEmpty()) return null
+
+    if ((state.isSendingTest || state.canConfirmTest) && state.testedButton != null) {
+        available.firstOrNull { it.id == state.testedButton.id }?.let { return it }
+        if (state.testedButton.isAvailableForPairing()) return state.testedButton
+    }
+
+    val switchable = switchablePairingStageKeys(state)
+    state.focusedKeyId?.let { targetId ->
+        switchable.firstOrNull { it.id == targetId }?.let { return it }
+    }
+    return switchable.firstOrNull()
 }

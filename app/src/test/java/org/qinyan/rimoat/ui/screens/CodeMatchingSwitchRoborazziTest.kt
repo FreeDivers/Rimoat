@@ -1,29 +1,47 @@
 package org.qinyan.rimoat.ui.screens
 
-import org.qinyan.rimoat.i18n.R
 import android.app.Application
 import android.os.Looper
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.lifecycle.ViewModelStore
-import com.github.takahirom.roborazzi.*
+import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
+import com.github.takahirom.roborazzi.LosslessWebPImageIoFormat
+import com.github.takahirom.roborazzi.RoborazziOptions
+import com.github.takahirom.roborazzi.captureRoboImage
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.qinyan.rimoat.data.*
-import org.qinyan.rimoat.data.db.*
-import org.qinyan.rimoat.hardware.IrTransmitterManager
+import org.qinyan.rimoat.data.AcAction
+import org.qinyan.rimoat.data.AcMode
+import org.qinyan.rimoat.data.AcSettings
+import org.qinyan.rimoat.data.AcSignalEncoder
+import org.qinyan.rimoat.data.ButtonKey
+import org.qinyan.rimoat.data.DeviceCategory
+import org.qinyan.rimoat.data.RemoteButton
+import org.qinyan.rimoat.data.RemoteProfile
+import org.qinyan.rimoat.data.RemoteRepository
+import org.qinyan.rimoat.data.db.AcTrialStepResult
+import org.qinyan.rimoat.data.db.IrBrand
+import org.qinyan.rimoat.data.db.IrCatalog
+import org.qinyan.rimoat.data.db.IrCategory
+import org.qinyan.rimoat.data.db.IrRemoteModel
+import org.qinyan.rimoat.data.db.prepareStatefulAcTrialStep
 import org.qinyan.rimoat.hardware.IrSignal
+import org.qinyan.rimoat.hardware.IrTransmitterManager
 import org.qinyan.rimoat.hardware.TransmissionReceipt
 import org.qinyan.rimoat.i18n.AppStrings
-import org.qinyan.rimoat.i18n.labelRes
+import org.qinyan.rimoat.i18n.R
 import org.qinyan.rimoat.i18n.localizedButtonLabel
 import org.qinyan.rimoat.ui.theme.IrRemoteTheme
 import org.qinyan.rimoat.ui.viewmodel.AcTrialStatus
@@ -31,6 +49,7 @@ import org.qinyan.rimoat.ui.viewmodel.AddRemoteStep
 import org.qinyan.rimoat.ui.viewmodel.AddRemoteViewModel
 import org.qinyan.rimoat.ui.viewmodel.PairingCandidateStatus
 import org.qinyan.rimoat.ui.viewmodel.PairingResult
+import org.qinyan.rimoat.ui.viewmodel.activePairingStageButton
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows
@@ -65,8 +84,19 @@ class CodeMatchingSwitchRoborazziTest {
         RemoteButton("${prefix}_ch_up", "频道+", key = ButtonKey.CHANNEL_UP, iconName = "channel_up", rawPattern = listOf(9000, 4500, 630))
     )
 
+    private fun cycleToButton(targetLabel: String, maxSteps: Int = 12) {
+        repeat(maxSteps) {
+            if (compose.onAllNodes(hasContentDescription(targetLabel)).fetchSemanticsNodes().isNotEmpty()) {
+                return
+            }
+            compose.onNodeWithTag("pairing_switch_key_button").assertIsDisplayed().performClick()
+            compose.waitForIdle()
+        }
+        compose.onNodeWithContentDescription(targetLabel).assertIsDisplayed()
+    }
+
     @Test
-    fun balancedSourceRanksFirstAndUsesOriginalButtonWhenSwitchingSchemes() {
+    fun balancedSourceRanksFirstOnSingleKeyStageAndAdvancesAutomaticallyAfterConfirmation() {
         AppStrings.initialize(app)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val store = ViewModelStore()
@@ -116,15 +146,27 @@ class CodeMatchingSwitchRoborazziTest {
             val source = node(first.last())
             val ok = node(first[first.lastIndex - 1])
             val power = node(first.first())
+            val chUpLabel = localizedButtonLabel(first[7], app)
             val next = compose.onNodeWithContentDescription(app.getString(R.string.screen_next_code))
+
             assertEquals(models, vm.uiState.value.remotes)
-            assertEquals(first, vm.uiState.value.allPreviewButtons)
             assertEquals(listOf("tv_1_source", "tv_1_ok"), vm.uiState.value.distinguishingKeys.toList())
             assertEquals("tv_1_source", vm.uiState.value.recommendedKeyId)
-            assertTrue(source.assertIsDisplayed().fetchSemanticsNode().boundsInRoot.left < ok.fetchSemanticsNode().boundsInRoot.left)
-            assertTrue(ok.fetchSemanticsNode().boundsInRoot.left < power.fetchSemanticsNode().boundsInRoot.left)
-            compose.onRoot().captureRoboImage("src/test/screenshots/code_matching_ranked_before.webp",
-                roborazziOptions = screenshotOptions)
+
+            // Only the top recommended key is shown on stage; no "Recommended:" text or "Test keys / All keys" tabs.
+            source.assertIsDisplayed()
+            ok.assertDoesNotExist()
+            power.assertDoesNotExist()
+            compose.onNodeWithTag("pairing_recommended_next_key").assertDoesNotExist()
+            compose.onNodeWithText(app.getString(R.string.screen_test_keys)).assertDoesNotExist()
+            compose.onNodeWithText(app.getString(R.string.screen_all_keys)).assertDoesNotExist()
+            compose.onNodeWithTag("pairing_switch_key_button").assertIsDisplayed()
+
+            compose.onRoot().captureRoboImage(
+                "src/test/screenshots/code_matching_ranked_before.webp",
+                roborazziOptions = screenshotOptions
+            )
+
             source.performClick()
             compose.waitUntil(5_000) {
                 Shadows.shadowOf(Looper.getMainLooper()).idle()
@@ -139,14 +181,27 @@ class CodeMatchingSwitchRoborazziTest {
                 Shadows.shadowOf(Looper.getMainLooper()).idle()
                 vm.uiState.value.canConfirmTest && !vm.uiState.value.isSendingTest
             }
+            compose.waitForIdle()
+
+            // Bottom bar swaps cleanly in-place to response confirmation without stacking "Use this code set" underneath.
+            compose.onNodeWithTag("pairing_answers_group").assertIsDisplayed()
+            compose.onNodeWithTag("pairing_confirmation_toolbar").assertDoesNotExist()
+
             compose.onNodeWithText(app.getString(R.string.screen_responded)).performClick()
             compose.waitForIdle()
             assertEquals(setOf("tv_1_source"), vm.uiState.value.verifiedFunctions)
             assertEquals(setOf("tv_1", "tv_2"), vm.uiState.value.activeCandidateIds)
-            compose.onRoot().captureRoboImage("src/test/screenshots/code_matching_ranked_confirmed.webp",
-                roborazziOptions = screenshotOptions)
-            compose.onNodeWithText(app.getString(R.string.screen_all_keys)).performClick()
-            compose.waitForIdle()
+
+            // Stage automatically advances to the next recommended key (Power/VolUp) and bottom bar returns to "Use this code set".
+            compose.onNodeWithTag("pairing_confirmation_toolbar").assertIsDisplayed()
+            compose.onNodeWithTag("pairing_answers_group").assertDoesNotExist()
+            compose.onRoot().captureRoboImage(
+                "src/test/screenshots/code_matching_ranked_confirmed.webp",
+                roborazziOptions = screenshotOptions
+            )
+
+            // Lightweight "Try another key" cycles through the scheme's keys cleanly.
+            cycleToButton(chUpLabel)
             node(first[7]).assertIsDisplayed().performClick()
             compose.waitUntil(5_000) {
                 Shadows.shadowOf(Looper.getMainLooper()).idle()
@@ -155,7 +210,8 @@ class CodeMatchingSwitchRoborazziTest {
             assertEquals(first[7].toIrSignal(), received.last())
             assertEquals("tv_1_ch_up", vm.uiState.value.testedButton?.id)
             compose.onNodeWithText(app.getString(R.string.screen_responded)).performClick()
-            compose.onNodeWithText(app.getString(R.string.screen_test_keys)).performClick()
+            compose.waitForIdle()
+
             // With activeCandidateIds = {tv_1, tv_2}, Next cycles within active candidates and skips excluded tv_3/tv_4.
             next.assertIsEnabled().performClick()
             compose.waitForIdle()
@@ -164,7 +220,7 @@ class CodeMatchingSwitchRoborazziTest {
             compose.waitForIdle()
             assertEquals(models[0], vm.uiState.value.currentRemote)
 
-            // Manual picker can still open excluded tv_3, reusing derived CH_UP conclusion and letting user restore all candidates.
+            // Manual picker can still open excluded tv_3, reusing derived CH_UP conclusion.
             compose.onNodeWithTag("pairing_select_scheme_button").performClick()
             compose.waitForIdle()
             compose.onNodeWithText(app.getString(R.string.screen_code_position, 3, 4)).performClick()
@@ -177,18 +233,6 @@ class CodeMatchingSwitchRoborazziTest {
             assertEquals(2, received.size)
             assertEquals(setOf("tv_3_ch_up"), vm.uiState.value.verifiedFunctions)
             assertEquals("tv_1_ch_up", vm.uiState.value.observations["tv_3_ch_up"]?.derivedFrom?.buttonId)
-
-            compose.onNodeWithTag("pairing_restore_candidates").assertIsDisplayed().performClick()
-            compose.waitForIdle()
-            assertEquals(setOf("tv_1", "tv_2", "tv_3", "tv_4"), vm.uiState.value.activeCandidateIds)
-            assertEquals(listOf("tv_3_source", "tv_3_ok"), vm.uiState.value.distinguishingKeys.toList())
-            source.performClick()
-            compose.waitUntil(5_000) {
-                Shadows.shadowOf(Looper.getMainLooper()).idle()
-                received.size == 3 && !vm.uiState.value.isSendingTest
-            }
-            assertEquals(buttons.getValue("tv_3").last().toIrSignal(), received.last())
-            assertEquals("tv_3_source", vm.uiState.value.testedButton?.id)
         } finally {
             release.complete(Unit)
             compose.runOnIdle { store.clear() }
@@ -199,7 +243,7 @@ class CodeMatchingSwitchRoborazziTest {
     }
 
     @Test
-    fun switchingSchemeStaysEnabledDuringFastLoadAndPreservesAllKeysTabOnReturn() {
+    fun switchingSchemeStaysEnabledDuringFastLoadAndResetsStageKeyOnReturn() {
         AppStrings.initialize(app)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val store = ViewModelStore()
@@ -254,8 +298,8 @@ class CodeMatchingSwitchRoborazziTest {
             val nextLabel = app.getString(R.string.screen_next_code)
             val prevLabel = app.getString(R.string.screen_previous_code)
             val useCode = app.getString(R.string.screen_use_code)
-            val allKeysLabel = app.getString(R.string.screen_all_keys)
             val powerLabel = localizedButtonLabel(buttonsFor("sony_1")[0], app)
+            val volUpLabel = localizedButtonLabel(buttonsFor("sony_2")[1], app)
 
             compose.onNodeWithText(pos1).assertExists()
             compose.onRoot().captureRoboImage(
@@ -287,10 +331,10 @@ class CodeMatchingSwitchRoborazziTest {
                 roborazziOptions = screenshotOptions
             )
 
-            // Switch to "All keys" tab on scheme 2, then return to scheme 1 and confirm the tab stays on "All keys".
-            compose.onNodeWithText(allKeysLabel).performClick()
+            // Cycle to Volume+ on scheme 2, then switch back to scheme 1 and confirm scheme 1 starts at its recommended key.
+            compose.onNodeWithTag("pairing_switch_key_button").performClick()
             compose.waitForIdle()
-            compose.onNodeWithText(allKeysLabel).assertIsSelected()
+            compose.onNodeWithContentDescription(volUpLabel).assertIsDisplayed()
 
             compose.onNodeWithContentDescription(prevLabel).performClick()
             compose.waitUntil(5_000) {
@@ -299,7 +343,7 @@ class CodeMatchingSwitchRoborazziTest {
             }
             compose.waitForIdle()
             compose.onNodeWithText(pos1).assertExists()
-            compose.onNodeWithText(allKeysLabel).assertIsSelected()
+            compose.onNodeWithContentDescription(powerLabel).assertIsDisplayed()
             compose.onRoot().captureRoboImage(
                 "src/test/screenshots/code_matching_switch_return_all_keys.webp",
                 roborazziOptions = screenshotOptions
@@ -313,7 +357,7 @@ class CodeMatchingSwitchRoborazziTest {
     }
 
     @Test
-    fun feedbackFlowCoversInvalidRetrySkipManualPickerUndoValidAndSave() {
+    fun feedbackFlowCoversAutoAdvanceAllUnresponsiveDialogManualPickerValidAndSave() {
         AppStrings.initialize(app)
         val tempDir = Files.createTempDirectory("roborazzi_pairing_save_").toFile()
         val isolatedContext = object : android.content.ContextWrapper(app) {
@@ -342,8 +386,11 @@ class CodeMatchingSwitchRoborazziTest {
             override suspend fun getRemotesForBrand(categoryId: Int, brandIdx: Int) = models
             override suspend fun getTestKeysForRemote(remoteId: String) = buttons.getValue(remoteId).let { it[0] to it[1] }
             override suspend fun buildRemoteProfile(model: IrRemoteModel, customName: String?) =
-                RemoteProfile(model.remoteId, customName?.takeIf { it.isNotBlank() } ?: model.modelName,
-                    buttons = buttons.getValue(model.remoteId))
+                RemoteProfile(
+                    model.remoteId,
+                    customName?.takeIf { it.isNotBlank() } ?: model.modelName,
+                    buttons = buttons.getValue(model.remoteId)
+                )
         }
         val manager = IrTransmitterManager(isolatedContext, scope)
         val repo = RemoteRepository(isolatedContext, scope)
@@ -375,7 +422,7 @@ class CodeMatchingSwitchRoborazziTest {
             val okLabel = localizedButtonLabel(first[first.lastIndex - 1], app)
             val powerLabel = localizedButtonLabel(first.first(), app)
 
-            // 1. Test SOURCE -> confirm No response -> cascades {tv_1, tv_2} and auto-advances straight to tv_3 with Undo available.
+            // 1. Test SOURCE -> No response -> cascades {tv_1, tv_2} and auto-advances straight to tv_3 with zero status clutter.
             compose.onNodeWithContentDescription(sourceLabel).performClick()
             compose.waitUntil(5_000) {
                 Shadows.shadowOf(Looper.getMainLooper()).idle()
@@ -391,49 +438,17 @@ class CodeMatchingSwitchRoborazziTest {
             assertEquals("tv_3", vm.uiState.value.currentRemote?.remoteId)
             assertEquals(setOf("tv_3", "tv_4"), vm.uiState.value.activeCandidateIds)
             assertEquals(PairingCandidateStatus.NARROWED, vm.uiState.value.candidateStatus)
-            compose.onNodeWithTag("pairing_auto_advance_notice").assertIsDisplayed()
-            compose.onNodeWithTag("pairing_undo_feedback").assertIsDisplayed().assertIsEnabled()
-            compose.onNodeWithTag("pairing_restore_candidates").assertIsDisplayed().assertIsEnabled()
+            compose.onNodeWithContentDescription(okLabel).assertIsDisplayed()
+            compose.onNodeWithTag("pairing_auto_advance_notice").assertDoesNotExist()
+            compose.onNodeWithTag("pairing_candidate_status_notice").assertDoesNotExist()
+            compose.onNodeWithTag("pairing_undo_feedback").assertDoesNotExist()
+            compose.onNodeWithTag("pairing_restore_candidates").assertDoesNotExist()
             compose.onRoot().captureRoboImage(
                 "src/test/screenshots/code_matching_feedback_no_response.webp",
                 roborazziOptions = screenshotOptions
             )
 
-            // 2. Undo last feedback -> restores all 4 candidates, returns to tv_1, and resets SOURCE to untested without transmitting.
-            compose.onNodeWithTag("pairing_undo_feedback").performClick()
-            compose.waitUntil(5_000) {
-                Shadows.shadowOf(Looper.getMainLooper()).idle()
-                vm.uiState.value.currentRemote?.remoteId == "tv_1" && !vm.uiState.value.isLoading
-            }
-            compose.waitForIdle()
-            assertEquals(1, received.size)
-            assertEquals(setOf("tv_1", "tv_2", "tv_3", "tv_4"), vm.uiState.value.activeCandidateIds)
-            assertEquals("tv_1_source", vm.uiState.value.recommendedKeyId)
-            compose.onNode(
-                hasContentDescription(sourceLabel) and SemanticsMatcher.expectValue(
-                    SemanticsProperties.StateDescription,
-                    app.getString(R.string.pairing_result_untested)
-                )
-            ).assertIsDisplayed()
-
-            // 3. Re-test SOURCE -> No response -> immediately auto-advances to tv_3 (skipping tv_2) without auto-transmit.
-            compose.onNodeWithContentDescription(sourceLabel).performClick()
-            compose.waitUntil(5_000) {
-                Shadows.shadowOf(Looper.getMainLooper()).idle()
-                vm.uiState.value.canConfirmTest && !vm.uiState.value.isSendingTest
-            }
-            assertEquals(2, received.size)
-            compose.onNodeWithText(app.getString(R.string.screen_no_response)).performClick()
-            compose.waitUntil(5_000) {
-                Shadows.shadowOf(Looper.getMainLooper()).idle()
-                vm.uiState.value.currentRemote?.remoteId == "tv_3" && !vm.uiState.value.isLoading
-            }
-            compose.waitForIdle()
-            assertEquals(2, received.size)
-            assertEquals("tv_3_ok", vm.uiState.value.recommendedKeyId)
-            assertEquals(listOf("tv_3_ok"), vm.uiState.value.distinguishingKeys.toList())
-
-            // 4. Open manual scheme picker -> inspect candidate statuses and verify derived state on tv_2.
+            // 2. Open manual scheme picker -> clean grouped rows without noisy inline subtitles.
             compose.onNodeWithTag("pairing_select_scheme_button").performClick()
             compose.waitForIdle()
             compose.onNodeWithTag("pairing_scheme_list").assertIsDisplayed()
@@ -441,39 +456,74 @@ class CodeMatchingSwitchRoborazziTest {
                 "src/test/screenshots/code_matching_manual_scheme_dialog.webp",
                 roborazziOptions = screenshotOptions
             )
-            compose.onNodeWithText(app.getString(R.string.screen_code_position, 2, 4)).performClick()
+            compose.onNodeWithText(app.getString(R.string.screen_cancel)).performClick()
+            compose.waitForIdle()
+
+            // 3. Exhaust remaining candidates (tv_3 OK -> No response -> tv_4 Power -> No response) -> guided dialog appears.
+            compose.onNodeWithContentDescription(okLabel).performClick()
             compose.waitUntil(5_000) {
                 Shadows.shadowOf(Looper.getMainLooper()).idle()
-                vm.uiState.value.currentRemote?.remoteId == "tv_2" && !vm.uiState.value.isLoading
+                vm.uiState.value.canConfirmTest && !vm.uiState.value.isSendingTest
+            }
+            compose.onNodeWithText(app.getString(R.string.screen_no_response)).performClick()
+            compose.waitUntil(5_000) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                vm.uiState.value.currentRemote?.remoteId == "tv_4" && !vm.uiState.value.isLoading
             }
             compose.waitForIdle()
-            assertEquals(2, received.size)
-            assertEquals(PairingResult.INVALID, vm.uiState.value.observations["tv_2_source"]?.result)
-            assertEquals("tv_1", vm.uiState.value.observations["tv_2_source"]?.derivedFrom?.remoteId)
 
-            // Return to tv_3 via manual scheme picker.
-            compose.onNodeWithTag("pairing_select_scheme_button").performClick()
+            assertEquals("tv_4_source", vm.uiState.value.recommendedKeyId)
+            compose.onNodeWithContentDescription(sourceLabel).assertIsDisplayed().performClick()
+            compose.waitUntil(5_000) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                vm.uiState.value.canConfirmTest && !vm.uiState.value.isSendingTest
+            }
+            compose.onNodeWithText(app.getString(R.string.screen_no_response)).performClick()
             compose.waitForIdle()
-            compose.onNodeWithText(app.getString(R.string.screen_code_position, 3, 4)).performClick()
+            assertEquals(PairingCandidateStatus.ALL_NO_RESPONSE, vm.uiState.value.candidateStatus)
+            compose.onNodeWithTag("pairing_all_unresponsive_dialog").assertIsDisplayed()
+            compose.onNodeWithTag("pairing_candidate_status_notice").assertDoesNotExist()
+            compose.onRoot().captureRoboImage(
+                "src/test/screenshots/code_matching_all_unresponsive_dialog.webp",
+                roborazziOptions = screenshotOptions
+            )
+
+            // Restart from the guided dialog -> clears observations and returns cleanly to tv_1.
+            compose.onNodeWithTag("pairing_all_unresponsive_restart").performClick()
+            compose.waitUntil(5_000) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                vm.uiState.value.currentRemote?.remoteId == "tv_1" &&
+                    vm.uiState.value.observations.isEmpty() &&
+                    !vm.uiState.value.isLoading
+            }
+            compose.waitForIdle()
+            compose.onNodeWithTag("pairing_all_unresponsive_dialog").assertDoesNotExist()
+
+            // 4. Test SOURCE -> No response -> jumps to tv_3 -> confirm OK = VALID -> auto-advances to next key and highlights Save.
+            compose.onNodeWithContentDescription(sourceLabel).performClick()
+            compose.waitUntil(5_000) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                vm.uiState.value.canConfirmTest && !vm.uiState.value.isSendingTest
+            }
+            compose.onNodeWithText(app.getString(R.string.screen_no_response)).performClick()
             compose.waitUntil(5_000) {
                 Shadows.shadowOf(Looper.getMainLooper()).idle()
                 vm.uiState.value.currentRemote?.remoteId == "tv_3" && !vm.uiState.value.isLoading
             }
             compose.waitForIdle()
 
-            // 5. Confirm OK = VALID -> narrows to {tv_3}, next recommended key becomes untested distinguishing SOURCE or POWER.
             compose.onNodeWithContentDescription(okLabel).performClick()
             compose.waitUntil(5_000) {
                 Shadows.shadowOf(Looper.getMainLooper()).idle()
                 vm.uiState.value.canConfirmTest && !vm.uiState.value.isSendingTest
             }
-            assertEquals(3, received.size)
             compose.onNodeWithText(app.getString(R.string.screen_responded)).performClick()
             compose.waitForIdle()
             assertEquals(setOf("tv_3"), vm.uiState.value.activeCandidateIds)
             assertTrue(vm.uiState.value.isConvergedReadyToSave)
             assertEquals("tv_3_source", vm.uiState.value.recommendedKeyId)
-            compose.onNodeWithTag("pairing_converged_save_banner").assertIsDisplayed()
+            compose.onNodeWithContentDescription(sourceLabel).assertIsDisplayed()
+            compose.onNodeWithTag("pairing_converged_save_banner").assertDoesNotExist()
             compose.onNodeWithContentDescription(app.getString(R.string.screen_next_code)).assertIsNotEnabled()
             compose.onNodeWithContentDescription(app.getString(R.string.screen_previous_code)).assertIsNotEnabled()
             compose.onRoot().captureRoboImage(
@@ -481,13 +531,13 @@ class CodeMatchingSwitchRoborazziTest {
                 roborazziOptions = screenshotOptions
             )
 
-            // Confirm POWER = VALID -> Use this code set -> Save remote profile.
+            // Switch to POWER -> confirm VALID -> Use this code set -> Save remote profile.
+            cycleToButton(powerLabel)
             compose.onNodeWithContentDescription(powerLabel).performClick()
             compose.waitUntil(5_000) {
                 Shadows.shadowOf(Looper.getMainLooper()).idle()
                 vm.uiState.value.canConfirmTest && !vm.uiState.value.isSendingTest
             }
-            assertEquals(4, received.size)
             compose.onNodeWithText(app.getString(R.string.screen_responded)).performClick()
             compose.waitForIdle()
             assertEquals(setOf("tv_3_ok", "tv_3_power"), vm.uiState.value.verifiedFunctions)
@@ -577,18 +627,20 @@ class CodeMatchingSwitchRoborazziTest {
                 .fetchSemanticsNode()
                 .boundsInRoot
             assertTrue("pairing_select_scheme_button height >= 48dp", schemeButtonBounds.height >= minTouch - 1f)
-            compose.onNodeWithTag("pairing_auto_advance_notice").performScrollTo().assertIsDisplayed()
-            for (tag in listOf(
-                "pairing_undo_feedback",
-                "pairing_restore_candidates"
-            )) {
-                val bounds = compose.onNodeWithTag(tag)
-                    .performScrollTo()
-                    .assertIsDisplayed()
-                    .fetchSemanticsNode()
-                    .boundsInRoot
-                assertTrue("$tag height >= 48dp", bounds.height >= minTouch - 1f)
-            }
+
+            val switchKeyBounds = compose.onNodeWithTag("pairing_switch_key_button")
+                .performScrollTo()
+                .assertIsDisplayed()
+                .fetchSemanticsNode()
+                .boundsInRoot
+            assertTrue("pairing_switch_key_button height >= 48dp", switchKeyBounds.height >= minTouch - 1f)
+
+            val useCodeBounds = compose.onNodeWithTag("pairing_confirmation_toolbar")
+                .assertIsDisplayed()
+                .fetchSemanticsNode()
+                .boundsInRoot
+            assertTrue("pairing_confirmation_toolbar height >= 48dp", useCodeBounds.height >= minTouch - 1f)
+
             compose.onRoot().captureRoboImage(
                 "src/test/screenshots/code_matching_feedback_narrow_large.webp",
                 roborazziOptions = screenshotOptions
@@ -678,7 +730,7 @@ class CodeMatchingSwitchRoborazziTest {
     }
 
     @Test
-    fun acPairingDisplaysTargetSettingDistinguishesConfirmationHandlesRetryUpperBoundDemoAndCandidateSwitch() {
+    fun acPairingEncodesTargetSettingsOnCleanSingleKeyStageWithoutTrialStatusCard() {
         AppStrings.initialize(app)
         val tempDir = Files.createTempDirectory("roborazzi_ac_pairing_").toFile()
         val isolatedContext = object : android.content.ContextWrapper(app) {
@@ -710,11 +762,6 @@ class CodeMatchingSwitchRoborazziTest {
             compose.waitForIdle()
             encodedCalls.clear()
 
-            val coolLabel = app.getString(AcMode.COOL.labelRes)
-            val autoFanLabel = app.getString(R.string.control_fan_label, app.getString(AcFanSpeed.AUTO.labelRes))
-            fun currentOnText(temp: Int) = app.getString(R.string.pairing_ac_trial_current_on, temp, coolLabel, autoFanLabel)
-            fun targetOnText(temp: Int) = app.getString(R.string.pairing_ac_trial_target_on, temp, coolLabel, autoFanLabel)
-
             val buttons = vm.uiState.value.allPreviewButtons
             val tempUpLabel = localizedButtonLabel(buttons.single { it.acAction == AcAction.TEMP_UP }, app)
             val tempDownLabel = localizedButtonLabel(buttons.single { it.acAction == AcAction.TEMP_DOWN }, app)
@@ -722,20 +769,19 @@ class CodeMatchingSwitchRoborazziTest {
             val nextLabel = app.getString(R.string.screen_next_code)
             val prevLabel = app.getString(R.string.screen_previous_code)
 
-            // Initial display shows 26°C baseline with 0 transmissions.
+            // Initial display omits the AC trial status/settings card while keeping 26°C baseline internally.
             assertEquals(0, transmitted.size)
-            compose.onNodeWithTag("pairing_ac_trial_status")
-                .assertIsDisplayed()
-                .assertTextEquals(app.getString(R.string.pairing_ac_trial_status_initial))
-            compose.onNodeWithTag("pairing_ac_trial_summary")
-                .assertIsDisplayed()
-                .assertTextEquals(currentOnText(26))
+            assertEquals(26, vm.uiState.value.acTrialState?.settings?.temperature)
+            compose.onNodeWithTag("pairing_ac_trial_card").assertDoesNotExist()
+            compose.onNodeWithTag("pairing_ac_trial_status").assertDoesNotExist()
+            compose.onNodeWithTag("pairing_ac_trial_summary").assertDoesNotExist()
             compose.onRoot().captureRoboImage(
                 "src/test/screenshots/code_matching_ac_trial_initial.webp",
                 roborazziOptions = screenshotOptions
             )
 
-            // 1. Tap Temp Up -> encodes 27°C, shows Sent awaiting confirmation (not confirmed yet).
+            // 1. Cycle to Temp Up and tap -> encodes 27°C and swaps bottom bar to confirmation.
+            cycleToButton(tempUpLabel)
             compose.onNodeWithContentDescription(tempUpLabel).performClick()
             compose.waitUntil(5_000) {
                 Shadows.shadowOf(Looper.getMainLooper()).idle()
@@ -744,94 +790,70 @@ class CodeMatchingSwitchRoborazziTest {
             compose.waitForIdle()
             assertEquals(27, encodedCalls.last().first.temperature)
             assertEquals(628 * 10_000 + 1_000 + 27 * 10 + 0, (transmitted.last().single() as IrSignal.Raw).patternMicros[2])
-            compose.onNodeWithTag("pairing_ac_trial_status")
-                .assertTextEquals(app.getString(R.string.pairing_ac_trial_status_sent))
-            compose.onNodeWithTag("pairing_ac_trial_summary")
-                .assertTextEquals(targetOnText(27))
             compose.onRoot().captureRoboImage(
                 "src/test/screenshots/code_matching_ac_trial_sent_unconfirmed.webp",
                 roborazziOptions = screenshotOptions
             )
 
-            // Confirm Responded -> status clearly updates to Confirmed effective without extra transmit.
+            // Confirm Responded -> stage auto-advances to next key without extra transmit, ac_2 is excluded.
             compose.onNodeWithText(app.getString(R.string.screen_responded)).performClick()
             compose.waitForIdle()
             assertEquals(1, transmitted.size)
-            compose.onNodeWithTag("pairing_ac_trial_status")
-                .assertTextEquals(app.getString(R.string.pairing_ac_trial_status_confirmed))
-            compose.onNodeWithTag("pairing_ac_trial_summary")
-                .assertTextEquals(targetOnText(27))
+            assertEquals(AcTrialStatus.CONFIRMED_EFFECTIVE, vm.uiState.value.acTrialState?.status)
+            assertNotEquals("ac_1_temp_up", activePairingStageButton(vm.uiState.value)?.id)
             compose.onRoot().captureRoboImage(
                 "src/test/screenshots/code_matching_ac_trial_confirmed.webp",
                 roborazziOptions = screenshotOptions
             )
 
-            // 2. Tap Temp Up again -> 28°C, then Temp Down -> 27°C (checks 27, 28, 27°C sequence).
+            // 2. Step Temp Up to 28°C, then Temp Down to 27°C -> mark No response -> reverts baseline to 28°C.
+            cycleToButton(tempUpLabel)
             compose.onNodeWithContentDescription(tempUpLabel).performClick()
             compose.waitUntil(5_000) {
                 Shadows.shadowOf(Looper.getMainLooper()).idle()
                 transmitted.size == 2 && !vm.uiState.value.isSendingTest
             }
+            compose.onNodeWithText(app.getString(R.string.screen_responded)).performClick()
             compose.waitForIdle()
-            compose.onNodeWithTag("pairing_ac_trial_summary").assertTextEquals(targetOnText(28))
+            assertEquals(28, vm.uiState.value.acTrialState?.settings?.temperature)
 
+            cycleToButton(tempDownLabel)
             compose.onNodeWithContentDescription(tempDownLabel).performClick()
             compose.waitUntil(5_000) {
                 Shadows.shadowOf(Looper.getMainLooper()).idle()
                 transmitted.size == 3 && !vm.uiState.value.isSendingTest
             }
-            compose.waitForIdle()
-            assertEquals(listOf(27, 28, 27), encodedCalls.map { it.first.temperature })
-            assertEquals(listOf(0, 1, 0), encodedCalls.map { it.first.counter })
-            compose.onNodeWithTag("pairing_ac_trial_summary").assertTextEquals(targetOnText(27))
-
-            // 3. Mark No response on 27°C -> reverts displayed baseline to 28°C and allows Retry.
             compose.onNodeWithText(app.getString(R.string.screen_no_response)).performClick()
             compose.waitForIdle()
-            compose.onNodeWithTag("pairing_ac_trial_status")
-                .assertTextEquals(app.getString(R.string.pairing_ac_trial_status_no_response))
-            compose.onNodeWithTag("pairing_ac_trial_summary")
-                .assertTextEquals(currentOnText(28))
-            compose.onNodeWithTag("pairing_retry_no_response").assertIsDisplayed().performClick()
-            compose.waitUntil(5_000) {
-                Shadows.shadowOf(Looper.getMainLooper()).idle()
-                transmitted.size == 4 && !vm.uiState.value.isSendingTest && vm.uiState.value.canConfirmTest
-            }
-            compose.waitForIdle()
-            assertEquals(27, encodedCalls.last().first.temperature)
-            assertEquals(1, encodedCalls.last().first.counter)
-            compose.onNodeWithTag("pairing_ac_trial_summary").assertTextEquals(targetOnText(27))
-            compose.onNodeWithText(app.getString(R.string.screen_responded)).performClick()
-            compose.waitForIdle()
+            assertEquals(28, vm.uiState.value.acTrialState?.settings?.temperature)
 
-            // 4. Step up to 30°C upper bound -> Temp Up disables and sends nothing further.
-            repeat(3) { step ->
-                val expectedCount = 5 + step
+            // 3. Step up twice more to 30°C upper bound -> once confirmed at 30°C, Temp Up is automatically skipped on stage.
+            repeat(2) { step ->
+                val expectedCount = 4 + step
+                cycleToButton(tempUpLabel)
                 compose.onNodeWithContentDescription(tempUpLabel).performClick()
                 compose.waitUntil(5_000) {
                     Shadows.shadowOf(Looper.getMainLooper()).idle()
                     transmitted.size == expectedCount && !vm.uiState.value.isSendingTest
                 }
+                compose.onNodeWithText(app.getString(R.string.screen_responded)).performClick()
                 compose.waitForIdle()
             }
-            assertEquals(30, encodedCalls.last().first.temperature)
-            compose.onNodeWithTag("pairing_ac_trial_summary").assertTextEquals(targetOnText(30))
-            compose.onNodeWithContentDescription(tempUpLabel).assertIsNotEnabled()
-            assertEquals(7, transmitted.size)
+            assertEquals(30, vm.uiState.value.acTrialState?.settings?.temperature)
+            assertNotEquals("ac_1_temp_up", activePairingStageButton(vm.uiState.value)?.id)
 
-            // 5. Tap Power Off -> encodes powerOn=false and shows Target setting: Off.
+            // 4. Tap Power Off -> encodes powerOn=false.
+            cycleToButton(powerOffLabel)
             compose.onNodeWithContentDescription(powerOffLabel).performClick()
             compose.waitUntil(5_000) {
                 Shadows.shadowOf(Looper.getMainLooper()).idle()
-                transmitted.size == 8 && !vm.uiState.value.isSendingTest
+                transmitted.size == 6 && !vm.uiState.value.isSendingTest
             }
+            compose.onNodeWithText(app.getString(R.string.screen_responded)).performClick()
             compose.waitForIdle()
             assertFalse(encodedCalls.last().first.powerOn)
-            compose.onNodeWithTag("pairing_ac_trial_summary")
-                .assertTextEquals(app.getString(R.string.pairing_ac_trial_target_off))
 
-            // 6. ac_2 was excluded when ac_1 matched; open scheme picker to inspect ac_2 (starts fresh at 26°C, 0 auto-transmits),
-            // then prev returns directly to active ac_1 (restores Off).
+            // 5. Open scheme picker to inspect ac_2, then prev returns directly to active ac_1.
             compose.onNodeWithContentDescription(nextLabel).assertIsNotEnabled()
             compose.onNodeWithTag("pairing_select_scheme_button").performClick()
             compose.waitForIdle()
@@ -841,10 +863,8 @@ class CodeMatchingSwitchRoborazziTest {
                 vm.uiState.value.currentRemote?.remoteId == "ac_2" && !vm.uiState.value.isLoading
             }
             compose.waitForIdle()
-            assertEquals(8, transmitted.size)
-            compose.onNodeWithTag("pairing_ac_trial_status")
-                .assertTextEquals(app.getString(R.string.pairing_ac_trial_status_initial))
-            compose.onNodeWithTag("pairing_ac_trial_summary").assertTextEquals(currentOnText(26))
+            assertEquals(6, transmitted.size)
+            assertEquals(26, vm.uiState.value.acTrialState?.settings?.temperature)
 
             compose.onNodeWithContentDescription(prevLabel).assertIsEnabled().performClick()
             compose.waitUntil(5_000) {
@@ -852,49 +872,30 @@ class CodeMatchingSwitchRoborazziTest {
                 vm.uiState.value.currentRemote?.remoteId == "ac_1" && !vm.uiState.value.isLoading
             }
             compose.waitForIdle()
-            assertEquals(8, transmitted.size)
-            compose.onNodeWithTag("pairing_ac_trial_summary")
-                .assertTextEquals(app.getString(R.string.pairing_ac_trial_target_off))
+            assertEquals(6, transmitted.size)
+            assertEquals(false, vm.uiState.value.acTrialState?.settings?.powerOn)
 
-            // 7. Demo channel isolates state (starts at 26°C, shows simulated status, cannot confirm, 0 auto-transmits).
+            // 6. Demo channel isolates state and does not enter confirmation state.
             compose.runOnIdle { manager.setForceMockMode(true) }
             compose.waitUntil(5_000) {
                 Shadows.shadowOf(Looper.getMainLooper()).idle()
                 vm.uiState.value.acTrialState?.simulated == true
             }
             compose.waitForIdle()
-            assertEquals(8, transmitted.size)
-            compose.onNodeWithTag("pairing_ac_trial_status")
-                .assertTextEquals(app.getString(R.string.pairing_ac_trial_status_initial_demo))
-            compose.onNodeWithTag("pairing_ac_trial_summary").assertTextEquals(currentOnText(26))
-
+            cycleToButton(tempUpLabel)
             compose.onNodeWithContentDescription(tempUpLabel).performClick()
             compose.waitUntil(5_000) {
                 Shadows.shadowOf(Looper.getMainLooper()).idle()
-                transmitted.size == 9 && !vm.uiState.value.isSendingTest
+                transmitted.size == 7 && !vm.uiState.value.isSendingTest
             }
             compose.waitForIdle()
             assertEquals(27, encodedCalls.last().first.temperature)
             assertFalse(vm.uiState.value.canConfirmTest)
             assertEquals(AcTrialStatus.SIMULATED, vm.uiState.value.acTrialState?.status)
-            compose.onNodeWithTag("pairing_ac_trial_status")
-                .assertTextEquals(app.getString(R.string.pairing_ac_trial_status_simulated))
-            compose.onNodeWithTag("pairing_ac_trial_summary").assertTextEquals(targetOnText(27))
             compose.onRoot().captureRoboImage(
                 "src/test/screenshots/code_matching_ac_trial_demo.webp",
                 roborazziOptions = screenshotOptions
             )
-
-            // Switch back to real channel -> restores real candidate state with 0 auto-transmits.
-            compose.runOnIdle { manager.setForceMockMode(false) }
-            compose.waitUntil(5_000) {
-                Shadows.shadowOf(Looper.getMainLooper()).idle()
-                vm.uiState.value.acTrialState?.simulated == false
-            }
-            compose.waitForIdle()
-            assertEquals(9, transmitted.size)
-            compose.onNodeWithTag("pairing_ac_trial_summary")
-                .assertTextEquals(app.getString(R.string.pairing_ac_trial_target_off))
         } finally {
             compose.runOnIdle { store.clear() }
             manager.release()
@@ -906,7 +907,7 @@ class CodeMatchingSwitchRoborazziTest {
 
     @Test
     @Config(qualifiers = "zh-rCN-w320dp-h640dp-port-mdpi")
-    fun acPairingTrialSummaryRemainsReadableAtNarrowWidthAndDoubleFontScale() {
+    fun acPairingSingleKeyStageRemainsReadableAtNarrowWidthAndDoubleFontScale() {
         RuntimeEnvironment.setFontScale(2f)
         AppStrings.initialize(app)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -929,18 +930,17 @@ class CodeMatchingSwitchRoborazziTest {
                 vm.uiState.value.step == AddRemoteStep.WIZARD && !vm.uiState.value.isLoading
             }
             compose.waitForIdle()
-            val tempUpLabel = localizedButtonLabel(
-                vm.uiState.value.allPreviewButtons.single { it.acAction == AcAction.TEMP_UP },
-                app
-            )
-            compose.onNodeWithContentDescription(tempUpLabel).performClick()
+            val stageKey = checkNotNull(activePairingStageButton(vm.uiState.value))
+            val stageLabel = localizedButtonLabel(stageKey, app)
+            compose.onNodeWithTag("pairing_ac_trial_card").assertDoesNotExist()
+            compose.onNodeWithContentDescription(stageLabel).performClick()
             compose.waitUntil(5_000) {
                 Shadows.shadowOf(Looper.getMainLooper()).idle()
                 vm.uiState.value.canConfirmTest && !vm.uiState.value.isSendingTest
             }
             compose.waitForIdle()
-            compose.onNodeWithTag("pairing_ac_trial_status").assertIsDisplayed()
-            compose.onNodeWithTag("pairing_ac_trial_summary").assertIsDisplayed()
+            compose.onNodeWithTag("pairing_answers_group").assertIsDisplayed()
+            compose.onNodeWithTag("pairing_confirmation_toolbar").assertDoesNotExist()
             compose.onRoot().captureRoboImage(
                 "src/test/screenshots/code_matching_ac_trial_narrow_large.webp",
                 roborazziOptions = screenshotOptions

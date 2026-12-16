@@ -18,6 +18,34 @@ import org.qinyan.rimoat.ui.theme.ProvideExpressiveCanvas
 import org.qinyan.rimoat.ui.theme.IrRemoteTheme
 import org.qinyan.rimoat.ui.viewmodel.AddRemoteUiState
 
+@Preview(widthDp = 411, heightDp = 891, locale = "zh")
+@Composable
+internal fun CodeMatchingPortraitPreview() {
+    val power = RemoteButton("power", stringResource(R.string.control_power), key = ButtonKey.POWER,
+        iconName = "power", rawPattern = listOf(9000, 4500, 560))
+    val volUp = RemoteButton("vol_up", stringResource(R.string.control_volume_up), key = ButtonKey.VOLUME_UP,
+        iconName = "volume_up", rawPattern = listOf(9000, 4500, 570))
+    val models = listOf(
+        IrRemoteModel("preview_1", 1, "电视", 1, "创维", "Skyworth", 1, "", 2),
+        IrRemoteModel("preview_2", 1, "电视", 1, "创维", "Skyworth", 2, "", 2)
+    )
+    IrRemoteTheme(dynamicColor = false) {
+        ProvideExpressiveCanvas {
+            Box(Modifier.fillMaxSize().background(ExpressiveSurface.canvas)) {
+                CodeMatchingWizardView(
+                    AddRemoteUiState(
+                        remotes = models,
+                        primaryTestKey = power,
+                        secondaryTestKey = volUp,
+                        allPreviewButtons = listOf(power, volUp)
+                    ),
+                    {}, {}, {}, {}
+                )
+            }
+        }
+    }
+}
+
 @Preview(widthDp = 640, heightDp = 360, locale = "en")
 @Preview(widthDp = 480, heightDp = 320, locale = "ja", fontScale = 2f, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
