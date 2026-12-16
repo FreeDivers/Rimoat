@@ -585,31 +585,27 @@ class PairingProgressTest {
             )
             assertEquals("r2_OK", vm.uiState.value.recommendedKeyId)
 
-            // Modifying feedback on the same signal group (re-testing r2_SOURCE as INVALID) restores {r3, r4}.
+            // Modifying feedback on the same signal group (re-testing r2_SOURCE as INVALID) excludes {r1, r2}
+            // and auto-advances immediately to r3 without transmitting or forcing a manual Skip click.
             val r2Source = catalog.buttonsFor("r2").single { it.key == ButtonKey.SOURCE }
             pressAndWait(vm, r2Source)
             assertEquals(2, transmitCalls)
             vm.confirmTest(false)
-            runCurrent()
-            assertEquals(2, transmitCalls)
-            // Stay on r2 first so the user can retry or skip.
-            assertEquals("r2", vm.uiState.value.currentRemote?.remoteId)
-            assertEquals(r2Source, vm.uiState.value.pendingNoResponseButton)
-            assertEquals(setOf("r3", "r4"), vm.uiState.value.activeCandidateIds)
-
-            // Skipping after no-response moves directly to r3 without transmitting.
-            vm.skipNoResponse()
             awaitUiState(vm) { it.currentRemote?.remoteId == "r3" && !it.isLoading }
             assertEquals(2, transmitCalls)
+            assertEquals("r3", vm.uiState.value.currentRemote?.remoteId)
             assertNull(vm.uiState.value.pendingNoResponseButton)
+            assertEquals(2, vm.uiState.value.autoAdvanceNotice?.eliminatedCount)
+            assertEquals(setOf("r3", "r4"), vm.uiState.value.activeCandidateIds)
             assertEquals(listOf("r3_OK"), vm.uiState.value.distinguishingKeys.toList())
             assertEquals("r3_OK", vm.uiState.value.recommendedKeyId)
 
-            // Undoing the modified INVALID feedback restores the earlier VALID feedback and {r1, r2}.
+            // Undoing the modified INVALID feedback restores {r1, r2} and returns to r2 without transmitting.
             vm.undoLastFeedback()
-            runCurrent()
+            awaitUiState(vm) { it.currentRemote?.remoteId == "r2" && !it.isLoading }
             assertEquals(2, transmitCalls)
             assertEquals(setOf("r1", "r2"), vm.uiState.value.activeCandidateIds)
+            assertNull(vm.uiState.value.autoAdvanceNotice)
 
             // Restoring all candidates lifts exclusions without transmitting or erasing confirmed badges.
             assertTrue(vm.uiState.value.canRestoreCandidates)
@@ -694,15 +690,17 @@ class PairingProgressTest {
             assertEquals(setOf("r1", "r2", "r5"), vm.uiState.value.activeCandidateIds)
             assertEquals(0, vm.uiState.value.candidateMismatchCounts["r5"])
 
-            // 5. Device non-response is never permanent: an INVALID answer can be retried, confirmed VALID, and saved.
+            // 5. Device non-response is never permanent: auto-advance can be undone to return to r1, retry, confirm VALID, and save.
             val r1Ok = catalog.buttonsFor("r1").single { it.key == ButtonKey.OK }
             pressAndWait(vm, r1Ok)
             vm.confirmTest(false)
-            runCurrent()
+            awaitUiState(vm) { it.currentRemote?.remoteId == "r2" && !it.isLoading }
             assertFalse("r1" in vm.uiState.value.activeCandidateIds)
-            assertEquals(r1Ok, vm.uiState.value.pendingNoResponseButton)
-            vm.retryNoResponse()
-            awaitUiState(vm) { !it.isSendingTest && it.canConfirmTest }
+            assertTrue(vm.uiState.value.canUndoFeedback)
+            vm.undoLastFeedback()
+            awaitUiState(vm) { it.currentRemote?.remoteId == "r1" && !it.isLoading }
+            assertTrue("r1" in vm.uiState.value.activeCandidateIds)
+            pressAndWait(vm, r1Ok)
             vm.confirmTest(true)
             runCurrent()
             assertTrue("r1" in vm.uiState.value.activeCandidateIds)
@@ -748,11 +746,9 @@ class PairingProgressTest {
             vm.selectBrand(catalog.brandA)
             awaitUiState(vm) { it.step == AddRemoteStep.WIZARD && !it.isLoading }
 
-            // 1. All no-response: both SOURCE groups fail, status becomes ALL_NO_RESPONSE, OK still recommended.
+            // 1. All no-response: first SOURCE no-response auto-advances to r3; second SOURCE no-response triggers ALL_NO_RESPONSE.
             pressAndWait(vm, catalog.buttonsFor("r1").single { it.key == ButtonKey.SOURCE })
             vm.confirmTest(false)
-            runCurrent()
-            vm.skipNoResponse()
             awaitUiState(vm) { it.currentRemote?.remoteId == "r3" && !it.isLoading }
             pressAndWait(vm, catalog.buttonsFor("r3").single { it.key == ButtonKey.SOURCE })
             vm.confirmTest(false)
@@ -932,11 +928,7 @@ class PairingProgressTest {
                     pressAndWait(vm, nextButton)
                     val hit = respondsTo(targetId, nextButton)
                     vm.confirmTest(hit)
-                    runCurrent()
-                    if (!hit) {
-                        vm.skipNoResponse()
-                        awaitUiState(vm) { !it.isLoading }
-                    }
+                    awaitUiState(vm) { !it.isLoading }
                 }
                 assertEquals(targetId, vm.uiState.value.currentRemote?.remoteId)
                 presses
@@ -1129,6 +1121,7 @@ class PairingProgressTest {
             }.also { store.put("ac_vm", it) }
 
             awaitUiState(vm) { it.step == AddRemoteStep.WIZARD && !it.isLoading }
+            encoder.encoded.clear()
             assertEquals(0, transmitted.size)
             assertEquals(AcSettings(temperature = 26, mode = AcMode.COOL), vm.uiState.value.acTrialState?.settings)
             assertEquals(AcTrialStatus.INITIAL, vm.uiState.value.acTrialState?.status)
@@ -1186,9 +1179,13 @@ class PairingProgressTest {
             assertEquals(2, transmitted.last().size)
             assertEquals((counterAfterOff + 2) and 1, vm.uiState.value.acTrialState?.settings?.counter)
 
-            // Switch to new candidate ac_2: 0 auto-transmits, starts from ac_2 initial mode (HEAT, 26°C).
+            // ac_2 was excluded when ac_1 TEMP_UP matched; nextModel() stays on active ac_1, while manual selectModel(1) still opens ac_2.
             val transmitsBeforeSwitch = transmitted.size
+            assertEquals(setOf("ac_1"), vm.uiState.value.activeCandidateIds)
             vm.nextModel()
+            runCurrent()
+            assertEquals("ac_1", vm.uiState.value.currentRemote?.remoteId)
+            vm.selectModel(1)
             awaitUiState(vm) { it.currentRemote?.remoteId == "ac_2" && !it.isLoading }
             assertEquals(transmitsBeforeSwitch, transmitted.size)
             assertEquals(AcSettings(temperature = 26, mode = AcMode.HEAT), vm.uiState.value.acTrialState?.settings)
@@ -1201,7 +1198,7 @@ class PairingProgressTest {
             assertEquals(AcMode.HEAT, encoder.encoded.last().settings.mode)
             assertEquals(0, encoder.encoded.last().settings.counter)
 
-            // Switch back to ac_1: 0 auto-transmits, restores ac_1's session trial state.
+            // Switch back to active candidate ac_1 via prevModel(): 0 auto-transmits, restores ac_1's session trial state.
             val transmitsBeforeReturn = transmitted.size
             vm.prevModel()
             awaitUiState(vm) { it.currentRemote?.remoteId == "ac_1" && !it.isLoading }
@@ -1306,6 +1303,9 @@ class PairingProgressTest {
             assertEquals(27, vm.uiState.value.acTrialState?.settings?.temperature)
             assertEquals(1, vm.uiState.value.acTrialState?.settings?.counter)
             assertEquals(AcTrialStatus.SENT_UNCONFIRMED, vm.uiState.value.acTrialState?.status)
+            // Confirm 27°C effective so ac_1 remains the active candidate while testing later stateful retries below.
+            vm.confirmTest(true)
+            runCurrent()
 
             // 2. Cancelled / stale late callback must not advance state or counter.
             sendMode = "late"
@@ -1324,7 +1324,7 @@ class PairingProgressTest {
             vm.onScreenStopped()
             runCurrent()
             assertFalse(vm.uiState.value.isSendingTest)
-            vm.nextModel()
+            vm.selectModel(1)
             awaitUiState(vm) { it.currentRemote?.remoteId == "ac_2" && !it.isLoading }
             lateGate.complete(Result.success(TransmissionReceipt(simulated = false)))
             runCurrent()
@@ -1436,6 +1436,277 @@ class PairingProgressTest {
             awaitUiState(vm) { it.step == AddRemoteStep.CATEGORY && !it.isLoading }
             assertNull(vm.uiState.value.acTrialState)
             assertEquals(callsBeforeReentry, transmitCalls)
+        } finally { cleanupTestResources(store, managerRef, repoRef, dir) }
+    }
+
+    @Test fun acInitialTrialNoResponseCascadesIdenticalProtocolAndAutoAdvances() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val dir = Files.createTempDirectory("pairing_ac_cascade_").toFile()
+        val context = createTestContext(dir)
+        val store = ViewModelStore()
+        var repoRef: RemoteRepository? = null
+        var managerRef: IrTransmitterManager? = null
+        try {
+            val encoder = RecordingAcEncoder(
+                protocols = mapOf("ac_1" to 628, "ac_2" to 628, "ac_3" to 637),
+                modesByProtocol = mapOf(
+                    628 to listOf(AcMode.COOL, AcMode.HEAT),
+                    637 to listOf(AcMode.COOL, AcMode.HEAT)
+                )
+            )
+            val category = IrCategory(2, "空调", "Air conditioner", "ac")
+            val brand = IrBrand(10, "示例空调", "ExampleAC", "shilikongtiao", 3)
+            val models = listOf(
+                IrRemoteModel("ac_1", 2, "空调", 10, "示例空调", "ExampleAC", 1, "方案1", 3),
+                IrRemoteModel("ac_2", 2, "空调", 10, "示例空调", "ExampleAC", 2, "方案2", 3),
+                IrRemoteModel("ac_3", 2, "空调", 10, "示例空调", "ExampleAC", 3, "方案3", 3)
+            )
+            fun buttonsFor(remoteId: String): List<RemoteButton> = listOf(
+                RemoteButton("${remoteId}_ac_power_on", AcAction.POWER_ON.label, key = ButtonKey.POWER_ON,
+                    sourceKeyType = AcAction.POWER_ON.keyType, acAction = AcAction.POWER_ON, rawPattern = listOf(9000, 4500, 560)),
+                RemoteButton("${remoteId}_ac_temp_up", AcAction.TEMP_UP.label, key = ButtonKey.TEMPERATURE_UP,
+                    sourceKeyType = AcAction.TEMP_UP.keyType, acAction = AcAction.TEMP_UP, rawPattern = listOf(9000, 4500, 561)),
+                RemoteButton("${remoteId}_ac_power_off", AcAction.POWER_OFF.label, key = ButtonKey.POWER_OFF,
+                    sourceKeyType = AcAction.POWER_OFF.keyType, acAction = AcAction.POWER_OFF, rawPattern = listOf(9000, 4500, 562))
+            )
+            val catalog = object : IrCatalog {
+                override suspend fun getCategories() = listOf(category)
+                override suspend fun getCategoriesForBrand(brandIdx: Int) = listOf(category)
+                override suspend fun getBrandsForCategory(categoryId: Int, searchQuery: String) = listOf(brand)
+                override suspend fun getRemotesForBrand(categoryId: Int, brandIdx: Int) = models
+                override suspend fun getTestKeysForRemote(remoteId: String) = buttonsFor(remoteId).let { it[0] to it[1] }
+                override suspend fun buildRemoteProfile(model: IrRemoteModel, customName: String?) = RemoteProfile(
+                    id = model.remoteId,
+                    name = customName ?: model.modelName,
+                    category = DeviceCategory.AC,
+                    sourceRemoteId = model.remoteId,
+                    acProtocolId = encoder.protocolFor(model.remoteId),
+                    buttons = buttonsFor(model.remoteId)
+                )
+                override suspend fun initialAcTrialSettings(model: IrRemoteModel) = AcSettings(mode = AcMode.COOL)
+                override suspend fun prepareAcTrialStep(
+                    model: IrRemoteModel,
+                    button: RemoteButton,
+                    currentSettings: AcSettings
+                ) = prepareStatefulAcTrialStep(
+                    encoder = encoder,
+                    protocol = checkNotNull(encoder.protocolFor(model.remoteId)),
+                    base = currentSettings,
+                    action = checkNotNull(button.acAction)
+                )
+            }
+            val repo = RemoteRepository(context, backgroundScope).also { repoRef = it }
+            val manager = IrTransmitterManager(context, backgroundScope).also { managerRef = it }
+            var transmits = 0
+            val vm = AddRemoteViewModel(catalog, repo, manager, initialBrand = brand) { _, _ ->
+                transmits++
+                Result.success(TransmissionReceipt(simulated = false))
+            }.also { store.put("ac_cascade", it) }
+
+            awaitUiState(vm) { it.step == AddRemoteStep.WIZARD && !it.isLoading }
+            assertEquals("ac_1", vm.uiState.value.currentRemote?.remoteId)
+            assertEquals(setOf("ac_1", "ac_2", "ac_3"), vm.uiState.value.activeCandidateIds)
+
+            // Initial POWER_ON no-response eliminates BOTH ac_1 and identical-protocol ac_2 and jumps straight to ac_3.
+            pressAndWait(vm, buttonsFor("ac_1").first())
+            assertEquals(1, transmits)
+            vm.confirmTest(false)
+            awaitUiState(vm) { it.currentRemote?.remoteId == "ac_3" && !it.isLoading }
+            assertEquals(1, transmits)
+            assertEquals(setOf("ac_3"), vm.uiState.value.activeCandidateIds)
+            assertEquals(2, vm.uiState.value.autoAdvanceNotice?.eliminatedCount)
+            assertNull(vm.uiState.value.nextActiveCandidateIndex())
+            assertNull(vm.uiState.value.prevActiveCandidateIndex())
+
+            // Undoing restores all 3 AC candidates and returns to ac_1 with 0 extra transmits.
+            assertTrue(vm.undoLastFeedback())
+            awaitUiState(vm) { it.currentRemote?.remoteId == "ac_1" && !it.isLoading }
+            assertEquals(1, transmits)
+            assertEquals(setOf("ac_1", "ac_2", "ac_3"), vm.uiState.value.activeCandidateIds)
+
+            // Re-eliminate ac_1/ac_2 -> jump to ac_3 -> verify ac_3 POWER_ON -> converged ready-to-save banner active.
+            pressAndWait(vm, buttonsFor("ac_1").first())
+            vm.confirmTest(false)
+            awaitUiState(vm) { it.currentRemote?.remoteId == "ac_3" && !it.isLoading }
+            pressAndWait(vm, buttonsFor("ac_3").first())
+            vm.confirmTest(true)
+            runCurrent()
+            assertTrue(vm.uiState.value.isConvergedReadyToSave)
+        } finally { cleanupTestResources(store, managerRef, repoRef, dir) }
+    }
+
+    @Test fun emptyAndCustomCategoriesAreFilteredAndStbBrandKindFilterSeparatesOperators() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val dir = Files.createTempDirectory("pairing_cat_stb_filter_").toFile()
+        val context = createTestContext(dir)
+        val store = ViewModelStore()
+        var repoRef: RemoteRepository? = null
+        var managerRef: IrTransmitterManager? = null
+        try {
+            val tvCat = IrCategory(1, "电视", "TV", "tv")
+            val stbCat = IrCategory(5, "机顶盒", "STB", "stb")
+            val iptvCat = IrCategory(10, "IPTV", "IPTV", "ipt")
+            val emptyPurifier = IrCategory(12, "空气净化器", "Air Purifier", "purifier")
+            val emptyVacuum = IrCategory(13, "扫地机器人", "Robot Vacuum", "vacuum")
+            val customCat = IrCategory(99, "自定义", "Custom", "custom")
+            val stbBrands = listOf(
+                IrBrand(130, "广东", "Guangdong", "guangdong", 53),
+                IrBrand(109, "山东", "Shandong", "shandong", 39),
+                IrBrand(58, "创维", "Skyworth", "chuangwei", 32),
+                IrBrand(30, "华为", "Huawei", "huawei", 17)
+            )
+            val catalog = object : IrCatalog {
+                override suspend fun getCategories() = listOf(tvCat, stbCat, iptvCat, emptyPurifier, emptyVacuum, customCat)
+                override suspend fun getBrandsForCategory(categoryId: Int, searchQuery: String): List<IrBrand> {
+                    val base = when (categoryId) {
+                        5, 10 -> stbBrands
+                        1 -> listOf(IrBrand(58, "创维", "Skyworth", "chuangwei", 5))
+                        else -> emptyList()
+                    }
+                    return if (searchQuery.isBlank()) base else base.filter {
+                        it.nameCn.contains(searchQuery, ignoreCase = true) ||
+                            it.nameEn.contains(searchQuery, ignoreCase = true)
+                    }
+                }
+                override suspend fun getRemotesForBrand(categoryId: Int, brandIdx: Int) = emptyList<IrRemoteModel>()
+                override suspend fun getTestKeysForRemote(remoteId: String) = null to null
+                override suspend fun buildRemoteProfile(model: IrRemoteModel, customName: String?) = RemoteProfile(model.remoteId, "test")
+            }
+            val repo = RemoteRepository(context, backgroundScope).also { repoRef = it }
+            val manager = IrTransmitterManager(context, backgroundScope).also { managerRef = it }
+            val vm = AddRemoteViewModel(catalog, repo, manager).also { store.put("filter", it) }
+
+            awaitUiState(vm) { !it.isLoading && it.categories.isNotEmpty() }
+            assertEquals(listOf(tvCat, stbCat, iptvCat), vm.uiState.value.categories)
+
+            vm.selectCategory(stbCat)
+            awaitUiState(vm) { it.step == AddRemoteStep.BRAND && !it.isLoading }
+            assertEquals(BrandKindFilter.ALL, vm.uiState.value.brandKindFilter)
+            assertEquals(4, vm.uiState.value.brands.size)
+
+            vm.setBrandKindFilter(BrandKindFilter.BROADCAST_OPERATOR)
+            awaitUiState(vm) { it.brandKindFilter == BrandKindFilter.BROADCAST_OPERATOR && it.brands.size == 2 }
+            assertTrue(vm.uiState.value.brands.all { it.isBroadcastOperator })
+            assertEquals(setOf(130, 109), vm.uiState.value.brands.map { it.brandIdx }.toSet())
+
+            vm.setBrandKindFilter(BrandKindFilter.HARDWARE_MANUFACTURER)
+            awaitUiState(vm) { it.brandKindFilter == BrandKindFilter.HARDWARE_MANUFACTURER && it.brands.size == 2 }
+            assertTrue(vm.uiState.value.brands.all { it.brandKind == IrBrandKind.HARDWARE_MANUFACTURER })
+            assertEquals(setOf(58, 30), vm.uiState.value.brands.map { it.brandIdx }.toSet())
+
+            // Searching keeps the active kind filter.
+            vm.searchBrand("创")
+            awaitUiState(vm) { !it.isLoading && it.brandSearchQuery == "创" }
+            assertEquals(listOf(58), vm.uiState.value.brands.map { it.brandIdx })
+        } finally { cleanupTestResources(store, managerRef, repoRef, dir) }
+    }
+
+    @Test fun captureToMatchIdentifiesCandidatesAndNavigatesDirectlyToWizard() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val dir = Files.createTempDirectory("pairing_capture_match_").toFile()
+        val context = createTestContext(dir)
+        val store = ViewModelStore()
+        var repoRef: RemoteRepository? = null
+        var managerRef: IrTransmitterManager? = null
+        try {
+            val capturedRaw = IrSignal.Raw(38000, intArrayOf(9000, 4500, 560, 1690, 560), captureSource = CaptureSource.HARDWARE)
+            var nextCaptureResult: Result<IrSignal.Raw> = Result.success(capturedRaw)
+            val fakePhysicalLearner = object : org.qinyan.rimoat.hardware.learning.IrLearner {
+                override val type = org.qinyan.rimoat.hardware.learning.LearnerType.HUAWEI_OEM
+                override val isAvailable = kotlinx.coroutines.flow.MutableStateFlow(true)
+                override val state = kotlinx.coroutines.flow.MutableStateFlow<org.qinyan.rimoat.hardware.learning.LearningState>(
+                    org.qinyan.rimoat.hardware.learning.LearningState.Idle
+                )
+                override suspend fun startLearning(timeoutSeconds: Int): Result<IrSignal.Raw> = nextCaptureResult
+                override fun cancel() { state.value = org.qinyan.rimoat.hardware.learning.LearningState.Idle }
+            }
+            val learnerManager = org.qinyan.rimoat.hardware.learning.IrLearnerManager(
+                context = null,
+                scope = backgroundScope,
+                builtInLearnerProvider = { fakePhysicalLearner }
+            )
+            val tvCat = IrCategory(1, "电视", "TV", "tv")
+            val brand = IrBrand(58, "创维", "Skyworth", "chuangwei", 2)
+            val matchedModels = listOf(
+                IrRemoteModel("R_tv_58_1", 1, "电视", 58, "创维", "Skyworth", 1, "M1", 2),
+                IrRemoteModel("R_tv_58_2", 1, "电视", 58, "创维", "Skyworth", 2, "M2", 2)
+            )
+            var matchResults: List<IrSignalMatchCandidate> = emptyList()
+            val seenScopes = mutableListOf<Pair<Int?, Int?>>()
+            val catalog = object : IrCatalog {
+                override suspend fun getCategories() = listOf(tvCat)
+                override suspend fun getBrandsForCategory(categoryId: Int, searchQuery: String) = listOf(brand)
+                override suspend fun getRemotesForBrand(categoryId: Int, brandIdx: Int) = matchedModels
+                override suspend fun getTestKeysForRemote(remoteId: String): Pair<RemoteButton?, RemoteButton?> {
+                    val p = RemoteButton("${remoteId}_power", "电源", key = ButtonKey.POWER, rawPattern = listOf(9000, 4500, 560))
+                    return p to null
+                }
+                override suspend fun buildRemoteProfile(model: IrRemoteModel, customName: String?) = RemoteProfile(
+                    id = model.remoteId,
+                    name = customName ?: model.modelName,
+                    brand = model.brandCn,
+                    brandIdx = model.brandIdx,
+                    category = DeviceCategory.TV,
+                    sourceRemoteId = model.remoteId,
+                    buttons = listOf(
+                        RemoteButton("${model.remoteId}_power", "电源", key = ButtonKey.POWER,
+                            rawPattern = listOf(9000, 4500, if (model.modelId == 1) 560 else 580))
+                    )
+                )
+                override suspend fun matchCapturedSignal(
+                    signal: IrSignal.Raw,
+                    categoryId: Int?,
+                    brandIdx: Int?,
+                    limit: Int
+                ): List<IrSignalMatchCandidate> {
+                    seenScopes += categoryId to brandIdx
+                    return matchResults
+                }
+            }
+            val repo = RemoteRepository(context, backgroundScope).also { repoRef = it }
+            val manager = IrTransmitterManager(context, backgroundScope).also { managerRef = it }
+            val vm = AddRemoteViewModel(
+                irDbRepository = catalog,
+                remoteRepository = repo,
+                transmitterManager = manager,
+                learnerManager = learnerManager
+            ).also { store.put("capture_match", it) }
+
+            awaitUiState(vm) {
+                !it.isLoading &&
+                    it.categories.isNotEmpty() &&
+                    learnerManager.learnerType.value == org.qinyan.rimoat.hardware.learning.LearnerType.HUAWEI_OEM &&
+                    learnerManager.isAvailable.value
+            }
+
+            // 1. Timeout shows CaptureMatchState.Timeout cleanly.
+            nextCaptureResult = Result.failure(org.qinyan.rimoat.hardware.learning.LearningTimeoutException())
+            vm.startCaptureMatch()
+            awaitUiState(vm) { it.captureMatchState == CaptureMatchState.Timeout }
+            vm.dismissCaptureMatch()
+            assertEquals(CaptureMatchState.Idle, vm.uiState.value.captureMatchState)
+
+            // 2. Empty match shows CaptureMatchState.NoMatch.
+            nextCaptureResult = Result.success(capturedRaw)
+            matchResults = emptyList()
+            vm.startCaptureMatch()
+            awaitUiState(vm) { it.captureMatchState == CaptureMatchState.NoMatch }
+            assertEquals(null to null, seenScopes.last())
+
+            // 3. Matched candidates jump straight to WIZARD and Back returns cleanly to CATEGORY.
+            matchResults = matchedModels.mapIndexed { idx, model ->
+                IrSignalMatchCandidate(model = model, score = 0.98f - idx * 0.05f, matchedKeyName = "电源", matchedKeyType = 800)
+            }
+            vm.startCaptureMatch()
+            awaitUiState(vm) { it.step == AddRemoteStep.WIZARD && !it.isLoading && it.captureMatchState == CaptureMatchState.Idle }
+            assertTrue(vm.uiState.value.isCaptureMatchedSession)
+            assertEquals(matchedModels, vm.uiState.value.remotes)
+            assertEquals(AddRemoteStep.CATEGORY, vm.uiState.value.captureMatchReturnStep)
+
+            assertTrue(vm.handleBack())
+            runCurrent()
+            assertEquals(AddRemoteStep.CATEGORY, vm.uiState.value.step)
+            assertFalse(vm.uiState.value.isCaptureMatchedSession)
         } finally { cleanupTestResources(store, managerRef, repoRef, dir) }
     }
 

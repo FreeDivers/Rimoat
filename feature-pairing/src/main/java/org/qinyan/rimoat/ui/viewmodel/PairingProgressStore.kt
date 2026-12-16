@@ -229,11 +229,11 @@ internal class PairingProgressStore(private val savedStateHandle: SavedStateHand
                     sequence = record.sequence,
                     signalVersion = button.signalVersion()
                 )
-            } else {
+            } else if (record.matchesInitialAcGroup) {
                 val group = signalGroupsByRemote[record.remoteId]?.get(record.buttonId) ?: continue
                 val targetButtonId = group.members[currentRemoteId] ?: continue
                 val targetButton = currentMap[targetButtonId] ?: continue
-                if (!targetButton.isStaticPairingKey()) continue
+                if (!targetButton.isIndexablePairingKey()) continue
                 val priorSent = resolvedObservations[targetButtonId]?.sent ?: false
                 resolvedObservations[targetButtonId] = PairingObservation(
                     fingerprint = pairingFingerprint(targetButton),
@@ -260,7 +260,12 @@ internal class PairingProgressStore(private val savedStateHandle: SavedStateHand
         val filteringRecords = validRecords.filter { it.sequence > brand.candidatesRestoredAtSequence }
         val latestBySignal = LinkedHashMap<Any, PairingFeedbackRecord>()
         for (record in filteringRecords) {
-            val equivalenceKey: Any = signalGroupsByRemote[record.remoteId]?.get(record.buttonId)?.identity
+            val group = if (record.matchesInitialAcGroup) {
+                signalGroupsByRemote[record.remoteId]?.get(record.buttonId)
+            } else {
+                null
+            }
+            val equivalenceKey: Any = group?.identity
                 ?: "direct:${record.remoteId}:${record.buttonId}"
             latestBySignal[equivalenceKey] = record
         }
@@ -268,7 +273,11 @@ internal class PairingProgressStore(private val savedStateHandle: SavedStateHand
         val matchCounts = allCandidateIds.associateWithTo(LinkedHashMap()) { 0 }
         val mismatchCounts = allCandidateIds.associateWithTo(LinkedHashMap()) { 0 }
         for (record in latestBySignal.values) {
-            val group = signalGroupsByRemote[record.remoteId]?.get(record.buttonId)
+            val group = if (record.matchesInitialAcGroup) {
+                signalGroupsByRemote[record.remoteId]?.get(record.buttonId)
+            } else {
+                null
+            }
             if (group != null) {
                 when (record.result) {
                     PairingResult.VALID -> {
@@ -428,7 +437,12 @@ internal class PairingProgressStore(private val savedStateHandle: SavedStateHand
         persistProgress()
     }
 
-    fun recordConfirmedFeedback(state: AddRemoteUiState, button: RemoteButton, result: PairingResult) {
+    fun recordConfirmedFeedback(
+        state: AddRemoteUiState,
+        button: RemoteButton,
+        result: PairingResult,
+        matchesInitialAcGroup: Boolean = true
+    ) {
         if (result != PairingResult.VALID && result != PairingResult.INVALID) return
         val categoryId = state.selectedCategory?.id ?: return
         val brandIdx = state.selectedBrand?.brandIdx ?: return
@@ -444,7 +458,8 @@ internal class PairingProgressStore(private val savedStateHandle: SavedStateHand
                 remoteId = modelId,
                 buttonId = button.id,
                 fingerprint = fp,
-                result = result
+                result = result,
+                matchesInitialAcGroup = matchesInitialAcGroup
             )
             val unconfirmedTransmission = PairingObservation(
                 fingerprint = fp,

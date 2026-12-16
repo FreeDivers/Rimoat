@@ -4,10 +4,13 @@ import org.qinyan.rimoat.i18n.ErrorAction
 import org.qinyan.rimoat.i18n.UiText
 import org.qinyan.rimoat.data.AcAction
 import org.qinyan.rimoat.data.AcSettings
+import org.qinyan.rimoat.data.ApplianceType
+import org.qinyan.rimoat.data.ButtonKey
 import org.qinyan.rimoat.data.RemoteButton
 import org.qinyan.rimoat.data.db.IrBrand
 import org.qinyan.rimoat.data.db.IrCategory
 import org.qinyan.rimoat.data.db.IrRemoteModel
+import org.qinyan.rimoat.hardware.learning.LearnerType
 import org.qinyan.rimoat.ui.screens.BrandIndexGroup
 
 enum class AcTrialStatus {
@@ -26,6 +29,66 @@ data class AcTrialDisplayState(
     val lastTargetSettings: AcSettings? = null
 )
 
+enum class BrandKindFilter {
+    ALL,
+    BROADCAST_OPERATOR,
+    HARDWARE_MANUFACTURER
+}
+
+data class PairingAutoAdvanceNotice(
+    val fromSchemeNumber: Int,
+    val eliminatedCount: Int
+)
+
+sealed interface CaptureMatchState {
+    data object Idle : CaptureMatchState
+    data class Listening(
+        val remainingSeconds: Int = 15,
+        val totalSeconds: Int = 15
+    ) : CaptureMatchState
+    data object Searching : CaptureMatchState
+    data object NoMatch : CaptureMatchState
+    data object Timeout : CaptureMatchState
+    data class Error(val message: UiText) : CaptureMatchState
+}
+
+internal val PHYSICAL_LEARNER_TYPES = setOf(
+    LearnerType.USB_TIQIAA,
+    LearnerType.USB_ELKSMART,
+    LearnerType.HUAWEI_OEM
+)
+
+internal fun isPhysicalReceiverReady(
+    learnerType: LearnerType,
+    isAvailable: Boolean,
+    forceMockMode: Boolean
+): Boolean = !forceMockMode && isAvailable && learnerType in PHYSICAL_LEARNER_TYPES
+
+internal fun IrCategory?.supportsBrandKindFilter(): Boolean {
+    val type = ApplianceType.fromCatalogCode(this?.code)
+    return type == ApplianceType.SET_TOP_BOX || type == ApplianceType.IPTV
+}
+
+private val corePairingVerificationKeys = setOf(
+    ButtonKey.POWER,
+    ButtonKey.POWER_ON,
+    ButtonKey.POWER_OFF,
+    ButtonKey.SOURCE,
+    ButtonKey.OK,
+    ButtonKey.VOLUME_UP,
+    ButtonKey.VOLUME_DOWN,
+    ButtonKey.MUTE,
+    ButtonKey.CHANNEL_UP,
+    ButtonKey.CHANNEL_DOWN,
+    ButtonKey.TEMPERATURE_UP,
+    ButtonKey.TEMPERATURE_DOWN,
+    ButtonKey.MODE,
+    ButtonKey.FAN_SPEED,
+    ButtonKey.HOME,
+    ButtonKey.MENU,
+    ButtonKey.BACK
+)
+
 @kotlinx.serialization.Serializable
 enum class AddRemoteStep {
     CATEGORY,
@@ -41,6 +104,7 @@ data class AddRemoteUiState(
     val brands: List<IrBrand> = emptyList(),
     val brandGroupsCn: List<BrandIndexGroup>? = null,
     val brandGroupsEn: List<BrandIndexGroup>? = null,
+    val brandKindFilter: BrandKindFilter = BrandKindFilter.ALL,
     val selectedBrand: IrBrand? = null,
     val lockedBrand: IrBrand? = null,
     val brandSearchQuery: String = "",
@@ -68,9 +132,13 @@ data class AddRemoteUiState(
     val candidateMismatchCounts: Map<String, Int> = emptyMap(),
     val candidateStatus: PairingCandidateStatus = PairingCandidateStatus.INITIAL,
     val pendingNoResponseButton: RemoteButton? = null,
+    val autoAdvanceNotice: PairingAutoAdvanceNotice? = null,
     val canUndoFeedback: Boolean = false,
     val canRestoreCandidates: Boolean = false,
     val acTrialState: AcTrialDisplayState? = null,
+    val captureMatchState: CaptureMatchState = CaptureMatchState.Idle,
+    val isCaptureMatchedSession: Boolean = false,
+    val captureMatchReturnStep: AddRemoteStep? = null,
     val sessionRevision: Int = 0
 ) {
     val verifiedCount: Int
@@ -78,6 +146,48 @@ data class AddRemoteUiState(
 
     val currentRemote: IrRemoteModel?
         get() = remotes.getOrNull(currentRemoteIndex)
+
+    fun activeCandidateIndices(): List<Int> {
+        if (remotes.isEmpty()) return emptyList()
+        if (activeCandidateIds.isEmpty()) return remotes.indices.toList()
+        return remotes.indices.filter { remotes[it].remoteId in activeCandidateIds }
+            .ifEmpty { remotes.indices.toList() }
+    }
+
+    fun nextActiveCandidateIndex(baseIndex: Int = currentRemoteIndex): Int? {
+        val active = activeCandidateIndices()
+        if (active.isEmpty()) return null
+        val after = active.firstOrNull { it > baseIndex }
+        if (after != null) return after
+        val first = active.first()
+        return first.takeIf { it != baseIndex }
+    }
+
+    fun prevActiveCandidateIndex(baseIndex: Int = currentRemoteIndex): Int? {
+        val active = activeCandidateIndices()
+        if (active.isEmpty()) return null
+        val before = active.lastOrNull { it < baseIndex }
+        if (before != null) return before
+        val last = active.last()
+        return last.takeIf { it != baseIndex }
+    }
+
+    val isConvergedReadyToSave: Boolean
+        get() {
+            val current = currentRemote ?: return false
+            if (remotes.size <= 1) return false
+            if (candidateStatus != PairingCandidateStatus.NARROWED) return false
+            if (activeCandidateIds.size != 1 || current.remoteId !in activeCandidateIds) return false
+            val keys = mergeModelPairingButtons(primaryTestKey, secondaryTestKey, allPreviewButtons)
+            return keys.any { button ->
+                observations[button.id]?.result == PairingResult.VALID && (
+                    button.acAction != null ||
+                        button.key in corePairingVerificationKeys ||
+                        button.id == primaryTestKey?.id ||
+                        button.id == secondaryTestKey?.id
+                    )
+            }
+        }
 
     fun pairingSaveSummary(): PairingSaveSummary {
         val keys = mergeModelPairingButtons(primaryTestKey, secondaryTestKey, allPreviewButtons)

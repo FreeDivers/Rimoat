@@ -29,9 +29,12 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.NavigateBefore
 import androidx.compose.material.icons.automirrored.rounded.NavigateNext
+import androidx.compose.material.icons.rounded.Cancel
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -139,14 +142,23 @@ fun CodeMatchingWizardView(
     val recommendedButton = remember(navKeys, state.recommendedKeyId) {
         state.recommendedKeyId?.let { targetId -> navKeys.firstOrNull { it.id == targetId } }
     }
-    val recommendedLabel = if (state.remotes.size > 1 && recommendedButton != null) {
+    val recommendedLabel = if (state.remotes.size > 1 && recommendedButton != null && !state.isConvergedReadyToSave) {
         stringResource(R.string.pairing_recommended_next_key, localizedButtonLabel(recommendedButton, context))
     } else {
         null
     }
+    val autoAdvanceNoticeText = state.autoAdvanceNotice?.let { notice ->
+        pluralStringResource(
+            R.plurals.pairing_auto_advanced_notice,
+            notice.eliminatedCount,
+            notice.eliminatedCount
+        )
+    }
     val statusNotice = when {
         state.remotes.size <= 1 && state.candidateStatus == PairingCandidateStatus.ALL_NO_RESPONSE ->
             stringResource(R.string.pairing_all_no_response_notice)
+        state.remotes.size <= 1 && state.isCaptureMatchedSession ->
+            pluralStringResource(R.plurals.pairing_capture_matched_candidates, state.remotes.size, state.remotes.size)
         state.remotes.size <= 1 -> null
         state.candidateStatus == PairingCandidateStatus.ALL_NO_RESPONSE ->
             stringResource(R.string.pairing_all_no_response_notice)
@@ -158,8 +170,12 @@ fun CodeMatchingWizardView(
                 state.activeCandidateIds.size,
                 state.remotes.size
             )
+        state.isCaptureMatchedSession ->
+            pluralStringResource(R.plurals.pairing_capture_matched_candidates, state.remotes.size, state.remotes.size)
         else -> null
     }
+    val canPrevModel = !busy && state.prevActiveCandidateIndex() != null
+    val canNextModel = !busy && state.nextActiveCandidateIndex() != null
     val currentPendingLabel = state.pendingNoResponseButton?.let { localizedButtonLabel(it, context) }
     var lastPendingLabel by remember { mutableStateOf<String?>(null) }
     if (currentPendingLabel != null) lastPendingLabel = currentPendingLabel
@@ -184,7 +200,7 @@ fun CodeMatchingWizardView(
                     Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    ActionIconButton(prevCodeLabel, onPrevModel, enabled = !busy && state.currentRemoteIndex > 0) {
+                    ActionIconButton(prevCodeLabel, onPrevModel, enabled = canPrevModel) {
                         Icon(Icons.AutoMirrored.Rounded.NavigateBefore, contentDescription = null)
                     }
                     if (state.remotes.size > 1) {
@@ -234,7 +250,7 @@ fun CodeMatchingWizardView(
                             textAlign = TextAlign.Center
                         )
                     }
-                    ActionIconButton(nextCodeLabel, onNextModel, enabled = !busy && state.currentRemoteIndex < state.remotes.lastIndex) {
+                    ActionIconButton(nextCodeLabel, onNextModel, enabled = canNextModel) {
                         Icon(Icons.AutoMirrored.Rounded.NavigateNext, contentDescription = null)
                     }
                 }
@@ -264,20 +280,30 @@ fun CodeMatchingWizardView(
                     }
 
                     ExpandSection(
-                        visible = recommendedLabel != null || statusNotice != null,
+                        visible = recommendedLabel != null || statusNotice != null || autoAdvanceNoticeText != null,
                         compact = true
                     ) {
                         StateSwap(
-                            target = Pair(recommendedLabel, statusNotice),
+                            target = Triple(recommendedLabel, statusNotice, autoAdvanceNoticeText),
                             compact = true,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = Spacing.small, vertical = Spacing.compact)
-                        ) { (recText, noticeText) ->
+                        ) { (recText, noticeText, autoText) ->
                             Column(
                                 Modifier.fillMaxWidth(),
                                 verticalArrangement = Arrangement.spacedBy(Spacing.compact)
                             ) {
+                                if (autoText != null) {
+                                    Text(
+                                        text = autoText,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier
+                                            .testTag("pairing_auto_advance_notice")
+                                            .semantics { liveRegion = LiveRegionMode.Polite }
+                                    )
+                                }
                                 if (recText != null) {
                                     Text(
                                         text = recText,
@@ -590,6 +616,22 @@ fun CodeMatchingWizardView(
         val hasFiltering = state.candidateStatus == PairingCandidateStatus.NARROWED ||
             state.candidateStatus == PairingCandidateStatus.ALL_NO_RESPONSE ||
             state.candidateStatus == PairingCandidateStatus.CONTRADICTORY
+        val indexedRemotes = state.remotes.mapIndexed { idx, model -> idx to model }
+        val activeEntries = if (hasFiltering) {
+            indexedRemotes.filter { (_, model) ->
+                val mismatch = state.candidateMismatchCounts[model.remoteId] ?: 0
+                val isCompatible = state.activeCandidateIds.isEmpty() || model.remoteId in state.activeCandidateIds
+                mismatch == 0 && isCompatible
+            }
+        } else {
+            indexedRemotes
+        }
+        val excludedEntries = if (hasFiltering) {
+            indexedRemotes.filterNot { (idx, _) -> activeEntries.any { it.first == idx } }
+        } else {
+            emptyList()
+        }
+        val splitSections = hasFiltering && activeEntries.isNotEmpty() && excludedEntries.isNotEmpty()
         MotionAlertDialog(
             onDismissRequest = { showSchemeDialog = false },
             modifier = Modifier.safeDrawingPadding(),
@@ -602,34 +644,99 @@ fun CodeMatchingWizardView(
                         .testTag("pairing_scheme_list"),
                     verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap)
                 ) {
-                    itemsIndexed(
-                        items = state.remotes,
-                        key = { _, model -> model.remoteId }
-                    ) { index, model ->
-                        val matchCount = state.candidateMatchCounts[model.remoteId] ?: 0
-                        val mismatchCount = state.candidateMismatchCounts[model.remoteId] ?: 0
-                        val isCompatible = state.activeCandidateIds.isEmpty() || model.remoteId in state.activeCandidateIds
-                        val subtitle = when {
-                            matchCount > 0 && mismatchCount == 0 ->
-                                pluralStringResource(R.plurals.pairing_scheme_status_matched, matchCount, matchCount)
-                            mismatchCount > 0 || (hasFiltering && !isCompatible) ->
-                                stringResource(R.string.pairing_scheme_status_filtered)
-                            hasFiltering && isCompatible ->
-                                stringResource(R.string.pairing_scheme_status_candidate)
-                            else -> null
+                    if (splitSections) {
+                        item(key = "section_active") {
+                            SectionHeader(
+                                text = stringResource(R.string.pairing_scheme_group_active, activeEntries.size),
+                                modifier = Modifier.padding(top = Spacing.compact, bottom = Spacing.compact)
+                            )
                         }
-                        ExpressiveSingleChoiceRow(
-                            title = stringResource(R.string.screen_code_position, index + 1, state.remotes.size),
-                            selected = index == state.currentRemoteIndex,
-                            onClick = {
-                                showSchemeDialog = false
-                                onSelectModel(index)
-                            },
-                            index = index,
-                            count = state.remotes.size,
-                            description = subtitle,
-                            enabled = !busy
-                        )
+                        itemsIndexed(
+                            items = activeEntries,
+                            key = { _, (_, model) -> "active_${model.remoteId}" }
+                        ) { rowIndex, (originalIndex, model) ->
+                            val matchCount = state.candidateMatchCounts[model.remoteId] ?: 0
+                            val subtitle = if (matchCount > 0) {
+                                pluralStringResource(R.plurals.pairing_scheme_status_matched, matchCount, matchCount)
+                            } else {
+                                stringResource(R.string.pairing_scheme_status_candidate)
+                            }
+                            ExpressiveSingleChoiceRow(
+                                title = stringResource(R.string.screen_code_position, originalIndex + 1, state.remotes.size),
+                                selected = originalIndex == state.currentRemoteIndex,
+                                onClick = {
+                                    showSchemeDialog = false
+                                    onSelectModel(originalIndex)
+                                },
+                                index = rowIndex,
+                                count = activeEntries.size,
+                                description = subtitle,
+                                icon = if (matchCount > 0) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                                enabled = !busy
+                            )
+                        }
+                        item(key = "section_excluded") {
+                            SectionHeader(
+                                text = stringResource(R.string.pairing_scheme_group_excluded, excludedEntries.size),
+                                modifier = Modifier.padding(top = Spacing.medium, bottom = Spacing.compact)
+                            )
+                        }
+                        itemsIndexed(
+                            items = excludedEntries,
+                            key = { _, (_, model) -> "excluded_${model.remoteId}" }
+                        ) { rowIndex, (originalIndex, _) ->
+                            ExpressiveSingleChoiceRow(
+                                title = stringResource(R.string.screen_code_position, originalIndex + 1, state.remotes.size),
+                                selected = originalIndex == state.currentRemoteIndex,
+                                onClick = {
+                                    showSchemeDialog = false
+                                    onSelectModel(originalIndex)
+                                },
+                                index = rowIndex,
+                                count = excludedEntries.size,
+                                description = stringResource(R.string.pairing_scheme_status_filtered),
+                                icon = Icons.Rounded.Cancel,
+                                enabled = !busy
+                            )
+                        }
+                    } else {
+                        itemsIndexed(
+                            items = state.remotes,
+                            key = { _, model -> model.remoteId }
+                        ) { index, model ->
+                            val matchCount = state.candidateMatchCounts[model.remoteId] ?: 0
+                            val mismatchCount = state.candidateMismatchCounts[model.remoteId] ?: 0
+                            val isCompatible = state.activeCandidateIds.isEmpty() || model.remoteId in state.activeCandidateIds
+                            val isExcluded = hasFiltering && (mismatchCount > 0 || !isCompatible)
+                            val subtitle = when {
+                                matchCount > 0 && mismatchCount == 0 ->
+                                    pluralStringResource(R.plurals.pairing_scheme_status_matched, matchCount, matchCount)
+                                isExcluded ->
+                                    stringResource(R.string.pairing_scheme_status_filtered)
+                                hasFiltering && isCompatible ->
+                                    stringResource(R.string.pairing_scheme_status_candidate)
+                                else -> null
+                            }
+                            val rowIcon = when {
+                                !hasFiltering -> null
+                                isExcluded -> Icons.Rounded.Cancel
+                                matchCount > 0 -> Icons.Rounded.CheckCircle
+                                else -> Icons.Rounded.RadioButtonUnchecked
+                            }
+                            ExpressiveSingleChoiceRow(
+                                title = stringResource(R.string.screen_code_position, index + 1, state.remotes.size),
+                                selected = index == state.currentRemoteIndex,
+                                onClick = {
+                                    showSchemeDialog = false
+                                    onSelectModel(index)
+                                },
+                                index = index,
+                                count = state.remotes.size,
+                                description = subtitle,
+                                icon = rowIcon,
+                                enabled = !busy
+                            )
+                        }
                     }
                 }
             },
@@ -753,13 +860,72 @@ fun CodeMatchingActions(state: AddRemoteUiState, onMatched: () -> Unit, onConfir
                     }
                 }
             }
+            ExpandSection(
+                visible = state.isConvergedReadyToSave && !visible,
+                compact = true
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("pairing_converged_save_banner")
+                        .semantics { liveRegion = LiveRegionMode.Polite }
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = Spacing.medium, vertical = Spacing.small),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.small)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.CheckCircle,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.pairing_converged_title),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                            Text(
+                                text = pluralStringResource(
+                                    R.plurals.pairing_converged_subtitle,
+                                    state.verifiedCount.coerceAtLeast(1),
+                                    state.verifiedCount.coerceAtLeast(1)
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
+                    }
+                }
+            }
             Box(Modifier.fillMaxWidth().testTag("pairing_confirmation_toolbar")) {
                 Button(
                     onClick = onMatched,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                     enabled = state.currentRemote != null && !busy,
                     shapes = ButtonDefaults.shapes()
-                ) { Text(stringResource(R.string.screen_use_code)) }
+                ) {
+                    if (state.isConvergedReadyToSave) {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(Spacing.small))
+                    }
+                    Text(stringResource(R.string.screen_use_code))
+                }
             }
         }
     }

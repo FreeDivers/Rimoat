@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -29,6 +30,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.platform.LocalDensity
+import java.util.Locale
+import org.qinyan.rimoat.data.ApplianceType
 import org.qinyan.rimoat.data.db.IrCategory
 import org.qinyan.rimoat.ui.motion.AppMotion
 import org.qinyan.rimoat.ui.motion.StateFade
@@ -37,20 +40,37 @@ import org.qinyan.rimoat.ui.motion.StateFade
 // Step 1: Category Selection Grid
 // ---------------------------------------------------------------------------
 
+/** Filters out pure-custom and zero-model categories so pairing only offers matchable offline catalog types. */
+internal fun filterMatchableCategories(
+    categories: List<IrCategory>,
+    populatedCategoryIds: Set<Int>? = null
+): List<IrCategory> = categories.filter { category ->
+    val code = category.code.trim().lowercase(Locale.ROOT)
+    if (code.isEmpty() || ApplianceType.fromCatalogCode(code) == ApplianceType.CUSTOM) {
+        return@filter false
+    }
+    populatedCategoryIds == null || category.id in populatedCategoryIds
+}
+
 @Composable
 fun CategorySelectionView(
     categories: List<IrCategory>,
     isLoading: Boolean,
     onCategoryClick: (IrCategory) -> Unit,
-    categoryGridState: LazyGridState = rememberLazyGridState()
+    categoryGridState: LazyGridState = rememberLazyGridState(),
+    populatedCategoryIds: Set<Int>? = null,
+    headerContent: (@Composable () -> Unit)? = null
 ) {
     val context = LocalContext.current
     val textMeasurer = rememberTextMeasurer()
     val labelStyle = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
     val locales = LocalConfiguration.current.locales.toLanguageTags()
     val density = LocalDensity.current
-    val categoryLabels = remember(categories, locales, context) {
-        categories.map { it to it.displayName(context) }
+    val matchableCategories = remember(categories, populatedCategoryIds) {
+        filterMatchableCategories(categories, populatedCategoryIds)
+    }
+    val categoryLabels = remember(matchableCategories, locales, context) {
+        matchableCategories.map { it to it.displayName(context) }
     }
     val minimumCardWidth = remember(categoryLabels, labelStyle, density, textMeasurer) {
         val labelWidth = categoryLabels.maxOfOrNull { (_, label) ->
@@ -70,6 +90,14 @@ fun CategorySelectionView(
                 verticalArrangement = Arrangement.spacedBy(Spacing.medium),
                 modifier = Modifier.fillMaxSize()
             ) {
+                if (headerContent != null) {
+                    item(
+                        key = "category_header",
+                        span = { GridItemSpan(maxLineSpan) }
+                    ) {
+                        headerContent()
+                    }
+                }
                 items(categoryLabels, key = { (cat, _) -> cat.id }) { (cat, label) ->
                     CategoryGridCard(category = cat, label = label, onClick = { onCategoryClick(cat) })
                 }
@@ -77,7 +105,7 @@ fun CategorySelectionView(
         }
     }
     val fadeSpec = AppMotion.current.slowEffectsSpec<Float>()
-    StateFade(isLoading && categories.isEmpty(), Modifier.fillMaxSize(), enterSpec = fadeSpec, exitSpec = fadeSpec) { loading ->
+    StateFade(isLoading && matchableCategories.isEmpty(), Modifier.fillMaxSize(), enterSpec = fadeSpec, exitSpec = fadeSpec) { loading ->
         if (loading) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 ContainedLoadingIndicator()

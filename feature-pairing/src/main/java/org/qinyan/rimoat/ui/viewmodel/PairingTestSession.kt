@@ -30,6 +30,7 @@ internal class PairingTestSession(
     private val irDbRepository: IrCatalog,
     private val progress: PairingProgressStore,
     private val onSessionFeedbackUpdated: ((pendingNoResponse: RemoteButton?) -> Unit)? = null,
+    private val initialAcTrialSignalKey: (remoteId: String, buttonId: String) -> AcInitialTrialSignalKey? = { _, _ -> null },
     private val usesDefaultTransmitter: Boolean = false,
     private val transmitOnRoute: (suspend (List<IrSignal>, String, TransmitterType) -> Result<TransmissionReceipt>)? = null,
     private val transmitSignals: suspend (List<IrSignal>, String) -> Result<TransmissionReceipt>
@@ -44,6 +45,7 @@ internal class PairingTestSession(
         val lastTargetSettings: AcSettings,
         val lastCommittedSettings: AcSettings,
         val lastSentButtonId: String?,
+        val lastSentSignalKey: AcInitialTrialSignalKey? = null,
         val lastConfirmedSequence: Long? = null
     )
 
@@ -218,7 +220,8 @@ internal class PairingTestSession(
                 isSendingTest = true,
                 testedButton = button,
                 canConfirmTest = false,
-                pendingNoResponseButton = null
+                pendingNoResponseButton = null,
+                autoAdvanceNotice = null
             )
         }
         testJob = scope.launch {
@@ -295,6 +298,7 @@ internal class PairingTestSession(
                             lastTargetSettings = acStep.targetSettings,
                             lastCommittedSettings = acStep.committedSettings,
                             lastSentButtonId = button.id,
+                            lastSentSignalKey = AcInitialTrialSignalKey.fromSignals(signals),
                             lastConfirmedSequence = null
                         )
                     }
@@ -359,13 +363,30 @@ internal class PairingTestSession(
         if (!state.canConfirmTest) return
         val modelId = state.currentRemote?.remoteId
         val result = if (responded) PairingResult.VALID else PairingResult.INVALID
+        val existingAcEntry = if (button.acAction != null && modelId != null) {
+            acTrialEntries[AcTrialKey(modelId, simulated = false)]
+        } else {
+            null
+        }
+        val matchesInitialAcGroup = if (button.acAction == null || modelId == null) {
+            true
+        } else {
+            val expectedKey = initialAcTrialSignalKey(modelId, button.id)
+            val sentKey = existingAcEntry?.lastSentSignalKey
+            when {
+                expectedKey != null && sentKey != null -> sentKey == expectedKey
+                existingAcEntry != null && modelId in initialAcSettingsByRemote ->
+                    existingAcEntry.lastBaseSettings == initialAcSettingsByRemote[modelId]
+                else -> false
+            }
+        }
         val localObs = PairingObservation(
             fingerprint = pairingFingerprint(button),
             result = result,
             sent = true,
             signalVersion = button.signalVersion()
         )
-        progress.recordConfirmedFeedback(state, button, result)
+        progress.recordConfirmedFeedback(state, button, result, matchesInitialAcGroup = matchesInitialAcGroup)
         val confirmedSeq = state.selectedCategory?.id?.let { catId ->
             state.selectedBrand?.brandIdx?.let { brandIdx ->
                 progress.progress.brands[progress.brandKey(catId, brandIdx)]?.feedbackHistory?.lastOrNull()?.sequence
@@ -373,7 +394,7 @@ internal class PairingTestSession(
         }
         if (button.acAction != null && modelId != null) {
             val key = AcTrialKey(modelId, simulated = false)
-            val existing = acTrialEntries[key]
+            val existing = existingAcEntry
             if (existing != null && existing.lastSentButtonId == button.id) {
                 acTrialEntries[key] = if (responded) {
                     existing.copy(
@@ -389,6 +410,9 @@ internal class PairingTestSession(
                 }
             }
         }
+        val hasSessionHandler = onSessionFeedbackUpdated != null &&
+            uiState.value.selectedCategory != null &&
+            uiState.value.selectedBrand != null
         uiState.update { current ->
             val allKeys = mergeModelPairingButtons(
                 current.primaryTestKey,
@@ -400,7 +424,8 @@ internal class PairingTestSession(
                 canConfirmTest = false,
                 observations = current.observations + (button.id to localObs),
                 verifiedFunctions = if (responded) current.verifiedFunctions + button.id else current.verifiedFunctions - button.id,
-                pendingNoResponseButton = if (responded) null else button,
+                pendingNoResponseButton = if (responded || hasSessionHandler) null else button,
+                autoAdvanceNotice = null,
                 acTrialState = if (button.acAction != null) {
                     displayStateFor(current.currentRemote, allKeys)
                 } else {
@@ -408,10 +433,7 @@ internal class PairingTestSession(
                 }
             )
         }
-        if (onSessionFeedbackUpdated != null &&
-            uiState.value.selectedCategory != null &&
-            uiState.value.selectedBrand != null
-        ) {
+        if (hasSessionHandler) {
             onSessionFeedbackUpdated.invoke(if (responded) null else button)
         }
     }
