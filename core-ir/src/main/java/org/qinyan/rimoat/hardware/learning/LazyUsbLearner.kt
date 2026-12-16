@@ -55,6 +55,8 @@ internal class LazyUsbLearner(
             if (disconnected.get() || !_available.value) {
                 return@withContext disconnectedFailure()
             }
+            // Close any idle keep-alive transmit session before claiming the dongle for learning.
+            UsbSessionAccess.releaseTransmitSessions()
             supervisorScope {
                 val work = async(start = CoroutineStart.LAZY) {
                     var delegate: IrLearner? = null

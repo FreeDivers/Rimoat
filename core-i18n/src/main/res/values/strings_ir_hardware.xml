@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="msg_builtin_carrier_unsupported">Built-in IR emitter does not support %1$s kHz carrier (supported: %2$s kHz)</string>
+    <string name="msg_audio_volume_too_low">Media volume is too low (%1$d%%). Raise it to at least %2$d%% to drive the audio IR transmitter.</string>
+    <string name="msg_audio_carrier_range_for_sample_rate">Audio IR carrier must be %1$s–%2$s kHz at %3$s kHz sample rate: %4$s Hz</string>
+</resources>

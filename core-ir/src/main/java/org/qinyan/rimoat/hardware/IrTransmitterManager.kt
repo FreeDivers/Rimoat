@@ -161,7 +161,10 @@ class IrTransmitterManager(
                     if (intent?.action == UsbManager.ACTION_USB_DEVICE_DETACHED) {
                         @Suppress("DEPRECATION")
                         val device = intent.getParcelableExtra<android.hardware.usb.UsbDevice>(UsbManager.EXTRA_DEVICE)
-                        usbSerialTransmitter.onDeviceDetached(device?.deviceName)
+                        val deviceName = device?.deviceName
+                        usbSerialTransmitter.onDeviceDetached(deviceName)
+                        tiqiaaTransmitter.onDeviceDetached(deviceName)
+                        elkSmartTransmitter.onDeviceDetached(deviceName)
                     }
                     scope.launch(Dispatchers.IO) { refreshHardware() }
                 }
@@ -468,6 +471,8 @@ class IrTransmitterManager(
     }
 
     fun release() {
+        tiqiaaTransmitter.closeCachedSession()
+        elkSmartTransmitter.closeCachedSession()
         audioTransmitter.release()
         if (usbPermissionsLazy.isInitialized()) {
             try { usbPermissionsLazy.value.close() } catch (_: Exception) {}

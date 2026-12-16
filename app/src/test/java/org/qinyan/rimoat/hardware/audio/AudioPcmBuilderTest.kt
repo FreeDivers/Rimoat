@@ -69,5 +69,48 @@ class AudioPcmBuilderTest {
             AudioPcmBuilder.buildStereoPcm(38000, intArrayOf(1000, -1000)))
     }
 
+    @Test
+    fun highSampleRatesSynthesizeHighFrequencyCarriersWhileKeeping48kBoundary() {
+        // Default 48 kHz preserves 44 kHz upper safety limit.
+        assertTrue(AudioPcmBuilder.buildStereoPcm(44_000, intArrayOf(1000, 1000), 48_000).isNotEmpty())
+        assertTrue(runCatching { AudioPcmBuilder.buildStereoPcm(45_000, intArrayOf(1000, 1000), 48_000) }.isFailure)
+
+        // 96 kHz and 192 kHz cleanly synthesize 45-58 kHz carriers with anti-phase differential output.
+        for (sampleRate in listOf(96_000, 192_000)) {
+            for (carrierHz in listOf(45_000, 56_000, 58_000)) {
+                val pcm = AudioPcmBuilder.buildStereoPcm(carrierHz, intArrayOf(1000, 1000), sampleRate)
+                val expectedFramesPerMs = sampleRate / 1000
+                assertEquals(expectedFramesPerMs * 2 * 2, pcm.size)
+                var nonZeroMarkSamples = 0
+                for (i in 0 until expectedFramesPerMs * 2 step 2) {
+                    val left = pcm[i].toInt()
+                    val right = pcm[i + 1].toInt()
+                    assertEquals("Anti-phase violated at $sampleRate Hz / $carrierHz Hz", -left, right)
+                    if (left != 0) nonZeroMarkSamples++
+                }
+                assertTrue("Expected non-zero mark waveform at $sampleRate Hz / $carrierHz Hz", nonZeroMarkSamples > 10)
+                for (i in expectedFramesPerMs * 2 until pcm.size step 2) {
+                    assertEquals(0.toShort(), pcm[i])
+                    assertEquals(0.toShort(), pcm[i + 1])
+                }
+                assertEquals(2L.coerceAtLeast(10L), AudioPcmBuilder.calculatePlaybackDurationMs(pcm.size, sampleRate))
+            }
+        }
+
+        // Nyquist safety margin rejects carriers too close to sampleRate even above 48 kHz.
+        assertTrue(runCatching { AudioPcmBuilder.buildStereoPcm(56_000, intArrayOf(1000, 1000), 60_000) }.isFailure)
+        assertTrue(runCatching { AudioPcmBuilder.buildStereoPcm(100_000, intArrayOf(1000, 1000), 192_000) }.isFailure)
+    }
+
+    @Test
+    fun selectSampleRateKeeps48kForStandardCarriersAndUpgradesForHighCarriers() {
+        assertEquals(48_000, AudioPcmBuilder.selectSampleRate(38_000, intArrayOf(48_000, 96_000, 192_000)))
+        assertEquals(48_000, AudioPcmBuilder.selectSampleRate(44_000, intArrayOf(48_000, 96_000)))
+        assertEquals(96_000, AudioPcmBuilder.selectSampleRate(56_000, intArrayOf(192_000, 48_000, 96_000)))
+        assertEquals(192_000, AudioPcmBuilder.selectSampleRate(58_000, intArrayOf(48_000, 192_000)))
+        assertEquals(48_000, AudioPcmBuilder.selectSampleRate(56_000, intArrayOf(44_100, 48_000)))
+        assertEquals(48_000, AudioPcmBuilder.selectSampleRate(56_000, intArrayOf()))
+    }
+
 }
 

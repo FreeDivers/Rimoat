@@ -111,21 +111,31 @@ class ElkSmartUsbTransmitterTest {
             IrSignal.Nec(0x00FE, 0x45, extended = true),
             IrSignal.Raw(patternMicros = intArrayOf(9000, -4500, 560, -560))
         )
-        for (signal in signals) {
-            val attempt = ElkSmartOpeningAttempt()
-            manager.attempts.add(attempt)
-            transmitter.transmit(signal).getOrThrow()
-            val raw = when (signal) {
-                is IrSignal.Nec -> IrProtocolEncoder.encodeNec(signal)
-                is IrSignal.Raw -> signal.copy(patternMicros = signal.patternMicros.map { kotlin.math.abs(it) }.toIntArray())
+        val attempt = ElkSmartOpeningAttempt()
+        manager.attempts.add(attempt)
+        try {
+            var expectedWriteCursor = 1 // First write is the single FC FC FC FC identification probe
+            for (signal in signals) {
+                transmitter.transmit(signal).getOrThrow()
+                val raw = when (signal) {
+                    is IrSignal.Nec -> IrProtocolEncoder.encodeNec(signal)
+                    is IrSignal.Raw -> signal.copy(patternMicros = signal.patternMicros.map { kotlin.math.abs(it) }.toIntArray())
+                }
+                val expected = ElkSmartProtocolFormatter.encode(raw.frequencyHz, raw.patternMicros)
+                val packets = attempt.writes.drop(expectedWriteCursor).map { it.second }
+                assertEquals(expected.size, packets.size)
+                expected.zip(packets).forEach { (expectedPacket, actual) -> assertArrayEquals(expectedPacket, actual) }
+                expectedWriteCursor += expected.size
+                assertFalse(attempt.transferredOnMain)
             }
-            val expected = ElkSmartProtocolFormatter.encode(raw.frequencyHz, raw.patternMicros)
-            val packets = attempt.writes.drop(1).map { it.second }
-            assertEquals(expected.size, packets.size)
-            expected.zip(packets).forEach { (expectedPacket, actual) -> assertArrayEquals(expectedPacket, actual) }
-            assertEquals(listOf(0), attempt.releases)
-            assertEquals(1, attempt.closes)
-            assertFalse(attempt.transferredOnMain)
+            assertEquals("Rapid transmits should reuse a single USB connection", 1, manager.openCalls)
+            assertEquals("ElkSmart firmware probe should only run once per kept-alive session", 1, attempt.authorizationRequests)
+            assertTrue(transmitter.hasCachedSession())
+        } finally {
+            transmitter.closeCachedSession()
         }
+        assertEquals(listOf(0), attempt.releases)
+        assertEquals(1, attempt.closes)
+        assertFalse(transmitter.hasCachedSession())
     }
 }

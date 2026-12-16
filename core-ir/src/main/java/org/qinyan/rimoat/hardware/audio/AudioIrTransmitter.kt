@@ -157,9 +157,50 @@ class AudioIrTransmitter(
         return Result.failure(TransmitRouteException(TransmitFailureReason.AUDIO_ROUTE_CHANGED))
     }
 
-    private fun isMediaOutputMuted(am: AudioManager): Boolean {
-        return am.getStreamVolume(AudioManager.STREAM_MUSIC) <= 0 ||
-            am.isStreamMute(AudioManager.STREAM_MUSIC)
+    companion object {
+        const val MIN_DRIVE_VOLUME_PERCENT: Int = 80
+    }
+
+    private fun querySupportedSampleRates(device: AudioDeviceInfo): IntArray {
+        val rates = LinkedHashSet<Int>()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            try {
+                for (profile in device.audioProfiles) {
+                    if (profile.format == AudioFormat.ENCODING_PCM_16BIT ||
+                        profile.format == AudioFormat.ENCODING_DEFAULT
+                    ) {
+                        for (rate in profile.sampleRates) {
+                            if (rate > 0) rates.add(rate)
+                        }
+                    }
+                }
+            } catch (_: Throwable) {
+            }
+        }
+        try {
+            for (rate in device.sampleRates) {
+                if (rate > 0) rates.add(rate)
+            }
+        } catch (_: Throwable) {
+        }
+        return rates.toIntArray()
+    }
+
+    private fun validateMediaVolume(am: AudioManager): Result<Unit> {
+        val currentVolume = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+        if (currentVolume <= 0 || am.isStreamMute(AudioManager.STREAM_MUSIC)) {
+            return Result.failure(IllegalStateException(AppStrings.get(R.string.msg_audio_volume_muted)))
+        }
+        val maxVolume = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        if (maxVolume > 0 && currentVolume.toLong() * 100L < maxVolume.toLong() * MIN_DRIVE_VOLUME_PERCENT.toLong()) {
+            val currentPercent = ((currentVolume.toLong() * 100L) / maxVolume.toLong()).toInt().coerceIn(0, 100)
+            return Result.failure(
+                IllegalStateException(
+                    AppStrings.get(R.string.msg_audio_volume_too_low, currentPercent, MIN_DRIVE_VOLUME_PERCENT)
+                )
+            )
+        }
+        return Result.success(Unit)
     }
 
     private class FocusHandle(
@@ -213,18 +254,23 @@ class AudioIrTransmitter(
         if (connection == null || confirmedConnection !== connection || am == null) {
             return@withContext Result.failure(invalidRoute())
         }
-        if (isMediaOutputMuted(am)) {
-            return@withContext Result.failure(IllegalStateException(AppStrings.get(R.string.msg_audio_volume_muted)))
-        }
+        validateMediaVolume(am).onFailure { return@withContext Result.failure(it) }
         val rawSignal = when (signal) {
             is IrSignal.Raw -> signal
             is IrSignal.Nec -> IrProtocolEncoder.encodeNec(signal)
         }
 
+        val supportedRates = querySupportedSampleRates(connection.device)
+        val sampleRate = AudioPcmBuilder.selectSampleRate(
+            carrierHz = rawSignal.frequencyHz,
+            supportedSampleRates = supportedRates
+        )
+
         val pcm = try {
             AudioPcmBuilder.buildStereoPcm(
                 carrierHz = rawSignal.frequencyHz,
-                patternMicros = rawSignal.patternMicros
+                patternMicros = rawSignal.patternMicros,
+                sampleRate = sampleRate
             )
         } catch (e: IllegalArgumentException) {
             return@withContext Result.failure(e)
@@ -240,7 +286,7 @@ class AudioIrTransmitter(
             .build()
 
         val format = AudioFormat.Builder()
-            .setSampleRate(AudioPcmBuilder.SAMPLE_RATE_HZ)
+            .setSampleRate(sampleRate)
             .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
             .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
             .build()
@@ -288,7 +334,7 @@ class AudioIrTransmitter(
                 return@withContext Result.failure(IllegalStateException(AppStrings.get(R.string.msg_audio_write_incomplete, written.toString(), samples.size.toString())))
             }
 
-            delay(AudioPcmBuilder.calculatePlaybackDurationMs(samples.size) + 60L)
+            delay(AudioPcmBuilder.calculatePlaybackDurationMs(samples.size, sampleRate) + 60L)
             refreshState()
             if (confirmedConnection !== connection || !track.routesTo(connection)) return@withContext rejectRoute(connection)
 
