@@ -24,6 +24,7 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.captureToImage
@@ -32,6 +33,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -322,6 +324,9 @@ class HomeShareAndApplianceTypeRoborazziTest {
                 vm.home.homeHardwareState.value.receive == HomeReceiveCapability.DemoNoHardware
         }
         compose.waitForIdle()
+        compose.onNodeWithTag("home_fab_match_remote").assertIsNotDisplayed()
+        compose.onNodeWithTag("home_fab_learn_remote").assertIsNotDisplayed()
+        compose.onAllNodesWithText(app.getString(R.string.home_action_learn_remote)).assertCountEquals(0)
 
         compose.onNodeWithTag("home_fab_toggle").performClick()
         compose.waitForIdle()
@@ -329,6 +334,19 @@ class HomeShareAndApplianceTypeRoborazziTest {
         compose.onNodeWithTag("home_fab_learn_remote").assertIsDisplayed().assertIsNotEnabled()
         compose.onAllNodesWithTag("home_fab_learn_hardware_hint", useUnmergedTree = true).assertCountEquals(0)
         captureRoot("fab_no_receiver_light")
+
+        // Closing the FAB menu via the toggle button must completely hide the disabled Learn item too.
+        compose.onNodeWithTag("home_fab_toggle").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("home_fab_match_remote").assertIsNotDisplayed()
+        compose.onNodeWithTag("home_fab_learn_remote").assertIsNotDisplayed()
+        compose.onAllNodesWithText(app.getString(R.string.home_action_learn_remote)).assertCountEquals(0)
+        captureRoot("fab_no_receiver_collapsed_light")
+
+        // Re-open FAB menu, then re-attach authorized USB learner -> Learn item immediately becomes enabled & clickable.
+        compose.onNodeWithTag("home_fab_toggle").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("home_fab_learn_remote").assertIsDisplayed().assertIsNotEnabled()
 
         // 4. Re-attach authorized USB learner -> FAB menu Learn item immediately becomes enabled & clickable.
         shadowUsb.devices[tiqiaa.deviceName] = tiqiaa
@@ -381,6 +399,8 @@ class HomeShareAndApplianceTypeRoborazziTest {
         }
         compose.waitForIdle()
         assertEquals(2f, app.resources.configuration.fontScale, 0f)
+        compose.onNodeWithTag("home_fab_match_remote").assertIsNotDisplayed()
+        compose.onNodeWithTag("home_fab_learn_remote").assertIsNotDisplayed()
 
         compose.onNodeWithTag("home_fab_toggle").performClick()
         compose.waitForIdle()
@@ -388,6 +408,11 @@ class HomeShareAndApplianceTypeRoborazziTest {
         compose.onNodeWithTag("home_fab_learn_remote").assertIsDisplayed().assertIsNotEnabled()
         compose.onAllNodesWithTag("home_fab_learn_hardware_hint", useUnmergedTree = true).assertCountEquals(0)
         captureRoot("fab_no_receiver_dark_large")
+
+        compose.onNodeWithTag("home_fab_toggle").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("home_fab_match_remote").assertIsNotDisplayed()
+        compose.onNodeWithTag("home_fab_learn_remote").assertIsNotDisplayed()
     }
 
     @Test

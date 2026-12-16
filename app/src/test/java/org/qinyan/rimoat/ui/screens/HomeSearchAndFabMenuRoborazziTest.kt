@@ -29,6 +29,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsNotSelected
@@ -171,6 +172,9 @@ class HomeSearchAndFabMenuRoborazziTest {
         compose.onNodeWithText(app.getString(R.string.app_name)).assertIsDisplayed()
         compose.onNodeWithContentDescription(app.getString(R.string.control_channel_settings)).assertIsDisplayed()
         compose.onNodeWithContentDescription(app.getString(R.string.screen_settings)).assertIsDisplayed()
+        compose.onNodeWithTag("home_fab_match_remote").assertIsNotDisplayed()
+        compose.onNodeWithTag("home_fab_learn_remote").assertIsNotDisplayed()
+        compose.onAllNodesWithText(app.getString(R.string.home_action_learn_remote)).assertCountEquals(0)
         capture("portrait_light_home")
 
         // Filter home list to TV only via cascading menu; AC disappears from home list.
@@ -228,6 +232,8 @@ class HomeSearchAndFabMenuRoborazziTest {
         compose.onNodeWithTag("home_fab_menu_scrim").performClick()
         compose.waitForIdle()
         compose.onAllNodesWithTag("home_fab_menu_scrim").assertCountEquals(0)
+        compose.onNodeWithTag("home_fab_match_remote").assertIsNotDisplayed()
+        compose.onNodeWithTag("home_fab_learn_remote").assertIsNotDisplayed()
         val restoredToolbarAfterScrim = compose.onNodeWithTag("home_floating_toolbar").fetchSemanticsNode().boundsInRoot
         assertEquals(
             "Expected floating toolbar width to restore after dismissing FAB menu via scrim",
@@ -244,6 +250,8 @@ class HomeSearchAndFabMenuRoborazziTest {
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
         compose.waitForIdle()
         compose.onAllNodesWithTag("home_fab_menu_scrim").assertCountEquals(0)
+        compose.onNodeWithTag("home_fab_match_remote").assertIsNotDisplayed()
+        compose.onNodeWithTag("home_fab_learn_remote").assertIsNotDisplayed()
         val restoredToolbarAfterBack = compose.onNodeWithTag("home_floating_toolbar").fetchSemanticsNode().boundsInRoot
         assertEquals(
             "Expected floating toolbar width to restore after dismissing FAB menu via Back",
@@ -262,9 +270,16 @@ class HomeSearchAndFabMenuRoborazziTest {
         compose.waitForIdle()
         compose.onNodeWithTag("home_fab_learn_remote").assertIsDisplayed().assertIsNotEnabled()
         compose.onAllNodesWithTag("home_fab_learn_hardware_hint", useUnmergedTree = true).assertCountEquals(0)
-        assertEquals(0, learnClicks)
-        compose.onNodeWithTag("home_fab_menu_scrim").performClick()
+        compose.onNodeWithTag("home_fab_learn_remote").performClick()
         compose.waitForIdle()
+        assertEquals(0, learnClicks)
+        compose.onNodeWithTag("home_fab_learn_remote").assertIsDisplayed()
+        compose.onNodeWithTag("home_fab_toggle").performClick()
+        compose.waitForIdle()
+        compose.onAllNodesWithTag("home_fab_menu_scrim").assertCountEquals(0)
+        compose.onNodeWithTag("home_fab_match_remote").assertIsNotDisplayed()
+        compose.onNodeWithTag("home_fab_learn_remote").assertIsNotDisplayed()
+        compose.onAllNodesWithText(app.getString(R.string.home_action_learn_remote)).assertCountEquals(0)
 
         compose.onNodeWithContentDescription(app.getString(R.string.screen_settings)).performClick()
         assertEquals(1, settingsClicks)
@@ -380,6 +395,8 @@ class HomeSearchAndFabMenuRoborazziTest {
         compose.onNodeWithTag("home_search_bar").assertIsDisplayed()
         compose.onAllNodesWithTag("two_pane_primary").assertCountEquals(0)
         compose.onNodeWithTag("home_fab_toggle").assertIsDisplayed()
+        compose.onNodeWithTag("home_fab_match_remote").assertIsNotDisplayed()
+        compose.onNodeWithTag("home_fab_learn_remote").assertIsNotDisplayed()
         capture("landscape_dark_home")
 
         compose.onNodeWithTag("home_results").performScrollToIndex(profiles.lastIndex)
