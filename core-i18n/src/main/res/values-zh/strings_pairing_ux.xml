@@ -27,4 +27,7 @@
     <string name="pairing_all_unresponsive_title">试了一圈都没反应？</string>
     <string name="pairing_all_unresponsive_message">把发射口对准电器再靠近一点，换别的按键继续试，或者清空记录从头来过。</string>
     <string name="pairing_action_continue_trying">继续手动试</string>
+    <string name="pairing_action_auto_sweep">自动轮播</string>
+    <string name="pairing_action_stop_auto_sweep">停止轮播</string>
+    <string name="pairing_auto_sweep_hint">正在轮流发「%1$s」，有反应就点停止或「有反应」</string>
 </resources>

@@ -40,6 +40,8 @@ class PairingModelSelection(
 
     private var loadJob: Job? = null
     private var loadEpoch = 0
+    private var backgroundIndexJob: Job? = null
+    private var backgroundIndexGeneration = 0
     private val isSwitchingModel: Boolean get() = pendingModelIndex != null
     private val isSelectingBrand: Boolean get() = pendingBrandKey != null
     val busy: Boolean get() = isSwitchingModel || isSelectingBrand
@@ -62,10 +64,21 @@ class PairingModelSelection(
     }
 
     fun cancelLoad() {
+        cancelBackgroundIndex()
+        cancelForegroundLoad()
+    }
+
+    private fun cancelForegroundLoad() {
         loadEpoch++
         loadJob?.cancel()
         loadJob = null
         finishLoading()
+    }
+
+    private fun cancelBackgroundIndex() {
+        backgroundIndexGeneration++
+        backgroundIndexJob?.cancel()
+        backgroundIndexJob = null
     }
 
     private fun finishLoading() {
@@ -75,8 +88,12 @@ class PairingModelSelection(
         pendingBrandKey = null
     }
 
-    private fun beginLoading(): Int {
-        cancelLoad()
+    private fun beginLoading(cancelBackground: Boolean = true): Int {
+        if (cancelBackground) {
+            cancelLoad()
+        } else {
+            cancelForegroundLoad()
+        }
         val epoch = loadEpoch
         if (uiState.value.error != null || uiState.value.errorAction != null) {
             uiState.update { it.copy(error = null, errorAction = null) }
@@ -88,6 +105,75 @@ class PairingModelSelection(
             }
         }
         return epoch
+    }
+
+    private fun startProgressiveIndexing(
+        categoryId: Int,
+        brandIdx: Int,
+        remotes: List<IrRemoteModel>
+    ) {
+        if (!modelCache.hasUnindexedCandidates(remotes)) return
+        cancelBackgroundIndex()
+        val indexGen = backgroundIndexGeneration
+        backgroundIndexJob = scope.launch {
+            try {
+                modelCache.indexRemaining(remotes) {
+                    if (indexGen != backgroundIndexGeneration) return@indexRemaining
+                    refreshSessionAfterProgressiveIndex(categoryId, brandIdx)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Progressive indexing is best-effort; never interrupt active pairing.
+            }
+        }
+    }
+
+    private fun refreshSessionAfterProgressiveIndex(categoryId: Int, brandIdx: Int) {
+        uiState.update { state ->
+            if (state.selectedCategory?.id != categoryId ||
+                state.selectedBrand?.brandIdx != brandIdx ||
+                (state.step != AddRemoteStep.WIZARD && state.step != AddRemoteStep.CONFIRM)
+            ) {
+                return@update state
+            }
+            val currentModel = state.currentRemote ?: return@update state
+            val allKeys = mergeModelPairingButtons(
+                state.primaryTestKey,
+                state.secondaryTestKey,
+                state.allPreviewButtons
+            )
+            val eval = progressStore.evaluateSession(
+                categoryId = categoryId,
+                brandIdx = brandIdx,
+                remotes = state.remotes,
+                currentRemoteId = currentModel.remoteId,
+                currentButtons = allKeys,
+                loadedButtonsByRemote = modelCache.loadedButtons,
+                signalGroupsByRemote = modelCache.allSignalGroups
+            )
+            // Keep the button currently on stage steady while the user hasn't interacted yet.
+            val stabilizedFocus = state.focusedKeyId ?: if (
+                !state.isSendingTest && !state.canConfirmTest && state.observations.isEmpty()
+            ) {
+                activePairingStageButton(state)?.id
+            } else {
+                null
+            }
+            state.copy(
+                verifiedFunctions = eval.verifiedFunctions,
+                observations = eval.observations,
+                distinguishingKeys = eval.distinguishingKeys.toSet(),
+                recommendedKeyId = eval.recommendedKeyId,
+                activeCandidateIds = eval.activeCandidateIds,
+                candidateMatchCounts = eval.candidateMatchCounts,
+                candidateMismatchCounts = eval.candidateMismatchCounts,
+                candidateStatus = eval.candidateStatus,
+                canUndoFeedback = eval.canUndoFeedback,
+                canRestoreCandidates = eval.canRestoreCandidates,
+                focusedKeyId = stabilizedFocus
+            )
+        }
     }
 
     private fun loadFailed(error: Exception, retry: () -> Unit) {
@@ -324,6 +410,7 @@ class PairingModelSelection(
                         errorAction = null
                     )
                 }
+                startProgressiveIndexing(category.id, brand.brandIdx, remotes)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -405,6 +492,7 @@ class PairingModelSelection(
                         errorAction = null
                     )
                 }
+                startProgressiveIndexing(category.id, brand.brandIdx, remotes)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -596,7 +684,7 @@ class PairingModelSelection(
         checkpoint()
         clearFeedback()
         modelCache[model.remoteId]?.let { cached ->
-            cancelLoad()
+            cancelForegroundLoad()
             applyPreparedModel(
                 newIndex,
                 model,
@@ -607,7 +695,7 @@ class PairingModelSelection(
             return
         }
 
-        val epoch = beginLoading()
+        val epoch = beginLoading(cancelBackground = false)
         pendingModelIndex = newIndex
         loadJob = scope.launch {
             try {

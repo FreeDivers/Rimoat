@@ -52,7 +52,6 @@ import org.junit.rules.ErrorCollector
 import org.junit.runner.RunWith
 import org.qinyan.rimoat.AppNavigator
 import org.qinyan.rimoat.AppScreen
-import org.qinyan.rimoat.CardFlightController
 import org.qinyan.rimoat.IrRemoteApplication
 import org.qinyan.rimoat.MainActivity
 import org.qinyan.rimoat.MainEntryPoint
@@ -604,7 +603,7 @@ class ColdStartLastRemoteRoborazziTest {
                 assertFalse(repo1.isLoaded.value)
                 val stack1 = mutableListOf<NavKey>(AppScreen.RemoteList)
                 val nav1 = AppNavigator(
-                    stack1, repo1, ResultEventBus(), NavigationLeaveCoordinator(), CardFlightController(app)
+                    stack1, repo1, ResultEventBus(), NavigationLeaveCoordinator()
                 )
                 val openJob1 = async(start = CoroutineStart.UNDISPATCHED) { nav1.openColdStartLastUsedRemote() }
                 assertFalse(openJob1.isCompleted)
@@ -629,7 +628,7 @@ class ColdStartLastRemoteRoborazziTest {
             try {
                 val stack2 = mutableListOf<NavKey>(AppScreen.RemoteList)
                 val nav2 = AppNavigator(
-                    stack2, repo2, ResultEventBus(), NavigationLeaveCoordinator(), CardFlightController(app)
+                    stack2, repo2, ResultEventBus(), NavigationLeaveCoordinator()
                 )
                 val openJob2 = async(start = CoroutineStart.UNDISPATCHED) { nav2.openColdStartLastUsedRemote() }
                 nav2.pushScreen(AppScreen.Settings)
@@ -654,7 +653,7 @@ class ColdStartLastRemoteRoborazziTest {
             try {
                 val stack3 = mutableListOf<NavKey>(AppScreen.RemoteList)
                 val nav3 = AppNavigator(
-                    stack3, repo3, ResultEventBus(), NavigationLeaveCoordinator(), CardFlightController(app)
+                    stack3, repo3, ResultEventBus(), NavigationLeaveCoordinator()
                 )
                 var stillEligible = true
                 val openJob3 = async(start = CoroutineStart.UNDISPATCHED) {

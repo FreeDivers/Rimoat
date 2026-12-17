@@ -14,8 +14,7 @@ internal class AppNavigator(
     private val backStack: MutableList<NavKey>,
     private val repository: RemoteRepository,
     private val resultBus: ResultEventBus,
-    private val leaveCoordinator: NavigationLeaveCoordinator,
-    private val cardFlight: CardFlightController
+    private val leaveCoordinator: NavigationLeaveCoordinator
 ) {
     private var searchHandoffArmed = false
     var searchHandoffTarget by mutableStateOf<AppScreen?>(null)
@@ -41,16 +40,6 @@ internal class AppNavigator(
         }
     }
 
-    private fun returnToHome(runPopCleanup: Boolean = true) {
-        searchHandoffArmed = false
-        searchHandoffTarget = null
-        val poppedKeys = backStack.drop(1).reversed()
-        AppBackStackOperations.returnToRoot(backStack)
-        if (runPopCleanup) {
-            poppedKeys.forEach(leaveCoordinator::onEntryPopped)
-        }
-    }
-
     private fun applyExternalDestination(destination: AppScreen) {
         searchHandoffArmed = false
         searchHandoffTarget = null
@@ -68,16 +57,15 @@ internal class AppNavigator(
         poppedKeys.forEach(leaveCoordinator::onEntryPopped)
     }
 
-    fun completeRemoteCreation(
-        profile: RemoteProfile,
-        startBounds: androidx.compose.ui.geometry.Rect? = null,
-        brandLabel: String? = null
-    ) {
+    fun completeRemoteCreation(profile: RemoteProfile) {
         resultBus.sendResult<HomeNavigationEvent>(HomeNavigationEvent.RemoteCreated(profile))
-        if (startBounds != null) {
-            cardFlight.startFlight(profile, startBounds, brandLabel)
-        }
-        returnToHome(runPopCleanup = false)
+        searchHandoffArmed = false
+        searchHandoffTarget = null
+        val target = AppScreen.RemoteControl(profile.id)
+        val previousTop = backStack.lastOrNull()
+        val poppedKeys = if (previousTop != target) backStack.drop(1).reversed() else emptyList()
+        AppBackStackOperations.replaceWithExternalDestination(backStack, target)
+        poppedKeys.forEach(leaveCoordinator::onEntryPopped)
     }
 
     suspend fun openExternal(destination: AppScreen) {

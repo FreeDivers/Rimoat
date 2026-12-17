@@ -47,7 +47,9 @@ class PairingTestSession(
         val lastCommittedSettings: AcSettings,
         val lastSentButtonId: String?,
         val lastSentSignalKey: AcInitialTrialSignalKey? = null,
-        val lastConfirmedSequence: Long? = null
+        val lastConfirmedSequence: Long? = null,
+        val hasRealTestedState: Boolean = false,
+        val lastBaseHasRealTestedState: Boolean = false
     )
 
     private var testJob: Job? = null
@@ -127,13 +129,15 @@ class PairingTestSession(
                 status = entry.status,
                 simulated = simulated,
                 lastAction = entry.lastAction,
-                lastTargetSettings = entry.lastTargetSettings
+                lastTargetSettings = entry.lastTargetSettings,
+                hasRealTestedState = !simulated && entry.hasRealTestedState
             )
         } else {
             AcTrialDisplayState(
                 settings = initial,
                 status = AcTrialStatus.INITIAL,
-                simulated = simulated
+                simulated = simulated,
+                hasRealTestedState = false
             )
         }
     }
@@ -160,7 +164,8 @@ class PairingTestSession(
             acTrialEntries[key] = existing.copy(
                 settings = existing.lastCommittedSettings,
                 status = AcTrialStatus.SENT_UNCONFIRMED,
-                lastConfirmedSequence = null
+                lastConfirmedSequence = null,
+                hasRealTestedState = true
             )
         }
         syncAcTrialDisplayForCurrentModel()
@@ -291,16 +296,20 @@ class PairingTestSession(
                     testPressCounts[countKey] = (index + 1) and 1
                     if (acStep != null) {
                         val entryKey = AcTrialKey(modelId, receipt.simulated)
+                        val prevHasReal = !receipt.simulated && acTrialEntries[entryKey]?.hasRealTestedState == true
+                        val committedSettings = acStep.committedSettings
                         acTrialEntries[entryKey] = AcTrialEntry(
-                            settings = acStep.committedSettings,
+                            settings = committedSettings,
                             status = if (receipt.simulated) AcTrialStatus.SIMULATED else AcTrialStatus.SENT_UNCONFIRMED,
                             lastAction = acStep.action,
                             lastBaseSettings = acStep.baseSettings,
                             lastTargetSettings = acStep.targetSettings,
-                            lastCommittedSettings = acStep.committedSettings,
+                            lastCommittedSettings = committedSettings,
                             lastSentButtonId = button.id,
                             lastSentSignalKey = AcInitialTrialSignalKey.fromSignals(signals),
-                            lastConfirmedSequence = null
+                            lastConfirmedSequence = null,
+                            hasRealTestedState = !receipt.simulated,
+                            lastBaseHasRealTestedState = prevHasReal
                         )
                     }
                     val prior = uiState.value.observations[button.id]?.takeIf { it.fingerprint == pairingFingerprint(button) }
@@ -400,13 +409,15 @@ class PairingTestSession(
                 acTrialEntries[key] = if (responded) {
                     existing.copy(
                         status = AcTrialStatus.CONFIRMED_EFFECTIVE,
-                        lastConfirmedSequence = confirmedSeq
+                        lastConfirmedSequence = confirmedSeq,
+                        hasRealTestedState = true
                     )
                 } else {
                     existing.copy(
                         settings = existing.lastBaseSettings.copy(counter = existing.settings.counter),
                         status = AcTrialStatus.NO_RESPONSE,
-                        lastConfirmedSequence = confirmedSeq
+                        lastConfirmedSequence = confirmedSeq,
+                        hasRealTestedState = existing.lastBaseHasRealTestedState
                     )
                 }
             }
@@ -457,7 +468,8 @@ class PairingTestSession(
                         AcTrialStatus.CONFIRMED_EFFECTIVE
                     } else {
                         AcTrialStatus.INITIAL
-                    }
+                    },
+                    hasRealTestedState = existing.lastBaseHasRealTestedState
                 )
             }
         }

@@ -5,6 +5,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
 import org.qinyan.rimoat.data.RemoteButton
 import org.qinyan.rimoat.data.db.AcTrialStepResult
 import org.qinyan.rimoat.data.db.IrCatalog
@@ -26,10 +27,21 @@ class PairingModelCache(private val irDbRepository: IrCatalog) {
     private val preparedModels = mutableMapOf<String, PreparedModelData>()
     private val profileButtonsCache = mutableMapOf<String, List<RemoteButton>?>()
     private val acInitialTrialSignalsCache = mutableMapOf<String, Map<String, AcInitialTrialSignalKey>>()
+    private val inFlightRemoteIds = mutableSetOf<String>()
+    private var trackedRemoteIds: List<String> = emptyList()
+    private var hasIndexableSignals = false
     private var signalGroups: Map<String, Map<String, PairingSignalGroup>> = emptyMap()
+    private var signalGroupsDirty = false
+    private var generation = 0L
 
     val allSignalGroups: Map<String, Map<String, PairingSignalGroup>>
-        get() = signalGroups
+        get() {
+            if (signalGroupsDirty) {
+                signalGroups = buildSignalGroupsSnapshot(trackedRemoteIds, profileButtonsCache, acInitialTrialSignalsCache)
+                signalGroupsDirty = false
+            }
+            return signalGroups
+        }
 
     val loadedButtons: Map<String, List<RemoteButton>?>
         get() = profileButtonsCache
@@ -39,27 +51,143 @@ class PairingModelCache(private val irDbRepository: IrCatalog) {
 
     operator fun get(remoteId: String) = preparedModels[remoteId]
 
+    fun hasUnindexedCandidates(remotes: List<IrRemoteModel>): Boolean =
+        hasIndexableSignals &&
+            remotes.size > EAGER_INDEX_THRESHOLD &&
+            remotes.any { it.remoteId !in profileButtonsCache }
+
     suspend fun prepare(model: IrRemoteModel, remotes: List<IrRemoteModel>): PreparedModelData {
         preparedModels[model.remoteId]?.let { return it }
+        val startGen = generation
         val (primary, secondary) = irDbRepository.getTestKeysForRemote(model.remoteId)
         currentCoroutineContext().ensureActive()
         val cached = profileButtonsCache[model.remoteId]
-        val keys = cached ?: irDbRepository.buildRemoteProfile(model).buttons
-        currentCoroutineContext().ensureActive()
-        if (remotes.size > 1 && (signalGroups.isEmpty() || cached == null) && keys.any { it.isIndexablePairingKey() }) {
-            indexSignals(remotes, model.remoteId, keys)
+        val keys = if (cached != null) {
+            cached
         } else {
-            profileButtonsCache[model.remoteId] = keys
+            inFlightRemoteIds += model.remoteId
+            try {
+                irDbRepository.buildRemoteProfile(model).buttons
+            } finally {
+                inFlightRemoteIds -= model.remoteId
+            }
         }
-        val groups = signalGroups[model.remoteId].orEmpty()
-        return PreparedModelData(primary, secondary, keys, groups).also { preparedModels[model.remoteId] = it }
+        currentCoroutineContext().ensureActive()
+        if (startGen != generation) {
+            return PreparedModelData(primary, secondary, keys, emptyMap())
+        }
+
+        val remoteIds = remotes.map { it.remoteId }
+        if (trackedRemoteIds != remoteIds) {
+            trackedRemoteIds = remoteIds
+            signalGroupsDirty = true
+        }
+        val hasIndexableKeys = keys.any { it.isIndexablePairingKey() }
+        if (hasIndexableKeys) {
+            hasIndexableSignals = true
+        }
+
+        if (remotes.size in 2..EAGER_INDEX_THRESHOLD && (signalGroups.isEmpty() || cached == null) && hasIndexableKeys) {
+            indexCandidates(
+                remotes = remotes,
+                batch = remotes,
+                selectedId = model.remoteId,
+                selectedKeys = keys,
+                expectedGen = startGen
+            )
+        } else {
+            val newlyLoaded = cached == null
+            profileButtonsCache[model.remoteId] = keys
+            if (remotes.size > 1 && hasIndexableKeys) {
+                if (model.remoteId !in acInitialTrialSignalsCache && keys.any { it.isAcInitialTrialPairingKey() }) {
+                    val acMap = withContext(Dispatchers.Default) {
+                        collectAcInitialTrialSignals(model, keys)
+                    }
+                    currentCoroutineContext().ensureActive()
+                    if (startGen != generation) {
+                        return PreparedModelData(primary, secondary, keys, emptyMap())
+                    }
+                    acInitialTrialSignalsCache[model.remoteId] = acMap
+                }
+                if (newlyLoaded || signalGroups.isEmpty()) {
+                    signalGroupsDirty = true
+                    refreshPreparedModelGroups(allSignalGroups)
+                }
+            }
+        }
+
+        val groups = if (remotes.size > 1 && hasIndexableKeys) {
+            allSignalGroups[model.remoteId].orEmpty()
+        } else {
+            emptyMap()
+        }
+        return PreparedModelData(primary, secondary, keys, groups).also {
+            if (startGen == generation) {
+                preparedModels[model.remoteId] = it
+            }
+        }
+    }
+
+    /**
+     * Loads up to [batchSize] unindexed candidates on [Dispatchers.Default] and refreshes
+     * signal groups incrementally. Returns true if any candidate was indexed in this pass.
+     */
+    suspend fun indexNextBatch(
+        remotes: List<IrRemoteModel>,
+        batchSize: Int = PROGRESSIVE_BATCH_SIZE
+    ): Boolean {
+        if (remotes.size <= 1 || batchSize <= 0) return false
+        val startGen = generation
+        val pending = remotes
+            .filter { it.remoteId !in profileButtonsCache && it.remoteId !in inFlightRemoteIds }
+            .take(batchSize)
+        if (pending.isEmpty()) return false
+        return indexCandidates(
+            remotes = remotes,
+            batch = pending,
+            selectedId = null,
+            selectedKeys = null,
+            expectedGen = startGen
+        )
+    }
+
+    /** Progressively indexes all remaining candidates in small batches, yielding between batches. */
+    suspend fun indexRemaining(
+        remotes: List<IrRemoteModel>,
+        batchSize: Int = PROGRESSIVE_BATCH_SIZE,
+        onBatchIndexed: (suspend () -> Unit)? = null
+    ) {
+        if (remotes.size <= 1) return
+        val startGen = generation
+        while (startGen == generation) {
+            currentCoroutineContext().ensureActive()
+            val progressed = indexNextBatch(remotes, batchSize)
+            if (!progressed || startGen != generation) break
+            onBatchIndexed?.invoke()
+            yield()
+        }
     }
 
     fun clear() {
+        generation++
         preparedModels.clear()
         profileButtonsCache.clear()
         acInitialTrialSignalsCache.clear()
+        inFlightRemoteIds.clear()
+        trackedRemoteIds = emptyList()
+        hasIndexableSignals = false
         signalGroups = emptyMap()
+        signalGroupsDirty = false
+    }
+
+    private fun refreshPreparedModelGroups(updated: Map<String, Map<String, PairingSignalGroup>>) {
+        for (id in preparedModels.keys.toList()) {
+            val existing = preparedModels[id] ?: continue
+            val refreshedGroups = updated[id].orEmpty()
+            if (existing.signalGroups != refreshedGroups) {
+                preparedModels[id] = existing.copy(signalGroups = refreshedGroups)
+            }
+        }
     }
 
     private suspend fun collectAcInitialTrialSignals(
@@ -101,16 +229,41 @@ class PairingModelCache(private val irDbRepository: IrCatalog) {
         return perButton
     }
 
-    private suspend fun indexSignals(remotes: List<IrRemoteModel>, selected: String, keys: List<RemoteButton>) {
-        // Work on an isolated snapshot. A cancelled brand load must never populate its successor.
-        val loaded = profileButtonsCache.toMutableMap()
-        val acSignals = acInitialTrialSignalsCache.toMutableMap()
-        loaded[selected] = keys
-        val groups = withContext(Dispatchers.Default) {
-            for (remote in remotes) {
+    private fun buildSignalGroupsSnapshot(
+        remoteIds: List<String>,
+        loaded: Map<String, List<RemoteButton>?>,
+        acSignals: Map<String, Map<String, AcInitialTrialSignalKey>>
+    ): Map<String, Map<String, PairingSignalGroup>> {
+        if (remoteIds.size <= 1) return emptyMap()
+        val candidates = LinkedHashMap<String, List<RemoteButton>?>(remoteIds.size)
+        for (id in remoteIds) {
+            candidates[id] = loaded[id]
+        }
+        return groupPairingSignals(candidates, acSignals)
+    }
+
+    private suspend fun indexCandidates(
+        remotes: List<IrRemoteModel>,
+        batch: List<IrRemoteModel>,
+        selectedId: String?,
+        selectedKeys: List<RemoteButton>?,
+        expectedGen: Long
+    ): Boolean {
+        // Work on isolated snapshots. A cancelled or superseded brand load must never populate its successor.
+        val existingLoaded = profileButtonsCache.toMutableMap()
+        val existingAc = acInitialTrialSignalsCache.toMutableMap()
+        if (selectedId != null && selectedKeys != null) {
+            existingLoaded[selectedId] = selectedKeys
+        }
+        val remoteIds = remotes.map { it.remoteId }
+        val newlyLoadedButtons = LinkedHashMap<String, List<RemoteButton>?>()
+        val newlyLoadedAc = LinkedHashMap<String, Map<String, AcInitialTrialSignalKey>>()
+
+        val computedGroups = withContext(Dispatchers.Default) {
+            for (remote in batch) {
                 ensureActive()
-                val buttons = if (remote.remoteId in loaded) {
-                    loaded[remote.remoteId]
+                val buttons = if (remote.remoteId in existingLoaded) {
+                    existingLoaded[remote.remoteId]
                 } else {
                     try {
                         irDbRepository.buildRemoteProfile(remote).buttons
@@ -119,18 +272,49 @@ class PairingModelCache(private val irDbRepository: IrCatalog) {
                     } catch (_: Exception) {
                         // The selected profile can still be tested if another candidate failed to load.
                         null
-                    }.also { loaded[remote.remoteId] = it }
+                    }.also {
+                        existingLoaded[remote.remoteId] = it
+                        newlyLoadedButtons[remote.remoteId] = it
+                    }
                 }
-                if (buttons != null && remote.remoteId !in acSignals && buttons.any { it.isAcInitialTrialPairingKey() }) {
-                    acSignals[remote.remoteId] = collectAcInitialTrialSignals(remote, buttons)
+                if (buttons != null && remote.remoteId !in existingAc && buttons.any { it.isAcInitialTrialPairingKey() }) {
+                    val acMap = collectAcInitialTrialSignals(remote, buttons)
+                    existingAc[remote.remoteId] = acMap
+                    newlyLoadedAc[remote.remoteId] = acMap
                 }
             }
             ensureActive()
-            groupPairingSignals(loaded, acSignals)
+            buildSignalGroupsSnapshot(remoteIds, existingLoaded, existingAc)
         }
-        profileButtonsCache.putAll(loaded)
-        acInitialTrialSignalsCache.putAll(acSignals)
-        signalGroups = groups
-        preparedModels.clear()
+
+        if (expectedGen != generation) return false
+
+        trackedRemoteIds = remoteIds
+        if (selectedId != null && selectedKeys != null) {
+            profileButtonsCache[selectedId] = selectedKeys
+        }
+        for ((id, buttons) in newlyLoadedButtons) {
+            if (profileButtonsCache[id] == null) {
+                profileButtonsCache[id] = buttons
+            }
+        }
+        acInitialTrialSignalsCache.putAll(newlyLoadedAc)
+        // Recompute only if an on-demand prepare concurrently added a profile while this batch was suspended.
+        signalGroups = if (profileButtonsCache.keys != existingLoaded.keys ||
+            profileButtonsCache.any { (id, btns) -> btns != null && existingLoaded[id] == null }
+        ) {
+            buildSignalGroupsSnapshot(remoteIds, profileButtonsCache, acInitialTrialSignalsCache)
+        } else {
+            computedGroups
+        }
+        signalGroupsDirty = false
+        refreshPreparedModelGroups(signalGroups)
+        return true
+    }
+
+    companion object {
+        /** Brands at or below this count index synchronously; larger brands load on demand and index progressively. */
+        const val EAGER_INDEX_THRESHOLD = 12
+        const val PROGRESSIVE_BATCH_SIZE = 12
     }
 }

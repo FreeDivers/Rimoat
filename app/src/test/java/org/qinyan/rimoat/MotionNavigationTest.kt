@@ -159,6 +159,7 @@ class MotionNavigationTest {
     @Test fun inFlightSaveOrTransmissionCannotPreviewAnUnreachableDestination() {
         assertNull(AddRemoteUiState(step = AddRemoteStep.CONFIRM, isSaving = true).backPreview())
         assertNull(AddRemoteUiState(step = AddRemoteStep.WIZARD, isSendingTest = true).backPreview())
+        assertNull(AddRemoteUiState(step = AddRemoteStep.WIZARD, isAutoSweeping = true).backPreview())
         assertNull(CustomRemoteWizardUiState(step = WizardStep.REVIEW, isSaving = true).backPreview())
         assertNull(CustomRemoteWizardUiState(step = WizardStep.LEARNING, isRestoring = true).backPreview())
     }

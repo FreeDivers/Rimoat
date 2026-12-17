@@ -3,7 +3,6 @@ package org.qinyan.rimoat.ui.screens
 import org.qinyan.rimoat.testing.attachTestReceiver
 import org.qinyan.rimoat.i18n.R
 import android.app.Application
-import android.provider.Settings
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
@@ -16,6 +15,7 @@ import androidx.compose.ui.platform.LocalSoundEffect
 import androidx.compose.ui.platform.SoundEffect
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
@@ -81,9 +81,11 @@ import org.qinyan.rimoat.data.db.IrCatalog
 import org.qinyan.rimoat.data.db.IrCategory
 import org.qinyan.rimoat.data.db.IrRemoteModel
 import org.qinyan.rimoat.hardware.IrTransmitterManager
+import org.qinyan.rimoat.hardware.TransmissionReceipt
 import org.qinyan.rimoat.i18n.AppStrings
 import org.qinyan.rimoat.i18n.UiText
 import org.qinyan.rimoat.i18n.displayText
+import org.qinyan.rimoat.i18n.localizedButtonLabel
 import org.qinyan.rimoat.testing.collectScreenshotDifference
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 import org.qinyan.rimoat.ui.theme.IrRemoteTheme
@@ -525,6 +527,126 @@ class ConfirmRemoteInteractionRoborazziTest {
         compose.onNodeWithText(app.getString(R.string.screen_save)).performScrollTo().performClick()
         assertEquals(1, saves)
     }
+
+    @Test
+    fun codeMatchingWizardShowsAutoSkipHintUndoAndAutoSweepToggle() {
+        AppStrings.initialize(app)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val repository = RemoteRepository(app, scope)
+        val transmitter = IrTransmitterManager(app, scope)
+        val category = IrCategory(1, "电视", "TV", "tv")
+        val brand = IrBrand(1, "索尼", "Sony", "suoni", 3)
+        val models = listOf(
+            IrRemoteModel("tv_1", 1, "电视", 1, "索尼", "Sony", 1, "方案1", 2),
+            IrRemoteModel("tv_2", 1, "电视", 1, "索尼", "Sony", 2, "方案2", 2),
+            IrRemoteModel("tv_3", 1, "电视", 1, "索尼", "Sony", 3, "方案3", 2)
+        )
+        fun buttonsFor(id: String) = listOf(
+            RemoteButton(
+                id = "${id}_power",
+                label = "电源",
+                key = ButtonKey.POWER,
+                iconName = "power",
+                rawPattern = listOf(9000, 4500, if (id == "tv_3") 620 else 560)
+            ),
+            RemoteButton(
+                id = "${id}_mute",
+                label = "静音",
+                key = ButtonKey.MUTE,
+                iconName = "mute",
+                rawPattern = listOf(9000, 4500, 580)
+            )
+        )
+        val catalog = object : IrCatalog {
+            override suspend fun getCategories() = listOf(category)
+            override suspend fun getCategoriesForBrand(brandIdx: Int) = listOf(category)
+            override suspend fun getBrandsForCategory(categoryId: Int, searchQuery: String) = listOf(brand)
+            override suspend fun getRemotesForBrand(categoryId: Int, brandIdx: Int) = models
+            override suspend fun getTestKeysForRemote(remoteId: String) = buttonsFor(remoteId).let { it[0] to it[1] }
+            override suspend fun buildRemoteProfile(model: IrRemoteModel, customName: String?) = RemoteProfile(
+                id = model.remoteId,
+                name = customName ?: model.modelName,
+                category = DeviceCategory.TV,
+                buttons = buttonsFor(model.remoteId)
+            )
+        }
+        val store = ViewModelStore()
+        val vm = AddRemoteViewModel(
+            irDbRepository = catalog,
+            remoteRepository = repository,
+            transmitterManager = transmitter,
+            initialBrand = brand,
+            autoSweepIntervalMs = 5_000L
+        ) { _, _ -> Result.success(TransmissionReceipt(simulated = false)) }.also { store.put("wizard_ux", it) }
+
+        try {
+            compose.setContent {
+                IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                    AddRemoteScreen(viewModel = vm, onBack = {}, onRemoteCreated = {})
+                }
+            }
+            compose.waitUntil(5_000) {
+                Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                vm.uiState.value.step == AddRemoteStep.WIZARD && !vm.uiState.value.isLoading
+            }
+            compose.waitForIdle()
+            compose.onNodeWithTag("pairing_auto_sweep_toggle").assertIsDisplayed().assertIsEnabled()
+            compose.onAllNodesWithTag("pairing_undo_feedback_button").assertCountEquals(0)
+            compose.onAllNodesWithTag("pairing_auto_advance_hint").assertCountEquals(0)
+
+            // 1. Test Power -> No response -> skips BOTH tv_1 and tv_2 (equivalent signal) -> lands on tv_3 with hint + Undo.
+            val powerLabel = localizedButtonLabel(buttonsFor("tv_1").first(), app)
+            compose.onNodeWithContentDescription(powerLabel).performClick()
+            compose.waitUntil(5_000) {
+                Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                vm.uiState.value.canConfirmTest && !vm.uiState.value.isSendingTest
+            }
+            compose.onNodeWithText(app.getString(R.string.screen_no_response)).performClick()
+            compose.waitUntil(5_000) {
+                Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                vm.uiState.value.currentRemote?.remoteId == "tv_3" && !vm.uiState.value.isLoading
+            }
+            compose.waitForIdle()
+            compose.onNodeWithTag("pairing_auto_advance_hint").assertIsDisplayed()
+            compose.onNodeWithText(
+                app.resources.getQuantityString(R.plurals.pairing_auto_advanced_notice, 2, 2)
+            ).assertIsDisplayed()
+            compose.onNodeWithTag("pairing_undo_feedback_button").assertIsDisplayed().assertIsEnabled()
+            capture("pairing_auto_skip_undo")
+
+            // 2. Tap Undo -> restores all 3 candidates and returns cleanly to tv_1.
+            compose.onNodeWithTag("pairing_undo_feedback_button").performClick()
+            compose.waitUntil(5_000) {
+                Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                vm.uiState.value.currentRemote?.remoteId == "tv_1" && !vm.uiState.value.canUndoFeedback
+            }
+            compose.waitForIdle()
+            assertEquals(setOf("tv_1", "tv_2", "tv_3"), vm.uiState.value.activeCandidateIds)
+            compose.onAllNodesWithTag("pairing_auto_advance_hint").assertCountEquals(0)
+            compose.onAllNodesWithTag("pairing_undo_feedback_button").assertCountEquals(0)
+
+            // 3. Enable Auto-sweep -> shows active sweep hint and Stop label; tapping again stops immediately.
+            compose.onNodeWithTag("pairing_auto_sweep_toggle").performClick()
+            compose.waitUntil(5_000) {
+                Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                vm.uiState.value.isAutoSweeping && vm.uiState.value.canConfirmTest
+            }
+            compose.waitForIdle()
+            compose.onNodeWithTag("pairing_auto_sweep_hint").assertIsDisplayed()
+            compose.onNodeWithText(app.getString(R.string.pairing_action_stop_auto_sweep)).assertIsDisplayed()
+            capture("pairing_auto_sweep_active")
+
+            compose.onNodeWithTag("pairing_auto_sweep_toggle").performClick()
+            compose.waitForIdle()
+            assertFalse(vm.uiState.value.isAutoSweeping)
+            compose.onAllNodesWithTag("pairing_auto_sweep_hint").assertCountEquals(0)
+            compose.onNodeWithText(app.getString(R.string.pairing_action_auto_sweep)).assertIsDisplayed()
+        } finally {
+            compose.runOnIdle { store.clear() }
+            transmitter.release()
+            scope.cancel()
+        }
+    }
 }
 
 @RunWith(RobolectricTestRunner::class)
@@ -544,9 +666,25 @@ class ConfirmAndFlyInNavRoborazziTest {
         compose.waitForIdle()
         screenshotDifferences.collectScreenshotDifference {
             compose.onRoot().captureRoboImage(
-                "src/test/screenshots/confirm_flyin_$name.webp",
+                "src/test/screenshots/confirm_direct_$name.webp",
                 roborazziOptions = options
             )
+        }
+    }
+
+    private fun pressBack(scenario: ActivityScenario<MainActivity>) {
+        compose.runOnUiThread {
+            scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        }
+    }
+
+    private fun awaitControlPanel(name: String) {
+        compose.waitUntil(10_000) {
+            Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            compose.onAllNodesWithTag("home_results").fetchSemanticsNodes().isEmpty() &&
+                compose.onAllNodesWithContentDescription(app.getString(R.string.control_more_options))
+                    .fetchSemanticsNodes().isNotEmpty() &&
+                compose.onAllNodesWithText(name).fetchSemanticsNodes().isNotEmpty()
         }
     }
 
@@ -554,9 +692,10 @@ class ConfirmAndFlyInNavRoborazziTest {
         // ResultEffect is delivered when the home entry re-enters composition.
         compose.waitUntil(10_000) {
             Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
-            compose.mainClock.advanceTimeByFrame()
-            app.repository.remotes.value.any { it.name == name } &&
-                home.filteredRemotes.value.any { it.name == name }
+            compose.onAllNodesWithTag("home_results").fetchSemanticsNodes().isNotEmpty() &&
+                app.repository.remotes.value.any { it.name == name } &&
+                home.filteredRemotes.value.any { it.name == name } &&
+                compose.onAllNodesWithText(name).fetchSemanticsNodes().isNotEmpty()
         }
     }
 
@@ -628,7 +767,7 @@ class ConfirmAndFlyInNavRoborazziTest {
     }
 
     @Test
-    fun saveClearsConflictingHomeFiltersFliesCardToHomeAndHighlights() {
+    fun saveOpensRemoteControlDirectlyAndBackClearsConflictingHomeFilters() {
         app.themePreferences.setColorMode(AppColorMode.LIGHT)
         val fan = RemoteProfile(
             id = "existing_fan",
@@ -662,142 +801,21 @@ class ConfirmAndFlyInNavRoborazziTest {
             compose.onNodeWithContentDescription(app.getString(R.string.screen_confirm_name)).performClick()
             compose.waitForIdle()
 
-            compose.mainClock.autoAdvance = false
-            try {
-                compose.onNodeWithText(app.getString(R.string.screen_save)).performScrollTo().performClick()
-                awaitHomeResult(homeVm, "全新客厅电视")
-                val overlayDeadline = System.currentTimeMillis() + 5_000L
-                while (compose.onAllNodesWithTag("shared_flight_card_overlay").fetchSemanticsNodes().isEmpty()) {
-                    if (System.currentTimeMillis() > overlayDeadline) {
-                        throw AssertionError("Expected shared_flight_card_overlay to appear after saving")
-                    }
-                    compose.mainClock.advanceTimeByFrame()
-                    compose.waitForIdle()
-                }
-                compose.mainClock.advanceTimeBy(80)
-                compose.waitForIdle()
-                assertEquals("", homeVm.searchQuery.value)
-                assertEquals(null, homeVm.selectedCategory.value)
-                assertEquals(null, homeVm.selectedRoom.value)
-                compose.onNodeWithTag("shared_flight_card_overlay").assertIsDisplayed()
-                capture("midflight")
-
-                val landingDeadline = System.currentTimeMillis() + 5_000L
-                while (compose.onAllNodesWithTag("shared_flight_card_overlay").fetchSemanticsNodes().isNotEmpty()) {
-                    if (System.currentTimeMillis() > landingDeadline) {
-                        throw AssertionError("Expected shared_flight_card_overlay to complete flight")
-                    }
-                    compose.mainClock.advanceTimeByFrame()
-                    compose.waitForIdle()
-                }
-                compose.onAllNodesWithTag("shared_flight_card_overlay").assertCountEquals(0)
-                compose.onNodeWithText("全新客厅电视").assertIsDisplayed()
-                capture("landed_highlight")
-
-                compose.mainClock.advanceTimeBy(1_400)
-                compose.waitForIdle()
-                capture("landed_settled")
-            } finally {
-                compose.mainClock.autoAdvance = true
-            }
-            compose.waitForIdle()
-            compose.onNodeWithText("全新客厅电视").assertIsDisplayed().performClick()
-            compose.waitUntil(5_000) {
-                Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
-                compose.onAllNodesWithContentDescription(app.getString(R.string.screen_back))
-                    .fetchSemanticsNodes().isNotEmpty()
-            }
-            compose.onAllNodesWithContentDescription(app.getString(R.string.screen_back))
-                .onFirst().assertIsDisplayed()
-            compose.onNodeWithText("全新客厅电视").assertIsDisplayed()
-        }
-    }
-
-    @Test
-    fun longListWithRecentSortScrollsNewlySavedCardIntoSafeViewport() {
-        app.themePreferences.setColorMode(AppColorMode.LIGHT)
-        val existing = (1..18).map { index ->
-            RemoteProfile(
-                id = "recent_$index",
-                name = "常用电器 ${index.toString().padStart(2, '0')}",
-                category = DeviceCategory.TV,
-                lastUsedAt = 10_000L - index
-            )
-        }
-        runBlocking {
-            app.repository.awaitLoaded()
-            existing.forEach { app.repository.saveRemote(it) }
-        }
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            compose.waitUntil(10_000) {
-                Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
-                compose.onAllNodesWithText("常用电器 01").fetchSemanticsNodes().isNotEmpty()
-            }
-            lateinit var homeVm: RemoteListViewModel
-            scenario.onActivity { activity ->
-                homeVm = activity.homeViewModel()
-            }
-            compose.runOnIdle { homeVm.setRecentFirst(true) }
-            compose.waitForIdle()
-
-            navigateToCatalogConfirm()
-            compose.onNodeWithText(app.getString(R.string.screen_edit_name)).performClick()
-            compose.onNode(hasSetTextAction()).performTextReplacement("底部新电视")
-            compose.onNodeWithContentDescription(app.getString(R.string.screen_confirm_name)).performClick()
             compose.onNodeWithText(app.getString(R.string.screen_save)).performScrollTo().performClick()
+            awaitControlPanel("全新客厅电视")
+            compose.onAllNodesWithTag("shared_flight_card_overlay").assertCountEquals(0)
+            compose.onNodeWithText("全新客厅电视").assertIsDisplayed()
+            capture("paired_control_panel")
 
-            compose.waitUntil(10_000) {
-                Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
-                compose.onAllNodesWithTag("home_results").fetchSemanticsNodes().isNotEmpty() &&
-                    compose.onAllNodesWithTag("shared_flight_card_overlay").fetchSemanticsNodes().isEmpty() &&
-                    compose.onAllNodesWithText("底部新电视").fetchSemanticsNodes().isNotEmpty()
-            }
+            // Pressing Back from the newly opened RemoteControl returns directly to RemoteList with filters cleared.
+            pressBack(scenario)
+            awaitHomeResult(homeVm, "全新客厅电视")
             compose.waitForIdle()
-            val cardBounds = compose.onNodeWithText("底部新电视").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-            val fabBounds = compose.onNodeWithContentDescription(app.getString(R.string.screen_add_remote))
-                .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-            assertTrue("New card must scroll above FAB: cardBottom=${cardBounds.bottom}, fabTop=${fabBounds.top}",
-                cardBounds.bottom <= fabBounds.top)
-            capture("long_list_recent_bottom_landed")
-        }
-    }
-
-    @Test
-    fun zeroAnimatorDurationScaleLandsDirectlyWithoutOverlayOrHighlight() {
-        val originalScale = runCatching {
-            Settings.Global.getFloat(app.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
-        }.getOrDefault(1f)
-        Settings.Global.putFloat(app.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 0f)
-        try {
-            app.themePreferences.setColorMode(AppColorMode.DARK)
-            val seed = RemoteProfile("seed_tv", "已有电视", category = DeviceCategory.TV)
-            runBlocking {
-                app.repository.awaitLoaded()
-                app.repository.saveRemote(seed)
-            }
-            ActivityScenario.launch(MainActivity::class.java).use {
-                compose.waitUntil(10_000) {
-                    Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
-                    compose.onAllNodesWithText(seed.name).fetchSemanticsNodes().isNotEmpty()
-                }
-                navigateToCatalogConfirm()
-                compose.onNodeWithText(app.getString(R.string.screen_edit_name)).performClick()
-                compose.onNode(hasSetTextAction()).performTextReplacement("零动画电视")
-                compose.onNodeWithContentDescription(app.getString(R.string.screen_confirm_name)).performClick()
-                compose.onNodeWithText(app.getString(R.string.screen_save)).performScrollTo().performClick()
-
-                compose.waitUntil(10_000) {
-                    Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
-                    compose.onAllNodesWithTag("home_results").fetchSemanticsNodes().isNotEmpty() &&
-                        compose.onAllNodesWithText("零动画电视").fetchSemanticsNodes().isNotEmpty()
-                }
-                compose.waitForIdle()
-                compose.onAllNodesWithTag("shared_flight_card_overlay").assertCountEquals(0)
-                compose.onNodeWithText("零动画电视").assertIsDisplayed()
-                capture("zero_scale_dark_landed")
-            }
-        } finally {
-            Settings.Global.putFloat(app.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, originalScale)
+            assertEquals("", homeVm.searchQuery.value)
+            assertEquals(null, homeVm.selectedCategory.value)
+            assertEquals(null, homeVm.selectedRoom.value)
+            compose.onNodeWithText("全新客厅电视").assertIsDisplayed()
+            capture("paired_back_home")
         }
     }
 
@@ -809,23 +827,28 @@ class ConfirmAndFlyInNavRoborazziTest {
             app.repository.awaitLoaded()
             app.repository.saveRemote(seed)
         }
-        ActivityScenario.launch(MainActivity::class.java).use {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             compose.waitUntil(10_000) {
                 Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
                 compose.onAllNodesWithText(seed.name).fetchSemanticsNodes().isNotEmpty()
             }
 
-            // First add flow: navigate to CONFIRM and save.
+            // First add flow: navigate to CONFIRM, save -> opens RemoteControl -> navigate Back to Home.
             navigateToCatalogConfirm()
             compose.onNodeWithText(app.getString(R.string.screen_save)).performScrollTo().performClick()
             compose.waitUntil(10_000) {
                 Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
-                compose.onAllNodesWithTag("home_results").fetchSemanticsNodes().isNotEmpty() &&
-                    compose.onAllNodesWithTag("shared_flight_card_overlay").fetchSemanticsNodes().isEmpty()
+                compose.onAllNodesWithContentDescription(app.getString(R.string.control_more_options))
+                    .fetchSemanticsNodes().isNotEmpty()
+            }
+            pressBack(scenario)
+            compose.waitUntil(10_000) {
+                Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                compose.onAllNodesWithTag("home_results").fetchSemanticsNodes().isNotEmpty()
             }
             compose.waitForIdle()
 
-            // Second add flow in the same session: navigate to CONFIRM again and verify dropdown menu is visible.
+            // Second add flow in the same session: navigate to CONFIRM again and verify edit rows are visible.
             navigateToCatalogConfirm()
             compose.waitForIdle()
             compose.onNodeWithText(app.getString(R.string.screen_edit_name)).assertIsDisplayed()
@@ -835,12 +858,12 @@ class ConfirmAndFlyInNavRoborazziTest {
     }
 
     @Test
-    fun learningSaveFliesPreviewCardDirectlyBackToHomeList() {
+    fun learningSaveOpensRemoteControlDirectlyAndBackReturnsToHomeList() {
         app.themePreferences.setColorMode(AppColorMode.LIGHT)
         app.themePreferences.setSuppressRotationPrompt(true)
         app.learnerManager.setForceMockMode(false)
         val existing = RemoteProfile(
-            id = "seed_tv_learning_flight",
+            id = "seed_tv_learning_direct",
             name = "书房电视",
             category = DeviceCategory.TV,
             room = "书房"
@@ -864,6 +887,12 @@ class ConfirmAndFlyInNavRoborazziTest {
             }
             compose.waitForIdle()
 
+            // Attach physical receiver before opening learning wizard so the FAB item is enabled.
+            app.learnerManager.attachTestReceiver(
+                org.qinyan.rimoat.hardware.IrSignal.Raw(38000, intArrayOf(9000, 4500, 560, 560))
+            )
+            compose.waitForIdle()
+
             // Open learning wizard from Home FAB menu.
             compose.onNodeWithContentDescription(app.getString(R.string.screen_add_remote)).performClick()
             compose.waitForIdle()
@@ -872,9 +901,6 @@ class ConfirmAndFlyInNavRoborazziTest {
                 Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
                 compose.onAllNodesWithText(app.getString(R.string.screen_category_fan)).fetchSemanticsNodes().isNotEmpty()
             }
-            app.learnerManager.attachTestReceiver(
-                org.qinyan.rimoat.hardware.IrSignal.Raw(38000, intArrayOf(9000, 4500, 560, 560))
-            )
             compose.onNodeWithText(app.getString(R.string.screen_category_fan)).performClick()
             compose.waitUntil(10_000) {
                 Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
@@ -896,53 +922,30 @@ class ConfirmAndFlyInNavRoborazziTest {
                 compose.onAllNodesWithText(app.getString(R.string.screen_edit_name)).fetchSemanticsNodes().isNotEmpty()
             }
 
-            // Edit name inline and save; card should fly directly onto Home list (not RemoteControl).
+            // Edit name inline and save; should land directly on RemoteControl without flight overlay.
             compose.onNodeWithText(app.getString(R.string.screen_edit_name)).performClick()
             compose.onNode(hasSetTextAction()).performTextReplacement("学习落地风扇")
             compose.onNodeWithContentDescription(app.getString(R.string.screen_confirm_name)).performClick()
             compose.waitForIdle()
 
-            compose.mainClock.autoAdvance = false
-            try {
-                compose.onNodeWithText(app.getString(R.string.screen_save)).performClick()
-                awaitHomeResult(homeVm, "学习落地风扇")
-                // The new card occupies the second column. Wait for the overlay to cross
-                // halfway to its measured slot, independently of repository I/O latency.
-                val id = homeVm.filteredRemotes.value.single { it.name == "学习落地风扇" }.id
-                compose.waitUntil(5_000) {
-                    compose.mainClock.advanceTimeByFrame()
-                    val target = compose.onAllNodesWithTag("home_remote_card_$id", useUnmergedTree = true)
-                        .fetchSemanticsNodes().singleOrNull()?.boundsInRoot
-                    val overlay = compose.onAllNodesWithTag("shared_flight_card_overlay")
-                        .fetchSemanticsNodes().singleOrNull()?.boundsInRoot
-                    target != null && overlay != null && target.left > 0f &&
-                        overlay.left >= target.left / 2 && overlay.left < target.left
-                }
-                assertEquals(null, homeVm.selectedCategory.value)
-                assertEquals(null, homeVm.selectedRoom.value)
-                compose.onNodeWithTag("shared_flight_card_overlay").assertIsDisplayed()
-                capture("learning_midflight")
+            compose.onNodeWithText(app.getString(R.string.screen_save)).performClick()
+            awaitControlPanel("学习落地风扇")
+            compose.onAllNodesWithTag("shared_flight_card_overlay").assertCountEquals(0)
+            compose.onNodeWithText("学习落地风扇").assertIsDisplayed()
+            capture("learning_control_panel")
 
-                val landingDeadline = System.currentTimeMillis() + 5_000L
-                while (compose.onAllNodesWithTag("shared_flight_card_overlay").fetchSemanticsNodes().isNotEmpty()) {
-                    if (System.currentTimeMillis() > landingDeadline) {
-                        throw AssertionError("Expected shared_flight_card_overlay to complete learning flight")
-                    }
-                    compose.mainClock.advanceTimeByFrame()
-                    compose.waitForIdle()
-                }
-                compose.onAllNodesWithTag("shared_flight_card_overlay").assertCountEquals(0)
-                compose.onNodeWithTag("home_results").assertIsDisplayed()
-                compose.onNodeWithText("学习落地风扇").assertIsDisplayed()
-                capture("learning_landed_highlight")
-            } finally {
-                compose.mainClock.autoAdvance = true
-            }
+            pressBack(scenario)
+            awaitHomeResult(homeVm, "学习落地风扇")
+            compose.waitForIdle()
+            assertEquals(null, homeVm.selectedCategory.value)
+            assertEquals(null, homeVm.selectedRoom.value)
+            compose.onNodeWithText("学习落地风扇").assertIsDisplayed()
+            capture("learning_back_home")
         }
     }
 
     @Test
-    fun emptyHomeSaveFirstRemoteFliesDirectlyToFinalSlotWithoutFilterShiftOrJump() {
+    fun emptyHomeSaveFirstRemoteOpensRemoteControlDirectlyInDarkTheme() {
         app.themePreferences.setColorMode(AppColorMode.DARK)
         runBlocking { app.repository.awaitLoaded() }
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
@@ -961,79 +964,22 @@ class ConfirmAndFlyInNavRoborazziTest {
             compose.onNodeWithContentDescription(app.getString(R.string.screen_confirm_name)).performClick()
             compose.waitForIdle()
 
-            compose.mainClock.autoAdvance = false
-            try {
-                compose.onNodeWithText(app.getString(R.string.screen_save)).performScrollTo().performClick()
-                awaitHomeResult(homeVm, "首台客厅电视")
-                val overlayDeadline = System.currentTimeMillis() + 5_000L
-                while (compose.onAllNodesWithTag("shared_flight_card_overlay").fetchSemanticsNodes().isEmpty()) {
-                    if (System.currentTimeMillis() > overlayDeadline) {
-                        throw AssertionError("Expected shared_flight_card_overlay to appear after saving first remote")
-                    }
-                    compose.mainClock.advanceTimeByFrame()
-                    compose.waitForIdle()
-                }
-                // Wait until home_filters is mounted on the incoming home screen, then verify it starts at full height.
-                val filterDeadline = System.currentTimeMillis() + 5_000L
-                while (compose.onAllNodesWithTag("home_filters", useUnmergedTree = true).fetchSemanticsNodes().isEmpty()) {
-                    if (System.currentTimeMillis() > filterDeadline) {
-                        throw AssertionError("Expected home_filters to be mounted immediately for first remote flight")
-                    }
-                    compose.mainClock.advanceTimeByFrame()
-                    compose.waitForIdle()
-                }
-                val filtersHeightAtFlightStart = compose.onAllNodesWithTag("home_filters", useUnmergedTree = true)
-                    .onFirst().fetchSemanticsNode().boundsInRoot.height
-                assertEquals(
-                    "Empty state must not flash behind card flight when saving first remote",
-                    0,
-                    compose.onAllNodesWithText(app.getString(R.string.screen_no_saved_remotes), useUnmergedTree = true)
-                        .fetchSemanticsNodes().size
-                )
+            compose.onNodeWithText(app.getString(R.string.screen_save)).performScrollTo().performClick()
+            awaitControlPanel("首台客厅电视")
+            compose.onAllNodesWithTag("shared_flight_card_overlay").assertCountEquals(0)
+            capture("empty_first_control_dark")
 
-                compose.mainClock.advanceTimeBy(80)
-                compose.waitForIdle()
-                compose.onNodeWithTag("shared_flight_card_overlay").assertIsDisplayed()
-                capture("empty_first_midflight")
-
-                var lastOverlayBounds = compose.onNodeWithTag("shared_flight_card_overlay")
-                    .fetchSemanticsNode().boundsInRoot
-                val landingDeadline = System.currentTimeMillis() + 5_000L
-                while (true) {
-                    val nodes = compose.onAllNodesWithTag("shared_flight_card_overlay").fetchSemanticsNodes()
-                    if (nodes.isEmpty()) break
-                    lastOverlayBounds = nodes.first().boundsInRoot
-                    if (System.currentTimeMillis() > landingDeadline) {
-                        throw AssertionError("Expected shared_flight_card_overlay to complete first-remote flight")
-                    }
-                    compose.mainClock.advanceTimeByFrame()
-                    compose.waitForIdle()
-                }
-
-                val landedCardBounds = compose.onNodeWithText("首台客厅电视").assertIsDisplayed()
-                    .fetchSemanticsNode().boundsInRoot
-                val settledFiltersHeight = compose.onAllNodesWithTag("home_filters", useUnmergedTree = true)
-                    .onFirst().fetchSemanticsNode().boundsInRoot.height
-                assertEquals(
-                    "home_filters should already be at full height when card flight begins",
-                    settledFiltersHeight,
-                    filtersHeightAtFlightStart,
-                    1f
-                )
-                assertEquals("Overlay landing left should match card left", landedCardBounds.left, lastOverlayBounds.left, 2f)
-                assertEquals("Overlay landing top should match card top", landedCardBounds.top, lastOverlayBounds.top, 2f)
-                assertEquals("Overlay landing right should match card right", landedCardBounds.right, lastOverlayBounds.right, 2f)
-                assertEquals("Overlay landing bottom should match card bottom", landedCardBounds.bottom, lastOverlayBounds.bottom, 2f)
-                capture("empty_first_landed_highlight")
-            } finally {
-                compose.mainClock.autoAdvance = true
-            }
+            pressBack(scenario)
+            awaitHomeResult(homeVm, "首台客厅电视")
+            compose.waitForIdle()
+            compose.onAllNodesWithText(app.getString(R.string.screen_no_saved_remotes)).assertCountEquals(0)
+            capture("empty_first_back_home_dark")
         }
     }
 
     @Test
     @Config(qualifiers = "zh-rCN-w891dp-h411dp-land-mdpi")
-    fun landscapeEmptyHomeSaveFirstRemoteFliesDirectlyToSecondaryPaneWithoutShift() {
+    fun landscapeEmptyHomeSaveFirstRemoteOpensRemoteControlDirectly() {
         app.themePreferences.setColorMode(AppColorMode.DARK)
         runBlocking { app.repository.awaitLoaded() }
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
@@ -1052,76 +998,16 @@ class ConfirmAndFlyInNavRoborazziTest {
             compose.onNodeWithContentDescription(app.getString(R.string.screen_confirm_name)).performClick()
             compose.waitForIdle()
 
-            compose.mainClock.autoAdvance = false
-            try {
-                compose.onNodeWithText(app.getString(R.string.screen_save)).performScrollTo().performClick()
-                awaitHomeResult(homeVm, "横屏首台电视")
-                val overlayDeadline = System.currentTimeMillis() + 5_000L
-                while (compose.onAllNodesWithTag("shared_flight_card_overlay").fetchSemanticsNodes().isEmpty()) {
-                    if (System.currentTimeMillis() > overlayDeadline) {
-                        throw AssertionError("Expected shared_flight_card_overlay to appear in landscape first-remote flight")
-                    }
-                    compose.mainClock.advanceTimeByFrame()
-                    compose.waitForIdle()
-                }
-                val paneDeadline = System.currentTimeMillis() + 5_000L
-                while (
-                    compose.onAllNodesWithTag("two_pane_primary", useUnmergedTree = true).fetchSemanticsNodes().isEmpty() ||
-                    compose.onAllNodesWithTag("two_pane_secondary", useUnmergedTree = true)
-                        .fetchSemanticsNodes().firstOrNull()?.boundsInRoot?.left.let { it == null || it <= 0f }
-                ) {
-                    if (System.currentTimeMillis() > paneDeadline) {
-                        throw AssertionError("Expected two_pane_primary and placed two_pane_secondary in landscape first-remote flight")
-                    }
-                    compose.mainClock.advanceTimeByFrame()
-                    compose.waitForIdle()
-                }
-                val secondaryBoundsAtFlightStart = compose.onAllNodesWithTag("two_pane_secondary", useUnmergedTree = true)
-                    .onFirst().fetchSemanticsNode().boundsInRoot
+            compose.onNodeWithText(app.getString(R.string.screen_save)).performScrollTo().performClick()
+            awaitControlPanel("横屏首台电视")
+            compose.onAllNodesWithTag("shared_flight_card_overlay").assertCountEquals(0)
+            capture("landscape_first_control_dark")
 
-                compose.mainClock.advanceTimeBy(80)
-                compose.waitForIdle()
-                compose.onNodeWithTag("shared_flight_card_overlay").assertIsDisplayed()
-                capture("landscape_empty_first_midflight")
-
-                var lastOverlayBounds = compose.onNodeWithTag("shared_flight_card_overlay")
-                    .fetchSemanticsNode().boundsInRoot
-                val landingDeadline = System.currentTimeMillis() + 5_000L
-                while (true) {
-                    val nodes = compose.onAllNodesWithTag("shared_flight_card_overlay").fetchSemanticsNodes()
-                    if (nodes.isEmpty()) break
-                    lastOverlayBounds = nodes.first().boundsInRoot
-                    if (System.currentTimeMillis() > landingDeadline) {
-                        throw AssertionError("Expected shared_flight_card_overlay to complete landscape first-remote flight")
-                    }
-                    compose.mainClock.advanceTimeByFrame()
-                    compose.waitForIdle()
-                }
-
-                val landedCardBounds = compose.onNodeWithText("横屏首台电视").assertIsDisplayed()
-                    .fetchSemanticsNode().boundsInRoot
-                val settledSecondaryBounds = compose.onAllNodesWithTag("two_pane_secondary", useUnmergedTree = true)
-                    .onFirst().fetchSemanticsNode().boundsInRoot
-                assertEquals(
-                    "Landscape secondary pane left should already be settled when flight begins",
-                    settledSecondaryBounds.left,
-                    secondaryBoundsAtFlightStart.left,
-                    1f
-                )
-                assertEquals(
-                    "Landscape secondary pane width should already be settled when flight begins",
-                    settledSecondaryBounds.width,
-                    secondaryBoundsAtFlightStart.width,
-                    1f
-                )
-                assertEquals("Landscape overlay landing left should match card left", landedCardBounds.left, lastOverlayBounds.left, 2f)
-                assertEquals("Landscape overlay landing top should match card top", landedCardBounds.top, lastOverlayBounds.top, 2f)
-                assertEquals("Landscape overlay landing right should match card right", landedCardBounds.right, lastOverlayBounds.right, 2f)
-                assertEquals("Landscape overlay landing bottom should match card bottom", landedCardBounds.bottom, lastOverlayBounds.bottom, 2f)
-                capture("landscape_empty_first_landed_highlight")
-            } finally {
-                compose.mainClock.autoAdvance = true
-            }
+            pressBack(scenario)
+            awaitHomeResult(homeVm, "横屏首台电视")
+            compose.waitForIdle()
+            compose.onNodeWithText("横屏首台电视").assertIsDisplayed()
+            capture("landscape_first_back_home_dark")
         }
     }
 }

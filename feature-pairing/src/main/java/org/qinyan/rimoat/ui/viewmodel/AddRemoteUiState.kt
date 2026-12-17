@@ -26,7 +26,8 @@ data class AcTrialDisplayState(
     val status: AcTrialStatus = AcTrialStatus.INITIAL,
     val simulated: Boolean = false,
     val lastAction: AcAction? = null,
-    val lastTargetSettings: AcSettings? = null
+    val lastTargetSettings: AcSettings? = null,
+    val hasRealTestedState: Boolean = false
 )
 
 enum class BrandKindFilter {
@@ -142,6 +143,8 @@ data class AddRemoteUiState(
     val captureMatchReturnStep: AddRemoteStep? = null,
     val focusedKeyId: String? = null,
     val showAllNoResponseDialog: Boolean = false,
+    val isAutoSweeping: Boolean = false,
+    val autoSweepEmitSeq: Int = 0,
     val sessionRevision: Int = 0
 ) {
     val verifiedCount: Int
@@ -174,6 +177,9 @@ data class AddRemoteUiState(
         val last = active.last()
         return last.takeIf { it != baseIndex }
     }
+
+    fun nextAutoSweepCandidateIndex(baseIndex: Int = currentRemoteIndex): Int? =
+        activeCandidateIndices().firstOrNull { it > baseIndex }
 
     val isConvergedReadyToSave: Boolean
         get() {
@@ -313,4 +319,18 @@ fun activePairingStageButton(state: AddRemoteUiState): RemoteButton? {
         switchable.firstOrNull { it.id == targetId }?.let { return it }
     }
     return switchable.firstOrNull()
+}
+
+internal fun preferredAutoSweepKey(state: AddRemoteUiState): RemoteButton? {
+    val acSettings = state.acTrialState?.settings
+    fun RemoteButton.canAutoSweep(): Boolean {
+        if (!isAvailableForPairing()) return false
+        val action = acAction
+        return action == null || acSettings?.temperatureBoundaryReason(action) == null
+    }
+    val primary = state.primaryTestKey?.let { candidate ->
+        state.allPreviewButtons.firstOrNull { it.id == candidate.id } ?: candidate
+    }
+    return primary?.takeIf { it.canAutoSweep() }
+        ?: activePairingStageButton(state)?.takeIf { it.canAutoSweep() }
 }

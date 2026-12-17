@@ -49,7 +49,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.platform.LocalConfiguration
@@ -100,15 +99,6 @@ internal class HomeNavigation(
     val onCatalogModelClick: (IrRemoteModel) -> Unit = {}
 )
 
-internal class HomeFlight(
-    val flightRemoteId: String?,
-    val hideFlightTarget: Boolean,
-    val highlightedRemoteId: String?,
-    val onFlightTargetReady: (String, Rect, Int, Int) -> Unit,
-    val onFlightScrollCompleted: (String) -> Unit,
-    val onHighlightFinished: (String) -> Unit
-)
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RemoteListScreen(
@@ -123,13 +113,7 @@ fun RemoteListScreen(
     onManageRoomsClick: () -> Unit = {},
     onCatalogModelClick: (IrRemoteModel) -> Unit = {},
     onSearchNavigationStarting: () -> Unit = {},
-    backupViewModel: BackupViewModel,
-    flightRemoteId: String? = null,
-    hideFlightTarget: Boolean = false,
-    highlightedRemoteId: String? = null,
-    onFlightTargetReady: (remoteId: String, boundsInRoot: Rect, index: Int, count: Int) -> Unit = { _, _, _, _ -> },
-    onFlightScrollCompleted: (remoteId: String) -> Unit = {},
-    onHighlightFinished: (remoteId: String) -> Unit = {}
+    backupViewModel: BackupViewModel
 ) {
     val motion = AppMotion.current
     val wide = rememberWideLayout()
@@ -141,16 +125,12 @@ fun RemoteListScreen(
         onRemoteClick, onAddRemoteClick, onLearnRemoteClick, onBrandClick,
         onLearnBrandClick, onEditBrandClick, onManageRoomsClick, onCatalogModelClick
     )
-    val flight = HomeFlight(
-        flightRemoteId, hideFlightTarget, highlightedRemoteId, onFlightTargetReady,
-        onFlightScrollCompleted, onHighlightFinished
-    )
     val dialogs = rememberSaveable(saver = HomeDialogs.Saver) { HomeDialogs() }
     val search = rememberHomeSearchSession()
     val searchBarState = search.searchBarState
     val allRemotes by viewModel.visibleAllRemotes.collectAsStateWithLifecycle()
     val trulyEmpty = allRemotes.isEmpty()
-    val snapEmptyTransition = !screenActive || flightRemoteId != null
+    val snapEmptyTransition = !screenActive
     var lastObservedTrulyEmpty by remember { mutableStateOf(trulyEmpty) }
     var emptyStateSnapKey by remember { mutableIntStateOf(0) }
     if (lastObservedTrulyEmpty != trulyEmpty) {
@@ -336,7 +316,7 @@ fun RemoteListScreen(
                 HomeRemoteGrid(
                     viewModel, gridState, allRemotes, remotes, selectedCategory, selectedRoom,
                     padding, floatingChromeHeight, navBarBottomPadding, transferBusy,
-                    snapEmptyTransition, wide, dialogs, navigation, flight,
+                    snapEmptyTransition, wide, dialogs, navigation,
                     selectedApplianceType = selectedApplianceType,
                     onRestoreBackup = {
                         if (!transferBusy) {

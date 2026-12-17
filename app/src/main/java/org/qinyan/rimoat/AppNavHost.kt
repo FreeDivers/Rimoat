@@ -1,7 +1,6 @@
 package org.qinyan.rimoat
 
 import androidx.compose.animation.ContentTransform
-import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
@@ -86,9 +85,8 @@ internal fun AppNavHost(
     val latestOnColdStartConsumed by rememberUpdatedState(onColdStartAutoOpenConsumed)
     val resultBus = remember { ResultEventBus() }
     val leaveCoordinator = remember { NavigationLeaveCoordinator() }
-    val cardFlight = rememberCardFlightController(androidx.compose.ui.platform.LocalContext.current.applicationContext)
-    val navigator = remember(backStack, repository, resultBus, leaveCoordinator, cardFlight) {
-        AppNavigator(backStack, repository, resultBus, leaveCoordinator, cardFlight)
+    val navigator = remember(backStack, repository, resultBus, leaveCoordinator) {
+        AppNavigator(backStack, repository, resultBus, leaveCoordinator)
     }
     val currentKey = backStack.lastOrNull()
     val searchHandoffTarget = navigator.searchHandoffTarget
@@ -157,7 +155,6 @@ internal fun AppNavHost(
     val isTransmitterReady by transmitterManager.isReady.collectAsStateWithLifecycle()
     val isTransmitterMock by transmitterManager.forceMockMode.collectAsStateWithLifecycle()
     val volumeKeyMapping by themePreferences.volumeKeyMapping.collectAsStateWithLifecycle()
-    val homeCardSubtitleMode by themePreferences.homeCardSubtitleMode.collectAsStateWithLifecycle()
     val learnerType by entry.learnerManager.learnerType.collectAsStateWithLifecycle()
     val isLearnerAvailable by entry.learnerManager.isAvailable.collectAsStateWithLifecycle()
     val isLearnerMock by entry.learnerManager.forceMockMode.collectAsStateWithLifecycle()
@@ -171,7 +168,6 @@ internal fun AppNavHost(
     )
 
     var rotationPromptVisible by remember { mutableStateOf(false) }
-    val motion = AppMotion.current
     val layoutDirection = LocalLayoutDirection.current
     val horizontalDirection = if (layoutDirection == LayoutDirection.Ltr) 1f else -1f
 
@@ -184,98 +180,82 @@ internal fun AppNavHost(
     }
 
     CompositionLocalProvider(LocalNavigationLeaveCoordinator provides leaveCoordinator) {
-        CardFlightHost(
-            controller = cardFlight,
-            isHomeActive = currentKey == AppScreen.RemoteList,
-            homeCardSubtitleMode = homeCardSubtitleMode,
-            loadBrand = { id -> entry.irDatabaseRepository.getBrandsById(setOf(id))[id] }
-        ) {
-            ExternalUsbPermissionHost(
+        ExternalUsbPermissionHost(
+            themePreferences = themePreferences,
+            transmitterManager = transmitterManager,
+            externalPromptBlocking = rotationPromptVisible || leaveCoordinator.isBlockingPromptVisible
+        ) { usbPromptActive ->
+            ScreenRotationHost(
                 themePreferences = themePreferences,
-                transmitterManager = transmitterManager,
-                externalPromptBlocking = rotationPromptVisible || leaveCoordinator.isBlockingPromptVisible
-            ) { usbPromptActive ->
-                ScreenRotationHost(
-                    themePreferences = themePreferences,
-                    isExternalIrConnected = isExternalConnected,
-                    deferPrompt = usbPromptActive,
-                    onPromptVisibilityChanged = { rotationPromptVisible = it }
-                ) {
-                    NavDisplay(
-                        backStack = backStack,
-                        onBack = navigator::popTopScreen,
-                        entryDecorators = listOf(
-                            rememberSaveableStateHolderNavEntryDecorator(),
-                            rememberViewModelStoreNavEntryDecorator(navViewModelStoreProvider),
-                            rememberNavEntryInteractionGuardDecorator()
-                        ),
-                        transitionSpec = {
-                            val targetKey = targetState.entries.lastOrNull()?.contentKey
-                            val isSearchEnter = searchHandoffTarget != null &&
-                                targetKey == searchHandoffTarget?.navContentKey()
-                            if (isSearchEnter) {
-                                ContentTransform(
-                                    targetContentEnter = slideInHorizontally(AppMotion.pageSpatialSpec()) { width ->
-                                        (horizontalDirection * width * SHARED_AXIS_ENTER_OFFSET_FRACTION).roundToInt()
-                                    },
-                                    initialContentExit = fadeOut(snap()),
-                                    targetContentZIndex = 2f
-                                )
-                            } else {
-                                ContentTransform(
-                                    targetContentEnter = slideInHorizontally(AppMotion.pageSpatialSpec()) { width ->
-                                        (horizontalDirection * width).roundToInt()
-                                    },
-                                    initialContentExit = slideOutHorizontally(AppMotion.pageSpatialSpec()) { width ->
-                                        (-horizontalDirection * width * 0.25f).roundToInt()
-                                    },
-                                    targetContentZIndex = 2f
-                                )
-                            }
-                        },
-                        popTransitionSpec = {
-                            val targetKey = targetState.entries.lastOrNull()?.contentKey
-                            if (cardFlight.hideFlightTarget && targetKey == AppScreen.RemoteList.navContentKey()) {
-                                ContentTransform(
-                                    targetContentEnter = EnterTransition.None,
-                                    initialContentExit = fadeOut(motion.defaultEffectsSpec()),
-                                    targetContentZIndex = -1f
-                                )
-                            } else {
-                                ContentTransform(
-                                    targetContentEnter = slideInHorizontally(AppMotion.pageSpatialSpec()) { width ->
-                                        (-horizontalDirection * width * 0.25f).roundToInt()
-                                    },
-                                    initialContentExit = slideOutHorizontally(AppMotion.pageSpatialSpec()) { width ->
-                                        (horizontalDirection * width).roundToInt()
-                                    },
-                                    targetContentZIndex = -1f
-                                )
-                            }
-                        },
-                        predictivePopTransitionSpec = { swipeEdge ->
-                            val swipeDirection = if (swipeEdge == NavigationEvent.EDGE_RIGHT) -1f else 1f
+                isExternalIrConnected = isExternalConnected,
+                deferPrompt = usbPromptActive,
+                onPromptVisibilityChanged = { rotationPromptVisible = it }
+            ) {
+                NavDisplay(
+                    backStack = backStack,
+                    onBack = navigator::popTopScreen,
+                    entryDecorators = listOf(
+                        rememberSaveableStateHolderNavEntryDecorator(),
+                        rememberViewModelStoreNavEntryDecorator(navViewModelStoreProvider),
+                        rememberNavEntryInteractionGuardDecorator()
+                    ),
+                    transitionSpec = {
+                        val targetKey = targetState.entries.lastOrNull()?.contentKey
+                        val isSearchEnter = searchHandoffTarget != null &&
+                            targetKey == searchHandoffTarget?.navContentKey()
+                        if (isSearchEnter) {
                             ContentTransform(
-                                targetContentEnter = slideInHorizontally(tween(easing = LinearEasing)) { width ->
-                                    (-swipeDirection * width * 0.25f).roundToInt()
+                                targetContentEnter = slideInHorizontally(AppMotion.pageSpatialSpec()) { width ->
+                                    (horizontalDirection * width * SHARED_AXIS_ENTER_OFFSET_FRACTION).roundToInt()
                                 },
-                                initialContentExit = slideOutHorizontally(tween(easing = LinearEasing)) { width ->
-                                    (swipeDirection * width).roundToInt()
-                                },
-                                targetContentZIndex = -1f
+                                initialContentExit = fadeOut(snap()),
+                                targetContentZIndex = 2f
                             )
-                        },
-                        entryProvider = appDestinations(
-                            navigator, resultBus, factories, cardFlight, volumeKeyMapping,
-                            externalOverlayActive = usbPromptActive || rotationPromptVisible,
-                            onLanguageChanged = entry.startup::refreshWidgets,
-                            pendingWidgetTimerRemoteIdState = pendingWidgetTimerRemoteIdState,
-                            onConsumeWidgetTimer = { pendingWidgetTimerRemoteIdState.value = null },
-                            repository = repository,
-                            widgets = entry.widgets
+                        } else {
+                            ContentTransform(
+                                targetContentEnter = slideInHorizontally(AppMotion.pageSpatialSpec()) { width ->
+                                    (horizontalDirection * width).roundToInt()
+                                },
+                                initialContentExit = slideOutHorizontally(AppMotion.pageSpatialSpec()) { width ->
+                                    (-horizontalDirection * width * 0.25f).roundToInt()
+                                },
+                                targetContentZIndex = 2f
+                            )
+                        }
+                    },
+                    popTransitionSpec = {
+                        ContentTransform(
+                            targetContentEnter = slideInHorizontally(AppMotion.pageSpatialSpec()) { width ->
+                                (-horizontalDirection * width * 0.25f).roundToInt()
+                            },
+                            initialContentExit = slideOutHorizontally(AppMotion.pageSpatialSpec()) { width ->
+                                (horizontalDirection * width).roundToInt()
+                            },
+                            targetContentZIndex = -1f
                         )
+                    },
+                    predictivePopTransitionSpec = { swipeEdge ->
+                        val swipeDirection = if (swipeEdge == NavigationEvent.EDGE_RIGHT) -1f else 1f
+                        ContentTransform(
+                            targetContentEnter = slideInHorizontally(tween(easing = LinearEasing)) { width ->
+                                (-swipeDirection * width * 0.25f).roundToInt()
+                            },
+                            initialContentExit = slideOutHorizontally(tween(easing = LinearEasing)) { width ->
+                                (swipeDirection * width).roundToInt()
+                            },
+                            targetContentZIndex = -1f
+                        )
+                    },
+                    entryProvider = appDestinations(
+                        navigator, resultBus, factories, volumeKeyMapping,
+                        externalOverlayActive = usbPromptActive || rotationPromptVisible,
+                        onLanguageChanged = entry.startup::refreshWidgets,
+                        pendingWidgetTimerRemoteIdState = pendingWidgetTimerRemoteIdState,
+                        onConsumeWidgetTimer = { pendingWidgetTimerRemoteIdState.value = null },
+                        repository = repository,
+                        widgets = entry.widgets
                     )
-                }
+                )
             }
         }
     }

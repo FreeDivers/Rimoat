@@ -50,7 +50,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -90,8 +89,6 @@ fun AddRemoteScreen(
     viewModel: AddRemoteViewModel,
     onBack: () -> Unit,
     onRemoteCreated: (RemoteProfile) -> Unit,
-    onRemoteCreatedWithBounds: ((RemoteProfile, Rect?, String?) -> Unit)? = null,
-    hideConfirmPreviewCard: Boolean = false,
     learnerManager: IrLearnerManager? = viewModel.learnerManager
 ) {
     val liveUiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -145,6 +142,11 @@ fun AddRemoteScreen(
     var showTransmitterSheet by rememberSaveable { mutableStateOf(false) }
 
     var showRestart by rememberSaveable { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(screenActive, showRestart, showTransmitterSheet, uiState.captureMatchState) {
+        if (!screenActive || showRestart || showTransmitterSheet || uiState.captureMatchState != CaptureMatchState.Idle) {
+            viewModel.stopAutoSweep()
+        }
+    }
     if (showRestart && screenActive) MotionAlertDialog(
         onDismissRequest = { showRestart = false },
         title = { Text(stringResource(R.string.pairing_restart)) },
@@ -172,12 +174,15 @@ fun AddRemoteScreen(
     )
     val wide = rememberWideLayout()
     var saveCompleted by remember(uiState.sessionRevision) { mutableStateOf(false) }
-    var previewCardBounds by remember { mutableStateOf<Rect?>(null) }
     val blocked = uiState.isSaving ||
         uiState.isSendingTest ||
         saveCompleted ||
         uiState.captureMatchState is CaptureMatchState.Searching
-    BackHandler(enabled = screenActive && blocked) { }
+    BackHandler(enabled = screenActive && (blocked || uiState.isAutoSweeping)) {
+        if (uiState.isAutoSweeping) {
+            viewModel.stopAutoSweep()
+        }
+    }
     MotionContent(
         targetState = uiState,
         contentKey = { it.step.name },
@@ -415,6 +420,9 @@ fun AddRemoteScreen(
                                 viewModel.selectModel(index)
                             },
                             onSwitchKey = viewModel::switchTestKey,
+                            onUndoFeedback = { viewModel.undoLastFeedback() },
+                            onToggleAutoSweep = viewModel::toggleAutoSweep,
+                            onStopAutoSweep = viewModel::stopAutoSweep,
                             onDismissAllNoResponse = viewModel::dismissAllNoResponseDialog,
                             onRestartMatching = viewModel::restartMatching,
                             showActions = wide,
@@ -426,9 +434,6 @@ fun AddRemoteScreen(
                     }
                     AddRemoteStep.CONFIRM -> {
                         val rooms by viewModel.rooms.collectAsStateWithLifecycle()
-                        val brandLabel = (stepState.currentRemote?.brandDisplayName(context)
-                            ?: stepState.selectedBrand?.displayName(context))
-                            ?.takeIf(String::isNotBlank)
                         ConfirmRemoteView(
                             rooms = rooms,
                             onRoomChange = viewModel::updateRoom,
@@ -436,19 +441,12 @@ fun AddRemoteScreen(
                             state = stepState,
                             onNameChange = { viewModel.updateCustomName(it) },
                             onDismissError = { stepState.error?.let(viewModel::dismissError) },
-                            onPreviewBoundsCaptured = { previewCardBounds = it },
-                            hidePreviewCard = hideConfirmPreviewCard,
                             isSavingOverride = saveCompleted,
                             onSave = {
                                 HapticHelper.performRemoteClick(haptic, context)
-                                val capturedBounds = previewCardBounds
                                 viewModel.saveRemote(stepState.displayRemoteName(context)) { profile ->
                                     saveCompleted = true
-                                    if (onRemoteCreatedWithBounds != null) {
-                                        onRemoteCreatedWithBounds(profile, capturedBounds, brandLabel)
-                                    } else {
-                                        onRemoteCreated(profile)
-                                    }
+                                    onRemoteCreated(profile)
                                 }
                             }
                         )

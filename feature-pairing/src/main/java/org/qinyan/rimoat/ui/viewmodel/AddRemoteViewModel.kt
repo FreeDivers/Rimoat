@@ -6,18 +6,21 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.qinyan.rimoat.data.ApplianceType
 import org.qinyan.rimoat.data.ButtonMatchConclusion
+import org.qinyan.rimoat.data.DeviceCategory
 import org.qinyan.rimoat.data.LegacyRemoteMigration
 import org.qinyan.rimoat.data.MatchConclusionOutcome
 import org.qinyan.rimoat.data.MatchConclusionProvenance
@@ -59,6 +62,7 @@ class AddRemoteViewModel(
     val learnerManager: IrLearnerManager? = null,
     private val initialCategoryId: Int? = null,
     private val initialRemoteId: String? = null,
+    private val autoSweepIntervalMs: Long = DEFAULT_AUTO_SWEEP_INTERVAL_MS,
     transmitSignals: (suspend (List<IrSignal>, String) -> Result<TransmissionReceipt>)? = null
 ) : ViewModel() {
 
@@ -88,6 +92,8 @@ class AddRemoteViewModel(
     private var unfilteredMatchingModels: List<IrRemoteModel> = emptyList()
     private var saveJob: Job? = null
     private var saveEpoch = 0
+    private var autoSweepJob: Job? = null
+    private var autoSweepEpoch = 0
     private var retryAction: (() -> Unit)? = null
     private val saving: Boolean get() = _uiState.value.isSaving
     private val selection: PairingModelSelection = PairingModelSelection(
@@ -615,25 +621,178 @@ class AddRemoteViewModel(
     }
 
     fun testSignal(button: RemoteButton) {
+        stopAutoSweep()
         if (!selection.busy) tests.testSignal(button)
     }
 
-    fun confirmTest(responded: Boolean): Unit = tests.confirmTest(responded)
-    fun nextModel(): Unit = selection.nextModel()
-    fun prevModel(): Unit = selection.prevModel()
-    fun selectModel(index: Int): Unit = selection.selectModel(index)
+    fun confirmTest(responded: Boolean) {
+        stopAutoSweep()
+        tests.confirmTest(responded)
+    }
+
+    fun nextModel() {
+        stopAutoSweep()
+        selection.nextModel()
+    }
+
+    fun prevModel() {
+        stopAutoSweep()
+        selection.prevModel()
+    }
+
+    fun selectModel(index: Int) {
+        stopAutoSweep()
+        selection.selectModel(index)
+    }
 
     fun retryNoResponse() {
+        stopAutoSweep()
         val button = _uiState.value.pendingNoResponseButton ?: return
         testSignal(button)
     }
 
-    fun skipNoResponse(): Unit = selection.skipNoResponse()
-    fun undoLastFeedback(): Boolean = selection.undoLastFeedback()
-    fun restoreAllCandidates(): Boolean = selection.restoreAllCandidates()
+    fun skipNoResponse() {
+        stopAutoSweep()
+        selection.skipNoResponse()
+    }
+
+    fun undoLastFeedback(): Boolean {
+        stopAutoSweep()
+        return selection.undoLastFeedback()
+    }
+
+    fun restoreAllCandidates(): Boolean {
+        stopAutoSweep()
+        return selection.restoreAllCandidates()
+    }
+
     fun dismissAllNoResponseDialog(): Unit = selection.dismissAllNoResponseDialog()
 
+    fun toggleAutoSweep() {
+        if (_uiState.value.isAutoSweeping) {
+            stopAutoSweep()
+        } else {
+            startAutoSweep()
+        }
+    }
+
+    fun stopAutoSweep() {
+        autoSweepEpoch++
+        autoSweepJob?.cancel()
+        autoSweepJob = null
+        if (_uiState.value.isAutoSweeping) {
+            _uiState.update { it.copy(isAutoSweeping = false) }
+        }
+    }
+
+    fun startAutoSweep() {
+        val initial = _uiState.value
+        if (initial.isAutoSweeping ||
+            initial.step != AddRemoteStep.WIZARD ||
+            initial.isSaving ||
+            initial.isLoading ||
+            initial.isSendingTest ||
+            selection.busy ||
+            initial.remotes.size <= 1 ||
+            initial.showAllNoResponseDialog ||
+            initial.captureMatchState != CaptureMatchState.Idle
+        ) {
+            return
+        }
+        if (preferredAutoSweepKey(initial) == null) return
+        if (initial.canConfirmTest || initial.testedButton != null) {
+            tests.cancelPendingConfirmation()
+        }
+        val epoch = ++autoSweepEpoch
+        _uiState.update {
+            it.copy(
+                isAutoSweeping = true,
+                pendingNoResponseButton = null,
+                autoAdvanceNotice = null,
+                error = null,
+                errorAction = null
+            )
+        }
+        autoSweepJob = viewModelScope.launch {
+            try {
+                while (epoch == autoSweepEpoch) {
+                    uiState.first {
+                        !it.isAutoSweeping || (!it.isLoading && !selection.busy) || it.error != null
+                    }
+                    if (epoch != autoSweepEpoch) break
+                    val current = _uiState.value
+                    if (!current.isAutoSweeping ||
+                        current.step != AddRemoteStep.WIZARD ||
+                        current.isSaving ||
+                        current.showAllNoResponseDialog ||
+                        current.captureMatchState != CaptureMatchState.Idle
+                    ) {
+                        break
+                    }
+                    val key = preferredAutoSweepKey(current) ?: break
+                    _uiState.update { state ->
+                        if (state.isAutoSweeping) {
+                            state.copy(
+                                focusedKeyId = key.id,
+                                autoSweepEmitSeq = state.autoSweepEmitSeq + 1
+                            )
+                        } else {
+                            state
+                        }
+                    }
+                    val prevError = _uiState.value.error
+                    val prevLog = lastTransmitLog.value
+                    tests.testSignal(key)
+                    uiState.first { !it.isSendingTest }
+                    if (epoch != autoSweepEpoch) break
+                    val afterSend = _uiState.value
+                    val sendFailed = (afterSend.error != null && afterSend.error != prevError) ||
+                        (lastTransmitLog.value !== prevLog && lastTransmitLog.value?.isSuccess == false)
+                    if (!afterSend.isAutoSweeping ||
+                        afterSend.step != AddRemoteStep.WIZARD ||
+                        afterSend.isSaving ||
+                        sendFailed
+                    ) {
+                        break
+                    }
+                    if (afterSend.nextAutoSweepCandidateIndex() == null) {
+                        break
+                    }
+                    delay(autoSweepIntervalMs)
+                    if (epoch != autoSweepEpoch) break
+                    val beforeAdvance = _uiState.value
+                    if (!beforeAdvance.isAutoSweeping ||
+                        beforeAdvance.step != AddRemoteStep.WIZARD ||
+                        beforeAdvance.isSaving ||
+                        beforeAdvance.isSendingTest
+                    ) {
+                        break
+                    }
+                    if (beforeAdvance.canConfirmTest || beforeAdvance.testedButton != null) {
+                        tests.cancelPendingConfirmation()
+                    }
+                    val targetIdx = _uiState.value.nextAutoSweepCandidateIndex() ?: break
+                    selection.selectModel(targetIdx)
+                    uiState.first {
+                        !it.isAutoSweeping ||
+                            it.error != null ||
+                            (!it.isLoading && !selection.busy && it.currentRemoteIndex == targetIdx)
+                    }
+                    if (_uiState.value.error != null) break
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } finally {
+                if (epoch == autoSweepEpoch) {
+                    autoSweepJob = null
+                    _uiState.update { if (it.isAutoSweeping) it.copy(isAutoSweeping = false) else it }
+                }
+            }
+        }
+    }
+
     fun switchTestKey() {
+        stopAutoSweep()
         val initial = _uiState.value
         if (initial.isSendingTest || initial.isSaving || initial.isLoading || selection.busy) return
         if (initial.canConfirmTest || initial.testedButton != null) {
@@ -656,6 +815,7 @@ class AddRemoteViewModel(
     }
 
     fun startCaptureMatch(learner: IrLearnerManager? = learnerManager) {
+        stopAutoSweep()
         val state = _uiState.value
         if (saving || state.isSendingTest || captureJob?.isActive == true) return
         val manager = learner ?: learnerManager ?: return
@@ -805,6 +965,7 @@ class AddRemoteViewModel(
     fun dismissCaptureMatch() = cancelCaptureMatch()
 
     fun proceedToConfirm() {
+        stopAutoSweep()
         if (_uiState.value.isSendingTest || _uiState.value.isLoading || selection.busy) return
         _uiState.update { it.copy(step = AddRemoteStep.CONFIRM, error = null, errorAction = null) }
     }
@@ -821,6 +982,7 @@ class AddRemoteViewModel(
     }
 
     fun saveRemote(displayedName: String? = null, onSaved: (RemoteProfile) -> Unit) {
+        stopAutoSweep()
         val state = _uiState.value
         val model = state.currentRemote ?: return
         if (state.isSaving || state.isLoading || selection.busy) return
@@ -878,10 +1040,19 @@ class AddRemoteViewModel(
                     }
                     .map { it.verifiedFunctionId }
                     .distinct()
+                val carriedAcSettings = state.acTrialState
+                    ?.takeIf { trial ->
+                        built.category == DeviceCategory.AC &&
+                            !built.useStaticAcButtons &&
+                            !trial.simulated &&
+                            trial.hasRealTestedState
+                    }
+                    ?.settings
                 val profile = built.copy(
                     room = org.qinyan.rimoat.data.resolveRoomName(state.room, rooms.value),
                     buttons = buttonsWithConclusions,
-                    verifiedFunctions = verifiedFunctions
+                    verifiedFunctions = verifiedFunctions,
+                    acSettings = carriedAcSettings ?: built.acSettings
                 )
                 if (epoch != saveEpoch) return@launch
                 remoteRepository.saveRemote(profile)
@@ -916,6 +1087,7 @@ class AddRemoteViewModel(
     }
 
     fun restartMatching() {
+        stopAutoSweep()
         val state = _uiState.value
         val category = state.selectedCategory ?: return
         val brand = state.selectedBrand ?: return
@@ -953,6 +1125,7 @@ class AddRemoteViewModel(
     }
 
     fun reset() {
+        stopAutoSweep()
         savedStateHandle.remove<String>("remote_room")
         flowCompleted = false
         restoring = false
@@ -981,6 +1154,7 @@ class AddRemoteViewModel(
     }
 
     fun onScreenStopped() {
+        stopAutoSweep()
         checkpoint()
         cancelCaptureMatch()
         tests.cancel()
@@ -996,12 +1170,20 @@ class AddRemoteViewModel(
     }
 
     override fun onCleared() {
+        stopAutoSweep()
         cancelCaptureMatch()
         super.onCleared()
     }
 
     fun handleBack(): Boolean {
-        if (saving || _uiState.value.isSendingTest) return true
+        if (saving) return true
+        if (_uiState.value.isAutoSweeping) {
+            stopAutoSweep()
+            tests.cancel()
+            _uiState.update { it.copy(isSendingTest = false) }
+            return true
+        }
+        if (_uiState.value.isSendingTest) return true
         if (_uiState.value.captureMatchState != CaptureMatchState.Idle) {
             cancelCaptureMatch()
             return true
@@ -1100,6 +1282,7 @@ class AddRemoteViewModel(
     }
 
     private companion object {
+        private const val DEFAULT_AUTO_SWEEP_INTERVAL_MS = 1_500L
         private const val CAPTURE_MATCH_TIMEOUT_SECONDS = 15
         private const val CAPTURE_MATCH_RESULT_LIMIT = 20
         private val KNOWN_BUNDLED_CATALOG_CODES = setOf(
