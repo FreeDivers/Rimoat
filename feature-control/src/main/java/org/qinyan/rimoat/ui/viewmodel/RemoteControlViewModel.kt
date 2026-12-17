@@ -5,9 +5,7 @@ import androidx.lifecycle.viewModelScope
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -20,7 +18,6 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
 import org.qinyan.rimoat.data.AcAction
 import org.qinyan.rimoat.data.AcSettings
 import org.qinyan.rimoat.data.AcSignalEncoder
@@ -34,7 +31,6 @@ import org.qinyan.rimoat.data.RemoteCommandResult
 import org.qinyan.rimoat.data.RemotePanelLayout
 import org.qinyan.rimoat.data.RemoteProfile
 import org.qinyan.rimoat.data.RemoteRepository
-import org.qinyan.rimoat.data.ResolvedAcControlState
 import org.qinyan.rimoat.data.db.IrCatalog
 import org.qinyan.rimoat.data.resolveAcControlState
 import org.qinyan.rimoat.hardware.IrSignal
@@ -128,8 +124,7 @@ class RemoteControlViewModel(
                 },
                 commitSettings = { id, settings ->
                     if (id == remoteId) {
-                        val realSentAt = settings.lastRealSentAtEpochMs.takeIf { it > 0L }
-                            ?: (timerNowMillis ?: System::currentTimeMillis)()
+                        val realSentAt = (timerNowMillis ?: System::currentTimeMillis)()
                         _manualProfile.value = _manualProfile.value?.copy(
                             acSettings = settings,
                             lastSentAt = realSentAt
@@ -158,21 +153,10 @@ class RemoteControlViewModel(
                     if (!versionMatches || !baseMatches) {
                         throw UiTextException(UiText.Resource(R.string.msg_remote_changed))
                     }
-                    val realSentAt = settings.lastRealSentAtEpochMs.takeIf { it > 0L }
-                        ?: (timerNowMillis ?: System::currentTimeMillis)()
+                    val realSentAt = (timerNowMillis ?: System::currentTimeMillis)()
                     _manualProfile.value = current.copy(acSettings = settings, lastSentAt = realSentAt)
                 },
-                nowMillis = timerNowMillis ?: System::currentTimeMillis,
-                commitCalibratedSettings = { id, settings, expectedVersion, expectedBase ->
-                    val current = _manualProfile.value?.takeIf { it.id == id }
-                        ?: throw UiTextException(UiText.Resource(R.string.msg_remote_missing))
-                    val versionMatches = expectedVersion == null || manualInstanceVersion.value == expectedVersion
-                    val baseMatches = expectedBase == null || current.acSettings == expectedBase
-                    if (!versionMatches || !baseMatches) {
-                        throw UiTextException(UiText.Resource(R.string.msg_remote_changed))
-                    }
-                    _manualProfile.value = current.copy(acSettings = settings)
-                }
+                nowMillis = timerNowMillis ?: System::currentTimeMillis
             )
         }
 
@@ -184,7 +168,6 @@ class RemoteControlViewModel(
     val operationAppError: StateFlow<AppError?> = _operationAppError.asStateFlow()
     private val _operationError = MutableStateFlow<UiText?>(null)
     val operationError: StateFlow<UiText?> = _operationError.asStateFlow()
-    private var lastPersistenceError: AppError? = null
 
     private val _isTransmitting = MutableStateFlow(false)
     val isTransmitting: StateFlow<Boolean> = _isTransmitting.asStateFlow()
@@ -388,63 +371,29 @@ class RemoteControlViewModel(
             _manualProfile.value
         }
 
-    private fun currentInstanceVersion(): Long? =
-        if (repository != null) repository.remoteInstanceVersion(remoteId)
-        else manualInstanceVersion.value
-
-    private fun computeResolvedAcState(): ResolvedAcControlState =
+    private fun computeAcState(): AcControlState =
         resolveAcControlState(
             profile = currentAuthoritativeProfile(),
             simulated = transmitterType.value == TransmitterType.MOCK || isForceMock.value,
-            record = activeExecutor.journal.records.value[remoteId],
-            pendingSave = activeExecutor.pendingAcSaves.value[remoteId],
-            instanceVersion = currentInstanceVersion()
-        )
+            record = activeExecutor.journal.records.value[remoteId]
+        ).settings
 
-    private val _resolvedAcState = MutableStateFlow(computeResolvedAcState())
-    val resolvedAcState: StateFlow<ResolvedAcControlState> = _resolvedAcState.asStateFlow()
-
-    private val _acState = MutableStateFlow(_resolvedAcState.value.settings)
+    private val _acState = MutableStateFlow(computeAcState())
     val acState: StateFlow<AcControlState> = _acState.asStateFlow()
 
-    private val _isAcStatePendingConfirmation = MutableStateFlow(_resolvedAcState.value.pendingConfirmation)
-    val isAcStatePendingConfirmation: StateFlow<Boolean> = _isAcStatePendingConfirmation.asStateFlow()
-
-    private val _hasPendingAcSave = MutableStateFlow(_resolvedAcState.value.pendingSave)
-    val hasPendingAcSave: StateFlow<Boolean> = _hasPendingAcSave.asStateFlow()
-
-    private val _isCalibratingAc = MutableStateFlow(false)
-    val isCalibratingAc: StateFlow<Boolean> = _isCalibratingAc.asStateFlow()
-
-    private val _acSyncNotice = MutableStateFlow<UiText?>(null)
-    val acSyncNotice: StateFlow<UiText?> = _acSyncNotice.asStateFlow()
-
-    fun clearAcSyncNotice() {
-        _acSyncNotice.value = null
-    }
-
-    private fun refreshResolvedAcState() {
-        val resolved = computeResolvedAcState()
-        _resolvedAcState.value = resolved
-        _acState.value = resolved.settings
-        _isAcStatePendingConfirmation.value = resolved.pendingConfirmation
-        _hasPendingAcSave.value = resolved.pendingSave
+    private fun refreshAcState() {
+        _acState.value = computeAcState()
     }
 
     fun setProfileForTesting(profile: RemoteProfile) {
         manualInstanceVersion.value += 1L
         _manualProfile.value = profile
-        activeExecutor.dropInMemoryPendingSaves(setOf(remoteId))
         operationScope.launch { activeExecutor.invalidateRemotes(setOf(remoteId)) }
-        refreshResolvedAcState()
+        refreshAcState()
     }
 
     private val _availableAcActions = MutableStateFlow<Set<AcAction>>(emptySet())
     val availableAcActions = _availableAcActions.asStateFlow()
-    private val _protocolDeclaredAcActions = MutableStateFlow<Set<AcAction>>(emptySet())
-    val protocolDeclaredAcActions: StateFlow<Set<AcAction>> = _protocolDeclaredAcActions.asStateFlow()
-    private val _supportedAcModes = MutableStateFlow<List<AcMode>>(AcMode.entries.toList())
-    val supportedAcModes: StateFlow<List<AcMode>> = _supportedAcModes.asStateFlow()
     private val _acUnavailableReasons = MutableStateFlow<Map<AcAction, AcUnavailableReason>>(emptyMap())
     val acUnavailableReasons = _acUnavailableReasons.asStateFlow()
     private val acReloadTrigger = MutableStateFlow(0)
@@ -473,47 +422,10 @@ class RemoteControlViewModel(
         startLearningButton(target)
     }
 
-    fun retrySaveAcSettings() {
-        retryPendingAcSettingsSave(expectedSequence = null)
-    }
-
-    internal fun retryPendingAcSettingsSave(expectedSequence: Long?) {
-        if (!operationLifetime.isActive) return
-        operationScope.launch {
-            try {
-                val pendingSnapshot = activeExecutor.pendingAcSaves.value[remoteId]?.settings
-                    ?: activeExecutor.journal.records.value[remoteId]?.pendingAcSettings
-                val saved = activeExecutor.retryPendingAcSave(remoteId, expectedSequence)
-                if (saved && repository == null && pendingSnapshot != null) {
-                    val sentAt = pendingSnapshot.lastRealSentAtEpochMs.takeIf { it > 0L }
-                        ?: _manualProfile.value?.lastSentAt
-                        ?: 0L
-                    _manualProfile.value = _manualProfile.value?.copy(
-                        acSettings = pendingSnapshot,
-                        lastSentAt = sentAt
-                    )
-                }
-                refreshResolvedAcState()
-                if (!_hasPendingAcSave.value) {
-                    clearOperationAppError(lastPersistenceError)
-                    lastPersistenceError = null
-                    _acSyncNotice.value = null
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                val appError = e.toAppError(R.string.msg_storage_unavailable, ErrorAction.Retry)
-                    .wrapped(R.string.msg_sent_settings_save_failed, ErrorAction.Retry)
-                lastPersistenceError = appError
-                setOperationError(appError)
-            }
-        }
-    }
-
     init {
         viewModelScope.launch {
             runCatching { activeExecutor.journal.load() }
-            refreshResolvedAcState()
+            refreshAcState()
         }
         viewModelScope.launch {
             transmitterManager?.lastTransmitLog?.collect { log ->
@@ -524,29 +436,18 @@ class RemoteControlViewModel(
         viewModelScope.launch {
             transmitterType.collect {
                 clearFeedback()
-                refreshResolvedAcState()
+                refreshAcState()
             }
         }
-        val versionFlow: StateFlow<Map<String, Long>> = repository?.instanceVersions
-            ?: MutableStateFlow(emptyMap<String, Long>()).asStateFlow()
         viewModelScope.launch {
             combine(
                 remoteProfile,
                 isDemonstrating,
-                activeExecutor.pendingAcSaves,
-                activeExecutor.journal.records,
-                versionFlow
-            ) { _, _, _, _, _ ->
-                computeResolvedAcState()
-            }.collect { resolved ->
-                _resolvedAcState.value = resolved
-                _acState.value = resolved.settings
-                _isAcStatePendingConfirmation.value = resolved.pendingConfirmation
-                _hasPendingAcSave.value = resolved.pendingSave
-                if (!resolved.pendingSave && lastPersistenceError != null) {
-                    clearOperationAppError(lastPersistenceError)
-                    lastPersistenceError = null
-                }
+                activeExecutor.journal.records
+            ) { _, _, _ ->
+                computeAcState()
+            }.collect { state ->
+                _acState.value = state
             }
         }
         viewModelScope.launch {
@@ -556,24 +457,16 @@ class RemoteControlViewModel(
                 val (protocol, state, ready) = triple
                 if (protocol != null && acSignalEncoder != null) {
                     try {
-                        val declared = acSignalEncoder.availableActions(protocol)
-                        val modes = runCatching { acSignalEncoder.supportedModes(protocol) }
-                            .getOrDefault(AcMode.entries.toList())
-                            .ifEmpty { AcMode.entries.toList() }
                         val reasons = AcAction.entries.mapNotNull { action ->
                             val reason = acSignalEncoder.unavailableReason(protocol, state, action)
                                 ?: if (!ready && transmitterManager != null) AcUnavailableReason.HARDWARE_UNAVAILABLE else null
                             reason?.let { action to it }
                         }.toMap()
-                        _protocolDeclaredAcActions.value = declared
-                        _supportedAcModes.value = modes
                         _acUnavailableReasons.value = reasons
                         _availableAcActions.value = AcAction.entries.filter { it !in reasons }.toSet()
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
-                        _protocolDeclaredAcActions.value = emptySet()
-                        _supportedAcModes.value = AcMode.entries.toList()
                         _availableAcActions.value = emptySet()
                         _acUnavailableReasons.value = AcAction.entries.associateWith {
                             AcUnavailableReason.CAPABILITY_UNAVAILABLE
@@ -584,8 +477,6 @@ class RemoteControlViewModel(
                         )
                     }
                 } else {
-                    _protocolDeclaredAcActions.value = emptySet()
-                    _supportedAcModes.value = AcMode.entries.toList()
                     _availableAcActions.value = emptySet()
                     _acUnavailableReasons.value = AcAction.entries.associateWith {
                         AcUnavailableReason.CAPABILITY_UNAVAILABLE
@@ -596,10 +487,12 @@ class RemoteControlViewModel(
     }
 
     fun repeatButton(button: RemoteButton) {
-        if (!_isTransmitting.value && !isLearningMode.value) sendButton(button)
+        if (!_isTransmitting.value && !isLearningMode.value) sendButtonInternal(button, isRepeat = true)
     }
 
-    fun sendButton(button: RemoteButton) {
+    fun sendButton(button: RemoteButton) = sendButtonInternal(button, isRepeat = false)
+
+    private fun sendButtonInternal(button: RemoteButton, isRepeat: Boolean) {
         lastAttemptedButton = button
         if (isLearningMode.value) {
             startLearningButton(button)
@@ -641,7 +534,8 @@ class RemoteControlViewModel(
                         remoteId = remoteId,
                         buttonId = button.id,
                         owner = feedbackOwner,
-                        beforeTransmission = { beginTransmission() }
+                        beforeTransmission = { beginTransmission() },
+                        isRepeat = isRepeat
                     )
                     handleCommandResult(result)
                 } catch (e: CancellationException) {
@@ -658,17 +552,10 @@ class RemoteControlViewModel(
         }
     }
 
-    private fun executeAc(
-        command: AcStateCommand,
-        reportSyncNotice: Boolean = false,
-        onDelivered: (() -> Unit)? = null
-    ) {
+    private fun executeAc(command: AcStateCommand) {
         if (isLearningMode.value) {
             setOperationError(AppError.Resource(UiText.Resource(R.string.msg_tap_button_to_learn)))
             return
-        }
-        if (reportSyncNotice) {
-            _acSyncNotice.value = null
         }
         launchSend { beginTransmission ->
             sendMutex.withLock {
@@ -681,23 +568,11 @@ class RemoteControlViewModel(
                         beforeTransmission = { beginTransmission() }
                     )
                     handleCommandResult(result)
-                    if (result != null) {
-                        val persistenceErr = result.persistenceError
-                        if (persistenceErr != null) {
-                            if (reportSyncNotice) _acSyncNotice.value = persistenceErr.message
-                        } else {
-                            if (reportSyncNotice) _acSyncNotice.value = null
-                            onDelivered?.invoke()
-                        }
-                    }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
                     val appError = e.toAppError(R.string.control_unknown_error).wrapped(R.string.msg_send_incomplete)
                     setOperationError(appError)
-                    if (reportSyncNotice) {
-                        _acSyncNotice.value = appError.message
-                    }
                 } finally {
                     _isTransmitting.value = false
                 }
@@ -707,79 +582,17 @@ class RemoteControlViewModel(
 
     private fun handleCommandResult(result: RemoteCommandResult?) {
         val committedSettings = result?.settings
-        if (result != null && !result.simulated && result.persistenceError == null &&
+        if (result != null && !result.simulated && !result.persistenceFailed &&
             committedSettings != null && repository == null
         ) {
-            val sentAt = committedSettings.lastRealSentAtEpochMs.takeIf { it > 0L }
-                ?: _manualProfile.value?.lastSentAt
-                ?: 0L
+            val sentAt = (timerNowMillis ?: System::currentTimeMillis)()
             _manualProfile.value = _manualProfile.value?.copy(
                 acSettings = committedSettings,
                 lastSentAt = sentAt
             )
         }
-        refreshResolvedAcState()
-        val persistenceError = result?.persistenceError
-        if (persistenceError != null) {
-            lastPersistenceError = persistenceError
-            setOperationError(persistenceError)
-        } else {
-            if (lastPersistenceError != null && !_hasPendingAcSave.value) {
-                clearOperationAppError(lastPersistenceError)
-                lastPersistenceError = null
-            }
-            result?.warning?.let { setOperationError(AppError.Resource(it)) }
-        }
-    }
-
-    fun calibrateAcSettingsLocally(target: AcSettings, onSaved: () -> Unit = {}) {
-        if (_isCalibratingAc.value || !operationLifetime.isActive) return
-        _acSyncNotice.value = null
-        _isCalibratingAc.value = true
-        operationScope.launch {
-            sendMutex.withLock {
-                try {
-                    val calibrated = withContext(NonCancellable) {
-                        activeExecutor.calibrateAcLocally(remoteId, target)
-                    }
-                    if (repository == null) {
-                        _manualProfile.value = _manualProfile.value?.copy(acSettings = calibrated)
-                    }
-                    refreshResolvedAcState()
-                    if (!_hasPendingAcSave.value && lastPersistenceError != null) {
-                        clearOperationAppError(lastPersistenceError)
-                        lastPersistenceError = null
-                    }
-                    _acSyncNotice.value = null
-                    onSaved()
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    val appError = e.toAppError(R.string.msg_storage_unavailable)
-                        .wrapped(R.string.ac_source_calibration_save_failed)
-                    _acSyncNotice.value = appError.message
-                    setOperationError(appError)
-                } finally {
-                    _isCalibratingAc.value = false
-                }
-            }
-        }
-    }
-
-    fun sendAcTargetSettings(target: AcSettings, onSent: () -> Unit = {}) {
-        executeAc(
-            command = AcStateCommand.ApplyTarget(target),
-            reportSyncNotice = true,
-            onDelivered = onSent
-        )
-    }
-
-    fun sendExplicitAcPower(powerOn: Boolean, onSent: () -> Unit = {}) {
-        executeAc(
-            command = AcStateCommand.PerformAction(if (powerOn) AcAction.POWER_ON else AcAction.POWER_OFF),
-            reportSyncNotice = true,
-            onDelivered = onSent
-        )
+        refreshAcState()
+        result?.warning?.let { setOperationError(AppError.Resource(it)) }
     }
 
     fun resendAcSettings() = executeAc(AcStateCommand.Resend)

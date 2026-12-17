@@ -168,11 +168,7 @@ fun LandscapeRemotePanel(
     onStartLearning: () -> Unit = {},
     onEdit: () -> Unit = {},
     onOverlayOpenChanged: (Boolean) -> Unit = {},
-    isPendingConfirmation: Boolean = false,
-    onInspectInvalidButton: ((RemoteButton) -> Unit)? = null,
-    resolvedAcState: ResolvedAcControlState? = null,
-    onOpenAcSyncSheet: (() -> Unit)? = null,
-    onRetryPendingAcSave: (() -> Unit)? = null
+    onInspectInvalidButton: ((RemoteButton) -> Unit)? = null
 ) {
     val acPanel = profile.hasAcControlPanel()
     val dynamicAc = acPanel && !profile.useStaticAcButtons && profile.acProtocolId != null
@@ -192,11 +188,7 @@ fun LandscapeRemotePanel(
             onRepeatButton = onRepeatButton, part = part, unavailableReasons = unavailableReasons,
             onUnavailable = onUnavailable,
             onOverlayOpenChanged = onOverlayOpenChanged,
-            isPendingConfirmation = isPendingConfirmation,
-            onInspectInvalidButton = onInspectInvalidButton,
-            resolvedAcState = resolvedAcState,
-            onOpenSyncSheet = onOpenAcSyncSheet,
-            onRetryPendingSave = onRetryPendingAcSave
+            onInspectInvalidButton = onInspectInvalidButton
         )
     }
     CompositionLocalProvider(LocalCompactRemoteButtons provides true) {

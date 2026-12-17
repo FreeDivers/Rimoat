@@ -1101,9 +1101,7 @@ class RimoatRoomMigrationTest {
                     temperature = 24,
                     mode = AcMode.COOL,
                     fanSpeed = AcFanSpeed.MEDIUM,
-                    isSwingOn = true,
-                    settingOrigin = AcSettingOrigin.REAL_SEND,
-                    lastRealSentAtEpochMs = 31_000L
+                    isSwingOn = true
                 ),
                 useStaticAcButtons = false,
                 verifiedFunctions = listOf("POWER"),

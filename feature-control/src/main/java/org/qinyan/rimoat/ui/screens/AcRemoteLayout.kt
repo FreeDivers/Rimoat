@@ -25,10 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.Air
 import androidx.compose.material.icons.rounded.Bedtime
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.School
-import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Sensors
 import androidx.compose.material.icons.rounded.Thermostat
 import androidx.compose.material.icons.rounded.WaterDrop
@@ -69,19 +66,16 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import org.qinyan.rimoat.data.AcAction
 import org.qinyan.rimoat.data.AcMode
-import org.qinyan.rimoat.data.AcSettingProvenance
 import org.qinyan.rimoat.data.AcTimerRecordState
 import org.qinyan.rimoat.data.AcUnavailableReason
 import org.qinyan.rimoat.data.ButtonKey
 import org.qinyan.rimoat.data.RemoteButton
 import org.qinyan.rimoat.data.RemoteProfile
-import org.qinyan.rimoat.data.ResolvedAcControlState
 import org.qinyan.rimoat.data.evaluateTimerRecord
 import org.qinyan.rimoat.data.resolveMatchConclusion
 import org.qinyan.rimoat.i18n.labelRes
 import org.qinyan.rimoat.i18n.localizedAcRawButtonLabel
 import org.qinyan.rimoat.i18n.localizedButtonLabel
-import org.qinyan.rimoat.i18n.rememberLocalizedDateTimeFormatter
 import org.qinyan.rimoat.ui.HapticHelper
 import org.qinyan.rimoat.ui.components.ExpressiveDropdownMenu
 import org.qinyan.rimoat.ui.components.ExpressiveSelectableMenuItem
@@ -219,11 +213,7 @@ fun AcRemoteLayout(
     onUnavailable: (RemoteButton, AcUnavailableReason) -> Unit = { _, _ -> },
     controls: AcPanelControls = rememberAcPanelControls(profile, availableActions, isLearningMode),
     onOverlayOpenChanged: (Boolean) -> Unit = {},
-    isPendingConfirmation: Boolean = false,
-    onInspectInvalidButton: ((RemoteButton) -> Unit)? = null,
-    resolvedAcState: ResolvedAcControlState? = null,
-    onOpenSyncSheet: (() -> Unit)? = null,
-    onRetryPendingSave: (() -> Unit)? = null
+    onInspectInvalidButton: ((RemoteButton) -> Unit)? = null
 ) {
     val staticAc = profile.useStaticAcButtons || profile.acProtocolId == null
     val staticPartition = remember(profile, staticAc) {
@@ -324,39 +314,6 @@ fun AcRemoteLayout(
             if (showChip) appearance.label else null
         }
     }
-    val timeFormatter = rememberLocalizedDateTimeFormatter(includeDate = false)
-    val dateTimeFormatter = rememberLocalizedDateTimeFormatter(includeDate = true)
-    val effectiveResolvedState = resolvedAcState ?: ResolvedAcControlState(
-        settings = acState,
-        realSettings = acState,
-        pendingSave = false,
-        pendingConfirmation = isPendingConfirmation,
-        provenance = when {
-            isDemonstrating -> AcSettingProvenance.SIMULATED
-            isPendingConfirmation -> AcSettingProvenance.PENDING_CONFIRMATION
-            else -> AcSettingProvenance.INITIAL_DEFAULT
-        }
-    )
-    val provenanceNowMs = remember(effectiveResolvedState, readTimerNow, timerRefreshTick) {
-        readTimerNow()
-    }
-    val provenancePresentation = remember(
-        staticAc,
-        effectiveResolvedState,
-        provenanceNowMs,
-        context,
-        timeFormatter,
-        dateTimeFormatter
-    ) {
-        if (staticAc) null
-        else buildAcProvenancePresentation(
-            context = context,
-            resolved = effectiveResolvedState,
-            nowEpochMs = provenanceNowMs,
-            timeFormatter = timeFormatter,
-            dateTimeFormatter = dateTimeFormatter
-        )
-    }
     val temperatureCard: @Composable () -> Unit = {
         if (staticSceneMode && staticPartition != null) {
             StaticAcSceneHeroCard(
@@ -427,7 +384,9 @@ fun AcRemoteLayout(
                 }
             }
         } else {
-            val presentation = checkNotNull(provenancePresentation)
+            val statusTitle = stringResource(
+                if (isDemonstrating) R.string.control_simulation_setting else R.string.control_target_temp
+            )
             val powerOffTempMsg = stringResource(R.string.msg_ac_power_off_temperature)
             val modeTempRestrictedMsg = stringResource(
                 R.string.control_ac_mode_temp_restricted,
@@ -448,7 +407,6 @@ fun AcRemoteLayout(
                 canDecrease = isLearningMode || AcAction.TEMP_DOWN !in headerReasons,
                 canIncrease = isLearningMode || AcAction.TEMP_UP !in headerReasons,
                 isTransmitting = isTransmitting,
-                isPendingConfirmation = isPendingConfirmation,
                 canTogglePower = isLearningMode || powerAction !in headerReasons,
                 isLearningMode = isLearningMode,
                 onDecrease = { click(tempDownBtn, onTempDown) },
@@ -459,23 +417,12 @@ fun AcRemoteLayout(
                 statusLabels = statusLabels,
                 statusSummary = stringResource(
                     R.string.control_ac_status,
-                    presentation.badgeLabel,
+                    statusTitle,
                     stringResource(if (acState.powerOn) R.string.control_enabled else R.string.control_disabled),
                     acState.temperature,
                     stringResource(acState.mode.labelRes),
                     stringResource(acState.fanSpeed.labelRes)
-                ),
-                provenanceBadgeLabel = presentation.badgeLabel,
-                provenanceTone = presentation.tone,
-                provenanceDetail = presentation.detailLine,
-                provenanceSecondaryDetail = presentation.secondaryDetailLine,
-                onOpenSyncSheet = onOpenSyncSheet,
-                syncActionLabel = stringResource(R.string.ac_source_action_open_a11y),
-                syncActionShortLabel = stringResource(R.string.ac_source_action_open_short),
-                syncStateDescription = presentation.accessibleState,
-                onRetryPendingSave = onRetryPendingSave?.takeIf {
-                    effectiveResolvedState.pendingSave && !isDemonstrating
-                }
+                )
             )
         }
     }

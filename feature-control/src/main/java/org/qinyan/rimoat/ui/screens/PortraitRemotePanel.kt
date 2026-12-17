@@ -21,7 +21,6 @@ import org.qinyan.rimoat.data.AcAction
 import org.qinyan.rimoat.data.AcUnavailableReason
 import org.qinyan.rimoat.data.RemoteButton
 import org.qinyan.rimoat.data.RemoteProfile
-import org.qinyan.rimoat.data.ResolvedAcControlState
 import org.qinyan.rimoat.data.visibleAcPresets
 import org.qinyan.rimoat.i18n.labelRes
 import org.qinyan.rimoat.i18n.localizedAcRawButtonLabel
@@ -65,11 +64,7 @@ internal fun PortraitRemotePanel(
     explainUnavailable: (RemoteButton, AcUnavailableReason) -> Unit,
     onChildOverlayOpenChanged: (Boolean) -> Unit,
     onEdit: () -> Unit,
-    isPendingConfirmation: Boolean = false,
-    onInspectInvalidButton: ((RemoteButton) -> Unit)? = null,
-    resolvedAcState: ResolvedAcControlState? = null,
-    onOpenAcSyncSheet: (() -> Unit)? = null,
-    onRetryPendingAcSave: (() -> Unit)? = null
+    onInspectInvalidButton: ((RemoteButton) -> Unit)? = null
 ) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val acPanel = profile.hasAcControlPanel()
@@ -104,11 +99,7 @@ internal fun PortraitRemotePanel(
                                 onRepeatButton = viewModel::repeatButton,
                                 morePage = morePage,
                                 onOverlayOpenChanged = onChildOverlayOpenChanged,
-                                isPendingConfirmation = isPendingConfirmation,
-                                onInspectInvalidButton = onInspectInvalidButton,
-                                resolvedAcState = resolvedAcState,
-                                onOpenSyncSheet = onOpenAcSyncSheet,
-                                onRetryPendingSave = onRetryPendingAcSave
+                                onInspectInvalidButton = onInspectInvalidButton
                             )
                             if (dynamicAc && (morePage || inline) && !isLearningMode) {
                                 Spacer(Modifier.height(Spacing.large))

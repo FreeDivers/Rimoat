@@ -8,7 +8,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.qinyan.rimoat.data.AC_TIMER_MILLIS_PER_MINUTE
 import org.qinyan.rimoat.data.AcAction
-import org.qinyan.rimoat.data.AcSettingOrigin
 import org.qinyan.rimoat.data.AcSettings
 import org.qinyan.rimoat.data.AcTimerDirection
 import org.qinyan.rimoat.data.AcTimerDraftPreview
@@ -275,32 +274,28 @@ class AcTimerStateTest {
     }
 
     @Test
-    fun stateKeyNativeStateAndLegacyFlagIgnoreSettingProvenanceMetadata() {
+    fun hasSameControlValuesIgnoresCounterAndTimerRecordMetadata() {
         val plain = AcSettings(
             powerOn = true,
             temperature = 23,
             mode = org.qinyan.rimoat.data.AcMode.COOL,
             fanSpeed = org.qinyan.rimoat.data.AcFanSpeed.HIGH
         )
-        val realSent = plain.copy(
-            settingOrigin = AcSettingOrigin.REAL_SEND,
-            lastRealSentAtEpochMs = sentAt2200Utc
+        val withCounterAndTimerMeta = plain.copy(
+            counter = 1,
+            timerSentAtEpochMs = sentAt2200Utc,
+            timerTargetPowerOn = false,
+            timerStateUncertain = true
         )
-        val locallyCalibrated = plain.copy(
-            settingOrigin = AcSettingOrigin.LOCAL_CALIBRATION,
-            calibratedAtEpochMs = reopenAt2300Utc
-        )
-        for (variant in listOf(realSent, locallyCalibrated)) {
-            assertEquals(plain.stateKey(AcAction.POWER_ON), variant.stateKey(AcAction.POWER_ON))
-            assertEquals(plain.stateKey(AcAction.TEMP_UP), variant.stateKey(AcAction.TEMP_UP))
-            assertTrue(plain.nativeState().contentEquals(variant.nativeState()))
-            assertEquals(plain.isLegacyState(), variant.isLegacyState())
-            assertTrue(plain.hasSameControlValuesAs(variant))
-            val encoded = variant.forProtocolEncoding(AcAction.TEMP_UP)
-            assertEquals(AcSettingOrigin.DEFAULT, encoded.settingOrigin)
-            assertEquals(0L, encoded.lastRealSentAtEpochMs)
-            assertEquals(0L, encoded.calibratedAtEpochMs)
-        }
+        assertEquals(plain.stateKey(AcAction.POWER_ON), withCounterAndTimerMeta.stateKey(AcAction.POWER_ON, sequenceCounter = 0))
+        assertEquals(plain.stateKey(AcAction.TEMP_UP), withCounterAndTimerMeta.stateKey(AcAction.TEMP_UP, sequenceCounter = 0))
+        assertTrue(plain.nativeState().contentEquals(withCounterAndTimerMeta.nativeState()))
+        assertEquals(plain.isLegacyState(), withCounterAndTimerMeta.isLegacyState())
+        assertTrue(plain.hasSameControlValuesAs(withCounterAndTimerMeta))
+        val encoded = withCounterAndTimerMeta.forProtocolEncoding(AcAction.TEMP_UP)
+        assertEquals(0L, encoded.timerSentAtEpochMs)
+        assertNull(encoded.timerTargetPowerOn)
+        assertFalse(encoded.timerStateUncertain)
         assertFalse(plain.hasSameControlValuesAs(plain.copy(temperature = 24)))
     }
 }

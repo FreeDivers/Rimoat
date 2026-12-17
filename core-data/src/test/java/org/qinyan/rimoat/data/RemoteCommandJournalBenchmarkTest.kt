@@ -790,7 +790,7 @@ class RemoteCommandJournalBenchmarkTest {
         val reloadedTv = RemoteCommandJournal(journalFile).apply { load() }
         assertEquals(volUpButton.id, reloadedTv.records.value.getValue(tv.id).buttonId)
 
-        // 3) Authoritative AC commit failure persists pendingAcSettings in delta log and recovers on restart.
+        // 3) Authoritative AC commit failure surfaces warning without mutating persisted settings; recovery sends cleanly.
         val acJournalFile = File(temporary.newFolder(), "ac-commands.json")
         var acProfile = targetAcProfile(AcSettings(temperature = 26, mode = AcMode.COOL))
         val failAcCommit = AtomicBoolean(true)
@@ -817,9 +817,10 @@ class RemoteCommandJournalBenchmarkTest {
             journal = RemoteCommandJournal(acJournalFile)
         )
 
-        val pendingResult = acExecutor.executeAcCommand(acProfile.id, AcStateCommand.StepTemperature(AcAction.TEMP_UP))!!
+        val failedCommitResult = acExecutor.executeAcCommand(acProfile.id, AcStateCommand.StepTemperature(AcAction.TEMP_UP))!!
         assertEquals(1, acTransmitCount.get())
-        assertEquals(UiText.Resource(R.string.msg_sent_settings_failed), pendingResult.warning)
+        assertTrue(failedCommitResult.persistenceFailed)
+        assertEquals(UiText.Resource(R.string.msg_sent_settings_failed), failedCommitResult.warning)
         assertEquals(26, acProfile.acSettings.temperature)
 
         val coldAcJournal = RemoteCommandJournal(acJournalFile).apply { load() }
@@ -828,27 +829,14 @@ class RemoteCommandJournalBenchmarkTest {
             simulated = false,
             record = coldAcJournal.records.value[acProfile.id]
         )
-        assertTrue(resolved.pendingSave)
-        assertEquals(27, resolved.settings.temperature)
+        assertEquals(26, resolved.settings.temperature)
 
         failAcCommit.set(false)
-        val coldAcExecutor = RemoteCommandExecutor(
-            readProfile = { id -> if (id == acProfile.id) acProfile else null },
-            commitSettings = { _, settings -> acProfile = acProfile.copy(acSettings = settings) },
-            encoder = encoder,
-            route = { TransmitterType.BUILT_IN },
-            transmit = { _, _, _, before ->
-                before()
-                acTransmitCount.incrementAndGet()
-                TransmissionReceipt(simulated = false)
-            },
-            journal = coldAcJournal
-        )
-        assertTrue(coldAcExecutor.retryPendingAcSave(acProfile.id))
-        assertEquals(1, acTransmitCount.get()) // Retry persists without re-emitting IR.
+        val recoveredAcResult = acExecutor.executeAcCommand(acProfile.id, AcStateCommand.StepTemperature(AcAction.TEMP_UP))!!
+        assertEquals(2, acTransmitCount.get())
+        assertFalse(recoveredAcResult.persistenceFailed)
+        assertNull(recoveredAcResult.warning)
         assertEquals(27, acProfile.acSettings.temperature)
-        val postRetryReload = RemoteCommandJournal(acJournalFile).apply { load() }
-        assertNull(postRetryReload.records.value.getValue(acProfile.id).pendingAcSettings)
 
         // 4) Directory occupying target snapshot path rejects append without creating a stray sidecar log.
         val blockedDir = temporary.newFolder()
@@ -915,55 +903,27 @@ class RemoteCommandJournalBenchmarkTest {
         val reopenedAfterHeal = RemoteCommandJournal(journalFile).apply { load() }
         assertEquals(postHealRecord, reopenedAfterHeal.records.value["tv_after"])
 
-        // 2) Mid-flight real AC crash preserves acStateUncertain across restart with zero automatic replay.
-        val acDir = temporary.newFolder()
-        val acJournalFile = File(acDir, "remote-commands.json")
+        // 2) Legacy journal snapshot with retired AC metadata fields deserializes safely with zero auto-replay.
+        val legacyAcDir = temporary.newFolder()
+        val legacyAcFile = File(legacyAcDir, "remote-commands.json")
         var acProfile = targetAcProfile(AcSettings(temperature = 26, mode = AcMode.COOL))
+        legacyAcFile.writeText(
+            """{"${acProfile.id}":{"label":"升温","sentAt":100,"simulated":false,"acStateUncertain":true,"pendingAcSettings":{"temperature":27,"settingOrigin":"REAL_SEND","lastRealSentAtEpochMs":100}}}"""
+        )
+        val restartedJournal = RemoteCommandJournal(legacyAcFile).apply { load() }
+        val restartedState = resolveAcControlState(
+            profile = acProfile,
+            simulated = false,
+            record = restartedJournal.records.value[acProfile.id]
+        )
+        assertEquals(26, restartedState.settings.temperature)
+
         val encoder = object : AcSignalEncoder {
             override suspend fun protocolFor(sourceRemoteId: String) = 27
             override suspend fun supportedModes(protocol: Int) = listOf(AcMode.COOL)
             override suspend fun encode(protocol: Int, settings: AcSettings, action: AcAction) =
                 listOf(IrSignal.Raw(patternMicros = intArrayOf(9000, 4500, 560)))
         }
-        val crashObserved = CompletableDeferred<Unit>()
-        val preCrashExecutor = RemoteCommandExecutor(
-            readProfile = { id -> if (id == acProfile.id) acProfile else null },
-            commitSettings = { _, settings -> acProfile = acProfile.copy(acSettings = settings) },
-            encoder = encoder,
-            route = { TransmitterType.BUILT_IN },
-            transmit = { _, _, _, before ->
-                before()
-                // Freeze here right after the pre-send uncertain marker has been durably appended.
-                crashObserved.complete(Unit)
-                CompletableDeferred<Unit>().await()
-                TransmissionReceipt(simulated = false)
-            },
-            journal = RemoteCommandJournal(acJournalFile)
-        )
-        val crashedJob = launch(Dispatchers.Default) {
-            preCrashExecutor.executeAcCommand(acProfile.id, AcStateCommand.StepTemperature(AcAction.TEMP_UP))
-        }
-        withTimeout(5_000) { crashObserved.await() }
-        // Snapshot the on-disk journal files at the crash point before cleaning up the halted coroutine.
-        val restartedDir = temporary.newFolder()
-        val restartedJournalFile = File(restartedDir, "remote-commands.json")
-        if (acJournalFile.exists()) {
-            acJournalFile.copyTo(restartedJournalFile, overwrite = true)
-        }
-        val preCrashLog = deltaLogFileFor(acJournalFile)
-        assertTrue("Pre-send uncertain marker must be durably written to delta log", preCrashLog.exists())
-        preCrashLog.copyTo(deltaLogFileFor(restartedJournalFile), overwrite = true)
-        crashedJob.cancelAndJoin()
-
-        val restartedJournal = RemoteCommandJournal(restartedJournalFile).apply { load() }
-        val restartedState = resolveAcControlState(
-            profile = acProfile,
-            simulated = false,
-            record = restartedJournal.records.value[acProfile.id]
-        )
-        assertTrue(restartedState.pendingConfirmation)
-        assertEquals(26, restartedState.settings.temperature)
-
         val manualSends = AtomicInteger(0)
         val restartedExecutor = RemoteCommandExecutor(
             readProfile = { id -> if (id == acProfile.id) acProfile else null },
@@ -981,9 +941,6 @@ class RemoteCommandJournalBenchmarkTest {
         restartedExecutor.executeAcCommand(acProfile.id, AcStateCommand.StepTemperature(AcAction.TEMP_UP))
         assertEquals(1, manualSends.get())
         assertEquals(27, acProfile.acSettings.temperature)
-        assertFalse(restartedJournal.records.value.getValue(acProfile.id).acStateUncertain)
-        val postRecoveryReload = RemoteCommandJournal(restartedJournalFile).apply { load() }
-        assertFalse(postRecoveryReload.records.value.getValue(acProfile.id).acStateUncertain)
 
         // 3) Bounded compaction + crash between atomic snapshot write and delta-log deletion is idempotent.
         val compactDir = temporary.newFolder()

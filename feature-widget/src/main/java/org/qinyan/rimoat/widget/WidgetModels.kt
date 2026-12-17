@@ -332,50 +332,31 @@ fun DeviceCategory.widgetLabel(context: Context? = null): String = when (this) {
 fun widgetAcResolution(
     profile: RemoteProfile,
     record: RemoteCommandRecord?,
-    simulated: Boolean,
-    pendingSave: PendingAcSave? = null,
-    instanceVersion: Long? = null
+    simulated: Boolean
 ): ResolvedAcControlState = resolveAcControlState(
     profile = profile,
     simulated = simulated,
-    record = record,
-    pendingSave = pendingSave,
-    instanceVersion = instanceVersion
+    record = record
 )
 
 fun widgetAcSettings(
     profile: RemoteProfile,
     record: RemoteCommandRecord?,
-    simulated: Boolean,
-    pendingSave: PendingAcSave? = null,
-    instanceVersion: Long? = null
-): AcSettings = widgetAcResolution(profile, record, simulated, pendingSave, instanceVersion).settings
+    simulated: Boolean
+): AcSettings = widgetAcResolution(profile, record, simulated).settings
 
 fun widgetAcSettings(profile: RemoteProfile, snapshot: WidgetSnapshot): AcSettings =
     widgetAcSettings(
         profile = profile,
         record = snapshot.records[profile.id],
-        simulated = snapshot.simulated,
-        pendingSave = snapshot.pendingAcSaves[profile.id],
-        instanceVersion = snapshot.profileVersions[profile.id]
+        simulated = snapshot.simulated
     )
-
-fun widgetAcPendingConfirmation(profile: RemoteProfile, snapshot: WidgetSnapshot): Boolean =
-    widgetAcResolution(
-        profile = profile,
-        record = snapshot.records[profile.id],
-        simulated = snapshot.simulated,
-        pendingSave = snapshot.pendingAcSaves[profile.id],
-        instanceVersion = snapshot.profileVersions[profile.id]
-    ).pendingConfirmation
 
 fun widgetCommandEnabled(
     shortcut: WidgetShortcut,
     profile: RemoteProfile?,
     record: RemoteCommandRecord?,
-    simulated: Boolean,
-    pendingSave: PendingAcSave? = null,
-    instanceVersion: Long? = null
+    simulated: Boolean
 ): Boolean {
     if (profile == null || !shortcut.isSyntacticallyValid()) return false
     if (!profile.isWidgetDynamicAc) {
@@ -387,14 +368,14 @@ fun widgetCommandEnabled(
         val protocol = profile.acProtocolId ?: return false
         val presetMinutes = shortcut.explicitTimerPresetMinutes()
         return if (presetMinutes != null) {
-            val settings = widgetAcSettings(profile, record, simulated, pendingSave, instanceVersion)
+            val settings = widgetAcSettings(profile, record, simulated)
             AcTimerOptions.supports(protocol, settings.apply(AcAction.TIMER, presetMinutes))
         } else {
             WidgetCommands.supportedTimerOptions(protocol).isNotEmpty()
         }
     }
     if (shortcut.timerMinutes != null) return false
-    return action == null || widgetAcSettings(profile, record, simulated, pendingSave, instanceVersion).temperatureBoundaryReason(action) == null
+    return action == null || widgetAcSettings(profile, record, simulated).temperatureBoundaryReason(action) == null
 }
 
 fun widgetCommandEnabled(shortcut: WidgetShortcut, profile: RemoteProfile?, snapshot: WidgetSnapshot): Boolean =
@@ -402,9 +383,7 @@ fun widgetCommandEnabled(shortcut: WidgetShortcut, profile: RemoteProfile?, snap
         shortcut = shortcut,
         profile = profile,
         record = snapshot.records[shortcut.remoteId],
-        simulated = snapshot.simulated,
-        pendingSave = snapshot.pendingAcSaves[shortcut.remoteId],
-        instanceVersion = snapshot.profileVersions[shortcut.remoteId]
+        simulated = snapshot.simulated
     )
 
 fun lastCommand(profile: RemoteProfile, record: RemoteCommandRecord?, simulated: Boolean): WidgetCommand? {

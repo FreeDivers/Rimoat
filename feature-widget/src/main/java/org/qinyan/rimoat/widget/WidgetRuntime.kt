@@ -44,7 +44,6 @@ data class WidgetSnapshot(
     val error: UiText? = null,
     val localeTags: String = "",
     val sending: Boolean = false,
-    val pendingAcSaves: Map<String, PendingAcSave> = emptyMap(),
     val profileVersions: Map<String, Long> = emptyMap(),
     val evaluatedAtEpochMs: Long = 0L
 )
@@ -190,10 +189,9 @@ class WidgetRuntime(
                         }
                         val commandState = combine(
                             commands.journal.records,
-                            commands.pendingAcSaves,
                             repository.instanceVersions
-                        ) { records, pendingSaves, versions ->
-                            Triple(records, pendingSaves, versions)
+                        ) { records, versions ->
+                            records to versions
                         }
                         combine(
                             relevantProfiles,
@@ -202,7 +200,7 @@ class WidgetRuntime(
                             appearance,
                             simulatedFlow
                         ) { profiles, configurations, cmdState, colors, isSimulated ->
-                            val (records, pendingSaves, versions) = cmdState
+                            val (records, versions) = cmdState
                             WidgetSnapshot(
                                 loaded = true,
                                 profiles = profiles,
@@ -212,7 +210,6 @@ class WidgetRuntime(
                                 dynamicColor = colors.first,
                                 colorMode = colors.second,
                                 error = if (profiles.isEmpty()) repository.errorMessage.value else null,
-                                pendingAcSaves = pendingSaves,
                                 profileVersions = versions
                             )
                         }.combine(repository.errorMessage) { snapshot, error -> snapshot.withRepositoryError(error) }
@@ -256,14 +253,7 @@ class WidgetRuntime(
                                     if (!entry.persistenceOnly) true
                                     else {
                                         val rid = entry.shortcut?.remoteId ?: return@filterValues false
-                                        val profile = snapshot.profiles.firstOrNull { it.id == rid }
-                                        profile != null && widgetAcResolution(
-                                            profile = profile,
-                                            record = snapshot.records[rid],
-                                            simulated = snapshot.simulated,
-                                            pendingSave = snapshot.pendingAcSaves[rid],
-                                            instanceVersion = snapshot.profileVersions[rid]
-                                        ).pendingSave
+                                        snapshot.profiles.any { it.id == rid }
                                     }
                                 }
                             }
@@ -408,18 +398,6 @@ class WidgetRuntime(
         }
     }
 
-    suspend fun retryPendingSave(remoteId: String): Boolean {
-        awaitReady()
-        val saved = commands.retryPendingAcSave(remoteId)
-        if (saved) {
-            _feedback.update { current ->
-                current.filterValues { !(it.persistenceOnly && it.shortcut?.remoteId == remoteId) }
-            }
-            requestUpdateAll()
-        }
-        return saved
-    }
-
     suspend fun perform(widgetId: Int, shortcut: WidgetShortcut) {
         awaitReady()
         val requested = PendingWidgetAction(widgetId, shortcut)
@@ -518,9 +496,7 @@ class WidgetRuntime(
                 widgetAcSettings(
                     profile = profile,
                     record = commands.journal.records.value[profile.id],
-                    simulated = isSimulated,
-                    pendingSave = commands.pendingAcSaves.value[profile.id],
-                    instanceVersion = repository.remoteInstanceVersion(profile.id)
+                    simulated = isSimulated
                 )
             } else null
             val availableActions = if (profile.isWidgetDynamicAc) {

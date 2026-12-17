@@ -198,7 +198,7 @@ fun resolvePreservedTimerMinutes(
 }
 
 /**
- * Strips UI/record-only timer and provenance metadata before protocol encoding.
+ * Strips UI/record-only timer metadata before protocol encoding.
  * Non-timer actions default to `timerMinutes = 0` unless an aligned [preservedTimerMinutes]
  * value (> 0) is explicitly supplied for a protocol that supports carrying remaining timers.
  */
@@ -211,20 +211,14 @@ fun AcSettings.forProtocolEncoding(
         copy(
             timerSentAtEpochMs = 0L,
             timerTargetPowerOn = if (timerMinutes > 0) !powerOn else null,
-            timerStateUncertain = false,
-            settingOrigin = AcSettingOrigin.DEFAULT,
-            lastRealSentAtEpochMs = 0L,
-            calibratedAtEpochMs = 0L
+            timerStateUncertain = false
         )
     } else {
         copy(
             timerMinutes = preservedTimerMinutes,
             timerSentAtEpochMs = 0L,
             timerTargetPowerOn = if (preservedTimerMinutes > 0) !powerOn else null,
-            timerStateUncertain = false,
-            settingOrigin = AcSettingOrigin.DEFAULT,
-            lastRealSentAtEpochMs = 0L,
-            calibratedAtEpochMs = 0L
+            timerStateUncertain = false
         )
     }
 }
