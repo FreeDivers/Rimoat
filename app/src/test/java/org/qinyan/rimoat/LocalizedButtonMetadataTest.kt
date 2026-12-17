@@ -265,7 +265,7 @@ class LocalizedButtonMetadataTest {
         assertEquals(source.sourceKeyType, learned.sourceKeyType)
         assertEquals(source.sourceSlot, learned.sourceSlot)
         assertEquals(source.builtinLabel, learned.builtinLabel)
-        val profile = old.copy(buttons = listOf(user, learned))
+        val profile = old.copy(buttons = listOf(user, learned), updatedAt = 1_700_000_000_000L)
         val decoded = Json.decodeFromString<RemoteProfile>(Json.encodeToString(RemoteProfile.serializer(), profile))
         assertEquals(profile, decoded)
         assertNull(decoded.buttons.first().builtinLabel)
@@ -287,7 +287,15 @@ class LocalizedButtonMetadataTest {
     @Test fun stableKeyAndAcResourcesResolveInEverySupportedLanguageWithoutMutatingProfiles() {
         val app = RuntimeEnvironment.getApplication()
         val button = normalizedCatalogButton(RemoteButton("renamed", "My volume", builtinLabel = "音量+", key = ButtonKey.VOLUME_UP))
-        val profile = RemoteProfile("stable", "Stable", buttons = listOf(button), keySchemaVersion = 1, brandIdx = 42, brand = "品牌")
+        val profile = RemoteProfile(
+            "stable",
+            "Stable",
+            buttons = listOf(button),
+            keySchemaVersion = 1,
+            brandIdx = 42,
+            brand = "品牌",
+            updatedAt = 1_700_000_000_000L
+        )
         val original = Json.encodeToString(RemoteProfile.serializer(), profile)
         for (tag in listOf("en", "zh-CN", "zh-Hant", "ja")) {
             val context = app.createConfigurationContext(Configuration(app.resources.configuration).apply {
