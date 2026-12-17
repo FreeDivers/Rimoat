@@ -1,26 +1,29 @@
-"""Deterministic open-source IR catalog merger and offline integrity audit for catalog_v1.db.
+"""Deterministic multi-source open-source IR catalog merger and offline audit for catalog_v1.db.
 
-Merges strictly CC0-1.0 licensed Flipper `.ir` remotes added after commit 2319685 in
-`Lucaslhm/Flipper-IRDB` (hard-excluding `_Converted_/`) into `app/src/main/assets/catalog_v1.db`,
-preserving all existing `categories` (1..11), `brand_idx`, and `remote_id` entries while:
-  - Appending categories 12=purifier, 13=heater, 14=vacuum and updating `brands.supported_types_mask`
-  - Preserving exact physical carrier frequencies (40000 Hz SIRC, 36000 Hz RC5/RC5X/RC6,
-    37000 Hz Kaseikyo, and raw non-38kHz captures)
-  - Storing dual-state RC5/RC5X/RC6 toggle=0 and toggle=1 waveforms via `alternate_signal_id`
-  - Extracting clean hardware/remote model names into `remotes.model_name`
+Merges strictly GPL-3.0-or-later compatible upstream open-source IR remote repositories into
+`app/src/main/assets/catalog_v1.db` with cross-source waveform deduplication:
+  1. `Lucaslhm/Flipper-IRDB` (`CC0-1.0`, strictly commits added after `2319685`, excluding `_Converted_/`)
+  2. `lirc-remotes` (`GPL-2.0-or-later`, official SourceForge LIRC remote configurations)
+  3. `smartHomeHub/SmartIR` (`MIT`, Broadlink `0x26` IR, Pronto Hex, and ESPHome raw waveforms)
+  4. `bengtmartensson/GirrLib` (`CC0-1.0`, HARCToolbox Girr XML remote definitions)
+
+Preserves all baseline `13,651` remotes, all existing `brand_idx` rows, and `categories` (1..14),
+while preserving exact carrier frequencies (`15000..60000` Hz), dual-state RC5/RC5X/RC6 toggle
+waveforms (`alternate_signal_id`), semantic `key_type` mappings, and clean real model names.
 
 Usage:
   python -B tools/merge_open_irdb.py                  # Offline read-only check (same as --check)
   python -B tools/merge_open_irdb.py --check          # Offline read-only check on catalog_v1.db
-  python -B tools/merge_open_irdb.py --irdb-dir PATH  # Deterministically merge upstream clone into catalog_v1.db
+  python -B tools/merge_open_irdb.py --irdb-dir PATH [--lirc-dir PATH] [--smartir-dir PATH] [--girr-dir PATH]
 """
 
 from __future__ import annotations
 
 import argparse
+import base64
 from collections import Counter, defaultdict
 import contextlib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import hashlib
 import json
 import math
@@ -32,27 +35,41 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import xml.etree.ElementTree as ET
 import zlib
 
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_DB = ROOT / "app/src/main/assets/catalog_v1.db"
 
-TARGET_CATALOG_VERSION = "8"
-UPSTREAM_REPO_SLUG = "Lucaslhm/Flipper-IRDB"
-UPSTREAM_REPO_URL = "https://github.com/Lucaslhm/Flipper-IRDB"
-CC0_INTRO_COMMIT = "2319685f2cbf0cd3f809609622cade14d24fb819"
-EXPECTED_CC0_LF_SHA256 = "a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499"
-BASELINE_MAX_BRAND_IDX = 22791
+TARGET_CATALOG_VERSION = "9"
+UPSTREAM_FLIPPER_SLUG = "Lucaslhm/Flipper-IRDB"
+UPSTREAM_LIRC_SLUG = "lirc-remotes"
+UPSTREAM_SMARTIR_SLUG = "smartHomeHub/SmartIR"
+UPSTREAM_GIRRLIB_SLUG = "bengtmartensson/GirrLib"
 
-MIN_FREQUENCY_HZ = 1_000
-MAX_FREQUENCY_HZ = 1_000_000
+CC0_INTRO_COMMIT = "2319685f2cbf0cd3f809609622cade14d24fb819"
+EXPECTED_FLIPPER_CC0_LF_SHA256 = "a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499"
+BASELINE_MAX_BRAND_IDX = 22791
+PRESERVED_V8_MAX_BRAND_IDX = 22851
+BASELINE_REMOTE_COUNT = 13651
+MAX_DB_SIZE_BYTES = 32 * 1024 * 1024
+
+MIN_FREQUENCY_HZ = 15_000
+MAX_FREQUENCY_HZ = 60_000
+MIN_PULSES = 6
 MAX_PULSES = 20_000
 MAX_TOTAL_DURATION_US = 2_000_000
+MIN_BUTTONS_PER_REMOTE = 3
+
+# Broadlink 0x26 IR timer unit: 32.768 kHz crystal (1 / 32768 s = 30.517578125 us/tick),
+# verified across 40 NEC/Pioneer/JVC packets in SmartIR (~295 ticks = 9003 us, ~148 ticks = 4517 us).
+BROADLINK_IR_TICK_US = 1_000_000.0 / 32768.0
 
 DEFAULT_NEC_FREQUENCY_HZ = 38_000
 DEFAULT_SAMSUNG32_FREQUENCY_HZ = 38_000
 DEFAULT_SIRC_FREQUENCY_HZ = 40_000
+DEFAULT_PIONEER_FREQUENCY_HZ = 40_000
 DEFAULT_RC5_FREQUENCY_HZ = 36_000
 DEFAULT_RC6_FREQUENCY_HZ = 36_000
 DEFAULT_KASEIKYO_FREQUENCY_HZ = 37_000
@@ -103,16 +120,22 @@ NEW_CATEGORIES: tuple[tuple[int, str, str, str], ...] = (
 
 FOLDER_TO_CATEGORY_ID: dict[str, int] = {
     "TVs": 1,
+    "Monitors": 1,
+    "Touchscreen_Displays": 1,
+    "Digital_Signs": 1,
+    "Universal_TV_Remotes": 1,
     "ACs": 2,
     "Fans": 3,
     "Projectors": 4,
     "SuperSonic": 4,
+    "Whiteboards": 4,
     "Cable_Boxes": 5,
     "DVB-T": 5,
     "TV_Tuner": 5,
     "Blu-Ray": 6,
     "DVD_Players": 6,
     "VCR": 6,
+    "Laserdisc": 6,
     "Cameras": 7,
     "Videoconferencing": 7,
     "LED_Lighting": 8,
@@ -121,12 +144,17 @@ FOLDER_TO_CATEGORY_ID: dict[str, int] = {
     "Speakers": 9,
     "CD_Players": 9,
     "MiniDisc": 9,
+    "Head_Units": 9,
     "Streaming_Devices": 11,
     "Multimedia": 11,
     "Air_Purifiers": 12,
+    "Humidifiers": 12,
     "Heaters": 13,
     "Fireplaces": 13,
+    "Bidet": 13,
     "Vacuum_Cleaners": 14,
+    "Window_cleaners": 14,
+    "Dust_Collectors": 14,
 }
 
 CURATED_BRAND_ALIASES_TO_IDX: dict[str, int] = {
@@ -134,6 +162,9 @@ CURATED_BRAND_ALIASES_TO_IDX: dict[str, int] = {
     "mijia": 483,
     "redmi": 483,
     "xiaomi": 483,
+    "smartmi": 2113,
+    "zhimi": 2113,
+    "airmate": 4,
     "lgelectronics": 37,
     "lg": 37,
     "goldstar": 37,
@@ -147,6 +178,7 @@ CURATED_BRAND_ALIASES_TO_IDX: dict[str, int] = {
     "windfree": 54,
     "panasonic": 48,
     "national": 481,
+    "technics": 608,
     "philips": 49,
     "toshiba": 61,
     "sharp": 56,
@@ -156,6 +188,7 @@ CURATED_BRAND_ALIASES_TO_IDX: dict[str, int] = {
     "mitsubishiheavy": 104,
     "daikin": 18,
     "fujitsu": 24,
+    "fujitsusiemens": 24,
     "sanyo": 55,
     "pioneer": 50,
     "jvc": 33,
@@ -167,12 +200,22 @@ CURATED_BRAND_ALIASES_TO_IDX: dict[str, int] = {
     "marantz": 497,
     "harmankardon": 498,
     "bose": 538,
+    "jbl": 472,
     "bowersandwilkins": 906,
     "bw": 906,
     "bangandolufsen": 12599,
     "bangolufsen": 12599,
     "bo": 12599,
     "edifier": 12492,
+    "cambridgeaudio": 697,
+    "nad": 558,
+    "rotel": 594,
+    "arcam": 696,
+    "klipsch": 899,
+    "nakamichi": 619,
+    "sherwood": 161,
+    "tascam": 1775,
+    "oppo": 500,
     "dyson": 12479,
     "honeywell": 12480,
     "delonghi": 12714,
@@ -182,6 +225,8 @@ CURATED_BRAND_ALIASES_TO_IDX: dict[str, int] = {
     "epson": 22,
     "benq": 8,
     "optoma": 47,
+    "infocus": 32,
+    "casio": 680,
     "viewsonic": 62,
     "xgimi": 12712,
     "gimi": 12712,
@@ -204,23 +249,65 @@ CURATED_BRAND_ALIASES_TO_IDX: dict[str, int] = {
     "kodak": 503,
     "logitech": 537,
     "aiwa": 162,
+    "akai": 163,
+    "asus": 672,
     "teac": 592,
     "nec": 44,
     "acer": 3,
-    "asus": 163,
     "dell": 20,
     "hp": 29,
     "huawei": 30,
+    "zte": 66,
     "qnap": 1077,
+    "wd": 1095,
+    "westerndigital": 1095,
     "directv": 693,
     "directtv": 693,
     "comcast": 690,
     "xfinity": 1575,
     "dish": 542,
+    "dishnet": 583,
     "dishnetwork": 583,
     "sky": 562,
     "skyq": 562,
     "foxtel": 1563,
+    "humax": 745,
+    "technisat": 754,
+    "topfield": 530,
+    "kathrein": 746,
+    "tivo": 529,
+    "motorola": 43,
+    "pace": 590,
+    "thomson": 548,
+    "thompson": 548,
+    "grundig": 605,
+    "grunding": 605,
+    "loewe": 571,
+    "metz": 821,
+    "telefunken": 665,
+    "sagem": 522,
+    "sagemcom": 1488,
+    "nokia": 772,
+    "dreammultimedia": 1682,
+    "dreambox": 637,
+    "echostar": 586,
+    "scientificatlanta": 523,
+    "skymaster": 1180,
+    "jerrold": 568,
+    "rca": 177,
+    "magnavox": 517,
+    "emerson": 682,
+    "insignia": 514,
+    "vizio": 533,
+    "westinghouse": 534,
+    "lutron": 12608,
+    "osram": 12296,
+    "europace": 12773,
+    "bbk": 7,
+    "daewoo": 16,
+    "funai": 579,
+    "orion": 695,
+    "zenith": 622,
     "blackanddecker": 12478,
     "blackdecker": 12478,
     "bellhowell": 694,
@@ -236,14 +323,32 @@ CURATED_NEW_BRAND_METADATA: dict[str, tuple[str, str, str, str]] = {
     "blueair": ("布鲁雅尔", "Blueair", "布魯雅爾", "buluyaer"),
     "iqair": ("IQAir", "IQAir", "IQAir", "iqair"),
     "winix": ("Winix", "Winix", "Winix", "winix"),
+    "levoit": ("Levoit", "Levoit", "Levoit", "levoit"),
+    "balmuda": ("巴慕达", "Balmuda", "巴慕達", "bamuda"),
+    "sennheiser": ("森海塞尔", "Sennheiser", "森海塞爾", "senhaisaier"),
+    "dynaudio": ("丹拿", "Dynaudio", "丹拿", "danna"),
+    "irisohyama": ("爱丽思", "Iris Ohyama", "愛麗思", "ailisi"),
+    "topping": ("拓品", "Topping", "拓品", "tuopin"),
+    "roksan": ("乐圣", "Roksan", "樂聖", "lesheng"),
+    "oneforall": ("One For All", "One For All", "One For All", "one for all"),
+    "hamptonbay": ("Hampton Bay", "Hampton Bay", "Hampton Bay", "hampton bay"),
+    "harborbreeze": ("Harbor Breeze", "Harbor Breeze", "Harbor Breeze", "harbor breeze"),
+    "lucciair": ("Lucci Air", "Lucci Air", "Lucci Air", "lucci air"),
+    "atomberg": ("Atomberg", "Atomberg", "Atomberg", "atomberg"),
+    "kdk": ("KDK", "KDK", "KDK", "kdk"),
+    "trotec": ("Trotec", "Trotec", "Trotec", "trotec"),
+    "klarstein": ("Klarstein", "Klarstein", "Klarstein", "klarstein"),
+    "silvercrest": ("SilverCrest", "SilverCrest", "SilverCrest", "silvercrest"),
     "shark": ("鲨客", "Shark", "鯊客", "shake"),
     "anker": ("安克", "Anker", "安克", "anke"),
     "eufy": ("悠飞", "Eufy", "悠飛", "youfei"),
     "ugreen": ("绿联", "Ugreen", "綠聯", "lvlian"),
     "roku": ("Roku", "Roku", "Roku", "roku"),
     "fujifilm": ("富士胶片", "Fujifilm", "富士軟片", "fushijiaopian"),
+    "minolta": ("美能达", "Minolta", "美能達", "meinengda"),
     "vornado": ("沃拿多", "Vornado", "沃拿多", "wonaduo"),
     "lasko": ("Lasko", "Lasko", "Lasko", "lasko"),
+    "bionaire": ("百奥耐尔", "Bionaire", "百奧耐爾", "baiaonaier"),
     "dreo": ("Dreo", "Dreo", "Dreo", "dreo"),
     "rowenta": ("罗望达", "Rowenta", "羅望達", "luowangda"),
     "dimplex": ("迪普勒斯", "Dimplex", "迪普勒斯", "dipulesi"),
@@ -264,6 +369,21 @@ UNKNOWN_BRAND_TOKENS = {
     "usercreated",
     "_root_",
     "root",
+    "universal",
+    "nobrand",
+    "rc5",
+    "images",
+    "homebrew",
+    "taobao",
+}
+
+UPPERCASE_BRAND_ACRONONYMS = {
+    "3M", "AB", "AC", "AD", "ADB", "ADS", "AIM", "AOC", "ATT", "AV", "BBK", "BO",
+    "CCE", "CD", "COX", "DCG", "DSE", "DVD", "DVR", "EI", "FTE", "GE", "GVC", "HB",
+    "HD", "HP", "HQ", "IBM", "ISP", "ITT", "JBL", "JVC", "KDK", "KHL", "LG", "LPI",
+    "MBO", "MCL", "MSI", "NAD", "NEC", "NSE", "NTL", "OKI", "PC", "RCA", "RFT",
+    "RIO", "RME", "SAB", "SEG", "SGI", "SMC", "ST", "TCL", "TCM", "TV", "UEI",
+    "WD", "ZTE",
 }
 
 MODEL_TOKEN_TYPO_FIXES: dict[str, str] = {
@@ -271,9 +391,29 @@ MODEL_TOKEN_TYPO_FIXES: dict[str, str] = {
     "purifiy": "purify",
 }
 
+# Pure PC TV-tuner / soundcard / USB-dongle / keyboard-mapping LIRC folders & drivers excluded from home appliances.
+LIRC_EXCLUDED_PC_BRAND_DIRS = {
+    "abit", "adaptec", "ads", "adstech", "anysee", "aopen", "atiusb", "aureal",
+    "avermedia", "awlibusb", "caraca", "compro", "cph03x", "devinput", "dvico",
+    "ea65", "freecom", "geniatech", "genius", "gigabyte", "guillemot", "hauppauge",
+    "hercules", "ibm", "imon", "iodata", "kanam_accent", "knc_one", "kworld",
+    "leadtek", "life-view", "mceusb", "miro", "msi", "nebula_electronics",
+    "packard_bell", "pc_expert_tech", "pcmak", "pinnacle_systems", "pixelview",
+    "provideo", "sasem", "shuttle", "silitek", "snapstream", "solidtek", "sonyir",
+    "speed-link", "streamzap", "system76", "tekram", "terratec", "tevii",
+    "thermaltake", "thinkgeek", "tivii", "topseed", "twinhan", "vlsystem", "x10",
+}
+
+LIRC_EXCLUDED_DRIVERS = {
+    "devinput", "atilibusb", "awlibusb", "caraca", "livedrive_seq",
+    "livedrive_midi", "pinsys", "pixelview", "macmini", "asusdh",
+    "creative", "creative_infracd", "mouseremote", "mouseremote_ps2",
+    "pcir", "logitech", "Silitek",
+}
+
 
 # ---------------------------------------------------------------------------
-# Protocol Encoders (bit-exact mirror of IrProtocolEncoder.kt)
+# Protocol Encoders (bit-exact mirror of IrProtocolEncoder.kt & LIRC transmit.c)
 # ---------------------------------------------------------------------------
 
 class LevelPulseBuilder:
@@ -356,6 +496,24 @@ def encode_nec42(address: int, command: int, extended: bool) -> tuple[int, tuple
         _encode_lsb_bits(inv_cmd, 8, 560, 1690, 560, pattern)
     pattern.append(560)
     return DEFAULT_NEC_FREQUENCY_HZ, tuple(pattern)
+
+
+def encode_pioneer(address: int, command: int) -> tuple[int, tuple[int, ...]]:
+    if not (0 <= address <= 0xFFFF and 0 <= command <= 0xFFFF):
+        raise ValueError("Pioneer out of range")
+
+    def single_frame(a8: int, c8: int) -> list[int]:
+        fr: list[int] = [8500, 4225]
+        for b in (a8 & 0xFF, (~a8) & 0xFF, c8 & 0xFF, (~c8) & 0xFF):
+            _encode_lsb_bits(b, 8, 530, 1590, 530, fr)
+        fr.append(530)
+        return fr
+
+    frame1 = single_frame(address & 0xFF, command & 0xFF)
+    if address > 0xFF or command > 0xFF:
+        frame2 = single_frame((address >> 8) & 0xFF, (command >> 8) & 0xFF)
+        return DEFAULT_PIONEER_FREQUENCY_HZ, tuple(frame1 + [25500] + frame2)
+    return DEFAULT_PIONEER_FREQUENCY_HZ, tuple(frame1 + [25500] + frame1)
 
 
 def encode_samsung32(address: int, command: int) -> tuple[int, tuple[int, ...]]:
@@ -480,6 +638,21 @@ def encode_kaseikyo(address: int, command: int) -> tuple[int, tuple[int, ...]]:
     return DEFAULT_KASEIKYO_FREQUENCY_HZ, tuple(pattern)
 
 
+def encode_panasonic_girr(device: int, subdevice: int, function: int) -> tuple[int, tuple[int, ...]]:
+    # Standard Panasonic 48-bit Kaseikyo (OEM1=0x02, OEM2=0x20 -> data0=0x02, data1=0x20)
+    data0 = 0x02
+    data1 = 0x20
+    data2 = device & 0xFF
+    data3 = subdevice & 0xFF
+    data4 = function & 0xFF
+    data5 = (data2 ^ data3 ^ data4) & 0xFF
+    pattern: list[int] = [3456, 1728]
+    for byte_val in (data0, data1, data2, data3, data4, data5):
+        _encode_lsb_bits(byte_val, 8, 432, 1296, 432, pattern)
+    pattern.append(432)
+    return DEFAULT_KASEIKYO_FREQUENCY_HZ, tuple(pattern)
+
+
 # ---------------------------------------------------------------------------
 # Button Semantic Mapping (aligned with IrImportSemantics.kt + LegacyLabelMap.kt)
 # ---------------------------------------------------------------------------
@@ -492,6 +665,7 @@ SNAKE_BUTTON_ALIASES: dict[str, str] = {
     "power_on_off": "POWER",
     "on_off": "POWER",
     "standby": "POWER",
+    "system_power": "POWER",
     "power_on": "POWER_ON",
     "pwr_on": "POWER_ON",
     "turn_on": "POWER_ON",
@@ -502,11 +676,13 @@ SNAKE_BUTTON_ALIASES: dict[str, str] = {
     "off": "POWER_OFF",
     "power2": "SECOND_POWER",
     "power_2": "SECOND_POWER",
+    "tv_power": "SECOND_POWER",
     "vol_up": "VOLUME_UP",
     "vol_plus": "VOLUME_UP",
     "volume_up": "VOLUME_UP",
     "volume_plus": "VOLUME_UP",
     "vol_inc": "VOLUME_UP",
+    "master_vol_plus": "VOLUME_UP",
     "vol_dn": "VOLUME_DOWN",
     "vol_down": "VOLUME_DOWN",
     "vol_minus": "VOLUME_DOWN",
@@ -514,7 +690,9 @@ SNAKE_BUTTON_ALIASES: dict[str, str] = {
     "volume_dn": "VOLUME_DOWN",
     "volume_minus": "VOLUME_DOWN",
     "vol_dec": "VOLUME_DOWN",
+    "master_vol_minus": "VOLUME_DOWN",
     "mute": "MUTE",
+    "muting": "MUTE",
     "vol_mute": "MUTE",
     "audio_mute": "MUTE",
     "ch_next": "CHANNEL_UP",
@@ -523,7 +701,9 @@ SNAKE_BUTTON_ALIASES: dict[str, str] = {
     "channel_next": "CHANNEL_UP",
     "channel_up": "CHANNEL_UP",
     "channel_plus": "CHANNEL_UP",
+    "next_channel": "CHANNEL_UP",
     "prog_up": "CHANNEL_UP",
+    "prog_plus": "CHANNEL_UP",
     "pg_up": "CHANNEL_UP",
     "page_up": "CHANNEL_UP",
     "ch_prev": "CHANNEL_DOWN",
@@ -534,7 +714,9 @@ SNAKE_BUTTON_ALIASES: dict[str, str] = {
     "channel_down": "CHANNEL_DOWN",
     "channel_dn": "CHANNEL_DOWN",
     "channel_minus": "CHANNEL_DOWN",
+    "previous_channel": "CHANNEL_DOWN",
     "prog_down": "CHANNEL_DOWN",
+    "prog_minus": "CHANNEL_DOWN",
     "pg_down": "CHANNEL_DOWN",
     "page_down": "CHANNEL_DOWN",
     "up": "UP",
@@ -566,33 +748,70 @@ SNAKE_BUTTON_ALIASES: dict[str, str] = {
     "back": "BACK",
     "return": "BACK",
     "go_back": "BACK",
+    "esc": "BACK",
     "home": "HOME",
     "homepage": "HOME",
+    "dish_home": "HOME",
     "smart": "HOME",
+    "dock": "HOME",
+    "back_to_dock_charging": "HOME",
+    "go_home": "HOME",
     "menu": "MENU",
     "main_menu": "MENU",
+    "props": "MENU",
+    "context_menu": "MENU",
     "top_menu": "TOP_MENU",
+    "root_menu": "TOP_MENU",
+    "dvd_menu": "TOP_MENU",
     "popup_menu": "POPUP_MENU",
+    "option": "POPUP_MENU",
+    "options": "POPUP_MENU",
     "source": "SOURCE",
+    "sources": "SOURCE",
     "input": "SOURCE",
     "input_source": "SOURCE",
     "av": "SOURCE",
     "av_input": "SOURCE",
+    "aux": "SOURCE",
+    "tv_video": "SOURCE",
+    "tv_vcr": "SOURCE",
+    "cyclewindows": "SOURCE",
     "switchvideomode": "SOURCE",
     "info": "INFO",
+    "sys_info": "INFO",
+    "help": "INFO",
     "display": "OSD",
     "osd": "OSD",
+    "screen": "OSD",
+    "view": "OSD",
+    "picture": "OSD",
     "exit": "EXIT",
     "quit": "EXIT",
+    "cancel": "EXIT",
+    "clear": "EXIT",
     "recall": "RECALL",
     "prev_ch": "RECALL",
     "last": "RECALL",
     "last_ch": "RECALL",
+    "again": "RECALL",
+    "102nd": "DIGITS",
+    "digits": "DIGITS",
+    "10channelsup": "PLUS_TEN",
+    "10_plus": "PLUS_TEN",
+    "plus_10": "PLUS_TEN",
     "play": "PLAY",
+    "playcd": "PLAY",
+    "cd_play": "PLAY",
     "pause": "PAUSE",
+    "pausecd": "PAUSE",
+    "cd_pause": "PAUSE",
     "play_pause": "PLAY_PAUSE",
     "playpause": "PLAY_PAUSE",
+    "start_pause": "PLAY_PAUSE",
     "stop": "STOP",
+    "stopcd": "STOP",
+    "cd_stop": "STOP",
+    "tape_stop": "STOP",
     "fast_forward": "FAST_FORWARD",
     "fastforward": "FAST_FORWARD",
     "fast_fo": "FAST_FORWARD",
@@ -603,6 +822,7 @@ SNAKE_BUTTON_ALIASES: dict[str, str] = {
     "rewind": "REWIND",
     "fast_ba": "REWIND",
     "rew": "REWIND",
+    "rev": "REWIND",
     "fb": "REWIND",
     "next": "NEXT",
     "next_track": "NEXT",
@@ -615,13 +835,18 @@ SNAKE_BUTTON_ALIASES: dict[str, str] = {
     "previoussong": "PREVIOUS",
     "record": "RECORD",
     "rec": "RECORD",
+    "slow": "SLOW_PLAY",
+    "slow_play": "SLOW_PLAY",
+    "video": "VIDEO",
     "eject": "EJECT",
     "ejectcd": "EJECT",
     "ejectclosecd": "EJECT",
     "open_close": "EJECT",
+    "open": "EJECT",
     "focus_plus": "FOCUS_PLUS",
     "focus_up": "FOCUS_PLUS",
     "focus_in": "FOCUS_PLUS",
+    "focus": "FOCUS_PLUS",
     "focus_minus": "FOCUS_MINUS",
     "focus_down": "FOCUS_MINUS",
     "focus_dn": "FOCUS_MINUS",
@@ -629,6 +854,7 @@ SNAKE_BUTTON_ALIASES: dict[str, str] = {
     "zoom_in": "ZOOM_IN",
     "zoom_plus": "ZOOM_IN",
     "zoom_up": "ZOOM_IN",
+    "zoom": "ZOOM_IN",
     "zoom_out": "ZOOM_OUT",
     "zoom_minus": "ZOOM_OUT",
     "zoom_down": "ZOOM_OUT",
@@ -637,58 +863,94 @@ SNAKE_BUTTON_ALIASES: dict[str, str] = {
     "temperature_up": "TEMPERATURE_UP",
     "temperature_plus": "TEMPERATURE_UP",
     "heat_up": "TEMPERATURE_UP",
+    "heat_plus": "TEMPERATURE_UP",
     "temp_down": "TEMPERATURE_DOWN",
     "temp_dn": "TEMPERATURE_DOWN",
     "temp_minus": "TEMPERATURE_DOWN",
     "temperature_down": "TEMPERATURE_DOWN",
     "temperature_minus": "TEMPERATURE_DOWN",
     "heat_down": "TEMPERATURE_DOWN",
+    "heat_minus": "TEMPERATURE_DOWN",
     "fan_speed": "FAN_SPEED",
+    "fanspeed": "FAN_SPEED",
     "speed": "FAN_SPEED",
+    "speed_up": "FAN_SPEED",
+    "speed_cycle": "FAN_SPEED",
     "wind_speed": "FAN_SPEED",
     "fan": "FAN_SPEED",
+    "fan_plus": "FAN_SPEED",
     "airflow": "AIRFLOW",
+    "speed_down": "AIRFLOW",
+    "speed_dn": "AIRFLOW",
+    "fan_minus": "AIRFLOW",
     "swing": "SWING",
     "h_swing": "HORIZONTAL_SWING",
     "horizontal_swing": "HORIZONTAL_SWING",
+    "swing_horizontal": "HORIZONTAL_SWING",
     "v_swing": "VERTICAL_SWING",
     "vertical_swing": "VERTICAL_SWING",
+    "swing_vertical": "VERTICAL_SWING",
     "oscillate": "OSCILLATION",
     "oscillation": "OSCILLATION",
     "osc": "OSCILLATION",
     "rotate": "OSCILLATION",
+    "rotation": "OSCILLATION",
     "wind_type": "WIND_TYPE",
     "wind_mode": "WIND_TYPE",
+    "nature": "WIND_TYPE",
+    "natural": "WIND_TYPE",
+    "breeze": "WIND_TYPE",
     "wind_direction": "WIND_DIRECTION",
+    "direction": "WIND_DIRECTION",
+    "reverse_direction": "WIND_DIRECTION",
     "timer": "TIMER",
     "time": "TIMER",
+    "timeout": "TIMER",
+    "off_timer": "TIMER",
     "mode": "MODE",
+    "preset_mode": "MODE",
     "light": "LIGHT",
     "lamp": "LIGHT",
     "led": "LIGHT",
     "lights_toggle": "LIGHT",
     "brightness": "BRIGHTNESS",
     "bright": "BRIGHTNESS",
+    "brightness_up": "BRIGHTNESS",
+    "brightnessup": "BRIGHTNESS",
+    "dimmer": "BRIGHTNESS",
     "sleep": "SLEEP",
     "night": "SLEEP",
     "night_mode": "SLEEP",
     "turbo": "TURBO",
     "boost": "TURBO",
     "max": "TURBO",
+    "blast": "TURBO",
+    "turboclean": "TURBO",
     "eco": "ECO",
+    "ecomode": "ECO",
     "ion": "ION",
     "ionizer": "ION",
     "anion": "ION",
     "plasma": "ION",
+    "purify": "ION",
     "dry": "DRY",
     "humidify": "HUMIDIFY",
     "humidity": "HUMIDIFY",
+    "humidifier": "HUMIDIFY",
+    "mist": "HUMIDIFY",
     "clean": "CLEAN",
+    "autoclean": "CLEAN",
+    "spot": "CLEAN",
+    "spotclean": "CLEAN",
     "auto": "AUTO",
+    "auto_mode": "AUTO",
+    "fan_auto": "AUTO",
     "auto_clean": "AUTO",
     "lock": "LOCK",
     "child_lock": "LOCK",
     "shutter": "SHUTTER",
+    "camera": "SHUTTER",
+    "photo": "SHUTTER",
     "shoot": "SHUTTER",
     "capture": "SHUTTER",
     "subtitles": "SUBTITLES",
@@ -700,14 +962,21 @@ SNAKE_BUTTON_ALIASES: dict[str, str] = {
     "language": "LANGUAGE",
     "title": "TITLE",
     "freeze": "FREEZE",
+    "still": "FREEZE",
     "reset": "RESET",
     "pip": "PICTURE_IN_PICTURE",
     "picture_in_picture": "PICTURE_IN_PICTURE",
+    "pc": "COMPUTER",
+    "computer": "COMPUTER",
+    "memory": "MEMORY",
+    "memo": "MEMORY",
+    "store": "MEMORY",
     "settings": "SETTINGS",
     "setup": "SETTINGS",
     "config": "SETTINGS",
     "favorite": "FAVORITE",
     "favorites": "FAVORITE",
+    "bookmarks": "FAVORITE",
     "fav": "FAVORITE",
     "red": "RED",
     "green": "GREEN",
@@ -855,7 +1124,7 @@ def resolve_button_key(raw_label: str) -> str | None:
     trimmed = raw_label.strip()
     if not trimmed:
         return None
-    if trimmed == "+10" or trimmed.lower() == "10+":
+    if trimmed in ("+10", ">10", "+100") or trimmed.lower() == "10+":
         return "PLUS_TEN"
     norm = trimmed.lower()
     if norm.endswith("+") or norm.endswith("^"):
@@ -864,7 +1133,7 @@ def resolve_button_key(raw_label: str) -> str | None:
         norm = norm[:-1].rstrip() + "_minus"
     norm = norm.replace("+", "_plus_").replace("\u2212", "_minus_")
     snake = re.sub(r"[\s_\-./:]+", "_", norm).strip("_")
-    for prefix in ("key_", "btn_", "ir_"):
+    for prefix in ("x_key_", "key_", "btn_", "ir_"):
         if snake.startswith(prefix) and len(snake) > len(prefix):
             snake = snake[len(prefix):]
             break
@@ -875,7 +1144,14 @@ def resolve_button_key(raw_label: str) -> str | None:
 
 
 def clean_custom_button_label(raw_label: str) -> str:
-    label = re.sub(r"[_\s]+", " ", raw_label.strip()).replace("\u00b7", " ").strip()
+    label = raw_label.strip()
+    for prefix in ("X_KEY_", "x_key_", "KEY_", "key_", "BTN_", "btn_"):
+        if label.startswith(prefix) and len(label) > len(prefix):
+            label = label[len(prefix):]
+            break
+    label = re.sub(r"[_\s]+", " ", label).replace("\u00b7", " ").strip()
+    if label.isupper() and len(label) >= 4 and label not in {"HDMI", "MUTE", "INFO", "MENU", "EXIT", "HOME", "MODE", "AUTO"}:
+        label = label.title()
     return label[:40] if label else "Custom"
 
 
@@ -899,15 +1175,18 @@ GENERIC_APPLIANCE_WORDS = {
     "ir", "infrared", "light", "lights", "lighting", "lamp", "strip", "bulb", "candles",
     "heater", "heaters", "space", "patio", "fireplace", "electric", "oil", "filled", "digital",
     "universal", "generic", "oem", "original", "full", "main", "sub", "raw",
+    "lircd", "lirc", "conf", "irman", "codes", "discrete",
 }
 
 MEANINGLESS_SERIAL_RE = re.compile(
-    r"(?i)^(?:config|cfg|code|model|type|ver|version|set|test|remote|unknown|generic|universal|"
-    r"default|alt|alternate|new|old|main|sub|ir|device|sample|unit)[_\-\s]*\d*$"
+    r"(?i)^(?:config|cfg|code|codes|model|type|ver|version|set|test|remote|unknown|generic|universal|"
+    r"default|alt|alternate|new|old|main|sub|ir|device|sample|unit|lirc|lircd|airconditioning)[_\-\s]*\d*$"
 )
 PURE_SMALL_INDEX_RE = re.compile(r"^\d{1,2}$")
 MODEL_COMMENT_EXPLICIT_RE = re.compile(
-    r"(?i)\bmodels?\s*(?:[:#]|is|for)?\s*([A-Za-z0-9][A-Za-z0-9\-+/._\s]{1,36})"
+    r"(?i)\b(?:models?(?:\s+no\.?(?:\s+of\s+remote(?:\s+control)?)?|\s+number)?|"
+    r"devices?\s+being\s+controlled(?:\s+by\s+this\s+remote)?|device\(s\)\s+controlled)\s*[:=#]\s*"
+    r"([A-Za-z0-9][A-Za-z0-9\-+/._\s]{1,42})"
 )
 ALNUM_MODEL_TOKEN_RE = re.compile(
     r"\b(?:[A-Za-z]{1,8}[\-_]?\d[A-Za-z0-9\-_+/.]{0,16}|\d{2,5}[A-Za-z]{1,8}[A-Za-z0-9\-_]{0,10})\b"
@@ -923,7 +1202,9 @@ def split_camel_model(text: str) -> str:
 
 
 def strip_brand_and_category_affixes(raw: str, brand_tokens: list[str]) -> str:
-    cleaned = raw.replace("_", " ").replace("\u00b7", " ").strip(" ._-")
+    cleaned = re.sub(r"(?i)\.(?:lircd|lirc|irman|girr|ir|conf)+$", "", raw)
+    cleaned = re.sub(r"(?i)\.(?:irman|raw|old)$", "", cleaned)
+    cleaned = cleaned.replace("_", " ").replace("\u00b7", " ").strip(" ._-")
     cleaned = split_camel_model(cleaned)
     cleaned = re.sub(r"\s+", " ", cleaned).strip()
 
@@ -937,7 +1218,7 @@ def strip_brand_and_category_affixes(raw: str, brand_tokens: list[str]) -> str:
     while len(tokens) > 1 and norm_alnum(tokens[-1]) in GENERIC_APPLIANCE_WORDS:
         tokens.pop()
     while len(tokens) > 1 and norm_alnum(tokens[0]) in {
-        "vacuum", "vaccum", "heater", "fan", "tv", "projector", "soundbar", "infrared", "infrd", "heat"
+        "vacuum", "vaccum", "heater", "fan", "tv", "projector", "soundbar", "infrared", "infrd", "heat", "codes"
     }:
         tokens.pop(0)
         for bt in sorted(set(brand_tokens), key=len, reverse=True):
@@ -954,7 +1235,11 @@ def is_meaningful_model_candidate(candidate: str, brand_norms: set[str]) -> bool
         return False
     if any(ord(c) < 32 or ord(c) >= 127 for c in candidate):
         return False
+    if LEGACY_PLACEHOLDER_MODEL_RE.search(candidate):
+        return False
     if MEANINGLESS_SERIAL_RE.match(candidate) or PURE_SMALL_INDEX_RE.match(candidate):
+        return False
+    if re.match(r"(?i)^(?:no\.?\s*of\b.*|no\s+identification\b.*|all\s+[a-z0-9_]+\s+codes\b.*)$", candidate):
         return False
     if re.match(r"^[\d,\-\s]+$", candidate) and "," in candidate:
         return False
@@ -975,27 +1260,32 @@ def is_meaningful_model_candidate(candidate: str, brand_norms: set[str]) -> bool
 
 
 def extract_model_from_comments(comments: list[str], brand_tokens: list[str], brand_norms: set[str]) -> str | None:
-    for raw_line in comments[:8]:
+    for raw_line in comments[:25]:
         line = re.sub(r"https?://\S+", "", raw_line).strip(" #-*")
         if not line or len(line) > 120:
             continue
-        if any(skip in line.lower() for skip in ("captured ", "protocol:", "address:", "turn on/off", "unknown exact", "not created")):
+        low = line.lower()
+        if any(skip in low for skip in (
+            "captured ", "protocol:", "address:", "turn on/off", "unknown exact",
+            "not created", "contributed by", "kernel", "irrecord", "lirc -", "version"
+        )):
             continue
         m = MODEL_COMMENT_EXPLICIT_RE.search(line)
         if m:
-            cand = strip_brand_and_category_affixes(m.group(1).strip(" )]#.,"), brand_tokens)
+            raw_val = m.group(1).split(",")[0].strip(" )]#.,")
+            cand = strip_brand_and_category_affixes(raw_val, brand_tokens)
             if is_meaningful_model_candidate(cand, brand_norms):
                 return cand
     found_codes: list[str] = []
-    for raw_line in comments[:6]:
+    for raw_line in comments[:12]:
         line = re.sub(r"https?://\S+", "", raw_line)
-        if any(skip in line.lower() for skip in ("captured ", " by ", "protocol:", "address:", "commit")):
+        if any(skip in line.lower() for skip in ("captured ", " by ", "protocol:", "address:", "commit", "lirc", "irrecord", "gcc", "linux")):
             continue
         for tok in ALNUM_MODEL_TOKEN_RE.findall(line):
             nt = norm_alnum(tok)
             if nt in brand_norms or nt in GENERIC_APPLIANCE_WORDS:
                 continue
-            if re.match(r"(?i)^(?:202\d|199\d|38khz|40khz|36khz|56khz|v\d+|gen\d+|\d+in|\d+inch|\d+w|\d+cm)$", nt):
+            if re.match(r"(?i)^(?:20\d\d|19\d\d|38khz|40khz|36khz|56khz|v\d+|gen\d+|\d+in|\d+inch|\d+w|\d+cm|rc5|rc6|x86|i386|amd64)$", nt):
                 continue
             if tok not in found_codes:
                 found_codes.append(tok)
@@ -1041,7 +1331,7 @@ def extract_real_model_name(
 
 
 # ---------------------------------------------------------------------------
-# Flipper .ir Parser & Waveform Signature
+# Shared Button Waveform Builder & Pulse Validation
 # ---------------------------------------------------------------------------
 
 @dataclass(frozen=True)
@@ -1056,25 +1346,112 @@ class ParsedButtonWaveform:
     protocol: str = "RAW"
 
 
-def _parse_flipper_hex_le(raw: str) -> int:
-    parts = raw.strip().split()
-    if len(parts) != 4 or any(not re.fullmatch(r"[0-9a-fA-F]{2}", p) for p in parts):
-        raise ValueError(f"Invalid 4-byte hex field: {raw!r}")
-    return sum(int(byte_hex, 16) << (8 * idx) for idx, byte_hex in enumerate(parts))
-
-
 def _validate_and_clean_pulses(freq: int, pulses: list[int]) -> tuple[int, tuple[int, ...]]:
     if not (MIN_FREQUENCY_HZ <= freq <= MAX_FREQUENCY_HZ):
         raise ValueError(f"Frequency out of range: {freq}")
-    if any(p <= 0 for p in pulses):
+    if not pulses or any(p <= 0 for p in pulses):
         raise ValueError("Non-positive pulse duration")
-    if len(pulses) >= 4 and len(pulses) % 2 == 0:
+    if len(pulses) >= 2 and len(pulses) % 2 == 0:
         pulses = pulses[:-1]
-    if not (3 <= len(pulses) <= MAX_PULSES):
+    if not (MIN_PULSES <= len(pulses) <= MAX_PULSES):
         raise ValueError(f"Invalid pulse length: {len(pulses)}")
-    if sum(pulses) > MAX_TOTAL_DURATION_US:
-        raise ValueError("Total pulse duration exceeds 2s")
+    if sum(pulses) >= MAX_TOTAL_DURATION_US:
+        raise ValueError("Total pulse duration >= 2s")
     return freq, tuple(pulses)
+
+
+class ButtonAccumulator:
+    def __init__(self) -> None:
+        self.buttons: list[ParsedButtonWaveform] = []
+        self.used_semantic_ids: set[str] = set()
+        self.used_labels: set[str] = set()
+        self.resolved_bkeys: set[str] = set()
+
+    def add(
+        self,
+        raw_name: str,
+        primary: tuple[int, tuple[int, ...]],
+        alternate: tuple[int, tuple[int, ...]] | None = None,
+        proto_tag: str = "RAW",
+        explicit_bkey: str | None = None,
+    ) -> bool:
+        raw_name = raw_name.strip()
+        if not raw_name or len(raw_name) > 100:
+            return False
+        if len(self.buttons) >= 256:
+            return False
+
+        bkey = explicit_bkey or resolve_button_key(raw_name)
+        if bkey and bkey in BUTTON_KEY_TO_CATALOG:
+            kt, cname = BUTTON_KEY_TO_CATALOG[bkey]
+            sem_id = f"BK:{bkey}"
+            if sem_id in self.used_semantic_ids or cname in self.used_labels:
+                custom_lbl = clean_custom_button_label(raw_name)
+                if not custom_lbl or custom_lbl.lower() == cname.lower() or custom_lbl in self.used_labels:
+                    return False
+                kt, cname, sem_id = 2003, custom_lbl, f"CUSTOM:{custom_lbl.lower()}"
+                if sem_id in self.used_semantic_ids:
+                    return False
+            else:
+                self.resolved_bkeys.add(bkey)
+        else:
+            cname = clean_custom_button_label(raw_name)
+            if not cname or HAN_RE.search(cname):
+                return False
+            kt = 2003
+            sem_id = f"CUSTOM:{cname.lower()}"
+            if sem_id in self.used_semantic_ids or cname in self.used_labels:
+                return False
+
+        self.used_semantic_ids.add(sem_id)
+        self.used_labels.add(cname)
+        self.buttons.append(
+            ParsedButtonWaveform(
+                key_type=kt,
+                key_name=cname,
+                semantic_id=sem_id,
+                primary_freq=primary[0],
+                primary_pulses=primary[1],
+                alt_freq=alternate[0] if alternate else None,
+                alt_pulses=alternate[1] if alternate else None,
+                protocol=proto_tag,
+            )
+        )
+        return True
+
+
+def decode_pronto_hex(pronto_str: str) -> tuple[int, tuple[int, ...]] | None:
+    parts = pronto_str.strip().split()
+    if len(parts) < 6:
+        return None
+    try:
+        words = [int(w, 16) for w in parts]
+    except ValueError:
+        return None
+    if words[0] != 0x0000 or words[1] <= 0:
+        return None
+    freq = int(round(1_000_000.0 / (words[1] * 0.241246)))
+    freq = max(MIN_FREQUENCY_HZ, min(MAX_FREQUENCY_HZ, freq)) if 14_000 <= freq <= 62_000 else freq
+    pair_count = words[2] + words[3]
+    if pair_count <= 0 or len(words) < 4 + 2 * pair_count:
+        return None
+    unit_us = 1_000_000.0 / freq
+    pulses = [max(1, int(round(c * unit_us))) for c in words[4 : 4 + 2 * pair_count]]
+    try:
+        return _validate_and_clean_pulses(freq, pulses)
+    except ValueError:
+        return None
+
+
+# ---------------------------------------------------------------------------
+# Source A: Flipper .ir Parser
+# ---------------------------------------------------------------------------
+
+def _parse_flipper_hex_le(raw: str) -> int:
+    parts = raw.strip().split()
+    if len(parts) not in (1, 2, 4) or any(not re.fullmatch(r"[0-9a-fA-F]{2}", p) for p in parts):
+        raise ValueError(f"Invalid hex field: {raw!r}")
+    return sum(int(byte_hex, 16) << (8 * idx) for idx, byte_hex in enumerate(parts))
 
 
 def parse_flipper_ir_file(
@@ -1113,17 +1490,14 @@ def parse_flipper_ir_file(
             if k not in target:
                 target[k] = v
 
-    filetype = header.get("Filetype", "").strip()
-    if filetype.lower() not in {"ir signals file", "ir library file"} or header.get("Version") != "1" or not entries:
+    filetype = header.get("Filetype", "").strip().lower()
+    if filetype not in {"ir signals file", "ir library file", "bruce ir file"} or header.get("Version") != "1" or not entries:
         return comments, []
 
-    buttons: list[ParsedButtonWaveform] = []
-    used_semantic_ids: set[str] = set()
-    used_labels: set[str] = set()
-
+    acc = ButtonAccumulator()
     for entry in entries:
         raw_name = entry.get("name", "").strip()
-        if not raw_name or len(raw_name) > 100:
+        if not raw_name:
             continue
         etype = entry.get("type", "").strip()
         primary: tuple[int, tuple[int, ...]] | None = None
@@ -1146,9 +1520,12 @@ def parse_flipper_ir_file(
                 cmd = _parse_flipper_hex_le(entry["command"])
                 proto_tag = proto
                 if proto == "NEC":
-                    if not (0 <= addr <= 0xFF and 0 <= cmd <= 0xFF):
+                    if 0 <= addr <= 0xFF and 0 <= cmd <= 0xFF:
+                        primary = encode_nec(addr, cmd, extended=False)
+                    elif 0 <= addr <= 0xFFFF and 0 <= cmd <= 0xFFFF:
+                        primary = encode_nec_ext(addr, cmd) if cmd > 0xFF else encode_nec(addr, cmd, extended=True)
+                    else:
                         continue
-                    primary = encode_nec(addr, cmd, extended=False)
                 elif proto == "NECext":
                     if not (0 <= addr <= 0xFFFF and 0 <= cmd <= 0xFFFF):
                         continue
@@ -1161,6 +1538,8 @@ def parse_flipper_ir_file(
                     if not (0 <= addr <= 0x03FF_FFFF and 0 <= cmd <= 0xFFFF):
                         continue
                     primary = encode_nec42(addr, cmd, extended=True)
+                elif proto == "Pioneer":
+                    primary = encode_pioneer(addr, cmd)
                 elif proto == "Samsung32":
                     primary = encode_samsung32(addr, cmd)
                 elif proto == "SIRC":
@@ -1180,50 +1559,1259 @@ def parse_flipper_ir_file(
                 else:
                     skipped_protocol_counter[proto or "UNKNOWN"] += 1
                     continue
+                primary = _validate_and_clean_pulses(primary[0], list(primary[1]))
+                if alternate is not None:
+                    alternate = _validate_and_clean_pulses(alternate[0], list(alternate[1]))
                 protocol_counter[proto] += 1
             else:
                 continue
         except (KeyError, ValueError):
             continue
 
-        if primary is None:
+        if primary is not None:
+            acc.add(raw_name, primary, alternate, proto_tag)
+
+    return comments, acc.buttons
+
+
+# ---------------------------------------------------------------------------
+# Source B: LIRC (.lircd.conf) Parser, Synthesizer & Appliance Classifier
+# ---------------------------------------------------------------------------
+
+@dataclass
+class LircRemoteBlock:
+    name: str = ""
+    driver: str = ""
+    comments: list[str] = field(default_factory=list)
+    frequency: int | None = None
+    bits: int = 0
+    flags: set[str] = field(default_factory=set)
+    header: tuple[int, int] = (0, 0)
+    one: tuple[int, int] = (0, 0)
+    zero: tuple[int, int] = (0, 0)
+    two: tuple[int, int] = (0, 0)
+    three: tuple[int, int] = (0, 0)
+    plead: int = 0
+    ptrail: int = 0
+    foot: tuple[int, int] = (0, 0)
+    repeat: tuple[int, int] = (0, 0)
+    pre_data_bits: int = 0
+    pre_data: int = 0
+    post_data_bits: int = 0
+    post_data: int = 0
+    pre: tuple[int, int] = (0, 0)
+    post: tuple[int, int] = (0, 0)
+    gap: int = 0
+    min_repeat: int = 0
+    toggle_bit: int = 0
+    toggle_bit_mask: int = 0
+    toggle_mask: int = 0
+    rc6_mask: int = 0
+    codes: list[tuple[str, list[int]]] = field(default_factory=list)
+    raw_codes: list[tuple[str, list[int]]] = field(default_factory=list)
+
+
+def _parse_int_tok(tok: str) -> int:
+    t = tok.strip()
+    return int(t, 16) if t.lower().startswith("0x") else int(t, 10)
+
+
+def _bit_reverse(val: int, bits: int) -> int:
+    res = 0
+    for _ in range(bits):
+        res = (res << 1) | (val & 1)
+        val >>= 1
+    return res
+
+
+def parse_lirc_conf(text: str) -> tuple[list[str], list[LircRemoteBlock]]:
+    file_comments: list[str] = []
+    blocks: list[LircRemoteBlock] = []
+    section = "TOP"
+    cur: LircRemoteBlock | None = None
+    cur_raw: tuple[str, list[int]] | None = None
+    pending_comments: list[str] = []
+
+    for raw_line in text.lstrip("\ufeff").splitlines():
+        stripped = raw_line.strip()
+        if stripped.startswith("#"):
+            c = stripped.lstrip("#").strip()
+            if c:
+                if not blocks and cur is None:
+                    file_comments.append(c)
+                if cur is not None:
+                    cur.comments.append(c)
+                else:
+                    pending_comments.append(c)
+            continue
+        line = raw_line.split("#", 1)[0].strip()
+        if not line:
             continue
 
-        bkey = resolve_button_key(raw_name)
-        if bkey and bkey in BUTTON_KEY_TO_CATALOG:
-            kt, cname = BUTTON_KEY_TO_CATALOG[bkey]
-            sem_id = f"BK:{bkey}"
-            if sem_id in used_semantic_ids or cname in used_labels:
-                custom_lbl = clean_custom_button_label(raw_name)
-                if custom_lbl.lower() == cname.lower() or custom_lbl in used_labels:
+        low = line.lower()
+        if section == "TOP":
+            if re.match(r"^begin\s+remote$", low):
+                cur = LircRemoteBlock()
+                cur.comments.extend(pending_comments)
+                pending_comments.clear()
+                blocks.append(cur)
+                section = "REMOTE"
+        elif section == "REMOTE":
+            assert cur is not None
+            if re.match(r"^end\s+remote$", low):
+                cur = None
+                section = "TOP"
+            elif re.match(r"^begin\s+codes$", low):
+                section = "CODES"
+            elif re.match(r"^begin\s+raw_codes$", low):
+                cur_raw = None
+                section = "RAW_CODES"
+            else:
+                toks = line.split()
+                key = toks[0].lower()
+                try:
+                    if key == "name" and len(toks) >= 2:
+                        cur.name = line[len(toks[0]):].strip()
+                    elif key == "driver" and len(toks) >= 2:
+                        cur.driver = toks[1].strip().lower()
+                    elif key == "frequency" and len(toks) >= 2:
+                        cur.frequency = _parse_int_tok(toks[1])
+                    elif key == "bits" and len(toks) >= 2:
+                        cur.bits = _parse_int_tok(toks[1])
+                    elif key == "flags" and len(toks) >= 2:
+                        for fl in re.split(r"[|\s]+", line[len(toks[0]):].strip()):
+                            if fl:
+                                cur.flags.add(fl.upper())
+                    elif key == "header" and len(toks) >= 3:
+                        cur.header = (_parse_int_tok(toks[1]), _parse_int_tok(toks[2]))
+                    elif key == "one" and len(toks) >= 3:
+                        cur.one = (_parse_int_tok(toks[1]), _parse_int_tok(toks[2]))
+                    elif key == "zero" and len(toks) >= 3:
+                        cur.zero = (_parse_int_tok(toks[1]), _parse_int_tok(toks[2]))
+                    elif key == "two" and len(toks) >= 3:
+                        cur.two = (_parse_int_tok(toks[1]), _parse_int_tok(toks[2]))
+                    elif key == "three" and len(toks) >= 3:
+                        cur.three = (_parse_int_tok(toks[1]), _parse_int_tok(toks[2]))
+                    elif key == "plead" and len(toks) >= 2:
+                        cur.plead = _parse_int_tok(toks[1])
+                    elif key == "ptrail" and len(toks) >= 2:
+                        cur.ptrail = _parse_int_tok(toks[1])
+                    elif key == "foot" and len(toks) >= 3:
+                        cur.foot = (_parse_int_tok(toks[1]), _parse_int_tok(toks[2]))
+                    elif key == "repeat" and len(toks) >= 3:
+                        cur.repeat = (_parse_int_tok(toks[1]), _parse_int_tok(toks[2]))
+                    elif key == "pre_data_bits" and len(toks) >= 2:
+                        cur.pre_data_bits = _parse_int_tok(toks[1])
+                    elif key == "pre_data" and len(toks) >= 2:
+                        cur.pre_data = _parse_int_tok(toks[1])
+                    elif key == "post_data_bits" and len(toks) >= 2:
+                        cur.post_data_bits = _parse_int_tok(toks[1])
+                    elif key == "post_data" and len(toks) >= 2:
+                        cur.post_data = _parse_int_tok(toks[1])
+                    elif key == "pre" and len(toks) >= 3:
+                        cur.pre = (_parse_int_tok(toks[1]), _parse_int_tok(toks[2]))
+                    elif key == "post" and len(toks) >= 3:
+                        cur.post = (_parse_int_tok(toks[1]), _parse_int_tok(toks[2]))
+                    elif key == "gap" and len(toks) >= 2:
+                        cur.gap = _parse_int_tok(toks[1])
+                    elif key == "min_repeat" and len(toks) >= 2:
+                        cur.min_repeat = _parse_int_tok(toks[1])
+                    elif key == "toggle_bit" and len(toks) >= 2:
+                        cur.toggle_bit = _parse_int_tok(toks[1])
+                    elif key == "toggle_bit_mask" and len(toks) >= 2:
+                        cur.toggle_bit_mask = _parse_int_tok(toks[1])
+                    elif key == "toggle_mask" and len(toks) >= 2:
+                        cur.toggle_mask = _parse_int_tok(toks[1])
+                    elif key == "rc6_mask" and len(toks) >= 2:
+                        cur.rc6_mask = _parse_int_tok(toks[1])
+                except ValueError:
                     continue
-                kt, cname, sem_id = 2003, custom_lbl, f"CUSTOM:{custom_lbl.lower()}"
-                if sem_id in used_semantic_ids:
-                    continue
-        else:
-            cname = clean_custom_button_label(raw_name)
-            kt = 2003
-            sem_id = f"CUSTOM:{cname.lower()}"
-            if sem_id in used_semantic_ids or cname in used_labels:
+        elif section == "CODES":
+            assert cur is not None
+            if re.match(r"^end\s+codes$", low):
+                section = "REMOTE"
+            else:
+                toks = line.split()
+                if len(toks) >= 2 and len(cur.codes) < 512:
+                    k_tok = toks[0].strip()
+                    was_m = re.search(r"#\s*Was:\s*([^\r\n#]+)", raw_line, re.I)
+                    if was_m:
+                        was_lbl = was_m.group(1).strip()
+                        ku = k_tok.upper()
+                        if (
+                            ku in {
+                                "KEY_CYCLEWINDOWS", "KEY_AUX", "KEY_SLOW", "KEY_POWER2",
+                                "KEY_SAVE", "KEY_CONFIG", "KEY_VENDOR", "KEY_AB",
+                                "KEY_PROG1", "KEY_PROG2", "KEY_PROG3", "KEY_PROG4",
+                            }
+                            or re.fullmatch(r"KEY_[A-Z]|KEY_F\d{1,2}", ku)
+                            or (ku == "KEY_ENTER" and resolve_button_key(was_lbl) in {"BACK", "EXIT"})
+                        ):
+                            if resolve_button_key(was_lbl) is not None:
+                                k_tok = was_lbl
+                    try:
+                        cur.codes.append((k_tok, [_parse_int_tok(t) for t in toks[1:]]))
+                    except ValueError:
+                        continue
+        elif section == "RAW_CODES":
+            assert cur is not None
+            if re.match(r"^end\s+raw_codes$", low):
+                cur_raw = None
+                section = "REMOTE"
+            else:
+                toks = line.split()
+                if toks[0].lower() == "name":
+                    kname = line[len(toks[0]):].strip()
+                    if kname and len(cur.raw_codes) < 512:
+                        cur_raw = (kname, [])
+                        cur.raw_codes.append(cur_raw)
+                elif cur_raw is not None:
+                    try:
+                        for t in toks:
+                            cur_raw[1].append(_parse_int_tok(t))
+                    except ValueError:
+                        continue
+    return file_comments, blocks
+
+
+def synthesize_lirc_block_buttons(
+    rem: LircRemoteBlock,
+    brand_folder: str,
+    protocol_counter: Counter,
+    skipped_protocol_counter: Counter,
+) -> tuple[list[ParsedButtonWaveform], set[str]]:
+    acc = ButtonAccumulator()
+
+    # 1. Raw codes
+    if rem.raw_codes:
+        raw_freq = rem.frequency if (rem.frequency and rem.frequency > 0) else 38_000
+        for kname, pulses in rem.raw_codes:
+            if kname.upper().startswith(("MOUSE_", "BTN_LEFT", "BTN_RIGHT", "BTN_MIDDLE")):
                 continue
+            try:
+                cleaned = _validate_and_clean_pulses(raw_freq, list(pulses))
+            except ValueError:
+                continue
+            if acc.add(kname, cleaned, None, "LIRC_RAW"):
+                protocol_counter["LIRC_RAW"] += 1
 
-        used_semantic_ids.add(sem_id)
-        used_labels.add(cname)
-        buttons.append(
-            ParsedButtonWaveform(
-                key_type=kt,
-                key_name=cname,
-                semantic_id=sem_id,
-                primary_freq=primary[0],
-                primary_pulses=primary[1],
-                alt_freq=alternate[0] if alternate else None,
-                alt_pulses=alternate[1] if alternate else None,
-                protocol=proto_tag,
-            )
+    # 2. Parametric codes (bit-exact mirror of LIRC lib/transmit.c + config_file.c)
+    if rem.codes:
+        flags = set(rem.flags)
+        unsupported = flags & {"GRUNDIG", "BO", "SERIAL", "GOLDSTAR"}
+        if unsupported:
+            skipped_protocol_counter["LIRC_" + sorted(unsupported)[0]] += len(rem.codes)
+            return acc.buttons, acc.resolved_bkeys
+
+        is_rc5 = bool(flags & {"RC5", "SHIFT_ENC"})
+        is_rc6 = "RC6" in flags
+        is_rcmm = "RCMM" in flags
+        is_xmp = "XMP" in flags
+        is_biphase = is_rc5 or is_rc6
+        is_space_first = "SPACE_FIRST" in flags
+        is_reverse = "REVERSE" in flags
+
+        all_bits = rem.pre_data_bits + rem.bits + rem.post_data_bits
+        if all_bits <= 0 or all_bits > 128 or rem.bits <= 0 or rem.bits > 64:
+            return acc.buttons, acc.resolved_bkeys
+
+        one = rem.one
+        zero = rem.zero
+        header = rem.header
+        plead = rem.plead
+
+        if is_rc5:
+            if one == (0, 0):
+                one = (889, 889)
+            if zero == (0, 0):
+                zero = (889, 889)
+            if plead == 0 and header == (0, 0) and all_bits == 13:
+                plead = 889
+        elif is_rc6:
+            if header == (0, 0):
+                header = (2666, 889)
+            if one == (0, 0):
+                one = (444, 444)
+            if zero == (0, 0):
+                zero = (444, 444)
+
+        valid_timings = True
+        if is_rcmm:
+            if any(pair[0] <= 0 or pair[1] <= 0 for pair in (zero, one, rem.two, rem.three)):
+                valid_timings = False
+            if rem.pre_data_bits % 2 != 0 or rem.bits % 2 != 0 or rem.post_data_bits % 2 != 0:
+                valid_timings = False
+        elif is_xmp:
+            if zero[0] <= 0 or zero[1] <= 0 or one[1] <= 0:
+                valid_timings = False
+            if rem.pre_data_bits % 4 != 0 or rem.bits % 4 != 0 or rem.post_data_bits % 4 != 0:
+                valid_timings = False
+        else:
+            if one[0] <= 0 or one[1] <= 0 or zero[0] <= 0 or zero[1] <= 0:
+                valid_timings = False
+
+        if not valid_timings:
+            return acc.buttons, acc.resolved_bkeys
+
+        freq = rem.frequency
+        if freq is None or freq <= 0:
+            if is_rc5 or is_rc6 or is_rcmm:
+                freq = 36_000
+            elif brand_folder.lower() == "sony" and 2100 <= header[0] <= 2700 and 450 <= header[1] <= 750:
+                freq = 40_000
+            elif all_bits == 48 and 3200 <= header[0] <= 3700 and 1550 <= header[1] <= 1900:
+                freq = 37_000
+            elif brand_folder.lower() == "pioneer" and 8200 <= header[0] <= 8800 and 4000 <= header[1] <= 4450:
+                freq = 40_000
+            else:
+                freq = 38_000
+
+        if not (MIN_FREQUENCY_HZ <= freq <= MAX_FREQUENCY_HZ):
+            return acc.buttons, acc.resolved_bkeys
+
+        rc6_mask = rem.rc6_mask
+        toggle_bit_mask = rem.toggle_bit_mask
+        if is_rc6 and rc6_mask == 0:
+            if 0 < rem.toggle_bit <= all_bits:
+                rc6_mask = 1 << (all_bits - rem.toggle_bit)
+            elif all_bits >= 5:
+                rc6_mask = 1 << (all_bits - 5)
+        if rem.toggle_bit > 0 and toggle_bit_mask == 0 and rem.toggle_bit <= all_bits:
+            toggle_bit_mask = 1 << (all_bits - rem.toggle_bit)
+        if is_rc5 and toggle_bit_mask == 0 and rem.toggle_mask == 0 and all_bits == 13 and plead > 0:
+            toggle_bit_mask = 0x800
+
+        pre_val = _bit_reverse(rem.pre_data, rem.pre_data_bits) if (is_reverse and rem.pre_data_bits > 0) else rem.pre_data
+        post_val = _bit_reverse(rem.post_data, rem.post_data_bits) if (is_reverse and rem.post_data_bits > 0) else rem.post_data
+        tbm_bits = toggle_bit_mask.bit_count()
+
+        def apply_toggle(bit_val: int, mask: int, toggle_active: bool) -> int:
+            b = bit_val & 1
+            if toggle_bit_mask and (mask & toggle_bit_mask):
+                if tbm_bits == 1:
+                    b = 1 if toggle_active else 0
+                elif toggle_active:
+                    b ^= 1
+            if rem.toggle_mask and (mask & rem.toggle_mask) and toggle_active:
+                b ^= 1
+            return b
+
+        def send_data_segment(builder: LevelPulseBuilder, data_in: int, nbits: int, done: int, toggle_active: bool) -> None:
+            if nbits <= 0:
+                return
+            data = _bit_reverse(data_in, nbits)
+            mask = 1 << (all_bits - 1 - done)
+            if is_rcmm:
+                for _ in range(0, nbits, 2):
+                    b0 = apply_toggle(data, mask, toggle_active)
+                    b1 = apply_toggle(data >> 1, mask >> 1, toggle_active)
+                    dibit = (b1 << 1) | b0
+                    pair = zero if dibit == 0 else (one if dibit == 2 else (rem.two if dibit == 1 else rem.three))
+                    builder.add(True, pair[0])
+                    builder.add(False, pair[1])
+                    data >>= 2
+                    mask >>= 2
+                return
+            if is_xmp:
+                for _ in range(0, nbits, 4):
+                    nibble = _bit_reverse(data & 0xF, 4)
+                    builder.add(True, zero[0])
+                    builder.add(False, zero[1] + nibble * one[1])
+                    data >>= 4
+                return
+            for _ in range(nbits):
+                b = apply_toggle(data, mask, toggle_active)
+                if b == 1:
+                    if is_biphase:
+                        mult = 2 if (mask & rc6_mask) else 1
+                        builder.add(False, mult * one[1])
+                        builder.add(True, mult * one[0])
+                    elif is_space_first:
+                        builder.add(False, one[1])
+                        builder.add(True, one[0])
+                    else:
+                        builder.add(True, one[0])
+                        builder.add(False, one[1])
+                else:
+                    if mask & rc6_mask:
+                        builder.add(True, 2 * zero[0])
+                        builder.add(False, 2 * zero[1])
+                    elif is_space_first:
+                        builder.add(False, zero[1])
+                        builder.add(True, zero[0])
+                    else:
+                        builder.add(True, zero[0])
+                        builder.add(False, zero[1])
+                data >>= 1
+                mask >>= 1
+
+        def build_single_frame(cval: int, is_rep: bool, toggle_active: bool, single_code: bool) -> tuple[int, ...]:
+            b = LevelPulseBuilder()
+            if is_rep and rem.repeat[0] > 0 and rem.repeat[1] > 0 and single_code:
+                if "REPEAT_HEADER" in flags and header[0] > 0 and header[1] > 0:
+                    b.add(True, header[0])
+                    b.add(False, header[1])
+                if plead > 0:
+                    b.add(True, plead)
+                b.add(True, rem.repeat[0])
+                b.add(False, rem.repeat[1])
+                if rem.ptrail > 0:
+                    b.add(True, rem.ptrail)
+                return b.build()
+
+            if (not is_rep or "NO_HEAD_REP" not in flags) and header[0] > 0 and header[1] > 0:
+                b.add(True, header[0])
+                b.add(False, header[1])
+            if plead > 0:
+                b.add(True, plead)
+            if rem.pre_data_bits > 0:
+                send_data_segment(b, pre_val, rem.pre_data_bits, 0, toggle_active)
+            if rem.pre[0] > 0 and rem.pre[1] > 0:
+                b.add(True, rem.pre[0])
+                b.add(False, rem.pre[1])
+            send_data_segment(b, cval, rem.bits, rem.pre_data_bits, toggle_active)
+            if rem.post[0] > 0 and rem.post[1] > 0:
+                b.add(True, rem.post[0])
+                b.add(False, rem.post[1])
+            if rem.post_data_bits > 0:
+                send_data_segment(b, post_val, rem.post_data_bits, rem.pre_data_bits + rem.bits, toggle_active)
+            if rem.ptrail > 0:
+                b.add(True, rem.ptrail)
+            if (not is_rep or "NO_FOOT_REP" not in flags) and rem.foot[0] > 0 and rem.foot[1] > 0:
+                b.add(False, rem.foot[0])
+                b.add(True, rem.foot[1])
+            return b.build()
+
+        def build_full_waveform(seq_vals: list[int], toggle_active: bool) -> tuple[int, tuple[int, ...]] | None:
+            single_code = len(seq_vals) == 1
+            frames: list[tuple[int, ...]] = []
+            if not single_code:
+                for idx, cv in enumerate(seq_vals[:4]):
+                    fr = build_single_frame(cv, is_rep=(idx > 0), toggle_active=toggle_active, single_code=False)
+                    if not fr:
+                        return None
+                    frames.append(fr)
+            else:
+                fr0 = build_single_frame(seq_vals[0], is_rep=False, toggle_active=toggle_active, single_code=True)
+                if not fr0:
+                    return None
+                frames.append(fr0)
+                rep_count = min(max(rem.min_repeat, 0), 2)
+                if rep_count > 0 and rem.gap > 0:
+                    for _ in range(rep_count):
+                        fr_rep = build_single_frame(seq_vals[0], is_rep=True, toggle_active=toggle_active, single_code=True)
+                        if fr_rep:
+                            frames.append(fr_rep)
+
+            candidate_pulses = list(frames[0])
+            if len(frames) > 1:
+                merged: list[int] = []
+                ok_multi = True
+                for idx, fr in enumerate(frames):
+                    merged.extend(fr)
+                    if idx < len(frames) - 1:
+                        fsum = sum(fr)
+                        if idx == 0 and "NO_HEAD_REP" in flags and "CONST_LENGTH" in flags and header[0] > 0 and header[1] > 0:
+                            fsum -= header[0] + header[1]
+                        gap_us = (rem.gap - fsum) if ("CONST_LENGTH" in flags and rem.gap > fsum) else (rem.gap if rem.gap > 0 else 45_000)
+                        gap_us = max(gap_us, 600)
+                        if gap_us > 150_000:
+                            ok_multi = False
+                            break
+                        merged.append(gap_us)
+                if ok_multi and sum(merged) < MAX_TOTAL_DURATION_US:
+                    candidate_pulses = merged
+
+            try:
+                return _validate_and_clean_pulses(freq, candidate_pulses)
+            except ValueError:
+                return None
+
+        proto_tag = (
+            "LIRC_RC6" if is_rc6 else
+            "LIRC_RC5" if is_rc5 else
+            "LIRC_RCMM" if is_rcmm else
+            "LIRC_XMP" if is_xmp else
+            "LIRC_SPACE_ENC"
         )
+        has_dual_toggle = is_biphase and (toggle_bit_mask != 0 or rem.toggle_mask != 0)
 
-    return comments, buttons
+        for kname, raw_seq in rem.codes:
+            if not raw_seq or kname.upper().startswith(("MOUSE_", "BTN_LEFT", "BTN_RIGHT", "BTN_MIDDLE")):
+                continue
+            seq_vals = [_bit_reverse(c, rem.bits) if is_reverse else c for c in raw_seq]
+            # In LIRC RC6, bit polarity is inverted relative to Philips RC6, so toggle_active=True corresponds to Philips T=0.
+            state0_flag = True if (is_rc6 and tbm_bits == 1) else False
+            p0 = build_full_waveform(seq_vals, state0_flag)
+            if p0 is None:
+                continue
+            alt = None
+            if has_dual_toggle:
+                p1 = build_full_waveform(seq_vals, not state0_flag)
+                if p1 is not None and p1[1] != p0[1]:
+                    alt = p1
+            if acc.add(kname, p0, alt, proto_tag):
+                protocol_counter[proto_tag] += 1
 
+    return acc.buttons, acc.resolved_bkeys
+
+
+LIRC_PURE_AUDIO_BRANDS = {
+    "advanced_acoustic", "arcam", "audiolab", "audiosource", "bose", "cambridge_audio",
+    "denon", "dynaudio", "edifier", "eltax", "f&d", "harman_kardon", "jbl", "kanto",
+    "kenwood", "klipsch", "lexicon", "marantz", "meridian", "nad", "nakamichi",
+    "nubert", "onkyo", "quadral", "rega", "rio", "rme", "roksan", "rotel",
+    "sennheiser", "sherwood", "slim_devices", "sven", "t+a", "tascam", "teac",
+    "technics", "teufel", "tivoli", "topping", "yamaha",
+}
+LIRC_PURE_STB_BRANDS = {
+    "accesshd", "adb", "allsat", "amstrad", "astro", "atlanta_dth", "azbox",
+    "canalsat", "captiveworks", "chaparral", "comag", "comcast", "coolsat", "cox",
+    "cryptobox", "directv", "dishnet", "dream_multimedia", "eagle_aspen", "echostar",
+    "eltasat", "euroconsumers", "expressvu", "ferguson", "fortec", "foxtel", "fresat",
+    "fte_maximal", "fuba", "galaxis", "general_instrument", "golden_interstart",
+    "golden_media", "hirschmann", "hivion", "home_cable", "homecast", "hughes",
+    "humax", "jerrold", "kaon", "kathrein", "lemon", "lifesat", "manhattan",
+    "metronic", "multi_canal", "multichoice", "mvision", "nagra", "netgem",
+    "nextwave", "ntl", "octaltv", "optex", "pace", "palcom", "panasat", "pansat",
+    "phonotrend", "radix", " sab", "sagem", "satelco", "schwaiger",
+    "scientific_atlanta", "sharpsat", "sky", "skymaster", "sonicview", "starsat",
+    "starview", "strong", "technisat", "technotrend", "teleka", "telenet", "televes",
+    "time_warner_cable", "tivo", "topfield", "triax", "viewsat", "virgin_media",
+    "vuplus", "xoro", "zehnder", "zinwell",
+}
+LIRC_PURE_IPTV_BRANDS = {
+    "amino", "cisco", "entone", "free", "infomir", "now_broadband_tv",
+    "starhub", "t-online", "telecom_italia",
+}
+LIRC_PURE_BOX_BRANDS = {
+    "amlogic", "apple", "archos", "boxee", "d-link", "dolamee", "droidbox",
+    "dune", "linksys", "matricom", "minix", "netgear", "nvidia", "popcorn_hour",
+    "qnap", "roku", "seagate", "sigma_designs", "sumvision", "syabas", "wd",
+    "xtreamer", "zyxel",
+}
+LIRC_PURE_PJT_BRANDS = {
+    "3m", "barco", "christie", "elmo", "infocus", "optoma", "proxima",
+}
+LIRC_PURE_CAMERA_BRANDS = {
+    "canon", "chinon", "fujifilm", "kodak", "konica", "leica", "minolta",
+    "nikon", "olympus", "pentax",
+}
+LIRC_PURE_LIGHT_BRANDS = {
+    "i24", "iris_ohyama", "lightingever", "lutron", "osram", "takizumi",
+}
+
+
+def classify_lirc_category(
+    brand_folder: str,
+    model_stem: str,
+    remote_name: str,
+    comments: list[str],
+    bkeys: set[str],
+) -> int | None:
+    bf = brand_folder.lower()
+    stem_up = model_stem.upper()
+    probe = f"{brand_folder} {model_stem} {remote_name} " + " ".join(comments[:25])
+    probe_low = probe.lower()
+    probe_no_theater = re.sub(r"(?i)\bhome\s+theat(?:er|re)\b", " ", probe_low)
+
+    # 0. Exclude non-appliance bathroom bidets & check explicit multi-mode block suffixes
+    if bf == "brondell" or re.search(r"\bbidet\b", probe_low):
+        return None
+    mode_suffix_m = re.search(r"(?i)[_\-\s](TV|DVD|VCR|BD|BLURAY|STB|SAT|CBL|CABLE|DVB|AMP|CD|TUNER|AUX)$", remote_name.strip())
+    explicit_block_mode = mode_suffix_m.group(1).upper() if mode_suffix_m else None
+    if explicit_block_mode in {"DVD", "VCR", "BD", "BLURAY"}:
+        return 6
+    if explicit_block_mode in {"STB", "SAT", "CBL", "CABLE", "DVB"}:
+        return 5
+    if explicit_block_mode in {"AMP", "CD", "TUNER", "AUX"}:
+        return 9
+    if explicit_block_mode == "TV":
+        return 1
+
+    # 1. Specialized appliances first (Vacuum, Purifier, Heater, AC, Fan, Light, Camera, Projector)
+    if bf == "irobot" or re.search(r"\b(roomba|scooba|braava|deebot|robovac|hombot|navibot|robot\s*vacuum|vacuum\s*cleaner)\b", probe_low):
+        return 14
+    if re.search(r"\b(air\s*purifier|purifier|humidifier|plasmacluster|air\s*cleaner)\b", probe_low):
+        return 12
+    if bf in {"rinnai", "dimplex", "tansun"} or re.search(
+        r"\b(water\s*heater|space\s*heater|ceramic\s*heater|infrared\s*heater|electric\s*heater|fireplace)\b",
+        probe_no_theater,
+    ):
+        return 13
+    if re.search(r"\b(air\s*conditioner|aircon|window[_\-\s]*ac|split[_\-\s]*ac|portable\s*ac)\b", probe_low) or bf in {"ciat", "frigidaire", "carrier"}:
+        return 2
+    if bf in {"dyson", "hampton_bay", "harbor_breeze", "lasko", "bionaire", "vornado", "lucci_air", "atomberg", "kdk"} or re.search(
+        r"\b(ceiling[_\-\s]*fan|tower[_\-\s]*fan|pedestal[_\-\s]*fan|stand[_\-\s]*fan|desk[_\-\s]*fan|wall[_\-\s]*fan|sfn\d+)\b",
+        probe_low,
+    ):
+        return 3
+    if ("OSCILLATION" in bkeys or "WIND_TYPE" in bkeys or "FAN_SPEED" in bkeys) and not (
+        bkeys & {"CHANNEL_UP", "CHANNEL_DOWN", "VOLUME_UP", "VOLUME_DOWN", "PLAY", "EJECT"}
+    ):
+        if "ION" in bkeys or "HUMIDIFY" in bkeys:
+            return 12
+        if "TEMPERATURE_UP" in bkeys or "TEMPERATURE_DOWN" in bkeys:
+            return 2
+        return 3
+
+    if bf in LIRC_PURE_LIGHT_BRANDS or re.search(
+        r"\b(dimmer|light\s*control|ceiling\s*light|led\s*strip|led\s*bulb|rgb\s*controller|candle)\b",
+        probe_low,
+    ):
+        return 8
+
+    # Camera check (before Canon LV-* projector check)
+    if bf == "canon" and re.match(r"^LV[\-_]", stem_up):
+        return 4
+    if bf in LIRC_PURE_CAMERA_BRANDS or re.search(
+        r"\b(dslr|camcorder|handycam|cyber[\-\s]*shot|digital\s*camera|camera\s*remote|shutter|rmt[\-_]dslr|wl[\-_]d|rc[\-_][156]\b|ml[\-_]l3)\b",
+        probe_low,
+    ):
+        return 7
+    if "SHUTTER" in bkeys and not (bkeys & {"CHANNEL_UP", "CHANNEL_DOWN", "EJECT"}):
+        return 7
+
+    # Projector check
+    if bf in LIRC_PURE_PJT_BRANDS:
+        return 4
+    if (
+        (bf == "epson" and not re.search(r"\bprinter\b", probe_low))
+        or (bf == "benq" and re.match(r"^(?:MP|W\d|PB|PE|MS|MW|MX|TH|HT|TK|GV|GP)", stem_up))
+        or (bf == "sony" and re.match(r"^(?:RM[\-_]PJ|VPL[\-_]|V500)", stem_up))
+        or (bf == "panasonic" and re.match(r"^PT[\-_]", stem_up))
+        or (bf == "sanyo" and re.match(r"^(?:PLC|PLV|LP|CXKT|CXWY)", stem_up))
+        or (bf == "nec" and re.match(r"^(?:RD[\-_]|NP[\-_]|LT|VT|MT|RU[\-_]M)", stem_up))
+        or (bf == "toshiba" and re.match(r"^TDP[\-_]", stem_up))
+        or (bf == "hitachi" and re.match(r"^CP[\-_]", stem_up))
+        or (bf == "mitsubishi" and re.match(r"^(?:XD|HC|HD1000|LVP|XL)", stem_up))
+        or (bf == "casio" and re.match(r"^(?:XJ|YT)", stem_up))
+        or re.search(r"\b(projector|beamer|keystone)\b", probe_low)
+        or (("FOCUS_PLUS" in bkeys or "FOCUS_MINUS" in bkeys or "FREEZE" in bkeys) and "CHANNEL_UP" not in bkeys)
+    ):
+        return 4
+
+    # OTT Streaming Box / Media Player
+    if bf in LIRC_PURE_BOX_BRANDS or re.search(
+        r"\b(apple[_\-\s]*tv|fire[_\-\s]*tv|roku|o!play|oplay|wdtv|wd[_\-\s]*tv|popcorn\s*hour|media\s*streamer|streaming\s*player|android\s*tv\s*box|mibox)\b",
+        probe_low,
+    ):
+        return 11
+
+    # IPTV
+    if bf in LIRC_PURE_IPTV_BRANDS or re.search(r"\b(iptv|freebox|livebox|b860h|mag25\d)\b", probe_low):
+        return 10
+
+    # STB (Satellite / Cable / DVB / PVR)
+    if bf in LIRC_PURE_STB_BRANDS or re.search(
+        r"\b(satellite|dvb[\-\s]*[stc2]?|set[\-\s]*top|cable\s*box|digital\s*receiver|sat\s*receiver|freeview|dbox2?|digibox|sky\+|skyq)\b",
+        probe_low,
+    ):
+        return 5
+
+    # Sony / Panasonic / Pioneer / Samsung / LG / Toshiba model-prefix disambiguation
+    if bf == "sony":
+        if re.match(r"^(?:RM[\-_](?:ED|GA|GD|Y|W|T|J|C|KZ)|RMT[\-_]TX|KDL|KD[\-_]|KV[\-_]|Bravia)", stem_up, re.I):
+            return 1
+        if re.match(r"^(?:RMT[\-_](?:B|D|V)|DVP[\-_]|BDP[\-_]|SLV[\-_]|RDR[\-_])", stem_up):
+            return 6
+        if re.match(r"^(?:RM[\-_](?:AAU|ADU|AMU|S|U|PP|SR|SC|D|MC|LJ|LP|RK|X)|RMT[\-_]C|STR[\-_]|CMT[\-_]|MHC[\-_]|TA[\-_]|CDP[\-_]|MDS[\-_])", stem_up):
+            return 9
+    if bf == "pioneer":
+        if re.match(r"^(?:CU[\-_]DV|VXX|DVL|DV[\-_]|BDP[\-_]|CLD[\-_])", stem_up):
+            return 6
+        if re.match(r"^(?:CU[\-_](?:SX|XR|VSX|PD|F|A)|AXD|VSX|SX|PD|DEH|KEH)", stem_up):
+            return 9
+    if bf == "samsung":
+        if re.match(r"^(?:AA59|BN59|TM\d|UE\d|UN\d|LE\d|LN\d|PS\d)", stem_up):
+            return 1
+        if re.match(r"^(?:AK59|AH59[\-_]02|DVD|BD[\-_])", stem_up):
+            return 6
+        if re.match(r"^(?:AH59|HT[\-_]|HW[\-_])", stem_up):
+            return 9
+
+    # Explicit DVD / Blu-ray / VCR cues
+    if re.search(r"\b(dvd|blu[\-\s]*ray|bluray|bd\s*player|hd[\-\s]*dvd|vcr|videocassette|video\s*recorder|laserdisc|vcd)\b", probe_low):
+        if not re.search(r"\b(av\s*receiver|amplifier|home\s*theat)\b", probe_low):
+            return 6
+
+    # Explicit Audio / Amplifier / Hi-Fi / CD cues
+    if bf in LIRC_PURE_AUDIO_BRANDS or re.search(
+        r"\b(amplifier|av\s*receiver|audio\s*receiver|soundbar|sound\s*bar|hi[\-\s]*fi|hifi|stereo|cd\s*player|minidisc|tape\s*deck|tuner|subwoofer|speaker|equalizer|boombox|car\s*stereo|head\s*unit|wave\s*radio)\b",
+        probe_low,
+    ):
+        return 9
+
+    # Explicit TV cues
+    if re.search(r"\b(television|lcd\s*tv|plasma\s*tv|crt\s*tv|led\s*tv|smart\s*tv|color\s*tv|colour\s*tv|\btv\b)\b", probe_low):
+        return 1
+
+    # Fallback by button semantics
+    if "EJECT" in bkeys and (bkeys & {"PLAY", "PAUSE", "PLAY_PAUSE", "STOP", "TITLE", "SUBTITLES", "TOP_MENU"}):
+        return 6
+    if "CHANNEL_UP" in bkeys or "CHANNEL_DOWN" in bkeys:
+        if (bkeys & {"RED", "GREEN", "YELLOW", "BLUE"}) and ("RECORD" in bkeys or "FAVORITE" in bkeys) and "SOURCE" not in bkeys:
+            return 5
+        return 1
+    if (bkeys & {"PLAY", "PAUSE", "PLAY_PAUSE", "STOP", "NEXT", "PREVIOUS"}) and ("VOLUME_UP" in bkeys or "MUTE" in bkeys):
+        return 9
+    if ("VOLUME_UP" in bkeys or "VOLUME_DOWN" in bkeys) and (bkeys & {"MUTE", "SOURCE", "MENU", "DIGIT_1", "DIGIT_2"}):
+        return 1
+    if {"UP", "DOWN", "LEFT", "RIGHT", "OK"}.issubset(bkeys):
+        return 11
+    if "BRIGHTNESS" in bkeys or "LIGHT" in bkeys:
+        return 8
+    return None
+
+
+# ---------------------------------------------------------------------------
+# Source C: SmartIR (MIT) Broadlink 0x26 / Pronto / ESPHome Raw Parser
+# ---------------------------------------------------------------------------
+
+def decode_broadlink_0x26(b64_str: str, is_sony: bool = False) -> tuple[int, tuple[int, ...]] | None:
+    s = b64_str.strip()
+    if not s:
+        return None
+    pad = (-len(s)) % 4
+    try:
+        raw = base64.b64decode(s + ("=" * pad), validate=False)
+    except Exception:
+        return None
+    # Physical layer hard check: ONLY accept 0x26 (IR); strictly reject 0xB2 / 0xB1 / 0xD7 RF!
+    if len(raw) < 8 or raw[0] != 0x26:
+        return None
+    plen = raw[2] | (raw[3] << 8)
+    if plen <= 0:
+        return None
+    payload = raw[4 : min(len(raw), 4 + plen)]
+    pulses: list[int] = []
+    i = 0
+    n = len(payload)
+    while i < n:
+        if i + 1 < n and payload[i] == 0x0D and payload[i + 1] == 0x05:
+            break
+        if i + 2 < n and payload[i] == 0x00 and payload[i + 1] == 0x0D and payload[i + 2] == 0x05:
+            break
+        ticks = payload[i]
+        i += 1
+        if ticks == 0:
+            if i + 1 >= n:
+                break
+            ticks = (payload[i] << 8) | payload[i + 1]
+            i += 2
+        us = max(1, int(round(ticks * BROADLINK_IR_TICK_US)))
+        pulses.append(us)
+
+    if not pulses:
+        return None
+    freq = 40_000 if (is_sony and len(pulses) >= 6 and 2100 <= pulses[0] <= 2750 and 450 <= pulses[1] <= 780) else 38_000
+    try:
+        return _validate_and_clean_pulses(freq, pulses)
+    except ValueError:
+        return None
+
+
+def decode_tasmota_ir_json(raw_str: str) -> tuple[int, tuple[int, ...]] | None:
+    try:
+        obj = json.loads(raw_str)
+    except Exception:
+        return None
+    if not isinstance(obj, dict):
+        return None
+    proto = str(obj.get("Protocol") or "").strip().upper()
+    bits = int(obj.get("Bits") or 0)
+    data_str = str(obj.get("Data") or "").strip()
+    if not proto or not data_str:
+        return None
+    try:
+        val = _parse_int_tok(data_str)
+    except ValueError:
+        return None
+    if proto in {"NEC", "NECEXT"} and bits == 32:
+        pulses: list[int] = [9000, 4500]
+        for shift in range(31, -1, -1):
+            bit = (val >> shift) & 1
+            pulses.append(560)
+            pulses.append(1690 if bit else 560)
+        pulses.append(560)
+        try:
+            return _validate_and_clean_pulses(38_000, pulses)
+        except ValueError:
+            return None
+    if proto == "SAMSUNG" and bits == 32:
+        pulses = [4500, 4500]
+        for shift in range(31, -1, -1):
+            bit = (val >> shift) & 1
+            pulses.append(560)
+            pulses.append(1690 if bit else 560)
+        pulses.append(560)
+        try:
+            return _validate_and_clean_pulses(38_000, pulses)
+        except ValueError:
+            return None
+    if proto == "SONY" and bits in {12, 15, 20}:
+        pulses = [2400, 600]
+        for idx, shift in enumerate(range(bits - 1, -1, -1)):
+            bit = (val >> shift) & 1
+            pulses.append(1200 if bit else 600)
+            if idx < bits - 1:
+                pulses.append(600)
+        try:
+            return _validate_and_clean_pulses(40_000, pulses)
+        except ValueError:
+            return None
+    return None
+
+
+def decode_esphome_raw(raw_str: str, is_sony: bool = False) -> tuple[int, tuple[int, ...]] | None:
+    s = raw_str.strip()
+    if not s:
+        return None
+    if s.startswith("{"):
+        return decode_tasmota_ir_json(s)
+    try:
+        arr = json.loads(s) if s.startswith("[") else [int(x.strip()) for x in s.split(",") if x.strip()]
+    except Exception:
+        return None
+    if not isinstance(arr, list) or len(arr) < MIN_PULSES:
+        return None
+    builder = LevelPulseBuilder()
+    has_neg = any(isinstance(x, (int, float)) and x < 0 for x in arr)
+    for idx, val in enumerate(arr):
+        if not isinstance(val, (int, float)) or int(val) == 0:
+            continue
+        iv = int(round(val))
+        if has_neg:
+            builder.add(iv > 0, abs(iv))
+        else:
+            builder.add(idx % 2 == 0, abs(iv))
+    pulses = list(builder.build())
+    if not pulses:
+        return None
+    freq = 40_000 if (is_sony and len(pulses) >= 6 and 2100 <= pulses[0] <= 2750 and 450 <= pulses[1] <= 780) else 38_000
+    try:
+        return _validate_and_clean_pulses(freq, pulses)
+    except ValueError:
+        return None
+
+
+def decode_smartir_signal(
+    encoding: str,
+    payload: str,
+    is_sony: bool,
+    protocol_counter: Counter,
+    rejection_counter: Counter,
+) -> tuple[tuple[int, tuple[int, ...]], str] | None:
+    enc = (encoding or "").strip()
+    if enc == "Base64":
+        s = payload.strip()
+        if not s:
+            return None
+        try:
+            raw_head = base64.b64decode(s[:12] + "===", validate=False)
+        except Exception:
+            return None
+        if not raw_head:
+            return None
+        if raw_head[0] != 0x26:
+            rejection_counter[f"smartir_non_ir_rf_packet:0x{raw_head[0]:02x}"] += 1
+            return None
+        res = decode_broadlink_0x26(s, is_sony=is_sony)
+        if res is not None:
+            protocol_counter["SMARTIR_BROADLINK_0x26"] += 1
+            return res, "SMARTIR_BROADLINK_0x26"
+    elif enc == "Pronto":
+        res = decode_pronto_hex(payload)
+        if res is not None:
+            protocol_counter["SMARTIR_PRONTO"] += 1
+            return res, "SMARTIR_PRONTO"
+    elif enc == "Raw":
+        res = decode_esphome_raw(payload, is_sony=is_sony)
+        if res is not None:
+            protocol_counter["SMARTIR_ESPHOME_RAW"] += 1
+            return res, "SMARTIR_ESPHOME_RAW"
+    return None
+
+
+def parse_smartir_json_commands(
+    domain: str,
+    data: dict,
+    is_sony: bool,
+    protocol_counter: Counter,
+    rejection_counter: Counter,
+) -> tuple[list[ParsedButtonWaveform], set[str]]:
+    enc = str(data.get("commandsEncoding", "")).strip()
+    cmds = data.get("commands")
+    if not isinstance(cmds, dict) or enc not in {"Base64", "Pronto", "Raw"}:
+        return [], set()
+
+    acc = ButtonAccumulator()
+    has_on = any(k.lower() in {"on", "power", "toggle"} for k in cmds)
+
+    def add_leaf(label: str, val: str, explicit_bkey: str | None = None) -> None:
+        decoded = decode_smartir_signal(enc, val, is_sony, protocol_counter, rejection_counter)
+        if decoded is not None:
+            acc.add(label, decoded[0], None, decoded[1], explicit_bkey=explicit_bkey)
+
+    if domain == "climate":
+        # Only used for heat-only heaters (e.g. Rinnai Enduro / Dynamo / Avenger)
+        if isinstance(cmds.get("off"), str):
+            add_leaf("Off", cmds["off"], explicit_bkey="POWER_OFF")
+        heat_map = cmds.get("heat")
+        if isinstance(heat_map, dict):
+            first_power_assigned = False
+            for fan_mode, temp_dict in heat_map.items():
+                if isinstance(temp_dict, str):
+                    bkey = "POWER_ON" if not first_power_assigned else None
+                    first_power_assigned = True
+                    add_leaf(f"Heat {fan_mode}", temp_dict, explicit_bkey=bkey)
+                elif isinstance(temp_dict, dict):
+                    sorted_temps = sorted(
+                        temp_dict.items(),
+                        key=lambda kv: (float(kv[0]) if re.fullmatch(r"\d+(?:\.\d+)?", str(kv[0])) else 999.0, str(kv[0])),
+                    )
+                    # Handle step-macro arrays (e.g. Rinnai Enduro / Dynamo / Avenger: [PowerOn, TempDown..., TempUp...])
+                    list_entries = [(tk, cv) for tk, cv in sorted_temps if isinstance(cv, list) and cv]
+                    if list_entries:
+                        first_list = [x.strip() for x in list_entries[0][1] if isinstance(x, str) and x.strip()]
+                        if first_list:
+                            on_pkt = first_list[0]
+                            if not first_power_assigned:
+                                add_leaf("On", on_pkt, explicit_bkey="POWER_ON")
+                                first_power_assigned = True
+                            down_pkt = next((x for x in first_list[1:] if x != on_pkt), None)
+                            if down_pkt:
+                                add_leaf("Temp -", down_pkt, explicit_bkey="TEMPERATURE_DOWN")
+                            up_pkt: str | None = None
+                            for _tk, cv in list_entries[1:]:
+                                strs = [x.strip() for x in cv if isinstance(x, str) and x.strip()]
+                                cand_up = next((x for x in reversed(strs) if x not in {on_pkt, down_pkt}), None)
+                                if cand_up:
+                                    up_pkt = cand_up
+                                    break
+                            if up_pkt:
+                                add_leaf("Temp +", up_pkt, explicit_bkey="TEMPERATURE_UP")
+                    # Pick representative comfort temperatures so the panel stays crisp
+                    for idx, (temp_k, code_str) in enumerate(sorted_temps):
+                        if not isinstance(code_str, str):
+                            continue
+                        if not first_power_assigned and str(temp_k) in {"20", "21", "22"}:
+                            add_leaf("On", code_str, explicit_bkey="POWER_ON")
+                            first_power_assigned = True
+                        if idx == 0 or idx == len(sorted_temps) - 1 or str(temp_k) in {"18", "20", "22", "24", "26"}:
+                            lbl = f"{temp_k}C" if str(fan_mode).lower() in {"default", "auto", "low"} else f"{fan_mode.title()} {temp_k}C"
+                            add_leaf(lbl, code_str)
+            if not first_power_assigned:
+                for fan_mode, temp_dict in heat_map.items():
+                    if isinstance(temp_dict, dict):
+                        for temp_k, code_str in temp_dict.items():
+                            if isinstance(code_str, str):
+                                add_leaf("On", code_str, explicit_bkey="POWER_ON")
+                                first_power_assigned = True
+                                break
+                    if first_power_assigned:
+                        break
+        return acc.buttons, acc.resolved_bkeys
+
+    # Fan, Light, Media Player
+    fan_speed_primary_assigned = False
+    source_primary_assigned = False
+
+    for k, v in cmds.items():
+        kl = k.strip().lower()
+        if isinstance(v, str):
+            bkey: str | None = None
+            lbl = k
+            if kl == "off":
+                bkey = "POWER_OFF" if has_on else "POWER"
+            elif kl == "on":
+                bkey = "POWER_ON"
+            elif kl in {"power", "toggle"}:
+                bkey = "POWER"
+            elif kl == "volumeup":
+                bkey = "VOLUME_UP"
+            elif kl == "volumedown":
+                bkey = "VOLUME_DOWN"
+            elif kl == "previouschannel":
+                bkey = "CHANNEL_DOWN"
+            elif kl == "nextchannel":
+                bkey = "CHANNEL_UP"
+            elif kl in {"oscillate", "swing"}:
+                bkey = "OSCILLATION"
+            elif kl in {"direction", "reverse"}:
+                bkey = "WIND_DIRECTION"
+            add_leaf(lbl, v, explicit_bkey=bkey)
+        elif isinstance(v, dict):
+            if kl == "sources":
+                for sk, sv in v.items():
+                    if not isinstance(sv, str):
+                        continue
+                    skl = sk.strip().lower()
+                    if not source_primary_assigned and skl in {"input", "source", "toggle", "av", "tv"}:
+                        add_leaf(sk, sv, explicit_bkey="SOURCE")
+                        source_primary_assigned = True
+                    else:
+                        add_leaf(sk, sv)
+                if not source_primary_assigned:
+                    for sk, sv in v.items():
+                        if isinstance(sv, str):
+                            # Keep clean named inputs; also ensure SOURCE is mapped if key is generic
+                            break
+            elif kl in {"default", "normal"}:
+                items = [(sk, sv) for sk, sv in v.items() if isinstance(sv, str)]
+                for idx, (sk, sv) in enumerate(items):
+                    if not fan_speed_primary_assigned and idx == 0:
+                        add_leaf("Fan Speed", sv, explicit_bkey="FAN_SPEED")
+                        fan_speed_primary_assigned = True
+                    add_leaf(f"Speed {sk.title()}", sv)
+            elif kl == "preset_mode":
+                for sk, sv in v.items():
+                    if isinstance(sv, str):
+                        add_leaf(sk, sv)
+            else:
+                # Named fan mode dict (e.g. "nature": {"low": ..., "high": ...}, "sleep": {...})
+                items = [(sk, sv) for sk, sv in v.items() if isinstance(sv, str)]
+                if items:
+                    mode_bkey = resolve_button_key(kl)
+                    if mode_bkey in {"WIND_TYPE", "SLEEP", "AUTO", "TURBO", "ECO", "ION"}:
+                        add_leaf(kl, items[0][1], explicit_bkey=mode_bkey)
+                    for sk, sv in items:
+                        add_leaf(f"{k.title()} {sk.title()}", sv)
+
+    return acc.buttons, acc.resolved_bkeys
+
+
+def classify_smartir_category(domain: str, mfg: str, model_str: str, bkeys: set[str]) -> int:
+    probe = f"{mfg} {model_str}".lower()
+    if domain == "light":
+        return 8
+    if domain == "climate":
+        return 13
+    if domain == "fan":
+        if any(w in probe for w in ("purifier", "purify", "air cleaner", "hepa", "plasmacluster")) or "ION" in bkeys:
+            return 12
+        return 3
+    # media_player
+    if any(w in probe for w in ("optoma", "epson", "benq", "projector", "hd27", "mg-850hd")):
+        return 4
+    if any(w in probe for w in ("mibox", "mi box", "apple tv", "roku", "fire tv", "shield")):
+        return 11
+    if any(w in probe for w in ("b860h", "iptv", "mag25")):
+        return 10
+    if any(w in probe for w in ("skyq", "sky q", "tds850", "tdc850", "pvr", "meo", "j-103bf")):
+        return 5
+    if any(w in probe for w in (
+        "yamaha", "denon", "onkyo", "marantz", "pioneer", "cambridge audio", "rme",
+        "edifier", "kanto", "logitech", "jbl", "bose", "avr-", "rx-v", "rx-5", "htr-",
+        "yas-", "ax-", "axr", "z906", "z-5500", "z-5450", "sb160", "jblbar", "gsb-810",
+        "ht-j", "soundbar", "dac"
+    )):
+        return 9
+    return 1
+
+
+# ---------------------------------------------------------------------------
+# Source D: GirrLib (.girr XML, CC0-1.0) Parser
+# ---------------------------------------------------------------------------
+
+def parse_girr_file(
+    xml_path: Path,
+    protocol_counter: Counter,
+    skipped_protocol_counter: Counter,
+) -> list[tuple[str, str, str, list[str], list[ParsedButtonWaveform], set[str]]]:
+    """Return list of (manufacturer, model_name, device_class, comments, buttons, bkeys)."""
+    try:
+        raw_bytes = xml_path.read_bytes()
+        root = ET.fromstring(raw_bytes)
+    except Exception:
+        return []
+
+    def local_tag(el: ET.Element) -> str:
+        return el.tag.split("}")[-1]
+
+    remotes_out: list[tuple[str, str, str, list[str], list[ParsedButtonWaveform], set[str]]] = []
+    remote_elems = [el for el in root.iter() if local_tag(el) == "remote"]
+
+    for rem_el in remote_elems:
+        mfg = (rem_el.attrib.get("manufacturer") or "").strip()
+        mdl = (
+            rem_el.attrib.get("model")
+            or rem_el.attrib.get("displayName")
+            or rem_el.attrib.get("remoteName")
+            or rem_el.attrib.get("name")
+            or ""
+        ).strip()
+        dclass = (rem_el.attrib.get("deviceClass") or "").strip()
+        notes = [rem_el.attrib.get("comment", "")]
+        for ch in rem_el:
+            if local_tag(ch) == "notes" and ch.text:
+                notes.append(ch.text.strip())
+
+        # Inherit commandSet-level protocol parameters if defined
+        acc = ButtonAccumulator()
+        for cs_el in [el for el in rem_el.iter() if local_tag(el) == "commandSet"]:
+            cs_proto = ""
+            cs_params: dict[str, int] = {}
+            for child in cs_el:
+                if local_tag(child) == "parameters":
+                    cs_proto = (child.attrib.get("protocol") or "").strip().lower()
+                    for p_el in child:
+                        if local_tag(p_el) == "parameter":
+                            pn = (p_el.attrib.get("name") or "").strip().upper()
+                            pv = (p_el.attrib.get("value") or "").strip()
+                            try:
+                                cs_params[pn] = _parse_int_tok(pv)
+                            except ValueError:
+                                pass
+
+            for cmd_el in [child for child in cs_el if local_tag(child) == "command"]:
+                cname = (cmd_el.attrib.get("name") or "").strip()
+                if not cname:
+                    continue
+                primary: tuple[int, tuple[int, ...]] | None = None
+                alternate: tuple[int, tuple[int, ...]] | None = None
+                proto_tag = "GIRR"
+
+                # 1. Try <ccf> Pronto Hex first if present
+                ccf_el = next((c for c in cmd_el if local_tag(c) == "ccf" and c.text), None)
+                if ccf_el is not None and ccf_el.text:
+                    pr = decode_pronto_hex(ccf_el.text)
+                    if pr is not None:
+                        primary = pr
+                        proto_tag = "GIRR_CCF"
+
+                # 2. Try <raw>
+                if primary is None:
+                    raw_el = next((c for c in cmd_el if local_tag(c) == "raw"), None)
+                    if raw_el is not None:
+                        try:
+                            rfreq = int(raw_el.attrib.get("frequency", "38000"))
+                        except ValueError:
+                            rfreq = 38_000
+                        seq_texts: list[str] = []
+                        for sub_el in raw_el:
+                            if local_tag(sub_el) in {"intro", "repeat"} and sub_el.text:
+                                seq_texts.append(sub_el.text)
+                        if not seq_texts and raw_el.text:
+                            seq_texts.append(raw_el.text)
+                        pulses: list[int] = []
+                        for st in seq_texts:
+                            for tok in st.split():
+                                try:
+                                    pulses.append(abs(int(tok)))
+                                except ValueError:
+                                    pass
+                        try:
+                            primary = _validate_and_clean_pulses(rfreq, pulses)
+                            proto_tag = "GIRR_RAW"
+                        except ValueError:
+                            primary = None
+
+                # 3. Try <parameters>
+                if primary is None:
+                    p_node = next((c for c in cmd_el if local_tag(c) == "parameters"), None)
+                    proto = cs_proto
+                    params = dict(cs_params)
+                    if p_node is not None:
+                        if p_node.attrib.get("protocol"):
+                            proto = p_node.attrib["protocol"].strip().lower()
+                        for pe in p_node:
+                            if local_tag(pe) == "parameter":
+                                pn = (pe.attrib.get("name") or "").strip().upper()
+                                pv = (pe.attrib.get("value") or "").strip()
+                                try:
+                                    params[pn] = _parse_int_tok(pv)
+                                except ValueError:
+                                    pass
+                    # Command-level F attribute shorthand
+                    if "F" not in params and cmd_el.attrib.get("F"):
+                        try:
+                            params["F"] = _parse_int_tok(cmd_el.attrib["F"])
+                        except ValueError:
+                            pass
+
+                    if proto and "F" in params:
+                        d_val = params.get("D", 0)
+                        s_val = params.get("S")
+                        f_val = params["F"]
+                        try:
+                            if proto in {"nec1", "nec2", "nec"}:
+                                addr16 = (d_val & 0xFF) | (((s_val & 0xFF) if s_val is not None else ((~d_val) & 0xFF)) << 8)
+                                primary = encode_nec(addr16, f_val, extended=(s_val is not None))
+                                proto_tag = "GIRR_NEC"
+                            elif proto == "rc5":
+                                primary, alternate = encode_rc5(d_val, f_val, extended=True)
+                                proto_tag = "GIRR_RC5"
+                            elif proto == "rc6":
+                                primary, alternate = encode_rc6(d_val, f_val)
+                                proto_tag = "GIRR_RC6"
+                            elif proto in {"sony12", "sony15", "sony20"}:
+                                sbits = int(proto.replace("sony", ""))
+                                addr_s = d_val if sbits != 20 else ((d_val & 0x1F) | ((s_val or 0) << 5))
+                                primary = encode_sirc(addr_s, f_val, bits=sbits)
+                                proto_tag = f"GIRR_{proto.upper()}"
+                            elif proto == "panasonic":
+                                primary = encode_panasonic_girr(d_val, s_val or 0, f_val)
+                                proto_tag = "GIRR_PANASONIC"
+                            elif proto == "samsung32":
+                                primary = encode_samsung32(d_val, f_val)
+                                proto_tag = "GIRR_SAMSUNG32"
+                            elif proto == "pioneer":
+                                primary = encode_pioneer(d_val, f_val)
+                                proto_tag = "GIRR_PIONEER"
+                            else:
+                                skipped_protocol_counter[f"GIRR:{proto}"] += 1
+                        except ValueError:
+                            primary = None
+
+                if primary is not None:
+                    try:
+                        primary = _validate_and_clean_pulses(primary[0], list(primary[1]))
+                        if alternate is not None:
+                            alternate = _validate_and_clean_pulses(alternate[0], list(alternate[1]))
+                    except ValueError:
+                        continue
+                    if acc.add(cname, primary, alternate, proto_tag):
+                        protocol_counter[proto_tag] += 1
+
+        if len(acc.buttons) >= MIN_BUTTONS_PER_REMOTE:
+            remotes_out.append((mfg, mdl, dclass, notes, acc.buttons, acc.resolved_bkeys))
+
+    return remotes_out
+
+
+def classify_girr_category(brand_folder: str, model_str: str, dclass: str, bkeys: set[str]) -> int | None:
+    dc = dclass.strip().lower()
+    if dc in {"tv"}:
+        return 1
+    if dc in {"hvac"}:
+        return 2
+    if dc in {"projector", "screen"}:
+        return 4
+    if dc in {"sat", "stb", "cable"}:
+        return 5
+    if dc in {"bluray", "dvd", "vcr", "ultra bluray", "ld", "laserdisk"}:
+        return 6
+    if dc in {"camera"}:
+        return 7
+    if dc in {"light", "ha"}:
+        return 8
+    if dc in {
+        "audio", "misc_audio", "receiver", "av receiver", "avr", "soundbar",
+        "cd", "tape", "tuner", "surround sound processor", "headphone amplifier",
+        "bluetooth_transceiver",
+    }:
+        return 9
+    if dc in {"media streamer", "video streamer", "streamer", "media player", "mediacenter"}:
+        return 11
+    if dc in {"game console", "keyboard"}:
+        return None
+    return classify_lirc_category(brand_folder, model_str, model_str, [dclass], bkeys)
+
+
+# ---------------------------------------------------------------------------
+# Waveform Set Signature (for exact & cross-source deduplication)
+# ---------------------------------------------------------------------------
 
 def pulse_bucket_signature(freq: int, pulses: tuple[int, ...]) -> str:
     freq_k = round(freq / 1000.0)
@@ -1242,7 +2830,7 @@ def remote_waveform_set_signature(buttons: list[ParsedButtonWaveform]) -> frozen
 
 
 # ---------------------------------------------------------------------------
-# Brand Alignment Engine (contiguous allocation without gaps)
+# Brand Alignment Engine (preserves all baseline + v8 brand_idx rows without gaps)
 # ---------------------------------------------------------------------------
 
 @dataclass(frozen=True)
@@ -1304,12 +2892,25 @@ class BrandAligner:
 
     @staticmethod
     def format_clean_english_brand(raw_folder: str) -> str:
-        text = raw_folder.replace("_and_", " & ").replace("_", " ").replace("+", " & ").strip()
+        text = raw_folder.replace("_and_", " & ").replace("&", " & ").replace("_", " ").replace("+", " & ").strip()
         text = re.sub(r"([a-z]{2,})([A-Z][a-z]{2,})", r"\1 \2", text)
         text = re.sub(r"\s+", " ", text).strip()
         if HAN_RE.search(text) or "\u00b7" in text or not text:
             raise ValueError(f"Invalid English brand name: {raw_folder!r}")
-        return text
+
+        out_tokens: list[str] = []
+        for tok in text.split(" "):
+            if tok == "&":
+                out_tokens.append("&")
+                continue
+            up = re.sub(r"[^A-Za-z0-9]", "", tok).upper()
+            if up in UPPERCASE_BRAND_ACRONONYMS:
+                out_tokens.append(tok.upper())
+            elif tok.islower() or tok.isupper():
+                out_tokens.append("-".join(part.capitalize() for part in tok.split("-")))
+            else:
+                out_tokens.append(tok)
+        return " ".join(out_tokens)
 
     def identify(self, top_folder: str, raw_brand_folder: str, stem: str) -> BrandDescriptor | None:
         nb = norm_alnum(raw_brand_folder)
@@ -1333,8 +2934,9 @@ class BrandAligner:
 
         if nb in CURATED_BRAND_ALIASES_TO_IDX:
             bidx = CURATED_BRAND_ALIASES_TO_IDX[nb]
-            _, ncn, nen, ntw, py, _ = self.existing_brands[bidx]
-            return BrandDescriptor(bidx, f"existing:{bidx}", ncn, nen, ntw, py)
+            if bidx in self.existing_brands:
+                _, ncn, nen, ntw, py, _ = self.existing_brands[bidx]
+                return BrandDescriptor(bidx, f"existing:{bidx}", ncn, nen, ntw, py)
 
         if nb in self.norm_en_to_candidates:
             bidx = self._pick_best_existing(self.norm_en_to_candidates[nb], inferred_folder)
@@ -1344,7 +2946,10 @@ class BrandAligner:
         if nb in CURATED_NEW_BRAND_METADATA:
             ncn, nen, ntw, py = CURATED_NEW_BRAND_METADATA[nb]
         else:
-            nen = self.format_clean_english_brand(inferred_folder)
+            try:
+                nen = self.format_clean_english_brand(inferred_folder)
+            except ValueError:
+                return None
             ncn = nen
             ntw = nen
             py = re.sub(r"[^a-zA-Z0-9 ]+", " ", nen).lower().strip()
@@ -1382,25 +2987,35 @@ class BrandAligner:
 
 
 # ---------------------------------------------------------------------------
-# Upstream License Verification & Merge Execution
+# Upstream License Verification
 # ---------------------------------------------------------------------------
 
-def verify_upstream_clone(irdb_dir: Path) -> tuple[str, set[str]]:
-    lic_path = irdb_dir / "LICENSE"
-    if not lic_path.is_file():
-        raise RuntimeError(f"Missing LICENSE in upstream directory: {irdb_dir}")
-    lf_bytes = lic_path.read_bytes().replace(b"\r\n", b"\n")
-    lf_sha256 = hashlib.sha256(lf_bytes).hexdigest()
-    text = lf_bytes.decode("utf-8")
-    if "CC0 1.0 Universal" not in text or lf_sha256 != EXPECTED_CC0_LF_SHA256:
-        raise RuntimeError(f"Unexpected upstream CC0-1.0 LICENSE digest: {lf_sha256}")
-
-    head_sha = subprocess.check_output(
-        ["git", "-C", str(irdb_dir), "rev-parse", "HEAD"],
+def _git_head_sha(repo_dir: Path) -> str:
+    return subprocess.check_output(
+        ["git", "-C", str(repo_dir), "rev-parse", "HEAD"],
         text=True,
         encoding="utf-8",
     ).strip()
 
+
+def _has_forbidden_content(text: str) -> str | None:
+    for rule_name, rule_re in FORBIDDEN_CONTENT_PATTERNS:
+        if rule_re.search(text):
+            return rule_name
+    return None
+
+
+def verify_flipper_clone(irdb_dir: Path) -> tuple[str, set[str]]:
+    lic_path = irdb_dir / "LICENSE"
+    if not lic_path.is_file():
+        raise RuntimeError(f"Missing LICENSE in Flipper-IRDB directory: {irdb_dir}")
+    lf_bytes = lic_path.read_bytes().replace(b"\r\n", b"\n")
+    lf_sha256 = hashlib.sha256(lf_bytes).hexdigest()
+    text = lf_bytes.decode("utf-8")
+    if "CC0 1.0 Universal" not in text or lf_sha256 != EXPECTED_FLIPPER_CC0_LF_SHA256:
+        raise RuntimeError(f"Unexpected Flipper-IRDB CC0-1.0 LICENSE digest: {lf_sha256}")
+
+    head_sha = _git_head_sha(irdb_dir)
     commit_type = subprocess.check_output(
         ["git", "-C", str(irdb_dir), "cat-file", "-t", CC0_INTRO_COMMIT],
         text=True,
@@ -1424,12 +3039,58 @@ def verify_upstream_clone(irdb_dir: Path) -> tuple[str, set[str]]:
                 post_cc0_added_files.add(rel)
 
     if not post_cc0_added_files:
-        raise RuntimeError("No post-2319685 CC0-covered .ir files found in upstream repository")
+        raise RuntimeError("No post-2319685 CC0-covered .ir files found in Flipper-IRDB")
     return head_sha, post_cc0_added_files
 
 
+def verify_lirc_clone(lirc_dir: Path) -> str:
+    remotes_dir = lirc_dir / "remotes"
+    if not remotes_dir.is_dir():
+        raise RuntimeError(f"Missing remotes/ directory in lirc-remotes clone: {lirc_dir}")
+    # Check index/readme/tools for any forbidden GPL-2.0-only restrictions
+    for meta_name in ("index.md", "remotes-checklist.md"):
+        mp = lirc_dir / meta_name
+        if mp.is_file():
+            hit = _has_forbidden_content(mp.read_text(encoding="utf-8", errors="replace"))
+            if hit:
+                raise RuntimeError(f"Forbidden license restriction {hit} in lirc-remotes/{meta_name}")
+    return _git_head_sha(lirc_dir)
+
+
+def verify_smartir_clone(smartir_dir: Path) -> str:
+    lic_path = smartir_dir / "LICENSE"
+    if not lic_path.is_file():
+        raise RuntimeError(f"Missing LICENSE in SmartIR directory: {smartir_dir}")
+    text = lic_path.read_text(encoding="utf-8", errors="replace")
+    if "MIT License" not in text or "Permission is hereby granted, free of charge" not in text:
+        raise RuntimeError(f"SmartIR LICENSE is not a valid MIT license: {smartir_dir}")
+    if _has_forbidden_content(text):
+        raise RuntimeError("Forbidden obligation found in SmartIR LICENSE")
+    if not (smartir_dir / "codes").is_dir():
+        raise RuntimeError(f"Missing codes/ directory in SmartIR clone: {smartir_dir}")
+    return _git_head_sha(smartir_dir)
+
+
+def verify_girrlib_clone(girr_dir: Path) -> str:
+    lic_path = girr_dir / "LICENSE"
+    if not lic_path.is_file():
+        raise RuntimeError(f"Missing LICENSE in GirrLib directory: {girr_dir}")
+    text = lic_path.read_text(encoding="utf-8", errors="replace")
+    if "CREATIVE COMMONS" not in text.upper() or "Statement of Purpose" not in text:
+        raise RuntimeError(f"GirrLib LICENSE is not valid CC0-1.0: {girr_dir}")
+    if _has_forbidden_content(text):
+        raise RuntimeError("Forbidden obligation found in GirrLib LICENSE")
+    if not (girr_dir / "Girr").is_dir():
+        raise RuntimeError(f"Missing Girr/ directory in GirrLib clone: {girr_dir}")
+    return _git_head_sha(girr_dir)
+
+
+# ---------------------------------------------------------------------------
+# Database Reset, Signature Loading, and Multi-Source Merge
+# ---------------------------------------------------------------------------
+
 def reset_previous_open_irdb_layer(conn: sqlite3.Connection) -> None:
-    """Strip any prior R_spec_%_open_% rows so re-running merge on catalog_v1.db is idempotent."""
+    """Strip any prior R_spec_%_open_% rows while keeping baseline + v8 brand_idx rows intact."""
     existing_open = conn.execute(
         "SELECT COUNT(*) FROM remotes WHERE remote_id LIKE 'R_spec_%_open_%'"
     ).fetchone()[0]
@@ -1439,10 +3100,15 @@ def reset_previous_open_irdb_layer(conn: sqlite3.Connection) -> None:
         conn.execute("DELETE FROM key_sets WHERE remote_id LIKE 'R_spec_%_open_%'")
         conn.execute("DELETE FROM remotes WHERE remote_id LIKE 'R_spec_%_open_%'")
         conn.execute("DELETE FROM signals WHERE signal_id LIKE 'OS_%'")
-        conn.execute("DELETE FROM brands WHERE brand_idx > ?", (BASELINE_MAX_BRAND_IDX,))
-        conn.execute("DELETE FROM categories WHERE id > 11")
-        # Clear bits >= 12 from baseline brand masks; bits 1..11 remain untouched or recomputed
-        conn.execute("UPDATE brands SET supported_types_mask = supported_types_mask & ((1 << 12) - 1)")
+        # Remove only brands allocated beyond v8's 22851 boundary so v8 brand_idx 1..22851 never shift
+        conn.execute("DELETE FROM brands WHERE brand_idx > ?", (PRESERVED_V8_MAX_BRAND_IDX,))
+        # Recompute masks cleanly from baseline remotes so open-layer mask bits are freshly derived
+        conn.execute("UPDATE brands SET supported_types_mask = 0 WHERE brand_idx > ?", (BASELINE_MAX_BRAND_IDX,))
+        conn.execute(
+            "UPDATE brands SET supported_types_mask = supported_types_mask & ((1 << 12) - 1) "
+            "WHERE brand_idx <= ?",
+            (BASELINE_MAX_BRAND_IDX,),
+        )
 
 
 def load_existing_catalog_signatures(
@@ -1497,12 +3163,36 @@ def load_existing_catalog_signatures(
     return signal_lookup, existing_waveforms, max_model_id
 
 
-def merge_database(irdb_dir: Path, target_db: Path, baseline_db: Path | None = None) -> dict:
+@dataclass
+class CandidateRemote:
+    source_name: str
+    source_priority: int
+    rel_path: str
+    category_id: int
+    brand_desc: BrandDescriptor
+    model_name: str
+    buttons: list[ParsedButtonWaveform]
+    sig: frozenset[tuple[str, str, str]]
+
+
+def merge_database(
+    irdb_dir: Path,
+    target_db: Path,
+    baseline_db: Path | None = None,
+    lirc_dir: Path | None = None,
+    smartir_dir: Path | None = None,
+    smartir_extra_dir: Path | None = None,
+    girr_dir: Path | None = None,
+) -> dict:
     source_db = baseline_db or target_db
     if not source_db.is_file():
         raise FileNotFoundError(f"Catalog database not found: {source_db}")
 
-    head_sha, post_cc0_files = verify_upstream_clone(irdb_dir)
+    flipper_sha, post_cc0_files = verify_flipper_clone(irdb_dir)
+    lirc_sha = verify_lirc_clone(lirc_dir) if lirc_dir else None
+    smartir_sha = verify_smartir_clone(smartir_dir) if smartir_dir else None
+    smartir_extra_sha = verify_smartir_clone(smartir_extra_dir) if smartir_extra_dir else None
+    girr_sha = verify_girrlib_clone(girr_dir) if girr_dir else None
 
     with tempfile.TemporaryDirectory() as tmpdir:
         work_db = Path(tmpdir) / "catalog_v1_work.db"
@@ -1519,7 +3209,7 @@ def merge_database(irdb_dir: Path, target_db: Path, baseline_db: Path | None = N
         conn = sqlite3.connect(str(work_db))
         try:
             before_brand_ids = {r[0] for r in conn.execute("SELECT brand_idx FROM brands")}
-            before_cat_rows = conn.execute("SELECT id, name_cn, name_en, code FROM categories ORDER BY id").fetchall()
+            before_cat_rows = conn.execute("SELECT id, name_cn, name_en, code FROM categories WHERE id <= 11 ORDER BY id").fetchall()
             before_remotes_count = conn.execute("SELECT COUNT(*) FROM remotes").fetchone()[0]
             before_signals_count = conn.execute("SELECT COUNT(*) FROM signals").fetchone()[0]
 
@@ -1543,22 +3233,52 @@ def merge_database(irdb_dir: Path, target_db: Path, baseline_db: Path | None = N
             protocol_counter: Counter[str] = Counter()
             skipped_protocol_counter: Counter[str] = Counter()
             carrier_freq_counter: Counter[int] = Counter()
+            per_source_candidates: Counter[str] = Counter()
+            per_source_imported: Counter[str] = Counter()
             dual_state_buttons = 0
             dual_state_remotes = 0
             non_38khz_buttons = 0
             non_38khz_remotes = 0
 
-            @dataclass
-            class CandidateRemote:
-                rel_path: str
-                category_id: int
-                brand_desc: BrandDescriptor
-                model_name: str
-                buttons: list[ParsedButtonWaveform]
-                sig: frozenset[tuple[str, str, str]]
-
             grouped_candidates: dict[tuple[int, str, frozenset[tuple[str, str, str]]], list[CandidateRemote]] = defaultdict(list)
 
+            def register_candidate(
+                source_name: str,
+                source_priority: int,
+                rel_path: str,
+                category_id: int,
+                brand_desc: BrandDescriptor,
+                model_name: str,
+                buttons: list[ParsedButtonWaveform],
+            ) -> None:
+                if len(buttons) < MIN_BUTTONS_PER_REMOTE:
+                    stats_rejection[f"{source_name}:fewer_than_3_buttons"] += 1
+                    return
+                wf_sig = remote_waveform_set_signature(buttons)
+                if wf_sig in existing_waveforms[(category_id, brand_desc.norm_key)]:
+                    stats_rejection[f"{source_name}:deduped_against_baseline_catalog"] += 1
+                    return
+                cand = CandidateRemote(
+                    source_name=source_name,
+                    source_priority=source_priority,
+                    rel_path=rel_path,
+                    category_id=category_id,
+                    brand_desc=brand_desc,
+                    model_name=model_name,
+                    buttons=buttons,
+                    sig=wf_sig,
+                )
+                grouped_candidates[(category_id, brand_desc.norm_key, wf_sig)].append(cand)
+                per_source_candidates[source_name] += 1
+
+            # --- 1. Source A: Lucaslhm/Flipper-IRDB (post-2319685 CC0-1.0) ---
+            LEGACY_V8_FLIPPER_FOLDERS = {
+                "TVs", "ACs", "Fans", "Projectors", "SuperSonic", "Cable_Boxes", "DVB-T",
+                "TV_Tuner", "Blu-Ray", "DVD_Players", "VCR", "Cameras", "Videoconferencing",
+                "LED_Lighting", "Audio_and_Video_Receivers", "SoundBars", "Speakers",
+                "CD_Players", "MiniDisc", "Streaming_Devices", "Multimedia",
+                "Air_Purifiers", "Heaters", "Fireplaces", "Vacuum_Cleaners",
+            }
             all_ir_paths: list[Path] = []
             for root, dirs, files in os.walk(irdb_dir):
                 dirs[:] = sorted(d for d in dirs if d not in {".git", ".github", "_Converted_"})
@@ -1569,43 +3289,54 @@ def merge_database(irdb_dir: Path, target_db: Path, baseline_db: Path | None = N
             for ir_path in all_ir_paths:
                 rel = ir_path.relative_to(irdb_dir).as_posix()
                 if any(rel.startswith(pref) for pref in FORBIDDEN_PATH_PREFIXES):
-                    stats_rejection["forbidden_path"] += 1
+                    stats_rejection["flipper:forbidden_path"] += 1
+                    continue
+                if rel not in post_cc0_files:
+                    stats_rejection["flipper:pre_2319685_excluded"] += 1
                     continue
 
                 parts = rel.split("/")
                 top_folder = parts[0]
-                if top_folder not in FOLDER_TO_CATEGORY_ID:
-                    stats_rejection["unmapped_non_appliance_folder"] += 1
-                    continue
-
-                if rel not in post_cc0_files:
-                    stats_rejection["pre_2319685_excluded"] += 1
-                    continue
-
-                stats_scanned[top_folder] += 1
-                text = ir_path.read_text(encoding="utf-8", errors="replace")
-
-                forbidden_hit = None
-                for rule_name, rule_re in FORBIDDEN_CONTENT_PATTERNS:
-                    if rule_re.search(text):
-                        forbidden_hit = rule_name
-                        break
-                if forbidden_hit:
-                    stats_rejection[f"forbidden_content:{forbidden_hit}"] += 1
-                    continue
-
-                category_id = FOLDER_TO_CATEGORY_ID[top_folder]
                 raw_brand_folder = parts[1] if len(parts) >= 3 else "_ROOT_"
                 sub_dirs = parts[2:-1] if len(parts) > 3 else []
 
-                comments, buttons = parse_flipper_ir_file(text, protocol_counter, skipped_protocol_counter)
-                if not buttons:
-                    stats_rejection["no_valid_supported_buttons"] += 1
+                text = ir_path.read_text(encoding="utf-8", errors="replace")
+                hit = _has_forbidden_content(text)
+                if hit:
+                    stats_rejection[f"flipper:forbidden_content:{hit}"] += 1
                     continue
 
-                brand_desc = aligner.identify(top_folder, raw_brand_folder, ir_path.stem)
+                comments, buttons = parse_flipper_ir_file(text, protocol_counter, skipped_protocol_counter)
+                if top_folder in FOLDER_TO_CATEGORY_ID:
+                    category_id = FOLDER_TO_CATEGORY_ID[top_folder]
+                    # Upgrade Fans entries that are explicitly Air Purifiers (e.g. Dyson TP7A Purifier Cool)
+                    comment_blob = (ir_path.stem + " " + " ".join(comments[:4])).lower()
+                    reclassified = False
+                    if top_folder == "Fans" and "purifier" in comment_blob:
+                        category_id = 12
+                        reclassified = True
+                    prio = 0 if (top_folder in LEGACY_V8_FLIPPER_FOLDERS and not reclassified) else 1
+                elif top_folder == "Miscellaneous":
+                    bkeys_misc = {b.semantic_id[3:] for b in buttons if b.semantic_id.startswith("BK:")}
+                    inferred_cid = classify_lirc_category(raw_brand_folder, ir_path.stem, ir_path.stem, comments, bkeys_misc)
+                    if inferred_cid is None:
+                        stats_rejection["flipper:unmapped_misc"] += 1
+                        continue
+                    category_id = inferred_cid
+                    prio = 1
+                else:
+                    stats_rejection["flipper:unmapped_non_appliance_folder"] += 1
+                    continue
+
+                stats_scanned["flipper"] += 1
+                if not buttons:
+                    stats_rejection["flipper:no_valid_buttons"] += 1
+                    continue
+
+                clean_brand_folder = re.sub(r"(?i)\s+(?:hdmi\s+switcher|microscope)$", "", raw_brand_folder).strip()
+                brand_desc = aligner.identify(top_folder, clean_brand_folder, ir_path.stem)
                 if brand_desc is None:
-                    stats_rejection["unknown_brand"] += 1
+                    stats_rejection["flipper:unknown_brand"] += 1
                     continue
 
                 real_model = extract_real_model_name(
@@ -1613,27 +3344,270 @@ def merge_database(irdb_dir: Path, target_db: Path, baseline_db: Path | None = N
                     sub_dirs,
                     comments,
                     brand_desc.name_en,
-                    raw_brand_folder,
+                    clean_brand_folder,
                 )
                 if not real_model:
-                    stats_rejection["generic_or_serial_model_name"] += 1
+                    stats_rejection["flipper:generic_model_name"] += 1
                     continue
 
-                wf_sig = remote_waveform_set_signature(buttons)
-                if wf_sig in existing_waveforms[(category_id, brand_desc.norm_key)]:
-                    stats_rejection["deduped_against_existing_catalog"] += 1
-                    continue
-
-                cand = CandidateRemote(
-                    rel_path=rel,
+                register_candidate(
+                    source_name=UPSTREAM_FLIPPER_SLUG,
+                    source_priority=prio,
+                    rel_path=f"flipper:{rel}",
                     category_id=category_id,
                     brand_desc=brand_desc,
                     model_name=real_model,
                     buttons=buttons,
-                    sig=wf_sig,
                 )
-                grouped_candidates[(category_id, brand_desc.norm_key, wf_sig)].append(cand)
 
+            # --- 2. Source B: Official LIRC lirc-remotes (GPL-2.0-or-later) ---
+            if lirc_dir is not None:
+                lirc_remotes_root = lirc_dir / "remotes"
+                all_lirc_paths: list[Path] = []
+                for root, dirs, files in os.walk(lirc_remotes_root):
+                    dirs[:] = sorted(d for d in dirs if not d.startswith("."))
+                    for fname in sorted(files):
+                        low_f = fname.lower()
+                        if low_f.endswith(".conf") and not low_f.endswith("lircmd.conf"):
+                            all_lirc_paths.append(Path(root) / fname)
+
+                # Deduplicate case-colliding relative paths deterministically on case-insensitive OS
+                seen_lirc_rel_lower: set[str] = set()
+                for lpath in all_lirc_paths:
+                    rel = lpath.relative_to(lirc_remotes_root).as_posix()
+                    if rel.lower() in seen_lirc_rel_lower:
+                        continue
+                    seen_lirc_rel_lower.add(rel.lower())
+
+                    parts = rel.split("/")
+                    raw_brand_folder = parts[0] if len(parts) >= 2 else "_ROOT_"
+                    if raw_brand_folder.lower() in LIRC_EXCLUDED_PC_BRAND_DIRS:
+                        stats_rejection["lirc:excluded_pc_driver_brand"] += 1
+                        continue
+
+                    stats_scanned["lirc"] += 1
+                    text = lpath.read_text(encoding="latin-1", errors="replace")
+                    hit = _has_forbidden_content(text)
+                    if hit:
+                        stats_rejection[f"lirc:forbidden_content:{hit}"] += 1
+                        continue
+
+                    file_comments, blocks = parse_lirc_conf(text)
+                    if not blocks:
+                        stats_rejection["lirc:no_remote_blocks"] += 1
+                        continue
+
+                    file_stem = re.sub(r"(?i)\.(?:lircd|lirc|irman)?\.?conf$", "", lpath.name)
+                    brand_desc = aligner.identify("LIRC", raw_brand_folder, file_stem)
+                    if brand_desc is None:
+                        stats_rejection["lirc:unknown_or_generic_brand"] += 1
+                        continue
+
+                    # Coalesce multi-block LIRC files belonging to the same physical remote (e.g. Sony 12-bit + 15-bit)
+                    file_block_groups: dict[tuple[int, str], tuple[int, str, list[ParsedButtonWaveform]]] = {}
+                    file_block_order: list[tuple[int, str]] = []
+
+                    for blk_idx, blk in enumerate(blocks):
+                        if blk.driver and blk.driver in LIRC_EXCLUDED_DRIVERS:
+                            stats_rejection["lirc:excluded_driver"] += 1
+                            continue
+                        buttons, bkeys = synthesize_lirc_block_buttons(
+                            blk, raw_brand_folder, protocol_counter, skipped_protocol_counter
+                        )
+                        if not buttons:
+                            continue
+
+                        combined_comments = blk.comments + file_comments
+                        stem_for_block = blk.name if (len(blocks) > 1 and blk.name) else file_stem
+                        category_id = classify_lirc_category(
+                            raw_brand_folder,
+                            file_stem,
+                            blk.name or file_stem,
+                            combined_comments,
+                            bkeys,
+                        )
+                        if category_id is None:
+                            stats_rejection["lirc:unclassified_or_pc_only"] += 1
+                            continue
+
+                        real_model = extract_real_model_name(
+                            stem_for_block,
+                            [file_stem] if stem_for_block != file_stem else [],
+                            combined_comments,
+                            brand_desc.name_en,
+                            raw_brand_folder,
+                        )
+                        if not real_model and blk.name and blk.name != stem_for_block:
+                            real_model = extract_real_model_name(
+                                blk.name,
+                                [],
+                                combined_comments,
+                                brand_desc.name_en,
+                                raw_brand_folder,
+                            )
+                        if not real_model:
+                            stats_rejection["lirc:generic_model_name"] += 1
+                            continue
+
+                        gkey = (category_id, norm_alnum(real_model))
+                        if gkey not in file_block_groups:
+                            file_block_groups[gkey] = (blk_idx, real_model, list(buttons))
+                            file_block_order.append(gkey)
+                        else:
+                            first_idx, first_model, merged_btns = file_block_groups[gkey]
+                            used_sems = {b.semantic_id for b in merged_btns}
+                            used_names = {b.key_name for b in merged_btns}
+                            for btn in buttons:
+                                if len(merged_btns) >= 256:
+                                    break
+                                if btn.semantic_id not in used_sems and btn.key_name not in used_names:
+                                    used_sems.add(btn.semantic_id)
+                                    used_names.add(btn.key_name)
+                                    merged_btns.append(btn)
+                            file_block_groups[gkey] = (first_idx, first_model, merged_btns)
+
+                    for gkey in file_block_order:
+                        category_id, _ = gkey
+                        first_idx, real_model, merged_btns = file_block_groups[gkey]
+                        if len(merged_btns) < MIN_BUTTONS_PER_REMOTE:
+                            stats_rejection["lirc:fewer_than_3_buttons"] += 1
+                            continue
+                        register_candidate(
+                            source_name=UPSTREAM_LIRC_SLUG,
+                            source_priority=2,
+                            rel_path=f"lirc:{rel}#{first_idx}",
+                            category_id=category_id,
+                            brand_desc=brand_desc,
+                            model_name=real_model,
+                            buttons=merged_btns,
+                        )
+
+            # --- 3. Source C: SmartIR (MIT) ---
+            smartir_roots: list[tuple[Path, str]] = []
+            if smartir_dir is not None:
+                smartir_roots.append((smartir_dir, UPSTREAM_SMARTIR_SLUG))
+            if smartir_extra_dir is not None:
+                smartir_roots.append((smartir_extra_dir, UPSTREAM_SMARTIR_SLUG))
+
+            seen_smartir_files: set[str] = set()
+            for sroot, sslug in smartir_roots:
+                codes_root = sroot / "codes"
+                for domain in ("fan", "light", "media_player", "climate"):
+                    ddir = codes_root / domain
+                    if not ddir.is_dir():
+                        continue
+                    for jf in sorted(ddir.glob("*.json")):
+                        rel_key = f"{domain}/{jf.name}"
+                        if rel_key in seen_smartir_files:
+                            continue
+                        raw_txt = jf.read_text(encoding="utf-8", errors="replace")
+                        hit = _has_forbidden_content(raw_txt)
+                        if hit:
+                            stats_rejection[f"smartir:forbidden_content:{hit}"] += 1
+                            continue
+                        try:
+                            jdata = json.loads(raw_txt)
+                        except json.JSONDecodeError:
+                            stats_rejection["smartir:invalid_json"] += 1
+                            continue
+
+                        if domain == "climate":
+                            ops = [str(x).lower() for x in jdata.get("operationModes", [])]
+                            if ops != ["heat"]:
+                                continue
+
+                        seen_smartir_files.add(rel_key)
+                        stats_scanned["smartir"] += 1
+
+                        mfg = str(jdata.get("manufacturer") or "").strip()
+                        raw_models = [str(x).strip() for x in jdata.get("supportedModels", []) if str(x).strip()]
+                        if not mfg:
+                            stats_rejection["smartir:missing_manufacturer"] += 1
+                            continue
+
+                        brand_desc = aligner.identify("SmartIR", mfg, raw_models[0] if raw_models else "")
+                        if brand_desc is None:
+                            stats_rejection["smartir:unknown_brand"] += 1
+                            continue
+
+                        is_sony = brand_desc.existing_idx == 59 or mfg.lower() == "sony"
+                        buttons, bkeys = parse_smartir_json_commands(
+                            domain, jdata, is_sony, protocol_counter, stats_rejection
+                        )
+                        if len(buttons) < MIN_BUTTONS_PER_REMOTE:
+                            stats_rejection["smartir:fewer_than_3_buttons"] += 1
+                            continue
+
+                        clean_models: list[str] = []
+                        for rm in raw_models:
+                            cm = extract_real_model_name(rm, [], [], brand_desc.name_en, mfg)
+                            if cm and norm_alnum(cm) not in {norm_alnum(x) for x in clean_models}:
+                                clean_models.append(cm)
+
+                        if not clean_models:
+                            stats_rejection["smartir:generic_or_unknown_models"] += 1
+                            continue
+
+                        merged_models_label = " / ".join(clean_models[:5])[:80]
+                        category_id = classify_smartir_category(domain, mfg, " ".join(clean_models), bkeys)
+
+                        register_candidate(
+                            source_name=sslug,
+                            source_priority=3,
+                            rel_path=f"smartir:{rel_key}",
+                            category_id=category_id,
+                            brand_desc=brand_desc,
+                            model_name=merged_models_label,
+                            buttons=buttons,
+                        )
+
+            # --- 4. Source D: bengtmartensson/GirrLib (CC0-1.0) ---
+            if girr_dir is not None:
+                girr_root = girr_dir / "Girr"
+                for gpath in sorted(girr_root.rglob("*.girr")):
+                    rel = gpath.relative_to(girr_root).as_posix()
+                    raw_txt = gpath.read_text(encoding="utf-8", errors="replace")
+                    hit = _has_forbidden_content(raw_txt)
+                    if hit:
+                        stats_rejection[f"girr:forbidden_content:{hit}"] += 1
+                        continue
+                    stats_scanned["girr"] += 1
+                    folder_brand = rel.split("/")[0] if "/" in rel else ""
+                    parsed_rems = parse_girr_file(gpath, protocol_counter, skipped_protocol_counter)
+                    if not parsed_rems:
+                        stats_rejection["girr:no_valid_remotes"] += 1
+                        continue
+                    for r_idx, (mfg, mdl, dclass, notes, buttons, bkeys) in enumerate(parsed_rems):
+                        raw_b = mfg or folder_brand
+                        brand_desc = aligner.identify("Girr", raw_b, mdl or gpath.stem)
+                        if brand_desc is None:
+                            stats_rejection["girr:unknown_brand"] += 1
+                            continue
+                        cid = classify_girr_category(raw_b, mdl or gpath.stem, dclass, bkeys)
+                        if cid is None:
+                            stats_rejection["girr:unclassified_category"] += 1
+                            continue
+                        real_model = extract_real_model_name(
+                            mdl or gpath.stem,
+                            [gpath.stem] if mdl else [],
+                            notes,
+                            brand_desc.name_en,
+                            raw_b,
+                        )
+                        if not real_model:
+                            stats_rejection["girr:generic_model_name"] += 1
+                            continue
+                        register_candidate(
+                            source_name=UPSTREAM_GIRRLIB_SLUG,
+                            source_priority=4,
+                            rel_path=f"girr:{rel}#{r_idx}",
+                            category_id=cid,
+                            brand_desc=brand_desc,
+                            model_name=real_model,
+                            buttons=buttons,
+                        )
+
+            # --- Materialize Deduplicated Candidates into SQLite ---
             new_signals_to_insert: list[tuple[str, int, bytes]] = []
             new_remotes_to_insert: list[tuple[str, int, str, int, str, str, int, str, int]] = []
             new_key_sets_to_insert: list[tuple[str, int, bytes]] = []
@@ -1641,6 +3615,7 @@ def merge_database(irdb_dir: Path, target_db: Path, baseline_db: Path | None = N
             next_os_sig_seq = 1
             reused_signal_refs = 0
             deduped_open_siblings = 0
+            cross_source_deduped_groups = 0
             reused_brand_set: set[int] = set()
             used_new_brand_set: set[int] = set()
             per_cat_imported: Counter[int] = Counter()
@@ -1660,21 +3635,52 @@ def merge_database(irdb_dir: Path, target_db: Path, baseline_db: Path | None = N
                 new_signals_to_insert.append((sid, freq, zlib.compress(csv_str.encode("utf-8"), level=9)))
                 return sid
 
-            for (cid, _bkey, _sig), members in sorted(
-                grouped_candidates.items(),
-                key=lambda kv: (kv[0][0], kv[1][0].brand_desc.name_en.lower(), kv[1][0].model_name.lower(), kv[1][0].rel_path),
-            ):
+            def group_sort_key(
+                item: tuple[tuple[int, str, frozenset[tuple[str, str, str]]], list[CandidateRemote]],
+            ) -> tuple[int, str, int, str, int, str]:
+                (cid, _bkey, _sig), members = item
+                best_prio = min(m.source_priority for m in members)
+                first_member = min(members, key=lambda m: (m.source_priority, m.model_name.lower(), -len(m.buttons), m.rel_path))
+                max_btns = max(len(m.buttons) for m in members)
+                return (
+                    cid,
+                    first_member.brand_desc.name_en.lower(),
+                    best_prio,
+                    first_member.model_name.lower(),
+                    0 if best_prio == 0 else -max_btns,
+                    first_member.rel_path,
+                )
+
+            seen_cat_brand_model_norm: set[tuple[int, str, str]] = set()
+            for (cid, _bkey, _sig), members in sorted(grouped_candidates.items(), key=group_sort_key):
                 if len(members) > 1:
                     deduped_open_siblings += len(members) - 1
-                rep = max(members, key=lambda m: (len(m.buttons), -len(m.rel_path)))
+                    if len({m.source_name for m in members}) > 1:
+                        cross_source_deduped_groups += 1
+
+                # Prefer priority-0 Flipper member when tied or preserve v8 representative model naming
+                members_sorted = sorted(
+                    members,
+                    key=lambda m: (m.source_priority, -len(m.buttons), len(m.rel_path), m.rel_path),
+                )
+                rep = max(members, key=lambda m: (-1 if m.source_priority == 0 else 0, len(m.buttons), -len(m.rel_path)))
                 distinct_models: list[str] = []
                 seen_mnorm: set[str] = set()
-                for m in members:
+                for m in members_sorted:
                     mn = norm_alnum(m.model_name)
-                    if mn not in seen_mnorm:
+                    if mn and mn not in seen_mnorm:
                         seen_mnorm.add(mn)
                         distinct_models.append(m.model_name)
-                merged_model_name = " / ".join(distinct_models[:3])[:80]
+                merged_model_name = (
+                    distinct_models[0][:80]
+                    if members_sorted[0].source_priority == 0
+                    else " / ".join(distinct_models[:3])[:80]
+                )
+                model_dedup_key = (cid, rep.brand_desc.norm_key, norm_alnum(merged_model_name))
+                if members_sorted[0].source_priority > 0 and model_dedup_key in seen_cat_brand_model_norm:
+                    deduped_open_siblings += len(members)
+                    continue
+                seen_cat_brand_model_norm.add(model_dedup_key)
 
                 cat_cn, _cat_en, cat_code = categories_map[cid]
                 bidx, is_reused = aligner.materialize(rep.brand_desc, cid)
@@ -1733,11 +3739,36 @@ def merge_database(irdb_dir: Path, target_db: Path, baseline_db: Path | None = N
                 )
                 new_key_sets_to_insert.append((remote_id, 0, packed_ks))
                 per_cat_imported[cid] += 1
+                per_source_imported[members_sorted[0].source_name] += 1
 
             active_new_brands = [
                 (bidx, *aligner.new_brands[bidx])
                 for bidx in sorted(used_new_brand_set)
             ]
+
+            active_sources = [UPSTREAM_FLIPPER_SLUG]
+            active_licenses = ["CC0-1.0"]
+            meta_rows: list[tuple[str, str]] = [
+                ("version", TARGET_CATALOG_VERSION),
+                ("open_irdb_commit", flipper_sha),
+                ("open_irdb_cc0_since", CC0_INTRO_COMMIT),
+            ]
+            if lirc_sha:
+                active_sources.append(UPSTREAM_LIRC_SLUG)
+                active_licenses.append("GPL-2.0-or-later")
+                meta_rows.append(("lirc_remotes_commit", lirc_sha))
+            if smartir_sha:
+                active_sources.append(UPSTREAM_SMARTIR_SLUG)
+                active_licenses.append("MIT")
+                meta_rows.append(("smartir_commit", smartir_sha))
+            if smartir_extra_sha:
+                meta_rows.append(("smartir_extra_commit", smartir_extra_sha))
+            if girr_sha:
+                active_sources.append(UPSTREAM_GIRRLIB_SLUG)
+                meta_rows.append(("girrlib_commit", girr_sha))
+
+            meta_rows.append(("open_irdb_source", ",".join(active_sources)))
+            meta_rows.append(("open_irdb_license", ",".join(active_licenses)))
 
             with conn:
                 conn.executemany(
@@ -1768,13 +3799,7 @@ def merge_database(irdb_dir: Path, target_db: Path, baseline_db: Path | None = N
                 )
                 conn.executemany(
                     "INSERT OR REPLACE INTO catalog_metadata(key, value) VALUES (?, ?)",
-                    [
-                        ("version", TARGET_CATALOG_VERSION),
-                        ("open_irdb_source", UPSTREAM_REPO_SLUG),
-                        ("open_irdb_commit", head_sha),
-                        ("open_irdb_cc0_since", CC0_INTRO_COMMIT),
-                        ("open_irdb_license", "CC0-1.0"),
-                    ],
+                    meta_rows,
                 )
 
             conn.execute("VACUUM")
@@ -1790,6 +3815,10 @@ def merge_database(irdb_dir: Path, target_db: Path, baseline_db: Path | None = N
 
             after_remotes_count = conn.execute("SELECT COUNT(*) FROM remotes").fetchone()[0]
             after_signals_count = conn.execute("SELECT COUNT(*) FROM signals").fetchone()[0]
+            per_cat_total = {
+                str(cid): cnt
+                for cid, cnt in conn.execute("SELECT category_id, COUNT(*) FROM remotes GROUP BY category_id ORDER BY category_id")
+            }
         finally:
             conn.close()
 
@@ -1804,13 +3833,25 @@ def merge_database(irdb_dir: Path, target_db: Path, baseline_db: Path | None = N
     return {
         "mode": "merge",
         "status": "PASS",
-        "upstream_repository": UPSTREAM_REPO_URL,
-        "upstream_commit": head_sha,
-        "cc0_since_commit": CC0_INTRO_COMMIT,
-        "license": "CC0-1.0",
+        "sources": {
+            UPSTREAM_FLIPPER_SLUG: {"commit": flipper_sha, "cc0_since": CC0_INTRO_COMMIT, "license": "CC0-1.0"},
+            **(
+                {UPSTREAM_LIRC_SLUG: {"commit": lirc_sha, "license": "GPL-2.0-or-later"}}
+                if lirc_sha else {}
+            ),
+            **(
+                {UPSTREAM_SMARTIR_SLUG: {"commit": smartir_sha, "extra_commit": smartir_extra_sha, "license": "MIT"}}
+                if smartir_sha else {}
+            ),
+            **(
+                {UPSTREAM_GIRRLIB_SLUG: {"commit": girr_sha, "license": "CC0-1.0"}}
+                if girr_sha else {}
+            ),
+        },
         "size": {
             "before_bytes": size_before,
             "after_bytes": size_after,
+            "after_mib": round(size_after / (1024.0 * 1024.0), 2),
             "delta_bytes": delta_bytes,
             "delta_kib": round(delta_bytes / 1024.0, 2),
             "growth_percent": round((delta_bytes / size_before) * 100.0, 2),
@@ -1819,6 +3860,8 @@ def merge_database(irdb_dir: Path, target_db: Path, baseline_db: Path | None = N
             "remotes_before": before_remotes_count,
             "remotes_imported": len(new_remotes_to_insert),
             "remotes_after": after_remotes_count,
+            "candidates_by_source": dict(per_source_candidates),
+            "imported_by_primary_source": dict(per_source_imported),
             "signals_before": before_signals_count,
             "signals_inserted": len(new_signals_to_insert),
             "signals_reused_refs": reused_signal_refs,
@@ -1830,8 +3873,10 @@ def merge_database(irdb_dir: Path, target_db: Path, baseline_db: Path | None = N
                 [active_new_brands[0][0], active_new_brands[-1][0]] if active_new_brands else []
             ),
             "deduped_open_siblings": deduped_open_siblings,
+            "cross_source_deduped_groups": cross_source_deduped_groups,
         },
         "imported_by_category_id": {str(k): per_cat_imported[k] for k in sorted(per_cat_imported)},
+        "total_by_category_id": per_cat_total,
         "signals": {
             "imported_button_carriers_hz": {str(k): v for k, v in carrier_freq_counter.most_common()},
             "non_38khz_buttons": non_38khz_buttons,
@@ -1841,8 +3886,8 @@ def merge_database(irdb_dir: Path, target_db: Path, baseline_db: Path | None = N
             "expanded_protocols": dict(protocol_counter.most_common()),
             "skipped_unsupported_protocols": dict(skipped_protocol_counter.most_common()),
         },
-        "rejections": dict(stats_rejection.most_common()),
-        "scanned_by_folder": dict(stats_scanned.most_common()),
+        "rejections": dict(stats_rejection.most_common(40)),
+        "scanned_by_source": dict(stats_scanned.most_common()),
     }
 
 
@@ -1850,11 +3895,18 @@ def merge_database(irdb_dir: Path, target_db: Path, baseline_db: Path | None = N
 # Offline Read-Only Verification (--check)
 # ---------------------------------------------------------------------------
 
+ALLOWED_OPEN_CATALOG_LICENSES = {"CC0-1.0", "GPL-2.0-or-later", "MIT", "GPL-3.0-or-later", "LGPL-2.1-or-later", "Apache-2.0", "BSD-3-Clause"}
+
+
 def check_database(db_path: Path) -> dict:
     if not db_path.is_file():
         return {"mode": "check", "status": "FAIL", "errors": [{"kind": "missing_db", "path": str(db_path)}]}
 
+    file_size = db_path.stat().st_size
     errors: list[dict] = []
+    if file_size > MAX_DB_SIZE_BYTES:
+        errors.append({"kind": "db_exceeds_size_budget", "actual_bytes": file_size, "max_bytes": MAX_DB_SIZE_BYTES})
+
     with contextlib.closing(sqlite3.connect(db_path.as_uri() + "?mode=ro", uri=True)) as conn:
         user_version = conn.execute("PRAGMA user_version").fetchone()[0]
         if user_version != 1:
@@ -1871,35 +3923,48 @@ def check_database(db_path: Path) -> dict:
                 "actual": meta.get("version"),
                 "expected": TARGET_CATALOG_VERSION,
             })
-        if meta.get("open_irdb_license") != "CC0-1.0":
-            errors.append({"kind": "missing_open_irdb_license", "actual": meta.get("open_irdb_license")})
+
+        declared_licenses = [x.strip() for x in (meta.get("open_irdb_license") or "").split(",") if x.strip()]
+        if not declared_licenses or any(lic not in ALLOWED_OPEN_CATALOG_LICENSES for lic in declared_licenses):
+            errors.append({"kind": "invalid_open_irdb_licenses", "actual": meta.get("open_irdb_license")})
         if meta.get("open_irdb_cc0_since") != CC0_INTRO_COMMIT:
             errors.append({"kind": "invalid_cc0_since_commit", "actual": meta.get("open_irdb_cc0_since")})
+
+        baseline_count = conn.execute(
+            "SELECT COUNT(*) FROM remotes WHERE remote_id NOT LIKE 'R_spec_%_open_%'"
+        ).fetchone()[0]
+        if baseline_count != BASELINE_REMOTE_COUNT:
+            errors.append({
+                "kind": "baseline_remote_count_drifted",
+                "actual": baseline_count,
+                "expected": BASELINE_REMOTE_COUNT,
+            })
 
         cat_rows = conn.execute("SELECT id, name_cn, name_en, code FROM categories ORDER BY id").fetchall()
         expected_cats = list(BASELINE_CATEGORIES) + list(NEW_CATEGORIES)
         if cat_rows != expected_cats:
             errors.append({"kind": "categories_mismatch", "actual": cat_rows, "expected": expected_cats})
 
-        for cid, _ncn, _nen, code in NEW_CATEGORIES:
+        for cid, _ncn, _nen, code in expected_cats:
             cnt = conn.execute("SELECT COUNT(*) FROM remotes WHERE category_id = ?", (cid,)).fetchone()[0]
             if cnt <= 0:
-                errors.append({"kind": "empty_new_category", "category_id": cid, "code": code})
-            missing_mask = conn.execute(
-                """
-                SELECT DISTINCT r.brand_idx
-                FROM remotes r
-                JOIN brands b ON b.brand_idx = r.brand_idx
-                WHERE r.category_id = ? AND (b.supported_types_mask & (1 << ?)) = 0
-                """,
-                (cid, cid),
-            ).fetchall()
-            if missing_mask:
-                errors.append({
-                    "kind": "missing_brand_type_mask_bit",
-                    "category_id": cid,
-                    "brand_ids": [r[0] for r in missing_mask],
-                })
+                errors.append({"kind": "empty_category", "category_id": cid, "code": code})
+            if cid >= 12:
+                missing_mask = conn.execute(
+                    """
+                    SELECT DISTINCT r.brand_idx
+                    FROM remotes r
+                    JOIN brands b ON b.brand_idx = r.brand_idx
+                    WHERE r.category_id = ? AND (b.supported_types_mask & (1 << ?)) = 0
+                    """,
+                    (cid, cid),
+                ).fetchall()
+                if missing_mask:
+                    errors.append({
+                        "kind": "missing_brand_type_mask_bit",
+                        "category_id": cid,
+                        "brand_ids": [r[0] for r in missing_mask],
+                    })
 
         bad_brands = sum(
             1
@@ -1922,27 +3987,42 @@ def check_database(db_path: Path) -> dict:
             "SELECT remote_id, category_id, brand_idx, brand_en, model_name, key_count "
             "FROM remotes WHERE remote_id LIKE 'R_spec_%_open_%' ORDER BY remote_id"
         ).fetchall()
-        if not open_remotes:
-            errors.append({"kind": "no_open_irdb_remotes_found"})
+        if len(open_remotes) < 1000:
+            errors.append({"kind": "insufficient_open_irdb_scale", "actual": len(open_remotes), "min_expected": 1000})
 
         open_carriers: Counter[int] = Counter()
+        open_by_cat: Counter[int] = Counter()
         dual_state_keys = 0
         invalid_models: list[tuple[str, str]] = []
         missing_key_sets: list[str] = []
+        physical_errors: list[dict] = []
 
-        sig_cache: dict[str, tuple[int, str]] = {}
+        # Preload all OS_* signals once for fast O(1) validation across thousands of open remotes
+        sig_cache: dict[str, tuple[int, tuple[int, ...]]] = {}
+        for sid, freq, blob in conn.execute("SELECT signal_id, frequency, pulses FROM signals WHERE signal_id LIKE 'OS_%'"):
+            csv_str = zlib.decompress(blob).decode("utf-8")
+            ptup = tuple(int(x) for x in csv_str.split(",") if x)
+            sig_cache[sid] = (int(freq), ptup)
+            if not (MIN_FREQUENCY_HZ <= int(freq) <= MAX_FREQUENCY_HZ):
+                physical_errors.append({"signal_id": sid, "reason": "invalid_freq", "freq": freq})
+            elif len(ptup) < MIN_PULSES or len(ptup) > MAX_PULSES or any(p <= 0 for p in ptup) or sum(ptup) >= MAX_TOTAL_DURATION_US:
+                physical_errors.append({"signal_id": sid, "reason": "invalid_pulses", "len": len(ptup)})
 
-        def resolve_signal(sid: str) -> tuple[int, str] | None:
+        def resolve_signal(sid: str) -> tuple[int, tuple[int, ...]] | None:
             if sid in sig_cache:
                 return sig_cache[sid]
             row = conn.execute("SELECT frequency, pulses FROM signals WHERE signal_id = ?", (sid,)).fetchone()
             if row is None:
                 return None
-            val = (int(row[0]), zlib.decompress(row[1]).decode("utf-8"))
+            csv_str = zlib.decompress(row[1]).decode("utf-8")
+            val = (int(row[0]), tuple(int(x) for x in csv_str.split(",") if x))
             sig_cache[sid] = val
             return val
 
+        brand_masks = dict(conn.execute("SELECT brand_idx, supported_types_mask FROM brands").fetchall())
+
         for rid, cid, bidx, _ben, mname, kcnt in open_remotes:
+            open_by_cat[cid] += 1
             m = (mname or "").strip()
             if (
                 len(m) < 2
@@ -1953,11 +4033,11 @@ def check_database(db_path: Path) -> dict:
             ):
                 invalid_models.append((rid, mname or ""))
 
-            mask_row = conn.execute(
-                "SELECT supported_types_mask FROM brands WHERE brand_idx = ?",
-                (bidx,),
-            ).fetchone()
-            if mask_row is None or (int(mask_row[0]) & (1 << cid)) == 0:
+            if kcnt < MIN_BUTTONS_PER_REMOTE:
+                errors.append({"kind": "open_remote_too_few_keys", "remote_id": rid, "key_count": kcnt})
+
+            bmask = brand_masks.get(bidx)
+            if bmask is None or (int(bmask) & (1 << cid)) == 0:
                 errors.append({"kind": "open_remote_brand_mask_missing", "remote_id": rid, "brand_idx": bidx, "category_id": cid})
 
             ks_row = conn.execute(
@@ -1985,7 +4065,7 @@ def check_database(db_path: Path) -> dict:
                     if asig is None:
                         errors.append({"kind": "missing_alternate_signal", "remote_id": rid, "signal_id": asid})
                         continue
-                    if psig[0] != 36_000 or asig[0] != 36_000 or psig[1] == asig[1]:
+                    if psig[0] != asig[0] or psig[1] == asig[1] or not (MIN_FREQUENCY_HZ <= psig[0] <= MAX_FREQUENCY_HZ):
                         errors.append({
                             "kind": "invalid_dual_state_signal",
                             "remote_id": rid,
@@ -1994,6 +4074,8 @@ def check_database(db_path: Path) -> dict:
                         })
                     dual_state_keys += 1
 
+        if physical_errors:
+            errors.append({"kind": "invalid_os_signals", "samples": physical_errors[:10]})
         if invalid_models:
             errors.append({"kind": "invalid_open_model_names", "samples": invalid_models[:10]})
         if missing_key_sets:
@@ -2013,14 +4095,21 @@ def check_database(db_path: Path) -> dict:
         "mode": "check",
         "status": "PASS" if not errors else "FAIL",
         "catalog_version": meta.get("version"),
+        "db_size_bytes": file_size,
+        "db_size_mib": round(file_size / (1024.0 * 1024.0), 2),
         "open_irdb_source": meta.get("open_irdb_source"),
         "open_irdb_commit": meta.get("open_irdb_commit"),
+        "lirc_remotes_commit": meta.get("lirc_remotes_commit"),
+        "smartir_commit": meta.get("smartir_commit"),
+        "girrlib_commit": meta.get("girrlib_commit"),
         "open_irdb_license": meta.get("open_irdb_license"),
         "total_remotes": total_remotes,
+        "baseline_remotes": baseline_count,
         "open_irdb_remotes": len(open_remotes),
+        "open_irdb_by_category_id": {str(k): open_by_cat[k] for k in sorted(open_by_cat)},
         "total_brands": total_brands,
         "total_signals": total_signals,
-        "open_irdb_button_carriers_hz": {str(k): v for k, v in open_carriers.most_common()},
+        "open_irdb_button_carriers_hz": {str(k): v for k, v in open_carriers.most_common(15)},
         "open_irdb_dual_state_keys": dual_state_keys,
         "errors": errors,
     }
@@ -2031,11 +4120,15 @@ def main(argv: list[str] | None = None) -> int:
         sys.stdout.reconfigure(encoding="utf-8")
 
     parser = argparse.ArgumentParser(
-        description="Deterministically merge CC0-1.0 open-source IR remotes or verify catalog_v1.db offline."
+        description="Deterministically merge GPL-3.0-compatible open-source IR remotes or verify catalog_v1.db offline."
     )
     parser.add_argument("--db", type=Path, default=DEFAULT_DB, help="Target catalog_v1.db path.")
     parser.add_argument("--baseline-db", type=Path, default=None, help="Optional clean baseline catalog_v1.db path.")
-    parser.add_argument("--irdb-dir", type=Path, default=None, help="Local clone of Lucaslhm/Flipper-IRDB.")
+    parser.add_argument("--irdb-dir", type=Path, default=None, help="Local clone of Lucaslhm/Flipper-IRDB (CC0-1.0).")
+    parser.add_argument("--lirc-dir", type=Path, default=None, help="Local clone of official lirc-remotes (GPL-2.0-or-later).")
+    parser.add_argument("--smartir-dir", type=Path, default=None, help="Local clone of smartHomeHub/SmartIR (MIT).")
+    parser.add_argument("--smartir-extra-dir", type=Path, default=None, help="Optional MIT SmartIR fork directory.")
+    parser.add_argument("--girr-dir", type=Path, default=None, help="Local clone of bengtmartensson/GirrLib (CC0-1.0).")
     parser.add_argument("--check", action="store_true", help="Run read-only offline verification.")
     args = parser.parse_args(argv)
 
@@ -2044,7 +4137,15 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(report, ensure_ascii=False, indent=2))
         return 0 if report["status"] == "PASS" else 1
 
-    report = merge_database(args.irdb_dir.resolve(), args.db.resolve(), args.baseline_db)
+    report = merge_database(
+        irdb_dir=args.irdb_dir.resolve(),
+        target_db=args.db.resolve(),
+        baseline_db=args.baseline_db.resolve() if args.baseline_db else None,
+        lirc_dir=args.lirc_dir.resolve() if args.lirc_dir else None,
+        smartir_dir=args.smartir_dir.resolve() if args.smartir_dir else None,
+        smartir_extra_dir=args.smartir_extra_dir.resolve() if args.smartir_extra_dir else None,
+        girr_dir=args.girr_dir.resolve() if args.girr_dir else None,
+    )
     print(json.dumps(report, ensure_ascii=False, indent=2))
     return 0 if report["status"] == "PASS" else 1
 

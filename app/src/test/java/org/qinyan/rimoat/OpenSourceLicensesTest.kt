@@ -92,6 +92,28 @@ class OpenSourceLicensesTest {
         assertEquals("CC0-1.0", openIrdb.license)
         assertTrue(openIrdb.version.contains("post-2319685"))
         assertTrue(openIrdb.documents.any { catalog.documents.getValue(it).contains("CC0 1.0 Universal") })
+
+        val lircRemotes = byId.getValue("catalog:lirc/lirc-remotes")
+        assertEquals("GPL-2.0-or-later", lircRemotes.license)
+        assertTrue(lircRemotes.documents.any {
+            val doc = catalog.documents.getValue(it)
+            doc.contains("lirc-remotes") && doc.contains("GNU GENERAL PUBLIC LICENSE") && doc.contains("Version 2, June 1991")
+        })
+
+        val smartIr = byId.getValue("catalog:smartHomeHub/SmartIR")
+        assertEquals("MIT", smartIr.license)
+        assertTrue(smartIr.documents.any { catalog.documents.getValue(it).contains("Copyright (c) 2019 Vassilis Panos") })
+
+        val smartIrFork = byId.getValue("catalog:litinoveweedle/SmartIR")
+        assertEquals("MIT", smartIrFork.license)
+        assertTrue(smartIrFork.documents.any { catalog.documents.getValue(it).contains("Li Tin O've Weedle") })
+
+        val girrLib = byId.getValue("catalog:bengtmartensson/GirrLib")
+        assertEquals("CC0-1.0", girrLib.license)
+        assertTrue(girrLib.documents.any {
+            val doc = catalog.documents.getValue(it)
+            doc.contains("Bengt Martensson") && doc.contains("CC0 1.0 Universal")
+        })
     }
 
     @Test fun rootLicenseAndProjectCatalogEntryUseCompleteGpl3Terms() {
