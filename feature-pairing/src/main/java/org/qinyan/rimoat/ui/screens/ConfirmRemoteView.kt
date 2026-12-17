@@ -66,16 +66,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -125,8 +121,6 @@ fun ConfirmRemoteView(
     rooms: List<String> = emptyList(),
     onRoomChange: (String) -> Unit = {},
     onDismissError: () -> Unit = {},
-    onPreviewBoundsCaptured: (Rect) -> Unit = {},
-    hidePreviewCard: Boolean = false,
     isSavingOverride: Boolean = false
 ) {
     val context = LocalContext.current
@@ -156,7 +150,6 @@ fun ConfirmRemoteView(
     var roomDraft by rememberSaveable(state.sessionRevision, state.currentRemote?.remoteId) {
         mutableStateOf(state.room)
     }
-    var latestCardBounds by remember { mutableStateOf<Rect?>(null) }
     val nameFocusRequester = remember { FocusRequester() }
 
     val effectiveSaving = state.isSaving || isSavingOverride
@@ -196,7 +189,6 @@ fun ConfirmRemoteView(
             onNameChange(committedDraft)
             isEditingName = false
         }
-        latestCardBounds?.let(onPreviewBoundsCaptured)
         onSave()
     }
 
@@ -228,16 +220,7 @@ fun ConfirmRemoteView(
                 Surface(
                     shape = RoundedCornerShape(ExpressiveShapeTokens.SegmentedOuterRadius),
                     color = ExpressiveSurface.card,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .graphicsLayer { alpha = if (hidePreviewCard) 0f else 1f }
-                        .onGloballyPositioned { coords ->
-                            if (coords.isAttached) {
-                                val bounds = coords.boundsInRoot()
-                                latestCardBounds = bounds
-                                onPreviewBoundsCaptured(bounds)
-                            }
-                        }
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     RemoteCardContent(
                         name = committedName,

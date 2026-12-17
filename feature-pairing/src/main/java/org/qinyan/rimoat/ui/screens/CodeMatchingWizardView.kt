@@ -1,4 +1,7 @@
-@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+@file:OptIn(
+    androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class,
+    androidx.compose.foundation.layout.ExperimentalLayoutApi::class
+)
 
 package org.qinyan.rimoat.ui.screens
 
@@ -12,6 +15,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -32,12 +36,15 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.NavigateBefore
 import androidx.compose.material.icons.automirrored.rounded.NavigateNext
+import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Cancel
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -47,10 +54,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.ToggleButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -60,6 +71,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -87,11 +99,13 @@ import org.qinyan.rimoat.ui.components.RemoteButtonVariant
 import org.qinyan.rimoat.ui.components.RemoteButtonView
 import org.qinyan.rimoat.ui.components.SectionHeader
 import org.qinyan.rimoat.ui.components.TwoPaneLayout
+import org.qinyan.rimoat.ui.components.expressiveToggleButtonColors
 import org.qinyan.rimoat.ui.components.isPowerKey
 import org.qinyan.rimoat.ui.components.rememberWideLayout
 import org.qinyan.rimoat.ui.components.remoteFunctionGroup
 import org.qinyan.rimoat.ui.motion.AppMotion
 import org.qinyan.rimoat.ui.motion.ExpandSection
+import org.qinyan.rimoat.ui.motion.InlineNotice
 import org.qinyan.rimoat.ui.motion.MotionAlertDialog
 import org.qinyan.rimoat.ui.motion.MotionContent
 import org.qinyan.rimoat.ui.motion.StateSwap
@@ -104,6 +118,7 @@ import org.qinyan.rimoat.ui.viewmodel.PairingResult
 import org.qinyan.rimoat.ui.viewmodel.activePairingStageButton
 import org.qinyan.rimoat.ui.viewmodel.isAvailableForPairing
 import org.qinyan.rimoat.ui.viewmodel.mergeModelPairingButtons
+import org.qinyan.rimoat.ui.viewmodel.preferredAutoSweepKey
 import org.qinyan.rimoat.ui.viewmodel.switchablePairingStageKeys
 
 internal fun pairingKeys(state: AddRemoteUiState): List<RemoteButton> =
@@ -156,6 +171,9 @@ fun CodeMatchingWizardView(
     onConfirmTest: (Boolean) -> Unit = {},
     onSelectModel: (Int) -> Unit = {},
     onSwitchKey: (() -> Unit)? = null,
+    onUndoFeedback: (() -> Unit)? = null,
+    onToggleAutoSweep: (() -> Unit)? = null,
+    onStopAutoSweep: () -> Unit = {},
     onDismissAllNoResponse: () -> Unit = {},
     onRestartMatching: () -> Unit = {},
     showActions: Boolean = true
@@ -173,9 +191,51 @@ fun CodeMatchingWizardView(
     var localFocusedKeyId by remember(state.currentRemote?.remoteId, state.observations) {
         mutableStateOf<String?>(null)
     }
+    val latestStopAutoSweep by rememberUpdatedState(onStopAutoSweep)
+    LaunchedEffect(screenActive, showSchemeDialog, state.showAllNoResponseDialog) {
+        if (!screenActive || showSchemeDialog || state.showAllNoResponseDialog) {
+            latestStopAutoSweep()
+        }
+    }
+    var lastHandledSweepEmitSeq by rememberSaveable { mutableIntStateOf(state.autoSweepEmitSeq) }
+    LaunchedEffect(state.autoSweepEmitSeq) {
+        if (state.autoSweepEmitSeq > lastHandledSweepEmitSeq) {
+            lastHandledSweepEmitSeq = state.autoSweepEmitSeq
+            HapticHelper.performTestEmit(haptic, context)
+        }
+    }
 
     val canPrevModel = !busy && state.prevActiveCandidateIndex() != null
     val canNextModel = !busy && state.nextActiveCandidateIndex() != null
+    val canShowAutoSweep = onToggleAutoSweep != null && state.remotes.size > 1
+    val canShowUndo = onUndoFeedback != null && state.canUndoFeedback && !state.isAutoSweeping
+    val autoSweepKey = remember(
+        state.primaryTestKey,
+        state.secondaryTestKey,
+        state.allPreviewButtons,
+        state.observations,
+        state.acTrialState,
+        state.focusedKeyId
+    ) {
+        preferredAutoSweepKey(state)
+    }
+    val stageHintMessage: Pair<String, String>? = when {
+        state.isAutoSweeping -> {
+            val sweptLabel = (state.testedButton ?: autoSweepKey)?.let { localizedButtonLabel(it, context) }
+            sweptLabel?.let {
+                "pairing_auto_sweep_hint" to stringResource(R.string.pairing_auto_sweep_hint, it)
+            }
+        }
+        state.autoAdvanceNotice != null -> {
+            val count = state.autoAdvanceNotice.eliminatedCount
+            "pairing_auto_advance_hint" to pluralStringResource(
+                R.plurals.pairing_auto_advanced_notice,
+                count,
+                count
+            )
+        }
+        else -> null
+    }
 
     val schemeHeader: @Composable () -> Unit = {
         val currentRealModel = state.currentRemote?.realModelName
@@ -285,6 +345,107 @@ fun CodeMatchingWizardView(
             }
             ActionIconButton(nextCodeLabel, onNextModel, enabled = canNextModel) {
                 Icon(Icons.AutoMirrored.Rounded.NavigateNext, contentDescription = null)
+            }
+        }
+    }
+
+    val stageControlsAndHints: @Composable () -> Unit = {
+        val toggleColors = expressiveToggleButtonColors()
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = if (wide) 0.dp else Spacing.large),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(Spacing.compact)
+        ) {
+            InlineNotice(
+                value = stageHintMessage,
+                modifier = Modifier.fillMaxWidth()
+            ) { (hintTag, text) ->
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = Spacing.compact)
+                        .testTag(hintTag)
+                ) {
+                    Text(
+                        text = text,
+                        style = MaterialTheme.typography.bodySmall,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = Spacing.medium, vertical = Spacing.small)
+                            .semantics { liveRegion = LiveRegionMode.Polite }
+                    )
+                }
+            }
+            if (canShowAutoSweep || canShowUndo) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.small, Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.compact)
+                ) {
+                    if (canShowAutoSweep) {
+                        val sweepEnabled = !state.isSaving &&
+                            (state.isAutoSweeping || (!busy && autoSweepKey != null))
+                        ToggleButton(
+                            checked = state.isAutoSweeping,
+                            onCheckedChange = {
+                                HapticHelper.performSelection(haptic, context)
+                                onToggleAutoSweep?.invoke()
+                            },
+                            enabled = sweepEnabled,
+                            colors = toggleColors,
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("pairing_auto_sweep_toggle")
+                        ) {
+                            Icon(
+                                imageVector = if (state.isAutoSweeping) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = stringResource(
+                                    if (state.isAutoSweeping) R.string.pairing_action_stop_auto_sweep
+                                    else R.string.pairing_action_auto_sweep
+                                ),
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                        }
+                    }
+                    if (canShowUndo) {
+                        TextButton(
+                            onClick = {
+                                HapticHelper.performSelection(haptic, context)
+                                onUndoFeedback?.invoke()
+                            },
+                            enabled = !busy && !state.isSaving,
+                            shapes = ButtonDefaults.shapes(),
+                            colors = ButtonDefaults.textButtonColors(
+                                contentColor = MaterialTheme.colorScheme.primary
+                            ),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("pairing_undo_feedback_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.Undo,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = stringResource(R.string.pairing_action_undo),
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -536,6 +697,7 @@ fun CodeMatchingWizardView(
                     verticalArrangement = Arrangement.spacedBy(Spacing.medium)
                 ) {
                     schemeHeader()
+                    stageControlsAndHints()
                     if (showActions) CodeMatchingActions(state, onMatched, onConfirmTest)
                 }
             }
@@ -543,6 +705,7 @@ fun CodeMatchingWizardView(
     } else {
         Column(Modifier.fillMaxSize()) {
             schemeHeader()
+            stageControlsAndHints()
             Box(Modifier.weight(1f).fillMaxWidth()) { singleKeyStage() }
             if (showActions) CodeMatchingActions(state, onMatched, onConfirmTest)
         }

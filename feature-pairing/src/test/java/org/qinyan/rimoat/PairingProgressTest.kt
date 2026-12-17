@@ -1231,6 +1231,9 @@ class PairingProgressTest {
             }
             runCurrent()
             assertEquals("saved_ac_1", saved?.id)
+            assertEquals(27, saved?.acSettings?.temperature)
+            assertEquals(AcMode.COOL, saved?.acSettings?.mode)
+            assertEquals(true, saved?.acSettings?.powerOn)
             assertEquals(formalBaseline, repo.getRemote("existing_formal_ac"))
             assertEquals(22, repo.getRemote("existing_formal_ac")?.acSettings?.temperature)
         } finally { cleanupTestResources(store, managerRef, repoRef, dir) }
@@ -1793,6 +1796,250 @@ class PairingProgressTest {
             vm.confirmTest(false)
             runCurrent()
             assertFalse(vm.uiState.value.showAllNoResponseDialog)
+        } finally { cleanupTestResources(store, managerRef, repoRef, dir) }
+    }
+
+    @Test fun acStateCarryoverPersistsRealTrialAndSkipsUntestedOrSimulatedTrials() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val dir = Files.createTempDirectory("pairing_ac_carryover_").toFile()
+        val context = createTestContext(dir)
+        val store = ViewModelStore()
+        var repoRef: RemoteRepository? = null
+        var managerRef: IrTransmitterManager? = null
+        try {
+            val encoder = RecordingAcEncoder(
+                protocols = mapOf("ac_1" to 628, "ac_2" to 637),
+                modesByProtocol = mapOf(
+                    628 to listOf(AcMode.COOL, AcMode.HEAT),
+                    637 to listOf(AcMode.COOL, AcMode.HEAT)
+                )
+            )
+            val catalog = AcPairingCatalog(encoder)
+            val repo = RemoteRepository(context, backgroundScope).also { repoRef = it }
+            repo.awaitLoaded()
+            val manager = IrTransmitterManager(context, backgroundScope).also { managerRef = it }
+            var simulatedSend = false
+            val vm = AddRemoteViewModel(catalog, repo, manager, initialBrand = catalog.brand) { _, _ ->
+                Result.success(TransmissionReceipt(simulated = simulatedSend))
+            }.also { store.put("ac_carryover", it) }
+
+            awaitUiState(vm) { it.step == AddRemoteStep.WIZARD && !it.isLoading }
+
+            // 1. Simulated-only trial must NOT persist fake tested state.
+            simulatedSend = true
+            manager.setForceMockMode(true)
+            runCurrent()
+            val ac1TempUp = catalog.buttonsFor("ac_1").single { it.acAction == AcAction.TEMP_UP }
+            val ac1Mode = catalog.buttonsFor("ac_1").single { it.acAction == AcAction.MODE }
+            pressAndWait(vm, ac1TempUp)
+            assertEquals(27, vm.uiState.value.acTrialState?.settings?.temperature)
+            assertEquals(AcTrialStatus.SIMULATED, vm.uiState.value.acTrialState?.status)
+            vm.proceedToConfirm()
+            runCurrent()
+            var savedSimulated: RemoteProfile? = null
+            vm.saveRemote("Simulated AC") { savedSimulated = it }
+            withContext(Dispatchers.Default) {
+                withTimeout(10_000) { while (savedSimulated == null) delay(10) }
+            }
+            runCurrent()
+            assertEquals(26, savedSimulated?.acSettings?.temperature)
+            assertEquals(AcMode.COOL, savedSimulated?.acSettings?.mode)
+
+            // 2. Real tested trial (27°C + HEAT, plus a trailing NO_RESPONSE that reverts back to 27°C/HEAT) carries over cleanly.
+            vm.reset()
+            awaitUiState(vm) { it.step == AddRemoteStep.CATEGORY && !it.isLoading }
+            simulatedSend = false
+            manager.setForceMockMode(false)
+            vm.selectCategory(catalog.category)
+            awaitUiState(vm) { it.step == AddRemoteStep.BRAND && !it.isLoading }
+            vm.selectBrand(catalog.brand)
+            awaitUiState(vm) { it.step == AddRemoteStep.WIZARD && !it.isLoading }
+
+            pressAndWait(vm, ac1TempUp)
+            vm.confirmTest(true)
+            runCurrent()
+            pressAndWait(vm, ac1Mode)
+            vm.confirmTest(true)
+            runCurrent()
+            pressAndWait(vm, ac1TempUp) // 28°C -> No response -> reverts to 27°C HEAT while keeping real tested state
+            vm.confirmTest(false)
+            runCurrent()
+            assertEquals(27, vm.uiState.value.acTrialState?.settings?.temperature)
+            assertEquals(AcMode.HEAT, vm.uiState.value.acTrialState?.settings?.mode)
+            assertTrue(vm.uiState.value.acTrialState?.hasRealTestedState == true)
+
+            vm.proceedToConfirm()
+            runCurrent()
+            var savedReal: RemoteProfile? = null
+            vm.saveRemote("Tested AC") { savedReal = it }
+            withContext(Dispatchers.Default) {
+                withTimeout(10_000) { while (savedReal == null) delay(10) }
+            }
+            runCurrent()
+            val carried = checkNotNull(savedReal)
+            assertEquals(27, carried.acSettings.temperature)
+            assertEquals(AcMode.HEAT, carried.acSettings.mode)
+            assertTrue(carried.acSettings.powerOn)
+            assertEquals(carried.acSettings, repo.getRemote(carried.id)?.acSettings)
+        } finally { cleanupTestResources(store, managerRef, repoRef, dir) }
+    }
+
+    @Test fun autoSweepStepsThroughCandidatesStopsAtEndOnConfirmAndOnLifecycleStop() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val dir = Files.createTempDirectory("pairing_auto_sweep_").toFile()
+        val context = createTestContext(dir)
+        val store = ViewModelStore()
+        var repoRef: RemoteRepository? = null
+        var managerRef: IrTransmitterManager? = null
+        try {
+            val catalog = FourCandidateCatalog()
+            val repo = RemoteRepository(context, backgroundScope).also { repoRef = it }
+            val manager = IrTransmitterManager(context, backgroundScope).also { managerRef = it }
+            val transmittedIds = mutableListOf<String>()
+            val vm = AddRemoteViewModel(
+                irDbRepository = catalog,
+                remoteRepository = repo,
+                transmitterManager = manager,
+                initialBrand = catalog.brandA,
+                autoSweepIntervalMs = 1_500L
+            ) { _, _ ->
+                transmittedIds += checkNotNull(vmRef?.uiState?.value?.currentRemote?.remoteId)
+                Result.success(TransmissionReceipt(simulated = false))
+            }.also { store.put("auto_sweep", it) }
+            vmRef = vm
+
+            awaitUiState(vm) { it.step == AddRemoteStep.WIZARD && !it.isLoading }
+            assertFalse(vm.uiState.value.isAutoSweeping)
+
+            // 1. Toggle auto-sweep on -> emits r1, waits 1.5s -> r2 -> r3 -> r4 (end of candidates) and stops cleanly.
+            vm.toggleAutoSweep()
+            runCurrent()
+            assertTrue(vm.uiState.value.isAutoSweeping)
+            assertEquals(listOf("r1"), transmittedIds)
+            assertEquals("r1_POWER", vm.uiState.value.testedButton?.id)
+            assertTrue(vm.uiState.value.canConfirmTest)
+
+            advanceTimeBy(1_500L)
+            runCurrent()
+            assertEquals("r2", vm.uiState.value.currentRemote?.remoteId)
+            assertEquals(listOf("r1", "r2"), transmittedIds)
+
+            advanceTimeBy(1_500L)
+            runCurrent()
+            assertEquals("r3", vm.uiState.value.currentRemote?.remoteId)
+            assertEquals(listOf("r1", "r2", "r3"), transmittedIds)
+
+            advanceTimeBy(1_500L)
+            runCurrent()
+            assertEquals("r4", vm.uiState.value.currentRemote?.remoteId)
+            assertEquals(listOf("r1", "r2", "r3", "r4"), transmittedIds)
+            // Reached end of candidates: auto-sweep stops automatically without wrapping and keeps confirmation ready.
+            assertFalse(vm.uiState.value.isAutoSweeping)
+            assertTrue(vm.uiState.value.canConfirmTest)
+            assertEquals("r4_POWER", vm.uiState.value.testedButton?.id)
+            advanceTimeBy(5_000L)
+            runCurrent()
+            assertEquals(4, transmittedIds.size)
+
+            // 2. Confirming "Responded" mid-sweep stops auto-sweep immediately and keeps candidate verified.
+            vm.selectModel(0)
+            awaitUiState(vm) { it.currentRemote?.remoteId == "r1" && !it.isLoading }
+            vm.toggleAutoSweep()
+            runCurrent()
+            assertTrue(vm.uiState.value.isAutoSweeping)
+            assertEquals(5, transmittedIds.size)
+            vm.confirmTest(true)
+            runCurrent()
+            assertFalse(vm.uiState.value.isAutoSweeping)
+            assertTrue("r1_POWER" in vm.uiState.value.verifiedFunctions)
+            advanceTimeBy(5_000L)
+            runCurrent()
+            assertEquals(5, transmittedIds.size)
+
+            // 3. Stopping via onScreenStopped() or handleBack() stops auto-sweep immediately.
+            vm.toggleAutoSweep()
+            runCurrent()
+            assertTrue(vm.uiState.value.isAutoSweeping)
+            vm.onScreenStopped()
+            runCurrent()
+            assertFalse(vm.uiState.value.isAutoSweeping)
+            val countAfterStop = transmittedIds.size
+            advanceTimeBy(5_000L)
+            runCurrent()
+            assertEquals(countAfterStop, transmittedIds.size)
+
+            vm.toggleAutoSweep()
+            runCurrent()
+            assertTrue(vm.uiState.value.isAutoSweeping)
+            assertTrue(vm.handleBack())
+            runCurrent()
+            assertFalse(vm.uiState.value.isAutoSweeping)
+            assertEquals(AddRemoteStep.WIZARD, vm.uiState.value.step)
+        } finally {
+            vmRef = null
+            cleanupTestResources(store, managerRef, repoRef, dir)
+        }
+    }
+
+    private var vmRef: AddRemoteViewModel? = null
+
+    @Test fun largeBrandOpensFirstCandidateImmediatelyAndIndexesProgressivelyInBackground() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val dir = Files.createTempDirectory("pairing_progressive_large_").toFile()
+        val context = createTestContext(dir)
+        val store = ViewModelStore()
+        var repoRef: RemoteRepository? = null
+        var managerRef: IrTransmitterManager? = null
+        try {
+            val category = IrCategory(1, "电视", "TV", "tv")
+            val brand = IrBrand(59, "大品牌", "LargeBrand", "dapinpai", 25)
+            val models = (1..25).map { idx ->
+                IrRemoteModel("lg_$idx", 1, "电视", 59, "大品牌", "LargeBrand", idx, "方案$idx", 2)
+            }
+            val batchGate = CompletableDeferred<Unit>()
+            val builtIds = java.util.concurrent.CopyOnWriteArrayList<String>()
+            val catalog = object : IrCatalog {
+                override suspend fun getCategories() = listOf(category)
+                override suspend fun getCategoriesForBrand(brandIdx: Int) = listOf(category)
+                override suspend fun getBrandsForCategory(categoryId: Int, searchQuery: String) = listOf(brand)
+                override suspend fun getRemotesForBrand(categoryId: Int, brandIdx: Int) = models
+                override suspend fun getTestKeysForRemote(remoteId: String): Pair<RemoteButton?, RemoteButton?> {
+                    val power = RemoteButton("${remoteId}_power", "电源", key = ButtonKey.POWER, rawPattern = listOf(9000, 4500, 560))
+                    return power to null
+                }
+                override suspend fun buildRemoteProfile(model: IrRemoteModel, customName: String?): RemoteProfile {
+                    if (model.remoteId != "lg_1") {
+                        batchGate.await()
+                    }
+                    builtIds += model.remoteId
+                    val sourcePulse = if (model.modelId <= 12) 610 else 620
+                    return RemoteProfile(
+                        id = model.remoteId,
+                        name = customName ?: model.modelName,
+                        buttons = listOf(
+                            RemoteButton("${model.remoteId}_power", "电源", key = ButtonKey.POWER, rawPattern = listOf(9000, 4500, 560)),
+                            RemoteButton("${model.remoteId}_source", "信源", key = ButtonKey.SOURCE, rawPattern = listOf(9000, 4500, sourcePulse))
+                        )
+                    )
+                }
+            }
+            val repo = RemoteRepository(context, backgroundScope).also { repoRef = it }
+            val manager = IrTransmitterManager(context, backgroundScope).also { managerRef = it }
+            val vm = AddRemoteViewModel(catalog, repo, manager, initialBrand = brand) { _, _ ->
+                Result.success(TransmissionReceipt(simulated = false))
+            }.also { store.put("progressive", it) }
+
+            // First candidate becomes interactive immediately even while remaining 24 candidates are blocked on batchGate!
+            awaitUiState(vm) { it.step == AddRemoteStep.WIZARD && !it.isLoading }
+            assertEquals("lg_1", vm.uiState.value.currentRemote?.remoteId)
+            assertEquals(25, vm.uiState.value.remotes.size)
+            assertEquals(listOf("lg_1"), builtIds.toList())
+
+            // Release background indexing -> distinguishing key lg_1_source is discovered progressively across all 25 models.
+            batchGate.complete(Unit)
+            awaitUiState(vm) { "lg_1_source" in it.distinguishingKeys && builtIds.size == 25 }
+            assertEquals("lg_1_source", vm.uiState.value.recommendedKeyId)
+            assertEquals(25, builtIds.toSet().size)
         } finally { cleanupTestResources(store, managerRef, repoRef, dir) }
     }
 

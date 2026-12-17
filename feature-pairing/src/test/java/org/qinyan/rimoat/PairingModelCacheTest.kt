@@ -48,9 +48,27 @@ class PairingModelCacheTest {
         }
         val cache = PairingModelCache(counted)
         val firstTime = measureNanoTime { cache.prepare(models.first(), models) }
-        assertEquals(models.map { it.remoteId }, profiles)
+        // Large brands (> EAGER_INDEX_THRESHOLD) prepare ONLY the first candidate immediately.
+        assertEquals(listOf(models.first().remoteId), profiles)
         assertEquals(listOf(models.first().remoteId), tests)
-        val prepared = checkNotNull(cache[models.first().remoteId])
+        assertTrue(cache.hasUnindexedCandidates(models))
+
+        // On-demand navigation to another candidate decompresses only that candidate.
+        cache.prepare(models[1], models)
+        assertEquals(listOf(models[0].remoteId, models[1].remoteId), profiles)
+        assertEquals(listOf(models[0].remoteId, models[1].remoteId), tests)
+
+        // Progressive background indexing finishes the remaining candidates in batches without re-reading loaded ones.
+        var batchUpdates = 0
+        val indexTime = measureNanoTime {
+            cache.indexRemaining(models) { batchUpdates++ }
+        }
+        assertTrue("Expected multiple progressive batches for large brand", batchUpdates >= 2)
+        assertFalse(cache.hasUnindexedCandidates(models))
+        assertEquals(models.map { it.remoteId }.toSet(), profiles.toSet())
+        assertEquals("Each candidate profile must be built at most once", models.size, profiles.size)
+
+        val prepared = cache.prepare(models.first(), models)
         val best = prepared.distinguishingKeys.first()
         val group = prepared.signalGroups.getValue(best)
         assertTrue(group.groupCount > 1)
@@ -58,13 +76,14 @@ class PairingModelCacheTest {
         assertEquals(models.map { it.remoteId }.toSet(), group.same + group.different + group.unknown)
         val switchTime = measureNanoTime { models.drop(1).forEach { cache.prepare(it, models) } }
         val revisitTime = measureNanoTime { models.reversed().forEach { cache.prepare(it, models) } }
-        assertEquals(models.map { it.remoteId }, profiles)
-        assertEquals(profiles, tests)
+        assertEquals(models.size, profiles.size)
+        assertEquals(models.map { it.remoteId }.toSet(), tests.toSet())
         assertSame(prepared, cache[models.first().remoteId])
         val key = prepared.allPreviewButtons.single { it.id == best }
         println("TV brand=${brand.brandIdx} candidates=${models.size} profiles=${profiles.size} testKeys=${tests.size} " +
-            "best=${key.key} groups=${group.groupCount} same=${group.same.size} different=${group.different.size} " +
-            "unknown=${group.unknown.size} firstUs=${firstTime / 1000} switchUs=${switchTime / 1000} revisitUs=${revisitTime / 1000}")
+            "batches=$batchUpdates best=${key.key} groups=${group.groupCount} same=${group.same.size} " +
+            "different=${group.different.size} unknown=${group.unknown.size} firstUs=${firstTime / 1000} " +
+            "indexUs=${indexTime / 1000} switchUs=${switchTime / 1000} revisitUs=${revisitTime / 1000}")
     }
 
     @Test fun cancelledCatalogReadCannotOverwriteAnotherBrandsCache() = runBlocking {
@@ -86,7 +105,10 @@ class PairingModelCacheTest {
                 return profile
             }
         })
-        val load = launch { cache.prepare(models.first(), models) }
+        val load = launch {
+            cache.prepare(models.first(), models)
+            cache.indexRemaining(models)
+        }
         try {
             withTimeout(10_000) { started.await() }
             load.cancel()

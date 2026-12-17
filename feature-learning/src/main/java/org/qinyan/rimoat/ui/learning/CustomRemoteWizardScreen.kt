@@ -30,7 +30,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -49,8 +48,6 @@ import org.qinyan.rimoat.data.RemoteProfile
 import org.qinyan.rimoat.hardware.TransmitterType
 import org.qinyan.rimoat.hardware.learning.LearnerType
 import org.qinyan.rimoat.i18n.R
-import org.qinyan.rimoat.i18n.asString
-import org.qinyan.rimoat.i18n.displayText
 import org.qinyan.rimoat.ui.HapticHelper
 import org.qinyan.rimoat.ui.components.ActionIconButton
 import org.qinyan.rimoat.ui.components.ExpressiveCompactTopBar
@@ -84,8 +81,6 @@ fun CustomRemoteWizardScreen(
     viewModel: CustomRemoteWizardViewModel,
     onBack: () -> Unit,
     onRemoteCreated: (RemoteProfile) -> Unit,
-    onRemoteCreatedWithBounds: ((RemoteProfile, Rect?, String?) -> Unit)? = null,
-    hideReviewPreviewCard: Boolean = false,
     routeKey: NavKey? = null,
     rotationScreenKey: String = "wizard",
     onSwitchToCatalogMatch: (() -> Unit)? = null
@@ -183,27 +178,17 @@ fun CustomRemoteWizardScreen(
     }
     val savedRemote by viewModel.savedRemote.collectAsStateWithLifecycle()
     val onCreated by rememberUpdatedState(onRemoteCreated)
-    val onCreatedWithBounds by rememberUpdatedState(onRemoteCreatedWithBounds)
     val latestActive by rememberUpdatedState(active)
-    var previewCardBounds by remember { mutableStateOf<Rect?>(null) }
     var saveCompleted by remember { mutableStateOf(false) }
-    val latestBrandLabel by rememberUpdatedState(
-        state.catalogBrand?.displayText?.asString() ?: state.brand.trim().takeIf { it.isNotBlank() }
-    )
-    fun dispatchRemoteCreated(profile: RemoteProfile, capturedBounds: Rect?) {
+    fun dispatchRemoteCreated(profile: RemoteProfile) {
         if (!latestActive || saveCompleted) return
         saveCompleted = true
         HapticHelper.performSaveSuccess(haptic, context)
-        val withBounds = onCreatedWithBounds
-        if (withBounds != null) {
-            withBounds(profile, capturedBounds ?: previewCardBounds, latestBrandLabel)
-        } else {
-            onCreated(profile)
-        }
+        onCreated(profile)
     }
     LaunchedEffect(active, savedRemote) {
         if (active) savedRemote?.let { profile ->
-            dispatchRemoteCreated(profile, previewCardBounds)
+            dispatchRemoteCreated(profile)
         }
     }
     DisposableEffect(viewModel) { onDispose { viewModel.onScreenStopped() } }
@@ -413,12 +398,11 @@ fun CustomRemoteWizardScreen(
                             page = page,
                             onContinue = viewModel::returnToLearning,
                             onSave = {
-                                val capturedBounds = previewCardBounds
                                 viewModel.saveRemote(
                                     fallbackName = reviewFallbackName,
                                     resolvePresetLabel = { preset -> context.getString(preset.labelRes) }
                                 ) { profile ->
-                                    dispatchRemoteCreated(profile, capturedBounds)
+                                    dispatchRemoteCreated(profile)
                                 }
                             },
                             modifier = reviewModifier,
@@ -428,8 +412,6 @@ fun CustomRemoteWizardScreen(
                             onNameChange = viewModel::setRemoteName,
                             onBrandChange = viewModel::setBrand,
                             onPickBrand = { brandPickerPurpose = BrandPickerPurpose.REVIEW_BRAND },
-                            onPreviewBoundsCaptured = { previewCardBounds = it },
-                            hidePreviewCard = hideReviewPreviewCard,
                             isSavingOverride = saveCompleted
                         )
                     }
@@ -448,7 +430,7 @@ fun CustomRemoteWizardScreen(
             onTestCandidate = viewModel::testAcQuickMatchCandidate,
             onAdoptCandidate = {
                 viewModel.adoptAcQuickMatchCandidate { profile ->
-                    dispatchRemoteCreated(profile, previewCardBounds)
+                    dispatchRemoteCreated(profile)
                 }
             },
             onProceedStaticLearning = viewModel::proceedToAcStaticLearning,
@@ -463,7 +445,7 @@ fun CustomRemoteWizardScreen(
             onTestModel = viewModel::testCatalogFallbackModel,
             onAdoptModel = {
                 viewModel.adoptCatalogFallbackModel { profile ->
-                    dispatchRemoteCreated(profile, previewCardBounds)
+                    dispatchRemoteCreated(profile)
                 }
             },
             onChangeBrand = {

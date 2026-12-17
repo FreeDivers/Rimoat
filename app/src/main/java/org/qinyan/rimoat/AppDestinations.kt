@@ -44,7 +44,6 @@ internal fun appDestinations(
     navigator: AppNavigator,
     resultBus: ResultEventBus,
     factories: AppViewModelFactories,
-    cardFlight: CardFlightController,
     volumeKeyMapping: Boolean,
     externalOverlayActive: Boolean,
     onLanguageChanged: () -> Unit,
@@ -58,16 +57,6 @@ internal fun appDestinations(
         val homeBackupViewModel = viewModel<BackupViewModel>(factory = factories.backup, key = "home_backup")
         if (repository != null && widgets != null) {
             ObservePortableBackupRestore(homeBackupViewModel, repository, widgets)
-        }
-        ResultEffect<HomeNavigationEvent>(resultBus) { event ->
-            when (event) {
-                is HomeNavigationEvent.RemoteCreated ->
-                    listViewModel.ensureVisibleForCreatedRemote(event.profile)
-                is HomeNavigationEvent.RoomEdited ->
-                    listViewModel.onRoomEdited(event.oldName, event.newName)
-                HomeNavigationEvent.ShortcutUnavailable ->
-                    listViewModel.reportError(UiText.resource(R.string.shortcut_unavailable))
-            }
         }
         RemoteListScreen(
             viewModel = listViewModel,
@@ -93,14 +82,18 @@ internal fun appDestinations(
             },
             onManageRoomsClick = { navigator.pushScreen(AppScreen.Rooms) },
             onSearchNavigationStarting = navigator::armSearchNavigation,
-            onLearnRemoteClick = { navigator.pushScreen(AppScreen.CustomRemoteWizard()) },
-            flightRemoteId = cardFlight.flightRemoteId,
-            hideFlightTarget = cardFlight.hideFlightTarget,
-            highlightedRemoteId = cardFlight.highlightedRemoteId,
-            onFlightTargetReady = cardFlight::onTargetReady,
-            onFlightScrollCompleted = cardFlight::onScrollCompleted,
-            onHighlightFinished = cardFlight::onHighlightFinished
+            onLearnRemoteClick = { navigator.pushScreen(AppScreen.CustomRemoteWizard()) }
         )
+        ResultEffect<HomeNavigationEvent>(resultBus) { event ->
+            when (event) {
+                is HomeNavigationEvent.RemoteCreated ->
+                    listViewModel.ensureVisibleForCreatedRemote(event.profile)
+                is HomeNavigationEvent.RoomEdited ->
+                    listViewModel.onRoomEdited(event.oldName, event.newName)
+                HomeNavigationEvent.ShortcutUnavailable ->
+                    listViewModel.reportError(UiText.resource(R.string.shortcut_unavailable))
+            }
+        }
     }
     entry<AppScreen.Rooms>(clazzContentKey = AppScreen::navContentKey) {
         val roomFactory = remember(factories, resultBus) {
@@ -176,11 +169,7 @@ internal fun appDestinations(
         AddRemoteScreen(
             viewModel = addViewModel,
             onBack = { navigator.popTopScreen() },
-            onRemoteCreated = { profile -> navigator.completeRemoteCreation(profile) },
-            onRemoteCreatedWithBounds = { profile, startBounds, brandLabel ->
-                navigator.completeRemoteCreation(profile, startBounds, brandLabel)
-            },
-            hideConfirmPreviewCard = cardFlight.hideFlightTarget
+            onRemoteCreated = { profile -> navigator.completeRemoteCreation(profile) }
         )
     }
     entry<AppScreen.CustomRemoteWizard>(clazzContentKey = AppScreen::navContentKey) { screen ->
@@ -192,11 +181,7 @@ internal fun appDestinations(
             routeKey = screen,
             rotationScreenKey = "wizard:${screen.sessionId}",
             onBack = { navigator.popTopScreen() },
-            onRemoteCreated = { profile -> navigator.completeRemoteCreation(profile) },
-            onRemoteCreatedWithBounds = { profile, startBounds, brandLabel ->
-                navigator.completeRemoteCreation(profile, startBounds, brandLabel)
-            },
-            hideReviewPreviewCard = cardFlight.hideFlightTarget
+            onRemoteCreated = { profile -> navigator.completeRemoteCreation(profile) }
         )
     }
     entry<AppScreen.RemoteControl>(clazzContentKey = AppScreen::navContentKey) { screen ->

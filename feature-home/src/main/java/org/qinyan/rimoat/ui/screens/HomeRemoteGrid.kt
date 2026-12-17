@@ -12,34 +12,25 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlinx.coroutines.flow.first
 import org.qinyan.rimoat.data.ApplianceType
 import org.qinyan.rimoat.data.DeviceCategory
 import org.qinyan.rimoat.data.RemoteProfile
@@ -52,13 +43,6 @@ import org.qinyan.rimoat.ui.theme.Spacing
 import org.qinyan.rimoat.ui.viewmodel.RemoteListViewModel
 import org.qinyan.rimoat.ui.viewmodel.matchesHomeFilters
 import androidx.compose.foundation.lazy.grid.LazyGridState
-
-private data class FlightTargetMeasurement(
-    val remoteId: String,
-    val boundsInRoot: Rect,
-    val index: Int,
-    val count: Int
-)
 
 private val HomeWideGridMinCellSize = 172.dp
 
@@ -85,13 +69,11 @@ internal fun HomeRemoteGrid(
     wide: Boolean,
     dialogs: HomeDialogs,
     navigation: HomeNavigation,
-    flight: HomeFlight,
     selectedApplianceType: ApplianceType? = null,
     onRestoreBackup: () -> Unit = {},
     disabledLearningFeedback: HomeDisabledLearningFeedback? = null
 ) {
     val motion = AppMotion.current
-    val currentRemotes by rememberUpdatedState(remotes)
     val trulyEmpty = allRemotes.isEmpty()
     val catalogBrands by viewModel.catalogBrands.collectAsStateWithLifecycle()
     val homeCardSubtitleMode by viewModel.homeCardSubtitleMode.collectAsStateWithLifecycle()
@@ -100,56 +82,6 @@ internal fun HomeRemoteGrid(
         16.dp + navBarBottomPadding
     } else {
         floatingChromeHeight + HomeBottomBarMargin + 16.dp + navBarBottomPadding
-    }
-
-    val flightRemoteId = flight.flightRemoteId
-    val latestFlightTargetReady by rememberUpdatedState(flight.onFlightTargetReady)
-    val latestFlightScrollCompleted by rememberUpdatedState(flight.onFlightScrollCompleted)
-    var scrollSettledFlightId by remember { mutableStateOf<String?>(null) }
-    var latestTargetMeasurement by remember(flightRemoteId) { mutableStateOf<FlightTargetMeasurement?>(null) }
-    LaunchedEffect(flightRemoteId) {
-        val targetId = flightRemoteId
-        if (targetId == null) {
-            scrollSettledFlightId = null
-            return@LaunchedEffect
-        }
-        scrollSettledFlightId = null
-        val targetIndex = snapshotFlow { currentRemotes.indexOfFirst { it.id == targetId } }
-            .first { it >= 0 }
-        snapshotFlow { gridState.layoutInfo.viewportEndOffset }.first { it > 0 }
-        val bottomClearancePx = with(density) { (floatingChromeHeight + HomeBottomBarMargin + 12.dp + navBarBottomPadding).roundToPx() }
-        val info = gridState.layoutInfo
-        val visible = info.visibleItemsInfo.firstOrNull { it.index == targetIndex }
-        val safeTop = info.viewportStartOffset
-        val safeBottom = (info.viewportEndOffset - bottomClearancePx).coerceAtLeast(safeTop)
-        val fullyVisible = visible != null &&
-            visible.offset.y >= safeTop &&
-            visible.offset.y + visible.size.height <= safeBottom
-        if (!fullyVisible) {
-            if (targetIndex == 0) {
-                gridState.scrollToItem(0)
-            } else {
-                val safeHeight = (safeBottom - safeTop).coerceAtLeast(0)
-                val estimatedHeight = visible?.size?.height ?: info.visibleItemsInfo.firstOrNull()?.size?.height ?: 0
-                val centerOffset = ((safeHeight - estimatedHeight) / 2).coerceAtLeast(0)
-                gridState.scrollToItem(targetIndex, scrollOffset = -centerOffset)
-            }
-        }
-        withFrameNanos { }
-        scrollSettledFlightId = targetId
-        latestFlightScrollCompleted(targetId)
-    }
-    LaunchedEffect(scrollSettledFlightId, latestTargetMeasurement) {
-        val settledId = scrollSettledFlightId ?: return@LaunchedEffect
-        val measurement = latestTargetMeasurement ?: return@LaunchedEffect
-        if (measurement.remoteId == settledId) {
-            latestFlightTargetReady(
-                measurement.remoteId,
-                measurement.boundsInRoot,
-                measurement.index,
-                measurement.count
-            )
-        }
     }
 
     val isRepositoryLoaded by viewModel.isRepositoryLoaded.collectAsStateWithLifecycle()
@@ -219,10 +151,7 @@ internal fun HomeRemoteGrid(
                 horizontalArrangement = Arrangement.spacedBy(Spacing.medium),
                 verticalArrangement = Arrangement.spacedBy(Spacing.medium)
             ) {
-                gridItemsIndexed(remotes, key = { _, item -> item.id }) { index, remote ->
-                    val isFlightTarget = flightRemoteId == remote.id
-                    val isFlightHidden = isFlightTarget && flight.hideFlightTarget
-                    val isHighlighted = flight.highlightedRemoteId == remote.id
+                gridItems(remotes, key = { item -> item.id }) { remote ->
                     RemoteGridCard(
                         remote = remote,
                         onClick = { navigation.onRemoteClick(remote.id) },
@@ -236,32 +165,13 @@ internal fun HomeRemoteGrid(
                         catalogBrand = catalogBrands[remote.brandIdx],
                         showRoom = homeCardSubtitleMode.showRoom,
                         showBrand = homeCardSubtitleMode.showBrand,
-                        highlightLanding = isHighlighted,
-                        onLandingHighlightFinished = { flight.onHighlightFinished(remote.id) },
                         modifier = Modifier
                             .animateItem(
-                                fadeInSpec = if (isFlightTarget) null else motion.defaultEffectsSpec(),
+                                fadeInSpec = motion.defaultEffectsSpec(),
                                 placementSpec = motion.defaultSpatialSpec(),
                                 fadeOutSpec = motion.fastEffectsSpec()
                             )
-                            .graphicsLayer { alpha = if (isFlightHidden) 0f else 1f }
                             .testTag("home_remote_card_${remote.id}")
-                            .let { base ->
-                                if (isFlightHidden) {
-                                    base.onGloballyPositioned { coords ->
-                                        if (coords.isAttached) {
-                                            latestTargetMeasurement = FlightTargetMeasurement(
-                                                remoteId = remote.id,
-                                                boundsInRoot = coords.boundsInRoot(),
-                                                index = index,
-                                                count = remotes.size
-                                            )
-                                        }
-                                    }
-                                } else {
-                                    base
-                                }
-                            }
                     )
                 }
             }
