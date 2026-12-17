@@ -11,6 +11,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -22,6 +23,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.lifecycle.ViewModelStore
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.LosslessWebPImageIoFormat
@@ -368,7 +370,15 @@ class ControlMatchConclusionsRoborazziTest {
                 }
             }
             compose.waitForIdle()
-            compose.onNodeWithContentDescription(app.getString(R.string.control_source)).performClick()
+            compose.onNodeWithContentDescription(app.getString(R.string.control_more_options)).performClick()
+            compose.waitForIdle()
+            compose.onNodeWithText(app.getString(R.string.match_control_menu_status)).performClick()
+            compose.waitUntil(5_000) {
+                compose.onAllNodesWithTag("match_conclusions_list").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.waitForIdle()
+            compose.onNodeWithTag("match_conclusions_list").performScrollToNode(hasTestTag("match_row_tv_source"))
+            compose.onNodeWithTag("match_row_tv_source").performClick()
             compose.waitUntil(5_000) {
                 compose.onAllNodesWithTag("match_key_reverify_send").fetchSemanticsNodes().isNotEmpty()
             }

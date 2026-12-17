@@ -44,26 +44,8 @@
     <string name="panel_editor_needs_signal">Needs signal</string>
     <string name="panel_editor_added_banner">Added \"%1$s\"</string>
     <string name="panel_editor_action_learn_now">Record IR</string>
-    <string name="panel_editor_action_repair_now">Pick from catalog</string>
     <string name="panel_editor_limit_reached">This remote already has the maximum number of buttons.</string>
 
-    <string name="button_action_menu_a11y">Manage %1$s</string>
-    <string name="button_action_catalog_repair">Replace from catalog</string>
-    <string name="button_action_catalog_repair_sub">Browse and test matching signals from the offline catalog</string>
     <string name="button_action_ir_learn">Learn with IR receiver</string>
-    <string name="button_action_ir_learn_sub">Record a new waveform from the original remote</string>
     <string name="button_action_rename">Rename button</string>
-    <string name="button_action_status_no_signal">No IR signal saved yet</string>
-
-    <string name="button_repair_pick_brand">Choose a brand to search</string>
-    <string name="button_repair_change_brand">Change search brand</string>
-    <string name="button_repair_clear_brand">Clear</string>
-    <string name="button_repair_temp_brand_banner">Searching brand: %1$s</string>
-    <string name="button_repair_temp_brand_with_category">Searching %1$s (%2$s)</string>
-    <string name="button_repair_brand_dialog_title">Choose a brand to search</string>
-    <string name="button_repair_brand_category_section">Device category</string>
-    <string name="button_repair_brand_function_section">Target function</string>
-    <string name="button_repair_brand_search_label">Search brand</string>
-    <string name="button_repair_brand_loading">Loading brands…</string>
-    <string name="button_repair_brand_empty">No matching brands found.</string>
 </resources>

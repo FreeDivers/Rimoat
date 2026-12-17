@@ -69,8 +69,7 @@ internal fun PortraitRemotePanel(
     onInspectInvalidButton: ((RemoteButton) -> Unit)? = null,
     resolvedAcState: ResolvedAcControlState? = null,
     onOpenAcSyncSheet: (() -> Unit)? = null,
-    onRetryPendingAcSave: (() -> Unit)? = null,
-    onButtonActionMenu: ((RemoteButton) -> Unit)? = null
+    onRetryPendingAcSave: (() -> Unit)? = null
 ) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val acPanel = profile.hasAcControlPanel()
@@ -109,8 +108,7 @@ internal fun PortraitRemotePanel(
                                 onInspectInvalidButton = onInspectInvalidButton,
                                 resolvedAcState = resolvedAcState,
                                 onOpenSyncSheet = onOpenAcSyncSheet,
-                                onRetryPendingSave = onRetryPendingAcSave,
-                                onButtonActionMenu = onButtonActionMenu
+                                onRetryPendingSave = onRetryPendingAcSave
                             )
                             if (dynamicAc && (morePage || inline) && !isLearningMode) {
                                 Spacer(Modifier.height(Spacing.large))
@@ -135,8 +133,7 @@ internal fun PortraitRemotePanel(
                             onNumberPadChange = onNumberPadChange,
                             onStartLearning = { viewModel.setLearningMode(true) },
                             onEdit = onEdit,
-                            onInspectInvalidButton = onInspectInvalidButton,
-                            onButtonActionMenu = onButtonActionMenu
+                            onInspectInvalidButton = onInspectInvalidButton
                         )
                     }
 

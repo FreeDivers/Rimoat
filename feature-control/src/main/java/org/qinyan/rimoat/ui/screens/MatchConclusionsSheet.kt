@@ -29,7 +29,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Cancel
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -183,20 +182,14 @@ internal fun RowScope.ControlPanelGridButton(
     onRepeatButton: ((RemoteButton) -> Unit)? = null,
     onUnavailable: ((RemoteButton) -> Unit)? = null,
     onInspectInvalidButton: ((RemoteButton) -> Unit)? = null,
-    onButtonActionMenu: ((RemoteButton) -> Unit)? = null,
     label: String = localizedButtonLabel(button),
     diameter: Dp = if (button.isPowerKey()) RemoteControlSizes.PowerDiameter else RemoteControlSizes.RegularDiameter,
     variant: RemoteButtonVariant = if (button.isPowerKey()) RemoteButtonVariant.POWER else RemoteButtonVariant.STANDARD
 ) {
     val isInvalid = !isLearningMode && button.hasSignal && profile.resolveMatchConclusion(button).isInvalid
-    val isUnlearnedCustom = !isLearningMode && !button.hasSignal && button.id.startsWith("custom_") && onButtonActionMenu != null
+    val isUnlearnedCustom = !isLearningMode && !button.hasSignal && button.id.startsWith("custom_")
     val inspectActionLabel = if (isInvalid && onInspectInvalidButton != null) {
         stringResource(R.string.match_action_inspect_key)
-    } else {
-        null
-    }
-    val manageActionLabel = if (!isLearningMode && onButtonActionMenu != null) {
-        stringResource(R.string.button_action_menu_a11y, label)
     } else {
         null
     }
@@ -222,30 +215,15 @@ internal fun RowScope.ControlPanelGridButton(
                 true
             })
         }
-        if (manageActionLabel != null && onButtonActionMenu != null) {
-            add(CustomAccessibilityAction(manageActionLabel) {
-                onButtonActionMenu(button)
-                true
-            })
-        }
     }
     RemoteButtonView(
         label = label,
         iconName = button.iconName,
         icon = colorKeyVisual?.icon,
-        onClick = {
-            when {
-                isUnlearnedCustom && onButtonActionMenu != null -> onButtonActionMenu(button)
-                isInvalid && onInspectInvalidButton != null -> onInspectInvalidButton(button)
-                else -> onSendButton(button)
-            }
-        },
+        onClick = { onSendButton(button) },
         modifier = Modifier.weight(1f),
-        onRepeat = if ((isInvalid && onInspectInvalidButton != null) || onButtonActionMenu != null) null else onRepeatButton?.let { { it(button) } },
+        onRepeat = if (isUnlearnedCustom) null else onRepeatButton?.let { { it(button) } },
         onLongClick = onLearnButton?.let { { it(button) } },
-        onSelectState = if (!isLearningMode && onButtonActionMenu != null && (button.hasSignal || isUnlearnedCustom)) {
-            { onButtonActionMenu(button) }
-        } else null,
         showSelectionEntry = false,
         isLearningMode = isLearningMode,
         enabled = isLearningMode || button.hasSignal || isUnlearnedCustom,
@@ -277,7 +255,6 @@ internal fun ControlPanelStandaloneButton(
     onRepeatButton: ((RemoteButton) -> Unit)? = null,
     onUnavailable: ((RemoteButton) -> Unit)? = null,
     onInspectInvalidButton: ((RemoteButton) -> Unit)? = null,
-    onButtonActionMenu: ((RemoteButton) -> Unit)? = null,
     modifier: Modifier = Modifier,
     label: String = localizedButtonLabel(button),
     iconName: String? = button.iconName,
@@ -285,14 +262,9 @@ internal fun ControlPanelStandaloneButton(
     variant: RemoteButtonVariant = RemoteButtonVariant.STANDARD
 ) {
     val isInvalid = !isLearningMode && button.hasSignal && profile.resolveMatchConclusion(button).isInvalid
-    val isUnlearnedCustom = !isLearningMode && !button.hasSignal && button.id.startsWith("custom_") && onButtonActionMenu != null
+    val isUnlearnedCustom = !isLearningMode && !button.hasSignal && button.id.startsWith("custom_")
     val inspectActionLabel = if (isInvalid && onInspectInvalidButton != null) {
         stringResource(R.string.match_action_inspect_key)
-    } else {
-        null
-    }
-    val manageActionLabel = if (!isLearningMode && onButtonActionMenu != null) {
-        stringResource(R.string.button_action_menu_a11y, label)
     } else {
         null
     }
@@ -318,30 +290,15 @@ internal fun ControlPanelStandaloneButton(
                 true
             })
         }
-        if (manageActionLabel != null && onButtonActionMenu != null) {
-            add(CustomAccessibilityAction(manageActionLabel) {
-                onButtonActionMenu(button)
-                true
-            })
-        }
     }
     RemoteButtonView(
         label = label,
         iconName = iconName,
         icon = colorKeyVisual?.icon,
-        onClick = {
-            when {
-                isUnlearnedCustom && onButtonActionMenu != null -> onButtonActionMenu(button)
-                isInvalid && onInspectInvalidButton != null -> onInspectInvalidButton(button)
-                else -> onSendButton(button)
-            }
-        },
+        onClick = { onSendButton(button) },
         modifier = modifier,
-        onRepeat = if ((isInvalid && onInspectInvalidButton != null) || onButtonActionMenu != null) null else onRepeatButton?.let { { it(button) } },
+        onRepeat = if (isUnlearnedCustom) null else onRepeatButton?.let { { it(button) } },
         onLongClick = onLearnButton?.let { { it(button) } },
-        onSelectState = if (!isLearningMode && onButtonActionMenu != null && (button.hasSignal || isUnlearnedCustom)) {
-            { onButtonActionMenu(button) }
-        } else null,
         showSelectionEntry = false,
         isLearningMode = isLearningMode,
         enabled = isLearningMode || button.hasSignal || isUnlearnedCustom,
@@ -620,8 +577,7 @@ fun MatchKeyActionDialog(
     onTestSend: () -> Unit,
     onConfirm: (Boolean) -> Unit,
     onLearn: () -> Unit,
-    onDismiss: () -> Unit,
-    onRepair: (() -> Unit)? = null
+    onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
@@ -712,22 +668,6 @@ fun MatchKeyActionDialog(
                                 Text(stringResource(R.string.match_action_reverify_send))
                             }
                         }
-                    }
-                }
-
-                if (onRepair != null) {
-                    FilledTonalButton(
-                        onClick = onRepair,
-                        enabled = !busy,
-                        shapes = ButtonDefaults.shapes(),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .testTag("match_key_repair_button")
-                    ) {
-                        Icon(Icons.Rounded.Build, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(Spacing.small))
-                        Text(stringResource(R.string.button_repair_entry_action), textAlign = TextAlign.Center)
                     }
                 }
 

@@ -189,68 +189,6 @@ internal suspend fun RemoteRepository.performUpdateButtonMatchConclusion(
     }
 }
 
-internal suspend fun RemoteRepository.performRepairStaticButtonChecked(
-    remoteId: String,
-    buttonId: String,
-    expectedOriginalButton: RemoteButton,
-    replacement: StaticButtonRepairReplacement
-): RemoteProfile = withContext(Dispatchers.IO) {
-    mutex.withLock {
-        ensureMigratedLocked()
-        val db = requireDatabase()
-        val inMemory = if (_isLoaded.value) {
-            _remotes.value.find { it.id == remoteId }
-        } else {
-            _remotes.value.find { it.id == remoteId } ?: loadSingleRemoteOrNull(db, remoteId)
-        } ?: throw ButtonRepairConflictException(
-            kind = ButtonRepairConflictKind.REMOTE_DELETED,
-            uiText = UiText.Resource(R.string.button_repair_conflict_remote_deleted)
-        )
-        // Validate pre-repair snapshot before touching disk or opening a write transaction.
-        inMemory.withRepairedStaticButton(
-            buttonId = buttonId,
-            expectedOriginalButton = expectedOriginalButton,
-            replacement = replacement
-        )
-        val ts = System.currentTimeMillis()
-        beforeWriteForTest?.invoke()
-        val updated = db.withTransaction {
-            val persisted = loadSingleRemoteOrNull(db, remoteId)
-                ?: throw ButtonRepairConflictException(
-                    kind = ButtonRepairConflictKind.REMOTE_DELETED,
-                    uiText = UiText.Resource(R.string.button_repair_conflict_remote_deleted)
-                )
-            val repaired = persisted.withRepairedStaticButton(
-                buttonId = buttonId,
-                expectedOriginalButton = expectedOriginalButton,
-                replacement = replacement
-            ).copy(updatedAt = ts)
-            val rowsUpdated = db.remoteDao().updateMetadataAfterButtonChange(
-                id = repaired.id,
-                verifiedFunctionsJson = RemoteEntityMapper.encodeVerifiedFunctions(repaired.verifiedFunctions),
-                keySchemaVersion = repaired.keySchemaVersion,
-                panelLayoutJson = RemoteEntityMapper.encodePanelLayout(repaired.panelLayout),
-                applianceType = repaired.applianceType?.name,
-                brandIdx = repaired.brandIdx,
-                ts = ts
-            )
-            if (rowsUpdated == 0) {
-                throw ButtonRepairConflictException(
-                    kind = ButtonRepairConflictKind.REMOTE_DELETED,
-                    uiText = UiText.Resource(R.string.button_repair_conflict_remote_deleted)
-                )
-            }
-            applyLocalizedButtonDiffsLocked(db, persisted.buttons, repaired.id, repaired.buttons)
-            repaired
-        }
-        _remotes.value = (_remotes.value.filter { it.id != updated.id } + updated).sortedRemotes()
-        if (updated.room.isNotBlank() && updated.room !in _rooms.value) {
-            refreshRoomsLocked(db)
-        }
-        updated
-    }
-}
-
 internal suspend fun RemoteRepository.performDeleteButton(
     remoteId: String,
     buttonId: String,

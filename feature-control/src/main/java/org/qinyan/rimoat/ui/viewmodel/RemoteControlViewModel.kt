@@ -35,9 +35,7 @@ import org.qinyan.rimoat.data.RemotePanelLayout
 import org.qinyan.rimoat.data.RemoteProfile
 import org.qinyan.rimoat.data.RemoteRepository
 import org.qinyan.rimoat.data.ResolvedAcControlState
-import org.qinyan.rimoat.data.db.IrBrand
 import org.qinyan.rimoat.data.db.IrCatalog
-import org.qinyan.rimoat.data.db.IrCategory
 import org.qinyan.rimoat.data.resolveAcControlState
 import org.qinyan.rimoat.hardware.IrSignal
 import org.qinyan.rimoat.hardware.IrTransmitterManager
@@ -64,7 +62,8 @@ class RemoteControlViewModel(
     private val acSignalEncoder: AcSignalEncoder? = null,
     private val commandExecutor: RemoteCommandExecutor? = null,
     val timerNowMillis: (() -> Long)? = null,
-    private val irCatalog: IrCatalog? = null
+    @Suppress("UNUSED_PARAMETER")
+    irCatalog: IrCatalog? = null
 ) : ViewModel() {
 
     private val operationLifetime = SupervisorJob()
@@ -218,27 +217,6 @@ class RemoteControlViewModel(
         launchSend = ::launchSend
     )
 
-    private val repairController = ButtonRepairSessionController(
-        remoteId = remoteId,
-        repository = repository,
-        irCatalog = irCatalog,
-        learnerManager = learnerManager,
-        uiScope = viewModelScope,
-        operationScope = operationScope,
-        isOperationLifetimeActive = { operationLifetime.isActive },
-        currentAuthoritativeProfile = ::currentAuthoritativeProfile,
-        manualProfile = _manualProfile,
-        learnerType = learnerType,
-        isLearnerAvailable = isLearnerAvailable,
-        isLearnerForceMock = isLearnerForceMock,
-        sendMutex = sendMutex,
-        isTransmitting = _isTransmitting,
-        activeExecutor = { activeExecutor },
-        feedbackOwner = feedbackOwner,
-        clearReverifyState = editAndLearningController::clearReverifyState,
-        launchSend = ::launchSend
-    )
-
     val isLearningMode: StateFlow<Boolean> get() = editAndLearningController.isLearningMode
     val learningDialogButton: StateFlow<RemoteButton?> get() = editAndLearningController.learningDialogButton
     val capturedLearningSignal: StateFlow<Pair<String, IrSignal.Raw>?> get() = editAndLearningController.capturedLearningSignal
@@ -248,7 +226,6 @@ class RemoteControlViewModel(
     val learningError: StateFlow<UiText?> get() = editAndLearningController.learningError
     val learningAppError: StateFlow<AppError?> get() = editAndLearningController.learningAppError
     val isSavingButton: StateFlow<Boolean> get() = editAndLearningController.isSavingButton
-    val repairState: StateFlow<ButtonRepairUiState> get() = repairController.repairState
 
     fun clearReverifyState() = editAndLearningController.clearReverifyState()
     fun toggleLearningMode() = editAndLearningController.toggleLearningMode()
@@ -289,25 +266,6 @@ class RemoteControlViewModel(
         responded: Boolean,
         onConfirmed: () -> Unit = {}
     ) = editAndLearningController.confirmReverifyButton(buttonId, responded, onConfirmed)
-
-    fun openButtonRepair(buttonId: String): Boolean = repairController.openButtonRepair(buttonId)
-    fun retryLoadRepairCandidates() = repairController.retryLoadRepairCandidates()
-    fun openRepairBrandPicker() = repairController.openRepairBrandPicker()
-    fun closeRepairBrandPicker() = repairController.closeRepairBrandPicker()
-    fun selectRepairLookupCategory(category: IrCategory) = repairController.selectRepairLookupCategory(category)
-    fun updateRepairBrandQuery(query: String) = repairController.updateRepairBrandQuery(query)
-    fun selectRepairTemporaryFunctionKey(key: ButtonKey?) = repairController.selectRepairTemporaryFunctionKey(key)
-    fun applyTemporaryRepairBrand(brand: IrBrand) = repairController.applyTemporaryRepairBrand(brand)
-    fun clearTemporaryRepairBrand() = repairController.clearTemporaryRepairBrand()
-    fun reloadButtonRepair() = repairController.reloadButtonRepair()
-    fun selectRepairOption(optionId: String) = repairController.selectRepairOption(optionId)
-    fun sendRepairTrial(optionId: String? = null) = repairController.sendRepairTrial(optionId)
-    fun markRepairTrialDidNotWork() = repairController.markRepairTrialDidNotWork()
-    fun confirmAndSaveRepair(onSaved: () -> Unit = {}) = repairController.confirmAndSaveRepair(onSaved)
-    fun openRepairLearningCapture() = repairController.openRepairLearningCapture()
-    fun closeRepairLearningCapture() = repairController.closeRepairLearningCapture()
-    fun acceptRepairLearnedSignal(signal: IrSignal.Raw) = repairController.acceptRepairLearnedSignal(signal)
-    fun cancelButtonRepair() = repairController.cancelButtonRepair()
 
     private fun setOperationError(error: AppError?) {
         _operationAppError.value = error
@@ -374,7 +332,6 @@ class RemoteControlViewModel(
         jobsToCancel.forEach { it.cancel() }
         clearFeedback()
         clearReverifyState()
-        repairController.onScreenStopped()
     }
 
     override fun onCleared() {
@@ -654,6 +611,13 @@ class RemoteControlViewModel(
             return
         }
         if (!button.hasSignal) {
+            if (button.id.startsWith("custom_") &&
+                !isLearnerForceMock.value &&
+                hasPhysicalIrReceiver(learnerType.value, isLearnerAvailable.value)
+            ) {
+                startLearningButton(button)
+                return
+            }
             setOperationError(
                 AppError.Resource(
                     UiText.Resource(R.string.msg_button_learn_first),
@@ -873,25 +837,7 @@ class RemoteControlViewModel(
         transmitterManager.setForceMockMode(!current)
     }
 
-    fun refreshIrReceiver() {
-        val manager = learnerManager ?: return
-        viewModelScope.launch(Dispatchers.IO) {
-            manager.scanUsbDevices()
-        }
-    }
-
-    fun exitLearnerDemoMode() {
-        val manager = learnerManager ?: return
-        manager.setForceMockMode(false)
-        viewModelScope.launch(Dispatchers.IO) {
-            manager.scanUsbDevices()
-        }
-    }
-
     companion object {
-        const val REPAIR_ORIGINAL_OPTION_ID = "original"
-        const val REPAIR_CATALOG_OPTION_PREFIX = "catalog_"
-        const val REPAIR_LEARNED_OPTION_ID = "learned"
         const val MAX_REMOTE_BUTTONS = 256
         const val MAX_BUTTON_LABEL_LENGTH = 100
     }

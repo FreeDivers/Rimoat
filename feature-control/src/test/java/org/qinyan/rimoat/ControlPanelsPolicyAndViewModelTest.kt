@@ -15,7 +15,6 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -23,7 +22,6 @@ import org.junit.runner.RunWith
 import org.qinyan.rimoat.data.ApplianceType
 import org.qinyan.rimoat.data.ButtonKey
 import org.qinyan.rimoat.data.ButtonMatchConclusion
-import org.qinyan.rimoat.data.CatalogButtonRepairLookupStatus
 import org.qinyan.rimoat.data.DeviceCategory
 import org.qinyan.rimoat.data.LegacyRemoteMigration
 import org.qinyan.rimoat.data.MatchConclusionOutcome
@@ -33,11 +31,9 @@ import org.qinyan.rimoat.data.RemoteCommandExecutor
 import org.qinyan.rimoat.data.RemotePanelLayout
 import org.qinyan.rimoat.data.RemoteProfile
 import org.qinyan.rimoat.data.RemoteRepository
-import org.qinyan.rimoat.data.db.IrBrand
-import org.qinyan.rimoat.data.db.IrCatalog
-import org.qinyan.rimoat.data.db.IrCategory
-import org.qinyan.rimoat.data.db.IrRemoteModel
 import org.qinyan.rimoat.data.signalVersionFor
+import org.qinyan.rimoat.hardware.CaptureSource
+import org.qinyan.rimoat.hardware.IrProtocolEncoder
 import org.qinyan.rimoat.hardware.IrSignal
 import org.qinyan.rimoat.hardware.TransmissionReceipt
 import org.qinyan.rimoat.hardware.TransmitterType
@@ -51,7 +47,6 @@ import org.qinyan.rimoat.ui.components.projectorApplianceButtons
 import org.qinyan.rimoat.ui.components.remoteExtraButtons
 import org.qinyan.rimoat.ui.components.stbQuickButtons
 import org.qinyan.rimoat.ui.components.streamingBoxQuickButtons
-import org.qinyan.rimoat.ui.viewmodel.ButtonRepairTrialPhase
 import org.qinyan.rimoat.ui.viewmodel.RemoteControlViewModel
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
@@ -306,63 +301,76 @@ class ControlPanelsPolicyAndViewModelTest {
     }
 
     @Test
-    fun temporaryBrandLookupFindsCandidatesAndSavesOnlySignalOnUnbrandedRemote() {
+    fun singleButtonRc6LearningPersistsDualToggleAcrossRoomReloadAndAlternatesTransmits() {
         AppStrings.initialize(app)
-        val dir = Files.createTempDirectory("b7-vm-temp-brand-").toFile()
+        val dir = Files.createTempDirectory("control-vm-rc6-toggle-").toFile()
         val ctx = isolatedContext(dir)
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val writeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val readScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val store = ViewModelStore()
+        var firstRepo: RemoteRepository? = null
+        var reloadedRepo: RemoteRepository? = null
         val transmitted = mutableListOf<IrSignal>()
-        val unbranded = RemoteProfile(
-            id = "imported_tv",
-            name = "导入电视",
-            brand = "",
-            brandIdx = null,
+        val baseButtons = listOf(
+            btn("power", "电源", ButtonKey.POWER, 560),
+            btn("source", "信源", ButtonKey.SOURCE, 620)
+        )
+        val base = RemoteProfile(
+            id = "tv_rc6_persist",
+            name = "客厅电视",
             category = DeviceCategory.TV,
             applianceType = ApplianceType.TV,
-            buttons = listOf(
-                btn("power", "电源", ButtonKey.POWER, 560),
-                btn("source", "信源", ButtonKey.SOURCE, 620),
-                RemoteButton("custom_mystery", "神秘键", key = null, builtinLabel = null, rawPattern = listOf(9000, 4500, 560, 710))
-            ),
+            buttons = baseButtons,
             keySchemaVersion = LegacyRemoteMigration.KEY_SCHEMA_VERSION
         )
-        val tvCategory = IrCategory(1, "电视", "TV", "tv")
-        val starlight = IrBrand(10, "星河", "Starlight", "xinghe", 2)
-        val otherBrand = IrBrand(0, "其他", "Other", "qita", 1)
-        val model1 = IrRemoteModel("R_tv_10_1", 1, "电视", 10, "星河", "Starlight", 1, "SL-1", 2)
-        val candidateSource = listOf(9000, 4500, 560, 1690)
-        val catalog = object : IrCatalog {
-            override suspend fun getCategories() = listOf(tvCategory)
-            override suspend fun getBrandsForCategory(categoryId: Int, searchQuery: String): List<IrBrand> =
-                listOf(starlight, otherBrand).filter {
-                    searchQuery.isBlank() || it.nameCn.contains(searchQuery, ignoreCase = true) ||
-                        it.nameEn.contains(searchQuery, ignoreCase = true)
-                }
-            override suspend fun getRemotesForBrand(categoryId: Int, brandIdx: Int) =
-                if (categoryId == 1 && brandIdx == 10) listOf(model1) else emptyList()
-            override suspend fun getTestKeysForRemote(remoteId: String) = null to null
-            override suspend fun buildRemoteProfile(model: IrRemoteModel, customName: String?) = RemoteProfile(
-                id = model.remoteId,
-                name = model.modelName,
-                category = DeviceCategory.TV,
-                applianceType = ApplianceType.TV,
-                brand = model.brandCn,
-                brandIdx = model.brandIdx,
-                buttons = listOf(
-                    btn("m_src", "信源", ButtonKey.SOURCE, 1690),
-                    btn("m_mute", "静音", ButtonKey.MUTE, 1800)
-                )
-            )
-        }
+        val seeded = base.copy(
+            buttons = baseButtons.map { b ->
+                if (b.id == "source") {
+                    b.copy(
+                        matchConclusion = ButtonMatchConclusion(
+                            functionId = "SOURCE",
+                            signalVersion = base.signalVersionFor(b),
+                            outcome = MatchConclusionOutcome.INVALID,
+                            provenance = MatchConclusionProvenance.USER_CONFIRMED
+                        )
+                    )
+                } else b
+            }
+        )
         try {
-            val repo = RemoteRepository(ctx, scope)
+            val repo = RemoteRepository(ctx, writeScope).also { firstRepo = it }
             runBlocking {
                 repo.awaitLoaded()
-                repo.saveRemote(unbranded)
+                repo.saveRemote(seeded)
             }
+            val writeVm = RemoteControlViewModel(seeded.id, repository = repo, initialProfile = seeded)
+                .also { store.put("write_vm", it) }
+
+            val rc6Capture = IrProtocolEncoder.encodeRc6(address = 0, command = 56)
+                .primary.copy(frequencyHz = 38000, captureSource = CaptureSource.HARDWARE)
+            var savedDone = false
+            writeVm.startLearningButton(seeded.buttons.first { it.id == "source" })
+            writeVm.saveLearnedButton(seeded.buttons.first { it.id == "source" }, rc6Capture) { savedDone = true }
+            waitUntil { savedDone }
+
+            // Cold reload from Room to verify both primary and alternate RC6 waveforms persisted.
+            store.clear()
+            runBlocking { writeScope.coroutineContext[Job]?.cancelAndJoin() }
+            repo.close()
+            firstRepo = null
+
+            val coldRepo = RemoteRepository(ctx, readScope).also { reloadedRepo = it }
+            runBlocking { coldRepo.awaitLoaded() }
+            val persisted = checkNotNull(runBlocking { coldRepo.getRemote(seeded.id) })
+            val persistedSource = persisted.buttons.first { it.id == "source" }
+            assertTrue(persistedSource.isLearned)
+            assertEquals(36000, persistedSource.frequencyHz)
+            assertEquals(36000, persistedSource.alternateFrequencyHz)
+            assertTrue(persistedSource.alternateRawPattern.isNotEmpty())
+            assertNull(persistedSource.matchConclusion)
+
             val executor = RemoteCommandExecutor(
-                readProfile = { id -> runBlocking { repo.getRemote(id) } },
+                readProfile = { id -> runBlocking { coldRepo.getRemote(id) } },
                 commitSettings = { _, _ -> },
                 encoder = null,
                 route = { TransmitterType.BUILT_IN },
@@ -372,57 +380,31 @@ class ControlPanelsPolicyAndViewModelTest {
                     TransmissionReceipt(simulated = false)
                 }
             )
-            val vm = RemoteControlViewModel(
-                remoteId = unbranded.id,
-                repository = repo,
-                initialProfile = unbranded,
-                commandExecutor = executor,
-                irCatalog = catalog
-            ).also { store.put("vm", it) }
+            val sendVm = RemoteControlViewModel(
+                remoteId = seeded.id,
+                repository = coldRepo,
+                initialProfile = persisted,
+                commandExecutor = executor
+            ).also { store.put("send_vm", it) }
 
-            assertTrue(vm.openButtonRepair("source"))
-            waitUntil { !vm.repairState.value.isLoadingCandidates }
-            assertEquals(CatalogButtonRepairLookupStatus.NO_BRAND_OR_CATEGORY, vm.repairState.value.catalogLookupStatus)
-            assertTrue(vm.repairState.value.canPickTemporaryBrand)
+            sendVm.sendButton(persistedSource)
+            waitUntil { transmitted.size == 1 }
+            sendVm.sendButton(persistedSource)
+            waitUntil { transmitted.size == 2 }
 
-            vm.openRepairBrandPicker()
-            waitUntil { !vm.repairState.value.isLoadingBrands && vm.repairState.value.availableBrands.isNotEmpty() }
-            // "Other" brand is excluded from picker.
-            assertEquals(listOf(starlight), vm.repairState.value.availableBrands)
-
-            vm.applyTemporaryRepairBrand(starlight)
-            waitUntil { !vm.repairState.value.isLoadingCandidates && vm.repairState.value.catalogOptions.isNotEmpty() }
-            assertEquals(CatalogButtonRepairLookupStatus.FOUND, vm.repairState.value.catalogLookupStatus)
-            assertEquals(starlight, vm.repairState.value.temporaryBrand)
-
-            vm.sendRepairTrial()
-            waitUntil { vm.repairState.value.trialPhase == ButtonRepairTrialPhase.AWAITING_CONFIRMATION }
-            assertTrue(transmitted.isNotEmpty())
-
-            var saved = false
-            vm.confirmAndSaveRepair { saved = true }
-            waitUntil { saved && !vm.repairState.value.isOpen }
-
-            val persisted = runBlocking { repo.getRemote(unbranded.id)!! }
-            assertEquals("", persisted.brand)
-            assertNull(persisted.brandIdx)
-            assertEquals(candidateSource, persisted.buttons.first { it.id == "source" }.rawPattern)
-            assertEquals(MatchConclusionOutcome.VALID, persisted.buttons.first { it.id == "source" }.matchConclusion?.outcome)
-
-            // Also verify unkeyed button with temporary function key + temporary brand.
-            assertTrue(vm.openButtonRepair("custom_mystery"))
-            waitUntil { !vm.repairState.value.isLoadingCandidates }
-            assertEquals(CatalogButtonRepairLookupStatus.AMBIGUOUS_FUNCTION, vm.repairState.value.catalogLookupStatus)
-            vm.openRepairBrandPicker()
-            waitUntil { !vm.repairState.value.isLoadingBrands }
-            vm.selectRepairTemporaryFunctionKey(ButtonKey.MUTE)
-            vm.applyTemporaryRepairBrand(starlight)
-            waitUntil { !vm.repairState.value.isLoadingCandidates && vm.repairState.value.catalogOptions.isNotEmpty() }
-            assertEquals(1, vm.repairState.value.catalogOptions.size)
-            assertNotNull(vm.repairState.value.selectedOption)
+            val firstFrame = transmitted[0] as IrSignal.Raw
+            val secondFrame = transmitted[1] as IrSignal.Raw
+            assertEquals(36000, firstFrame.frequencyHz)
+            assertEquals(36000, secondFrame.frequencyHz)
+            assertFalse(firstFrame.patternMicros.contentEquals(secondFrame.patternMicros))
         } finally {
             store.clear()
-            runBlocking { scope.coroutineContext[Job]?.cancelAndJoin() }
+            runBlocking {
+                writeScope.coroutineContext[Job]?.cancelAndJoin()
+                readScope.coroutineContext[Job]?.cancelAndJoin()
+            }
+            firstRepo?.close()
+            reloadedRepo?.close()
             dir.deleteRecursively()
         }
     }

@@ -99,7 +99,11 @@ fun resolveDualLearnedCapture(signal: IrSignal.Raw): IrSignalSanitizer.DualCaptu
 /** Applies a learned [signal] to [button], persisting both toggle waveforms and standard carrier frequency when detected. */
 fun applySanitizedLearnedSignal(button: RemoteButton, signal: IrSignal.Raw): RemoteButton {
     val dual = resolveDualLearnedCapture(signal)
-    return if (dual.hasTogglePair) dual.applyTo(button) else button.withLearnedSignal(signal)
+    return if (dual.hasTogglePair) {
+        dual.applyTo(button).copy(matchConclusion = null)
+    } else {
+        button.withLearnedSignal(signal)
+    }
 }
 
 fun toggleProtocolShortName(protocol: IrSignalSanitizer.DetectedToggleProtocol): String = when (protocol) {

@@ -62,28 +62,25 @@ import org.qinyan.rimoat.data.AcSettings
 import org.qinyan.rimoat.data.AcSignalEncoder
 import org.qinyan.rimoat.data.ApplianceType
 import org.qinyan.rimoat.data.ButtonKey
+import org.qinyan.rimoat.data.ButtonMatchConclusion
 import org.qinyan.rimoat.data.DeviceCategory
 import org.qinyan.rimoat.data.LegacyRemoteMigration
 import org.qinyan.rimoat.data.MatchConclusionOutcome
+import org.qinyan.rimoat.data.MatchConclusionProvenance
 import org.qinyan.rimoat.data.RemoteButton
-import org.qinyan.rimoat.data.RemoteCommandExecutor
 import org.qinyan.rimoat.data.RemoteProfile
 import org.qinyan.rimoat.data.RemoteRepository
-import org.qinyan.rimoat.data.db.IrBrand
-import org.qinyan.rimoat.data.db.IrCatalog
-import org.qinyan.rimoat.data.db.IrCategory
-import org.qinyan.rimoat.data.db.IrRemoteModel
+import org.qinyan.rimoat.data.signalVersionFor
 import org.qinyan.rimoat.hardware.IrSignal
 import org.qinyan.rimoat.hardware.IrTransmitterManager
-import org.qinyan.rimoat.hardware.TransmissionReceipt
-import org.qinyan.rimoat.hardware.TransmitterType
 import org.qinyan.rimoat.hardware.learning.IrLearnerManager
+import org.qinyan.rimoat.hardware.learning.LearnerType
 import org.qinyan.rimoat.i18n.AppStrings
 import org.qinyan.rimoat.i18n.R
 import org.qinyan.rimoat.i18n.labelRes
+import org.qinyan.rimoat.testing.attachTestReceiver
 import org.qinyan.rimoat.testing.collectScreenshotDifference
 import org.qinyan.rimoat.ui.theme.IrRemoteTheme
-import org.qinyan.rimoat.ui.viewmodel.ButtonRepairTrialPhase
 import org.qinyan.rimoat.ui.viewmodel.RemoteControlViewModel
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
@@ -125,8 +122,12 @@ class ControlPanelsExpansionRoborazziTest {
         compose.mainClock.autoAdvance = false
         try {
             node.performTouchInput { down(center) }
-            compose.mainClock.advanceTimeBy(1_200L)
+            compose.mainClock.advanceTimeBy(460L)
             compose.mainClock.advanceTimeByFrame()
+            repeat(3) {
+                compose.mainClock.advanceTimeBy(200L)
+                compose.mainClock.advanceTimeByFrame()
+            }
             node.performTouchInput { up() }
             compose.mainClock.advanceTimeBy(200L)
             compose.mainClock.advanceTimeByFrame()
@@ -706,15 +707,16 @@ class ControlPanelsExpansionRoborazziTest {
             compose.waitUntil(5_000) {
                 compose.onAllNodesWithTag("panel_editor_added_banner").fetchSemanticsNodes().isNotEmpty()
             }
-            compose.onNodeWithTag("panel_editor_added_repair").assertIsDisplayed()
+            compose.onAllNodesWithTag("panel_editor_added_repair").assertCountEquals(0)
             capture("editor_added_banner_light")
 
-            // 2. Rename newly added button via tile menu.
+            // 2. Rename newly added button via tile menu (without catalog repair item).
             compose.onNodeWithTag("panel_editor_controls").performScrollToNode(hasTestTag("panel_tile_menu_$addedId"))
             compose.onNodeWithTag("panel_tile_menu_$addedId").performClick()
             compose.waitUntil(5_000) {
                 compose.onAllNodesWithTag("panel_tile_action_rename_$addedId").fetchSemanticsNodes().isNotEmpty()
             }
+            compose.onAllNodesWithTag("panel_tile_action_repair_$addedId").assertCountEquals(0)
             compose.onNodeWithTag("panel_tile_action_rename_$addedId").performClick()
             compose.waitUntil(5_000) {
                 compose.onAllNodesWithTag("rename_button_input").fetchSemanticsNodes().isNotEmpty()
@@ -753,178 +755,179 @@ class ControlPanelsExpansionRoborazziTest {
     }
 
     @Test
-    fun longPressStaticButtonOpensActionSheetAndTemporaryBrandCatalogRepair() {
+    fun longPressStaticProjectorButtonAutoRepeatsWithoutOpeningActionSheet() {
         AppStrings.initialize(app)
-        val dir = Files.createTempDirectory("b7-action-sheet-repair-").toFile()
-        val ctx = isolatedContext(dir)
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        val store = ViewModelStore()
+        val sent = mutableListOf<IrSignal>()
         var soundEffects = 0
-        val unbrandedTv = RemoteProfile(
-            id = "imported_tv_ui",
-            name = "外部导入电视",
-            brand = "",
-            brandIdx = null,
+        val vm = RemoteControlViewModel(
+            remoteId = "pjt_den",
+            initialProfile = projectorProfile(),
+            onTransmitSignal = { sent += it }
+        )
+        val soundSpy = object : SoundEffect {
+            override fun playClickSound() {
+                soundEffects++
+            }
+        }
+        compose.setContent {
+            CompositionLocalProvider(LocalSoundEffect provides soundSpy) {
+                IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                    RemoteControlScreen(viewModel = vm, onBack = {})
+                }
+            }
+        }
+        compose.waitForIdle()
+
+        holdLongPress(compose.onNodeWithContentDescription(app.getString(R.string.control_focus_plus)))
+        assertTrue("Long-press on Focus+ should auto-repeat (sent=${sent.size})", sent.size >= 2)
+        compose.onAllNodesWithTag("static_button_action_sheet").assertCountEquals(0)
+        assertEquals(0, soundEffects)
+    }
+
+    @Test
+    fun staticAcTempButtonSupportsLongPressRepeat() {
+        AppStrings.initialize(app)
+        val sent = mutableListOf<IrSignal>()
+        val staticAc = RemoteProfile(
+            id = "ac_static_repeat",
+            name = "老式空调",
+            brand = "格力",
+            category = DeviceCategory.AC,
+            applianceType = ApplianceType.AC,
+            useStaticAcButtons = true,
+            buttons = listOf(
+                key("ac_power", "电源", ButtonKey.POWER, 500, acAction = AcAction.POWER_ON),
+                key("ac_temp_up", "温度+", ButtonKey.TEMPERATURE_UP, 520, acAction = AcAction.TEMP_UP),
+                key("ac_temp_down", "温度-", ButtonKey.TEMPERATURE_DOWN, 540, acAction = AcAction.TEMP_DOWN)
+            )
+        )
+        val vm = RemoteControlViewModel(
+            remoteId = staticAc.id,
+            initialProfile = staticAc,
+            onTransmitSignal = { sent += it }
+        )
+        compose.setContent {
+            IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                RemoteControlScreen(viewModel = vm, onBack = {})
+            }
+        }
+        compose.waitForIdle()
+
+        holdLongPress(compose.onNodeWithContentDescription(app.getString(R.string.control_temp_up)))
+        assertTrue("Long-press on static AC temp+ should auto-repeat (sent=${sent.size})", sent.size >= 2)
+        compose.onAllNodesWithTag("static_button_action_sheet").assertCountEquals(0)
+    }
+
+    @Test
+    fun invalidMarkedButtonTransmitsNormallyWithoutModalBlocker() {
+        AppStrings.initialize(app)
+        val sent = mutableListOf<IrSignal>()
+        val base = RemoteProfile(
+            id = "tv_invalid_unlocked",
+            name = "客厅电视",
+            brand = "星河",
             category = DeviceCategory.TV,
             applianceType = ApplianceType.TV,
             buttons = listOf(
                 key("tv_power", "电源", ButtonKey.POWER, 500),
                 key("tv_source", "信源", ButtonKey.SOURCE, 620),
-                key("tv_mute", "静音", ButtonKey.MUTE, 630),
-                key("tv_up", "上", ButtonKey.UP, 640),
-                key("tv_down", "下", ButtonKey.DOWN, 650),
-                key("tv_left", "左", ButtonKey.LEFT, 660),
-                key("tv_right", "右", ButtonKey.RIGHT, 670),
-                key("tv_ok", "确定", ButtonKey.OK, 680)
+                key("tv_mute", "静音", ButtonKey.MUTE, 630)
             ),
             keySchemaVersion = LegacyRemoteMigration.KEY_SCHEMA_VERSION
         )
-        val tvCategory = IrCategory(1, "电视", "TV", "tv")
-        val starlight = IrBrand(10, "星河", "Starlight", "xinghe", 2)
-        val candidatePattern = listOf(9000, 4500, 560, 1690)
-        val catalog = object : IrCatalog {
-            override suspend fun getCategories() = listOf(tvCategory)
-            override suspend fun getBrandsForCategory(categoryId: Int, searchQuery: String) =
-                listOf(starlight).filter { searchQuery.isBlank() || it.nameCn.contains(searchQuery) }
-            override suspend fun getRemotesForBrand(categoryId: Int, brandIdx: Int) =
-                if (brandIdx == 10) listOf(IrRemoteModel("R_tv_10_1", 1, "电视", 10, "星河", "Starlight", 1, "SL-1", 1))
-                else emptyList()
-            override suspend fun getTestKeysForRemote(remoteId: String) = null to null
-            override suspend fun buildRemoteProfile(model: IrRemoteModel, customName: String?) = RemoteProfile(
-                id = model.remoteId,
-                name = model.modelName,
-                category = DeviceCategory.TV,
-                applianceType = ApplianceType.TV,
-                brand = model.brandCn,
-                brandIdx = model.brandIdx,
-                buttons = listOf(key("m_src", "信源", ButtonKey.SOURCE, 1690))
-            )
-        }
-        try {
-            val repo = RemoteRepository(ctx, scope)
-            runBlocking {
-                repo.awaitLoaded()
-                repo.saveRemote(unbrandedTv)
+        val seeded = base.copy(
+            buttons = base.buttons.map { btn ->
+                if (btn.id == "tv_source") {
+                    btn.copy(
+                        matchConclusion = ButtonMatchConclusion(
+                            functionId = "SOURCE",
+                            signalVersion = base.signalVersionFor(btn),
+                            outcome = MatchConclusionOutcome.INVALID,
+                            provenance = MatchConclusionProvenance.USER_CONFIRMED
+                        )
+                    )
+                } else btn
             }
-            val transmitter = IrTransmitterManager(ctx)
-            val learner = IrLearnerManager(ctx)
-            val executor = RemoteCommandExecutor(
-                readProfile = { id -> runBlocking { repo.getRemote(id) } },
-                commitSettings = { _, _ -> },
-                encoder = null,
-                route = { TransmitterType.BUILT_IN },
-                transmit = { _, _, _, before ->
-                    before()
-                    TransmissionReceipt(simulated = false)
-                }
-            )
-            val vm = RemoteControlViewModel(
-                remoteId = unbrandedTv.id,
-                repository = repo,
-                transmitterManager = transmitter,
-                learnerManager = learner,
-                initialProfile = unbrandedTv,
-                commandExecutor = executor,
-                irCatalog = catalog
-            ).also { store.put("vm", it) }
-
-            val soundSpy = object : SoundEffect {
-                override fun playClickSound() {
-                    soundEffects++
-                }
-            }
-            compose.setContent {
-                CompositionLocalProvider(
-                    LocalSoundEffect provides soundSpy
-                ) {
-                    IrRemoteTheme(darkTheme = false, dynamicColor = false) {
-                        RemoteControlScreen(viewModel = vm, onBack = {})
-                    }
-                }
-            }
-            compose.waitForIdle()
-
-            // 1. Long-press static SOURCE button -> compact action BottomSheet opens with 3 choices and 0 click sounds.
-            holdLongPress(compose.onNodeWithContentDescription(app.getString(R.string.control_source)))
-            compose.waitUntil(5_000) {
-                compose.onAllNodesWithTag("static_button_action_sheet").fetchSemanticsNodes().isNotEmpty()
-            }
-            compose.onNodeWithTag("button_action_catalog_repair").assertIsDisplayed()
-            compose.onNodeWithTag("button_action_ir_learn").assertIsDisplayed()
-            compose.onNodeWithTag("button_action_rename").assertIsDisplayed()
-            capture("action_sheet_light", dialog = true)
-
-            // 2. Tap "Replace from catalog" -> ButtonRepairDialog opens with "Choose a brand to search".
-            compose.onNodeWithTag("button_action_catalog_repair").performClick()
-            compose.waitUntil(5_000) {
-                compose.onAllNodesWithTag("button_repair_pick_brand").fetchSemanticsNodes().isNotEmpty()
-            }
-            compose.onNodeWithTag("button_repair_pick_brand").performScrollTo().assertIsDisplayed().performClick()
-
-            // 3. Brand picker dialog opens -> pick Starlight brand -> candidates appear with temp brand banner.
-            compose.waitUntil(5_000) {
-                compose.onAllNodesWithTag("repair_brand_row_10").fetchSemanticsNodes().isNotEmpty()
-            }
-            compose.onNodeWithTag("repair_brand_row_10").performScrollTo().assertIsDisplayed()
-            capture("repair_brand_picker_light", dialog = true)
-            compose.onNodeWithTag("repair_brand_row_10").performClick()
-
-            compose.waitUntil(5_000) {
-                compose.onAllNodesWithTag("repair_option_catalog_0").fetchSemanticsNodes().isNotEmpty()
-            }
-            compose.onNodeWithTag("repair_option_catalog_0").assertIsDisplayed()
-            compose.onNodeWithTag("button_repair_temp_brand_banner").assertIsDisplayed()
-            capture("repair_temp_brand_candidates_light", dialog = true)
-
-            // 4. Send real trial & confirm save -> updates signal without mutating remote brand metadata.
-            compose.onNodeWithTag("button_repair_trial_send").performScrollTo().performClick()
-            compose.waitUntil(5_000) {
-                compose.onAllNodesWithTag("button_repair_confirm_save").fetchSemanticsNodes().isNotEmpty()
-            }
-            compose.onNodeWithTag("button_repair_confirm_save").performScrollTo().assertIsDisplayed().performClick()
-            compose.waitUntil(5_000) {
-                compose.onAllNodesWithTag("button_repair_dialog").fetchSemanticsNodes().isEmpty()
-            }
-            compose.waitForIdle()
-
-            val persisted = runBlocking { repo.getRemote(unbrandedTv.id)!! }
-            assertEquals("", persisted.brand)
-            assertNull(persisted.brandIdx)
-            assertEquals(candidatePattern, persisted.buttons.first { it.id == "tv_source" }.rawPattern)
-            assertEquals(MatchConclusionOutcome.VALID, persisted.buttons.first { it.id == "tv_source" }.matchConclusion?.outcome)
-            assertEquals(0, soundEffects)
-        } finally {
-            store.clear()
-            runBlocking { scope.coroutineContext[Job]?.cancelAndJoin() }
-            dir.deleteRecursively()
-        }
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w320dp-h891dp-port-mdpi")
-    fun actionSheetDarkAtNarrow320dpAnd200PercentFontScaleStaysAccessible() {
-        RuntimeEnvironment.setFontScale(2f)
-        AppStrings.initialize(app)
-        val transmitter = IrTransmitterManager(app)
-        val learner = IrLearnerManager(app)
+        )
         val vm = RemoteControlViewModel(
-            remoteId = "light_master",
-            transmitterManager = transmitter,
-            learnerManager = learner,
-            initialProfile = lightProfile()
+            remoteId = seeded.id,
+            initialProfile = seeded,
+            onTransmitSignal = { sent += it }
         )
         compose.setContent {
-            IrRemoteTheme(darkTheme = true, dynamicColor = false) {
+            IrRemoteTheme(darkTheme = false, dynamicColor = false) {
                 RemoteControlScreen(viewModel = vm, onBack = {})
             }
         }
         compose.waitForIdle()
-        holdLongPress(compose.onNodeWithContentDescription(app.getString(R.string.control_brightness)))
-        compose.waitUntil(5_000) {
-            compose.onAllNodesWithTag("static_button_action_sheet").fetchSemanticsNodes().isNotEmpty()
+
+        // Invalid button keeps its cue and transmits immediately on click without opening a modal dialog.
+        compose.onNodeWithContentDescription(app.getString(R.string.control_source))
+            .assertIsDisplayed()
+            .assert(
+                SemanticsMatcher.expectValue(
+                    SemanticsProperties.StateDescription,
+                    app.getString(R.string.match_key_state_invalid)
+                )
+            )
+            .performClick()
+        compose.waitForIdle()
+
+        assertEquals(1, sent.size)
+        compose.onAllNodesWithTag("match_key_reverify_send").assertCountEquals(0)
+        capture("invalid_key_unlocked_light")
+    }
+
+    @Test
+    fun unlearnedCustomButtonPromptsWithoutReceiverAndOpensLearningWhenReady() {
+        AppStrings.initialize(app)
+        val customBtn = RemoteButton(
+            id = "custom_reading_light",
+            label = "阅读灯",
+            key = ButtonKey.LIGHT,
+            builtinLabel = null,
+            rawPattern = emptyList()
+        )
+        val profile = lightProfile().copy(buttons = lightProfile().buttons + customBtn)
+        val transmitter = IrTransmitterManager(app)
+        val learner = IrLearnerManager(app)
+        val store = ViewModelStore()
+        val vm = RemoteControlViewModel(
+            remoteId = profile.id,
+            transmitterManager = transmitter,
+            learnerManager = learner,
+            initialProfile = profile
+        ).also { store.put("custom_ui_vm", it) }
+
+        try {
+            compose.setContent {
+                IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                    RemoteControlScreen(viewModel = vm, onBack = {})
+                }
+            }
+            compose.waitForIdle()
+
+            // 1. Without a physical receiver ready, clicking the unlearned custom button prompts the user to learn it first.
+            compose.onNodeWithContentDescription("阅读灯").performScrollTo().performClick()
+            compose.waitUntil(5_000) {
+                compose.onAllNodesWithText(app.getString(R.string.msg_button_learn_first)).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onAllNodesWithTag("single_learning_details").assertCountEquals(0)
+            capture("unlearned_custom_prompt_light")
+
+            // 2. Once a physical IR receiver is ready, clicking the unlearned custom button opens single-button learning directly.
+            learner.attachTestReceiver(IrSignal.Raw(38000, intArrayOf(9000, 4500, 560, 560)))
+            compose.waitUntil(5_000) {
+                learner.learnerType.value == LearnerType.USB_TIQIAA && learner.isAvailable.value
+            }
+            compose.waitForIdle()
+            compose.onNodeWithContentDescription("阅读灯").performScrollTo().performClick()
+            compose.waitUntil(5_000) {
+                compose.onAllNodesWithTag("single_learning_details").fetchSemanticsNodes().isNotEmpty()
+            }
+            capture("unlearned_custom_learning_light", dialog = true)
+        } finally {
+            compose.runOnIdle { store.clear() }
         }
-        compose.onNodeWithTag("button_action_catalog_repair").assertIsDisplayed()
-        compose.onNodeWithTag("button_action_rename").performScrollTo().assertIsDisplayed()
-        capture("action_sheet_narrow_200_dark", dialog = true)
     }
 }

@@ -144,6 +144,7 @@ data class RemoteButton(
             necCommand = null,
             necExtended = false,
             alternateRawPattern = emptyList(),
+            alternateFrequencyHz = 38000,
             isLearned = true,
             matchConclusion = null
         )

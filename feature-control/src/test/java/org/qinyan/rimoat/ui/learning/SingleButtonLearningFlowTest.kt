@@ -1,47 +1,31 @@
 package org.qinyan.rimoat.ui.learning
 
-import org.qinyan.rimoat.data.AcAction
-import org.qinyan.rimoat.data.ApplianceType
 import org.qinyan.rimoat.data.ButtonKey
 import org.qinyan.rimoat.data.ButtonMatchConclusion
-import org.qinyan.rimoat.data.ButtonRepairConflictKind
-import org.qinyan.rimoat.data.CatalogButtonRepairLookupStatus
 import org.qinyan.rimoat.data.DeviceCategory
 import org.qinyan.rimoat.data.LegacyRemoteMigration
 import org.qinyan.rimoat.data.MatchConclusionOutcome
 import org.qinyan.rimoat.data.MatchConclusionProvenance
 import org.qinyan.rimoat.data.RemoteButton
-import org.qinyan.rimoat.data.RemoteCommandExecutor
-import org.qinyan.rimoat.data.RemotePanelLayout
 import org.qinyan.rimoat.data.RemoteProfile
-import org.qinyan.rimoat.data.ResolvedMatchState
 import org.qinyan.rimoat.data.SignalType
-import org.qinyan.rimoat.data.StaticButtonSignalKey
-import org.qinyan.rimoat.data.db.IrBrand
-import org.qinyan.rimoat.data.db.IrCatalog
-import org.qinyan.rimoat.data.db.IrCategory
-import org.qinyan.rimoat.data.db.IrRemoteModel
-import org.qinyan.rimoat.data.findCatalogButtonRepairCandidates
-import org.qinyan.rimoat.data.resolveMatchConclusion
 import org.qinyan.rimoat.data.signalVersionFor
 import org.qinyan.rimoat.hardware.CaptureSource
+import org.qinyan.rimoat.hardware.IrProtocolEncoder
 import org.qinyan.rimoat.hardware.IrSignal
-import org.qinyan.rimoat.hardware.TransmissionReceipt
-import org.qinyan.rimoat.hardware.TransmitterType
+import org.qinyan.rimoat.i18n.ErrorAction
 import org.qinyan.rimoat.i18n.R
 import org.qinyan.rimoat.i18n.UiText
 import org.qinyan.rimoat.testing.attachTestReceiver
-import java.io.IOException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.qinyan.rimoat.hardware.learning.IrLearnerManager
+import org.qinyan.rimoat.hardware.learning.LearnerType
 import org.qinyan.rimoat.hardware.learning.LearningState
-import org.qinyan.rimoat.ui.viewmodel.ButtonRepairSourceKind
-import org.qinyan.rimoat.ui.viewmodel.ButtonRepairTrialPhase
 import org.qinyan.rimoat.ui.viewmodel.RemoteControlViewModel
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -271,379 +255,144 @@ class SingleButtonLearningFlowTest {
     }
 
     @Test
-    fun catalogCandidateLookupDeduplicatesFullSignalEquivalenceAndSkipsCurrentAndAmbiguous() = runBlocking {
-        val tvCategory = IrCategory(1, "电视", "TV", "tv")
-        val stbCategory = IrCategory(5, "机顶盒", "STB", "stb")
-        val brandA = IrBrand(10, "星河", "Starlight", "xinghe", 6)
-        val model1 = IrRemoteModel("R_tv_10_1", 1, "电视", 10, "星河", "Starlight", 1, "TV-1", 3)
-        val model2 = IrRemoteModel("R_tv_10_2", 1, "电视", 10, "星河", "Starlight", 2, "TV-2", 3)
-        val model3 = IrRemoteModel("R_tv_10_3", 1, "电视", 10, "星河", "Starlight", 3, "TV-3", 3)
-        val model4 = IrRemoteModel("R_tv_10_4", 1, "电视", 10, "星河", "Starlight", 4, "TV-4", 3)
-        val model5 = IrRemoteModel("R_tv_10_5", 1, "电视", 10, "星河", "Starlight", 5, "TV-5", 3)
-        val model6 = IrRemoteModel("R_tv_10_6", 1, "电视", 10, "星河", "Starlight", 6, "TV-6", 3)
-        val model7 = IrRemoteModel("R_tv_10_7", 1, "电视", 10, "星河", "Starlight", 7, "TV-7", 3)
-        val stbModel = IrRemoteModel("R_stb_10_1", 5, "机顶盒", 10, "星河", "Starlight", 1, "STB-1", 2)
-
-        val currentSource = RemoteButton(
-            id = "tv_source",
-            label = "HDMI 输入",
-            builtinLabel = ButtonKey.SOURCE.name,
-            key = ButtonKey.SOURCE,
-            signalType = SignalType.RAW,
-            frequencyHz = 38000,
-            rawPattern = listOf(9000, 4500, 560, 620),
-            captureSource = CaptureSource.HARDWARE
-        )
-        val profile = LegacyRemoteMigration.normalizeKeys(
-            RemoteProfile(
-                id = "saved_tv",
-                name = "客厅电视",
-                brand = "星河",
-                brandIdx = 10,
-                category = DeviceCategory.TV,
-                applianceType = ApplianceType.TV,
-                sourceRemoteId = model1.remoteId,
-                buttons = listOf(
-                    RemoteButton("tv_power", "电源", builtinLabel = "POWER", key = ButtonKey.POWER, rawPattern = listOf(9000, 4500, 560, 560)),
-                    currentSource
-                )
-            )
-        )
-
-        val catalogButtons = mapOf(
-            // Same waveform as currentSource (without captureSource) -> must be skipped.
-            model1.remoteId to listOf(
-                RemoteButton("m1_src", "信源", key = ButtonKey.SOURCE, frequencyHz = 38000, rawPattern = listOf(9000, 4500, 560, 620))
-            ),
-            // Candidate A: supported by 2 models (model2 & model3) -> deduplicated into 1 with count 2.
-            model2.remoteId to listOf(
-                RemoteButton("m2_src", "信源", key = ButtonKey.SOURCE, frequencyHz = 38000, rawPattern = listOf(9000, 4500, 560, 1690))
-            ),
-            model3.remoteId to listOf(
-                RemoteButton("m3_src", "信源", key = ButtonKey.SOURCE, frequencyHz = 38000, rawPattern = listOf(9000, 4500, 560, 1690))
-            ),
-            // Candidate B: same raw pattern as Candidate A, DIFFERENT carrier frequency -> distinct!
-            model4.remoteId to listOf(
-                RemoteButton("m4_src", "信源", key = ButtonKey.SOURCE, frequencyHz = 36000, rawPattern = listOf(9000, 4500, 560, 1690))
-            ),
-            // Candidate C: same primary raw pattern as Candidate A, HAS alternate toggle pattern -> distinct!
-            model5.remoteId to listOf(
-                RemoteButton(
-                    id = "m5_src",
-                    label = "信源",
-                    key = ButtonKey.SOURCE,
-                    frequencyHz = 38000,
-                    rawPattern = listOf(9000, 4500, 560, 1690),
-                    alternateFrequencyHz = 38000,
-                    alternateRawPattern = listOf(9000, 4500, 560, 2250)
-                )
-            ),
-            // Ambiguous remote: two SOURCE buttons in one model -> must be excluded!
-            model6.remoteId to listOf(
-                RemoteButton("m6_src_1", "信源1", key = ButtonKey.SOURCE, rawPattern = listOf(4500, 4500, 560, 999)),
-                RemoteButton("m6_src_2", "信源2", key = ButtonKey.SOURCE, rawPattern = listOf(4500, 4500, 560, 888))
-            ),
-            // Ambiguous negative sourceKeyType with no ButtonKey -> must be excluded!
-            model7.remoteId to listOf(
-                RemoteButton("m7_neg", "信源", key = null, sourceKeyType = -1, rawPattern = listOf(4500, 4500, 560, 777))
-            ),
-            // Different appliance category (STB) -> must never be returned for TV!
-            stbModel.remoteId to listOf(
-                RemoteButton("stb_src", "信源", key = ButtonKey.SOURCE, rawPattern = listOf(4500, 4500, 560, 1234))
-            )
-        )
-
-        val catalog = object : IrCatalog {
-            override suspend fun getCategories() = listOf(tvCategory, stbCategory)
-            override suspend fun getBrandsForCategory(categoryId: Int, searchQuery: String) = listOf(brandA)
-            override suspend fun getRemotesForBrand(categoryId: Int, brandIdx: Int) =
-                if (categoryId == tvCategory.id && brandIdx == 10) {
-                    listOf(model1, model2, model3, model4, model5, model6, model7)
-                } else {
-                    listOf(stbModel)
-                }
-            override suspend fun getTestKeysForRemote(remoteId: String) = null to null
-            override suspend fun buildRemoteProfile(model: IrRemoteModel, customName: String?) = RemoteProfile(
-                id = model.remoteId,
-                name = model.modelName,
-                brand = model.brandCn,
-                brandIdx = model.brandIdx,
-                category = DeviceCategory.TV,
-                sourceRemoteId = model.remoteId,
-                keySchemaVersion = LegacyRemoteMigration.KEY_SCHEMA_VERSION,
-                buttons = catalogButtons[model.remoteId].orEmpty()
-            )
-        }
-
-        val result = findCatalogButtonRepairCandidates(catalog, profile, profile.buttons.single { it.id == "tv_source" })
-        assertEquals(CatalogButtonRepairLookupStatus.FOUND, result.status)
-        assertEquals(3, result.candidates.size)
-        // Highest supportingRemoteCount ranked first.
-        assertEquals(2, result.candidates[0].supportingRemoteCount)
-        assertEquals(
-            StaticButtonSignalKey.Raw(38000, listOf(9000, 4500, 560, 1690)),
-            result.candidates[0].signalKey
-        )
-        assertEquals(
-            StaticButtonSignalKey.Raw(36000, listOf(9000, 4500, 560, 1690)),
-            result.candidates[1].signalKey
-        )
-        assertEquals(
-            StaticButtonSignalKey.Raw(
-                frequencyHz = 38000,
-                rawPattern = listOf(9000, 4500, 560, 1690),
-                alternateFrequencyHz = 38000,
-                alternateRawPattern = listOf(9000, 4500, 560, 2250)
-            ),
-            result.candidates[2].signalKey
-        )
-
-        // Ambiguous custom button with no ButtonKey and negative/null sourceKeyType returns AMBIGUOUS_FUNCTION.
-        val ambiguousButton = RemoteButton(
-            id = "custom_ambiguous",
-            label = "自定义键",
-            key = null,
-            sourceKeyType = -2,
-            rawPattern = listOf(9000, 4500, 560, 620)
-        )
-        val ambiguousProfile = profile.copy(buttons = profile.buttons + ambiguousButton)
-        val ambiguousResult = findCatalogButtonRepairCandidates(catalog, ambiguousProfile, ambiguousButton)
-        assertEquals(CatalogButtonRepairLookupStatus.AMBIGUOUS_FUNCTION, ambiguousResult.status)
-        assertTrue(ambiguousResult.candidates.isEmpty())
-    }
-
-    @Test
-    fun buttonRepairSeparatesTrialFromSaveGuardsDemoStatefulAcAndConflicts() = runBlocking {
-        val power = RemoteButton(
-            id = "tv_power",
-            label = "电源",
-            builtinLabel = "POWER",
-            key = ButtonKey.POWER,
-            rawPattern = listOf(9000, 4500, 560, 560)
-        )
-        val source = RemoteButton(
-            id = "tv_source",
-            label = "HDMI 输入",
-            builtinLabel = "SOURCE",
-            key = ButtonKey.SOURCE,
-            row = 2,
-            col = 1,
-            rawPattern = listOf(9000, 4500, 560, 620)
-        )
+    fun saveLearnedButtonPersistsRc5AndRc6DualToggleWaveformsAndAlternatesFrames() {
+        val transmitted = mutableListOf<IrSignal>()
         val base = LegacyRemoteMigration.normalizeKeys(
-            RemoteProfile(
-                id = "tv_vm_repair",
-                name = "客厅电视",
-                brand = "星河",
-                brandIdx = 10,
-                room = "客厅",
-                isFavorite = true,
-                category = DeviceCategory.TV,
-                applianceType = ApplianceType.TV,
-                sourceRemoteId = "R_tv_10_1",
-                panelLayout = RemotePanelLayout(order = listOf("key:tv_source", "key:tv_power")),
-                buttons = listOf(power, source)
+            createSampleProfile().copy(
+                verifiedFunctions = listOf(ButtonKey.POWER.name, ButtonKey.MUTE.name),
+                buttons = createSampleProfile().buttons.mapIndexed { idx, btn ->
+                    btn.copy(key = if (idx == 0) ButtonKey.POWER else ButtonKey.MUTE)
+                }
             )
         )
         val seeded = base.copy(
             buttons = base.buttons.map { btn ->
-                when (btn.id) {
-                    "tv_power" -> btn.copy(
+                if (btn.id == "btn_power") {
+                    btn.copy(
                         matchConclusion = ButtonMatchConclusion(
-                            functionId = "POWER",
-                            signalVersion = base.signalVersionFor(btn),
-                            outcome = MatchConclusionOutcome.VALID,
-                            provenance = MatchConclusionProvenance.USER_CONFIRMED
-                        )
-                    )
-                    "tv_source" -> btn.copy(
-                        matchConclusion = ButtonMatchConclusion(
-                            functionId = "SOURCE",
+                            functionId = ButtonKey.POWER.name,
                             signalVersion = base.signalVersionFor(btn),
                             outcome = MatchConclusionOutcome.INVALID,
                             provenance = MatchConclusionProvenance.USER_CONFIRMED
                         )
                     )
-                    else -> btn
-                }
-            },
-            verifiedFunctions = listOf("POWER")
-        )
-
-        val candidatePattern = listOf(9000, 4500, 560, 1690)
-        val catalog = object : IrCatalog {
-            override suspend fun getCategories() = listOf(IrCategory(1, "电视", "TV", "tv"))
-            override suspend fun getBrandsForCategory(categoryId: Int, searchQuery: String) =
-                listOf(IrBrand(10, "星河", "Starlight", "xinghe", 1))
-            override suspend fun getRemotesForBrand(categoryId: Int, brandIdx: Int) =
-                listOf(IrRemoteModel("R_tv_10_2", 1, "电视", 10, "星河", "Starlight", 2, "TV-2", 1))
-            override suspend fun getTestKeysForRemote(remoteId: String) = null to null
-            override suspend fun buildRemoteProfile(model: IrRemoteModel, customName: String?) = RemoteProfile(
-                id = model.remoteId,
-                name = model.modelName,
-                brand = model.brandCn,
-                brandIdx = model.brandIdx,
-                category = DeviceCategory.TV,
-                sourceRemoteId = model.remoteId,
-                keySchemaVersion = LegacyRemoteMigration.KEY_SCHEMA_VERSION,
-                buttons = listOf(
-                    RemoteButton("c_src", "信源", key = ButtonKey.SOURCE, rawPattern = candidatePattern)
-                )
-            )
-        }
-
-        var sendMode = "demo"
-        val sentSignals = mutableListOf<IrSignal>()
-        val executor = RemoteCommandExecutor(
-            readProfile = { seeded },
-            commitSettings = { _, _ -> },
-            encoder = null,
-            route = { if (sendMode == "demo") TransmitterType.MOCK else TransmitterType.BUILT_IN },
-            transmit = { signals, _, _, before ->
-                before()
-                when (sendMode) {
-                    "demo" -> TransmissionReceipt(simulated = true)
-                    "fail" -> throw IOException("emitter busy")
-                    else -> {
-                        sentSignals += signals
-                        TransmissionReceipt(simulated = false)
-                    }
-                }
+                } else btn
             }
         )
-
-        val vm = RemoteControlViewModel(
+        val viewModel = RemoteControlViewModel(
             remoteId = seeded.id,
             learnerManager = learnerManager,
             initialProfile = seeded,
-            commandExecutor = executor,
-            irCatalog = catalog
-        ).also { stores.put("repair_vm", it) }
+            onTransmitSignal = { transmitted += it }
+        ).also { stores.put("dual_toggle_vm", it) }
 
-        assertTrue(vm.openButtonRepair("tv_source"))
-        run {
-            val deadline = System.nanoTime() + 5_000_000_000L
-            while (vm.repairState.value.isLoadingCandidates) {
-                testDispatcher.scheduler.runCurrent()
-                assertTrue("Timed out waiting for repair candidates", System.nanoTime() < deadline)
+        // 1. Learn Philips RC5 toggle waveform and verify dual waveforms persist & alternate on consecutive presses.
+        val rc5Capture = IrProtocolEncoder.encodeRc5(address = 0, command = 12)
+            .alternate.copy(frequencyHz = 38000, captureSource = CaptureSource.HARDWARE)
+        val initialPower = seeded.buttons.first { it.id == "btn_power" }
+        viewModel.startLearningButton(initialPower)
+        viewModel.saveLearnedButton(initialPower, rc5Capture)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertNull(viewModel.learningDialogButton.value)
+        val rc5Saved = checkNotNull(viewModel.remoteProfile.value?.buttons?.first { it.id == "btn_power" })
+        assertTrue(rc5Saved.isLearned)
+        assertEquals(SignalType.RAW, rc5Saved.signalType)
+        assertEquals(36000, rc5Saved.frequencyHz)
+        assertEquals(36000, rc5Saved.alternateFrequencyHz)
+        assertTrue(rc5Saved.alternateRawPattern.isNotEmpty())
+        assertNull(rc5Saved.matchConclusion)
+        assertEquals(listOf(ButtonKey.MUTE.name), viewModel.remoteProfile.value?.verifiedFunctions)
+
+        repeat(3) {
+            viewModel.sendButton(rc5Saved)
+            testDispatcher.scheduler.advanceUntilIdle()
+        }
+        assertEquals(3, transmitted.size)
+        val rc5Press0 = transmitted[0] as IrSignal.Raw
+        val rc5Press1 = transmitted[1] as IrSignal.Raw
+        val rc5Press2 = transmitted[2] as IrSignal.Raw
+        assertEquals(36000, rc5Press0.frequencyHz)
+        assertEquals(36000, rc5Press1.frequencyHz)
+        assertFalse(rc5Press0.patternMicros.contentEquals(rc5Press1.patternMicros))
+        assertTrue(rc5Press0.patternMicros.contentEquals(rc5Press2.patternMicros))
+
+        // 2. Learn Philips RC6 Mode 0 toggle waveform and verify dual waveforms persist & alternate.
+        transmitted.clear()
+        val rc6Capture = IrProtocolEncoder.encodeRc6(address = 0, command = 12)
+            .alternate.copy(frequencyHz = 38000, captureSource = CaptureSource.HARDWARE)
+        val muteBtn = checkNotNull(viewModel.remoteProfile.value?.buttons?.first { it.id == "btn_mute" })
+        viewModel.startLearningButton(muteBtn)
+        viewModel.saveLearnedButton(muteBtn, rc6Capture)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        val rc6Saved = checkNotNull(viewModel.remoteProfile.value?.buttons?.first { it.id == "btn_mute" })
+        assertTrue(rc6Saved.isLearned)
+        assertEquals(36000, rc6Saved.frequencyHz)
+        assertEquals(36000, rc6Saved.alternateFrequencyHz)
+        assertTrue(rc6Saved.alternateRawPattern.isNotEmpty())
+        assertNull(rc6Saved.matchConclusion)
+
+        repeat(2) {
+            viewModel.sendButton(rc6Saved)
+            testDispatcher.scheduler.advanceUntilIdle()
+        }
+        assertEquals(2, transmitted.size)
+        val rc6Press0 = transmitted[0] as IrSignal.Raw
+        val rc6Press1 = transmitted[1] as IrSignal.Raw
+        assertEquals(36000, rc6Press0.frequencyHz)
+        assertEquals(36000, rc6Press1.frequencyHz)
+        assertFalse(rc6Press0.patternMicros.contentEquals(rc6Press1.patternMicros))
+
+        // 3. Re-learning with a plain single-frame NEC capture clears alternateRawPattern cleanly.
+        val plainCapture = IrSignal.Raw(38000, intArrayOf(9000, 4500, 560, 560, 560, 1690), CaptureSource.HARDWARE)
+        viewModel.startLearningButton(rc6Saved)
+        viewModel.saveLearnedButton(rc6Saved, plainCapture)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        val plainSaved = checkNotNull(viewModel.remoteProfile.value?.buttons?.first { it.id == "btn_mute" })
+        assertEquals(38000, plainSaved.frequencyHz)
+        assertEquals(38000, plainSaved.alternateFrequencyHz)
+        assertTrue(plainSaved.alternateRawPattern.isEmpty())
+        assertNull(plainSaved.matchConclusion)
+    }
+
+    @Test
+    fun unlearnedCustomButtonClickTriggersLearningWhenReceiverReadyOrPromptsOtherwise() = runBlocking {
+        val customButton = RemoteButton(
+            id = "custom_curtain",
+            label = "窗帘",
+            signalType = SignalType.RAW,
+            rawPattern = emptyList()
+        )
+        val profile = createSampleProfile().copy(buttons = createSampleProfile().buttons + customButton)
+        val viewModel = RemoteControlViewModel(
+            remoteId = profile.id,
+            learnerManager = learnerManager,
+            initialProfile = profile
+        ).also { stores.put("custom_click_vm", it) }
+
+        // Without physical receiver ready, tapping an unlearned custom button prompts to learn it first.
+        viewModel.sendButton(customButton)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertNull(viewModel.learningDialogButton.value)
+        assertEquals(UiText.Resource(R.string.msg_button_learn_first), viewModel.operationAppError.value?.message)
+        assertEquals(ErrorAction.Learn(customButton.id), viewModel.operationAppError.value?.action)
+
+        // When a physical receiver is ready, tapping the unlearned custom button opens single-button learning directly.
+        viewModel.clearOperationError()
+        learnerManager.attachTestReceiver(IrSignal.Raw(38000, intArrayOf(9000, 4500, 560, 560)))
+        withTimeout(5_000L) {
+            while (learnerManager.learnerType.value != LearnerType.USB_TIQIAA || !learnerManager.isAvailable.value) {
                 withContext(Dispatchers.Default) { delay(5) }
             }
-            testDispatcher.scheduler.runCurrent()
         }
-        assertEquals(1, vm.repairState.value.catalogOptions.size)
-        assertEquals("catalog_0", vm.repairState.value.selectedOptionId)
-
-        // 1. Demo trial blocks confirmation and never mutates profile.
-        sendMode = "demo"
-        vm.sendRepairTrial()
         testDispatcher.scheduler.advanceUntilIdle()
-        assertEquals(ButtonRepairTrialPhase.DEMO_BLOCKED, vm.repairState.value.trialPhase)
-        assertFalse(vm.repairState.value.canConfirmSave)
-        vm.confirmAndSaveRepair()
+
+        viewModel.sendButton(customButton)
         testDispatcher.scheduler.advanceUntilIdle()
-        assertEquals(seeded, vm.remoteProfile.value)
-
-        // 2. Failed trial blocks confirmation.
-        sendMode = "fail"
-        vm.sendRepairTrial()
-        testDispatcher.scheduler.advanceUntilIdle()
-        assertEquals(ButtonRepairTrialPhase.SEND_FAILED, vm.repairState.value.trialPhase)
-        assertFalse(vm.repairState.value.canConfirmSave)
-
-        // 3. Real trial succeeds -> profile STILL unchanged before explicit confirm!
-        sendMode = "real"
-        vm.sendRepairTrial()
-        testDispatcher.scheduler.advanceUntilIdle()
-        assertEquals(ButtonRepairTrialPhase.AWAITING_CONFIRMATION, vm.repairState.value.trialPhase)
-        assertTrue(vm.repairState.value.canConfirmSave)
-        assertEquals(seeded, vm.remoteProfile.value)
-
-        // 4. Switching options revokes confirmation for the untested option.
-        vm.selectRepairOption(RemoteControlViewModel.REPAIR_ORIGINAL_OPTION_ID)
-        assertFalse(vm.repairState.value.canConfirmSave)
-
-        // 5. Demo learned signal is rejected inside repair flow (demo isolation).
-        val demoLearned = IrSignal.Raw(38000, intArrayOf(9000, 4500, 560, 900), CaptureSource.DEMO)
-        vm.acceptRepairLearnedSignal(demoLearned)
-        assertNull(vm.repairState.value.learnedOption)
-        assertEquals(UiText.Resource(R.string.learning_demo_preview), vm.repairState.value.notice)
-
-        // 6. Hardware learned signal enters ephemeral trial stage, still not saved until real trial + confirm.
-        val hardwareLearned = IrSignal.Raw(38000, intArrayOf(9000, 4500, 560, 1990), CaptureSource.HARDWARE)
-        vm.acceptRepairLearnedSignal(hardwareLearned)
-        assertEquals(ButtonRepairSourceKind.LEARNED_CAPTURE, vm.repairState.value.selectedOption?.sourceKind)
-        assertFalse(vm.repairState.value.canConfirmSave)
-        assertEquals(seeded, vm.remoteProfile.value)
-
-        // 7. Concurrent edit before save is rejected cleanly with BUTTON_MODIFIED conflict.
-        vm.sendRepairTrial()
-        testDispatcher.scheduler.advanceUntilIdle()
-        assertTrue(vm.repairState.value.canConfirmSave)
-        val concurrentlyEdited = seeded.copy(
-            buttons = seeded.buttons.map { if (it.id == "tv_source") it.copy(label = "外部修改名称") else it }
-        )
-        vm.setProfileForTesting(concurrentlyEdited)
-        vm.confirmAndSaveRepair()
-        testDispatcher.scheduler.advanceUntilIdle()
-        assertEquals(ButtonRepairTrialPhase.CONFLICT, vm.repairState.value.trialPhase)
-        assertEquals(ButtonRepairConflictKind.BUTTON_MODIFIED, vm.repairState.value.conflictKind)
-        assertEquals("外部修改名称", vm.remoteProfile.value?.buttons?.single { it.id == "tv_source" }?.label)
-
-        // 8. Reload after conflict, real trial on candidate 1, confirm -> saves ONLY SOURCE & updates verifiedFunctions!
-        vm.reloadButtonRepair()
-        run {
-            val deadline = System.nanoTime() + 5_000_000_000L
-            while (vm.repairState.value.isLoadingCandidates) {
-                testDispatcher.scheduler.runCurrent()
-                assertTrue("Timed out waiting for repair candidates", System.nanoTime() < deadline)
-                withContext(Dispatchers.Default) { delay(5) }
-            }
-            testDispatcher.scheduler.runCurrent()
-        }
-        vm.sendRepairTrial("catalog_0")
-        testDispatcher.scheduler.advanceUntilIdle()
-        var savedCallbackCount = 0
-        vm.confirmAndSaveRepair { savedCallbackCount++ }
-        testDispatcher.scheduler.advanceUntilIdle()
-        assertEquals(1, savedCallbackCount)
-        assertFalse(vm.repairState.value.isOpen)
-        val updated = checkNotNull(vm.remoteProfile.value)
-        val updatedSource = updated.buttons.single { it.id == "tv_source" }
-        val updatedPower = updated.buttons.single { it.id == "tv_power" }
-        assertEquals("外部修改名称", updatedSource.label)
-        assertEquals(2, updatedSource.row)
-        assertEquals(1, updatedSource.col)
-        assertEquals(candidatePattern, updatedSource.rawPattern)
-        assertEquals(ResolvedMatchState.USER_VERIFIED, updated.resolveMatchConclusion(updatedSource).state)
-        assertEquals(ResolvedMatchState.USER_VERIFIED, updated.resolveMatchConclusion(updatedPower).state)
-        assertEquals(listOf("POWER", "SOURCE"), updated.verifiedFunctions)
-        assertEquals("客厅", updated.room)
-        assertTrue(updated.isFavorite)
-        assertEquals(seeded.panelLayout, updated.panelLayout)
-
-        // 9. Stateful AC action is excluded from static single-button repair.
-        val dynamicAc = RemoteProfile(
-            id = "dynamic_ac",
-            name = "卧室空调",
-            category = DeviceCategory.AC,
-            acProtocolId = 184,
-            useStaticAcButtons = false,
-            buttons = listOf(
-                RemoteButton(
-                    id = "ac_mode",
-                    label = "模式",
-                    key = ButtonKey.MODE,
-                    acAction = AcAction.MODE,
-                    rawPattern = listOf(9000, 4500, 560, 560)
-                )
-            )
-        )
-        val acVm = RemoteControlViewModel(
-            remoteId = dynamicAc.id,
-            initialProfile = dynamicAc
-        ).also { stores.put("ac_vm", it) }
-        assertFalse(acVm.openButtonRepair("ac_mode"))
-        assertFalse(acVm.repairState.value.isOpen)
+        assertEquals(customButton, viewModel.learningDialogButton.value)
+        assertNull(viewModel.operationAppError.value)
     }
 }
 

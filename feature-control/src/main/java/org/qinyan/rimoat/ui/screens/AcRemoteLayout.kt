@@ -5,8 +5,7 @@ package org.qinyan.rimoat.ui.screens
 import org.qinyan.rimoat.i18n.R
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -60,7 +59,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
-import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -225,8 +223,7 @@ fun AcRemoteLayout(
     onInspectInvalidButton: ((RemoteButton) -> Unit)? = null,
     resolvedAcState: ResolvedAcControlState? = null,
     onOpenSyncSheet: (() -> Unit)? = null,
-    onRetryPendingSave: (() -> Unit)? = null,
-    onButtonActionMenu: ((RemoteButton) -> Unit)? = null
+    onRetryPendingSave: (() -> Unit)? = null
 ) {
     val staticAc = profile.useStaticAcButtons || profile.acProtocolId == null
     val staticPartition = remember(profile, staticAc) {
@@ -370,8 +367,7 @@ fun AcRemoteLayout(
                 onLearnButton = onLearnButton,
                 onRepeatButton = onRepeatButton,
                 onUnavailable = { onUnavailable(it, AcUnavailableReason.MISSING_SIGNAL) },
-                onInspectInvalidButton = onInspectInvalidButton,
-                onButtonActionMenu = onButtonActionMenu
+                onInspectInvalidButton = onInspectInvalidButton
             )
         } else if (staticAc) {
             Surface(
@@ -402,9 +398,6 @@ fun AcRemoteLayout(
                                 currentState = if (!isLearningMode && !button.hasSignal) stringResource(R.string.control_reason_missing_signal) else null,
                                 onUnavailable = { onUnavailable(button, AcUnavailableReason.MISSING_SIGNAL) },
                                 onLongClick = onLearnButton?.let { { it(button) } },
-                                onSelectState = if (!isLearningMode && button.hasSignal && onButtonActionMenu != null) {
-                                    { onButtonActionMenu(button) }
-                                } else null,
                                 showSelectionEntry = false,
                                 isLearningMode = isLearningMode,
                                 variant = RemoteButtonVariant.POWER,
@@ -424,11 +417,8 @@ fun AcRemoteLayout(
                                 currentState = if (!isLearningMode && !button.hasSignal) stringResource(R.string.control_reason_missing_signal) else null,
                                 onUnavailable = { onUnavailable(button, AcUnavailableReason.MISSING_SIGNAL) },
                                 onLongClick = onLearnButton?.let { { it(button) } },
-                                onSelectState = if (!isLearningMode && button.hasSignal && onButtonActionMenu != null) {
-                                    { onButtonActionMenu(button) }
-                                } else null,
                                 showSelectionEntry = false,
-                                onRepeat = if (onButtonActionMenu != null) null else onRepeatButton?.let { { it(button) } },
+                                onRepeat = onRepeatButton?.let { { it(button) } },
                                 isLearningMode = isLearningMode,
                                 throttleRepeat = isTransmitting
                             )
@@ -506,8 +496,7 @@ fun AcRemoteLayout(
                 onSendButton = onSendButton,
                 onLearnButton = onLearnButton,
                 onUnavailable = { onUnavailable(it, AcUnavailableReason.MISSING_SIGNAL) },
-                onInspectInvalidButton = onInspectInvalidButton,
-                onButtonActionMenu = onButtonActionMenu
+                onInspectInvalidButton = onInspectInvalidButton
             )
             if (staticPartition.otherControls.isNotEmpty()) {
                 Spacer(Modifier.height(Spacing.large))
@@ -520,8 +509,7 @@ fun AcRemoteLayout(
                     isLearningMode = isLearningMode,
                     onRepeatButton = onRepeatButton,
                     onUnavailable = { onUnavailable(it, AcUnavailableReason.MISSING_SIGNAL) },
-                    onInspectInvalidButton = onInspectInvalidButton,
-                    onButtonActionMenu = onButtonActionMenu
+                    onInspectInvalidButton = onInspectInvalidButton
                 )
             }
         }
@@ -563,8 +551,21 @@ fun AcRemoteLayout(
         val showChoices = openChoiceAction == action
         var choices by remember(action) { mutableStateOf(emptyList<org.qinyan.rimoat.data.AcStateChoice>()) }
         val hasDirectChoices = org.qinyan.rimoat.data.AcStateChoice.forAction(action).isNotEmpty()
-        val canSelect = !recorded && !isLearningMode && available && !isInvalid && hasDirectChoices
+        val canSelect = !recorded && !isLearningMode && available && hasDirectChoices
         val powerOffActionHint = stringResource(R.string.control_ac_power_off_running_only)
+        val inspectActionLabel = if (isInvalid && onInspectInvalidButton != null) {
+            stringResource(R.string.match_action_inspect_key)
+        } else {
+            null
+        }
+        val extraActions = buildList {
+            if (inspectActionLabel != null && onInspectInvalidButton != null) {
+                add(CustomAccessibilityAction(inspectActionLabel) {
+                    onInspectInvalidButton(button)
+                    true
+                })
+            }
+        }
         Box(Modifier.weight(1f), contentAlignment = Alignment.TopCenter) {
             RemoteButtonView(
                 label = if (recorded || isLearningMode || !available) stringResource(action.labelRes) else appearance.label,
@@ -589,35 +590,25 @@ fun AcRemoteLayout(
                 active = appearance.active.takeUnless { recorded || blockedByPowerOff },
                 isToggle = !recorded && appearance.active != null && action != AcAction.TIMER,
                 onClick = {
-                    if (isInvalid && onInspectInvalidButton != null) {
-                        onInspectInvalidButton(button)
-                    } else {
-                        click(button) {
-                            when (action) {
-                                AcAction.MODE -> onCycleMode()
-                                AcAction.FAN -> onCycleWind()
-                                AcAction.TIMER -> showTimer = true
-                                else -> onAction(action, 0)
-                            }
+                    click(button) {
+                        when (action) {
+                            AcAction.MODE -> onCycleMode()
+                            AcAction.FAN -> onCycleWind()
+                            AcAction.TIMER -> showTimer = true
+                            else -> onAction(action, 0)
                         }
                     }
                 },
                 onLongClick = onLearnButton?.let { learn -> { learn(button) } },
-                onSelectState = when {
-                    canSelect -> ({
-                        scope.launch {
-                            choices = onLoadChoices(action)
-                            openChoiceAction = if (choices.isNotEmpty()) action else openChoiceAction.takeUnless { it == action }
-                        }
-                    })
-                    recorded && !isLearningMode && button.hasSignal && onButtonActionMenu != null -> ({
-                        onButtonActionMenu(button)
-                    })
-                    else -> null
-                },
+                onSelectState = if (canSelect) ({
+                    scope.launch {
+                        choices = onLoadChoices(action)
+                        openChoiceAction = if (choices.isNotEmpty()) action else openChoiceAction.takeUnless { it == action }
+                    }
+                }) else null,
                 isLearningMode = isLearningMode,
                 enabled = isLearningMode || available,
-                showSelectionEntry = !recorded && !isInvalid && !blockedByPowerOff && hasDirectChoices,
+                showSelectionEntry = !recorded && !blockedByPowerOff && hasDirectChoices,
                 onUnavailable = if (!available && !isLearningMode) ({
                     onUnavailable(
                         button,
@@ -628,7 +619,8 @@ fun AcRemoteLayout(
                         }
                     )
                 }) else null,
-                badge = if (isInvalid) ({ ControlPanelInvalidKeyBadge(Modifier.align(Alignment.TopEnd)) }) else null
+                badge = if (isInvalid) ({ ControlPanelInvalidKeyBadge(Modifier.align(Alignment.TopEnd)) }) else null,
+                extraAccessibilityActions = extraActions
             )
             ExpressiveDropdownMenu(
                 expanded = showChoices && !isLearningMode && !blockedByPowerOff && isLifecycleResumed(),
@@ -659,24 +651,39 @@ fun AcRemoteLayout(
         if (action != null && action in actions) renderAction(action)
         else {
             val isInvalid = !isLearningMode && button.hasSignal && profile.resolveMatchConclusion(button).isInvalid
+            val isUnlearnedCustom = !isLearningMode && !button.hasSignal && button.id.startsWith("custom_")
+            val inspectActionLabel = if (isInvalid && onInspectInvalidButton != null) {
+                stringResource(R.string.match_action_inspect_key)
+            } else {
+                null
+            }
+            val extraActions = buildList {
+                if (inspectActionLabel != null && onInspectInvalidButton != null) {
+                    add(CustomAccessibilityAction(inspectActionLabel) {
+                        onInspectInvalidButton(button)
+                        true
+                    })
+                }
+            }
             RemoteButtonView(
                 localizedAcRawButtonLabel(button), button.iconName,
-                onClick = {
-                    if (isInvalid && onInspectInvalidButton != null) onInspectInvalidButton(button)
-                    else onSendButton(button)
+                onClick = { onSendButton(button) },
+                modifier = Modifier.weight(1f), enabled = isLearningMode || button.hasSignal || isUnlearnedCustom,
+                currentState = when {
+                    isUnlearnedCustom -> stringResource(R.string.panel_editor_needs_signal)
+                    isInvalid -> stringResource(R.string.match_key_state_invalid)
+                    else -> null
                 },
-                modifier = Modifier.weight(1f), enabled = isLearningMode || button.hasSignal,
-                currentState = if (isInvalid) stringResource(R.string.match_key_state_invalid) else null,
                 onUnavailable = { onUnavailable(button, AcUnavailableReason.MISSING_SIGNAL) },
-                onRepeat = if ((isInvalid && onInspectInvalidButton != null) || onButtonActionMenu != null) null else onRepeatButton?.let { { it(button) } },
+                onRepeat = if (isUnlearnedCustom) null else onRepeatButton?.let { { it(button) } },
                 onLongClick = onLearnButton?.let { { it(button) } },
-                onSelectState = if (!isLearningMode && button.hasSignal && onButtonActionMenu != null) {
-                    { onButtonActionMenu(button) }
-                } else null,
                 showSelectionEntry = false,
                 isLearningMode = isLearningMode,
                 buttonId = button.id, builtinLabel = button.builtinLabel, buttonKey = button.key,
+                containerColor = if (isUnlearnedCustom) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f) else null,
+                contentColor = if (isUnlearnedCustom) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f) else null,
                 badge = if (isInvalid) ({ ControlPanelInvalidKeyBadge(Modifier.align(Alignment.TopEnd)) }) else null,
+                extraAccessibilityActions = extraActions,
                 throttleRepeat = isTransmitting
             )
         }
@@ -783,8 +790,7 @@ private fun StaticAcSceneHeroCard(
     onLearnButton: ((RemoteButton) -> Unit)?,
     onRepeatButton: ((RemoteButton) -> Unit)?,
     onUnavailable: (RemoteButton) -> Unit,
-    onInspectInvalidButton: ((RemoteButton) -> Unit)?,
-    onButtonActionMenu: ((RemoteButton) -> Unit)?
+    onInspectInvalidButton: ((RemoteButton) -> Unit)?
 ) {
     val powerButtons = listOfNotNull(partition.powerOff, partition.powerOn)
     if (powerButtons.isEmpty()) return
@@ -825,7 +831,6 @@ private fun StaticAcSceneHeroCard(
                         onRepeatButton = onRepeatButton,
                         onUnavailable = onUnavailable,
                         onInspectInvalidButton = onInspectInvalidButton,
-                        onButtonActionMenu = onButtonActionMenu,
                         variant = RemoteButtonVariant.POWER,
                         diameter = 72.dp
                     )
@@ -862,8 +867,7 @@ private fun StaticAcScenesCard(
     onSendButton: (RemoteButton) -> Unit,
     onLearnButton: ((RemoteButton) -> Unit)?,
     onUnavailable: (RemoteButton) -> Unit,
-    onInspectInvalidButton: ((RemoteButton) -> Unit)?,
-    onButtonActionMenu: ((RemoteButton) -> Unit)?
+    onInspectInvalidButton: ((RemoteButton) -> Unit)?
 ) {
     RemoteKeyCard(modifier = Modifier.testTag("ac_static_scenes_card")) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -889,7 +893,6 @@ private fun StaticAcScenesCard(
                                     onLearnButton = onLearnButton,
                                     onUnavailable = onUnavailable,
                                     onInspectInvalidButton = onInspectInvalidButton,
-                                    onButtonActionMenu = onButtonActionMenu,
                                     modifier = Modifier.weight(1f)
                                 )
                             }
@@ -902,7 +905,6 @@ private fun StaticAcScenesCard(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun StaticAcSceneTile(
     profile: RemoteProfile,
@@ -912,7 +914,6 @@ private fun StaticAcSceneTile(
     onLearnButton: ((RemoteButton) -> Unit)?,
     onUnavailable: (RemoteButton) -> Unit,
     onInspectInvalidButton: ((RemoteButton) -> Unit)?,
-    onButtonActionMenu: ((RemoteButton) -> Unit)?,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -920,7 +921,7 @@ private fun StaticAcSceneTile(
     val label = localizedButtonLabel(button, context)
     val enabled = isLearningMode || button.hasSignal
     val isInvalid = !isLearningMode && button.hasSignal && profile.resolveMatchConclusion(button).isInvalid
-    val isUnlearnedCustom = !isLearningMode && !button.hasSignal && button.id.startsWith("custom_") && onButtonActionMenu != null
+    val isUnlearnedCustom = !isLearningMode && !button.hasSignal && button.id.startsWith("custom_")
     val interactionSource = remember { MutableInteractionSource() }
     val shape = rememberExpressiveShape(interactionSource, RoundedCornerShape(18.dp), RoundedCornerShape(24.dp))
     val containerColor = when {
@@ -945,25 +946,18 @@ private fun StaticAcSceneTile(
         else -> null
     }
     val spokenLabel = if (isLearningMode) stringResource(R.string.control_learn, label) else label
-    val manageLabel = if (!isLearningMode && onButtonActionMenu != null) {
-        stringResource(R.string.button_action_menu_a11y, label)
+    val inspectActionLabel = if (isInvalid && onInspectInvalidButton != null) {
+        stringResource(R.string.match_action_inspect_key)
     } else null
     val triggerClick: () -> Unit = {
         HapticHelper.performRemoteClick(haptic, context)
         when {
             isLearningMode -> onLearnButton?.invoke(button)
-            isUnlearnedCustom && onButtonActionMenu != null -> onButtonActionMenu(button)
+            isUnlearnedCustom -> onSendButton(button)
             !button.hasSignal -> onUnavailable(button)
-            isInvalid && onInspectInvalidButton != null -> onInspectInvalidButton(button)
             else -> onSendButton(button)
         }
     }
-    val triggerLongClick: (() -> Unit)? = if (!isLearningMode && onButtonActionMenu != null) {
-        {
-            HapticHelper.performSelection(haptic, context)
-            onButtonActionMenu(button)
-        }
-    } else null
 
     EnsureSilentInteraction {
         Surface(
@@ -972,11 +966,10 @@ private fun StaticAcSceneTile(
             border = if (isLearningMode) BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)) else null,
             modifier = modifier
                 .clip(shape)
-                .combinedClickable(
+                .clickable(
                     interactionSource = interactionSource,
                     indication = androidx.compose.material3.ripple(),
-                    onClick = triggerClick,
-                    onLongClick = triggerLongClick
+                    onClick = triggerClick
                 )
                 .testTag("ac_static_scene_${button.id}")
                 .clearAndSetSemantics {
@@ -986,9 +979,11 @@ private fun StaticAcSceneTile(
                         stateDescription = subtitleText
                     }
                     onClick { triggerClick(); true }
-                    if (triggerLongClick != null && manageLabel != null) {
-                        onLongClick(manageLabel) { triggerLongClick(); true }
-                        customActions = listOf(CustomAccessibilityAction(manageLabel) { triggerLongClick(); true })
+                    if (inspectActionLabel != null && onInspectInvalidButton != null) {
+                        customActions = listOf(CustomAccessibilityAction(inspectActionLabel) {
+                            onInspectInvalidButton(button)
+                            true
+                        })
                     }
                 }
         ) {
