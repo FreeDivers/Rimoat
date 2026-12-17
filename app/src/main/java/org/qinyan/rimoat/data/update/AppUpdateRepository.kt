@@ -3,6 +3,7 @@ package org.qinyan.rimoat.data.update
 import android.content.Context
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
+import android.content.pm.Signature
 import android.os.Build
 import android.system.ErrnoException
 import android.system.OsConstants
@@ -32,6 +33,8 @@ internal interface UpdateRepository {
     val proxyHosts: List<String> get() = AppUpdateRepository.PROXY_HOSTS
     val isProxyConsentRemembered: Boolean get() = false
     fun setProxyConsentRemembered(remembered: Boolean) = Unit
+    fun verifyCachedApk(file: File, expectedTag: String): UpdateFailure? =
+        if (file.isFile) null else UpdateFailure.INVALID_APK
     suspend fun latestRelease(route: UpdateRoute = UpdateRoute.DIRECT_ONLY): AppRelease
     suspend fun download(
         release: AppRelease,
@@ -55,6 +58,16 @@ internal class AppUpdateRepository(
 
     override fun setProxyConsentRemembered(remembered: Boolean) {
         preferences.edit().putBoolean(KEY_ALLOW_PROXY_MIRROR, remembered).apply()
+    }
+
+    override fun verifyCachedApk(file: File, expectedTag: String): UpdateFailure? {
+        if (!file.isFile) return UpdateFailure.INVALID_APK
+        return try {
+            validateApk(file, expectedTag)
+            null
+        } catch (error: UpdateException) {
+            error.failure
+        }
     }
 
     override suspend fun latestRelease(route: UpdateRoute): AppRelease {
@@ -124,7 +137,7 @@ internal class AppUpdateRepository(
                     val actual = "sha256:" + digest.digest().joinToString("") { "%02x".format(it) }
                     if (!expected.equals(actual, ignoreCase = true)) throw UpdateException(UpdateFailure.INVALID_APK)
                 }
-                validateApk(file, release)
+                validateApk(file, release.tag)
                 if (!active()) throw CancellationException()
                 completed = true
                 file
@@ -135,29 +148,71 @@ internal class AppUpdateRepository(
     }
 
     @Suppress("DEPRECATION")
-    private fun packageInfo(): PackageInfo = packages.getPackageInfo(app.packageName, signatureFlags())
+    internal fun signatureFlags(): Int = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        PackageManager.GET_SIGNING_CERTIFICATES or PackageManager.GET_SIGNATURES
+    } else {
+        PackageManager.GET_SIGNATURES
+    }
 
     @Suppress("DEPRECATION")
-    private fun signatureFlags() = if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES
-        else PackageManager.GET_SIGNATURES
+    private fun packageInfo(): PackageInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        packages.getPackageInfo(app.packageName, PackageManager.PackageInfoFlags.of(signatureFlags().toLong()))
+    } else {
+        packages.getPackageInfo(app.packageName, signatureFlags())
+    }
 
     @Suppress("DEPRECATION")
-    private fun validateApk(file: File, release: AppRelease) {
-        val archive = packages.getPackageArchiveInfo(file.absolutePath, signatureFlags())
+    private fun packageArchiveInfo(path: String): PackageInfo? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            packages.getPackageArchiveInfo(path, PackageManager.PackageInfoFlags.of(signatureFlags().toLong()))
+                ?: packages.getPackageArchiveInfo(path, signatureFlags())
+        } else {
+            packages.getPackageArchiveInfo(path, signatureFlags())
+        }
+
+    private class SignerSet(
+        val current: Array<Signature>,
+        val history: Array<Signature>,
+    )
+
+    @Suppress("DEPRECATION")
+    private fun extractSigners(info: PackageInfo): SignerSet? {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val signingInfo = info.signingInfo
+            if (signingInfo != null) {
+                val current = signingInfo.apkContentsSigners?.takeIf { it.isNotEmpty() }
+                if (current != null) {
+                    val history = signingInfo.signingCertificateHistory
+                        ?.takeIf { it.isNotEmpty() }
+                        ?: current
+                    return SignerSet(current = current, history = history)
+                }
+            }
+        }
+        val legacy = info.signatures?.takeIf { it.isNotEmpty() } ?: return null
+        return SignerSet(current = legacy, history = legacy)
+    }
+
+    private fun validateApk(file: File, expectedTag: String) {
+        if (!file.isFile) throw UpdateException(UpdateFailure.INVALID_APK)
+        val archive = packageArchiveInfo(file.absolutePath)
             ?: throw UpdateException(UpdateFailure.INVALID_APK)
         if (archive.packageName != app.packageName ||
-            !matchingVersion(archive.versionName.orEmpty(), release.tag) ||
-            PackageInfoCompat.getLongVersionCode(archive) < PackageInfoCompat.getLongVersionCode(installed) ||
-            archive.applicationInfo?.minSdkVersion?.let { it > Build.VERSION.SDK_INT } == true) {
+            !matchingVersion(archive.versionName.orEmpty(), expectedTag) ||
+            PackageInfoCompat.getLongVersionCode(archive) <= PackageInfoCompat.getLongVersionCode(installed) ||
+            archive.applicationInfo?.minSdkVersion?.let { it > Build.VERSION.SDK_INT } == true
+        ) {
             throw UpdateException(UpdateFailure.INVALID_APK)
         }
-        val current = if (Build.VERSION.SDK_INT >= 28) installed.signingInfo?.apkContentsSigners
-            else installed.signatures
-        val candidate = if (Build.VERSION.SDK_INT >= 28) archive.signingInfo?.apkContentsSigners else archive.signatures
-        val history = if (Build.VERSION.SDK_INT >= 28) archive.signingInfo?.signingCertificateHistory else candidate
-        val matches = if (current?.size == 1 && candidate?.size == 1) {
-            history?.contains(current.single()) == true
-        } else !current.isNullOrEmpty() && current.toSet() == candidate?.toSet()
+        val installedSigners = extractSigners(installed)
+            ?: throw UpdateException(UpdateFailure.SIGNATURE)
+        val archiveSigners = extractSigners(archive)
+            ?: throw UpdateException(UpdateFailure.SIGNATURE)
+        val matches = if (installedSigners.current.size == 1 && archiveSigners.current.size == 1) {
+            archiveSigners.history.contains(installedSigners.current.single())
+        } else {
+            installedSigners.current.toSet() == archiveSigners.current.toSet()
+        }
         if (!matches) {
             throw UpdateException(UpdateFailure.SIGNATURE)
         }

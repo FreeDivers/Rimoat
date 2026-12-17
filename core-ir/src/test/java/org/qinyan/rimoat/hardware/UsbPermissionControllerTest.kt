@@ -14,6 +14,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.qinyan.rimoat.hardware.learning.UsbDeviceFilter
+import org.qinyan.rimoat.hardware.learning.UsbDeviceReceiver
 import org.qinyan.rimoat.i18n.AppStrings
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
@@ -29,6 +30,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
@@ -247,5 +249,152 @@ class UsbPermissionControllerTest {
             executor.shutdownNow()
             controller.close()
         }
+    }
+
+    @Test
+    fun usbDeviceReceiverSupportsMultipleListenersWithoutOverwritingAndIsolatesLegacySlot() {
+        val firstHits = AtomicInteger(0)
+        val secondHits = AtomicInteger(0)
+        val legacyHits = AtomicInteger(0)
+        val first: () -> Unit = { firstHits.incrementAndGet() }
+        val second: () -> Unit = { secondHits.incrementAndGet() }
+        val failing: () -> Unit = { error("Simulated listener error") }
+        val legacy: () -> Unit = { legacyHits.incrementAndGet() }
+
+        val previousLegacy = UsbDeviceReceiver.onDeviceEvent
+        try {
+            UsbDeviceReceiver.addListener(failing)
+            UsbDeviceReceiver.addListener(first)
+            UsbDeviceReceiver.addListener(second)
+            UsbDeviceReceiver.onDeviceEvent = legacy
+
+            UsbDeviceReceiver().onReceive(app, Intent(UsbManager.ACTION_USB_DEVICE_ATTACHED))
+            assertEquals(1, firstHits.get())
+            assertEquals(1, secondHits.get())
+            assertEquals(1, legacyHits.get())
+
+            // Clearing legacy callback must not wipe listeners registered via addListener.
+            UsbDeviceReceiver.onDeviceEvent = null
+            UsbDeviceReceiver.notifyDeviceEvent()
+            assertEquals(2, firstHits.get())
+            assertEquals(2, secondHits.get())
+            assertEquals(1, legacyHits.get())
+
+            // Removing one listener keeps remaining listeners active.
+            UsbDeviceReceiver.removeListener(first)
+            UsbDeviceReceiver.notifyDeviceEvent()
+            assertEquals(2, firstHits.get())
+            assertEquals(3, secondHits.get())
+        } finally {
+            UsbDeviceReceiver.removeListener(failing)
+            UsbDeviceReceiver.removeListener(first)
+            UsbDeviceReceiver.removeListener(second)
+            UsbDeviceReceiver.onDeviceEvent = previousLegacy
+        }
+    }
+
+    @Test
+    fun usbDeviceReceiverHandlesConcurrentListenerMutationAndDispatch() {
+        val executor = Executors.newFixedThreadPool(3)
+        val failure = AtomicReference<Throwable?>(null)
+        val startLatch = CountDownLatch(1)
+        val doneLatch = CountDownLatch(3)
+        val registered = CopyOnWriteArrayList<() -> Unit>()
+        try {
+            executor.execute {
+                try {
+                    startLatch.await()
+                    repeat(200) {
+                        val listener: () -> Unit = {}
+                        registered.add(listener)
+                        UsbDeviceReceiver.addListener(listener)
+                        UsbDeviceReceiver.removeListener(listener)
+                    }
+                } catch (t: Throwable) {
+                    failure.compareAndSet(null, t)
+                } finally {
+                    doneLatch.countDown()
+                }
+            }
+            executor.execute {
+                try {
+                    startLatch.await()
+                    repeat(200) {
+                        UsbDeviceReceiver.notifyDeviceEvent()
+                    }
+                } catch (t: Throwable) {
+                    failure.compareAndSet(null, t)
+                } finally {
+                    doneLatch.countDown()
+                }
+            }
+            executor.execute {
+                try {
+                    startLatch.await()
+                    repeat(200) {
+                        UsbDeviceReceiver().onReceive(app, Intent(UsbManager.ACTION_USB_DEVICE_ATTACHED))
+                    }
+                } catch (t: Throwable) {
+                    failure.compareAndSet(null, t)
+                } finally {
+                    doneLatch.countDown()
+                }
+            }
+
+            startLatch.countDown()
+            assertTrue(doneLatch.await(10, TimeUnit.SECONDS))
+            failure.get()?.let { throw AssertionError("Concurrent UsbDeviceReceiver dispatch failed", it) }
+        } finally {
+            registered.forEach { UsbDeviceReceiver.removeListener(it) }
+            executor.shutdownNow()
+        }
+    }
+
+    @Test
+    fun persistentAndAttachActivityPermissionsRefreshControllerAndClearPriorDenial() {
+        val now = AtomicLong(1_000L)
+        val changes = AtomicInteger(0)
+        val device = fakeTiqiaaDevice()
+        shadowUsb.devices[device.deviceName] = device
+        shadowUsb.permissions[device.deviceName] = false
+
+        val controller = UsbPermissionController(
+            context = app,
+            onChanged = { changes.incrementAndGet() },
+            uptimeMillis = { now.get() }
+        )
+        try {
+            // Initial request denied via permission broadcast.
+            controller.request(device.deviceName)
+            app.sendBroadcast(Intent(UsbPermissionController.ACTION).setPackage(app.packageName))
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            val deniedState = controller.devices.value.single()
+            assertTrue(deniedState.denied)
+            assertFalse(deniedState.granted)
+
+            // User grants persistent "Always allow" via system attach dialog -> UsbAttachActivity notifies receiver.
+            val beforeAttachChanges = changes.get()
+            shadowUsb.permissions[device.deviceName] = true
+            UsbDeviceReceiver.notifyDeviceEvent()
+
+            val grantedState = controller.devices.value.single()
+            assertTrue(grantedState.granted)
+            assertFalse(grantedState.denied)
+            assertFalse(grantedState.pending)
+            assertEquals(beforeAttachChanges + 1, changes.get())
+
+            // Requesting an already persistently-granted device notifies immediately without popping a new dialog.
+            val requestsBefore = shadowUsb.requested.size
+            controller.request(device.deviceName)
+            assertEquals(requestsBefore, shadowUsb.requested.size)
+            assertEquals(beforeAttachChanges + 2, changes.get())
+        } finally {
+            controller.close()
+        }
+
+        // After close(), receiver notifications no longer trigger callbacks.
+        val afterCloseChanges = changes.get()
+        UsbDeviceReceiver.notifyDeviceEvent()
+        assertEquals(afterCloseChanges, changes.get())
     }
 }

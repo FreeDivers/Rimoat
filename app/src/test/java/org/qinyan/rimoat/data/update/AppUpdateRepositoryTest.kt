@@ -3,7 +3,9 @@ package org.qinyan.rimoat.data.update
 import android.app.Application
 import android.content.Intent
 import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
 import android.content.pm.Signature
+import android.content.pm.SigningInfo
 import android.provider.Settings
 import java.io.ByteArrayInputStream
 import java.io.File
@@ -23,6 +25,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
+import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowSigningInfo
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [26], application = Application::class, shadows = [ShadowFileProvider::class])
@@ -243,7 +247,7 @@ class AppUpdateRepositoryTest {
             val archive = PackageInfo().apply {
                 packageName = app.packageName
                 versionName = "1.2"
-                versionCode = 2
+                versionCode = 3
                 signatures = arrayOf(Signature(signature))
             }
             pm.setPackageArchiveInfo(directory.listFiles()!!.single().absolutePath, archive)
@@ -414,5 +418,235 @@ class AppUpdateRepositoryTest {
         )
         assertEquals(listOf(2L, 0L, 4L), progress)
         assertEquals(1, directory.listFiles().orEmpty().size)
+    }
+
+    private fun fakeSigningInfo(
+        current: Array<Signature>,
+        past: Array<Signature>? = null,
+    ): SigningInfo = SigningInfo().also { info ->
+        val shadow = Shadow.extract<ShadowSigningInfo>(info)
+        shadow.setSignatures(current)
+        shadow.setPastSigningCertificates(past)
+    }
+
+    @Test @Suppress("DEPRECATION")
+    fun sameVersionCodeAndDowngradeAreRejectedWithoutRetry() = runBlocking {
+        val pm = Shadows.shadowOf(app.packageManager)
+        pm.getInternalMutablePackageInfo(app.packageName).apply {
+            versionName = "1.1.0"
+            versionCode = 5
+            signatures = arrayOf(Signature("0102"))
+        }
+        for (candidateCode in listOf(5, 4)) {
+            val requested = mutableListOf<String>()
+            val repo = AppUpdateRepository(app) { url ->
+                requested += url
+                Connection {
+                    pm.setPackageArchiveInfo(directory.listFiles()!!.single().absolutePath, PackageInfo().apply {
+                        packageName = app.packageName
+                        versionName = "1.2.0"
+                        versionCode = candidateCode
+                        signatures = arrayOf(Signature("0102"))
+                    })
+                    ByteArrayInputStream(byteArrayOf(1, 2, 3, 4))
+                }
+            }
+            try {
+                repo.download(release, route = UpdateRoute.DIRECT_THEN_PROXY) { _, _ -> }
+                fail("Expected versionCode $candidateCode rejection")
+            } catch (error: UpdateException) {
+                assertEquals(UpdateFailure.INVALID_APK, error.failure)
+            }
+            assertEquals(listOf(release.asset!!.browser_download_url), requested)
+            assertTrue(directory.listFiles().orEmpty().isEmpty())
+        }
+    }
+
+    @Test @Suppress("DEPRECATION")
+    fun api26RequestsLegacySignatureFlagOnly() {
+        val repo = AppUpdateRepository(app) { error("unused") }
+        assertEquals(PackageManager.GET_SIGNATURES, repo.signatureFlags())
+    }
+
+    @Test @Config(sdk = [29]) @Suppress("DEPRECATION")
+    fun api29VerifiesSigningInfoAndFallsBackToLegacySignaturesWhenSigningInfoIsNull() = runBlocking {
+        val pm = Shadows.shadowOf(app.packageManager)
+        val installedCert = Signature("0102")
+        val rotatedCert = Signature("0506")
+        val attackerCert = Signature("0304")
+        pm.getInternalMutablePackageInfo(app.packageName).apply {
+            versionName = "1.1.0"
+            versionCode = 2
+            signingInfo = fakeSigningInfo(arrayOf(installedCert))
+            signatures = arrayOf(installedCert)
+        }
+
+        val repo = AppUpdateRepository(app) { error("unused") }
+        assertEquals(
+            PackageManager.GET_SIGNING_CERTIFICATES or PackageManager.GET_SIGNATURES,
+            repo.signatureFlags(),
+        )
+
+        directory.mkdirs()
+        val cached = File.createTempFile("release-api29-", ".apk", directory).apply {
+            writeBytes(byteArrayOf(1, 2, 3, 4))
+        }
+
+        // Case 1: AOSP API 28-33 quirk where archive.signingInfo == null, legacy signatures match.
+        pm.setPackageArchiveInfo(cached.absolutePath, PackageInfo().apply {
+            packageName = app.packageName
+            versionName = "1.2.0"
+            versionCode = 3
+            signingInfo = null
+            signatures = arrayOf(installedCert)
+        })
+        assertNull(repo.verifyCachedApk(cached, "v1.2.0"))
+
+        // Case 2: archive.signingInfo == null and legacy signatures mismatch -> SIGNATURE error.
+        pm.setPackageArchiveInfo(cached.absolutePath, PackageInfo().apply {
+            packageName = app.packageName
+            versionName = "1.2.0"
+            versionCode = 3
+            signingInfo = null
+            signatures = arrayOf(attackerCert)
+        })
+        assertEquals(UpdateFailure.SIGNATURE, repo.verifyCachedApk(cached, "v1.2.0"))
+
+        // Case 3: archive.signingInfo == null AND signatures == null -> never skips verification.
+        pm.setPackageArchiveInfo(cached.absolutePath, PackageInfo().apply {
+            packageName = app.packageName
+            versionName = "1.2.0"
+            versionCode = 3
+            signingInfo = null
+            signatures = null
+        })
+        assertEquals(UpdateFailure.SIGNATURE, repo.verifyCachedApk(cached, "v1.2.0"))
+
+        // Case 4: Valid signingInfo with matching signer (even when legacy signatures is null).
+        pm.setPackageArchiveInfo(cached.absolutePath, PackageInfo().apply {
+            packageName = app.packageName
+            versionName = "1.2.0"
+            versionCode = 3
+            signingInfo = fakeSigningInfo(arrayOf(installedCert))
+            signatures = null
+        })
+        assertNull(repo.verifyCachedApk(cached, "v1.2.0"))
+
+        // Case 5: Valid signingInfo with key rotation history containing installed signer.
+        pm.setPackageArchiveInfo(cached.absolutePath, PackageInfo().apply {
+            packageName = app.packageName
+            versionName = "1.2.0"
+            versionCode = 3
+            signingInfo = fakeSigningInfo(
+                current = arrayOf(rotatedCert),
+                past = arrayOf(installedCert, rotatedCert),
+            )
+            signatures = null
+        })
+        assertNull(repo.verifyCachedApk(cached, "v1.2.0"))
+
+        // Case 6: Non-null signingInfo with wrong cert is authoritative even if legacy signatures matched.
+        pm.setPackageArchiveInfo(cached.absolutePath, PackageInfo().apply {
+            packageName = app.packageName
+            versionName = "1.2.0"
+            versionCode = 3
+            signingInfo = fakeSigningInfo(arrayOf(attackerCert))
+            signatures = arrayOf(installedCert)
+        })
+        assertEquals(UpdateFailure.SIGNATURE, repo.verifyCachedApk(cached, "v1.2.0"))
+
+        // Case 7: Download path at API 29 succeeds when archive.signingInfo == null and legacy signatures match.
+        val downloadRepo = AppUpdateRepository(app) {
+            Connection {
+                val staged = directory.listFiles()!!.first { it.absolutePath != cached.absolutePath }
+                pm.setPackageArchiveInfo(staged.absolutePath, PackageInfo().apply {
+                    packageName = app.packageName
+                    versionName = "1.2.0"
+                    versionCode = 3
+                    signingInfo = null
+                    signatures = arrayOf(installedCert)
+                })
+                ByteArrayInputStream(byteArrayOf(1, 2, 3, 4))
+            }
+        }
+        val downloaded = downloadRepo.download(release) { _, _ -> }
+        assertTrue(downloaded.isFile)
+    }
+
+    @Test @Config(sdk = [33]) @Suppress("DEPRECATION")
+    fun api33UsesPackageInfoFlagsWithBothSignatureFlagsAndHandlesNullOrValidSigningInfo() = runBlocking {
+        val pm = Shadows.shadowOf(app.packageManager)
+        val installedCert = Signature("0102")
+        val attackerCert = Signature("0304")
+        pm.getInternalMutablePackageInfo(app.packageName).apply {
+            versionName = "1.1.0"
+            versionCode = 2
+            signingInfo = fakeSigningInfo(arrayOf(installedCert))
+            signatures = arrayOf(installedCert)
+        }
+
+        val repo = AppUpdateRepository(app) { error("unused") }
+        assertEquals(
+            PackageManager.GET_SIGNING_CERTIFICATES or PackageManager.GET_SIGNATURES,
+            repo.signatureFlags(),
+        )
+
+        directory.mkdirs()
+        val cached = File.createTempFile("release-api33-", ".apk", directory).apply {
+            writeBytes(byteArrayOf(1, 2, 3, 4))
+        }
+
+        // Valid signingInfo via API 33 PackageInfoFlags branch.
+        pm.setPackageArchiveInfo(cached.absolutePath, PackageInfo().apply {
+            packageName = app.packageName
+            versionName = "1.2.0"
+            versionCode = 3
+            signingInfo = fakeSigningInfo(arrayOf(installedCert))
+            signatures = null
+        })
+        assertNull(repo.verifyCachedApk(cached, "v1.2.0"))
+
+        // Null signingInfo fallback to legacy signatures via API 33 PackageInfoFlags branch.
+        pm.setPackageArchiveInfo(cached.absolutePath, PackageInfo().apply {
+            packageName = app.packageName
+            versionName = "1.2.0"
+            versionCode = 3
+            signingInfo = null
+            signatures = arrayOf(installedCert)
+        })
+        assertNull(repo.verifyCachedApk(cached, "v1.2.0"))
+
+        // Missing both signingInfo and legacy signatures is still rejected.
+        pm.setPackageArchiveInfo(cached.absolutePath, PackageInfo().apply {
+            packageName = app.packageName
+            versionName = "1.2.0"
+            versionCode = 3
+            signingInfo = null
+            signatures = null
+        })
+        assertEquals(UpdateFailure.SIGNATURE, repo.verifyCachedApk(cached, "v1.2.0"))
+
+        // Wrong signer via API 33 branch is rejected.
+        pm.setPackageArchiveInfo(cached.absolutePath, PackageInfo().apply {
+            packageName = app.packageName
+            versionName = "1.2.0"
+            versionCode = 3
+            signingInfo = fakeSigningInfo(arrayOf(attackerCert))
+            signatures = null
+        })
+        assertEquals(UpdateFailure.SIGNATURE, repo.verifyCachedApk(cached, "v1.2.0"))
+
+        // Same versionCode is rejected via verifyCachedApk.
+        pm.setPackageArchiveInfo(cached.absolutePath, PackageInfo().apply {
+            packageName = app.packageName
+            versionName = "1.2.0"
+            versionCode = 2
+            signingInfo = fakeSigningInfo(arrayOf(installedCert))
+        })
+        assertEquals(UpdateFailure.INVALID_APK, repo.verifyCachedApk(cached, "v1.2.0"))
+
+        // Missing file is rejected via verifyCachedApk.
+        assertTrue(cached.delete())
+        assertEquals(UpdateFailure.INVALID_APK, repo.verifyCachedApk(cached, "v1.2.0"))
     }
 }
