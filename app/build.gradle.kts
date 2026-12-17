@@ -12,7 +12,7 @@ val keystoreProperties = Properties()
 if (keystorePropertiesFile.exists()) {
     keystorePropertiesFile.reader(Charsets.UTF_8).use { keystoreProperties.load(it) }
 }
-// An absent file (F-Droid) or the empty local placeholder leaves release unsigned.
+// An absent file (local or CI unsigned release builds) or the empty placeholder leaves release unsigned.
 // Reject partially filled credentials without printing any of their values.
 val hasReleaseSigning = keystoreProperties.isNotEmpty()
 if (hasReleaseSigning) {

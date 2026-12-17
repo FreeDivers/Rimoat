@@ -33,6 +33,14 @@ class AppUpdateViewModelTest {
         override fun setProxyConsentRemembered(remembered: Boolean) { this.remembered = remembered }
         var latest: suspend (UpdateRoute) -> AppRelease = { error("Missing fixture") }
         var fetch: suspend (UpdateRoute, (Long, Long) -> Unit) -> File = { _, _ -> error("Missing fixture") }
+        var verifyCached: (File, String) -> UpdateFailure? = { file, _ ->
+            if (file.isFile) null else UpdateFailure.INVALID_APK
+        }
+        val verifiedCachedCalls = mutableListOf<Pair<File, String>>()
+        override fun verifyCachedApk(file: File, expectedTag: String): UpdateFailure? {
+            verifiedCachedCalls += file to expectedTag
+            return verifyCached(file, expectedTag)
+        }
         override suspend fun latestRelease(route: UpdateRoute): AppRelease {
             checkRoutes += route
             return latest(route)
@@ -251,5 +259,154 @@ class AppUpdateViewModelTest {
             assertEquals(UpdatePhase.ERROR, testVm.state.value.phase)
             assertFalse("Must not offer proxy for $nonProxyFailure", testVm.state.value.proxyConsentRequired)
         }
+    }
+
+    @Test fun restoreReVerifiesCachedApkAndClearsStaleOrTamperedState() {
+        val tamperedFile = File.createTempFile("update-tampered", ".apk").also { files += it }
+        val handle = SavedStateHandle(
+            mapOf(
+                "update_apk" to tamperedFile.absolutePath,
+                "update_tag" to "v1.10.0",
+                "update_waiting" to true,
+            )
+        )
+        val repository = FakeRepository().apply {
+            verifyCached = { _, _ -> UpdateFailure.SIGNATURE }
+        }
+        val vm = model(repository, handle)
+        assertEquals(listOf(tamperedFile to "v1.10.0"), repository.verifiedCachedCalls)
+        assertEquals(UpdatePhase.CLOSED, vm.state.value.phase)
+        assertNull(vm.state.value.apk)
+        assertFalse(tamperedFile.exists())
+        assertNull(handle.get<String>("update_apk"))
+        assertNull(handle.get<String>("update_tag"))
+        assertNull(handle.get<Boolean>("update_waiting"))
+
+        val invalidVersionFile = File.createTempFile("update-same-code", ".apk").also { files += it }
+        val handle2 = SavedStateHandle(
+            mapOf(
+                "update_apk" to invalidVersionFile.absolutePath,
+                "update_tag" to "v1.10.0",
+            )
+        )
+        val repository2 = FakeRepository().apply {
+            verifyCached = { _, _ -> UpdateFailure.INVALID_APK }
+        }
+        val vm2 = model(repository2, handle2)
+        assertEquals(UpdatePhase.CLOSED, vm2.state.value.phase)
+        assertFalse(invalidVersionFile.exists())
+        assertNull(handle2.get<String>("update_apk"))
+        assertNull(handle2.get<String>("update_tag"))
+    }
+
+    @Test fun cachedApkIsReVerifiedBeforeInstallAfterPermissionGrantInstallAgainResumeAndInstalling() {
+        // 1. Tampered while user was in system unknown-sources permission settings.
+        val permissionFile = File.createTempFile("update-perm-tamper", ".apk").also { files += it }
+        val permissionHandle = SavedStateHandle(
+            mapOf(
+                "update_apk" to permissionFile.absolutePath,
+                "update_tag" to "v1.10.0",
+                "update_waiting" to true,
+            )
+        )
+        var permissionVerification: UpdateFailure? = null
+        val permissionRepo = FakeRepository().apply {
+            verifyCached = { file, _ -> if (!file.isFile) UpdateFailure.INVALID_APK else permissionVerification }
+        }
+        val permissionVm = model(permissionRepo, permissionHandle)
+        assertEquals(UpdatePhase.WAITING_PERMISSION, permissionVm.state.value.phase)
+
+        permissionVerification = UpdateFailure.SIGNATURE
+        permissionVm.permissionResult(true)
+        assertEquals(UpdatePhase.ERROR, permissionVm.state.value.phase)
+        assertEquals(UpdateFailure.SIGNATURE, permissionVm.state.value.failure)
+        assertEquals(UpdateErrorStage.VERIFY, permissionVm.state.value.errorStage)
+        assertNull(permissionVm.state.value.apk)
+        assertFalse(permissionFile.exists())
+        assertNull(permissionHandle.get<String>("update_apk"))
+        assertNull(permissionHandle.get<String>("update_tag"))
+        assertNull(permissionHandle.get<Boolean>("update_waiting"))
+
+        // 2. Deleted or invalid before user taps Install again from DOWNLOADED state.
+        val againFile = File.createTempFile("update-again-missing", ".apk").also { files += it }
+        val againHandle = SavedStateHandle(
+            mapOf(
+                "update_apk" to againFile.absolutePath,
+                "update_tag" to "v1.10.0",
+            )
+        )
+        val againRepo = FakeRepository()
+        val againVm = model(againRepo, againHandle)
+        assertEquals(UpdatePhase.DOWNLOADED, againVm.state.value.phase)
+
+        assertTrue(againFile.delete())
+        againVm.installAgain()
+        assertEquals(UpdatePhase.ERROR, againVm.state.value.phase)
+        assertEquals(UpdateFailure.INVALID_APK, againVm.state.value.failure)
+        assertEquals(UpdateErrorStage.VERIFY, againVm.state.value.errorStage)
+        assertNull(againVm.state.value.apk)
+        assertNull(againHandle.get<String>("update_apk"))
+
+        // 3. Tampered while download completed minimized before user resumes.
+        val minimizedFile = File.createTempFile("update-min-tamper", ".apk").also { files += it }
+        val minimizedHandle = SavedStateHandle()
+        val gate = CompletableDeferred<Unit>()
+        var minimizedVerification: UpdateFailure? = null
+        val minimizedRepo = FakeRepository().apply {
+            latest = { release }
+            fetch = { _, progress ->
+                progress(100, 100)
+                gate.await()
+                minimizedFile
+            }
+            verifyCached = { file, _ -> if (!file.isFile) UpdateFailure.INVALID_APK else minimizedVerification }
+        }
+        val minimizedVm = model(minimizedRepo, minimizedHandle)
+        minimizedVm.check(); dispatcher.scheduler.runCurrent()
+        minimizedVm.download(); dispatcher.scheduler.runCurrent()
+        minimizedVm.minimize()
+        gate.complete(Unit); dispatcher.scheduler.runCurrent()
+        assertEquals(UpdatePhase.READY, minimizedVm.state.value.phase)
+        assertTrue(minimizedVm.state.value.minimized)
+
+        minimizedVerification = UpdateFailure.SIGNATURE
+        minimizedVm.resume()
+        assertEquals(UpdatePhase.ERROR, minimizedVm.state.value.phase)
+        assertEquals(UpdateFailure.SIGNATURE, minimizedVm.state.value.failure)
+        assertEquals(UpdateErrorStage.VERIFY, minimizedVm.state.value.errorStage)
+        assertFalse(minimizedVm.state.value.minimized)
+        assertNull(minimizedVm.state.value.apk)
+        assertFalse(minimizedFile.exists())
+        assertNull(minimizedHandle.get<String>("update_apk"))
+
+        // 4. Tampered right before installing() aborts launch and preserves verification error on installationFailed().
+        val directFile = File.createTempFile("update-direct-tamper", ".apk").also { files += it }
+        val directHandle = SavedStateHandle()
+        var directVerification: UpdateFailure? = null
+        val directRepo = FakeRepository().apply {
+            latest = { release }
+            fetch = { _, progress -> progress(100, 100); directFile }
+            verifyCached = { file, _ -> if (!file.isFile) UpdateFailure.INVALID_APK else directVerification }
+        }
+        val directVm = model(directRepo, directHandle)
+        directVm.check(); dispatcher.scheduler.runCurrent()
+        directVm.download(); dispatcher.scheduler.runCurrent()
+        assertEquals(UpdatePhase.READY, directVm.state.value.phase)
+
+        directVerification = UpdateFailure.SIGNATURE
+        try {
+            directVm.installing()
+            fail("Expected verification failure before launching installer")
+        } catch (error: UpdateException) {
+            assertEquals(UpdateFailure.SIGNATURE, error.failure)
+        }
+        // Host catch block invokes installationFailed(), which must preserve the cleared verify error state.
+        directVm.installationFailed()
+        assertEquals(UpdatePhase.ERROR, directVm.state.value.phase)
+        assertEquals(UpdateFailure.SIGNATURE, directVm.state.value.failure)
+        assertEquals(UpdateErrorStage.VERIFY, directVm.state.value.errorStage)
+        assertNull(directVm.state.value.apk)
+        assertFalse(directFile.exists())
+        assertNull(directHandle.get<String>("update_apk"))
     }
 }

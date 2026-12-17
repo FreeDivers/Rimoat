@@ -8,6 +8,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 import android.os.Build
 import android.os.Handler
@@ -15,6 +16,7 @@ import android.os.Looper
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import org.qinyan.rimoat.hardware.learning.UsbDeviceFilter
+import org.qinyan.rimoat.hardware.learning.UsbDeviceReceiver
 import org.qinyan.rimoat.hardware.serial.UsbUartProtocol
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -81,10 +83,17 @@ class UsbPermissionController internal constructor(
     private var foregroundResumeSinceUptimeMs: Long = 0L
     private var closed = false
     private val deniedNames = mutableSetOf<String>()
+    private val deviceEventListener: () -> Unit = {
+        onDeviceEvent()
+    }
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            onPermissionResult(intent)
-            onChanged()
+            val active = synchronized(this@UsbPermissionController) {
+                if (closed) return@synchronized false
+                onPermissionResult(intent)
+                true
+            }
+            if (active) onChanged()
         }
     }
 
@@ -94,6 +103,7 @@ class UsbPermissionController internal constructor(
             addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED)
             addAction(UsbManager.ACTION_USB_DEVICE_DETACHED)
         }, ContextCompat.RECEIVER_NOT_EXPORTED)
+        UsbDeviceReceiver.addListener(deviceEventListener)
         refresh()
     }
 
@@ -134,10 +144,30 @@ class UsbPermissionController internal constructor(
         }
     }
 
+    private fun onDeviceEvent() {
+        val active = synchronized(this) {
+            if (closed) return@synchronized false
+            refresh()
+            true
+        }
+        if (active) onChanged()
+    }
+
+    private fun Intent.usbDeviceName(): String? {
+        val device = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            getParcelableExtra(UsbManager.EXTRA_DEVICE, UsbDevice::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            getParcelableExtra(UsbManager.EXTRA_DEVICE)
+        }
+        return device?.deviceName
+    }
+
     @Synchronized
     private fun onPermissionResult(intent: Intent?) {
         if (intent?.action == ACTION) {
-            pendingName?.let { name ->
+            val targetName = pendingName ?: intent.usbDeviceName()
+            targetName?.let { name ->
                 val device = manager?.deviceList?.get(name)
                 if (device != null && manager?.hasPermission(device) != true) {
                     deniedNames.add(name)
@@ -233,6 +263,11 @@ class UsbPermissionController internal constructor(
             closed = true
             mainHandler.removeCallbacks(pendingExpiryCheck)
         }
-        context.unregisterReceiver(receiver)
+        UsbDeviceReceiver.removeListener(deviceEventListener)
+        try {
+            context.unregisterReceiver(receiver)
+        } catch (_: IllegalArgumentException) {
+            // Receiver was already unregistered.
+        }
     }
 }
