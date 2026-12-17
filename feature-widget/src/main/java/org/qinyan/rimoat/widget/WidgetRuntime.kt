@@ -59,6 +59,173 @@ fun widgetRelevantProfilesEqual(old: List<RemoteProfile>, new: List<RemoteProfil
             new[index].copy(updatedAt = 0L, lastUsedAt = 0L, lastSentAt = 0L)
     }
 
+internal data class WidgetGlobalVisualState(
+    val loaded: Boolean,
+    val error: UiText?,
+    val profilesEmpty: Boolean,
+    val simulated: Boolean,
+    val dynamicColor: Boolean,
+    val colorMode: AppColorMode,
+    val fontScale: Float,
+    val isRtl: Boolean,
+    val localeTags: String,
+    val timeZoneId: String,
+    val is24HourFormat: Boolean,
+    val sending: Boolean
+)
+
+internal data class WidgetRemoteVisualState(
+    val remoteId: String,
+    val present: Boolean,
+    val name: String = "",
+    val room: String = "",
+    val category: DeviceCategory? = null,
+    val applianceType: ApplianceType? = null,
+    val isDynamicAc: Boolean = false,
+    val acProtocolId: Int? = null,
+    val useStaticAcButtons: Boolean = false,
+    val buttons: List<RemoteButton> = emptyList(),
+    val commands: List<WidgetCommand> = emptyList(),
+    val acSettings: AcSettings? = null,
+    val timerState: AcTimerRecordState? = null,
+    val timerCalendarDay: org.qinyan.rimoat.i18n.TimerCalendarDay? = null,
+    val lastIndependentCommand: WidgetCommand? = null
+)
+
+internal data class WidgetRenderedSignature(
+    val configuration: WidgetConfiguration,
+    val remoteStates: List<WidgetRemoteVisualState>,
+    val feedback: WidgetFeedback?
+)
+
+internal sealed interface WidgetRefreshTarget {
+    data object None : WidgetRefreshTarget
+    data object All : WidgetRefreshTarget
+    data class Specific(val widgetIds: Set<Int>) : WidgetRefreshTarget
+}
+
+internal fun widgetGlobalVisualState(
+    snapshot: WidgetSnapshot,
+    timeZoneId: String = java.util.TimeZone.getDefault().id,
+    is24HourFormat: Boolean = true
+): WidgetGlobalVisualState = WidgetGlobalVisualState(
+    loaded = snapshot.loaded,
+    error = snapshot.error,
+    profilesEmpty = snapshot.profiles.isEmpty(),
+    simulated = snapshot.simulated,
+    dynamicColor = snapshot.dynamicColor,
+    colorMode = snapshot.colorMode,
+    fontScale = snapshot.fontScale,
+    isRtl = snapshot.isRtl,
+    localeTags = snapshot.localeTags,
+    timeZoneId = timeZoneId,
+    is24HourFormat = is24HourFormat,
+    sending = snapshot.sending
+)
+
+internal fun widgetRenderedSignature(
+    widgetId: Int,
+    snapshot: WidgetSnapshot,
+    feedback: WidgetFeedback?,
+    profilesById: Map<String, RemoteProfile> = snapshot.profiles.associateBy { it.id },
+    timeZone: java.util.TimeZone = java.util.TimeZone.getDefault()
+): WidgetRenderedSignature? {
+    val configuration = snapshot.configurations[widgetId] ?: return null
+    if (configuration.shortcuts.isEmpty()) {
+        return WidgetRenderedSignature(
+            configuration = configuration,
+            remoteStates = emptyList(),
+            feedback = feedback
+        )
+    }
+    val nowEpochMs = widgetEvaluationNowMillis(snapshot)
+    val remoteStates = configuration.referencedRemoteIds().map { remoteId ->
+        val profile = profilesById[remoteId]
+        if (profile == null) {
+            WidgetRemoteVisualState(remoteId = remoteId, present = false)
+        } else if (profile.isWidgetDynamicAc) {
+            val effectiveSettings = widgetAcSettings(profile, snapshot).copy(counter = 0)
+            val timerState = effectiveSettings.evaluateTimerRecord(nowEpochMs)
+            val timerDay = when (timerState) {
+                is AcTimerRecordState.ActiveWithEta ->
+                    org.qinyan.rimoat.i18n.timerCalendarDay(nowEpochMs, timerState.estimatedTriggerEpochMs, timeZone)
+                is AcTimerRecordState.PastEstimatedTime ->
+                    org.qinyan.rimoat.i18n.timerCalendarDay(nowEpochMs, timerState.estimatedTriggerEpochMs, timeZone)
+                else -> null
+            }
+            WidgetRemoteVisualState(
+                remoteId = remoteId,
+                present = true,
+                name = profile.name,
+                room = profile.room,
+                category = profile.category,
+                applianceType = profile.applianceType,
+                isDynamicAc = true,
+                acProtocolId = profile.acProtocolId,
+                useStaticAcButtons = profile.useStaticAcButtons,
+                buttons = profile.buttons,
+                commands = snapshot.commands[remoteId].orEmpty(),
+                acSettings = effectiveSettings,
+                timerState = timerState,
+                timerCalendarDay = timerDay,
+                lastIndependentCommand = null
+            )
+        } else {
+            val lastCmd = if (configuration.kind == WidgetKind.STATUS && remoteId == configuration.remoteId) {
+                lastCommand(profile, snapshot.records[remoteId], snapshot.simulated)
+            } else {
+                null
+            }
+            WidgetRemoteVisualState(
+                remoteId = remoteId,
+                present = true,
+                name = profile.name,
+                room = profile.room,
+                category = profile.category,
+                applianceType = profile.applianceType,
+                isDynamicAc = false,
+                acProtocolId = profile.acProtocolId,
+                useStaticAcButtons = profile.useStaticAcButtons,
+                buttons = profile.buttons,
+                commands = snapshot.commands[remoteId].orEmpty(),
+                acSettings = null,
+                timerState = null,
+                timerCalendarDay = null,
+                lastIndependentCommand = lastCmd
+            )
+        }
+    }
+    return WidgetRenderedSignature(
+        configuration = configuration,
+        remoteStates = remoteStates,
+        feedback = feedback
+    )
+}
+
+internal fun computeWidgetRefreshTarget(
+    previousGlobal: WidgetGlobalVisualState?,
+    nextGlobal: WidgetGlobalVisualState,
+    previousSignatures: Map<Int, WidgetRenderedSignature>,
+    nextSignatures: Map<Int, WidgetRenderedSignature>,
+    extraWidgetIds: Set<Int> = emptySet()
+): WidgetRefreshTarget {
+    if (previousGlobal == null || previousGlobal != nextGlobal) {
+        return WidgetRefreshTarget.All
+    }
+    val changedIds = LinkedHashSet<Int>(extraWidgetIds)
+    for (widgetId in previousSignatures.keys) {
+        if (previousSignatures[widgetId] != nextSignatures[widgetId]) {
+            changedIds += widgetId
+        }
+    }
+    for (widgetId in nextSignatures.keys) {
+        if (previousSignatures[widgetId] != nextSignatures[widgetId]) {
+            changedIds += widgetId
+        }
+    }
+    return if (changedIds.isEmpty()) WidgetRefreshTarget.None else WidgetRefreshTarget.Specific(changedIds)
+}
+
 /** Application-scoped observations wake widgets on changes; no periodic refresh work. */
 class WidgetRuntime(
     private val app: android.content.Context,
@@ -91,13 +258,17 @@ class WidgetRuntime(
         val shortcut: WidgetShortcut
     )
 
+    private data class ActionOutcome(
+        val succeeded: Boolean,
+        val shouldRefreshTarget: Boolean
+    )
+
     val store = WidgetStore(File(app.filesDir, "widgets.json"))
     private val _state = MutableStateFlow(WidgetSnapshot())
     private val configuration = MutableStateFlow(readDisplayConfig())
     val state = _state.asStateFlow()
     private val _feedback = MutableStateFlow<Map<Int, WidgetFeedback>>(emptyMap())
     val feedback = _feedback.asStateFlow()
-    private val sending = MutableStateFlow(false)
     private val ready = CompletableDeferred<Unit>()
     private val actionMutex = Mutex()
     private val performLock = Any()
@@ -108,12 +279,19 @@ class WidgetRuntime(
     private var observation: Job? = null
     private val actions = java.util.concurrent.ConcurrentHashMap<Int, Set<AcAction>>()
     private val cachedCommands = mutableMapOf<String, Pair<CommandCacheKey, List<WidgetCommand>>>()
+    private val refreshLock = Any()
+    private var lastPublishedGlobalState: WidgetGlobalVisualState? = null
+    private val lastPublishedWidgetState = mutableMapOf<Int, WidgetRenderedSignature>()
+    private var pendingRefreshAll = false
+    private val pendingRefreshWidgetIds = LinkedHashSet<Int>()
     @androidx.annotation.VisibleForTesting
     var nowMillis: () -> Long = System::currentTimeMillis
     @androidx.annotation.VisibleForTesting
     var performKeyPressHaptic: (android.content.Context) -> Unit = { context ->
         org.qinyan.rimoat.ui.HapticHelper.performRemoteClick(context = context)
     }
+    @androidx.annotation.VisibleForTesting
+    var beforeCommandExecution: (suspend (Int, WidgetShortcut) -> Unit)? = null
     @androidx.annotation.VisibleForTesting
     var availableActionsForProtocol: suspend (Int) -> Set<AcAction> = acSignals::availableActions
         set(value) {
@@ -126,7 +304,7 @@ class WidgetRuntime(
     var updateWidgetById: suspend (Int) -> Unit = ::defaultUpdateWidget
     @androidx.annotation.VisibleForTesting
     var updateAllWidgets: suspend () -> Unit = ::defaultUpdateAll
-    private val updateAllRequests = MutableSharedFlow<Unit>(
+    private val refreshRequests = MutableSharedFlow<Unit>(
         extraBufferCapacity = 1,
         onBufferOverflow = BufferOverflow.DROP_OLDEST
     )
@@ -134,10 +312,25 @@ class WidgetRuntime(
     init {
         applicationScope.launch {
             @OptIn(FlowPreview::class)
-            updateAllRequests
+            refreshRequests
                 .conflate()
                 .debounce { updateDebounceMs }
-                .collect { updateAll() }
+                .collect {
+                    val (runAll, widgetIds) = synchronized(refreshLock) {
+                        val all = pendingRefreshAll
+                        val ids = if (all) emptyList() else pendingRefreshWidgetIds.toList()
+                        pendingRefreshAll = false
+                        pendingRefreshWidgetIds.clear()
+                        all to ids
+                    }
+                    if (runAll) {
+                        updateAll()
+                    } else {
+                        for (widgetId in widgetIds) {
+                            updateWidget(widgetId)
+                        }
+                    }
+                }
         }
     }
 
@@ -162,7 +355,86 @@ class WidgetRuntime(
     }
 
     private fun requestUpdateAll() {
-        updateAllRequests.tryEmit(Unit)
+        synchronized(refreshLock) {
+            pendingRefreshAll = true
+            pendingRefreshWidgetIds.clear()
+        }
+        refreshRequests.tryEmit(Unit)
+    }
+
+    private fun requestTargetedUpdate(widgetIds: Collection<Int>) {
+        if (widgetIds.isEmpty()) return
+        synchronized(refreshLock) {
+            if (!pendingRefreshAll) {
+                pendingRefreshWidgetIds.addAll(widgetIds)
+            }
+        }
+        refreshRequests.tryEmit(Unit)
+    }
+
+    private fun buildWidgetSignatures(
+        snapshot: WidgetSnapshot,
+        feedbackMap: Map<Int, WidgetFeedback>
+    ): Map<Int, WidgetRenderedSignature> {
+        if (snapshot.configurations.isEmpty()) return emptyMap()
+        val profilesById = snapshot.profiles.associateBy { it.id }
+        val timeZone = java.util.TimeZone.getDefault()
+        return buildMap(snapshot.configurations.size) {
+            for (widgetId in snapshot.configurations.keys) {
+                widgetRenderedSignature(widgetId, snapshot, feedbackMap[widgetId], profilesById, timeZone)?.let {
+                    put(widgetId, it)
+                }
+            }
+        }
+    }
+
+    private fun recordFullPublishedStateLocked(
+        snapshot: WidgetSnapshot,
+        displayConfig: DisplayConfig,
+        feedbackMap: Map<Int, WidgetFeedback>
+    ) {
+        lastPublishedGlobalState = widgetGlobalVisualState(
+            snapshot = snapshot,
+            timeZoneId = displayConfig.timeZoneId,
+            is24HourFormat = displayConfig.is24HourFormat
+        )
+        lastPublishedWidgetState.clear()
+        lastPublishedWidgetState.putAll(buildWidgetSignatures(snapshot, feedbackMap))
+    }
+
+    private fun diffAndCommitPublishedState(
+        snapshot: WidgetSnapshot,
+        displayConfig: DisplayConfig,
+        feedbackMap: Map<Int, WidgetFeedback>,
+        extraWidgetIds: Set<Int>
+    ): WidgetRefreshTarget {
+        val nextGlobal = widgetGlobalVisualState(
+            snapshot = snapshot,
+            timeZoneId = displayConfig.timeZoneId,
+            is24HourFormat = displayConfig.is24HourFormat
+        )
+        val nextSignatures = buildWidgetSignatures(snapshot, feedbackMap)
+        return synchronized(refreshLock) {
+            val target = computeWidgetRefreshTarget(
+                previousGlobal = lastPublishedGlobalState,
+                nextGlobal = nextGlobal,
+                previousSignatures = lastPublishedWidgetState,
+                nextSignatures = nextSignatures,
+                extraWidgetIds = extraWidgetIds
+            )
+            lastPublishedGlobalState = nextGlobal
+            lastPublishedWidgetState.clear()
+            lastPublishedWidgetState.putAll(nextSignatures)
+            target
+        }
+    }
+
+    private fun scheduleRefreshTarget(target: WidgetRefreshTarget) {
+        when (target) {
+            WidgetRefreshTarget.None -> Unit
+            WidgetRefreshTarget.All -> requestUpdateAll()
+            is WidgetRefreshTarget.Specific -> requestTargetedUpdate(target.widgetIds)
+        }
     }
 
     @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
@@ -241,28 +513,44 @@ class WidgetRuntime(
                                 profile.id to choices
                             })
                         }.combine(configuration) { snapshot, current ->
-                            snapshot.copy(fontScale = current.fontScale,
+                            snapshot.copy(
+                                fontScale = current.fontScale,
                                 isRtl = current.isRtl,
-                                localeTags = current.localeTags)
-                        }.combine(sending) { snapshot, isSending ->
-                            snapshot.copy(sending = isSending)
-                        }.collect { snapshot ->
-                            _state.value = snapshot.copy(evaluatedAtEpochMs = nowMillis())
+                                localeTags = current.localeTags
+                            ) to current
+                        }.collect { (rawSnapshot, displayConfig) ->
+                            val snapshot = rawSnapshot.copy(evaluatedAtEpochMs = nowMillis())
+                            _state.value = snapshot
+                            val clearedFeedbackIds = LinkedHashSet<Int>()
                             _feedback.update { current ->
-                                current.filterValues { entry ->
-                                    if (!entry.persistenceOnly) true
-                                    else {
-                                        val rid = entry.shortcut?.remoteId ?: return@filterValues false
-                                        snapshot.profiles.any { it.id == rid }
+                                current.filter { (widgetId, entry) ->
+                                    val keep = if (!entry.persistenceOnly) true else {
+                                        val rid = entry.shortcut?.remoteId
+                                        rid != null && snapshot.profiles.any { it.id == rid }
                                     }
+                                    if (!keep) clearedFeedbackIds += widgetId
+                                    keep
                                 }
                             }
+                            val target = diffAndCommitPublishedState(
+                                snapshot = snapshot,
+                                displayConfig = displayConfig,
+                                feedbackMap = _feedback.value,
+                                extraWidgetIds = clearedFeedbackIds
+                            )
                             ready.complete(Unit)
-                            requestUpdateAll()
+                            scheduleRefreshTarget(target)
                         }
                     } catch (e: CancellationException) { throw e }
                     catch (e: Exception) {
-                        _state.value = WidgetSnapshot(loaded = true, error = UiText.Resource(R.string.widget_config_read_failed))
+                        val errorSnapshot = WidgetSnapshot(
+                            loaded = true,
+                            error = UiText.Resource(R.string.widget_config_read_failed)
+                        )
+                        _state.value = errorSnapshot
+                        synchronized(refreshLock) {
+                            recordFullPublishedStateLocked(errorSnapshot, configuration.value, _feedback.value)
+                        }
                         ready.complete(Unit)
                         android.util.Log.e("RimoatWidget", "Widget initialization failed", e)
                         requestUpdateAll()
@@ -291,20 +579,48 @@ class WidgetRuntime(
 
     suspend fun save(id: Int, configuration: WidgetConfiguration) {
         store.save(id, configuration)
-        _state.update { it.copy(configurations = store.configurations.value) }
+        val nextConfigs = store.configurations.value
+        var snapshot = _state.value
+        _state.update { current ->
+            current.copy(configurations = nextConfigs).also { snapshot = it }
+        }
+        val feedback = _feedback.value[id]
+        if (snapshot.loaded) {
+            synchronized(refreshLock) {
+                val sig = widgetRenderedSignature(id, snapshot, feedback)
+                if (sig != null) lastPublishedWidgetState[id] = sig
+                else lastPublishedWidgetState.remove(id)
+                pendingRefreshWidgetIds.remove(id)
+            }
+        }
         updateWidget(id)
     }
 
     suspend fun pruneDeletedRemotes(deletedRemoteIds: Set<String>): Boolean {
         if (deletedRemoteIds.isEmpty()) return false
         store.load()
+        val previousConfigs = store.configurations.value
         val changed = store.pruneDeletedRemotes(deletedRemoteIds)
+        val nextConfigs = store.configurations.value
+        val clearedFeedbackIds = LinkedHashSet<Int>()
         _feedback.update { current ->
-            current.filterValues { entry -> entry.shortcut?.remoteId !in deletedRemoteIds }
+            current.filter { (widgetId, entry) ->
+                val keep = entry.shortcut?.remoteId !in deletedRemoteIds
+                if (!keep) clearedFeedbackIds += widgetId
+                keep
+            }
+        }
+        val affectedIds = LinkedHashSet<Int>(clearedFeedbackIds)
+        for (widgetId in previousConfigs.keys + nextConfigs.keys) {
+            if (previousConfigs[widgetId] != nextConfigs[widgetId]) {
+                affectedIds += widgetId
+            }
         }
         if (changed) {
-            _state.update { it.copy(configurations = store.configurations.value) }
-            requestUpdateAll()
+            _state.update { it.copy(configurations = nextConfigs) }
+        }
+        if (affectedIds.isNotEmpty()) {
+            requestTargetedUpdate(affectedIds)
         }
         return changed
     }
@@ -363,11 +679,28 @@ class WidgetRuntime(
 
     suspend fun updateAll() {
         refreshEvaluationTime()
+        val snapshot = _state.value
+        val displayConfig = configuration.value
+        val feedbackMap = _feedback.value
+        if (snapshot.loaded) {
+            synchronized(refreshLock) {
+                recordFullPublishedStateLocked(snapshot, displayConfig, feedbackMap)
+            }
+        }
         updateAllWidgets()
     }
 
     suspend fun updateWidget(widgetId: Int) {
         refreshEvaluationTime()
+        val snapshot = _state.value
+        val feedback = _feedback.value[widgetId]
+        if (snapshot.loaded) {
+            synchronized(refreshLock) {
+                val sig = widgetRenderedSignature(widgetId, snapshot, feedback)
+                if (sig != null) lastPublishedWidgetState[widgetId] = sig
+                else lastPublishedWidgetState.remove(widgetId)
+            }
+        }
         updateWidgetById(widgetId)
     }
 
@@ -398,6 +731,94 @@ class WidgetRuntime(
         }
     }
 
+    private fun syncTouchedRemotesIntoSnapshot(remoteIds: Set<String>): WidgetSnapshot {
+        val now = nowMillis()
+        if (remoteIds.isEmpty()) {
+            refreshEvaluationTime()
+            return _state.value
+        }
+        val liveProfilesById = repository.remotes.value
+            .filter { it.id in remoteIds }
+            .associateBy { it.id }
+        val liveRecords = commands.journal.records.value
+        val liveVersions = repository.instanceVersions.value
+        var updated = _state.value
+        _state.update { current ->
+            if (!current.loaded) {
+                current
+            } else {
+                val nextProfiles = current.profiles.mapNotNull { existing ->
+                    if (existing.id in remoteIds) liveProfilesById[existing.id] else existing
+                }
+                val nextRecords = current.records.toMutableMap().apply {
+                    for (remoteId in remoteIds) {
+                        val latest = liveRecords[remoteId]
+                        if (latest != null) put(remoteId, latest) else remove(remoteId)
+                    }
+                }
+                val nextVersions = current.profileVersions.toMutableMap().apply {
+                    for (remoteId in remoteIds) {
+                        val latest = liveVersions[remoteId]
+                        if (latest != null) put(remoteId, latest) else remove(remoteId)
+                    }
+                }
+                current.copy(
+                    profiles = nextProfiles,
+                    records = nextRecords,
+                    profileVersions = nextVersions,
+                    evaluatedAtEpochMs = now
+                )
+            }.also { updated = it }
+        }
+        return updated
+    }
+
+    private suspend fun refreshWidgetsAfterPerform(
+        touchedWidgetIds: Set<Int>,
+        touchedRemoteIds: Set<String>,
+        failedWidgetIds: Set<Int>
+    ) {
+        if (touchedWidgetIds.isEmpty() && touchedRemoteIds.isEmpty() && failedWidgetIds.isEmpty()) return
+        val snapshot = syncTouchedRemotesIntoSnapshot(touchedRemoteIds)
+        val currentFeedback = _feedback.value
+        val candidateIds = LinkedHashSet<Int>(touchedWidgetIds)
+        candidateIds.addAll(failedWidgetIds)
+        if (touchedRemoteIds.isNotEmpty()) {
+            for ((widgetId, config) in snapshot.configurations) {
+                if (config.referencedRemoteIds().any { it in touchedRemoteIds }) {
+                    candidateIds += widgetId
+                }
+            }
+        }
+        val profilesById = snapshot.profiles.associateBy { it.id }
+        val timeZone = java.util.TimeZone.getDefault()
+        val widgetsToRefresh = synchronized(refreshLock) {
+            val result = ArrayList<Int>()
+            for (widgetId in candidateIds) {
+                val nextSig = if (snapshot.loaded) {
+                    widgetRenderedSignature(widgetId, snapshot, currentFeedback[widgetId], profilesById, timeZone)
+                } else {
+                    null
+                }
+                val prevSig = lastPublishedWidgetState[widgetId]
+                val wasQueued = pendingRefreshWidgetIds.remove(widgetId)
+                val shouldRefresh = widgetId in failedWidgetIds || nextSig != prevSig || wasQueued
+                if (shouldRefresh) {
+                    if (nextSig != null) {
+                        lastPublishedWidgetState[widgetId] = nextSig
+                    } else {
+                        lastPublishedWidgetState.remove(widgetId)
+                    }
+                    result += widgetId
+                }
+            }
+            result
+        }
+        for (widgetId in widgetsToRefresh) {
+            updateWidget(widgetId)
+        }
+    }
+
     suspend fun perform(widgetId: Int, shortcut: WidgetShortcut) {
         awaitReady()
         val requested = PendingWidgetAction(widgetId, shortcut)
@@ -419,8 +840,7 @@ class WidgetRuntime(
             }
         }
         if (!acquired) {
-            // Refresh the widget so it reflects the active global busy state while the single-step slot waits.
-            updateWidget(widgetId)
+            // Avoid cross-process busy refreshes on overlapping taps so launcher buttons stay responsive.
             return
         }
         try {
@@ -436,15 +856,21 @@ class WidgetRuntime(
         }
         var current = requested
         val touchedWidgetIds = LinkedHashSet<Int>()
+        val touchedRemoteIds = LinkedHashSet<String>()
+        val failedWidgetIds = LinkedHashSet<Int>()
         var clearedInLoop = false
         try {
-            sending.value = true
-            _state.update { it.copy(sending = true) }
             while (true) {
                 touchedWidgetIds += current.widgetId
-                val succeeded = executeSingleAction(current.widgetId, current.shortcut)
+                if (current.shortcut.remoteId.isNotBlank()) {
+                    touchedRemoteIds += current.shortcut.remoteId
+                }
+                val outcome = executeSingleAction(current.widgetId, current.shortcut)
+                if (outcome.shouldRefreshTarget) {
+                    failedWidgetIds += current.widgetId
+                }
                 val next = synchronized(performLock) {
-                    if (!succeeded) {
+                    if (!outcome.succeeded) {
                         pendingAction = null
                         activeAction = null
                         clearedInLoop = true
@@ -458,11 +884,11 @@ class WidgetRuntime(
                     }
                 }
                 if (next == null) break
-                if (next.widgetId != current.widgetId) {
-                    updateWidget(current.widgetId)
-                }
                 current = next
             }
+        } catch (e: CancellationException) {
+            failedWidgetIds += current.widgetId
+            throw e
         } finally {
             if (!clearedInLoop) {
                 synchronized(performLock) {
@@ -470,18 +896,18 @@ class WidgetRuntime(
                     activeAction = null
                 }
             }
-            sending.value = false
-            _state.update { it.copy(sending = false) }
             actionMutex.unlock()
             withContext(NonCancellable) {
-                for (touchedId in touchedWidgetIds) {
-                    updateWidget(touchedId)
-                }
+                refreshWidgetsAfterPerform(
+                    touchedWidgetIds = touchedWidgetIds,
+                    touchedRemoteIds = touchedRemoteIds,
+                    failedWidgetIds = failedWidgetIds
+                )
             }
         }
     }
 
-    private suspend fun executeSingleAction(widgetId: Int, shortcut: WidgetShortcut): Boolean {
+    private suspend fun executeSingleAction(widgetId: Int, shortcut: WidgetShortcut): ActionOutcome {
         return try {
             val configuration = store.configurations.value[widgetId]
                 ?: throw UiTextException(UiText.Resource(R.string.widget_select_remote_first))
@@ -527,8 +953,7 @@ class WidgetRuntime(
                 is WidgetShortcutIntent.TransmitButton -> Unit
             }
             performKeyPressHaptic(app)
-            _feedback.update { it + (widgetId to WidgetFeedback(UiText.Resource(R.string.widget_sending), busy = true)) }
-            updateWidget(widgetId)
+            beforeCommandExecution?.invoke(widgetId, shortcut)
             val validateBinding: suspend () -> Unit = {
                 if (shortcut !in store.configurations.value[widgetId]?.shortcuts.orEmpty()) {
                     throw UiTextException(UiText.Resource(R.string.widget_shortcut_changed))
@@ -552,20 +977,20 @@ class WidgetRuntime(
                 is WidgetShortcutIntent.OpenTimerConfig,
                 is WidgetShortcutIntent.Unavailable -> null
             }
+            val warning = result?.warning
             _feedback.update {
-                val warning = result?.warning
                 if (warning != null) {
                     it + (widgetId to WidgetFeedback(warning, error = true, shortcut = shortcut, persistenceOnly = true))
                 } else it - widgetId
             }
-            result != null
+            ActionOutcome(succeeded = result != null, shouldRefreshTarget = warning != null)
         } catch (e: CancellationException) {
             _feedback.update { it + (widgetId to WidgetFeedback(UiText.Resource(R.string.widget_interrupted), error = true, shortcut = shortcut)) }
             throw e
         } catch (e: Exception) {
             val detail = e.toAppError(R.string.widget_send_failed).message
             _feedback.update { it + (widgetId to WidgetFeedback(detail, error = true, shortcut = shortcut)) }
-            false
+            ActionOutcome(succeeded = false, shouldRefreshTarget = true)
         }
     }
 }

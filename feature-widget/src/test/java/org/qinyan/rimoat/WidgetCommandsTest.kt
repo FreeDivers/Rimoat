@@ -694,4 +694,166 @@ class WidgetCommandsTest {
             widgetTimerFreshnessKey(snapshotActive, utc, use24HourClock = false)
         )
     }
+
+    @Test fun staticButtonRecordsSkipSingleAndPanelAndOnlyRefreshStatusWhenLastCommandChanges() {
+        val volUp = power.copy(id = "vol_up", label = "音量+", iconName = "add", key = ButtonKey.VOLUME_UP)
+        val tvProfile = tv().copy(buttons = listOf(power, volUp))
+        val acProfile = ac()
+        val configs = mapOf(
+            1 to WidgetConfiguration(WidgetKind.SINGLE, tvProfile.id, listOf(WidgetShortcut(tvProfile.id, volUp.id))),
+            2 to WidgetConfiguration(WidgetKind.PANEL, tvProfile.id, listOf(WidgetShortcut(tvProfile.id, power.id), WidgetShortcut(tvProfile.id, volUp.id))),
+            3 to WidgetConfiguration(WidgetKind.STATUS, tvProfile.id, listOf(WidgetShortcut(tvProfile.id, power.id), WidgetShortcut(tvProfile.id, volUp.id))),
+            4 to WidgetConfiguration(WidgetKind.STATUS, acProfile.id, listOf(WidgetShortcut(acProfile.id, WidgetCommands.POWER)))
+        )
+        val commands = mapOf(
+            tvProfile.id to WidgetCommands.choices(tvProfile),
+            acProfile.id to WidgetCommands.choices(acProfile)
+        )
+        val base = WidgetSnapshot(
+            loaded = true,
+            profiles = listOf(tvProfile, acProfile),
+            configurations = configs,
+            commands = commands,
+            evaluatedAtEpochMs = 1_777_669_200_000L
+        )
+        val global = widgetGlobalVisualState(base)
+        fun signatures(snapshot: WidgetSnapshot, feedback: Map<Int, WidgetFeedback> = emptyMap()) =
+            configs.keys.mapNotNull { id -> widgetRenderedSignature(id, snapshot, feedback[id])?.let { id to it } }.toMap()
+
+        val initialSigs = signatures(base)
+
+        // 1) First TV Volume+ tap updates STATUS lastCommand (null -> vol_up) without touching SINGLE, PANEL, or AC.
+        val firstTap = base.copy(
+            records = mapOf(
+                tvProfile.id to RemoteCommandRecord(
+                    label = volUp.label,
+                    sentAt = 100L,
+                    simulated = false,
+                    buttonId = volUp.id,
+                    toggles = mapOf("false:vol_up" to 1)
+                )
+            )
+        )
+        val firstTapSigs = signatures(firstTap)
+        assertEquals(
+            WidgetRefreshTarget.Specific(setOf(3)),
+            computeWidgetRefreshTarget(global, global, initialSigs, firstTapSigs)
+        )
+
+        // 2) Repeated TV Volume+ tap changes only sentAt/toggles -> zero widgets visibly changed.
+        val secondTap = firstTap.copy(
+            records = mapOf(
+                tvProfile.id to RemoteCommandRecord(
+                    label = volUp.label,
+                    sentAt = 250L,
+                    simulated = false,
+                    buttonId = volUp.id,
+                    toggles = mapOf("false:vol_up" to 0)
+                )
+            )
+        )
+        val secondTapSigs = signatures(secondTap)
+        assertEquals(
+            WidgetRefreshTarget.None,
+            computeWidgetRefreshTarget(global, global, firstTapSigs, secondTapSigs)
+        )
+
+        // 3) Switching to TV Power refreshes only STATUS widget 3.
+        val powerTap = secondTap.copy(
+            records = mapOf(
+                tvProfile.id to RemoteCommandRecord(
+                    label = power.label,
+                    sentAt = 400L,
+                    simulated = false,
+                    buttonId = power.id
+                )
+            )
+        )
+        val powerTapSigs = signatures(powerTap)
+        assertEquals(
+            WidgetRefreshTarget.Specific(setOf(3)),
+            computeWidgetRefreshTarget(global, global, secondTapSigs, powerTapSigs)
+        )
+
+        // 4) Error feedback appearing and clearing targets only the affected widget 1.
+        val errorFeedback = mapOf(
+            1 to WidgetFeedback(
+                text = org.qinyan.rimoat.i18n.UiText.Resource(R.string.widget_send_failed),
+                error = true,
+                shortcut = WidgetShortcut(tvProfile.id, volUp.id)
+            )
+        )
+        val errorSigs = signatures(powerTap, errorFeedback)
+        assertEquals(
+            WidgetRefreshTarget.Specific(setOf(1)),
+            computeWidgetRefreshTarget(global, global, powerTapSigs, errorSigs)
+        )
+        assertEquals(
+            WidgetRefreshTarget.Specific(setOf(1)),
+            computeWidgetRefreshTarget(global, global, errorSigs, powerTapSigs)
+        )
+    }
+
+    @Test fun statefulAcAndBindingChangesTargetOnlyAffectedWidgetsWhileCounterOnlySkipsRefresh() {
+        val ac1 = ac().copy(id = "ac_living", name = "Living AC", acProtocolId = 670)
+        val ac2 = ac().copy(id = "ac_bed", name = "Bedroom AC", acProtocolId = 670)
+        val tvProfile = tv()
+        val configs = mapOf(
+            10 to WidgetConfiguration(WidgetKind.STATUS, ac1.id, listOf(WidgetShortcut(ac1.id, WidgetCommands.POWER))),
+            11 to WidgetConfiguration(WidgetKind.SINGLE, ac1.id, listOf(WidgetShortcut(ac1.id, WidgetCommands.PREFIX + AcAction.TEMP_UP.name))),
+            12 to WidgetConfiguration(WidgetKind.PANEL, shortcuts = listOf(WidgetShortcut(ac1.id, WidgetCommands.POWER), WidgetShortcut(tvProfile.id, power.id))),
+            13 to WidgetConfiguration(WidgetKind.STATUS, ac2.id, listOf(WidgetShortcut(ac2.id, WidgetCommands.POWER))),
+            14 to WidgetConfiguration(WidgetKind.SINGLE, tvProfile.id, listOf(WidgetShortcut(tvProfile.id, power.id)))
+        )
+        val commands = mapOf(
+            ac1.id to WidgetCommands.choices(ac1),
+            ac2.id to WidgetCommands.choices(ac2),
+            tvProfile.id to WidgetCommands.choices(tvProfile)
+        )
+        val base = WidgetSnapshot(
+            loaded = true,
+            profiles = listOf(ac1, ac2, tvProfile),
+            configurations = configs,
+            commands = commands,
+            evaluatedAtEpochMs = 1_777_669_200_000L
+        )
+        val global = widgetGlobalVisualState(base)
+        fun signatures(snapshot: WidgetSnapshot) =
+            configs.keys.mapNotNull { id -> widgetRenderedSignature(id, snapshot, null)?.let { id to it } }.toMap()
+
+        val baseSigs = signatures(base)
+
+        // 1) Counter-only toggle on AC1 does not change any visible widget state.
+        val counterOnly = base.copy(
+            profiles = listOf(ac1.copy(acSettings = ac1.acSettings.copy(counter = 1)), ac2, tvProfile)
+        )
+        assertEquals(
+            WidgetRefreshTarget.None,
+            computeWidgetRefreshTarget(global, global, baseSigs, signatures(counterOnly))
+        )
+
+        // 2) Visible AC1 temperature change targets only AC1 widgets (10, 11, 12), leaving AC2 (13) and TV (14) untouched.
+        val tempChanged = base.copy(
+            profiles = listOf(ac1.copy(acSettings = ac1.acSettings.copy(temperature = 27)), ac2, tvProfile)
+        )
+        val tempChangedSigs = signatures(tempChanged)
+        assertEquals(
+            WidgetRefreshTarget.Specific(setOf(10, 11, 12)),
+            computeWidgetRefreshTarget(global, global, baseSigs, tempChangedSigs)
+        )
+
+        // 3) Deleting AC1 invalidates only widgets referencing AC1 while other profiles still exist.
+        val ac1Deleted = tempChanged.copy(profiles = listOf(ac2, tvProfile))
+        assertEquals(
+            WidgetRefreshTarget.Specific(setOf(10, 11, 12)),
+            computeWidgetRefreshTarget(global, global, tempChangedSigs, signatures(ac1Deleted))
+        )
+
+        // 4) Global appearance/mode change triggers WidgetRefreshTarget.All.
+        val darkGlobal = widgetGlobalVisualState(base.copy(colorMode = AppColorMode.DARK))
+        assertEquals(
+            WidgetRefreshTarget.All,
+            computeWidgetRefreshTarget(global, darkGlobal, baseSigs, baseSigs)
+        )
+    }
 }
