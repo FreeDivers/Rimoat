@@ -145,6 +145,7 @@ class RemoteListSwipeRoborazziTest {
         compose.waitForIdle()
         compose.onNodeWithTag("home_filter_parent_category").performClick()
         compose.waitForIdle()
+        compose.onAllNodesWithText(app.getString(R.string.screen_category_ac)).assertCountEquals(0)
         compose.onNodeWithText(app.getString(R.string.screen_category_tv)).performClick()
         compose.waitUntil(5_000) { vm.home.filteredRemotes.value.map { it.id } == listOf(tv.id) }
         compose.onNodeWithText(tv.name).assertIsDisplayed()
@@ -152,9 +153,9 @@ class RemoteListSwipeRoborazziTest {
         capture("tv_after")
         compose.onNodeWithTag("home_filter_menu_button").performClick()
         compose.waitForIdle()
-        compose.onNodeWithTag("home_filter_parent_category").performClick()
+        compose.onNodeWithTag("home_filter_parent_room").performClick()
         compose.waitForIdle()
-        compose.onNodeWithText(app.getString(R.string.screen_category_ac)).performClick()
+        compose.onNodeWithText("卧室").performClick()
         compose.waitUntil(5_000) { vm.home.filteredRemotes.value.isEmpty() }
         compose.onNodeWithText(app.getString(R.string.screen_filter_empty)).assertIsDisplayed()
         capture("empty_ac_after")

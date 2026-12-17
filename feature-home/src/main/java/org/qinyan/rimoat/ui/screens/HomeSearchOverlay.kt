@@ -228,15 +228,10 @@ internal fun HomeSearchSession.SearchOverlay(
         {
             ProvideExpressiveCanvas {
                 val selectedSearchFilters by viewModel.selectedSearchFilters.collectAsStateWithLifecycle()
-                val availableApplianceTypes by viewModel.availableSearchApplianceTypes.collectAsStateWithLifecycle()
-                val selectedApplianceTypes by viewModel.selectedSearchApplianceTypes.collectAsStateWithLifecycle()
                 HomeSearchFilterChipsRow(
                     selectedFilters = selectedSearchFilters,
                     onToggleFilter = viewModel::toggleSearchFilter,
-                    inline = true,
-                    availableApplianceTypes = availableApplianceTypes,
-                    selectedApplianceTypes = selectedApplianceTypes,
-                    onToggleApplianceType = viewModel::toggleSearchApplianceType
+                    inline = true
                 )
             }
         }
@@ -339,8 +334,6 @@ internal fun HomeSearchSession.SearchOverlay(
                 val brandSearchResults by viewModel.brandSearchResults.collectAsStateWithLifecycle()
                 val catalogModelSearchResults by viewModel.catalogModelSearchResults.collectAsStateWithLifecycle()
                 val selectedSearchFilters by viewModel.selectedSearchFilters.collectAsStateWithLifecycle()
-                val availableSearchApplianceTypes by viewModel.availableSearchApplianceTypes.collectAsStateWithLifecycle()
-                val selectedSearchApplianceTypes by viewModel.selectedSearchApplianceTypes.collectAsStateWithLifecycle()
                 val activeSearchRoom by viewModel.activeSearchRoom.collectAsStateWithLifecycle()
                 val activeRoomRemotes by viewModel.activeRoomRemotes.collectAsStateWithLifecycle()
                 val hardwareState by viewModel.homeHardwareState.collectAsStateWithLifecycle()
@@ -351,7 +344,6 @@ internal fun HomeSearchSession.SearchOverlay(
                     searchResults.isEmpty() &&
                     searchQuery.isBlank() &&
                     selectedSearchFilters.isEmpty() &&
-                    selectedSearchApplianceTypes.isEmpty() &&
                     allRemotes.isNotEmpty()
                 ) {
                     defaultSearchRemotes
@@ -423,9 +415,6 @@ internal fun HomeSearchSession.SearchOverlay(
                                     dialogFocusManager.clearFocus(force = true)
                                 }
                             },
-                            availableApplianceTypes = availableSearchApplianceTypes,
-                            selectedApplianceTypes = selectedSearchApplianceTypes,
-                            onToggleApplianceType = viewModel::toggleSearchApplianceType,
                             learningHardwareReady = hardwareState.receive.isLearningHardwareReady
                         )
                     }

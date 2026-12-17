@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -72,13 +71,11 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import org.qinyan.rimoat.data.ApplianceType
 import org.qinyan.rimoat.data.DeviceCategory
-import org.qinyan.rimoat.i18n.homeLabelRes
 import org.qinyan.rimoat.ui.components.ActionTooltip
 import org.qinyan.rimoat.ui.components.ExpressiveDropdownMenuGroup
 import org.qinyan.rimoat.ui.components.ExpressiveDropdownMenuPopup
 import org.qinyan.rimoat.ui.components.ExpressiveMenuItem
 import org.qinyan.rimoat.ui.components.ExpressiveSelectableMenuItem
-import org.qinyan.rimoat.ui.components.getCategoryIcon
 import org.qinyan.rimoat.ui.learning.label
 import org.qinyan.rimoat.ui.motion.AppMotion
 
@@ -215,13 +212,14 @@ internal fun HomeFilterCascadingMenuButton(
     onSetRecentFirst: (Boolean) -> Unit,
     onResetFilters: () -> Unit,
     selectedApplianceType: ApplianceType? = null,
-    specificApplianceTypesByCategory: Map<DeviceCategory, List<ApplianceType>> = emptyMap(),
-    onSelectApplianceType: (ApplianceType?) -> Unit = {},
+    availableApplianceTypes: List<ApplianceType> = emptyList(),
+    onSelectApplianceType: (ApplianceType?) -> Unit = { type -> onSelectCategory(type?.category) },
     modifier: Modifier = Modifier
 ) {
     val effectsSpec = AppMotion.current.defaultEffectsSpec<Color>()
     val hasRooms = rooms.isNotEmpty()
-    val isFiltered = recentFirst || selectedCategory != null || selectedApplianceType != null || selectedRoom != null
+    val effectiveSelectedType = selectedApplianceType ?: selectedCategory?.let(ApplianceType::fromCategory)
+    val isFiltered = recentFirst || effectiveSelectedType != null || selectedRoom != null
     val filterLabel = stringResource(R.string.home_filter_and_sort)
     val sortModeLabel = stringResource(R.string.home_sort_mode)
     val roomLabel = stringResource(R.string.screen_room)
@@ -229,10 +227,7 @@ internal fun HomeFilterCascadingMenuButton(
     val applianceTypeLabel = stringResource(R.string.screen_appliance_type)
     val sortValueLabel = stringResource(if (recentFirst) R.string.screen_recent else R.string.screen_default_sort)
     val roomValueLabel = selectedRoom ?: allRoomsLabel
-    val categoryValueLabel = selectedApplianceType?.label() ?: stringResource(
-        homeCategoryOptions.firstOrNull { it.category == selectedCategory }?.labelRes
-            ?: R.string.screen_category_all
-    )
+    val categoryValueLabel = effectiveSelectedType?.label() ?: stringResource(R.string.screen_category_all)
     val stateSummary = if (hasRooms) {
         stringResource(
             R.string.home_filter_state_summary_with_room,
@@ -294,10 +289,10 @@ internal fun HomeFilterCascadingMenuButton(
         (availableVisualWidth * 0.52f).coerceAtLeast(148.dp)
     }
 
-    val liveCategoryOptions = remember(specificApplianceTypesByCategory, selectedApplianceType) {
+    val liveCategoryOptions = remember(availableApplianceTypes, effectiveSelectedType) {
         buildHomeApplianceFilterOptions(
-            specificApplianceTypesByCategory = specificApplianceTypesByCategory,
-            selectedApplianceType = selectedApplianceType
+            availableApplianceTypes = availableApplianceTypes,
+            selectedApplianceType = effectiveSelectedType
         )
     }
     var latchedIsFiltered by remember { mutableStateOf(isFiltered) }
@@ -373,8 +368,8 @@ internal fun HomeFilterCascadingMenuButton(
                         when (option) {
                             HomeApplianceFilterOption.All -> {
                                 ExpressiveSelectableMenuItem(
-                                    selected = selectedCategory == null && selectedApplianceType == null,
-                                    onClick = { onSelectCategory(null) },
+                                    selected = effectiveSelectedType == null,
+                                    onClick = { onSelectApplianceType(null) },
                                     text = {
                                         Text(
                                             text = stringResource(R.string.screen_category_all),
@@ -387,53 +382,20 @@ internal fun HomeFilterCascadingMenuButton(
                                     modifier = Modifier.testTag("home_filter_category_all")
                                 )
                             }
-                            is HomeApplianceFilterOption.BroadCategory -> {
+                            is HomeApplianceFilterOption.Type -> {
                                 ExpressiveSelectableMenuItem(
-                                    selected = selectedCategory == option.category && selectedApplianceType == null,
-                                    onClick = { onSelectCategory(option.category) },
-                                    text = {
-                                        Text(
-                                            text = stringResource(option.category.homeLabelRes),
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    },
-                                    index = index,
-                                    count = categoryOptions.size,
-                                    modifier = Modifier.testTag("home_filter_category_${option.category.name.lowercase()}")
-                                )
-                            }
-                            is HomeApplianceFilterOption.SpecificType -> {
-                                val subtypeLabel = option.applianceType.label()
-                                val parentCategoryLabel = stringResource(option.applianceType.category.homeLabelRes)
-                                val subtypeDescription = stringResource(
-                                    R.string.home_filter_subtype_under_category,
-                                    subtypeLabel,
-                                    parentCategoryLabel
-                                )
-                                ExpressiveSelectableMenuItem(
-                                    selected = selectedApplianceType == option.applianceType,
+                                    selected = effectiveSelectedType == option.applianceType,
                                     onClick = { onSelectApplianceType(option.applianceType) },
                                     text = {
                                         Text(
-                                            text = subtypeLabel,
+                                            text = option.applianceType.label(),
                                             maxLines = 2,
                                             overflow = TextOverflow.Ellipsis
                                         )
                                     },
-                                    leadingIcon = {
-                                        Icon(
-                                            imageVector = getCategoryIcon(option.applianceType.catalogCode),
-                                            contentDescription = null,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    },
-                                    contentPadding = PaddingValues(start = 24.dp, end = 12.dp),
                                     index = index,
                                     count = categoryOptions.size,
-                                    modifier = Modifier
-                                        .testTag("home_filter_appliance_${option.applianceType.catalogCode}")
-                                        .semantics { contentDescription = subtypeDescription }
+                                    modifier = Modifier.testTag("home_filter_appliance_${option.applianceType.catalogCode}")
                                 )
                             }
                         }

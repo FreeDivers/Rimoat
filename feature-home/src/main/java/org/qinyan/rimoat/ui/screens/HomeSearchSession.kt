@@ -165,9 +165,7 @@ internal fun clearSearchSession(viewModel: RemoteListViewModel, textFieldState: 
     if (viewModel.searchQuery.value.isNotEmpty()) {
         viewModel.setSearchQuery("")
     }
-    if (viewModel.selectedSearchFilters.value.isNotEmpty() ||
-        viewModel.selectedSearchApplianceTypes.value.isNotEmpty()
-    ) {
+    if (viewModel.selectedSearchFilters.value.isNotEmpty()) {
         viewModel.clearSearchFilters()
     }
     if (viewModel.activeSearchRoom.value != null) {

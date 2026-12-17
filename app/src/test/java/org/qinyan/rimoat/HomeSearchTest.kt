@@ -565,24 +565,34 @@ class HomeSearchTest {
         assertEquals(ApplianceType.AUDIO, unknownPrefix.effectiveApplianceType())
 
         val options = buildHomeApplianceFilterOptions(
-            specificApplianceTypesByCategory = mapOf(
-                DeviceCategory.TV to listOf(ApplianceType.SET_TOP_BOX),
-                DeviceCategory.CUSTOM to listOf(ApplianceType.CAMERA)
-            )
+            availableApplianceTypes = listOf(ApplianceType.TV, ApplianceType.SET_TOP_BOX, ApplianceType.CAMERA)
         )
         assertEquals(
             listOf(
                 HomeApplianceFilterOption.All,
-                HomeApplianceFilterOption.BroadCategory(DeviceCategory.TV),
-                HomeApplianceFilterOption.SpecificType(ApplianceType.SET_TOP_BOX),
-                HomeApplianceFilterOption.BroadCategory(DeviceCategory.AC),
-                HomeApplianceFilterOption.BroadCategory(DeviceCategory.FAN),
-                HomeApplianceFilterOption.BroadCategory(DeviceCategory.PROJECTOR),
-                HomeApplianceFilterOption.BroadCategory(DeviceCategory.AUDIO),
-                HomeApplianceFilterOption.BroadCategory(DeviceCategory.CUSTOM),
-                HomeApplianceFilterOption.SpecificType(ApplianceType.CAMERA)
+                HomeApplianceFilterOption.Type(ApplianceType.TV),
+                HomeApplianceFilterOption.Type(ApplianceType.SET_TOP_BOX),
+                HomeApplianceFilterOption.Type(ApplianceType.CAMERA)
             ),
             options
+        )
+        assertEquals(
+            listOf(
+                HomeApplianceFilterOption.All,
+                HomeApplianceFilterOption.Type(ApplianceType.STREAMING_BOX)
+            ),
+            buildHomeApplianceFilterOptions(listOf(ApplianceType.STREAMING_BOX))
+        )
+        assertEquals(
+            listOf(
+                HomeApplianceFilterOption.All,
+                HomeApplianceFilterOption.Type(ApplianceType.TV),
+                HomeApplianceFilterOption.Type(ApplianceType.STREAMING_BOX)
+            ),
+            buildHomeApplianceFilterOptions(
+                availableApplianceTypes = listOf(ApplianceType.TV),
+                selectedApplianceType = ApplianceType.STREAMING_BOX
+            )
         )
     }
 
@@ -662,8 +672,7 @@ class HomeSearchTest {
             val collectors = listOf(
                 backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.filteredRemotes.collect {} },
                 backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.searchResults.collect {} },
-                backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.availableSpecificApplianceTypes.collect {} },
-                backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.availableSearchApplianceTypes.collect {} }
+                backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.availableApplianceTypes.collect {} }
             )
             runCurrent()
 
@@ -694,17 +703,15 @@ class HomeSearchTest {
             )
             runCurrent()
 
-            // Only actually existing specific subtypes are exposed under their broad categories.
+            // Only actually added appliance types are exposed in the filter menu.
             assertEquals(
-                mapOf(
-                    DeviceCategory.TV to listOf(ApplianceType.SET_TOP_BOX),
-                    DeviceCategory.CUSTOM to listOf(ApplianceType.CAMERA)
+                listOf(
+                    ApplianceType.TV,
+                    ApplianceType.SET_TOP_BOX,
+                    ApplianceType.CAMERA,
+                    ApplianceType.CUSTOM
                 ),
-                vm.availableSpecificApplianceTypes.first { it.size == 2 }
-            )
-            assertEquals(
-                listOf(ApplianceType.SET_TOP_BOX, ApplianceType.CAMERA),
-                vm.availableSearchApplianceTypes.first { it.size == 2 }
+                vm.availableApplianceTypes.first { it.size == 4 }
             )
 
             // Searching "机顶盒" hits renamed "客厅盒子" and legacy sourceRemoteId STB once each, excluding same-room TV.
@@ -768,14 +775,22 @@ class HomeSearchTest {
                 vm.filteredRemotes.first { it.size == 2 }.map(RemoteProfile::id)
             )
 
-            // Selecting broad TV category restores both TV and STBs.
-            vm.selectCategory(DeviceCategory.TV)
+            // Selecting TV appliance type isolates TV from set-top boxes.
+            vm.selectApplianceType(ApplianceType.TV)
+            runCurrent()
+            assertEquals(ApplianceType.TV, vm.selectedApplianceType.value)
+            assertEquals(DeviceCategory.TV, vm.selectedCategory.value)
+            assertEquals(
+                listOf("tv_living"),
+                vm.filteredRemotes.first { it.map(RemoteProfile::id) == listOf("tv_living") }.map(RemoteProfile::id)
+            )
+
+            // Clearing appliance type restores all 5 remotes.
+            vm.selectApplianceType(null)
             runCurrent()
             assertNull(vm.selectedApplianceType.value)
-            assertEquals(
-                listOf("stb_bed", "tv_living", "stb_living"),
-                vm.filteredRemotes.first { it.size == 3 }.map(RemoteProfile::id)
-            )
+            assertNull(vm.selectedCategory.value)
+            assertEquals(5, vm.filteredRemotes.first { it.size == 5 }.size)
 
             // Camera subtype isolates camera from empty-type custom remote in the same room.
             vm.selectRoom("书房")
@@ -901,23 +916,14 @@ class HomeSearchTest {
             vm.setRecentFirst(false)
             runCurrent()
 
-            // Multi-select specific appliance type chips in search and clear conditions.
+            // Search scope filter chips only cover Remotes, Rooms, and Brands, and clear cleanly.
             vm.setSearchQuery("")
-            vm.toggleSearchApplianceType(ApplianceType.SET_TOP_BOX)
+            vm.toggleSearchFilter(HomeSearchFilter.REMOTES)
             runCurrent()
-            assertEquals(
-                listOf("dup_fav_stb", "dup_reg_stb"),
-                vm.searchResults.first { it.map(RemoteProfile::id) == listOf("dup_fav_stb", "dup_reg_stb") }.map(RemoteProfile::id)
-            )
-            vm.toggleSearchApplianceType(ApplianceType.CAMERA)
-            runCurrent()
-            assertEquals(
-                listOf("dup_fav_stb", "dup_reg_stb", "cam_1"),
-                vm.searchResults.first { it.size == 3 }.map(RemoteProfile::id)
-            )
+            assertEquals(setOf(HomeSearchFilter.REMOTES), vm.selectedSearchFilters.value)
+            assertEquals(4, vm.searchResults.first { it.size == 4 }.size)
             vm.clearSearch()
             runCurrent()
-            assertTrue(vm.selectedSearchApplianceTypes.value.isEmpty())
             assertTrue(vm.selectedSearchFilters.value.isEmpty())
             assertEquals(4, vm.searchResults.first { it.size == 4 }.size)
 
@@ -1010,12 +1016,19 @@ class HomeSearchTest {
                 vm.searchResults.first { it.size == 2 }.map(RemoteProfile::id)
             )
 
-            // ensureVisibleForCreatedRemote clears conflicting specific type filter.
+            // ensureVisibleForCreatedRemote clears conflicting appliance type filter back to All.
             vm.selectApplianceType(ApplianceType.SET_TOP_BOX)
             vm.ensureVisibleForCreatedRemote(
                 RemoteProfile(id = "new_tv", name = "New TV", category = DeviceCategory.TV, applianceType = ApplianceType.TV)
             )
             assertNull(vm.selectedApplianceType.value)
+            assertNull(vm.selectedCategory.value)
+
+            vm.selectApplianceType(ApplianceType.SET_TOP_BOX)
+            vm.ensureVisibleForCreatedRemote(
+                RemoteProfile(id = "new_stb", name = "New STB", category = DeviceCategory.TV, applianceType = ApplianceType.SET_TOP_BOX)
+            )
+            assertEquals(ApplianceType.SET_TOP_BOX, vm.selectedApplianceType.value)
             assertEquals(DeviceCategory.TV, vm.selectedCategory.value)
 
             vm.selectApplianceType(ApplianceType.SET_TOP_BOX)

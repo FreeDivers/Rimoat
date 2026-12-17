@@ -1,4 +1,0 @@
-<resources>
-    <string name="home_filter_subtype_under_category">%2$s下的%1$s</string>
-    <string name="home_search_chip_appliance_type_desc">按%1$s筛选</string>
-</resources>

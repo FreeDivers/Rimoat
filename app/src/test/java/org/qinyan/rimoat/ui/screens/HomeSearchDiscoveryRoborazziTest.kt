@@ -41,6 +41,7 @@ import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.ViewModelStore
 import java.util.Locale
+import kotlin.math.abs
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.LosslessWebPImageIoFormat
 import com.github.takahirom.roborazzi.RoborazziOptions
@@ -573,17 +574,36 @@ class HomeSearchDiscoveryRoborazziTest {
             homeVm.filteredRemotes.value.size == 4
         }
 
-        // 1. Home cascading menu exposes only actually existing specific types under broad categories.
+        // 1. Home cascading menu exposes ONLY actually added appliance types, flat without icons.
         compose.onNodeWithTag("home_filter_menu_button").performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("home_filter_parent_category").performClick()
         compose.waitForIdle()
+        compose.onNodeWithTag("home_filter_category_all").assertIsDisplayed()
+        compose.onNodeWithTag("home_filter_appliance_tv").assertIsDisplayed()
         compose.onNodeWithTag("home_filter_appliance_stb").assertIsDisplayed()
         compose.onNodeWithTag("home_filter_appliance_cam").assertIsDisplayed()
+        compose.onNodeWithTag("home_filter_appliance_custom").assertIsDisplayed()
+        compose.onAllNodesWithTag("home_filter_appliance_air").assertCountEquals(0)
+        compose.onAllNodesWithTag("home_filter_appliance_fan").assertCountEquals(0)
+        compose.onAllNodesWithTag("home_filter_appliance_pjt").assertCountEquals(0)
+        compose.onAllNodesWithTag("home_filter_appliance_amp").assertCountEquals(0)
         compose.onAllNodesWithTag("home_filter_appliance_dvd").assertCountEquals(0)
         compose.onAllNodesWithTag("home_filter_appliance_ipt").assertCountEquals(0)
         compose.onAllNodesWithTag("home_filter_appliance_box").assertCountEquals(0)
         compose.onAllNodesWithTag("home_filter_appliance_light").assertCountEquals(0)
+        val tvLabelLeft = compose.onNode(
+            hasText(app.getString(R.string.screen_category_tv)) and hasAnyAncestor(hasTestTag("home_filter_appliance_tv")),
+            useUnmergedTree = true
+        ).fetchSemanticsNode().boundsInRoot.left
+        val stbLabelLeft = compose.onNode(
+            hasText(app.getString(R.string.screen_category_set_top_box)) and hasAnyAncestor(hasTestTag("home_filter_appliance_stb")),
+            useUnmergedTree = true
+        ).fetchSemanticsNode().boundsInRoot.left
+        assertTrue(
+            "Expected flat icon-free alignment between TV and STB filter items (tvLeft=$tvLabelLeft, stbLeft=$stbLabelLeft)",
+            abs(tvLabelLeft - stbLabelLeft) <= 1f
+        )
         capture("appliance_filter_menu")
 
         // Select SET_TOP_BOX -> isolates from same-room TV and shows clean subtitle without U+00B7.
@@ -633,12 +653,17 @@ class HomeSearchDiscoveryRoborazziTest {
                 homeVm.filteredRemotes.value.size == 4
         }
 
-        // 2. Full-screen search: searching "机顶盒" and "客厅盒子" each hit once, excluding same-room TV.
+        // 2. Full-screen search: chips only keep Remotes, Rooms, and Brands (no appliance type chips),
+        // while typing "机顶盒" or "客厅盒子" still hits once and excludes same-room TV.
         compose.onNodeWithTag("home_search_collapsed_input").performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("home_search_expanded_input").assertIsFocused()
-        compose.onNodeWithTag("home_search_chip_appliance_stb").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithTag("home_search_chip_appliance_cam").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("home_search_chip_remotes").assertIsDisplayed()
+        compose.onNodeWithTag("home_search_chip_rooms").assertIsDisplayed()
+        compose.onNodeWithTag("home_search_chip_brands").assertIsDisplayed()
+        compose.onAllNodesWithTag("home_search_chip_appliance_stb").assertCountEquals(0)
+        compose.onAllNodesWithTag("home_search_chip_appliance_cam").assertCountEquals(0)
+        compose.onAllNodesWithTag("home_search_chip_appliance_box").assertCountEquals(0)
 
         compose.onNodeWithTag("home_search_expanded_input").performTextInput("机顶盒")
         compose.waitUntil(5_000) {
@@ -657,36 +682,23 @@ class HomeSearchDiscoveryRoborazziTest {
         }
         compose.onAllNodes(hasText("客厅盒子") and hasAnyAncestor(hasTestTag("home_search_results"))).assertCountEquals(1)
 
-        // Clear query and click specific appliance type chips in search.
+        // Clear query and select the Remotes scope chip; only the three core chips are shown.
         compose.onNodeWithTag("home_search_expanded_input").performTextClearance()
-        compose.onNodeWithTag("home_search_chip_appliance_stb").performScrollTo().performClick()
+        compose.onNodeWithTag("home_search_chip_remotes").performClick()
         compose.waitUntil(5_000) {
             Shadows.shadowOf(Looper.getMainLooper()).idle()
-            homeVm.selectedSearchApplianceTypes.value == setOf(ApplianceType.SET_TOP_BOX) &&
-                homeVm.searchResults.value.map { it.id } == listOf("stb_1")
+            homeVm.selectedSearchFilters.value == setOf(org.qinyan.rimoat.ui.viewmodel.HomeSearchFilter.REMOTES) &&
+                homeVm.searchResults.value.size == 4
         }
-        compose.onNodeWithTag("home_search_chip_appliance_stb").assertIsSelected()
-        compose.onAllNodes(hasText("客厅电视") and hasAnyAncestor(hasTestTag("home_search_results"))).assertCountEquals(0)
+        compose.onNodeWithTag("home_search_chip_remotes").assertIsSelected()
         capture("search_chip_set_top_box")
-
-        // Switch chip to Camera -> isolates camera from empty-type custom remote.
-        compose.onNodeWithTag("home_search_chip_appliance_stb").performScrollTo().performClick()
-        compose.onNodeWithTag("home_search_chip_appliance_cam").performScrollTo().performClick()
-        compose.waitUntil(5_000) {
-            Shadows.shadowOf(Looper.getMainLooper()).idle()
-            homeVm.selectedSearchApplianceTypes.value == setOf(ApplianceType.CAMERA) &&
-                homeVm.searchResults.value.map { it.id } == listOf("cam_1")
-        }
-        compose.onAllNodes(hasText("书房快门") and hasAnyAncestor(hasTestTag("home_search_results"))).assertCountEquals(1)
-        compose.onAllNodes(hasText("书房万能") and hasAnyAncestor(hasTestTag("home_search_results"))).assertCountEquals(0)
 
         // Close search via back button -> clears query & chips, restores focus cleanly, preserves saved names.
         compose.onNodeWithContentDescription(app.getString(R.string.screen_back)).performClick()
         compose.waitUntil(5_000) {
             Shadows.shadowOf(Looper.getMainLooper()).idle()
             homeVm.searchQuery.value.isEmpty() &&
-                homeVm.selectedSearchFilters.value.isEmpty() &&
-                homeVm.selectedSearchApplianceTypes.value.isEmpty()
+                homeVm.selectedSearchFilters.value.isEmpty()
         }
         compose.waitForIdle()
         compose.onAllNodesWithTag("home_search_expanded_input").assertCountEquals(0)
@@ -768,15 +780,17 @@ class HomeSearchDiscoveryRoborazziTest {
             homeVm.searchResults.value.map { it.id } == listOf("stb_1")
         }
 
-        // Switch live locale to English: Chinese type label stops matching, English label and chips match.
+        // Switch live locale to English: Chinese type label stops matching, English label matches,
+        // and search chips stay restricted to Remotes, Rooms, and Brands.
         compose.runOnIdle { currentLocale = Locale.ENGLISH }
         compose.waitUntil(5_000) {
             Shadows.shadowOf(Looper.getMainLooper()).idle()
             homeVm.searchQuery.value == "机顶盒" && homeVm.searchResults.value.isEmpty()
         }
-        compose.onNode(hasText("Set-top box") and hasAnyAncestor(hasTestTag("home_search_filter_chips")))
-            .performScrollTo()
-            .assertIsDisplayed()
+        compose.onNode(hasText("Remotes") and hasAnyAncestor(hasTestTag("home_search_filter_chips"))).assertIsDisplayed()
+        compose.onNode(hasText("Rooms") and hasAnyAncestor(hasTestTag("home_search_filter_chips"))).assertIsDisplayed()
+        compose.onNode(hasText("Brands") and hasAnyAncestor(hasTestTag("home_search_filter_chips"))).assertIsDisplayed()
+        compose.onAllNodes(hasText("Set-top box") and hasAnyAncestor(hasTestTag("home_search_filter_chips"))).assertCountEquals(0)
         compose.onNodeWithTag("home_search_expanded_input").performTextClearance()
         compose.onNodeWithTag("home_search_expanded_input").performTextInput("Set-top box")
         compose.waitUntil(5_000) {
@@ -785,22 +799,14 @@ class HomeSearchDiscoveryRoborazziTest {
         }
         compose.onAllNodes(hasText("客厅盒子") and hasAnyAncestor(hasTestTag("home_search_results"))).assertCountEquals(1)
 
-        // Tap English specific type chip and then close search via localized Back button.
-        compose.onNodeWithTag("home_search_expanded_input").performTextClearance()
-        compose.onNode(hasText("Set-top box") and hasAnyAncestor(hasTestTag("home_search_filter_chips")))
-            .performScrollTo()
-            .performClick()
-        compose.waitUntil(5_000) {
-            Shadows.shadowOf(Looper.getMainLooper()).idle()
-            homeVm.searchResults.value.map { it.id } == listOf("stb_1")
-        }
+        // Close search via localized Back button.
         val englishContext = app.createConfigurationContext(
             Configuration(app.resources.configuration).apply { setLocale(Locale.ENGLISH) }
         )
         compose.onNodeWithContentDescription(englishContext.getString(R.string.screen_back)).performClick()
         compose.waitUntil(5_000) {
             Shadows.shadowOf(Looper.getMainLooper()).idle()
-            homeVm.searchQuery.value.isEmpty() && homeVm.selectedSearchApplianceTypes.value.isEmpty()
+            homeVm.searchQuery.value.isEmpty() && homeVm.selectedSearchFilters.value.isEmpty()
         }
         compose.waitForIdle()
         compose.onNodeWithTag("home_search_collapsed_input").assertIsNotFocused()
@@ -854,22 +860,29 @@ class HomeSearchDiscoveryRoborazziTest {
         }
         assertEquals(2f, app.resources.configuration.fontScale, 0f)
 
-        // Open cascading filter menu at 200% font scale and verify specific subtype selection.
+        // Open cascading filter menu at 200% font scale: only added types appear, without icons.
         compose.onNodeWithTag("home_filter_menu_button").performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("home_filter_parent_category").performClick()
         compose.waitForIdle()
+        compose.onNodeWithTag("home_filter_category_all").assertIsDisplayed()
+        compose.onNodeWithTag("home_filter_appliance_tv").performScrollTo().assertIsDisplayed()
         compose.onNodeWithTag("home_filter_appliance_stb").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("home_filter_appliance_box").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("home_filter_appliance_cam").performScrollTo().assertIsDisplayed()
+        compose.onAllNodesWithTag("home_filter_appliance_air").assertCountEquals(0)
+        compose.onAllNodesWithTag("home_filter_appliance_fan").assertCountEquals(0)
+        compose.onAllNodesWithTag("home_filter_appliance_custom").assertCountEquals(0)
         capture("large_font_filter_menu")
 
-        compose.onNodeWithTag("home_filter_appliance_stb").performClick()
+        compose.onNodeWithTag("home_filter_appliance_stb").performScrollTo().performClick()
         compose.waitUntil(5_000) {
             Shadows.shadowOf(Looper.getMainLooper()).idle()
             homeVm.filteredRemotes.value.map { it.id } == listOf("stb_1")
         }
         compose.onNodeWithText("客厅盒子").assertIsDisplayed()
 
-        // Reset filters and open full-screen search at 200% font scale.
+        // Reset filters and open full-screen search at 200% font scale: only Remotes/Rooms/Brands chips exist.
         compose.onNodeWithTag("home_filter_menu_button").performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("home_filter_reset_item").performClick()
@@ -880,14 +893,18 @@ class HomeSearchDiscoveryRoborazziTest {
 
         compose.onNodeWithTag("home_search_collapsed_input").performClick()
         compose.waitForIdle()
-        compose.onNodeWithTag("home_search_chip_appliance_stb").performScrollTo().performClick()
+        compose.onAllNodesWithTag("home_search_chip_appliance_box").assertCountEquals(0)
+        compose.onAllNodesWithTag("home_search_chip_appliance_stb").assertCountEquals(0)
+        compose.onAllNodesWithTag("home_search_chip_appliance_cam").assertCountEquals(0)
+        compose.onNodeWithTag("home_search_chip_remotes").performScrollTo().performClick()
         compose.waitUntil(5_000) {
             Shadows.shadowOf(Looper.getMainLooper()).idle()
-            homeVm.selectedSearchApplianceTypes.value == setOf(ApplianceType.SET_TOP_BOX) &&
-                homeVm.searchResults.value.map { it.id } == listOf("stb_1")
+            homeVm.selectedSearchFilters.value == setOf(org.qinyan.rimoat.ui.viewmodel.HomeSearchFilter.REMOTES) &&
+                homeVm.searchResults.value.size == 4
         }
-        compose.onNodeWithTag("home_search_chip_appliance_stb").assertIsSelected()
-        compose.onAllNodes(hasText("客厅盒子") and hasAnyAncestor(hasTestTag("home_search_results"))).assertCountEquals(1)
+        compose.onNodeWithTag("home_search_chip_remotes").assertIsSelected()
+        compose.onNodeWithTag("home_search_chip_rooms").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("home_search_chip_brands").performScrollTo().assertIsDisplayed()
         capture("large_font_search_chips")
 
         assertTrue(homeVm.allRemotes.value.first { it.id == "stb_1" }.name == "客厅盒子")

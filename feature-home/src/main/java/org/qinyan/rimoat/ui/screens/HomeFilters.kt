@@ -106,34 +106,23 @@ internal val remoteCategoryFilters = homeCategoryOptions.map { it.category }
 @androidx.annotation.VisibleForTesting
 sealed interface HomeApplianceFilterOption {
     data object All : HomeApplianceFilterOption
-    data class BroadCategory(val category: DeviceCategory) : HomeApplianceFilterOption
-    data class SpecificType(val applianceType: ApplianceType) : HomeApplianceFilterOption
+    data class Type(val applianceType: ApplianceType) : HomeApplianceFilterOption
 }
 
 @androidx.annotation.VisibleForTesting
 fun buildHomeApplianceFilterOptions(
-    specificApplianceTypesByCategory: Map<DeviceCategory, List<ApplianceType>>,
+    availableApplianceTypes: List<ApplianceType>,
     selectedApplianceType: ApplianceType? = null
 ): List<HomeApplianceFilterOption> = buildList {
     add(HomeApplianceFilterOption.All)
-    homeCategoryOptions.forEach { option ->
-        val category = option.category ?: return@forEach
-        add(HomeApplianceFilterOption.BroadCategory(category))
-        val subtypes = buildList {
-            specificApplianceTypesByCategory[category].orEmpty()
-                .filter { it.isSpecificSubtype && it.category == category }
-                .forEach(::add)
-            if (selectedApplianceType != null &&
-                selectedApplianceType.isSpecificSubtype &&
-                selectedApplianceType.category == category &&
-                selectedApplianceType !in this
-            ) {
-                add(selectedApplianceType)
-            }
-        }.distinct().sortedBy { it.ordinal }
-        subtypes.forEach { subtype ->
-            add(HomeApplianceFilterOption.SpecificType(subtype))
+    val types = buildList {
+        availableApplianceTypes.forEach { if (it !in this) add(it) }
+        if (selectedApplianceType != null && selectedApplianceType !in this) {
+            add(selectedApplianceType)
         }
+    }.sortedBy { it.ordinal }
+    types.forEach { type ->
+        add(HomeApplianceFilterOption.Type(type))
     }
 }
 
@@ -222,8 +211,8 @@ fun HomeBottomFloatingToolbar(
     onSearchBoundsChanged: (IntRect) -> Unit = {},
     onSearchMetricsChanged: (CollapsedSearchMetrics) -> Unit = {},
     selectedApplianceType: ApplianceType? = null,
-    specificApplianceTypesByCategory: Map<DeviceCategory, List<ApplianceType>> = emptyMap(),
-    onSelectApplianceType: (ApplianceType?) -> Unit = {},
+    availableApplianceTypes: List<ApplianceType> = emptyList(),
+    onSelectApplianceType: (ApplianceType?) -> Unit = { type -> onSelectCategory(type?.category) },
     modifier: Modifier = Modifier
 ) {
     val screenActive = isLifecycleResumed()
@@ -493,7 +482,7 @@ fun HomeBottomFloatingToolbar(
                                         onResetFilters()
                                     },
                                     selectedApplianceType = selectedApplianceType,
-                                    specificApplianceTypesByCategory = specificApplianceTypesByCategory,
+                                    availableApplianceTypes = availableApplianceTypes,
                                     onSelectApplianceType = { applianceType ->
                                         activeSubmenu = null
                                         showFilterMenu = false

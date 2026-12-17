@@ -55,14 +55,12 @@ private data class HomeSearchLabels(
     val favorite: String = ""
 )
 
-private val homeCategoryDisplayOrder = listOf(
-    DeviceCategory.TV,
-    DeviceCategory.AC,
-    DeviceCategory.FAN,
-    DeviceCategory.PROJECTOR,
-    DeviceCategory.AUDIO,
-    DeviceCategory.CUSTOM
-)
+private fun List<RemoteProfile>.presentApplianceTypes(): List<ApplianceType> =
+    asSequence()
+        .map { it.effectiveApplianceType() }
+        .distinct()
+        .sortedBy { it.ordinal }
+        .toList()
 
 internal val homeDefaultRemoteComparator: Comparator<RemoteProfile> =
     compareByDescending<RemoteProfile> { it.isFavorite }
@@ -89,21 +87,6 @@ internal fun matchesHomeFilters(
     return matchesType && (selectedRoom == null || remote.room == selectedRoom)
 }
 
-private fun List<RemoteProfile>.specificApplianceTypesByCategory(): Map<DeviceCategory, List<ApplianceType>> =
-    asSequence()
-        .map { it.effectiveApplianceType() }
-        .filter { it.isSpecificSubtype }
-        .distinct()
-        .sortedBy { it.ordinal }
-        .groupBy { it.category }
-
-private fun Map<DeviceCategory, List<ApplianceType>>.flattenInCategoryOrder(): List<ApplianceType> =
-    buildList {
-        homeCategoryDisplayOrder.forEach { category ->
-            this@flattenInCategoryOrder[category]?.let(::addAll)
-        }
-    }
-
 class RemoteListViewModel(
     private val repository: RemoteRepository,
     val transmitterManager: IrTransmitterManager,
@@ -122,9 +105,6 @@ class RemoteListViewModel(
 
     private val _selectedSearchFilters = MutableStateFlow<Set<HomeSearchFilter>>(emptySet())
     val selectedSearchFilters: StateFlow<Set<HomeSearchFilter>> = _selectedSearchFilters.asStateFlow()
-
-    private val _selectedSearchApplianceTypes = MutableStateFlow<Set<ApplianceType>>(emptySet())
-    val selectedSearchApplianceTypes: StateFlow<Set<ApplianceType>> = _selectedSearchApplianceTypes.asStateFlow()
 
     private val _activeSearchRoom = MutableStateFlow<String?>(null)
     val activeSearchRoom: StateFlow<String?> = _activeSearchRoom.asStateFlow()
@@ -282,31 +262,16 @@ class RemoteListViewModel(
         )
     }
 
-    val availableSpecificApplianceTypes: StateFlow<Map<DeviceCategory, List<ApplianceType>>> =
+    val availableApplianceTypes: StateFlow<List<ApplianceType>> =
         repository.remotes
-            .map { it.specificApplianceTypesByCategory() }
+            .map { it.presentApplianceTypes() }
             .distinctUntilChanged()
             .flowOn(Dispatchers.Default)
             .stateIn(
                 viewModelScope,
                 SharingStarted.WhileSubscribed(5000),
-                repository.remotes.value.specificApplianceTypesByCategory()
+                repository.remotes.value.presentApplianceTypes()
             )
-
-    val availableSearchApplianceTypes: StateFlow<List<ApplianceType>> =
-        availableSpecificApplianceTypes
-            .map { it.flattenInCategoryOrder() }
-            .distinctUntilChanged()
-            .stateIn(
-                viewModelScope,
-                SharingStarted.WhileSubscribed(5000),
-                repository.remotes.value.specificApplianceTypesByCategory().flattenInCategoryOrder()
-            )
-
-    private val searchCriteria: Flow<Pair<Set<HomeSearchFilter>, Set<ApplianceType>>> =
-        combine(_selectedSearchFilters, _selectedSearchApplianceTypes) { filters, applianceTypes ->
-            filters to applianceTypes
-        }.distinctUntilChanged()
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val catalogBrands = repository.remotes.map { remotes -> remotes.mapNotNull { it.brandIdx }.toSet() }
@@ -343,22 +308,17 @@ class RemoteListViewModel(
         _searchQuery,
         _searchLabels,
         catalogBrands,
-        searchCriteria
-    ) { remotes, query, labels, brands, (filters, applianceTypes) ->
-        val includeRemotes = (filters.isEmpty() && applianceTypes.isEmpty()) ||
-            HomeSearchFilter.REMOTES in filters ||
-            applianceTypes.isNotEmpty()
+        _selectedSearchFilters
+    ) { remotes, query, labels, brands, filters ->
+        val includeRemotes = filters.isEmpty() || HomeSearchFilter.REMOTES in filters
         if (!includeRemotes) return@combine emptyList()
         val trimmed = query.trim()
         val expandedQueries = expandSearchQueries(trimmed)
         val matchedJpIds = matchingJapaneseBrandIds(trimmed)
         remotes.asSequence()
             .filter { remote ->
-                val effectiveType = remote.effectiveApplianceType()
-                if (applianceTypes.isNotEmpty() && effectiveType !in applianceTypes) {
-                    return@filter false
-                }
                 if (expandedQueries.isEmpty()) return@filter true
+                val effectiveType = remote.effectiveApplianceType()
                 val effectiveCategory = effectiveType.category
                 val catalogBrand = brands[remote.brandIdx]
                 matchesAnyQuery(remote.name, expandedQueries) ||
@@ -386,12 +346,11 @@ class RemoteListViewModel(
         repository.rooms,
         repository.remotes,
         _searchQuery,
-        searchCriteria
-    ) { roomList, remotes, query, (filters, applianceTypes) ->
+        _selectedSearchFilters
+    ) { roomList, remotes, query, filters ->
         val trimmed = query.trim()
         val explicitlyRooms = HomeSearchFilter.ROOMS in filters
-        val hasAnyFilter = filters.isNotEmpty() || applianceTypes.isNotEmpty()
-        val includeRooms = if (trimmed.isEmpty()) explicitlyRooms else (!hasAnyFilter || explicitlyRooms)
+        val includeRooms = if (trimmed.isEmpty()) explicitlyRooms else (filters.isEmpty() || explicitlyRooms)
         if (!includeRooms) return@combine emptyList()
         val expandedQueries = expandSearchQueries(trimmed)
         val counts = remotes.groupingBy { it.room }.eachCount()
@@ -413,17 +372,15 @@ class RemoteListViewModel(
                 flow
             }
         },
-        searchCriteria
-    ) { trimmed, criteria -> trimmed to criteria }
+        _selectedSearchFilters
+    ) { trimmed, filters -> trimmed to filters }
         .distinctUntilChanged()
-        .mapLatest { (trimmed, criteria) ->
-            val (filters, applianceTypes) = criteria
+        .mapLatest { (trimmed, filters) ->
             val explicitlyBrands = HomeSearchFilter.BRANDS in filters
-            val hasAnyFilter = filters.isNotEmpty() || applianceTypes.isNotEmpty()
             try {
                 when {
                     trimmed.isEmpty() && explicitlyBrands -> loadPopularBrands(20)
-                    trimmed.isNotEmpty() && (!hasAnyFilter || explicitlyBrands) -> searchCatalogBrands(trimmed, 20)
+                    trimmed.isNotEmpty() && (filters.isEmpty() || explicitlyBrands) -> searchCatalogBrands(trimmed, 20)
                     else -> emptyList()
                 }
             } catch (e: CancellationException) {
@@ -444,24 +401,18 @@ class RemoteListViewModel(
                 flow
             }
         },
-        searchCriteria
-    ) { trimmed, criteria -> trimmed to criteria }
+        _selectedSearchFilters
+    ) { trimmed, filters -> trimmed to filters }
         .distinctUntilChanged()
-        .mapLatest { (trimmed, criteria) ->
-            val (filters, applianceTypes) = criteria
-            val hasAnyFilter = filters.isNotEmpty() || applianceTypes.isNotEmpty()
+        .mapLatest { (trimmed, filters) ->
             val includeModels = trimmed.isNotEmpty() && (
-                !hasAnyFilter ||
+                filters.isEmpty() ||
                     HomeSearchFilter.BRANDS in filters ||
-                    HomeSearchFilter.REMOTES in filters ||
-                    applianceTypes.isNotEmpty()
+                    HomeSearchFilter.REMOTES in filters
                 )
             if (!includeModels) return@mapLatest emptyList()
             try {
-                val queryLimit = if (applianceTypes.isEmpty()) 12 else 40
-                searchCatalogModels(trimmed, queryLimit)
-                    .filter { applianceTypes.isEmpty() || it.resolvedApplianceType() in applianceTypes }
-                    .take(12)
+                searchCatalogModels(trimmed, 12).take(12)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -501,16 +452,8 @@ class RemoteListViewModel(
         }
     }
 
-    fun toggleSearchApplianceType(type: ApplianceType) {
-        _activeSearchRoom.value = null
-        _selectedSearchApplianceTypes.update { current ->
-            if (type in current) current - type else current + type
-        }
-    }
-
     fun clearSearchFilters() {
         _selectedSearchFilters.value = emptySet()
-        _selectedSearchApplianceTypes.value = emptySet()
         _activeSearchRoom.value = null
     }
 
@@ -528,8 +471,7 @@ class RemoteListViewModel(
     }
 
     fun selectCategory(category: DeviceCategory?) {
-        _selectedCategory.value = category
-        _selectedApplianceType.value = null
+        selectApplianceType(category?.let(ApplianceType::fromCategory))
     }
 
     fun selectApplianceType(type: ApplianceType?) {
@@ -551,13 +493,12 @@ class RemoteListViewModel(
         }
         val effectiveType = profile.effectiveApplianceType()
         val applianceType = _selectedApplianceType.value
-        if (applianceType != null && applianceType != effectiveType) {
-            _selectedApplianceType.value = null
-        }
         val category = _selectedCategory.value
-        if (category != null && category != effectiveType.category) {
-            _selectedCategory.value = null
+        if ((applianceType != null && applianceType != effectiveType) ||
+            (applianceType == null && category != null && category != effectiveType.category)
+        ) {
             _selectedApplianceType.value = null
+            _selectedCategory.value = null
         }
         val room = _selectedRoom.value
         if (room != null && room != profile.room) {

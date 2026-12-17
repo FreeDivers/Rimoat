@@ -161,7 +161,7 @@ fun RemoteListScreen(
     }
     val selectedCategory by viewModel.selectedCategory.collectAsStateWithLifecycle()
     val selectedApplianceType by viewModel.selectedApplianceType.collectAsStateWithLifecycle()
-    val specificApplianceTypesByCategory by viewModel.availableSpecificApplianceTypes.collectAsStateWithLifecycle()
+    val availableApplianceTypes by viewModel.availableApplianceTypes.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
     val localeKey = configuration.locales.toLanguageTags()
@@ -396,7 +396,7 @@ fun RemoteListScreen(
                                 onSearchBoundsChanged = { search.collapsedSearchBounds = it },
                                 onSearchMetricsChanged = { search.collapsedSearchMetrics = it },
                                 selectedApplianceType = selectedApplianceType,
-                                specificApplianceTypesByCategory = specificApplianceTypesByCategory,
+                                availableApplianceTypes = availableApplianceTypes,
                                 onSelectApplianceType = viewModel::selectApplianceType
                             )
                         }
