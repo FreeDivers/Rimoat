@@ -43,6 +43,7 @@ import kotlin.math.abs
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.qinyan.rimoat.data.ApplianceType
 import org.qinyan.rimoat.data.DeviceCategory
 import org.qinyan.rimoat.i18n.AppStrings
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
@@ -130,7 +131,8 @@ class RoomAndSortBarRoborazziTest {
                                 maxAvailableWidth = 311.dp,
                                 wide = false,
                                 dismissMenusSignal = false,
-                                onMenuOpenChange = {}
+                                onMenuOpenChange = {},
+                                availableApplianceTypes = listOf(ApplianceType.TV, ApplianceType.AC, ApplianceType.FAN)
                             )
                         }
                     }
@@ -374,7 +376,8 @@ class RoomAndSortBarRoborazziTest {
                             maxAvailableWidth = 311.dp,
                             wide = false,
                             dismissMenusSignal = false,
-                            onMenuOpenChange = {}
+                            onMenuOpenChange = {},
+                            availableApplianceTypes = listOf(ApplianceType.TV, ApplianceType.AC, ApplianceType.FAN)
                         )
                     }
                 }

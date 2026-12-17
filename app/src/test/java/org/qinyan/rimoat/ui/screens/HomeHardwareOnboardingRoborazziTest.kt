@@ -468,6 +468,7 @@ class HomeHardwareOnboardingRoborazziTest {
         val repo = RemoteRepository(app, scope).also { repositories += it }
         runBlocking {
             repo.awaitLoaded()
+            repo.editRoom(null, "卧室")
             repo.saveRemote(RemoteProfile("corrupt_1", "客厅电视", category = DeviceCategory.TV))
         }
         val db = repo.openDatabaseForTest().openHelper.writableDatabase
@@ -516,12 +517,15 @@ class HomeHardwareOnboardingRoborazziTest {
         compose.onAllNodesWithTag("home_first_use_empty").assertCountEquals(0)
         compose.onAllNodesWithTag("home_hardware_card").assertCountEquals(0)
 
-        // 3. Filter empty (only TV exists, filter to AC) -> shows filter-empty message, NOT first-use page.
+        // 3. Filter empty (only TV exists -> AC absent from category menu; filter to empty room) -> shows filter-empty message, NOT first-use page.
         compose.onNodeWithTag("home_filter_menu_button").performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("home_filter_parent_category").performClick()
         compose.waitForIdle()
-        compose.onNodeWithText(app.getString(R.string.screen_category_ac)).performClick()
+        compose.onAllNodesWithText(app.getString(R.string.screen_category_ac)).assertCountEquals(0)
+        compose.onNodeWithTag("home_filter_parent_room").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("卧室").performClick()
         compose.waitUntil(5_000) {
             Shadows.shadowOf(Looper.getMainLooper()).idle()
             vm.home.filteredRemotes.value.isEmpty()

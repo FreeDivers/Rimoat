@@ -61,12 +61,9 @@ import androidx.compose.ui.platform.testTag
 import kotlin.math.abs
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import org.qinyan.rimoat.data.ApplianceType
 import org.qinyan.rimoat.data.RemoteProfile
 import org.qinyan.rimoat.data.db.IrBrand
 import org.qinyan.rimoat.data.db.IrRemoteModel
@@ -128,9 +125,6 @@ internal fun HomeSearchBody(
     topInsetPadding: PaddingValues = PaddingValues(),
     showFilterChips: Boolean = true,
     onScrollDismissKeyboard: () -> Unit = {},
-    availableApplianceTypes: List<ApplianceType> = emptyList(),
-    selectedApplianceTypes: Set<ApplianceType> = emptySet(),
-    onToggleApplianceType: (ApplianceType) -> Unit = {},
     learningHardwareReady: Boolean = true,
     modelResults: List<IrRemoteModel> = emptyList(),
     onCatalogModelClick: (IrRemoteModel) -> Unit = {}
@@ -204,9 +198,6 @@ internal fun HomeSearchBody(
                     topInsetPadding = topInsetPadding,
                     showFilterChips = showFilterChips,
                     onScrollDismissKeyboard = onScrollDismissKeyboard,
-                    availableApplianceTypes = availableApplianceTypes,
-                    selectedApplianceTypes = selectedApplianceTypes,
-                    onToggleApplianceType = onToggleApplianceType,
                     learningHardwareReady = learningHardwareReady,
                     modelResults = modelResults,
                     onCatalogModelClick = onCatalogModelClick
@@ -244,9 +235,6 @@ private fun HomeSearchResultsPage(
     topInsetPadding: PaddingValues,
     showFilterChips: Boolean,
     onScrollDismissKeyboard: () -> Unit,
-    availableApplianceTypes: List<ApplianceType> = emptyList(),
-    selectedApplianceTypes: Set<ApplianceType> = emptySet(),
-    onToggleApplianceType: (ApplianceType) -> Unit = {},
     learningHardwareReady: Boolean = true,
     modelResults: List<IrRemoteModel> = emptyList(),
     onCatalogModelClick: (IrRemoteModel) -> Unit = {}
@@ -258,7 +246,7 @@ private fun HomeSearchResultsPage(
     val endInset = topInsetPadding.calculateEndPadding(layoutDirection)
     val topInset = topInsetPadding.calculateTopPadding()
     val hasQuery = searchQuery.isNotBlank()
-    val hasFilters = selectedFilters.isNotEmpty() || selectedApplianceTypes.isNotEmpty()
+    val hasFilters = selectedFilters.isNotEmpty()
     val hasAnyResults = remoteResults.isNotEmpty() ||
         roomResults.isNotEmpty() ||
         modelResults.isNotEmpty() ||
@@ -281,7 +269,7 @@ private fun HomeSearchResultsPage(
                             end = endInset
                         )
                 ) {
-                    if (!hasQuery && selectedFilters == setOf(HomeSearchFilter.ROOMS) && selectedApplianceTypes.isEmpty()) {
+                    if (!hasQuery && selectedFilters == setOf(HomeSearchFilter.ROOMS)) {
                         HomeSearchEmptyRoomsState(onManageRoomsClick = onManageRoomsClick)
                     } else {
                         val showEmptyAsSearch = !trulyEmpty || hasQuery || hasFilters
@@ -434,10 +422,7 @@ private fun HomeSearchResultsPage(
             HomeSearchFilterChipsRow(
                 selectedFilters = selectedFilters,
                 onToggleFilter = onToggleFilter,
-                horizontalInsetPadding = PaddingValues(start = startInset, end = endInset),
-                availableApplianceTypes = availableApplianceTypes,
-                selectedApplianceTypes = selectedApplianceTypes,
-                onToggleApplianceType = onToggleApplianceType
+                horizontalInsetPadding = PaddingValues(start = startInset, end = endInset)
             )
         }
     }
@@ -448,21 +433,12 @@ internal fun HomeSearchFilterChipsRow(
     selectedFilters: Set<HomeSearchFilter>,
     onToggleFilter: (HomeSearchFilter) -> Unit,
     horizontalInsetPadding: PaddingValues = PaddingValues(),
-    inline: Boolean = false,
-    availableApplianceTypes: List<ApplianceType> = emptyList(),
-    selectedApplianceTypes: Set<ApplianceType> = emptySet(),
-    onToggleApplianceType: (ApplianceType) -> Unit = {}
+    inline: Boolean = false
 ) {
     val scroll = rememberScrollState()
     val layoutDirection = LocalLayoutDirection.current
     val startInset = horizontalInsetPadding.calculateStartPadding(layoutDirection)
     val endInset = horizontalInsetPadding.calculateEndPadding(layoutDirection)
-    val displayedApplianceTypes = remember(availableApplianceTypes, selectedApplianceTypes) {
-        buildList {
-            availableApplianceTypes.forEach { if (it !in this) add(it) }
-            selectedApplianceTypes.sortedBy { it.ordinal }.forEach { if (it !in this) add(it) }
-        }
-    }
     val chipColors = FilterChipDefaults.filterChipColors(
         containerColor = ExpressiveSurface.card,
         labelColor = MaterialTheme.colorScheme.onSurface,
@@ -518,33 +494,6 @@ internal fun HomeSearchFilterChipsRow(
                 border = null,
                 colors = chipColors,
                 modifier = Modifier.testTag(tag)
-            )
-        }
-        displayedApplianceTypes.forEach { applianceType ->
-            val selected = applianceType in selectedApplianceTypes
-            val typeLabel = applianceType.label()
-            val chipDescription = stringResource(R.string.home_search_chip_appliance_type_desc, typeLabel)
-            FilterChip(
-                selected = selected,
-                onClick = { onToggleApplianceType(applianceType) },
-                label = { Text(typeLabel, maxLines = 1) },
-                leadingIcon = if (selected) {
-                    {
-                        Icon(
-                            imageVector = Icons.Rounded.Check,
-                            contentDescription = null,
-                            modifier = Modifier.size(FilterChipDefaults.IconSize)
-                        )
-                    }
-                } else {
-                    null
-                },
-                shape = CircleShape,
-                border = null,
-                colors = chipColors,
-                modifier = Modifier
-                    .testTag("home_search_chip_appliance_${applianceType.catalogCode}")
-                    .semantics { contentDescription = chipDescription }
             )
         }
     }
