@@ -43,7 +43,7 @@ class AcTimerOptionsTest {
         ).first { it.isFile }
         val features = Json.parseToJsonElement(featuresFile.readText()).jsonObject
         val declared = features.filterValues { v -> v.jsonObject.getValue("keys").jsonArray.any { it.jsonPrimitive.int == 876 } }.keys.map { it.toInt() }.toSet()
-        assertEquals(39, declared.size)
+        assertEquals(42, declared.size)
         val supported = (0..1000).filter { AcTimerOptions.forProtocol(it).isNotEmpty() }.toSet()
         assertEquals(declared, supported)
         supported.forEach { protocol ->
@@ -55,9 +55,13 @@ class AcTimerOptionsTest {
     }
 
     @Test fun roundingClampingAndWrapsAreNotExposedAsDurations() {
-        for (protocol in listOf(634, 635, 636, 639, 640, 646, 651, 652, 657, 658, 659, 660, 669, 671, 673, 674, 678)) {
+        for (protocol in listOf(184, 185, 501, 634, 635, 636, 639, 640, 646, 651, 652, 657, 658, 659, 660, 669, 671, 673, 674, 678)) {
             assertFalse("$protocol: 31", 31 in AcTimerOptions.forProtocol(protocol))
             assertFalse("$protocol: 78", 78 in AcTimerOptions.forProtocol(protocol))
+        }
+        for (greeProtocol in listOf(184, 185, 501)) {
+            assertEquals(listOf(0) + (30..1440 step 30).toList(), AcTimerOptions.forProtocol(greeProtocol, powerOn = true))
+            assertEquals(listOf(0) + (30..1440 step 30).toList(), AcTimerOptions.forProtocol(greeProtocol, powerOn = false))
         }
         assertEquals(720, AcTimerOptions.forProtocol(645).last())
         assertEquals(420, AcTimerOptions.forProtocol(673).last())

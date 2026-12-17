@@ -9,7 +9,7 @@ object AcTimerOptions {
     private val rules = buildMap {
         listOf(628, 637, 642, 648, 653, 663, 664, 668, 672).forEach { put(it, minute) }
         listOf(636, 643, 644, 649, 651).forEach { put(it, tenMinutes) }
-        listOf(639, 646, 652, 659, 669, 674, 675, 676, 677, 678).forEach { put(it, halfHours) }
+        listOf(184, 185, 501, 639, 646, 652, 659, 669, 674, 675, 676, 677, 678).forEach { put(it, halfHours) }
         listOf(640, 641, 650, 656, 658).forEach { put(it, mixedHours) }
         listOf(634, 635).forEach { put(it, (10..1430 step 10).toList()) }
         put(645, (1..720).toList())

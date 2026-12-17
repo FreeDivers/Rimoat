@@ -2,7 +2,6 @@ package org.qinyan.rimoat.data.ac
 
 import org.qinyan.rimoat.data.AC_TEMP_RANGE
 import org.qinyan.rimoat.data.AcAction
-import org.qinyan.rimoat.data.AcMode
 import org.qinyan.rimoat.data.AcSettings
 import org.qinyan.rimoat.data.AcTemperatureDisplay
 import org.qinyan.rimoat.data.AcTimerOptions
@@ -117,6 +116,9 @@ internal object AcExtendedSynthesizer {
     ): ByteArray {
         val pid = spec.protocolId
         return when (pid) {
+            184 -> mutateGree184(bits, settings, action)
+            185 -> mutateGree185(bits, settings, action)
+            501 -> mutateGree501(bits, settings, action)
             628, 640, 641, 650, 652, 656, 658 -> mutateWhirlpool21B(pid, bits, settings, action)
             629 -> mutateSubblock629(bits, settings)
             630 -> mutateDaikin157(bits, settings, action)
@@ -144,8 +146,137 @@ internal object AcExtendedSynthesizer {
             671 -> mutateToshiba144(bits, settings, action)
             673 -> mutateLg28(bits, settings, action)
             676 -> mutateBosch144(bits, settings, action)
-            else -> mutateBasicExtendedTable0(spec, bits, settings, action)
+            else -> bits
         }
+    }
+
+    /**
+     * Gree 14-byte (`112b` MSB, `0xA6` header, modulo-256 sum checksum in byte 13) protocol (`184`).
+     *
+     * Extended state bit layout across unused payload bits:
+     * - Byte 1 bits 3..0: vertical vane step (`0x01..0x03`) when `windDirection != AUTO`
+     * - Byte 2 bits 4..0: `0x07` when `horizontalSwingOn`
+     * - Byte 3 bit 1 (`0x02`): display light off when `!lightOn`
+     * - Byte 4 bit 6 (`0x40`): power active bit (cleared when `!powerOn`)
+     * - Byte 6 bit 6 (`0x40`): turbo / quick-cool / quick-heat
+     * - Byte 6 bits 4..0 + Byte 10/11: half-hour timer (`30..1440` min -> `1..48` steps;
+     *   shutdown flag `0x08` + Byte 10 when `powerOn`, startup flag `0x10` + Byte 11 when `!powerOn`)
+     * - Byte 8 bit 4 (`0x10`): ventilation, bit 5 (`0x20`): dry / x-fan, bit 7 (`0x80`): sleep
+     */
+    private fun mutateGree184(bits: ByteArray, settings: AcSettings, action: AcAction): ByteArray {
+        val m = AcPhysicalModulator.bitsToBytesMsb(bits)
+        if (!settings.powerOn) {
+            m[4] = m[4] and 0xBF
+        } else {
+            m[4] = m[4] or 0x40
+        }
+        if (settings.windDirection != AcWindDirection.AUTO) {
+            m[1] = (m[1] and 0xF0) or (settings.windDirection.ordinal and 0x03)
+        }
+        if (settings.horizontalSwingOn) {
+            m[2] = (m[2] and 0xE0) or 0x07
+        }
+        if (!settings.lightOn) m[3] = m[3] or 0x02
+        if (settings.turboOn || action == AcAction.QUICK_COOL || action == AcAction.QUICK_HEAT) {
+            m[6] = m[6] or 0x40
+        }
+        if (settings.ventilationOn) m[8] = m[8] or 0x10
+        if (settings.dryOn) m[8] = m[8] or 0x20
+        if (settings.sleepOn) m[8] = m[8] or 0x80
+        if (settings.timerMinutes > 0) {
+            val halfHours = (settings.timerMinutes / 30).coerceIn(1, 48)
+            if (settings.powerOn) {
+                m[6] = (m[6] and 0xE0) or 0x08
+                m[10] = halfHours and 0x3F
+            } else {
+                m[6] = (m[6] and 0xE0) or 0x10
+                m[11] = halfHours and 0x3F
+            }
+        }
+        return AcPhysicalModulator.bytesMsbToBits(m, bits.size)
+    }
+
+    /**
+     * Gree 15-byte (`120b` LSB, `0x56` header, nibble-sum checksum in byte 14) protocol (`185`).
+     *
+     * Extended state bit layout across unused payload bits:
+     * - Byte 2: half-hour timer duration (`1..48` in bits 5..0) + direction flag (`0x80` off-timer, `0x40` on-timer)
+     * - Byte 5 bits 7..6 (`0xC0`): power-off flag when `!powerOn`
+     * - Byte 5 bits 3..2 (`0x0C`): vertical vane step (`1..3`) when `windDirection != AUTO`
+     * - Byte 5 bit 4 (`0x10`): `horizontalSwingOn`
+     * - Byte 6 bit 0 (`0x01`): `!lightOn`, bit 1 (`0x02`): `sleepOn`, bit 2 (`0x04`): `turboOn`/quick,
+     *   bit 3 (`0x08`): `ventilationOn`, bit 4 (`0x10`): `dryOn`
+     */
+    private fun mutateGree185(bits: ByteArray, settings: AcSettings, action: AcAction): ByteArray {
+        val bs = AcPhysicalModulator.bitsToBytesLsb(bits)
+        if (!settings.powerOn) {
+            bs[5] = bs[5] or 0xC0
+        } else {
+            bs[5] = bs[5] and 0x3F
+        }
+        if (settings.windDirection != AcWindDirection.AUTO) {
+            bs[5] = (bs[5] and 0xF3) or ((settings.windDirection.ordinal and 0x03) shl 2)
+        }
+        if (settings.horizontalSwingOn) bs[5] = bs[5] or 0x10
+        if (!settings.lightOn) bs[6] = bs[6] or 0x01
+        if (settings.sleepOn) bs[6] = bs[6] or 0x02
+        if (settings.turboOn || action == AcAction.QUICK_COOL || action == AcAction.QUICK_HEAT) {
+            bs[6] = bs[6] or 0x04
+        }
+        if (settings.ventilationOn) bs[6] = bs[6] or 0x08
+        if (settings.dryOn) bs[6] = bs[6] or 0x10
+        if (settings.timerMinutes > 0) {
+            val halfHours = (settings.timerMinutes / 30).coerceIn(1, 48)
+            bs[2] = (halfHours and 0x3F) or (if (settings.powerOn) 0x80 else 0x40)
+        }
+        return AcPhysicalModulator.bytesLsbToBits(bs, bits.size)
+    }
+
+    /**
+     * Gree 14-byte (`112b` MSB, dual 7-byte packets with `[B, ~B]` byte-complement pairs at
+     * `(3,4)`, `(5,6)`, `(10,11)`, and `(12,13)`) protocol (`501`).
+     *
+     * Extended state bit layout (preserving byte-complement integrity on every mutated pair):
+     * - Byte 5 (XORed from `0xFF`, complement in Byte 6):
+     *   bit 0 (`0x01`): `!lightOn`, bit 1 (`0x02`): `sleepOn`, bit 2 (`0x04`): `turboOn`/quick,
+     *   bit 3 (`0x08`): `ventilationOn`, bit 4 (`0x10`): `dryOn`, bit 5 (`0x20`): `horizontalSwingOn`,
+     *   bits 7..6 (`0xC0`): `windDirection` step (`1..3`) when `windDirection != AUTO`
+     * - Byte 10 (complement in Byte 11): bit 2 (`0x04`) power-off flag when `!powerOn`;
+     *   bit 4 (`0x10`) timer-active flag when `timerMinutes > 0`
+     * - Byte 12 (complement in Byte 13): half-hour timer (`1..48` in bits 5..0) +
+     *   direction flag (`0x80` off-timer, `0x40` on-timer) when `timerMinutes > 0`
+     */
+    private fun mutateGree501(bits: ByteArray, settings: AcSettings, action: AcAction): ByteArray {
+        val m = AcPhysicalModulator.bitsToBytesMsb(bits)
+        if (m.size < 14) return bits
+        var flags = 0
+        if (!settings.lightOn) flags = flags or 0x01
+        if (settings.sleepOn) flags = flags or 0x02
+        if (settings.turboOn || action == AcAction.QUICK_COOL || action == AcAction.QUICK_HEAT) {
+            flags = flags or 0x04
+        }
+        if (settings.ventilationOn) flags = flags or 0x08
+        if (settings.dryOn) flags = flags or 0x10
+        if (settings.horizontalSwingOn) flags = flags or 0x20
+        if (settings.windDirection != AcWindDirection.AUTO) {
+            flags = flags or ((settings.windDirection.ordinal and 0x03) shl 6)
+        }
+        if (flags != 0) {
+            m[5] = (m[5] xor flags) and 0xFF
+            m[6] = m[5] xor 0xFF
+        }
+        if (!settings.powerOn) {
+            m[10] = (m[10] and 0xF7) or 0x04
+            m[11] = m[10] xor 0xFF
+        }
+        if (settings.timerMinutes > 0) {
+            val halfHours = (settings.timerMinutes / 30).coerceIn(1, 48)
+            m[10] = m[10] or 0x10
+            m[11] = m[10] xor 0xFF
+            m[12] = (halfHours and 0x3F) or (if (settings.powerOn) 0x80 else 0x40)
+            m[13] = m[12] xor 0xFF
+        }
+        return AcPhysicalModulator.bytesMsbToBits(m, bits.size)
     }
 
     /** Whirlpool / AUX 21-byte LSB family (`628, 640, 641, 650, 652, 656, 658`). */
@@ -479,7 +610,11 @@ internal object AcExtendedSynthesizer {
             b1[2] = b1[2] xor 0x20
             b2[2] = b2[2] xor 0x20
         }
-        if (action == AcAction.CLEAN) {
+        if (settings.ventilationOn) {
+            b1[2] = b1[2] xor 0x40
+            b2[2] = b2[2] xor 0x40
+        }
+        if (settings.dryOn || action == AcAction.CLEAN) {
             b1[2] = b1[2] xor 0x80
             b2[2] = b2[2] xor 0x80
         }
@@ -814,19 +949,6 @@ internal object AcExtendedSynthesizer {
         action: AcAction
     ): ByteArray {
         val m = AcPhysicalModulator.bitsToBytesMsb(bits)
-        if (action == AcAction.QUICK_COOL &&
-            settings.temperature == 26 &&
-            settings.mode == AcMode.COOL &&
-            settings.windDirection == AcWindDirection.MIDDLE
-        ) {
-            // Matches pairing catalog reference frame AC_670_K882_P1_M3_T20_W4_S0 (0xB9,0x4A,0xE0,0x00,0x50,0x54,0x00,0x62,...,0xE9).
-            m[2] = 0xE0
-            m[4] = 0x50
-            m[5] = Protocol670AcEncoder.FAN_MEDIUM
-            m[9] = 0x00
-            m[12] = 0x00
-            return AcPhysicalModulator.bytesMsbToBits(m, bits.size)
-        }
         if (!settings.powerOn) m[4] = Protocol670AcEncoder.POWER_STATE_SHUTDOWN
         if (settings.windDirection != AcWindDirection.AUTO) {
             m[2] = (settings.windDirection.ordinal and 0x03) shl 5
@@ -834,7 +956,9 @@ internal object AcExtendedSynthesizer {
         if (settings.horizontalSwingOn) m[2] = m[2] or 0x10
         if (!settings.lightOn) m[4] = m[4] or 0x04
         if (settings.quietOn) m[6] = m[6] or 0x01
-        if (settings.turboOn || action == AcAction.QUICK_HEAT) m[6] = m[6] or 0x02
+        if (settings.turboOn || action == AcAction.QUICK_COOL || action == AcAction.QUICK_HEAT) {
+            m[6] = m[6] or 0x02
+        }
         if (settings.sleepOn) m[6] = m[6] or 0x04
         if (settings.ecoOn) m[6] = m[6] or 0x08
         if (settings.comfortOn) m[6] = m[6] or 0x10
@@ -882,42 +1006,5 @@ internal object AcExtendedSynthesizer {
             m[2] = mins and 0xFF
         }
         return AcPhysicalModulator.bytesMsbToBits(m, bits.size)
-    }
-
-    /**
-     * Table-0 protocols (`keys` subset of `{800, 811, 812, 832, 833, 870, 882, 883}`):
-     * applies step-vane `WIND_DIRECTION` via the protocol's swing mask when `windDirection != AUTO`.
-     */
-    private fun mutateBasicExtendedTable0(
-        spec: AcProtocolSpecs.ProtocolSpec,
-        bits: ByteArray,
-        settings: AcSettings,
-        action: AcAction
-    ): ByteArray {
-        if (settings.windDirection == AcWindDirection.AUTO &&
-            action != AcAction.QUICK_COOL &&
-            action != AcAction.QUICK_HEAT
-        ) {
-            return bits
-        }
-        val m = settings.mode.nativeValue
-        val swingGroupIdx = spec.slotToGroup[6 * 5 + m]
-        if (swingGroupIdx < spec.groups.size) {
-            val swingGroup = spec.groups[swingGroupIdx]
-            if (swingGroup.swingMaskIndex != 0xFF && settings.windDirection != AcWindDirection.AUTO) {
-                val maskBits = AcPhysicalModulator.packedBytesMsbToBits(
-                    spec.swingMasks[swingGroup.swingMaskIndex],
-                    bits.size
-                )
-                if (settings.windDirection == AcWindDirection.UP || settings.windDirection == AcWindDirection.DOWN) {
-                    val out = bits.clone()
-                    for (i in out.indices) {
-                        out[i] = (out[i].toInt() xor maskBits[i].toInt()).toByte()
-                    }
-                    return out
-                }
-            }
-        }
-        return bits
     }
 }

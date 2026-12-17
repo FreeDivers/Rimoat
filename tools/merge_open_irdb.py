@@ -150,8 +150,6 @@ FOLDER_TO_CATEGORY_ID: dict[str, int] = {
     "Air_Purifiers": 12,
     "Humidifiers": 12,
     "Heaters": 13,
-    "Fireplaces": 13,
-    "Bidet": 13,
     "Vacuum_Cleaners": 14,
     "Window_cleaners": 14,
     "Dust_Collectors": 14,
@@ -2115,8 +2113,11 @@ def classify_lirc_category(
     probe_low = probe.lower()
     probe_no_theater = re.sub(r"(?i)\bhome\s+theat(?:er|re)\b", " ", probe_low)
 
-    # 0. Exclude non-appliance bathroom bidets & check explicit multi-mode block suffixes
-    if bf == "brondell" or re.search(r"\bbidet\b", probe_low):
+    # 0. Exclude non-appliance bathroom bidets, electric fireplaces, PC laptops, and videoconferencing units
+    if (
+        bf in {"brondell", "dimplex", "whalen", "whalen_furniture"}
+        or re.search(r"\b(?:bidet|fireplace|vaio|video[\s_-]*conferenc(?:e|ing))\b", probe_low)
+    ):
         return None
     mode_suffix_m = re.search(r"(?i)[_\-\s](TV|DVD|VCR|BD|BLURAY|STB|SAT|CBL|CABLE|DVB|AMP|CD|TUNER|AUX)$", remote_name.strip())
     explicit_block_mode = mode_suffix_m.group(1).upper() if mode_suffix_m else None
@@ -2134,8 +2135,8 @@ def classify_lirc_category(
         return 14
     if re.search(r"\b(air\s*purifier|purifier|humidifier|plasmacluster|air\s*cleaner)\b", probe_low):
         return 12
-    if bf in {"rinnai", "dimplex", "tansun"} or re.search(
-        r"\b(water\s*heater|space\s*heater|ceramic\s*heater|infrared\s*heater|electric\s*heater|fireplace)\b",
+    if bf in {"rinnai", "tansun"} or re.search(
+        r"\b(water\s*heater|space\s*heater|ceramic\s*heater|infrared\s*heater|electric\s*heater)\b",
         probe_no_theater,
     ):
         return 13
@@ -2235,9 +2236,9 @@ def classify_lirc_category(
         if not re.search(r"\b(av\s*receiver|amplifier|home\s*theat)\b", probe_low):
             return 6
 
-    # Explicit Audio / Amplifier / Hi-Fi / CD cues
+    # Explicit Audio / Amplifier / Hi-Fi / CD cues (including Receiver (AV1/AV2) remotes)
     if bf in LIRC_PURE_AUDIO_BRANDS or re.search(
-        r"\b(amplifier|av\s*receiver|audio\s*receiver|soundbar|sound\s*bar|hi[\-\s]*fi|hifi|stereo|cd\s*player|minidisc|tape\s*deck|tuner|subwoofer|speaker|equalizer|boombox|car\s*stereo|head\s*unit|wave\s*radio)\b",
+        r"\b(amplifier|av\s*receiver|audio\s*receiver|receiver\s*\(\s*av\d+\s*\)|receiver[\s_-]+av\d+|soundbar|sound\s*bar|hi[\-\s]*fi|hifi|stereo|cd\s*player|minidisc|tape\s*deck|tuner|subwoofer|speaker|equalizer|boombox|car\s*stereo|head\s*unit|wave\s*radio)\b",
         probe_low,
     ):
         return 9
@@ -2782,6 +2783,11 @@ def parse_girr_file(
 
 def classify_girr_category(brand_folder: str, model_str: str, dclass: str, bkeys: set[str]) -> int | None:
     dc = dclass.strip().lower()
+    probe_low = f"{brand_folder} {model_str} {dclass}".lower()
+    if re.search(r"\b(?:bidet|fireplace|vaio|video[\s_-]*conferenc(?:e|ing))\b", probe_low):
+        return None
+    if re.search(r"\breceiver\s*\(\s*av\d+\s*\)|\breceiver[\s_-]+av\d+\b", probe_low):
+        return 9
     if dc in {"tv"}:
         return 1
     if dc in {"hvac"}:
@@ -3208,7 +3214,7 @@ def merge_database(
         size_before = work_db.stat().st_size
         conn = sqlite3.connect(str(work_db))
         try:
-            before_brand_ids = {r[0] for r in conn.execute("SELECT brand_idx FROM brands")}
+            before_referenced_brand_ids = {r[0] for r in conn.execute("SELECT DISTINCT brand_idx FROM remotes")}
             before_cat_rows = conn.execute("SELECT id, name_cn, name_en, code FROM categories WHERE id <= 11 ORDER BY id").fetchall()
             before_remotes_count = conn.execute("SELECT COUNT(*) FROM remotes").fetchone()[0]
             before_signals_count = conn.execute("SELECT COUNT(*) FROM signals").fetchone()[0]
@@ -3277,7 +3283,7 @@ def merge_database(
                 "TV_Tuner", "Blu-Ray", "DVD_Players", "VCR", "Cameras", "Videoconferencing",
                 "LED_Lighting", "Audio_and_Video_Receivers", "SoundBars", "Speakers",
                 "CD_Players", "MiniDisc", "Streaming_Devices", "Multimedia",
-                "Air_Purifiers", "Heaters", "Fireplaces", "Vacuum_Cleaners",
+                "Air_Purifiers", "Heaters", "Vacuum_Cleaners",
             }
             all_ir_paths: list[Path] = []
             for root, dirs, files in os.walk(irdb_dir):
@@ -3801,6 +3807,9 @@ def merge_database(
                     "INSERT OR REPLACE INTO catalog_metadata(key, value) VALUES (?, ?)",
                     meta_rows,
                 )
+                conn.execute(
+                    "DELETE FROM brands WHERE NOT EXISTS (SELECT 1 FROM remotes r WHERE r.brand_idx = brands.brand_idx)"
+                )
 
             conn.execute("VACUUM")
 
@@ -3810,8 +3819,8 @@ def merge_database(
             after_brand_ids = {r[0] for r in conn.execute("SELECT brand_idx FROM brands")}
             if after_cat_1_11 != before_cat_rows:
                 raise RuntimeError("Categories 1..11 were unexpectedly modified")
-            if not before_brand_ids.issubset(after_brand_ids):
-                raise RuntimeError("Existing brand_idx set drifted")
+            if not before_referenced_brand_ids.issubset(after_brand_ids):
+                raise RuntimeError("Referenced baseline brand_idx set drifted")
 
             after_remotes_count = conn.execute("SELECT COUNT(*) FROM remotes").fetchone()[0]
             after_signals_count = conn.execute("SELECT COUNT(*) FROM signals").fetchone()[0]
@@ -4091,6 +4100,38 @@ def check_database(db_path: Path) -> dict:
         total_brands = conn.execute("SELECT COUNT(*) FROM brands").fetchone()[0]
         total_signals = conn.execute("SELECT COUNT(*) FROM signals").fetchone()[0]
 
+        orphan_brands = conn.execute(
+            "SELECT COUNT(*) FROM brands b WHERE NOT EXISTS (SELECT 1 FROM remotes r WHERE r.brand_idx = b.brand_idx)"
+        ).fetchone()[0]
+        if orphan_brands > 0:
+            errors.append({"kind": "orphan_brands_present", "count": orphan_brands})
+
+        referenced_os_signals: set[str] = set()
+        for (ks_blob,) in conn.execute("SELECT data FROM key_sets WHERE remote_id LIKE 'R_spec_%_open_%'"):
+            for entry in json.loads(zlib.decompress(ks_blob).decode("utf-8")):
+                if len(entry) >= 3 and entry[2] and str(entry[2]).startswith("OS_"):
+                    referenced_os_signals.add(str(entry[2]))
+                if len(entry) >= 5 and entry[4] and str(entry[4]).startswith("OS_"):
+                    referenced_os_signals.add(str(entry[4]))
+        orphaned_os_signals = len(sig_cache.keys() - referenced_os_signals)
+        if orphaned_os_signals > 0:
+            errors.append({"kind": "orphaned_os_signals_present", "count": orphaned_os_signals})
+
+        misclassified_open: list[tuple[str, int, str, str]] = []
+        for rid, cid, _bidx, ben, mname, _kcnt in open_remotes:
+            probe_low = f"{ben or ''} {mname or ''}".lower()
+            if cid == 13 and (
+                (ben or "").strip().lower() in {"dimplex", "whalen furniture"}
+                or re.search(r"\b(?:fireplace|bidet)\b", probe_low)
+            ):
+                misclassified_open.append((rid, cid, ben or "", mname or ""))
+            elif re.search(r"\b(?:bidet|vaio|video[\s_-]*conferenc(?:e|ing))\b", probe_low):
+                misclassified_open.append((rid, cid, ben or "", mname or ""))
+            elif cid == 1 and re.search(r"\breceiver\s*\(\s*av\d+\s*\)", probe_low):
+                misclassified_open.append((rid, cid, ben or "", mname or ""))
+        if misclassified_open:
+            errors.append({"kind": "misclassified_open_remotes", "samples": misclassified_open[:10]})
+
     return {
         "mode": "check",
         "status": "PASS" if not errors else "FAIL",
@@ -4108,10 +4149,142 @@ def check_database(db_path: Path) -> dict:
         "open_irdb_remotes": len(open_remotes),
         "open_irdb_by_category_id": {str(k): open_by_cat[k] for k in sorted(open_by_cat)},
         "total_brands": total_brands,
+        "orphan_brands": orphan_brands,
         "total_signals": total_signals,
         "open_irdb_button_carriers_hz": {str(k): v for k, v in open_carriers.most_common(15)},
         "open_irdb_dual_state_keys": dual_state_keys,
         "errors": errors,
+    }
+
+
+def sanitize_catalog_database(db_path: Path) -> dict:
+    """Deterministically remove misclassified open-IRDB entries, reclassify AV receivers, and prune orphans."""
+    if not db_path.is_file():
+        raise FileNotFoundError(f"Catalog database not found: {db_path}")
+
+    size_before = db_path.stat().st_size
+    with tempfile.TemporaryDirectory() as tmpdir:
+        work_db = Path(tmpdir) / "catalog_v1_sanitize.db"
+        shutil.copy2(db_path, work_db)
+
+        conn = sqlite3.connect(str(work_db))
+        try:
+            open_rows = conn.execute(
+                "SELECT remote_id, category_id, brand_idx, brand_en, model_name "
+                "FROM remotes WHERE remote_id LIKE 'R_spec_%_open_%' ORDER BY remote_id"
+            ).fetchall()
+
+            to_delete: list[str] = []
+            to_reclassify_amp: list[tuple[str, int, str]] = []
+            for rid, cid, bidx, ben, mname in open_rows:
+                probe_low = f"{ben or ''} {mname or ''}".lower()
+                if cid == 13 and (
+                    (ben or "").strip().lower() in {"dimplex", "whalen furniture"}
+                    or re.search(r"\b(?:fireplace|bidet)\b", probe_low)
+                ):
+                    to_delete.append(rid)
+                elif re.search(r"\b(?:bidet|vaio|video[\s_-]*conferenc(?:e|ing))\b", probe_low):
+                    to_delete.append(rid)
+                elif cid == 1 and re.search(r"\breceiver\s*\(\s*av\d+\s*\)", probe_low):
+                    to_reclassify_amp.append((rid, bidx, mname or ""))
+
+            amp_cat_cn = conn.execute("SELECT name_cn FROM categories WHERE id = 9").fetchone()[0]
+            reclassified_ids: list[tuple[str, str]] = []
+            with conn:
+                if to_delete:
+                    conn.executemany("DELETE FROM key_sets WHERE remote_id = ?", [(r,) for r in to_delete])
+                    conn.executemany("DELETE FROM remotes WHERE remote_id = ?", [(r,) for r in to_delete])
+
+                for old_rid, bidx, _mname in to_reclassify_amp:
+                    existing_amp_rids = [
+                        r[0]
+                        for r in conn.execute(
+                            "SELECT remote_id FROM remotes WHERE remote_id LIKE ?",
+                            (f"R_spec_amp_{bidx}_open_%",),
+                        )
+                    ]
+                    max_seq = 0
+                    for erid in existing_amp_rids:
+                        tail = erid.rsplit("_", 1)[-1]
+                        if tail.isdigit():
+                            max_seq = max(max_seq, int(tail))
+                    next_seq = max_seq + 1
+                    new_rid = f"R_spec_amp_{bidx}_open_{next_seq}"
+                    max_mid = conn.execute(
+                        "SELECT COALESCE(MAX(model_id), 0) FROM remotes WHERE category_id = 9 AND brand_idx = ?",
+                        (bidx,),
+                    ).fetchone()[0]
+                    conn.execute(
+                        "UPDATE remotes SET remote_id = ?, category_id = 9, category_name = ?, model_id = ? WHERE remote_id = ?",
+                        (new_rid, amp_cat_cn, int(max_mid) + 1, old_rid),
+                    )
+                    conn.execute(
+                        "UPDATE key_sets SET remote_id = ? WHERE remote_id = ?",
+                        (new_rid, old_rid),
+                    )
+                    reclassified_ids.append((old_rid, new_rid))
+
+                # Garbage-collect orphaned key_sets and unreferenced OS_* signals
+                conn.execute(
+                    "DELETE FROM key_sets WHERE NOT EXISTS (SELECT 1 FROM remotes r WHERE r.remote_id = key_sets.remote_id)"
+                )
+                referenced_os: set[str] = set()
+                for (ks_blob,) in conn.execute("SELECT data FROM key_sets WHERE remote_id LIKE 'R_spec_%_open_%'"):
+                    for entry in json.loads(zlib.decompress(ks_blob).decode("utf-8")):
+                        if len(entry) >= 3 and entry[2] and str(entry[2]).startswith("OS_"):
+                            referenced_os.add(str(entry[2]))
+                        if len(entry) >= 5 and entry[4] and str(entry[4]).startswith("OS_"):
+                            referenced_os.add(str(entry[4]))
+                all_os = {
+                    r[0]
+                    for r in conn.execute("SELECT signal_id FROM signals WHERE signal_id LIKE 'OS_%'")
+                }
+                orphan_os = sorted(all_os - referenced_os)
+                if orphan_os:
+                    conn.executemany("DELETE FROM signals WHERE signal_id = ?", [(sid,) for sid in orphan_os])
+
+                # Prune orphan brands with zero references in remotes
+                deleted_orphan_brands = conn.execute(
+                    "DELETE FROM brands WHERE NOT EXISTS (SELECT 1 FROM remotes r WHERE r.brand_idx = brands.brand_idx)"
+                ).rowcount
+
+                # Synchronize supported_types_mask cleanly for every remaining brand
+                brand_masks = conn.execute("SELECT brand_idx, supported_types_mask FROM brands").fetchall()
+                brand_cats: dict[int, int] = defaultdict(int)
+                for bidx, cid in conn.execute("SELECT DISTINCT brand_idx, category_id FROM remotes"):
+                    brand_cats[bidx] |= 1 << int(cid)
+                mask_updates: list[tuple[int, int]] = []
+                for bidx, old_mask in brand_masks:
+                    new_mask = brand_cats.get(bidx, 0) | ((old_mask or 0) & 1)
+                    if new_mask != (old_mask or 0):
+                        mask_updates.append((new_mask, bidx))
+                if mask_updates:
+                    conn.executemany(
+                        "UPDATE brands SET supported_types_mask = ? WHERE brand_idx = ?",
+                        mask_updates,
+                    )
+
+            conn.execute("VACUUM")
+        finally:
+            conn.close()
+
+        report = check_database(work_db)
+        if report["status"] != "PASS":
+            raise RuntimeError(f"Sanitized database failed integrity check: {report['errors']}")
+
+        shutil.copy2(work_db, db_path)
+
+    size_after = db_path.stat().st_size
+    return {
+        "mode": "sanitize",
+        "status": "PASS",
+        "removed_remotes": to_delete,
+        "reclassified_remotes": reclassified_ids,
+        "removed_os_signals": len(orphan_os),
+        "pruned_orphan_brands": deleted_orphan_brands,
+        "size_before_bytes": size_before,
+        "size_after_bytes": size_after,
+        "check": report,
     }
 
 
@@ -4130,7 +4303,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--smartir-extra-dir", type=Path, default=None, help="Optional MIT SmartIR fork directory.")
     parser.add_argument("--girr-dir", type=Path, default=None, help="Local clone of bengtmartensson/GirrLib (CC0-1.0).")
     parser.add_argument("--check", action="store_true", help="Run read-only offline verification.")
+    parser.add_argument(
+        "--sanitize",
+        action="store_true",
+        help="Deterministically remove misclassified open-IRDB entries, reclassify AV receivers, and prune orphan brands.",
+    )
     args = parser.parse_args(argv)
+
+    if args.sanitize:
+        report = sanitize_catalog_database(args.db.resolve())
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+        return 0 if report["status"] == "PASS" else 1
 
     if args.check or args.irdb_dir is None:
         report = check_database(args.db)

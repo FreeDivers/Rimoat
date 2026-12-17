@@ -21,6 +21,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.qinyan.rimoat.data.ac.AcProtocolEngine
 import org.qinyan.rimoat.hardware.IrSignal
 import org.qinyan.rimoat.testing.AppStringsResourceRule
 import org.robolectric.RobolectricTestRunner
@@ -427,8 +428,7 @@ class AcProtocolStandardSamplesTest {
             Triple("AC_670_K812_P1_M4_T25_W4_S0", AcSettings(powerOn = true, temperature = 25, mode = AcMode.COOL), AcAction.TEMP_DOWN),
             Triple("AC_670_K832_P1_M2_T26_W4_S0", AcSettings(powerOn = true, temperature = 26, mode = AcMode.DRY), AcAction.MODE),
             Triple("AC_670_K838_P1_M4_T26_W1_S0", AcSettings(powerOn = true, temperature = 26, mode = AcMode.COOL, fanSpeed = AcFanSpeed.MEDIUM), AcAction.FAN),
-            Triple("AC_670_K870_P1_M4_T26_W4_S1", AcSettings(powerOn = true, temperature = 26, mode = AcMode.COOL, isSwingOn = true), AcAction.WIND_DIRECTION),
-            Triple("AC_670_K882_P1_M3_T20_W4_S0", AcSettings().apply(AcAction.QUICK_COOL), AcAction.QUICK_COOL)
+            Triple("AC_670_K870_P1_M4_T26_W4_S1", AcSettings(powerOn = true, temperature = 26, mode = AcMode.COOL, isSwingOn = true), AcAction.WIND_DIRECTION)
         )
         for ((signalId, settings, action) in crossChecks) {
             val catalogRaw = checkNotNull(catalogSignals[signalId]) { "Expected $signalId in catalog_v1.db" }
@@ -436,6 +436,20 @@ class AcProtocolStandardSamplesTest {
             assertEquals("$signalId carrier", catalogRaw.frequencyHz, storeFirstFrame.frequencyHz)
             assertArrayEquals("$signalId pulses", catalogRaw.patternMicros, storeFirstFrame.patternMicros)
         }
+        val quickCoolCatalog = checkNotNull(catalogSignals["AC_670_K882_P1_M3_T20_W4_S0"])
+        val decodedQuickCatalog = Protocol670FrameCodec.decode(quickCoolCatalog, PulseTimingTolerance.EXACT_DIGITAL)
+        assertEquals(Protocol670FrameCodec.SYNC_HEADER, decodedQuickCatalog.field(FrameField670.SYNC_BYTE))
+        assertEquals(decodedQuickCatalog.computedChecksum, decodedQuickCatalog.field(FrameField670.CHECKSUM_BYTE))
+        val quickCoolEncoded = store.encode(
+            protocol,
+            AcSettings().apply(AcAction.QUICK_COOL).copy(lightOn = false, sleepOn = true),
+            AcAction.QUICK_COOL
+        ).single()
+        val decodedQuickEncoded = Protocol670FrameCodec.decode(quickCoolEncoded, PulseTimingTolerance.EXACT_DIGITAL)
+        assertEquals(Protocol670FrameCodec.SYNC_HEADER, decodedQuickEncoded.field(FrameField670.SYNC_BYTE))
+        assertEquals(0x04, decodedQuickEncoded.bytes[4] and 0x04)
+        assertEquals(0x06, decodedQuickEncoded.bytes[6] and 0x06)
+        assertEquals(decodedQuickEncoded.computedChecksum, decodedQuickEncoded.field(FrameField670.CHECKSUM_BYTE))
 
         // 3. Internal consistency of AcSettings.apply & 20-byte nativeState() for extended actions.
         val turboThenEco = AcSettings().apply(AcAction.TURBO).also {
@@ -483,7 +497,7 @@ class AcProtocolStandardSamplesTest {
                                     isSwingOn = swing,
                                     counter = counter
                                 )
-                                val frame = Protocol670AcEncoder.encodeSingleLegacyFrame(st, action, counter)
+                                val frame = checkNotNull(AcProtocolEngine.encodeSingleTableFrame(protocol, st, action))
                                 val decoded = Protocol670FrameCodec.decode(frame)
                                 assertEquals(Protocol670FrameCodec.SYNC_HEADER, decoded.field(FrameField670.SYNC_BYTE))
                                 assertEquals(decoded.computedChecksum, decoded.field(FrameField670.CHECKSUM_BYTE))

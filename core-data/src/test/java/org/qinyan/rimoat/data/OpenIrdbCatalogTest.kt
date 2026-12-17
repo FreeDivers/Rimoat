@@ -51,11 +51,15 @@ class OpenIrdbCatalogTest {
         assertNull(cleanCatalogModelName("TCL_电视_型号57", "TCL", "TCL"))
         assertNull(cleanCatalogModelName("宏碁_方案2", "宏碁", "Acer"))
         assertNull(cleanCatalogModelName("戴森_专用方案", "戴森", "Dyson"))
-        assertNull(cleanCatalogModelName("美的_标准挂机(4.4ms/199脉冲/RN02/R51)", "美的", "Midea"))
+        assertNull(cleanCatalogModelName("美的_变频挂机(4.3ms/199脉冲)", "美的", "Midea"))
         assertNull(cleanCatalogModelName("约克_York4", "约克", "York"))
         assertNull(cleanCatalogModelName(";", "其它", "Other"))
         assertNull(cleanCatalogModelName("\uFFFD", "其它", "Other"))
 
+        assertEquals("RN02 / R51", cleanCatalogModelName("美的_标准挂机(4.4ms/199脉冲/RN02/R51)", "美的", "Midea"))
+        assertEquals("ARC470A / ARC466A", cleanCatalogModelName("大金_大金5(标准变频挂机ARC470A/ARC466A)", "大金", "Daikin"))
+        assertEquals("SG10A / WG114 / PG04", cleanCatalogModelName("三菱_三菱电机标准(SG10A/WG114/PG04)", "三菱", "Mitsubishi"))
+        assertEquals("RAR_5E2_22B", cleanCatalogModelName("日立_日立RAR_5E2_22B", "日立", "Hitachi"))
         assertEquals("HotCool HP10", cleanCatalogModelName("HotCool HP10", "戴森", "Dyson"))
         assertEquals("Purify Humidify PH04", cleanCatalogModelName("Purify Humidify PH04", "戴森", "Dyson"))
         assertEquals("Roomba Combo (R1118)", cleanCatalogModelName("Roomba Combo (R1118)", "iRobot", "iRobot"))
@@ -76,7 +80,8 @@ class OpenIrdbCatalogTest {
         val vacuumBrands = repository.getBrandsForCategory(14)
         assertTrue(purifierBrands.any { it.nameEn == "Dyson" })
         assertTrue(purifierBrands.any { it.nameEn == "Blueair" })
-        assertTrue(heaterBrands.any { it.nameEn == "Dimplex" })
+        assertTrue(heaterBrands.any { it.nameEn == "Rinnai" })
+        assertFalse(heaterBrands.any { it.nameEn == "Dimplex" || it.nameEn == "Whalen Furniture" })
         assertTrue(vacuumBrands.any { it.nameEn == "iRobot" })
 
         val dysonModels = repository.getRemotesForBrand(12, 12479)
@@ -88,8 +93,8 @@ class OpenIrdbCatalogTest {
         assertEquals(CatalogUpgrade.VERSION, hp10Profile.catalogVersion)
         assertTrue(hp10Profile.buttons.isNotEmpty())
 
-        val dimplexModels = repository.getRemotesForBrand(13, 22847)
-        val heaterProfile = repository.buildRemoteProfile(dimplexModels.first())
+        val rinnaiModels = repository.getRemotesForBrand(13, 12718)
+        val heaterProfile = repository.buildRemoteProfile(rinnaiModels.first())
         assertEquals(ApplianceType.WATER_HEATER, heaterProfile.applianceType)
         assertEquals(DeviceCategory.CUSTOM, heaterProfile.category)
 
@@ -121,6 +126,17 @@ class OpenIrdbCatalogTest {
 
         val categoryScopedBrands = repository.getBrandsForCategory(12, "HP10")
         assertEquals(listOf(12479), categoryScopedBrands.map { it.brandIdx })
+
+        assertTrue(repository.searchModels("RN02").any { it.remoteId == "R_air_40_1" && it.realModelName == "RN02 / R51" })
+        assertTrue(repository.searchModels("R51").any { it.remoteId == "R_air_40_1" && it.realModelName == "RN02 / R51" })
+        assertTrue(repository.searchModels("ARC470A").any { it.remoteId == "R_air_18_1" && it.realModelName == "ARC470A / ARC466A" })
+        assertTrue(repository.searchModels("SG10A").any { it.remoteId == "R_air_42_1" && it.realModelName == "SG10A / WG114 / PG04" })
+        assertTrue(repository.searchModels("RAR_5E2_22B").any { it.remoteId == "R_air_28_1" && it.realModelName == "RAR_5E2_22B" })
+
+        val receiverAv2Hits = repository.searchModels("Receiver (AV2)")
+        assertTrue(receiverAv2Hits.isNotEmpty() && receiverAv2Hits.all { it.categoryId == 9 })
+        assertTrue(repository.searchModels("Vaio PC").isEmpty())
+        assertTrue(repository.searchModels("Videoconferencing Unit").isEmpty())
 
         assertTrue(repository.searchModels("型号57").isEmpty())
         assertTrue(repository.searchModels("方案1").isEmpty())
@@ -204,8 +220,16 @@ class OpenIrdbCatalogTest {
                 c.getInt(0)
             }
             assertEquals(13651, totalRemotes - openRemotes)
-            assertTrue("Expected >= 3000 open-source remotes, got $openRemotes", openRemotes >= 3000)
-            assertTrue("Expected >= 16650 total remotes, got $totalRemotes", totalRemotes >= 16650)
+            assertTrue("Expected >= 2980 open-source remotes, got $openRemotes", openRemotes >= 2980)
+            assertTrue("Expected >= 16630 total remotes, got $totalRemotes", totalRemotes >= 16630)
+            val orphanBrands = db.rawQuery(
+                "SELECT COUNT(*) FROM brands b WHERE NOT EXISTS (SELECT 1 FROM remotes r WHERE r.brand_idx = b.brand_idx)",
+                null
+            ).use { c ->
+                c.moveToFirst()
+                c.getInt(0)
+            }
+            assertEquals(0, orphanBrands)
         }
 
         // All 14 categories exist and build clean profiles
