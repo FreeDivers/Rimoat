@@ -45,7 +45,12 @@ private fun storageModule() = module {
     }
     singleOf(::BackupFileStore)
     singleOf(::RemoteShortcutManager)
-    single { RemoteCommandJournal(File(get<Context>().filesDir, "remote-commands.json")) }
+    single {
+        RemoteCommandJournal(
+            file = File(get<Context>().filesDir, "remote-commands.json"),
+            syncScope = get()
+        )
+    }
     single {
         RemoteCommandExecutor.create(
             repository = get(),
@@ -69,13 +74,15 @@ private fun entryModule() = module {
         val themePreferences: ThemePreferences = get()
         val shortcutSync: ShortcutSync = get()
         val widgetRuntime: WidgetRuntime = get()
+        val commandJournal: RemoteCommandJournal = get()
         registerPermanentDeletionCleanup(
             context = context,
             scope = scope,
             repository = repository,
             themePreferences = themePreferences,
             shortcutSync = shortcutSync,
-            widgetRuntime = widgetRuntime
+            widgetRuntime = widgetRuntime,
+            commandJournal = commandJournal
         )
         AppStartup(
             context = context,
@@ -98,7 +105,8 @@ internal fun registerPermanentDeletionCleanup(
     repository: RemoteRepository,
     themePreferences: ThemePreferences,
     shortcutSync: ShortcutSync,
-    widgetRuntime: WidgetRuntime
+    widgetRuntime: WidgetRuntime,
+    commandJournal: RemoteCommandJournal? = null
 ): (Set<String>) -> Unit {
     val listener: (Set<String>) -> Unit = { deletedIds ->
         if (deletedIds.isNotEmpty()) {
@@ -110,6 +118,9 @@ internal fun registerPermanentDeletionCleanup(
             }
             shortcutSync.refresh()
             scope.launch {
+                if (commandJournal != null) {
+                    runCatching { commandJournal.removeRemotes(deletedIds) }
+                }
                 runCatching { widgetRuntime.pruneDeletedRemotes(deletedIds) }
             }
         }

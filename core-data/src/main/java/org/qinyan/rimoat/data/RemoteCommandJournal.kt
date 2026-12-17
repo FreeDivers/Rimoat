@@ -8,9 +8,13 @@ import java.nio.charset.CharacterCodingException
 import java.nio.charset.CodingErrorAction
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -37,6 +41,7 @@ internal data class CommandJournalWriteSample(
 internal interface CommandJournalFileIo {
     fun writeSnapshot(target: File, text: String)
     fun appendDelta(logFile: File, lineWithNewline: String)
+    fun syncDeltaLog(logFile: File) {}
     fun deleteDeltaLog(logFile: File): Boolean
 
     companion object {
@@ -51,8 +56,17 @@ internal interface CommandJournalFileIo {
                 if (!parent.exists() && !parent.mkdirs()) {
                     throw IOException(AppStrings.get(R.string.msg_directory_create_failed))
                 }
+                // Flush to OS page cache without per-press fsync so rapid bursts stay responsive
+                // while same-process readers immediately observe appended NDJSON lines.
                 FileOutputStream(logFile, true).use { output ->
                     output.write(lineWithNewline.toByteArray(Charsets.UTF_8))
+                    output.flush()
+                }
+            }
+
+            override fun syncDeltaLog(logFile: File) {
+                if (!logFile.exists()) return
+                FileOutputStream(logFile, true).use { output ->
                     output.fd.sync()
                 }
             }
@@ -110,20 +124,29 @@ class RemoteCommandJournal internal constructor(
     private val compactionEntryThreshold: Int,
     private val compactionByteThreshold: Int,
     private val fileIo: CommandJournalFileIo,
-    private val onWriteSample: ((CommandJournalWriteSample) -> Unit)?
+    private val onWriteSample: ((CommandJournalWriteSample) -> Unit)?,
+    private val syncScope: CoroutineScope? = null,
+    private val syncDebounceMs: Long = DEFAULT_SYNC_DEBOUNCE_MS
 ) {
-    constructor(file: File? = null) : this(
+    constructor(
+        file: File? = null,
+        syncScope: CoroutineScope? = null,
+        syncDebounceMs: Long = DEFAULT_SYNC_DEBOUNCE_MS
+    ) : this(
         file = file,
         persistenceMode = CommandJournalPersistenceMode.APPEND_LOG_WITH_COMPACTION,
         compactionEntryThreshold = DEFAULT_COMPACTION_ENTRY_THRESHOLD,
         compactionByteThreshold = DEFAULT_COMPACTION_BYTE_THRESHOLD,
         fileIo = CommandJournalFileIo.Default,
-        onWriteSample = null
+        onWriteSample = null,
+        syncScope = syncScope,
+        syncDebounceMs = syncDebounceMs
     )
 
     init {
         require(compactionEntryThreshold > 0) { "compactionEntryThreshold must be positive" }
         require(compactionByteThreshold > 0) { "compactionByteThreshold must be positive" }
+        require(syncDebounceMs >= 0L) { "syncDebounceMs must be non-negative" }
     }
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
@@ -136,6 +159,9 @@ class RemoteCommandJournal internal constructor(
     private var deltaByteCount = 0
     private var prependNewlineBeforeNextAppend = false
     private var forceCompactAfterNextAppend = false
+    private var hasUnflushedDelta = false
+    private var syncGeneration = 0L
+    private var pendingSyncJob: Job? = null
 
     suspend fun load() {
         if (loaded) return
@@ -311,6 +337,184 @@ class RemoteCommandJournal internal constructor(
         }
     }
 
+    /** Removes any journal record for [remoteId] and rewrites the compacted snapshot on disk. */
+    suspend fun removeRemote(remoteId: String) {
+        removeRemotes(listOf(remoteId))
+    }
+
+    /**
+     * Atomically removes all journal records matching [remoteIds] from memory and rewrites the
+     * compacted snapshot on disk so permanently deleted remotes leave no orphaned journal entries.
+     */
+    suspend fun removeRemotes(remoteIds: Collection<String>) {
+        val idsToRemove = remoteIds.toSet()
+        if (idsToRemove.isEmpty()) return
+        val targetFile = file
+        if (targetFile == null) {
+            mutex.withLock {
+                val current = _records.value
+                val next = current - idsToRemove
+                if (next.size != current.size) {
+                    _records.value = next
+                }
+            }
+            return
+        }
+        withContext(Dispatchers.IO) {
+            mutex.withLock {
+                removeRemotesLocked(targetFile, idsToRemove)
+            }
+        }
+    }
+
+    /**
+     * Deterministically syncs buffered delta writes to disk, or compacts the delta log into an
+     * atomic snapshot when [compact] is true or compaction is already pending.
+     */
+    suspend fun flush(compact: Boolean = false) {
+        val targetFile = file ?: return
+        withContext(Dispatchers.IO) {
+            mutex.withLock {
+                loadLocked(targetFile)
+                cancelPendingSyncLocked()
+                val deltaLog = deltaLogFileFor(targetFile)
+                if (compact || forceCompactAfterNextAppend) {
+                    if (deltaEntryCount > 0 || forceCompactAfterNextAppend || deltaLog.exists()) {
+                        if (targetFile.isDirectory) {
+                            throw IOException(AppStrings.get(R.string.msg_remote_file_replace_failed))
+                        }
+                        val snapshot = json.encodeToString(_records.value)
+                        fileIo.writeSnapshot(targetFile, snapshot)
+                        val cleared = fileIo.deleteDeltaLog(deltaLog)
+                        if (cleared) {
+                            deltaEntryCount = 0
+                            deltaByteCount = 0
+                            prependNewlineBeforeNextAppend = false
+                            forceCompactAfterNextAppend = false
+                            hasUnflushedDelta = false
+                        } else {
+                            forceCompactAfterNextAppend = true
+                            hasUnflushedDelta = false
+                        }
+                    }
+                    return@withLock
+                }
+                if (hasUnflushedDelta && deltaLog.exists()) {
+                    fileIo.syncDeltaLog(deltaLog)
+                }
+                hasUnflushedDelta = false
+            }
+        }
+    }
+
+    /** Compacts any pending delta log into an atomic snapshot file and removes the sidecar log. */
+    suspend fun compact() {
+        flush(compact = true)
+    }
+
+    private fun cancelPendingSyncLocked() {
+        syncGeneration++
+        pendingSyncJob?.cancel()
+        pendingSyncJob = null
+    }
+
+    private fun scheduleCoalescedSyncLocked(targetFile: File) {
+        val scope = syncScope ?: return
+        val generation = syncGeneration
+        pendingSyncJob?.cancel()
+        pendingSyncJob = scope.launch(Dispatchers.IO) {
+            if (syncDebounceMs > 0L) {
+                delay(syncDebounceMs)
+            }
+            syncPendingDelta(targetFile, generation)
+        }
+    }
+
+    private suspend fun syncPendingDelta(targetFile: File, expectedGeneration: Long) {
+        withContext(Dispatchers.IO) {
+            mutex.withLock {
+                if (expectedGeneration != syncGeneration || !hasUnflushedDelta) return@withLock
+                val deltaLog = deltaLogFileFor(targetFile)
+                try {
+                    if (deltaLog.exists()) {
+                        fileIo.syncDeltaLog(deltaLog)
+                    }
+                    hasUnflushedDelta = false
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // Retain dirty flag so a subsequent flush or compaction retries durability.
+                } finally {
+                    if (expectedGeneration == syncGeneration) {
+                        pendingSyncJob = null
+                    }
+                }
+            }
+        }
+    }
+
+    private fun removeRemotesLocked(targetFile: File, idsToRemove: Set<String>) {
+        loadLocked(targetFile)
+        val current = _records.value
+        val removedIds = idsToRemove.filter { it in current }
+        val deltaLog = deltaLogFileFor(targetFile)
+        if (removedIds.isEmpty() && !deltaLog.exists()) {
+            return
+        }
+        if (targetFile.isDirectory) {
+            throw IOException(AppStrings.get(R.string.msg_remote_file_replace_failed))
+        }
+
+        val next = if (removedIds.isEmpty()) current else current - idsToRemove
+        cancelPendingSyncLocked()
+
+        val serializeStart = System.nanoTime()
+        val snapshot = json.encodeToString(next)
+        val serializeNanos = System.nanoTime() - serializeStart
+
+        val flushStart = System.nanoTime()
+        fileIo.writeSnapshot(targetFile, snapshot)
+        val cleared = fileIo.deleteDeltaLog(deltaLog)
+        val flushNanos = System.nanoTime() - flushStart
+
+        _records.value = next
+        if (cleared) {
+            deltaEntryCount = 0
+            deltaByteCount = 0
+            prependNewlineBeforeNextAppend = false
+            forceCompactAfterNextAppend = false
+            hasUnflushedDelta = false
+        } else {
+            hasUnflushedDelta = false
+            // If the delta log could not be deleted or truncated, append remove tombstones so a
+            // cold reload replaying the remaining log cannot resurrect deleted remote IDs.
+            for (removedId in removedIds) {
+                val tombstone = deltaJson.encodeToString(JournalDeltaEntry(op = DELTA_OP_REMOVE, id = removedId))
+                val line = if (prependNewlineBeforeNextAppend) "\n$tombstone\n" else "$tombstone\n"
+                runCatching {
+                    fileIo.appendDelta(deltaLog, line)
+                    prependNewlineBeforeNextAppend = false
+                    deltaEntryCount += 1
+                    deltaByteCount += utf8ByteLength(line)
+                    hasUnflushedDelta = true
+                }
+            }
+            forceCompactAfterNextAppend = true
+            if (hasUnflushedDelta) {
+                scheduleCoalescedSyncLocked(targetFile)
+            }
+        }
+
+        onWriteSample?.invoke(
+            CommandJournalWriteSample(
+                serializeNanos = serializeNanos,
+                flushNanos = flushNanos,
+                payloadBytes = utf8ByteLength(snapshot),
+                compacted = true
+            )
+        )
+    }
+
     private fun mutateLocked(
         targetFile: File,
         id: String,
@@ -328,6 +532,7 @@ class RemoteCommandJournal internal constructor(
         val deltaLog = deltaLogFileFor(targetFile)
 
         if (persistenceMode == CommandJournalPersistenceMode.FULL_SNAPSHOT_REWRITE) {
+            cancelPendingSyncLocked()
             val serializeStart = System.nanoTime()
             val payload = json.encodeToString(next)
             val serializeNanos = System.nanoTime() - serializeStart
@@ -344,6 +549,7 @@ class RemoteCommandJournal internal constructor(
             }
             val flushNanos = System.nanoTime() - flushStart
 
+            hasUnflushedDelta = false
             _records.value = next
             onWriteSample?.invoke(
                 CommandJournalWriteSample(
@@ -376,6 +582,8 @@ class RemoteCommandJournal internal constructor(
         prependNewlineBeforeNextAppend = false
         deltaEntryCount += 1
         deltaByteCount += deltaBytes
+        hasUnflushedDelta = true
+        syncGeneration++
 
         var totalPayloadBytes = deltaBytes
         var compacted = false
@@ -383,7 +591,8 @@ class RemoteCommandJournal internal constructor(
             deltaEntryCount >= compactionEntryThreshold ||
             deltaByteCount >= compactionByteThreshold
         if (shouldCompact) {
-            // Delta is already durably appended above, so replaying the log on top of the new snapshot is idempotent.
+            cancelPendingSyncLocked()
+            // Delta is already appended above, so replaying the log on top of the new snapshot is idempotent.
             try {
                 val compactSerializeStart = System.nanoTime()
                 val snapshot = json.encodeToString(next)
@@ -401,15 +610,20 @@ class RemoteCommandJournal internal constructor(
                     deltaEntryCount = 0
                     deltaByteCount = 0
                     forceCompactAfterNextAppend = false
+                    hasUnflushedDelta = false
                 } else {
                     forceCompactAfterNextAppend = true
+                    hasUnflushedDelta = false
                 }
                 compacted = true
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
                 forceCompactAfterNextAppend = true
+                scheduleCoalescedSyncLocked(targetFile)
             }
+        } else {
+            scheduleCoalescedSyncLocked(targetFile)
         }
 
         onWriteSample?.invoke(
@@ -425,6 +639,7 @@ class RemoteCommandJournal internal constructor(
     internal companion object {
         const val DEFAULT_COMPACTION_ENTRY_THRESHOLD = 128
         const val DEFAULT_COMPACTION_BYTE_THRESHOLD = 64 * 1024
+        const val DEFAULT_SYNC_DEBOUNCE_MS = 1_500L
 
         fun create(
             file: File? = null,
@@ -432,14 +647,18 @@ class RemoteCommandJournal internal constructor(
             compactionEntryThreshold: Int = DEFAULT_COMPACTION_ENTRY_THRESHOLD,
             compactionByteThreshold: Int = DEFAULT_COMPACTION_BYTE_THRESHOLD,
             fileIo: CommandJournalFileIo = CommandJournalFileIo.Default,
-            onWriteSample: ((CommandJournalWriteSample) -> Unit)? = null
+            onWriteSample: ((CommandJournalWriteSample) -> Unit)? = null,
+            syncScope: CoroutineScope? = null,
+            syncDebounceMs: Long = DEFAULT_SYNC_DEBOUNCE_MS
         ): RemoteCommandJournal = RemoteCommandJournal(
             file = file,
             persistenceMode = persistenceMode,
             compactionEntryThreshold = compactionEntryThreshold,
             compactionByteThreshold = compactionByteThreshold,
             fileIo = fileIo,
-            onWriteSample = onWriteSample
+            onWriteSample = onWriteSample,
+            syncScope = syncScope,
+            syncDebounceMs = syncDebounceMs
         )
     }
 }
