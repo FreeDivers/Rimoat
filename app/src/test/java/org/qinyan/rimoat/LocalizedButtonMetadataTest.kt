@@ -66,7 +66,76 @@ class LocalizedButtonMetadataTest {
             CatalogFallbackLabel.CUSTOM to "自定义", CatalogFallbackLabel.TIMER_OFF to "定时关机",
             CatalogFallbackLabel.SAVE to "保存", CatalogFallbackLabel.TEMPERATURE_DOWN to "降温",
             CatalogFallbackLabel.ENABLED to "开启", CatalogFallbackLabel.AUDIO to "音响",
-            CatalogFallbackLabel.PICTURE to "画面", CatalogFallbackLabel.TOGGLE to "开关"
+            CatalogFallbackLabel.PICTURE to "画面", CatalogFallbackLabel.TOGGLE to "开关",
+            CatalogFallbackLabel.IMAGE to "图像", CatalogFallbackLabel.REPEAT to "重复",
+            CatalogFallbackLabel.GUIDE to "导视", CatalogFallbackLabel.OPTIONS to "选项",
+            CatalogFallbackLabel.ANGLE to "角度", CatalogFallbackLabel.TV_POWER to "电视电源",
+            CatalogFallbackLabel.JUMP to "跳转", CatalogFallbackLabel.USB to "U盘",
+            CatalogFallbackLabel.PAGE_UP to "上页", CatalogFallbackLabel.PAGE_DOWN to "下页",
+            CatalogFallbackLabel.WIDE to "宽屏", CatalogFallbackLabel.TOOLS to "工具",
+            CatalogFallbackLabel.THEATER to "影院", CatalogFallbackLabel.SCENE to "场景",
+            CatalogFallbackLabel.PROGRAM to "编程", CatalogFallbackLabel.ON_DEMAND to "点播",
+            CatalogFallbackLabel.MUSIC to "音乐", CatalogFallbackLabel.LIVE to "直播",
+            CatalogFallbackLabel.GAME to "游戏", CatalogFallbackLabel.SEARCH to "搜索",
+            CatalogFallbackLabel.AB_REPEAT to "A一B", CatalogFallbackLabel.DELETE to "删除",
+            CatalogFallbackLabel.STEP_BACK to "后退", CatalogFallbackLabel.ASPECT_RATIO to "比例",
+            CatalogFallbackLabel.SEEK to "定位", CatalogFallbackLabel.MOVIE to "电影",
+            CatalogFallbackLabel.SELECT to "选择", CatalogFallbackLabel.NEWS to "资讯",
+            CatalogFallbackLabel.ANALOG to "模拟", CatalogFallbackLabel.APPS to "应用",
+            CatalogFallbackLabel.AV_MODE to "视听模式", CatalogFallbackLabel.PICTURE_MODE to "图像模式",
+            CatalogFallbackLabel.TV_VOLUME_UP to "电视音+", CatalogFallbackLabel.TV_VOLUME_DOWN to "电视音-",
+            CatalogFallbackLabel.EDIT to "编辑", CatalogFallbackLabel.INPUT to "输入",
+            CatalogFallbackLabel.SOUND_MODE to "声音模式", CatalogFallbackLabel.AV_SWITCH to "AV切换",
+            CatalogFallbackLabel.TV_POWER_OFF to "电视关机", CatalogFallbackLabel.INQUIRY to "咨询",
+            CatalogFallbackLabel.SEEK_KEYBOARD to "定位/软键盘", CatalogFallbackLabel.DLNA_CONFIRM to "dlna确认",
+            CatalogFallbackLabel.COPY to "复制", CatalogFallbackLabel.ALL to "全部",
+            CatalogFallbackLabel.SURROUND to "环绕声", CatalogFallbackLabel.CHANNEL_LIST to "频道列表",
+            CatalogFallbackLabel.DISPLAY_MODE to "显示模式", CatalogFallbackLabel.DISC to "光盘",
+            CatalogFallbackLabel.SOUND_SWITCH to "声音切换", CatalogFallbackLabel.MAIN_MENU to "主菜单",
+            CatalogFallbackLabel.PROGRAM_UP to "节目+", CatalogFallbackLabel.SLEEP_TIMER to "睡眠定时",
+            CatalogFallbackLabel.PROGRAM_DOWN to "节目-", CatalogFallbackLabel.SCREEN to "屏幕",
+            CatalogFallbackLabel.SCREEN_MODE to "屏显模式", CatalogFallbackLabel.SYNC_MENU to "同步菜单",
+            CatalogFallbackLabel.CATEGORY_SELECT to "类别选择", CatalogFallbackLabel.EPG to "电子节目指南",
+            CatalogFallbackLabel.SCREEN_RATIO to "屏幕比例", CatalogFallbackLabel.AUDIO_SWITCH to "声道切换",
+            CatalogFallbackLabel.SUBTITLE_SETTINGS to "字幕设定", CatalogFallbackLabel.PROGRAM_GUIDE to "节目指南",
+            CatalogFallbackLabel.USER_GUIDE to "操作指南", CatalogFallbackLabel.APP_STORE to "应用中心",
+            CatalogFallbackLabel.PHOTO_FRAME to "相框模式", CatalogFallbackLabel.DIGITAL_ANALOG to "数字/模拟",
+            CatalogFallbackLabel.ANALOG_DIGITAL to "模拟/数字", CatalogFallbackLabel.RELATED_SEARCH to "相关搜索",
+            CatalogFallbackLabel.SOUND_EFFECT to "声音效果", CatalogFallbackLabel.POWER_STANDBY to "电源/待机",
+            CatalogFallbackLabel.PICTURE_IN_PICTURE to "画中画", CatalogFallbackLabel.NICAM to "丽音",
+            CatalogFallbackLabel.VISUAL to "影像", CatalogFallbackLabel.BLU_RAY to "蓝光",
+            CatalogFallbackLabel.MEDIA to "媒体", CatalogFallbackLabel.AUDIO_TRACK to "音频",
+            CatalogFallbackLabel.SHUFFLE to "随机", CatalogFallbackLabel.STILL to "静像",
+            CatalogFallbackLabel.STEP to "单步", CatalogFallbackLabel.CUSTOM_CIRCLE to "自定义圆形",
+            CatalogFallbackLabel.TIME_SEARCH to "选时", CatalogFallbackLabel.MEMORY to "记忆",
+            CatalogFallbackLabel.EXECUTE to "执行", CatalogFallbackLabel.DOWNLOAD to "下载",
+            CatalogFallbackLabel.NETWORK to "网络", CatalogFallbackLabel.EQUALIZER to "均衡",
+            CatalogFallbackLabel.SHUFFLE_PLAY to "随机播放", CatalogFallbackLabel.SUBTITLE_COPY to "字幕/转录",
+            CatalogFallbackLabel.SATELLITE to "卫星", CatalogFallbackLabel.BOOKMARK to "书签",
+            CatalogFallbackLabel.CUSTOM_OVAL to "自定义椭圆", CatalogFallbackLabel.ZOOM to "缩放",
+            CatalogFallbackLabel.ENTER to "进入", CatalogFallbackLabel.TONE to "调音",
+            CatalogFallbackLabel.RADIO to "收音机", CatalogFallbackLabel.FM to "调频",
+            CatalogFallbackLabel.EJECT to "弹出", CatalogFallbackLabel.TUNER to "调谐",
+            CatalogFallbackLabel.SOUNDTRACK to "音轨", CatalogFallbackLabel.INPUT_METHOD to "输入法",
+            CatalogFallbackLabel.FUNCTION to "功能", CatalogFallbackLabel.ALTERNATE to "交替",
+            CatalogFallbackLabel.TIME to "时间", CatalogFallbackLabel.INTERACTIVE to "互动",
+            CatalogFallbackLabel.SYMBOL to "符号", CatalogFallbackLabel.SCREEN_OFF to "熄屏",
+            CatalogFallbackLabel.TEMP_CONTROL to "温控", CatalogFallbackLabel.SCHEDULE_TIMER to "定时预约",
+            CatalogFallbackLabel.NIGHT_LIGHT to "夜灯", CatalogFallbackLabel.ALPHA_NUMERIC to "字母/数字",
+            CatalogFallbackLabel.SLOW to "放慢", CatalogFallbackLabel.BROADCAST to "广播",
+            CatalogFallbackLabel.PREVIEW to "预览", CatalogFallbackLabel.HELP to "帮助",
+            CatalogFallbackLabel.BLANK to "空白", CatalogFallbackLabel.AUDIO_STANDARD to "伴音制式",
+            CatalogFallbackLabel.VIDEO_STANDARD to "视频制式", CatalogFallbackLabel.RECALL to "召回",
+            CatalogFallbackLabel.SPACE to "空格", CatalogFallbackLabel.PROGRAM_ITEM to "节目",
+            CatalogFallbackLabel.TV_RADIO to "电视/广播", CatalogFallbackLabel.CUSTOM_SQUARE to "自定义方形",
+            CatalogFallbackLabel.MARK to "标记", CatalogFallbackLabel.MAIL to "邮件",
+            CatalogFallbackLabel.PHOTO to "照片", CatalogFallbackLabel.DESKTOP to "桌面",
+            CatalogFallbackLabel.ADD to "添加", CatalogFallbackLabel.SOFT_KEYBOARD to "软键盘",
+            CatalogFallbackLabel.SETUP to "设定", CatalogFallbackLabel.SEARCH_NEXT to "搜索+",
+            CatalogFallbackLabel.SEARCH_PREV to "搜索-", CatalogFallbackLabel.LIST to "列表",
+            CatalogFallbackLabel.BROWSE to "浏览", CatalogFallbackLabel.CALENDAR to "日历",
+            CatalogFallbackLabel.PREV_TRACK to "上一轨", CatalogFallbackLabel.NEXT_TRACK to "下一轨",
+            CatalogFallbackLabel.STEREO to "立体声", CatalogFallbackLabel.STANDBY to "待机"
         )
         val catalogButtons = CatalogFallbackLabel.entries.map { label ->
             val original = RemoteButton("catalog-${label.name}", legacyLabels.getValue(label), sourceKeyType = 875)
@@ -243,6 +312,76 @@ class LocalizedButtonMetadataTest {
         assertNotNull(ButtonKey.VOLUME_UP.icon)
         assertNull(ButtonKey.DIGIT_0.icon)
         assertNull(ButtonKey.OK.icon)
+    }
+
+    @Test fun traditionalChineseCatalogBrandsResolveAndLoadFromSqlite() = kotlinx.coroutines.runBlocking {
+        val app = RuntimeEnvironment.getApplication()
+        val dbFile = app.getDatabasePath("catalog_v1.db")
+        dbFile.parentFile!!.mkdirs()
+        if (dbFile.exists()) dbFile.delete()
+        android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(dbFile, null).use { db ->
+            db.execSQL("CREATE TABLE categories (id INTEGER, name_cn TEXT, name_en TEXT, code TEXT)")
+            db.execSQL("INSERT INTO categories VALUES (1, '电视', 'TV', 'tv')")
+            db.execSQL("CREATE TABLE brands (brand_idx INTEGER, name_cn TEXT, name_en TEXT, name_tw TEXT, pinyin TEXT)")
+            db.execSQL("CREATE TABLE remotes (remote_id TEXT, category_id INTEGER, brand_idx INTEGER, brand_cn TEXT, brand_en TEXT)")
+            db.execSQL("INSERT INTO brands VALUES (49, '飞利浦', 'Philips', '飛利浦', 'feilipu')")
+            db.execSQL("INSERT INTO brands VALUES (25, '格力', 'Gree', '', 'geli')")
+            db.execSQL("INSERT INTO remotes VALUES ('R_tv_49', 1, 49, '飞利浦', 'Philips')")
+            db.execSQL("INSERT INTO remotes VALUES ('R_tv_25', 1, 25, '格力', 'Gree')")
+        }
+        app.getSharedPreferences("ir_db_meta", android.content.Context.MODE_PRIVATE).edit()
+            .putInt("installed_db_version", CatalogUpgrade.VERSION).commit()
+
+        val repoWithTw = org.qinyan.rimoat.data.db.IrDatabaseRepository(app)
+        val byId = repoWithTw.getBrandsById(setOf(49, 25))
+        assertEquals("飛利浦", byId[49]?.nameTw)
+        assertEquals("", byId[25]?.nameTw)
+        assertEquals("飛利浦", repoWithTw.getBrandsForCategory(1).first { it.brandIdx == 49 }.nameTw)
+        assertEquals("飛利浦", repoWithTw.searchBrands("Philips").first { it.brandIdx == 49 }.nameTw)
+        assertEquals("飛利浦", repoWithTw.getPopularBrands(limit = 50).first { it.brandIdx == 49 }.nameTw)
+
+        val philips = byId.getValue(49)
+        val gree = byId.getValue(25)
+        val profile = RemoteProfile("p1", "Living room TV", brand = "飞利浦", brandIdx = 49)
+        val twSavedProfile = RemoteProfile("p2", "Living room TV", brand = "飛利浦", brandIdx = 49)
+        val greeProfile = RemoteProfile("p3", "Bedroom AC", brand = "格力", brandIdx = 25)
+        for ((tag, expectedPhilips, expectedGree) in listOf(
+            Triple("zh-Hant", "飛利浦", "格力"),
+            Triple("zh-TW", "飛利浦", "格力"),
+            Triple("zh-HK", "飛利浦", "格力"),
+            Triple("zh-CN", "飞利浦", "格力"),
+            Triple("en", "Philips", "Gree"),
+            Triple("ja", "Philips", "Gree")
+        )) {
+            val context = app.createConfigurationContext(Configuration(app.resources.configuration).apply {
+                setLocales(LocaleList.forLanguageTags(tag))
+            })
+            assertEquals(tag, expectedPhilips, profile.localizedBrand(philips, context))
+            assertEquals(tag, expectedPhilips, twSavedProfile.localizedBrand(philips, context))
+            assertEquals(tag, expectedGree, greeProfile.localizedBrand(gree, context))
+            assertEquals(tag, "Custom Brand", profile.copy(brand = "Custom Brand").localizedBrand(philips, context))
+        }
+    }
+
+    @Test fun catalogBrandQueriesFallbackWhenNameTwColumnIsAbsent() = kotlinx.coroutines.runBlocking {
+        val app = RuntimeEnvironment.getApplication()
+        val dbFile = app.getDatabasePath("catalog_v1.db")
+        dbFile.parentFile!!.mkdirs()
+        if (dbFile.exists()) dbFile.delete()
+        android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(dbFile, null).use { db ->
+            db.execSQL("CREATE TABLE brands (brand_idx INTEGER, name_cn TEXT, name_en TEXT, pinyin TEXT)")
+            db.execSQL("CREATE TABLE remotes (remote_id TEXT, category_id INTEGER, brand_idx INTEGER, brand_cn TEXT, brand_en TEXT)")
+            db.execSQL("INSERT INTO brands VALUES (49, '飞利浦', 'Philips', 'feilipu')")
+            db.execSQL("INSERT INTO remotes VALUES ('R_tv_49', 1, 49, '飞利浦', 'Philips')")
+        }
+        app.getSharedPreferences("ir_db_meta", android.content.Context.MODE_PRIVATE).edit()
+            .putInt("installed_db_version", CatalogUpgrade.VERSION).commit()
+
+        val repoWithoutTw = org.qinyan.rimoat.data.db.IrDatabaseRepository(app)
+        assertEquals("", repoWithoutTw.getBrandsById(setOf(49))[49]?.nameTw)
+        assertEquals("", repoWithoutTw.getBrandsForCategory(1).single().nameTw)
+        assertEquals("", repoWithoutTw.searchBrands("Philips").single().nameTw)
+        assertEquals("", repoWithoutTw.getPopularBrands(limit = 50).single().nameTw)
     }
 
 }
