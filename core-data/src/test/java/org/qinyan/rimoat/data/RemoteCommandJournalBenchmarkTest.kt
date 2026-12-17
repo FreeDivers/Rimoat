@@ -14,13 +14,17 @@ import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
 import kotlin.math.ceil
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -182,9 +186,14 @@ class RemoteCommandJournalBenchmarkTest {
 
         override fun appendDelta(logFile: File, lineWithNewline: String) {
             val bytes = lineWithNewline.toByteArray(Charsets.UTF_8).size
-            val delayMs = syncBaseDelayMs + (bytes / 1024.0) * perKiBWriteDelayMs
+            val delayMs = (bytes / 1024.0) * perKiBWriteDelayMs
             preciseDelayNanos((delayMs * 1_000_000.0).toLong())
             delegate.appendDelta(logFile, lineWithNewline)
+        }
+
+        override fun syncDeltaLog(logFile: File) {
+            preciseDelayNanos((syncBaseDelayMs * 1_000_000.0).toLong())
+            delegate.syncDeltaLog(logFile)
         }
 
         override fun deleteDeltaLog(logFile: File): Boolean = delegate.deleteDeltaLog(logFile)
@@ -1086,6 +1095,303 @@ class RemoteCommandJournalBenchmarkTest {
         )
         val reloaded = RemoteCommandJournal(journalFile).apply { load() }
         assertEquals(1, reloaded.records.value.getValue(tv.id).toggles["false:${alternatingButton.id}"])
+    }
+
+    @Test
+    fun rapidBurstRecordingSkipsHotPathFsyncCoalescesIdleSyncAndReloadsConsistently() = runBlocking {
+        val dir = temporary.newFolder()
+        val journalFile = File(dir, "remote-commands.json")
+        val appendCalls = AtomicInteger(0)
+        val syncCalls = AtomicInteger(0)
+        val snapshotCalls = AtomicInteger(0)
+        val deleteCalls = AtomicInteger(0)
+
+        val spyIo = object : CommandJournalFileIo {
+            override fun writeSnapshot(target: File, text: String) {
+                snapshotCalls.incrementAndGet()
+                CommandJournalFileIo.Default.writeSnapshot(target, text)
+            }
+
+            override fun appendDelta(logFile: File, lineWithNewline: String) {
+                appendCalls.incrementAndGet()
+                CommandJournalFileIo.Default.appendDelta(logFile, lineWithNewline)
+            }
+
+            override fun syncDeltaLog(logFile: File) {
+                syncCalls.incrementAndGet()
+                CommandJournalFileIo.Default.syncDeltaLog(logFile)
+            }
+
+            override fun deleteDeltaLog(logFile: File): Boolean {
+                deleteCalls.incrementAndGet()
+                return CommandJournalFileIo.Default.deleteDeltaLog(logFile)
+            }
+        }
+
+        val syncScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val journal = RemoteCommandJournal.create(
+                file = journalFile,
+                compactionEntryThreshold = 128,
+                fileIo = spyIo,
+                syncScope = syncScope,
+                syncDebounceMs = 80L
+            )
+
+            // 1) Rapid burst updates in-memory StateFlow immediately without calling fsync on any press.
+            val burstCount = 40
+            for (step in 1..burstCount) {
+                val targetId = if (step % 4 == 0) "tv_burst_secondary" else TARGET_REMOTE_ID
+                val nextParity = step and 1
+                val record = RemoteCommandRecord(
+                    label = "Burst $step",
+                    sentAt = 10_000L + step,
+                    simulated = false,
+                    buttonId = alternatingButton.id,
+                    toggles = mapOf("false:${alternatingButton.id}" to nextParity)
+                )
+                journal.record(targetId, record)
+                assertEquals(record, journal.records.value[targetId])
+            }
+            assertEquals(burstCount, appendCalls.get())
+            assertEquals("Hot-path delta appends must never invoke blocking fsync", 0, syncCalls.get())
+            assertEquals(0, snapshotCalls.get())
+            assertTrue(deltaLogFileFor(journalFile).exists())
+
+            // Cold reload immediately sees all OS page-cache appended lines with zero async race.
+            val reloadedBeforeFlush = RemoteCommandJournal(journalFile).apply { load() }
+            assertEquals(journal.records.value, reloadedBeforeFlush.records.value)
+
+            // 2) Explicit deterministic flush coalesces the entire burst into a single sync call.
+            journal.flush()
+            assertEquals(1, syncCalls.get())
+            journal.flush()
+            assertEquals("Second flush with no new dirty writes must be a no-op", 1, syncCalls.get())
+
+            // 3) Debounced background sync coalesces another rapid burst into one idle sync.
+            for (step in 1..5) {
+                journal.record(
+                    TARGET_REMOTE_ID,
+                    RemoteCommandRecord(
+                        label = "IdleSync $step",
+                        sentAt = 20_000L + step,
+                        buttonId = volUpButton.id,
+                        toggles = mapOf("false:${volUpButton.id}" to (step and 1))
+                    )
+                )
+            }
+            withTimeout(3_000) {
+                while (syncCalls.get() < 2) {
+                    delay(10)
+                }
+            }
+            assertEquals(2, syncCalls.get())
+            val reloadedAfterIdleSync = RemoteCommandJournal(journalFile).apply { load() }
+            assertEquals(journal.records.value, reloadedAfterIdleSync.records.value)
+        } finally {
+            syncScope.cancel()
+        }
+
+        // 4) Real-filesystem burst with default I/O reloads identically and flushes cleanly.
+        val defaultFile = File(temporary.newFolder(), "remote-commands.json")
+        val defaultJournal = RemoteCommandJournal(defaultFile)
+        for (step in 1..50) {
+            defaultJournal.record(
+                "remote_${step % 5}",
+                RemoteCommandRecord(
+                    label = "Fast $step",
+                    sentAt = 30_000L + step,
+                    buttonId = volUpButton.id,
+                    toggles = mapOf("false:${volUpButton.id}" to (step and 1))
+                )
+            )
+        }
+        val reloadedDefault = RemoteCommandJournal(defaultFile).apply { load() }
+        assertEquals(defaultJournal.records.value, reloadedDefault.records.value)
+        defaultJournal.flush()
+        val reloadedAfterFlush = RemoteCommandJournal(defaultFile).apply { load() }
+        assertEquals(defaultJournal.records.value, reloadedAfterFlush.records.value)
+    }
+
+    @Test
+    fun flushCompactAndThresholdCompactionConsolidateDeltaLogDeterministically() = runBlocking {
+        val dir = temporary.newFolder()
+        val journalFile = File(dir, "remote-commands.json")
+        val snapshotWrites = AtomicInteger(0)
+        val countingIo = object : CommandJournalFileIo {
+            override fun writeSnapshot(target: File, text: String) {
+                snapshotWrites.incrementAndGet()
+                CommandJournalFileIo.Default.writeSnapshot(target, text)
+            }
+
+            override fun appendDelta(logFile: File, lineWithNewline: String) =
+                CommandJournalFileIo.Default.appendDelta(logFile, lineWithNewline)
+
+            override fun syncDeltaLog(logFile: File) =
+                CommandJournalFileIo.Default.syncDeltaLog(logFile)
+
+            override fun deleteDeltaLog(logFile: File): Boolean =
+                CommandJournalFileIo.Default.deleteDeltaLog(logFile)
+        }
+
+        val journal = RemoteCommandJournal.create(
+            file = journalFile,
+            compactionEntryThreshold = 5,
+            fileIo = countingIo
+        )
+        val deltaLog = deltaLogFileFor(journalFile)
+
+        // 1) Explicit compact() folds pending deltas into an atomic snapshot and deletes the log.
+        journal.record("tv_a", RemoteCommandRecord(label = "Power", sentAt = 1L, buttonId = "power"))
+        journal.record("tv_b", RemoteCommandRecord(label = "Mute", sentAt = 2L, buttonId = "mute"))
+        assertTrue(deltaLog.exists())
+        assertFalse(journalFile.exists())
+        assertEquals(0, snapshotWrites.get())
+
+        journal.compact()
+        assertEquals(1, snapshotWrites.get())
+        assertTrue(journalFile.exists())
+        assertFalse(deltaLog.exists())
+        val afterManualCompact = RemoteCommandJournal(journalFile).apply { load() }
+        assertEquals(journal.records.value, afterManualCompact.records.value)
+
+        // Repeating compact() when already clean does not trigger redundant snapshot rewrites.
+        journal.compact()
+        assertEquals(1, snapshotWrites.get())
+
+        // 2) Reaching the threshold compacts deterministically and leaves subsequent appends clean.
+        for (step in 1..5) {
+            journal.record(
+                "tv_a",
+                RemoteCommandRecord(
+                    label = "Vol+$step",
+                    sentAt = 10L + step,
+                    buttonId = volUpButton.id,
+                    toggles = mapOf("false:${volUpButton.id}" to (step and 1))
+                )
+            )
+        }
+        assertEquals(2, snapshotWrites.get())
+        assertFalse(deltaLog.exists())
+
+        journal.record("tv_c", RemoteCommandRecord(label = "Input", sentAt = 99L, buttonId = "input"))
+        assertTrue(deltaLog.exists())
+        journal.flush(compact = true)
+        assertEquals(3, snapshotWrites.get())
+        assertFalse(deltaLog.exists())
+
+        val finalReload = RemoteCommandJournal(journalFile).apply { load() }
+        assertEquals(setOf("tv_a", "tv_b", "tv_c"), finalReload.records.value.keys)
+        assertEquals(journal.records.value, finalReload.records.value)
+    }
+
+    @Test
+    fun removeRemoteAndRemoveRemotesPurgeOrphansFromMemoryAndDiskWhilePreservingSurvivors() = runBlocking {
+        val dir = temporary.newFolder()
+        val journalFile = File(dir, "remote-commands.json")
+        val deltaLog = deltaLogFileFor(journalFile)
+        val journal = RemoteCommandJournal(journalFile)
+
+        val tvKeepRecord = RemoteCommandRecord(
+            label = "Volume+",
+            sentAt = 100L,
+            buttonId = volUpButton.id,
+            toggles = mapOf("false:${volUpButton.id}" to 1)
+        )
+        val acKeepRecord = RemoteCommandRecord(
+            label = AcAction.TEMP_UP.label,
+            sentAt = 101L,
+            simulated = true,
+            demoSettings = AcSettings(temperature = 25, mode = AcMode.COOL)
+        )
+        val deleteSingleRecord = RemoteCommandRecord(label = "Power", sentAt = 102L, buttonId = "power")
+        val deleteBatch1Record = RemoteCommandRecord(label = "Mute", sentAt = 103L, buttonId = "mute")
+        val deleteBatch2Record = RemoteCommandRecord(label = "Home", sentAt = 104L, buttonId = "home")
+
+        // Seed snapshot-persisted entries + delta-only entries.
+        journal.record("tv_keep", tvKeepRecord)
+        journal.record("ac_keep", acKeepRecord)
+        journal.record("tv_delete_single", deleteSingleRecord)
+        journal.record("tv_delete_batch_1", deleteBatch1Record)
+        journal.compact()
+
+        // Add delta-only entries and a delta-removed entry whose ID still appears in the sidecar log.
+        journal.record("tv_delete_batch_2", deleteBatch2Record)
+        journal.record("tv_removed_in_delta", RemoteCommandRecord(label = "Temp", sentAt = 105L, buttonId = "temp"))
+        journal.remove("tv_removed_in_delta")
+        assertTrue(deltaLog.exists())
+
+        // 1) Single permanent deletion removes target from memory, compacts disk, and leaves no orphan.
+        journal.removeRemote("tv_delete_single")
+        assertNull(journal.records.value["tv_delete_single"])
+        assertEquals(tvKeepRecord, journal.records.value["tv_keep"])
+        assertEquals(acKeepRecord, journal.records.value["ac_keep"])
+        assertEquals(deleteBatch1Record, journal.records.value["tv_delete_batch_1"])
+        assertEquals(deleteBatch2Record, journal.records.value["tv_delete_batch_2"])
+        assertFalse("Permanent deletion cleanup must compact away delta log", deltaLog.exists())
+        assertFalse(journalFile.readText().contains("tv_delete_single"))
+        assertFalse(journalFile.readText().contains("tv_removed_in_delta"))
+
+        val reloadedAfterSingle = RemoteCommandJournal(journalFile).apply { load() }
+        assertEquals(journal.records.value, reloadedAfterSingle.records.value)
+
+        // 2) Batch permanent deletion (e.g., emptying trash) clears multiple IDs across snapshot & delta log.
+        val updatedTvKeep = tvKeepRecord.copy(sentAt = 200L, toggles = mapOf("false:${volUpButton.id}" to 0))
+        journal.record("tv_keep", updatedTvKeep)
+        journal.record("tv_delete_batch_1", deleteBatch1Record.copy(sentAt = 201L))
+        assertTrue(deltaLog.exists())
+
+        journal.removeRemotes(setOf("tv_delete_batch_1", "tv_delete_batch_2", "never_existed"))
+        assertEquals(mapOf("tv_keep" to updatedTvKeep, "ac_keep" to acKeepRecord), journal.records.value)
+        assertFalse(deltaLog.exists())
+        val rawSnapshot = journalFile.readText()
+        assertFalse(rawSnapshot.contains("tv_delete_batch_1"))
+        assertFalse(rawSnapshot.contains("tv_delete_batch_2"))
+        assertTrue(rawSnapshot.contains("tv_keep"))
+        assertTrue(rawSnapshot.contains("ac_keep"))
+
+        val reloadedAfterBatch = RemoteCommandJournal(journalFile).apply { load() }
+        assertEquals(mapOf("tv_keep" to updatedTvKeep, "ac_keep" to acKeepRecord), reloadedAfterBatch.records.value)
+
+        // 3) Cold-start cleanup works even before load() has been invoked on a fresh instance.
+        val coldJournal = RemoteCommandJournal(journalFile)
+        coldJournal.removeRemote("ac_keep")
+        assertEquals(mapOf("tv_keep" to updatedTvKeep), coldJournal.records.value)
+        assertFalse(journalFile.readText().contains("ac_keep"))
+        val reloadedAfterCold = RemoteCommandJournal(journalFile).apply { load() }
+        assertEquals(mapOf("tv_keep" to updatedTvKeep), reloadedAfterCold.records.value)
+
+        // 4) Even if delta-log deletion fails during cleanup, tombstones prevent resurrection on reload.
+        val lockedDir = temporary.newFolder()
+        val lockedFile = File(lockedDir, "remote-commands.json")
+        val blockDelete = AtomicBoolean(true)
+        val lockedIo = object : CommandJournalFileIo {
+            override fun writeSnapshot(target: File, text: String) =
+                CommandJournalFileIo.Default.writeSnapshot(target, text)
+
+            override fun appendDelta(logFile: File, lineWithNewline: String) =
+                CommandJournalFileIo.Default.appendDelta(logFile, lineWithNewline)
+
+            override fun deleteDeltaLog(logFile: File): Boolean =
+                if (blockDelete.get()) false else CommandJournalFileIo.Default.deleteDeltaLog(logFile)
+        }
+        val lockedJournal = RemoteCommandJournal.create(file = lockedFile, fileIo = lockedIo)
+        lockedJournal.record("keep_me", tvKeepRecord)
+        lockedJournal.record("purge_me", deleteSingleRecord)
+        lockedJournal.removeRemote("purge_me")
+        assertEquals(mapOf("keep_me" to tvKeepRecord), lockedJournal.records.value)
+
+        val reloadedWithLingeringLog = RemoteCommandJournal(lockedFile).apply { load() }
+        assertEquals(mapOf("keep_me" to tvKeepRecord), reloadedWithLingeringLog.records.value)
+
+        // 5) In-memory journal removes targets cleanly as well.
+        val inMemory = RemoteCommandJournal(file = null)
+        inMemory.record("keep_mem", tvKeepRecord)
+        inMemory.record("drop_mem_1", deleteSingleRecord)
+        inMemory.record("drop_mem_2", deleteBatch1Record)
+        inMemory.removeRemote("drop_mem_1")
+        inMemory.removeRemotes(listOf("drop_mem_2", "missing_mem"))
+        assertEquals(mapOf("keep_mem" to tvKeepRecord), inMemory.records.value)
     }
 
     private companion object {
