@@ -23,13 +23,6 @@ enum class AcWindDirection(val labelCn: String) { AUTO("自动"), UP("向上"), 
 enum class AcTemperatureDisplay(val labelCn: String) { OUTDOOR("室外温度"), INDOOR("室内温度"), TARGET("设定温度"), OFF("关闭显示") }
 
 @Serializable
-enum class AcSettingOrigin {
-    DEFAULT,
-    REAL_SEND,
-    LOCAL_CALIBRATION
-}
-
-@Serializable
 data class AcSettings(
     val powerOn: Boolean = true,
     val temperature: Int = 26,
@@ -53,10 +46,7 @@ data class AcSettings(
     val quietOn: Boolean = false,
     val timerSentAtEpochMs: Long = 0L,
     val timerTargetPowerOn: Boolean? = null,
-    val timerStateUncertain: Boolean = false,
-    val settingOrigin: AcSettingOrigin = AcSettingOrigin.DEFAULT,
-    val lastRealSentAtEpochMs: Long = 0L,
-    val calibratedAtEpochMs: Long = 0L
+    val timerStateUncertain: Boolean = false
 ) {
     /** Encodes the 20-byte AC state payload in encoder field order. */
     fun nativeState(): ByteArray {
@@ -174,7 +164,7 @@ data class AcSettings(
             ((if (isSwingOn) 1 else 0) shl 9) or (action.ordinal shl 10) or ((sequenceCounter and 1) shl 13)
     }
 
-    /** Compares control-bearing AC fields while ignoring counter toggle and provenance metadata. */
+    /** Compares control-bearing AC fields while ignoring counter toggle and timer record metadata. */
     fun hasSameControlValuesAs(other: AcSettings): Boolean =
         withoutRecordMetadata() == other.withoutRecordMetadata()
 
@@ -182,10 +172,7 @@ data class AcSettings(
         counter = 0,
         timerSentAtEpochMs = 0L,
         timerTargetPowerOn = null,
-        timerStateUncertain = false,
-        settingOrigin = AcSettingOrigin.DEFAULT,
-        lastRealSentAtEpochMs = 0L,
-        calibratedAtEpochMs = 0L
+        timerStateUncertain = false
     )
 }
 

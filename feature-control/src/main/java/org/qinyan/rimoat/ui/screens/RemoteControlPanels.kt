@@ -34,8 +34,7 @@ internal fun RemoteControlPanels(
     explainUnavailable: (RemoteButton, AcUnavailableReason) -> Unit,
     onChildOverlayOpenChanged: (Boolean) -> Unit,
     onEdit: () -> Unit,
-    onInspectInvalidButton: ((RemoteButton) -> Unit)? = null,
-    onOpenAcSyncSheet: (() -> Unit)? = null
+    onInspectInvalidButton: ((RemoteButton) -> Unit)? = null
 ) {
     val wide = rememberWideLayout()
     var selectedControlPage by androidx.compose.runtime.saveable.rememberSaveable(viewModel.remoteId) { mutableStateOf(0) }
@@ -44,13 +43,11 @@ internal fun RemoteControlPanels(
     val secondaryScroll = rememberScrollState()
     val regularListState = androidx.compose.foundation.lazy.rememberLazyListState()
     val moreListState = androidx.compose.foundation.lazy.rememberLazyListState()
-    val resolvedAcState by viewModel.resolvedAcState.collectAsStateWithLifecycle()
     val acState by viewModel.acState.collectAsStateWithLifecycle()
     val availableAcActions by viewModel.availableAcActions.collectAsStateWithLifecycle()
     val unavailableReasons by viewModel.acUnavailableReasons.collectAsStateWithLifecycle()
     val isDemonstrating by viewModel.isDemonstrating.collectAsStateWithLifecycle()
     val isTransmitting by viewModel.isTransmitting.collectAsStateWithLifecycle()
-    val isPendingConfirmation by viewModel.isAcStatePendingConfirmation.collectAsStateWithLifecycle()
 
     ProvideStandardMotionScheme {
         androidx.compose.runtime.key(profile.id) {
@@ -89,11 +86,7 @@ internal fun RemoteControlPanels(
                             primaryScroll = primaryScroll, secondaryScroll = secondaryScroll, controls = controls,
                             onStartLearning = { viewModel.setLearningMode(true) }, onEdit = onEdit,
                             onOverlayOpenChanged = onChildOverlayOpenChanged,
-                            isPendingConfirmation = isPendingConfirmation,
-                            onInspectInvalidButton = onInspectInvalidButton,
-                            resolvedAcState = resolvedAcState,
-                            onOpenAcSyncSheet = onOpenAcSyncSheet,
-                            onRetryPendingAcSave = viewModel::retrySaveAcSettings
+                            onInspectInvalidButton = onInspectInvalidButton
                         )
                     } else {
                         PortraitRemotePanel(
@@ -115,11 +108,7 @@ internal fun RemoteControlPanels(
                             explainUnavailable = explainUnavailable,
                             onChildOverlayOpenChanged = onChildOverlayOpenChanged,
                             onEdit = onEdit,
-                            isPendingConfirmation = isPendingConfirmation,
-                            onInspectInvalidButton = onInspectInvalidButton,
-                            resolvedAcState = resolvedAcState,
-                            onOpenAcSyncSheet = onOpenAcSyncSheet,
-                            onRetryPendingAcSave = viewModel::retrySaveAcSettings
+                            onInspectInvalidButton = onInspectInvalidButton
                         )
                     }
                 }

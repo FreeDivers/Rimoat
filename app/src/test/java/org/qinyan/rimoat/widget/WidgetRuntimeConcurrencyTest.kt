@@ -405,7 +405,7 @@ class WidgetRuntimeConcurrencyTest {
 
     @Test
     @Config(shadows = [PickerMetadataShadow::class, FakeConsumerIrManager::class])
-    fun productionExecutorAdvancesWidgetAndPanelFrom26To27To28WhenFirstSaveFails() = runBlocking {
+    fun productionExecutorSyncsWidgetAndPanelDirectlyAndReportsSaveFailure() = runBlocking {
         val app = RuntimeEnvironment.getApplication() as IrRemoteApplication
         val consumerIr = requireNotNull(app.getSystemService(ConsumerIrManager::class.java))
         val irHardware = Shadow.extract<FakeConsumerIrManager>(consumerIr).apply {
@@ -456,7 +456,7 @@ class WidgetRuntimeConcurrencyTest {
                 mainEntry.factories.remoteControl(AppScreen.RemoteControl(acProfile.id))
             )[RemoteControlViewModel::class.java]
 
-            // 1) First Temp Up (26°C -> 27°C) via widget: physical send succeeds, repository write fails.
+            // 1) Physical send with DB failure emits IR, surfaces warning, and leaves persisted 26°C untouched.
             var failWrites = true
             app.repository.beforeWriteForTest = {
                 if (failWrites) throw IOException("SQLite write failure")
@@ -464,9 +464,16 @@ class WidgetRuntimeConcurrencyTest {
             app.widgets.perform(31, tempUpShortcut)
 
             assertEquals(1, irHardware.transmitCount)
-            val firstPattern = checkNotNull(irHardware.lastPattern)
             assertEquals(UiText.Resource(R.string.msg_sent_settings_failed), app.widgets.feedback.value[31]?.text)
-            assertTrue(app.widgets.feedback.value[31]?.persistenceOnly == true)
+            assertEquals(26, app.repository.getRemote(acProfile.id)!!.acSettings.temperature)
+            assertEquals(26, widgetAcSettings(app.repository.getRemote(acProfile.id)!!, app.widgets.state.value).temperature)
+
+            // 2) Once persistence recovers, widget sends advance 26°C -> 27°C -> 28°C across repository, widget, and panel.
+            failWrites = false
+            app.widgets.perform(31, tempUpShortcut)
+            val pattern27 = checkNotNull(irHardware.lastPattern)
+            assertEquals(2, irHardware.transmitCount)
+            assertNull(app.widgets.feedback.value[31])
 
             withTimeout(5_000) {
                 app.widgets.state.first { snapshot ->
@@ -481,14 +488,12 @@ class WidgetRuntimeConcurrencyTest {
                 }
             }
             assertEquals(27, vm.acState.value.temperature)
-            assertEquals(26, app.repository.getRemote(acProfile.id)!!.acSettings.temperature)
+            assertEquals(27, app.repository.getRemote(acProfile.id)!!.acSettings.temperature)
 
-            // 2) Second Temp Up (27°C -> 28°C): continues from pending 27°C rather than stale 26°C.
             app.widgets.perform(31, tempUpShortcut)
-
-            assertEquals(2, irHardware.transmitCount)
-            val secondPattern = checkNotNull(irHardware.lastPattern)
-            assertFalse("28°C frame must differ from 27°C frame", firstPattern.contentEquals(secondPattern))
+            val pattern28 = checkNotNull(irHardware.lastPattern)
+            assertEquals(3, irHardware.transmitCount)
+            assertFalse("28°C frame must differ from 27°C frame", pattern27.contentEquals(pattern28))
 
             withTimeout(5_000) {
                 app.widgets.state.first { snapshot ->
@@ -503,29 +508,7 @@ class WidgetRuntimeConcurrencyTest {
                 }
             }
             assertEquals(28, vm.acState.value.temperature)
-            assertEquals(26, app.repository.getRemote(acProfile.id)!!.acSettings.temperature)
-
-            // 3) Persistence recovers -> retry persists 28°C without any extra transmission and clears widget warning.
-            failWrites = false
-            assertTrue(app.widgets.retryPendingSave(acProfile.id))
-            assertEquals(2, irHardware.transmitCount)
             assertEquals(28, app.repository.getRemote(acProfile.id)!!.acSettings.temperature)
-            withTimeout(5_000) {
-                app.widgets.state.first { snapshot ->
-                    val current = snapshot.profiles.first { it.id == acProfile.id }
-                    current.acSettings.temperature == 28 && snapshot.pendingAcSaves[acProfile.id] == null
-                }
-            }
-            shadowOf(Looper.getMainLooper()).idle()
-            assertNull(app.widgets.feedback.value[31])
-            assertEquals(28, vm.acState.value.temperature)
-            assertEquals(
-                28,
-                widgetAcSettings(
-                    app.repository.getRemote(acProfile.id)!!,
-                    app.widgets.state.value
-                ).temperature
-            )
         } finally {
             app.repository.beforeWriteForTest = null
             vmStore.clear()
@@ -538,7 +521,7 @@ class WidgetRuntimeConcurrencyTest {
 
     @Test
     @Config(shadows = [PickerMetadataShadow::class, FakeConsumerIrManager::class])
-    fun widgetSimulationAndImportReplacementRespectVersionChecksWithoutStaleOverwrite() = runBlocking {
+    fun widgetSimulationAndImportReplacementIsolateDemoAndPersistedState() = runBlocking {
         val app = RuntimeEnvironment.getApplication() as IrRemoteApplication
         val consumerIr = requireNotNull(app.getSystemService(ConsumerIrManager::class.java))
         val irHardware = Shadow.extract<FakeConsumerIrManager>(consumerIr).apply {
@@ -578,17 +561,12 @@ class WidgetRuntimeConcurrencyTest {
                 }
             }
 
-            // Physical send 26 -> 27°C with DB failure.
-            var failWrites = true
-            app.repository.beforeWriteForTest = {
-                if (failWrites) throw IOException("Write blocked")
-            }
+            // Physical send 26 -> 27°C persists to profile.
             app.widgets.perform(32, tempUpShortcut)
             assertEquals(1, irHardware.transmitCount)
-            val executor = app.graph.get<RemoteCommandExecutor>()
-            val staleSequence = checkNotNull(executor.pendingAcSaves.value[acProfile.id]).sequence
+            assertEquals(27, app.repository.getRemote(acProfile.id)!!.acSettings.temperature)
 
-            // Switch to simulation mode on widget: simulated 27 -> 28°C does not emit physical IR or drop real pending 27°C.
+            // Switch to simulation mode on widget: simulated 27 -> 28°C does not emit physical IR or pollute saved 27°C.
             app.transmitterManager.setForceMockMode(true)
             withTimeout(5_000) { app.widgets.state.first { it.simulated } }
             app.widgets.perform(32, tempUpShortcut)
@@ -599,8 +577,9 @@ class WidgetRuntimeConcurrencyTest {
                     widgetAcSettings(current, snapshot).temperature == 28
                 }
             }
+            assertEquals(27, app.repository.getRemote(acProfile.id)!!.acSettings.temperature)
 
-            // Switch back to physical channel: widget reading returns to pending real 27°C.
+            // Switch back to physical channel: widget reading returns to persisted real 27°C.
             app.transmitterManager.setForceMockMode(false)
             withTimeout(5_000) {
                 app.widgets.state.first { snapshot ->
@@ -609,8 +588,7 @@ class WidgetRuntimeConcurrencyTest {
                 }
             }
 
-            // Import backup replacing the same remote ID with 22°C HEAT -> invalidates stale pending 27°C.
-            failWrites = false
+            // Import backup replacing the same remote ID with 22°C HEAT updates widget and invalidates demo state.
             val imported = acProfile.copy(acSettings = AcSettings(temperature = 22, mode = AcMode.HEAT))
             app.repository.importBackup(
                 RemoteBackup(remotes = listOf(imported)),
@@ -619,12 +597,9 @@ class WidgetRuntimeConcurrencyTest {
             withTimeout(5_000) {
                 app.widgets.state.first { snapshot ->
                     val current = snapshot.profiles.first { it.id == acProfile.id }
-                    widgetAcSettings(current, snapshot).temperature == 22 &&
-                        snapshot.pendingAcSaves[acProfile.id] == null
+                    widgetAcSettings(current, snapshot).temperature == 22
                 }
             }
-            assertFalse(executor.retryPendingAcSave(acProfile.id, expectedSequence = staleSequence))
-            assertFalse(app.widgets.retryPendingSave(acProfile.id))
             assertEquals(1, irHardware.transmitCount)
             assertEquals(22, app.repository.getRemote(acProfile.id)!!.acSettings.temperature)
         } finally {

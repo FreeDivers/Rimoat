@@ -437,9 +437,7 @@ class RemoteRepository(
                 throw UiTextException(UiText.Resource(R.string.msg_remote_changed))
             }
             RemoteBackupCodec.validateAcSettings(settings)
-            val ts = settings.lastRealSentAtEpochMs.takeIf { it > 0L }
-                ?: clockForTest?.invoke()
-                ?: System.currentTimeMillis()
+            val ts = clockForTest?.invoke() ?: System.currentTimeMillis()
             beforeWriteForTest?.invoke()
             val count = requireDatabase().remoteDao().updateAcSettings(
                 id = id,
@@ -450,42 +448,6 @@ class RemoteRepository(
                 throw UiTextException(UiText.Resource(R.string.msg_remote_missing))
             }
             val updated = current.copy(acSettings = settings, lastSentAt = ts)
-            _remotes.value = _remotes.value.map { if (it.id == id) updated else it }
-        }
-    }
-
-    suspend fun calibrateAcSettings(id: String, settings: AcSettings) =
-        calibrateAcSettingsChecked(id = id, settings = settings)
-
-    /**
-     * Persists locally calibrated AC settings without fabricating or advancing [RemoteProfile.lastSentAt].
-     */
-    suspend fun calibrateAcSettingsChecked(
-        id: String,
-        settings: AcSettings,
-        expectedInstanceVersion: Long? = null,
-        expectedCurrentSettings: AcSettings? = null
-    ) = withContext(Dispatchers.IO) {
-        mutex.withLock {
-            ensureMigratedLocked()
-            val current = _remotes.value.find { it.id == id }
-                ?: throw UiTextException(UiText.Resource(R.string.msg_remote_missing))
-            if (expectedInstanceVersion != null && _instanceVersions.value[id] != expectedInstanceVersion) {
-                throw UiTextException(UiText.Resource(R.string.msg_remote_changed))
-            }
-            if (expectedCurrentSettings != null && current.acSettings != expectedCurrentSettings) {
-                throw UiTextException(UiText.Resource(R.string.msg_remote_changed))
-            }
-            RemoteBackupCodec.validateAcSettings(settings)
-            beforeWriteForTest?.invoke()
-            val count = requireDatabase().remoteDao().updateAcSettingsOnly(
-                id = id,
-                acSettingsJson = RemoteEntityMapper.encodeAcSettings(settings)
-            )
-            if (count == 0) {
-                throw UiTextException(UiText.Resource(R.string.msg_remote_missing))
-            }
-            val updated = current.copy(acSettings = settings)
             _remotes.value = _remotes.value.map { if (it.id == id) updated else it }
         }
     }

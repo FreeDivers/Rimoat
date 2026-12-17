@@ -13,16 +13,11 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.PowerSettingsNew
-import androidx.compose.material.icons.rounded.Science
-import androidx.compose.material.icons.rounded.Sensors
-import androidx.compose.material.icons.rounded.SyncProblem
-import androidx.compose.material.icons.rounded.Thermostat
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.Science
+import androidx.compose.material.icons.rounded.Thermostat
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -33,14 +28,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.platform.SoundEffectOnInteraction
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
@@ -58,14 +50,6 @@ import org.qinyan.rimoat.ui.theme.EnsureSilentInteraction
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 import org.qinyan.rimoat.ui.theme.ProvideStandardMotionScheme
 import org.qinyan.rimoat.ui.theme.RemotePowerColors
-
-enum class AcProvenanceTone {
-    NEUTRAL,
-    REAL_SENT,
-    CALIBRATED,
-    SIMULATED,
-    WARNING
-}
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -85,21 +69,12 @@ fun AcTemperatureCard(
     onUnavailable: ((AcAction) -> Unit)? = null,
     statusLabels: List<String> = emptyList(),
     isTransmitting: Boolean = false,
-    isPendingConfirmation: Boolean = false,
-    provenanceBadgeLabel: String? = null,
-    provenanceTone: AcProvenanceTone? = null,
-    provenanceDetail: String? = null,
-    provenanceSecondaryDetail: String? = null,
-    onOpenSyncSheet: (() -> Unit)? = null,
-    syncActionLabel: String? = null,
-    syncActionShortLabel: String? = null,
-    syncStateDescription: String? = null,
-    onRetryPendingSave: (() -> Unit)? = null
+    modifier: Modifier = Modifier
 ) {
     EnsureSilentInteraction {
     ProvideStandardMotionScheme {
     val motion = AppMotion.current
-    val powerInteraction = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val powerInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val powerHaptic = org.qinyan.rimoat.ui.rememberPressHaptic(powerInteraction, canTogglePower, isLearningMode)
     val powerShape = rememberExpressiveShape(powerInteraction, CircleShape, ExpressiveShapeTokens.KeyPressed40)
     val powerLabel = if (isLearningMode) stringResource(R.string.control_learn_power) else stringResource(if (powerOn) R.string.control_power_off else R.string.control_power_on)
@@ -109,19 +84,9 @@ fun AcTemperatureCard(
     val powerAction = if (powerOn) AcAction.POWER_OFF else AcAction.POWER_ON
     val density = LocalDensity.current
     val measurer = rememberTextMeasurer()
-    val showPendingConfirmation = isPendingConfirmation && !isDemonstrating
-    val settingLabel = provenanceBadgeLabel ?: stringResource(
-        when {
-            isDemonstrating -> R.string.control_simulation_setting
-            showPendingConfirmation -> R.string.ac_recovery_status_pending_confirmation
-            else -> R.string.control_target_temp
-        }
+    val settingLabel = stringResource(
+        if (isDemonstrating) R.string.control_simulation_setting else R.string.control_target_temp
     )
-    val resolvedTone = provenanceTone ?: when {
-        isDemonstrating -> AcProvenanceTone.SIMULATED
-        showPendingConfirmation -> AcProvenanceTone.WARNING
-        else -> AcProvenanceTone.NEUTRAL
-    }
     val titleStyle = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium)
     val digitsStyle = MaterialTheme.typography.displayLarge.copy(fontFeatureSettings = "tnum")
     val unitStyle = MaterialTheme.typography.headlineSmall
@@ -137,7 +102,7 @@ fun AcTemperatureCard(
         } + 4.dp
     }
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(28.dp),
         color = ExpressiveSurface.card
     ) {
@@ -149,35 +114,17 @@ fun AcTemperatureCard(
                 val iconTitle = titleWidth + 72.dp + 8.dp > innerWidth
                 val title: @Composable () -> Unit = {
                     Surface(
-                        modifier = Modifier
-                            .testTag("ac_provenance_badge")
-                            .clearAndSetSemantics { contentDescription = settingLabel },
+                        modifier = Modifier.clearAndSetSemantics { contentDescription = settingLabel },
                         shape = CircleShape,
-                        color = when (resolvedTone) {
-                            AcProvenanceTone.SIMULATED -> MaterialTheme.colorScheme.tertiaryContainer
-                            AcProvenanceTone.WARNING -> MaterialTheme.colorScheme.errorContainer
-                            AcProvenanceTone.REAL_SENT -> MaterialTheme.colorScheme.primaryContainer
-                            AcProvenanceTone.CALIBRATED -> MaterialTheme.colorScheme.secondaryContainer
-                            AcProvenanceTone.NEUTRAL -> MaterialTheme.colorScheme.surfaceContainerHigh
-                        },
-                        contentColor = when (resolvedTone) {
-                            AcProvenanceTone.SIMULATED -> MaterialTheme.colorScheme.onTertiaryContainer
-                            AcProvenanceTone.WARNING -> MaterialTheme.colorScheme.onErrorContainer
-                            AcProvenanceTone.REAL_SENT -> MaterialTheme.colorScheme.onPrimaryContainer
-                            AcProvenanceTone.CALIBRATED -> MaterialTheme.colorScheme.onSecondaryContainer
-                            AcProvenanceTone.NEUTRAL -> MaterialTheme.colorScheme.onSurfaceVariant
-                        }
+                        color = if (isDemonstrating) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                        contentColor = if (isDemonstrating) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
                     ) {
                         if (iconTitle) Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
-                            val badgeIcon = when (resolvedTone) {
-                                AcProvenanceTone.SIMULATED -> Icons.Rounded.Science
-                                AcProvenanceTone.WARNING -> if (showPendingConfirmation) Icons.AutoMirrored.Rounded.HelpOutline else Icons.Rounded.SyncProblem
-                                AcProvenanceTone.REAL_SENT -> Icons.Rounded.Sensors
-                                AcProvenanceTone.CALIBRATED -> Icons.Rounded.Tune
-                                AcProvenanceTone.NEUTRAL -> Icons.Rounded.Thermostat
-                            }
-                            Icon(badgeIcon,
-                                contentDescription = null, modifier = Modifier.size(24.dp))
+                            Icon(
+                                if (isDemonstrating) Icons.Rounded.Science else Icons.Rounded.Thermostat,
+                                contentDescription = null,
+                                modifier = Modifier.size(24.dp)
+                            )
                         } else Text(
                             text = settingLabel,
                             style = titleStyle,
@@ -254,7 +201,7 @@ fun AcTemperatureCard(
                         val digits: @Composable RowScope.() -> Unit = {
                             Text(value.toString(), style = digitsStyle, maxLines = 1, softWrap = false,
                                 modifier = Modifier.alignByBaseline(),
-                                color = if (powerOn && !showPendingConfirmation) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                                color = if (powerOn) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         val unit: @Composable RowScope.() -> Unit = {
                             Text(unitLabel, style = unitStyle, maxLines = 1, softWrap = false,
@@ -270,138 +217,6 @@ fun AcTemperatureCard(
                 } else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween) {
                     decrease(); readout(); increase()
-                }
-            }
-            val showProvenanceStrip = !isLearningMode && (provenanceDetail != null || onOpenSyncSheet != null)
-            var lastProvenanceDetail by remember { mutableStateOf(provenanceDetail) }
-            if (provenanceDetail != null) lastProvenanceDetail = provenanceDetail
-            val shownProvenanceDetail = provenanceDetail ?: lastProvenanceDetail
-            ExpandSection(visible = showProvenanceStrip) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
-                    val stripLabel = syncActionLabel ?: settingLabel
-                    val stripState = syncStateDescription ?: shownProvenanceDetail ?: settingLabel
-                    val shortCue = syncActionShortLabel ?: stringResource(R.string.ac_source_action_open_short)
-                    val showShortCueText = remember(shortCue, innerWidth, density, measurer) {
-                        val cueWidth = with(density) {
-                            measurer.measure(shortCue, titleStyle, maxLines = 1).size.width.toDp()
-                        }
-                        innerWidth >= 240.dp && cueWidth <= innerWidth * 0.32f
-                    }
-                    val stripContent: @Composable () -> Unit = {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp)
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
-                                shownProvenanceDetail?.let { detail ->
-                                    Text(
-                                        text = detail,
-                                        style = MaterialTheme.typography.bodySmall.copy(
-                                            fontWeight = FontWeight.Medium,
-                                            fontFeatureSettings = "tnum"
-                                        ),
-                                        color = if (resolvedTone == AcProvenanceTone.WARNING) {
-                                            MaterialTheme.colorScheme.error
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurface
-                                        }
-                                    )
-                                }
-                                var lastSecondaryDetail by remember { mutableStateOf(provenanceSecondaryDetail) }
-                                if (provenanceSecondaryDetail != null) lastSecondaryDetail = provenanceSecondaryDetail
-                                ExpandSection(visible = provenanceSecondaryDetail != null, compact = true) {
-                                    lastSecondaryDetail?.let { secondary ->
-                                        Text(
-                                            text = secondary,
-                                            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-                            }
-                            if (onOpenSyncSheet != null) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Tune,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    if (showShortCueText) {
-                                        Text(
-                                            text = shortCue,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.Medium,
-                                            color = MaterialTheme.colorScheme.primary,
-                                            maxLines = 1
-                                        )
-                                    }
-                                    Icon(
-                                        imageVector = Icons.Rounded.ChevronRight,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    if (onOpenSyncSheet != null) {
-                        Surface(
-                            onClick = onOpenSyncSheet,
-                            shape = RoundedCornerShape(16.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainer,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("ac_provenance_strip")
-                                .semantics(mergeDescendants = true) {
-                                    contentDescription = stripLabel
-                                    stateDescription = stripState
-                                    role = Role.Button
-                                }
-                        ) {
-                            stripContent()
-                        }
-                    } else {
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainer,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("ac_provenance_strip")
-                                .semantics(mergeDescendants = true) {
-                                    contentDescription = stripLabel
-                                    stateDescription = stripState
-                                }
-                        ) {
-                            stripContent()
-                        }
-                    }
-                    ExpandSection(visible = onRetryPendingSave != null, compact = true) {
-                        onRetryPendingSave?.let { retry ->
-                            FilledTonalButton(
-                                onClick = retry,
-                                shapes = ButtonDefaults.shapes(),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 48.dp)
-                                    .testTag("ac_card_retry_save")
-                            ) {
-                                Text(stringResource(R.string.ac_source_action_retry_save))
-                            }
-                        }
-                    }
                 }
             }
             var lastStatusLabels by remember { mutableStateOf(statusLabels) }

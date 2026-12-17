@@ -58,12 +58,7 @@ fun RemoteWidgetContent(kind: WidgetKind, widgetId: Int, snapshot: WidgetSnapsho
         kind == WidgetKind.PANEL -> context.getString(R.string.widget_open_list)
         profile?.isWidgetDynamicAc == true && !configuration?.shortcuts.isNullOrEmpty() -> {
             val settings = widgetAcSettings(profile, snapshot)
-            val pendingConfirmation = widgetAcPendingConfirmation(profile, snapshot)
-            val statusTitle = when {
-                snapshot.simulated -> R.string.control_simulation_setting
-                pendingConfirmation -> R.string.ac_recovery_status_pending_confirmation
-                else -> R.string.control_target_temp
-            }
+            val statusTitle = if (snapshot.simulated) R.string.control_simulation_setting else R.string.control_target_temp
             val status = context.getString(R.string.control_ac_status,
                 context.getString(statusTitle),
                 context.getString(if (settings.powerOn) R.string.widget_on else R.string.widget_off), settings.temperature,

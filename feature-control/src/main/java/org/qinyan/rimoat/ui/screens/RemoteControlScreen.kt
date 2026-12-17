@@ -59,7 +59,6 @@ import org.qinyan.rimoat.ui.components.LocalThemePreferences
 import org.qinyan.rimoat.ui.components.LocalTimerNowMillis
 import org.qinyan.rimoat.ui.components.TransmitFeedbackBanner
 import org.qinyan.rimoat.ui.components.TransmitterSelectionBottomSheet
-import org.qinyan.rimoat.ui.components.defaultTimerNowMillis
 import org.qinyan.rimoat.ui.components.hasAcControlPanel
 import org.qinyan.rimoat.ui.components.openStorageSettings
 import org.qinyan.rimoat.ui.components.showAppError
@@ -196,7 +195,6 @@ private fun RemoteControlContent(
             if (hostActivity?.isChangingConfigurations != true) {
                 viewModel.setLearningMode(false)
                 viewModel.clearReverifyState()
-                viewModel.clearAcSyncNotice()
                 if (viewModel.learningDialogButton.value != null) viewModel.dismissLearningDialog()
             }
         }
@@ -216,7 +214,6 @@ private fun RemoteControlContent(
     val feedbackScope = rememberCoroutineScope()
     var showTransmitterSheet by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var showMatchSummarySheet by androidx.compose.runtime.saveable.rememberSaveable(viewModel.remoteId) { mutableStateOf(false) }
-    var showAcSyncSheet by androidx.compose.runtime.saveable.rememberSaveable(viewModel.remoteId) { mutableStateOf(false) }
     var inspectedMatchButtonId by androidx.compose.runtime.saveable.rememberSaveable(viewModel.remoteId) { mutableStateOf<String?>(null) }
     var unavailableDetail by remember { mutableStateOf<UnavailableControl?>(null) }
     var menuExpanded by remember { mutableStateOf(false) }
@@ -226,11 +223,6 @@ private fun RemoteControlContent(
         remote!!.hasAcControlPanel() &&
         !remote!!.useStaticAcButtons &&
         remote!!.acProtocolId != null
-    androidx.compose.runtime.LaunchedEffect(isLearningMode, isStatefulAc) {
-        if (isLearningMode || !isStatefulAc) {
-            showAcSyncSheet = false
-        }
-    }
     val onChildOverlayOpenChanged: (Boolean) -> Unit = remember {
         { open -> childOverlayCount = (childOverlayCount + if (open) 1 else -1).coerceAtLeast(0) }
     }
@@ -274,7 +266,6 @@ private fun RemoteControlContent(
         learningDialogButton != null ||
         showTransmitterSheet ||
         showMatchSummarySheet ||
-        showAcSyncSheet ||
         inspectedMatchButtonId != null ||
         unavailableDetail != null ||
         menuExpanded ||
@@ -347,7 +338,7 @@ private fun RemoteControlContent(
                 when (val action = appError.action) {
                     is ErrorAction.Learn -> viewModel.learnButtonById(action.buttonId)
                     is ErrorAction.Reload -> viewModel.reloadAcCapabilities()
-                    is ErrorAction.Retry -> viewModel.retrySaveAcSettings()
+                    is ErrorAction.Retry -> Unit
                     is ErrorAction.OpenTransmitter -> showTransmitterSheet = true
                     is ErrorAction.OpenStorageSettings -> openStorageSettings(context)
                     null -> Unit
@@ -405,12 +396,6 @@ private fun RemoteControlContent(
                         {
                             viewModel.setLearningMode(false)
                             showMatchSummarySheet = true
-                        }
-                    } else null,
-                    onCalibrateAc = if (isStatefulAc && !isLearningMode) {
-                        {
-                            viewModel.clearAcSyncNotice()
-                            showAcSyncSheet = true
                         }
                     } else null
                 ) {
@@ -514,13 +499,7 @@ private fun RemoteControlContent(
                         onInspectInvalidButton = { button ->
                             viewModel.clearReverifyState()
                             inspectedMatchButtonId = button.id
-                        },
-                        onOpenAcSyncSheet = if (isStatefulAc && !isLearningMode) {
-                            {
-                                viewModel.clearAcSyncNotice()
-                                showAcSyncSheet = true
-                            }
-                        } else null
+                        }
                     )
                 }
             }
@@ -544,51 +523,6 @@ private fun RemoteControlContent(
                 showMatchSummarySheet = false
                 viewModel.clearReverifyState()
                 inspectedMatchButtonId = button.id
-            }
-        )
-    }
-
-    if (screenActive && showAcSyncSheet && isStatefulAc) {
-        val resolvedAcState by viewModel.resolvedAcState.collectAsStateWithLifecycle()
-        val protocolDeclaredActions by viewModel.protocolDeclaredAcActions.collectAsStateWithLifecycle()
-        val availableAcActions by viewModel.availableAcActions.collectAsStateWithLifecycle()
-        val acUnavailableReasons by viewModel.acUnavailableReasons.collectAsStateWithLifecycle()
-        val supportedAcModes by viewModel.supportedAcModes.collectAsStateWithLifecycle()
-        val isTransmitting by viewModel.isTransmitting.collectAsStateWithLifecycle()
-        val isCalibratingAc by viewModel.isCalibratingAc.collectAsStateWithLifecycle()
-        val acSyncNotice by viewModel.acSyncNotice.collectAsStateWithLifecycle()
-        AcStateSyncBottomSheet(
-            resolvedState = resolvedAcState,
-            protocolDeclaredActions = protocolDeclaredActions,
-            availableActions = availableAcActions,
-            unavailableReasons = acUnavailableReasons,
-            supportedModes = supportedAcModes,
-            isDemonstrating = isDemonstrating,
-            isTransmitting = isTransmitting,
-            isCalibrating = isCalibratingAc,
-            notice = acSyncNotice,
-            nowMillis = viewModel.timerNowMillis ?: ::defaultTimerNowMillis,
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            onCalibrateLocally = { target ->
-                viewModel.calibrateAcSettingsLocally(target) {
-                    org.qinyan.rimoat.ui.HapticHelper.performSaveSuccess(haptic, context)
-                    showAcSyncSheet = false
-                }
-            },
-            onSendTarget = { target ->
-                viewModel.sendAcTargetSettings(target) {
-                    showAcSyncSheet = false
-                }
-            },
-            onSendExplicitPower = { powerOn ->
-                viewModel.sendExplicitAcPower(powerOn) {
-                    showAcSyncSheet = false
-                }
-            },
-            onRetryPendingSave = viewModel::retrySaveAcSettings,
-            onDismiss = {
-                viewModel.clearAcSyncNotice()
-                showAcSyncSheet = false
             }
         )
     }
