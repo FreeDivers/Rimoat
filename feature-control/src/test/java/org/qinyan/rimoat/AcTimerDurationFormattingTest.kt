@@ -83,7 +83,15 @@ class AcTimerDurationFormattingTest {
         val encoder = object : AcSignalEncoder {
             override suspend fun protocolFor(sourceRemoteId: String) = 670
             override suspend fun supportedModes(protocol: Int) = listOf(AcMode.COOL)
-            override suspend fun availableActions(protocol: Int) = setOf(AcAction.TIMER, AcAction.MODE, AcAction.FAN)
+            override suspend fun availableActions(protocol: Int) = setOf(
+                AcAction.TIMER,
+                AcAction.MODE,
+                AcAction.FAN,
+                AcAction.SLEEP,
+                AcAction.LIGHT,
+                AcAction.TURBO,
+                AcAction.ECO
+            )
             override suspend fun encode(protocol: Int, settings: AcSettings, action: AcAction) = emptyList<IrSignal.Raw>()
         }
         val store = ViewModelStore()
@@ -96,6 +104,7 @@ class AcTimerDurationFormattingTest {
                 }
             }
             compose.waitUntil(5_000) { AcAction.TIMER in vm.availableAcActions.value }
+            compose.waitForIdle()
             compose.onAllNodesWithText(localizedTimerDurationLabel(480), useUnmergedTree = true)
                 .onFirst().assertIsDisplayed()
             compose.onNodeWithText("480 分钟", useUnmergedTree = true).assertDoesNotExist()

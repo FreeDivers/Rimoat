@@ -30,7 +30,9 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.qinyan.rimoat.data.*
+import org.qinyan.rimoat.hardware.IrSignal
 import org.qinyan.rimoat.hardware.TransmitterType
+import org.qinyan.rimoat.testing.attachTestReceiver
 import org.qinyan.rimoat.i18n.AppStrings
 import org.qinyan.rimoat.i18n.labelRes
 import org.qinyan.rimoat.ui.components.panelKey
@@ -381,14 +383,25 @@ class LandscapeRemotePanelRoborazziTest {
         val profile = RemoteProfile("land_ac", "主卧空调", category = DeviceCategory.AC, acProtocolId = 670)
         val repository = RemoteRepository(app, scope)
         kotlinx.coroutines.runBlocking { repository.awaitLoaded(); repository.saveRemote(profile) }
+        val themePrefs = ThemePreferences(app)
+        val previousSuppressRotation = themePrefs.suppressRotationPrompt.value
+        themePrefs.setSuppressRotationPrompt(true)
+        val transmitterManager = org.qinyan.rimoat.hardware.IrTransmitterManager(app, scope)
+        val learnerManager = org.qinyan.rimoat.hardware.learning.IrLearnerManager(app, scope).apply {
+            attachTestReceiver(IrSignal.Raw(38000, intArrayOf(9000, 4500, 560, 560)))
+        }
         val vm = org.qinyan.rimoat.ui.viewmodel.RemoteControlViewModel(
             profile.id, initialProfile = profile, repository = repository,
-            transmitterManager = org.qinyan.rimoat.hardware.IrTransmitterManager(app, scope),
-            learnerManager = org.qinyan.rimoat.hardware.learning.IrLearnerManager(app, scope)
+            transmitterManager = transmitterManager,
+            learnerManager = learnerManager
         ).also { store.put("control", it) }
         try {
             composeRule.setContent {
                 IrRemoteTheme(darkTheme = false, dynamicColor = false) { RemoteControlScreen(vm, onBack = {}) }
+            }
+            composeRule.waitUntil(5_000) {
+                org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                vm.receiveCapability.value.isLearningHardwareReady
             }
             composeRule.waitForIdle()
             composeRule.onAllNodesWithContentDescription(app.getString(AcAction.MODE.labelRes)).assertCountEquals(1)
@@ -399,6 +412,9 @@ class LandscapeRemotePanelRoborazziTest {
             composeRule.onNodeWithContentDescription(app.getString(R.string.control_learn_power)).assertIsEnabled()
             capture("landscape_ac_after")
         } finally {
+            themePrefs.setSuppressRotationPrompt(previousSuppressRotation)
+            transmitterManager.release()
+            learnerManager.unregisterReceiver()
             composeRule.runOnIdle { store.clear() }
             scope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
         }

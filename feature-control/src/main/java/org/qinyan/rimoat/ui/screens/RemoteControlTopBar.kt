@@ -3,9 +3,18 @@
 package org.qinyan.rimoat.ui.screens
 
 import org.qinyan.rimoat.i18n.R
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.FilledTonalIconToggleButton
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.SensorsOff
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import org.qinyan.rimoat.ui.components.ActionTooltip
@@ -49,6 +58,8 @@ internal fun RemoteControlTopBar(
     menuExpanded: Boolean,
     onMenuChange: (Boolean) -> Unit,
     onInspectMatchResults: (() -> Unit)? = null,
+    learningHardwareReady: Boolean = true,
+    disabledLearningFeedback: ControlDisabledLearningFeedback? = null,
     hardwareStatus: @Composable () -> Unit
 ) {
     ExpressiveCompactTopBar(
@@ -88,21 +99,76 @@ internal fun RemoteControlTopBar(
                 if (isLearningMode) R.string.screen_leave_learning else R.string.control_enter_learning
             )
             val learningState = stringResource(if (isLearningMode) R.string.control_toggle_on else R.string.control_toggle_off)
+            val learningToggleDisabled = !learningHardwareReady && !isLearningMode
+            val reasonActionLabel = stringResource(R.string.control_show_reason)
+            val currentRipple = LocalRippleConfiguration.current
+            val disabledTint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
             ActionTooltip(learningLabel) {
-                FilledTonalIconToggleButton(
-                    checked = isLearningMode,
-                    onCheckedChange = onLearningChange,
-                    modifier = Modifier.semantics { stateDescription = learningState },
-                    shapes = IconButtonDefaults.toggleableShapes(),
-                    colors = IconButtonDefaults.filledTonalIconToggleButtonColors(
-                        containerColor = Color.Transparent,
-                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        checkedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                        checkedContentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
+                CompositionLocalProvider(
+                    LocalRippleConfiguration provides if (learningToggleDisabled) null else currentRipple
                 ) {
-                    Icon(if (isLearningMode) Icons.Rounded.Done else Icons.Rounded.School,
-                        contentDescription = learningLabel)
+                    FilledTonalIconToggleButton(
+                        checked = isLearningMode,
+                        onCheckedChange = { checked ->
+                            if (!learningToggleDisabled) {
+                                onLearningChange(checked)
+                            } else {
+                                disabledLearningFeedback?.onDisabledTap()
+                            }
+                        },
+                        enabled = !learningToggleDisabled || disabledLearningFeedback != null,
+                        modifier = Modifier
+                            .testTag("control_learning_toggle")
+                            .focusProperties { canFocus = !learningToggleDisabled }
+                            .semantics {
+                                stateDescription = learningState
+                                if (learningToggleDisabled) {
+                                    disabled()
+                                    if (disabledLearningFeedback != null) {
+                                        customActions = listOf(
+                                            CustomAccessibilityAction(reasonActionLabel) {
+                                                disabledLearningFeedback.onShowReasonNow()
+                                            }
+                                        )
+                                    }
+                                }
+                            },
+                        shapes = if (learningToggleDisabled) {
+                            IconButtonDefaults.toggleableShapes(
+                                shape = CircleShape,
+                                pressedShape = CircleShape,
+                                checkedShape = CircleShape
+                            )
+                        } else {
+                            IconButtonDefaults.toggleableShapes()
+                        },
+                        colors = if (learningToggleDisabled) {
+                            IconButtonDefaults.filledTonalIconToggleButtonColors(
+                                containerColor = Color.Transparent,
+                                contentColor = disabledTint,
+                                disabledContainerColor = Color.Transparent,
+                                disabledContentColor = disabledTint,
+                                checkedContainerColor = Color.Transparent,
+                                checkedContentColor = disabledTint
+                            )
+                        } else {
+                            IconButtonDefaults.filledTonalIconToggleButtonColors(
+                                containerColor = Color.Transparent,
+                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                checkedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                checkedContentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
+                    ) {
+                        Icon(
+                            imageVector = when {
+                                isLearningMode -> Icons.Rounded.Done
+                                learningHardwareReady -> Icons.Rounded.School
+                                else -> Icons.Rounded.SensorsOff
+                            },
+                            contentDescription = learningLabel
+                        )
+                    }
                 }
             }
             Spacer(Modifier.width(4.dp))

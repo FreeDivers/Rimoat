@@ -37,10 +37,12 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Sensors
+import androidx.compose.material.icons.rounded.SensorsOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetState
@@ -49,6 +51,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ToggleButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -56,6 +59,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.Layout
@@ -67,6 +71,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -577,7 +583,9 @@ fun MatchKeyActionDialog(
     onTestSend: () -> Unit,
     onConfirm: (Boolean) -> Unit,
     onLearn: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    learningHardwareReady: Boolean = true,
+    disabledLearningFeedback: ControlDisabledLearningFeedback? = null
 ) {
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
@@ -726,17 +734,73 @@ fun MatchKeyActionDialog(
             }
         },
         confirmButton = {
-            FilledTonalButton(
-                onClick = onLearn,
-                enabled = !busy,
-                shapes = ButtonDefaults.shapes(),
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .testTag("match_key_learn_button")
+            val reasonActionLabel = stringResource(R.string.control_show_reason)
+            val disabledByHardware = !learningHardwareReady
+            val baseColors = ButtonDefaults.filledTonalButtonColors()
+            val learnColors = if (disabledByHardware) {
+                ButtonDefaults.filledTonalButtonColors(
+                    containerColor = baseColors.disabledContainerColor,
+                    contentColor = baseColors.disabledContentColor,
+                    disabledContainerColor = baseColors.disabledContainerColor,
+                    disabledContentColor = baseColors.disabledContentColor
+                )
+            } else {
+                baseColors
+            }
+            val restingShape = ButtonDefaults.filledTonalShape
+            val learnShapes = if (disabledByHardware) {
+                ButtonDefaults.shapes(shape = restingShape, pressedShape = restingShape)
+            } else {
+                ButtonDefaults.shapes()
+            }
+            val currentRipple = LocalRippleConfiguration.current
+            CompositionLocalProvider(
+                LocalRippleConfiguration provides if (disabledByHardware) null else currentRipple
             ) {
-                Icon(Icons.Rounded.School, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(Spacing.compact))
-                Text(stringResource(R.string.match_action_learn_key), textAlign = TextAlign.Center)
+                FilledTonalButton(
+                    onClick = {
+                        if (learningHardwareReady) {
+                            onLearn()
+                        } else if (!busy && disabledLearningFeedback?.onDisabledTap() == true) {
+                            onDismiss()
+                        }
+                    },
+                    enabled = !busy && (learningHardwareReady || disabledLearningFeedback != null),
+                    colors = learnColors,
+                    elevation = if (disabledByHardware) null else ButtonDefaults.filledTonalButtonElevation(),
+                    shapes = learnShapes,
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("match_key_learn_button")
+                        .then(
+                            if (disabledByHardware) {
+                                Modifier
+                                    .focusProperties { canFocus = false }
+                                    .semantics {
+                                        disabled()
+                                        if (!busy && disabledLearningFeedback != null) {
+                                            customActions = listOf(
+                                                CustomAccessibilityAction(reasonActionLabel) {
+                                                    val shown = disabledLearningFeedback.onShowReasonNow()
+                                                    if (shown) onDismiss()
+                                                    shown
+                                                }
+                                            )
+                                        }
+                                    }
+                            } else {
+                                Modifier
+                            }
+                        )
+                ) {
+                    Icon(
+                        imageVector = if (learningHardwareReady) Icons.Rounded.School else Icons.Rounded.SensorsOff,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(Spacing.compact))
+                    Text(stringResource(R.string.match_action_learn_key), textAlign = TextAlign.Center)
+                }
             }
         },
         dismissButton = {

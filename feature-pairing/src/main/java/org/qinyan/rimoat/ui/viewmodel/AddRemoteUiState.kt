@@ -56,6 +56,7 @@ sealed interface CaptureMatchState {
 internal val PHYSICAL_LEARNER_TYPES = setOf(
     LearnerType.USB_TIQIAA,
     LearnerType.USB_ELKSMART,
+    LearnerType.USB_SERIAL,
     LearnerType.HUAWEI_OEM
 )
 
