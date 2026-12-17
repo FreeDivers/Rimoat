@@ -18,11 +18,11 @@
 
 ## 软件特色
 
-- 多种常见家电遥控
-- 红外信号学习
-- 外接 USB 红外头
-- Material 3 Expressive 界面
-- 桌面小组件
+- 多种常见家电离线码库匹配（支持反馈撤销、1.5 秒自动轮询与空调试按状态承接）
+- 红外信号学习（支持 USB 接收头、`USB IR Toy v2`、`YS-IRTM` 串口模块与兼容内置接收器）
+- 外接 USB/串口/音频红外发射与持久化 USB 插入授权
+- 组合遥控联动与收藏多位频道宏
+- Material 3 Expressive 界面、桌面小组件与系统快捷设置磁贴（支持锁屏直达）
 
 ## 软件截图
 
@@ -50,17 +50,17 @@
 
 ## 工程结构与本地存储
 
-Rimoat 采用离线优先的 11 模块分层架构（见 [settings.gradle.kts](settings.gradle.kts)，依赖方向由 `ModuleBoundaryTest` 校验）：
+Rimoat 采用离线优先的 11 模块分层架构（见 [settings.gradle.kts](settings.gradle.kts)，依赖方向由 `ModuleBoundaryTest` 校验；全部插件与依赖版本集中于 [gradle/libs.versions.toml](gradle/libs.versions.toml)，各库模块自持 `consumer-rules.pro` 混淆规则）：
 
-- **核心层**（自底向上单向依赖）：`:core-model`（领域模型与纯业务单测）、`:core-i18n`（多语言资源与本地化封装）、`:core-ir`（内置/USB/串口/音频发射与红外接收学习）、`:core-data`（Room 数据库、码库查询、纯 Kotlin 参数化空调协议引擎、备份/撤销与命令执行）、`:core-ui`（MD3E 主题、动效原语与通用组件）。
-- **特性层**（仅依赖核心层，彼此隔离）：`:feature-home`（首页、搜索与筛选）、`:feature-control`（通用/空调遥控面板、状态校准与单键修复）、`:feature-pairing`（离线码库匹配与反馈推荐）、`:feature-learning`（自定义红外学习向导）、`:feature-widget`（Jetpack Glance 桌面小组件与配置页）。
-- **应用入口**：`:app`（Koin 依赖图 `AppModules`、`MainActivity`、Navigation 3 导航、设置页、桌面快捷方式、离线资产 `app/src/main/assets/` 与集成/Roborazzi 测试）。
+- **核心层**（自底向上单向依赖）：`:core-model`（领域模型、组合遥控与收藏频道宏定义及纯业务单测）、`:core-i18n`（多语言资源与本地化封装）、`:core-ir`（内置/USB/串口短保活/音频发射与 `UsbSerialIrLearner` 等红外接收学习）、`:core-data`（Room 数据库、离线码库查询与繁体品牌名 `name_tw`、纯 Kotlin 参数化空调协议引擎、`StaticButtonSignalGrouping`、非阻塞页缓存命令日志 `RemoteCommandJournal`、备份/撤销与命令执行）、`:core-ui`（MD3E 主题、动效原语与通用组件）。
+- **特性层**（仅依赖核心层，彼此隔离）：`:feature-home`（首页、搜索、级联筛选与统一接收硬件门控）、`:feature-control`（通用/空调遥控面板、验证结论、组合遥控联动、收藏频道宏与接收硬件门控）、`:feature-pairing`（离线码库匹配、反馈撤销、1.5 秒自动轮询与空调试按状态承接）、`:feature-learning`（自定义红外学习向导）、`:feature-widget`（Jetpack Glance 桌面小组件、配置页与 `WidgetRuntime` 状态差异定向刷新）。
+- **应用入口**：`:app`（Koin 依赖图 `AppModules`、`MainActivity`、`UsbAttachActivity` 持久 USB 授权、`RemoteQuickTileService` 快捷设置磁贴、Navigation 3 导航、设置页、桌面快捷方式、离线资产 `app/src/main/assets/` 与集成/Roborazzi 测试）。
 
 遥控器、房间、红外码库与偏好数据 100% 本地离线保存在设备端，无云端账号、无后台统计或数据上传。应用声明的网络（`INTERNET`）与安装（`REQUEST_INSTALL_PACKAGES`）权限仅用于用户在「设置 -> 检查更新」中手动检查并安装 GitHub Releases 新版本（默认仅直连 GitHub 官方地址；仅在直连失败且经用户弹窗明确确认后，才通过展示的第三方代理镜像重试）：
 
 - **Room 数据库（`rimoat.db`，WAL 模式）**：遥控器、回收站、房间与存储元数据的权威存储；旧版 JSON 文件在首次升级时由 `LegacyJsonToRoomMigrator` 原子迁移入库。
-- **离线只读码库资产**：`app/src/main/assets/` 下的 `catalog_v1.db`（经 Git LFS 跟踪）、`ac_index.json` 与 `ac_features.json`，配合 `:core-data` 纯 Kotlin 参数化空调编码引擎离线生成全部 101 套空调协议的基础状态、定时与扩展动作波形。
-- **JSON 与轻量偏好**：外部备份（`RemoteBackup` JSON v2，导出前执行与导入一致的容量与往返校验；另支持 Flipper `.ir` / Pronto Hex / LIRC 导入导出）、导入撤销快照（`migration/before-import.json`）、追加式命令日志（`remote-commands.json` + `.log`）、小组件配置（`widgets.json`）、串口配置（`serial_ir.json`）、学习草稿（`wizard-drafts/`）以及 `SharedPreferences`（外观、冷启动、触控板、发射源与 Android 12 及以下语言）。
+- **离线只读码库资产**：`app/src/main/assets/` 下的 `catalog_v1.db`（经 Git LFS 跟踪，含繁体品牌名 `name_tw` 与本地化键名映射）、`ac_index.json` 与 `ac_features.json`，配合 `:core-data` 纯 Kotlin 参数化空调编码引擎离线生成全部 101 套空调协议的基础状态、定时与扩展动作波形。
+- **JSON 与轻量偏好**：外部备份（`RemoteBackup` JSON v2，导出前执行与导入一致的容量与往返校验；另支持 Flipper `.ir` / Pronto Hex / LIRC 导入导出）、导入撤销快照（`migration/before-import.json`）、非阻塞追加式命令日志（`remote-commands.json` + `.log`）、小组件配置（`widgets.json`）、串口配置（`serial_ir.json`）、学习草稿（`wizard-drafts/`）以及 `SharedPreferences`（外观、冷启动、触控板、发射源与 Android 12 及以下语言）。
 
 详细界面规范与外设协议分别见 [DESIGN.md](DESIGN.md) 与 [docs/USB_IR_PROTOCOLS.md](docs/USB_IR_PROTOCOLS.md)。
 
@@ -81,8 +81,9 @@ Rimoat 采用离线优先的 11 模块分层架构（见 [settings.gradle.kts](s
 # 本地 Roborazzi 无损 WebP 视觉验证（基准图位于本地被忽略的 app/src/test/screenshots/）
 ./gradlew :app:verifyRoborazziDebug --tests 'org.qinyan.rimoat.ui.screens.HomeSearchDiscoveryRoborazziTest' --console=plain -q
 
-# 运行与 GitHub Actions PR / 发布门禁一致的核心回归套件（静态审计 + 选定功能单测 + XML 命中校验）
+# 运行与 GitHub Actions PR / 发布门禁一致的核心回归套件（静态审计 + 全仓 11 模块非视觉单测 + XML 命中校验）与发布 Lint
 python -B tools/core_regression_suite.py
+./gradlew :app:lintRelease --console=plain -q
 
 # 单独运行静态审计
 python -B tools/audit_i18n.py

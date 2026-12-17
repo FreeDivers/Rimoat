@@ -1,12 +1,15 @@
 plugins {
-    id("com.android.library")
-    id("org.jetbrains.kotlin.plugin.serialization")
+    alias(libs.plugins.android.library)
+    alias(libs.plugins.kotlin.serialization)
 }
 
 android {
     namespace = "org.qinyan.rimoat.ir"
     compileSdk { version = release(37) { minorApiLevel = 1 } }
-    defaultConfig { minSdk = 24 }
+    defaultConfig {
+        minSdk = 24
+        consumerProguardFiles("consumer-rules.pro")
+    }
     testFixtures { enable = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -21,17 +24,17 @@ android {
 dependencies {
     implementation(project(":core-model"))
     implementation(project(":core-i18n"))
-    implementation("androidx.core:core-ktx:1.16.0")
-    implementation("com.github.mik3y:usb-serial-for-android:3.9.0")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
-    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
+    implementation(libs.androidx.core.ktx)
+    implementation(libs.usb.serial.android)
+    implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.kotlinx.serialization.json)
 
     testFixturesImplementation(project(":core-model"))
-    testFixturesImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2")
-    testFixturesImplementation("org.robolectric:robolectric:4.14.1")
+    testFixturesImplementation(libs.kotlinx.coroutines.core)
+    testFixturesImplementation(libs.robolectric)
 
     testImplementation(testFixtures(project(":core-i18n")))
-    testImplementation("junit:junit:4.13.2")
-    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
-    testImplementation("org.robolectric:robolectric:4.14.1")
+    testImplementation(libs.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.robolectric)
 }

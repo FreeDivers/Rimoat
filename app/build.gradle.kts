@@ -1,10 +1,10 @@
 import java.util.Properties
 
 plugins {
-    id("com.android.application")
-    id("org.jetbrains.kotlin.plugin.compose")
-    id("org.jetbrains.kotlin.plugin.serialization")
-    id("io.github.takahirom.roborazzi")
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.kotlin.serialization)
+    alias(libs.plugins.roborazzi)
 }
 
 val keystorePropertiesFile = rootProject.file("keystore.properties")
@@ -97,9 +97,10 @@ android {
 
     testBuildType = providers.gradleProperty("testBuildType").orElse("debug").get()
 
-    sourceSets {
-        // Exported schemas are attached only to debug assets for unit tests, never to release or optimized APKs.
-        getByName("debug").assets.srcDir(project(":core-data").file("schemas"))
+    lint {
+        // RemoteQuickTileService routes API 34+ to startActivityAndCollapse(PendingIntent)
+        // and keeps startActivityAndCollapse(Intent) solely in the API 24-33 else branch.
+        warning += "StartActivityAndCollapseDeprecated"
     }
 
     testOptions {
@@ -128,50 +129,47 @@ dependencies {
     implementation(project(":feature-learning"))
     implementation(project(":feature-pairing"))
     implementation(project(":feature-widget"))
-    implementation("io.insert-koin:koin-core:4.1.1")
+    implementation(libs.koin.core)
 
-    val composeBom = platform("androidx.compose:compose-bom:2026.11.01")
+    val composeBom = platform(libs.androidx.compose.bom)
     implementation(composeBom)
-    testImplementation("androidx.glance:glance-appwidget:1.2.0")
-    testImplementation("androidx.glance:glance-material3:1.2.0")
-    val roomVersion = "2.8.5"
-    testImplementation("androidx.work:work-runtime-ktx:2.11.2")
-    testImplementation("androidx.room:room-runtime:$roomVersion")
-    testImplementation("androidx.room:room-ktx:$roomVersion")
-    implementation("androidx.compose.material3:material3")
-    implementation("androidx.compose.material:material-icons-extended")
-    implementation("androidx.compose.ui:ui")
-    implementation("androidx.compose.ui:ui-tooling-preview")
-    debugImplementation("androidx.compose.ui:ui-tooling")
+    testImplementation(libs.androidx.glance.appwidget)
+    testImplementation(libs.androidx.glance.material3)
+    testImplementation(libs.androidx.work.runtime.ktx)
+    testImplementation(libs.androidx.room.runtime)
+    testImplementation(libs.androidx.room.ktx)
+    implementation(libs.androidx.compose.material3)
+    implementation(libs.androidx.compose.material.icons.extended)
+    implementation(libs.androidx.compose.ui)
+    implementation(libs.androidx.compose.ui.tooling.preview)
+    debugImplementation(libs.androidx.compose.ui.tooling)
 
-    implementation("androidx.activity:activity-compose:1.13.0")
-    implementation("androidx.appcompat:appcompat:1.7.1")
-    implementation("androidx.core:core-ktx:1.16.0")
-    implementation("androidx.core:core-splashscreen:1.0.1")
-    val lifecycleVersion = "2.11.1"
-    val nav3Version = "1.2.2"
-    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:$lifecycleVersion")
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:$lifecycleVersion")
-    implementation("androidx.lifecycle:lifecycle-viewmodel-navigation3:$lifecycleVersion")
-    implementation("androidx.navigation3:navigation3-runtime:$nav3Version")
-    implementation("androidx.navigation3:navigation3-ui:$nav3Version")
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.appcompat)
+    implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.core.splashscreen)
+    implementation(libs.androidx.lifecycle.viewmodel.compose)
+    implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(libs.androidx.lifecycle.viewmodel.navigation3)
+    implementation(libs.androidx.navigation3.runtime)
+    implementation(libs.androidx.navigation3.ui)
 
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
-    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
+    implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.kotlinx.serialization.json)
 
     testImplementation(testFixtures(project(":core-i18n")))
     testImplementation(testFixtures(project(":core-ir")))
     testImplementation(testFixtures(project(":core-data")))
     testImplementation(testFixtures(project(":core-ui")))
     testImplementation(testFixtures(project(":feature-widget")))
-    testImplementation("com.github.mik3y:usb-serial-for-android:3.9.0")
-    testImplementation("junit:junit:4.13.2")
-    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
+    testImplementation(libs.usb.serial.android)
+    testImplementation(libs.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(composeBom)
-    testImplementation("androidx.compose.ui:ui-test-junit4")
-    debugImplementation("androidx.compose.ui:ui-test-manifest")
-    testImplementation("androidx.room:room-testing:$roomVersion")
-    testImplementation("org.robolectric:robolectric:4.14.1")
-    testImplementation("io.github.takahirom.roborazzi:roborazzi:1.79.0")
-    testRuntimeOnly("org.sejda.imageio:webp-imageio:0.1.6")
+    testImplementation(libs.androidx.compose.ui.test.junit4)
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
+    testImplementation(libs.androidx.room.testing)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.roborazzi)
+    testRuntimeOnly(libs.webp.imageio)
 }
