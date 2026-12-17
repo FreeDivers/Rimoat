@@ -64,7 +64,7 @@ internal fun RemoteVolumeKeyBinding(
                 latestCanIntercept &&
                     lifecycleOwner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
             },
-            profileProvider = { viewModel.remoteProfile.value },
+            profileProvider = { viewModel.effectiveControlProfile.value ?: viewModel.remoteProfile.value },
             rotationProvider = { latestHostActivity?.currentDisplayRotation() ?: Surface.ROTATION_0 },
             isTransmitting = { viewModel.isTransmitting.value },
             onSendButton = viewModel::sendButton,

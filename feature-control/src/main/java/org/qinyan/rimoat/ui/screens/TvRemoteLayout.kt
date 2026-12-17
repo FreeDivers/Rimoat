@@ -79,6 +79,7 @@ import org.qinyan.rimoat.data.RemoteButton
 import org.qinyan.rimoat.data.RemoteProfile
 import org.qinyan.rimoat.data.effectiveApplianceType
 import org.qinyan.rimoat.data.resolveMatchConclusion
+import org.qinyan.rimoat.data.supportsFavoriteChannelMacros
 import org.qinyan.rimoat.ui.components.DpadController
 import org.qinyan.rimoat.ui.components.RemoteButtonView
 import org.qinyan.rimoat.ui.components.rememberInterpolatedShape
@@ -105,7 +106,9 @@ fun LazyListScope.tvRemoteItems(
     onUnavailable: ((RemoteButton) -> Unit)? = null,
     showNumberPad: Boolean? = null,
     onNumberPadChange: ((Boolean) -> Unit)? = null,
-    onInspectInvalidButton: ((RemoteButton) -> Unit)? = null
+    onInspectInvalidButton: ((RemoteButton) -> Unit)? = null,
+    comboState: ComboPanelState? = null,
+    channelMacroState: FavoriteChannelPanelState? = null
 ) {
     val applianceType = profile.effectiveApplianceType()
     val isStreamingBox = applianceType == ApplianceType.STREAMING_BOX
@@ -149,6 +152,13 @@ fun LazyListScope.tvRemoteItems(
             )
         }
         return
+    }
+
+    if (!isLearningMode && comboState?.targets?.hasAnyActive == true) {
+        remoteItem("tv_combo_bar") {
+            ComboActiveQuickBar(comboState = comboState)
+            Spacer(Modifier.height(Spacing.large))
+        }
     }
 
     remoteItem("tv_section_0") {
@@ -326,6 +336,16 @@ fun LazyListScope.tvRemoteItems(
     // Keep every configured key accessible, including brand-specific functions.
     val numericIds = (0..9).mapNotNull { number -> profile.buttons.firstOrNull { remoteButtonNumber(it) == number }?.id }.toSet()
     val extraButtons = if (inlineExtensions) remoteExtraButtons(profile) else emptyList()
+    if (!isLearningMode &&
+        profile.supportsFavoriteChannelMacros() &&
+        channelMacroState != null &&
+        channelMacroState.availableDigits.isNotEmpty()
+    ) {
+        remoteItem("tv_favorite_channels") {
+            FavoriteChannelsCard(state = channelMacroState)
+            Spacer(Modifier.height(Spacing.large))
+        }
+    }
     remoteItem("tv_numpad") {
         val hasNumpad = numericIds.isNotEmpty() || isLearningMode
         if (!hasNumpad && extraButtons.isEmpty()) return@remoteItem

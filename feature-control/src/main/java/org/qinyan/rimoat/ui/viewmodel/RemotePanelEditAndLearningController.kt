@@ -109,6 +109,16 @@ internal class RemotePanelEditAndLearningController(
         lastPanelLayout?.let(::savePanelLayout)
     }
 
+    fun updatePanelLayout(transform: (RemotePanelLayout) -> RemotePanelLayout) {
+        val next = synchronized(panelSaveLock) {
+            val base = pendingPanelLayout
+                ?: currentAuthoritativeProfile()?.panelLayout
+                ?: RemotePanelLayout()
+            transform(base)
+        }
+        savePanelLayout(next)
+    }
+
     fun savePanelLayout(layout: RemotePanelLayout) {
         lastPanelLayout = layout
         val shouldLaunch = synchronized(panelSaveLock) {

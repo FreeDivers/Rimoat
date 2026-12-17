@@ -168,7 +168,9 @@ fun LandscapeRemotePanel(
     onStartLearning: () -> Unit = {},
     onEdit: () -> Unit = {},
     onOverlayOpenChanged: (Boolean) -> Unit = {},
-    onInspectInvalidButton: ((RemoteButton) -> Unit)? = null
+    onInspectInvalidButton: ((RemoteButton) -> Unit)? = null,
+    comboState: ComboPanelState? = null,
+    channelMacroState: FavoriteChannelPanelState? = null
 ) {
     val acPanel = profile.hasAcControlPanel()
     val dynamicAc = acPanel && !profile.useStaticAcButtons && profile.acProtocolId != null
@@ -334,7 +336,8 @@ fun LandscapeRemotePanel(
                 isLearningMode = isLearningMode,
                 onRepeatButton = onRepeatButton,
                 onUnavailable = explain,
-                onInspectInvalidButton = onInspectInvalidButton
+                onInspectInvalidButton = onInspectInvalidButton,
+                comboState = comboState
             )
         } else {
             val paneProfile = if (isLearningMode && profile.effectiveCategory() == DeviceCategory.TV) tvLearningProfile(profile) else profile
@@ -360,9 +363,13 @@ fun LandscapeRemotePanel(
                         if (!hasSecondary) RemoteIdentity(profile, transmitterType)
                         MeasuredPanelSections(
                             availableHeight,
-                            hasCommon = split.common.isNotEmpty() || !stbQuick.isEmpty || streamingQuick.isNotEmpty(),
+                            hasCommon = split.common.isNotEmpty() || !stbQuick.isEmpty || streamingQuick.isNotEmpty() ||
+                                (!isLearningMode && comboState?.targets?.hasAnyActive == true),
                             common = {
                                 Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                                    if (!isLearningMode && comboState?.targets?.hasAnyActive == true) {
+                                        ComboActiveQuickBar(comboState = comboState)
+                                    }
                                     if (split.common.isNotEmpty()) {
                                         RemoteKeyCard {
                                             RemoteFunctionGrid(
@@ -421,6 +428,14 @@ fun LandscapeRemotePanel(
                                         PanelTabs(selectedPage, onPageSelected)
                                         StateSwap(selectedPage) { page ->
                                             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                                                if (!isLearningMode &&
+                                                    page == 0 &&
+                                                    profile.supportsFavoriteChannelMacros() &&
+                                                    channelMacroState != null &&
+                                                    channelMacroState.availableDigits.isNotEmpty()
+                                                ) {
+                                                    FavoriteChannelsCard(state = channelMacroState)
+                                                }
                                                 if (split.numbers.isNotEmpty() && page == 0) {
                                                     val numpadAnchor = rememberExpandScrollAnchor()
                                                     Column(Modifier.fillMaxWidth()) {
@@ -461,6 +476,13 @@ fun LandscapeRemotePanel(
                                             }
                                         }
                                     } else {
+                                        if (!isLearningMode &&
+                                            profile.supportsFavoriteChannelMacros() &&
+                                            channelMacroState != null &&
+                                            channelMacroState.availableDigits.isNotEmpty()
+                                        ) {
+                                            FavoriteChannelsCard(state = channelMacroState)
+                                        }
                                         if (split.numbers.isNotEmpty()) {
                                             val numpadAnchor = rememberExpandScrollAnchor()
                                             Column(Modifier.fillMaxWidth()) {
@@ -534,7 +556,8 @@ private fun LandscapeSpecializedAppliancePanel(
     isLearningMode: Boolean,
     onRepeatButton: (RemoteButton) -> Unit,
     onUnavailable: (RemoteButton) -> Unit,
-    onInspectInvalidButton: ((RemoteButton) -> Unit)?
+    onInspectInvalidButton: ((RemoteButton) -> Unit)?,
+    comboState: ComboPanelState? = null
 ) {
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
@@ -617,6 +640,9 @@ private fun LandscapeSpecializedAppliancePanel(
             }
             secondaryCommonContent = {
                 Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    if (!isLearningMode && comboState?.targets?.hasAnyActive == true) {
+                        ComboActiveQuickBar(comboState = comboState)
+                    }
                     if (media.hasFullDpad) {
                         GridCard(media.header + media.volume)
                     } else {

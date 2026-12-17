@@ -1,5 +1,6 @@
 package org.qinyan.rimoat.ui.viewmodel
 
+import androidx.annotation.VisibleForTesting
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import java.util.UUID
@@ -8,6 +9,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -28,12 +30,15 @@ import org.qinyan.rimoat.data.AcStateChoice
 import org.qinyan.rimoat.data.AcStateCommand
 import org.qinyan.rimoat.data.AcUnavailableReason
 import org.qinyan.rimoat.data.ButtonKey
+import org.qinyan.rimoat.data.ComboRemoteBindings
+import org.qinyan.rimoat.data.FavoriteChannelMacro
 import org.qinyan.rimoat.data.RemoteButton
 import org.qinyan.rimoat.data.RemoteCommandExecutor
 import org.qinyan.rimoat.data.RemoteCommandResult
 import org.qinyan.rimoat.data.RemotePanelLayout
 import org.qinyan.rimoat.data.RemoteProfile
 import org.qinyan.rimoat.data.RemoteRepository
+import org.qinyan.rimoat.data.ResolvedComboTargets
 import org.qinyan.rimoat.data.db.IrCatalog
 import org.qinyan.rimoat.data.resolveAcControlState
 import org.qinyan.rimoat.hardware.IrSignal
@@ -52,7 +57,11 @@ import org.qinyan.rimoat.i18n.UiText
 import org.qinyan.rimoat.i18n.UiTextException
 import org.qinyan.rimoat.i18n.toAppError
 import org.qinyan.rimoat.i18n.wrapped
+import org.qinyan.rimoat.ui.screens.ComboDispatchTarget
 import org.qinyan.rimoat.ui.screens.ControlReceiveCapability
+import org.qinyan.rimoat.ui.screens.buildComboEffectiveProfile
+import org.qinyan.rimoat.ui.screens.resolveComboButtonDispatch
+import org.qinyan.rimoat.ui.screens.resolveComboDigitButtons
 import org.qinyan.rimoat.ui.screens.resolveControlReceiveCapability
 
 class RemoteControlViewModel(
@@ -73,11 +82,18 @@ class RemoteControlViewModel(
     private val operationScope = CoroutineScope(viewModelScope.coroutineContext + operationLifetime)
 
     private val _manualProfile = MutableStateFlow<RemoteProfile?>(initialProfile)
+    private val _manualLinkedRemotes = MutableStateFlow<List<RemoteProfile>>(emptyList())
     private val manualInstanceVersion = MutableStateFlow(1L)
     @Volatile private var adHocButtonForStandaloneSend: RemoteButton? = null
 
+    @VisibleForTesting
+    var macroStepDelayForTesting: (suspend (Long) -> Unit)? = null
+
     val isRepositoryLoaded: StateFlow<Boolean> = repository?.isLoaded
         ?: MutableStateFlow(true).asStateFlow()
+
+    val allRemotes: StateFlow<List<RemoteProfile>> = repository?.remotes
+        ?: _manualLinkedRemotes.asStateFlow()
 
     val remoteProfile: StateFlow<RemoteProfile?> = if (repository != null) {
         repository.getRemoteFlow(remoteId)
@@ -85,6 +101,32 @@ class RemoteControlViewModel(
     } else {
         _manualProfile.asStateFlow()
     }
+
+    val resolvedComboTargets: StateFlow<ResolvedComboTargets> = combine(remoteProfile, allRemotes) { primary, remotes ->
+        if (primary == null) {
+            ResolvedComboTargets()
+        } else {
+            primary.comboBindings.resolveActiveTargets(
+                primaryRemoteId = primary.id,
+                availableRemotes = remotes.associateBy { it.id }
+            )
+        }
+    }.distinctUntilChanged().stateIn(
+        viewModelScope,
+        SharingStarted.Eagerly,
+        initialProfile?.comboBindings?.resolveActiveTargets(
+            primaryRemoteId = initialProfile.id,
+            availableRemotes = (repository?.remotes?.value ?: emptyList()).associateBy { it.id }
+        ) ?: ResolvedComboTargets()
+    )
+
+    val effectiveControlProfile: StateFlow<RemoteProfile?> = combine(remoteProfile, resolvedComboTargets) { primary, targets ->
+        primary?.let { buildComboEffectiveProfile(it, targets) }
+    }.distinctUntilChanged().stateIn(
+        viewModelScope,
+        SharingStarted.Eagerly,
+        initialProfile?.let { buildComboEffectiveProfile(it, resolvedComboTargets.value) }
+    )
 
     val transmitterType: StateFlow<TransmitterType> = transmitterManager?.transmitterType
         ?: MutableStateFlow(TransmitterType.NONE).asStateFlow()
@@ -175,7 +217,9 @@ class RemoteControlViewModel(
                             }
                             else -> base
                         }
-                    } else null
+                    } else {
+                        _manualLinkedRemotes.value.firstOrNull { it.id == id }
+                    }
                 },
                 commitSettings = { id, settings ->
                     if (id == remoteId) {
@@ -230,8 +274,14 @@ class RemoteControlViewModel(
     private val _lastSentButton = MutableStateFlow<RemoteButton?>(null)
     val lastSentButton: StateFlow<RemoteButton?> = _lastSentButton.asStateFlow()
 
+    private val _activeChannelMacro = MutableStateFlow<ActiveChannelMacroState?>(null)
+    val activeChannelMacro: StateFlow<ActiveChannelMacroState?> = _activeChannelMacro.asStateFlow()
+
     private val sendMutex = Mutex()
     private val sendGateLock = Any()
+    private val macroLock = Any()
+    private var channelMacroJob: Job? = null
+    private var channelMacroGeneration: Long = 0L
     private var screenActive = true
     private val pendingSends = mutableSetOf<Job>()
     private val acceptedSends = mutableSetOf<Job>()
@@ -266,11 +316,55 @@ class RemoteControlViewModel(
     val isSavingButton: StateFlow<Boolean> get() = editAndLearningController.isSavingButton
 
     fun clearReverifyState() = editAndLearningController.clearReverifyState()
-    fun toggleLearningMode() = editAndLearningController.toggleLearningMode()
-    fun setLearningMode(enabled: Boolean) = editAndLearningController.setLearningMode(enabled)
+    fun toggleLearningMode() {
+        val next = !isLearningMode.value
+        if (next) cancelChannelMacro()
+        editAndLearningController.setLearningMode(next)
+    }
+    fun setLearningMode(enabled: Boolean) {
+        if (enabled) cancelChannelMacro()
+        editAndLearningController.setLearningMode(enabled)
+    }
     fun clearPanelSaveError() = editAndLearningController.clearPanelSaveError()
     fun retrySavePanelLayout() = editAndLearningController.retrySavePanelLayout()
     fun savePanelLayout(layout: RemotePanelLayout) = editAndLearningController.savePanelLayout(layout)
+
+    fun saveComboBindings(bindings: ComboRemoteBindings) {
+        val cleaned = bindings.sanitizedFor(remoteId).takeIf { it.hasAnyBinding }
+        editAndLearningController.updatePanelLayout { layout ->
+            layout.copy(comboBindings = cleaned)
+        }
+    }
+
+    fun saveFavoriteChannel(macro: FavoriteChannelMacro) {
+        val cleaned = macro.sanitized()
+        if (cleaned.name.isBlank() || !FavoriteChannelMacro.isValidDigits(cleaned.digits)) return
+        val resolvedId = cleaned.id.ifBlank {
+            "ch_${UUID.randomUUID().toString().replace("-", "").take(12)}"
+        }
+        val finalMacro = cleaned.copy(id = resolvedId)
+        editAndLearningController.updatePanelLayout { layout ->
+            val existingIndex = layout.favoriteChannels.indexOfFirst { it.id == finalMacro.id }
+            val nextList = when {
+                existingIndex >= 0 -> layout.favoriteChannels.toMutableList().apply {
+                    this[existingIndex] = finalMacro
+                }
+                layout.favoriteChannels.size < FavoriteChannelMacro.MAX_MACROS_PER_REMOTE ->
+                    layout.favoriteChannels + finalMacro
+                else -> layout.favoriteChannels
+            }
+            layout.copy(favoriteChannels = nextList)
+        }
+    }
+
+    fun deleteFavoriteChannel(macroId: String) {
+        if (_activeChannelMacro.value?.macroId == macroId) {
+            cancelChannelMacro()
+        }
+        editAndLearningController.updatePanelLayout { layout ->
+            layout.copy(favoriteChannels = layout.favoriteChannels.filterNot { it.id == macroId })
+        }
+    }
 
     fun addCustomButton(
         label: String,
@@ -363,6 +457,7 @@ class RemoteControlViewModel(
     }
 
     fun onScreenStopped() {
+        cancelChannelMacro()
         val jobsToCancel = synchronized(sendGateLock) {
             screenActive = false
             pendingSends.toList().also { pendingSends.clear() }
@@ -445,6 +540,20 @@ class RemoteControlViewModel(
         _manualProfile.value = profile
         operationScope.launch { activeExecutor.invalidateRemotes(setOf(remoteId)) }
         refreshAcState()
+    }
+
+    @VisibleForTesting
+    fun setLinkedRemotesForTesting(remotes: List<RemoteProfile>) {
+        _manualLinkedRemotes.value = remotes
+    }
+
+    private fun currentResolvedComboTargets(): ResolvedComboTargets {
+        val primary = currentAuthoritativeProfile() ?: return ResolvedComboTargets()
+        val remotes = repository?.remotes?.value ?: _manualLinkedRemotes.value
+        return primary.comboBindings.resolveActiveTargets(
+            primaryRemoteId = primary.id,
+            availableRemotes = remotes.associateBy { it.id }
+        )
     }
 
     private val _availableAcActions = MutableStateFlow<Set<AcAction>>(emptySet())
@@ -548,6 +657,163 @@ class RemoteControlViewModel(
         }
     }
 
+    fun cancelChannelMacro() {
+        val jobToCancel = synchronized(macroLock) {
+            channelMacroGeneration += 1L
+            _activeChannelMacro.value = null
+            channelMacroJob.also { channelMacroJob = null }
+        }
+        jobToCancel?.cancel()
+    }
+
+    fun triggerFavoriteChannelMacro(macro: FavoriteChannelMacro) {
+        if (isLearningMode.value) return
+        val currentlyRunningSame = synchronized(macroLock) {
+            _activeChannelMacro.value?.macroId == macro.id
+        }
+        if (currentlyRunningSame) {
+            cancelChannelMacro()
+            return
+        }
+        cancelChannelMacro()
+        val primary = currentAuthoritativeProfile() ?: return
+        val digits = macro.digits
+        if (!FavoriteChannelMacro.isValidDigits(digits)) return
+        val digitMap = resolveComboDigitButtons(primary, currentResolvedComboTargets())
+        val steps = mutableListOf<ComboDispatchTarget>()
+        for (ch in digits) {
+            val digitValue = ch - '0'
+            val target = digitMap[digitValue]
+            if (target == null) {
+                setOperationError(
+                    AppError.Resource(
+                        UiText.resource(R.string.control_fav_channel_error_missing_digit, ch.toString())
+                    )
+                )
+                return
+            }
+            steps.add(target)
+        }
+        val activeNow = synchronized(sendGateLock) { screenActive }
+        if (!activeNow) return
+        val generation = synchronized(macroLock) {
+            channelMacroGeneration += 1L
+            val gen = channelMacroGeneration
+            _activeChannelMacro.value = ActiveChannelMacroState(
+                macroId = macro.id,
+                name = macro.name,
+                digits = macro.digits,
+                currentDigitIndex = 0,
+                totalDigits = steps.size
+            )
+            gen
+        }
+        val stepDelayMs = macro.stepDelayMs.coerceIn(
+            FavoriteChannelMacro.MIN_STEP_DELAY_MS,
+            FavoriteChannelMacro.MAX_STEP_DELAY_MS
+        ).toLong()
+        val job = operationScope.launch {
+            try {
+                for ((index, step) in steps.withIndex()) {
+                    ensureActive()
+                    val screenStillActive = synchronized(sendGateLock) { screenActive }
+                    if (!screenStillActive) break
+                    synchronized(macroLock) {
+                        if (channelMacroGeneration != generation) return@launch
+                        _activeChannelMacro.value = ActiveChannelMacroState(
+                            macroId = macro.id,
+                            name = macro.name,
+                            digits = macro.digits,
+                            currentDigitIndex = index,
+                            totalDigits = steps.size
+                        )
+                    }
+                    sendMutex.withLock {
+                        ensureActive()
+                        if (!synchronized(sendGateLock) { screenActive }) {
+                            throw CancellationException("Screen stopped")
+                        }
+                        _lastSentButton.value = step.button
+                        _isTransmitting.value = true
+                        try {
+                            val result = activeExecutor.executeButton(
+                                remoteId = step.remoteId,
+                                buttonId = step.button.id,
+                                owner = feedbackOwner,
+                                beforeTransmission = {
+                                    if (!synchronized(sendGateLock) { screenActive }) {
+                                        throw CancellationException("Screen stopped")
+                                    }
+                                },
+                                isRepeat = false
+                            )
+                            handleCommandResult(result)
+                        } finally {
+                            _isTransmitting.value = false
+                        }
+                    }
+                    if (index < steps.lastIndex) {
+                        val customDelay = macroStepDelayForTesting
+                        if (customDelay != null) customDelay(stepDelayMs) else delay(stepDelayMs)
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                setOperationError(
+                    e.toAppError(R.string.control_unknown_error).wrapped(R.string.msg_send_failed)
+                )
+            } finally {
+                synchronized(macroLock) {
+                    if (channelMacroGeneration == generation) {
+                        _activeChannelMacro.value = null
+                        channelMacroJob = null
+                    }
+                }
+            }
+        }
+        synchronized(macroLock) {
+            if (channelMacroGeneration == generation && job.isActive) {
+                channelMacroJob = job
+            } else if (channelMacroGeneration != generation) {
+                job.cancel()
+            }
+        }
+    }
+
+    fun sendAuxiliaryComboButton(targetRemoteId: String, button: RemoteButton) {
+        if (isLearningMode.value) return
+        cancelChannelMacro()
+        if (!button.hasSignal) {
+            setOperationError(AppError.Resource(UiText.Resource(R.string.msg_button_no_signal)))
+            return
+        }
+        launchSend { beginTransmission ->
+            sendMutex.withLock {
+                _lastSentButton.value = button
+                _isTransmitting.value = true
+                try {
+                    val result = activeExecutor.executeButton(
+                        remoteId = targetRemoteId,
+                        buttonId = button.id,
+                        owner = feedbackOwner,
+                        beforeTransmission = { beginTransmission() },
+                        isRepeat = false
+                    )
+                    handleCommandResult(result)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    setOperationError(
+                        e.toAppError(R.string.control_unknown_error).wrapped(R.string.msg_send_failed)
+                    )
+                } finally {
+                    _isTransmitting.value = false
+                }
+            }
+        }
+    }
+
     fun repeatButton(button: RemoteButton) {
         if (!_isTransmitting.value && !isLearningMode.value) sendButtonInternal(button, isRepeat = true)
     }
@@ -556,6 +822,7 @@ class RemoteControlViewModel(
 
     private fun sendButtonInternal(button: RemoteButton, isRepeat: Boolean) {
         lastAttemptedButton = button
+        cancelChannelMacro()
         if (isLearningMode.value) {
             startLearningButton(button)
             return
@@ -565,7 +832,15 @@ class RemoteControlViewModel(
             performAcAction(acAction)
             return
         }
-        if (!button.hasSignal) {
+        val primary = currentAuthoritativeProfile()
+        val dispatch = if (primary != null) {
+            resolveComboButtonDispatch(primary, button, currentResolvedComboTargets())
+        } else {
+            button.takeIf { it.hasSignal }?.let {
+                ComboDispatchTarget(remoteId, it, isRouted = false, targetRemoteName = remoteId)
+            }
+        }
+        if (dispatch == null) {
             if (button.id.startsWith("custom_") &&
                 !isLearnerForceMock.value &&
                 hasPhysicalIrReceiver(learnerType.value, isLearnerAvailable.value)
@@ -583,18 +858,18 @@ class RemoteControlViewModel(
         }
         launchSend { beginTransmission ->
             sendMutex.withLock {
-                _lastSentButton.value = button
+                _lastSentButton.value = dispatch.button
                 _isTransmitting.value = true
-                if (repository == null) {
-                    val existing = _manualProfile.value?.buttons?.firstOrNull { it.id == button.id }
-                    if (existing == null || existing != button) {
-                        adHocButtonForStandaloneSend = button
+                if (repository == null && dispatch.remoteId == remoteId) {
+                    val existing = _manualProfile.value?.buttons?.firstOrNull { it.id == dispatch.button.id }
+                    if (existing == null || existing != dispatch.button) {
+                        adHocButtonForStandaloneSend = dispatch.button
                     }
                 }
                 try {
                     val result = activeExecutor.executeButton(
-                        remoteId = remoteId,
-                        buttonId = button.id,
+                        remoteId = dispatch.remoteId,
+                        buttonId = dispatch.button.id,
                         owner = feedbackOwner,
                         beforeTransmission = { beginTransmission() },
                         isRepeat = isRepeat
@@ -615,6 +890,7 @@ class RemoteControlViewModel(
     }
 
     private fun executeAc(command: AcStateCommand) {
+        cancelChannelMacro()
         if (isLearningMode.value) {
             setOperationError(AppError.Resource(UiText.Resource(R.string.msg_tap_button_to_learn)))
             return

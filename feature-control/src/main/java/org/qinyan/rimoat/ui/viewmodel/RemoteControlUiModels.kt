@@ -22,6 +22,14 @@ data class MatchReverifyUiState(
     val notice: UiText? = null
 )
 
+data class ActiveChannelMacroState(
+    val macroId: String,
+    val name: String,
+    val digits: String,
+    val currentDigitIndex: Int = 0,
+    val totalDigits: Int = digits.length
+)
+
 fun hasPhysicalIrReceiver(learnerType: LearnerType, isAvailable: Boolean): Boolean =
     isAvailable && learnerType in setOf(
         LearnerType.USB_TIQIAA,
