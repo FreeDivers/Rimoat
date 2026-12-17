@@ -399,6 +399,156 @@ internal object LegacyLabelMap {
         "音响" -> CatalogFallbackLabel.AUDIO
         "画面" -> CatalogFallbackLabel.PICTURE
         "开关" -> CatalogFallbackLabel.TOGGLE
+        "图像" -> CatalogFallbackLabel.IMAGE
+        "重复" -> CatalogFallbackLabel.REPEAT
+        "导视" -> CatalogFallbackLabel.GUIDE
+        "选项" -> CatalogFallbackLabel.OPTIONS
+        "角度" -> CatalogFallbackLabel.ANGLE
+        "电视电源" -> CatalogFallbackLabel.TV_POWER
+        "跳转" -> CatalogFallbackLabel.JUMP
+        "U盘" -> CatalogFallbackLabel.USB
+        "上页" -> CatalogFallbackLabel.PAGE_UP
+        "下页" -> CatalogFallbackLabel.PAGE_DOWN
+        "宽屏" -> CatalogFallbackLabel.WIDE
+        "工具" -> CatalogFallbackLabel.TOOLS
+        "影院" -> CatalogFallbackLabel.THEATER
+        "场景" -> CatalogFallbackLabel.SCENE
+        "编程" -> CatalogFallbackLabel.PROGRAM
+        "点播" -> CatalogFallbackLabel.ON_DEMAND
+        "音乐" -> CatalogFallbackLabel.MUSIC
+        "直播" -> CatalogFallbackLabel.LIVE
+        "游戏" -> CatalogFallbackLabel.GAME
+        "搜索" -> CatalogFallbackLabel.SEARCH
+        "查找" -> CatalogFallbackLabel.SEARCH
+        "A一B" -> CatalogFallbackLabel.AB_REPEAT
+        "重复A/B" -> CatalogFallbackLabel.AB_REPEAT
+        "A～B" -> CatalogFallbackLabel.AB_REPEAT
+        "删除" -> CatalogFallbackLabel.DELETE
+        "后退" -> CatalogFallbackLabel.STEP_BACK
+        "回退" -> CatalogFallbackLabel.STEP_BACK
+        "比例" -> CatalogFallbackLabel.ASPECT_RATIO
+        "宽高比" -> CatalogFallbackLabel.ASPECT_RATIO
+        "定位" -> CatalogFallbackLabel.SEEK
+        "电影" -> CatalogFallbackLabel.MOVIE
+        "选择" -> CatalogFallbackLabel.SELECT
+        "资讯" -> CatalogFallbackLabel.NEWS
+        "模拟" -> CatalogFallbackLabel.ANALOG
+        "应用" -> CatalogFallbackLabel.APPS
+        "视听模式" -> CatalogFallbackLabel.AV_MODE
+        "图像模式" -> CatalogFallbackLabel.PICTURE_MODE
+        "电视音+" -> CatalogFallbackLabel.TV_VOLUME_UP
+        "电视音-" -> CatalogFallbackLabel.TV_VOLUME_DOWN
+        "编辑" -> CatalogFallbackLabel.EDIT
+        "输入" -> CatalogFallbackLabel.INPUT
+        "声音模式" -> CatalogFallbackLabel.SOUND_MODE
+        "AV切换" -> CatalogFallbackLabel.AV_SWITCH
+        "电视关机" -> CatalogFallbackLabel.TV_POWER_OFF
+        "咨询" -> CatalogFallbackLabel.INQUIRY
+        "定位/软键盘" -> CatalogFallbackLabel.SEEK_KEYBOARD
+        "dlna确认" -> CatalogFallbackLabel.DLNA_CONFIRM
+        "复制" -> CatalogFallbackLabel.COPY
+        "全部" -> CatalogFallbackLabel.ALL
+        "所有" -> CatalogFallbackLabel.ALL
+        "环绕声" -> CatalogFallbackLabel.SURROUND
+        "频道列表" -> CatalogFallbackLabel.CHANNEL_LIST
+        "显示模式" -> CatalogFallbackLabel.DISPLAY_MODE
+        "光盘" -> CatalogFallbackLabel.DISC
+        "声音切换" -> CatalogFallbackLabel.SOUND_SWITCH
+        "主菜单" -> CatalogFallbackLabel.MAIN_MENU
+        "节目+" -> CatalogFallbackLabel.PROGRAM_UP
+        "睡眠定时" -> CatalogFallbackLabel.SLEEP_TIMER
+        "节目-" -> CatalogFallbackLabel.PROGRAM_DOWN
+        "屏幕" -> CatalogFallbackLabel.SCREEN
+        "屏显模式" -> CatalogFallbackLabel.SCREEN_MODE
+        "同步菜单" -> CatalogFallbackLabel.SYNC_MENU
+        "类别选择" -> CatalogFallbackLabel.CATEGORY_SELECT
+        "电子节目指南" -> CatalogFallbackLabel.EPG
+        "屏幕比例" -> CatalogFallbackLabel.SCREEN_RATIO
+        "声道切换" -> CatalogFallbackLabel.AUDIO_SWITCH
+        "字幕设定" -> CatalogFallbackLabel.SUBTITLE_SETTINGS
+        "节目指南" -> CatalogFallbackLabel.PROGRAM_GUIDE
+        "指南" -> CatalogFallbackLabel.PROGRAM_GUIDE
+        "操作指南" -> CatalogFallbackLabel.USER_GUIDE
+        "应用中心" -> CatalogFallbackLabel.APP_STORE
+        "相框模式" -> CatalogFallbackLabel.PHOTO_FRAME
+        "数字/模拟" -> CatalogFallbackLabel.DIGITAL_ANALOG
+        "模拟/数字" -> CatalogFallbackLabel.ANALOG_DIGITAL
+        "相关搜索" -> CatalogFallbackLabel.RELATED_SEARCH
+        "声音效果" -> CatalogFallbackLabel.SOUND_EFFECT
+        "音效" -> CatalogFallbackLabel.SOUND_EFFECT
+        "电源/待机" -> CatalogFallbackLabel.POWER_STANDBY
+        "晝中晝" -> CatalogFallbackLabel.PICTURE_IN_PICTURE
+        "画中画" -> CatalogFallbackLabel.PICTURE_IN_PICTURE
+        "Audio麗音" -> CatalogFallbackLabel.NICAM
+        "丽音" -> CatalogFallbackLabel.NICAM
+        "影像" -> CatalogFallbackLabel.VISUAL
+        "蓝光" -> CatalogFallbackLabel.BLU_RAY
+        "媒体" -> CatalogFallbackLabel.MEDIA
+        "音频" -> CatalogFallbackLabel.AUDIO_TRACK
+        "随机" -> CatalogFallbackLabel.SHUFFLE
+        "静像" -> CatalogFallbackLabel.STILL
+        "静止" -> CatalogFallbackLabel.STILL
+        "单步" -> CatalogFallbackLabel.STEP
+        "自定义圆形" -> CatalogFallbackLabel.CUSTOM_CIRCLE
+        "选时" -> CatalogFallbackLabel.TIME_SEARCH
+        "记忆" -> CatalogFallbackLabel.MEMORY
+        "执行" -> CatalogFallbackLabel.EXECUTE
+        "下载" -> CatalogFallbackLabel.DOWNLOAD
+        "网络" -> CatalogFallbackLabel.NETWORK
+        "均衡" -> CatalogFallbackLabel.EQUALIZER
+        "随机播放" -> CatalogFallbackLabel.SHUFFLE_PLAY
+        "字幕/转录" -> CatalogFallbackLabel.SUBTITLE_COPY
+        "卫星" -> CatalogFallbackLabel.SATELLITE
+        "书签" -> CatalogFallbackLabel.BOOKMARK
+        "自定义椭圆" -> CatalogFallbackLabel.CUSTOM_OVAL
+        "缩放" -> CatalogFallbackLabel.ZOOM
+        "进入" -> CatalogFallbackLabel.ENTER
+        "调音" -> CatalogFallbackLabel.TONE
+        "收音机" -> CatalogFallbackLabel.RADIO
+        "调频" -> CatalogFallbackLabel.FM
+        "弹出" -> CatalogFallbackLabel.EJECT
+        "出舱" -> CatalogFallbackLabel.EJECT
+        "调谐" -> CatalogFallbackLabel.TUNER
+        "音轨" -> CatalogFallbackLabel.SOUNDTRACK
+        "输入法" -> CatalogFallbackLabel.INPUT_METHOD
+        "功能" -> CatalogFallbackLabel.FUNCTION
+        "交替" -> CatalogFallbackLabel.ALTERNATE
+        "时间" -> CatalogFallbackLabel.TIME
+        "互动" -> CatalogFallbackLabel.INTERACTIVE
+        "符号" -> CatalogFallbackLabel.SYMBOL
+        "熄屏" -> CatalogFallbackLabel.SCREEN_OFF
+        "温控" -> CatalogFallbackLabel.TEMP_CONTROL
+        "定时预约" -> CatalogFallbackLabel.SCHEDULE_TIMER
+        "夜灯" -> CatalogFallbackLabel.NIGHT_LIGHT
+        "字母/数字" -> CatalogFallbackLabel.ALPHA_NUMERIC
+        "放慢" -> CatalogFallbackLabel.SLOW
+        "广播" -> CatalogFallbackLabel.BROADCAST
+        "预览" -> CatalogFallbackLabel.PREVIEW
+        "帮助" -> CatalogFallbackLabel.HELP
+        "空白" -> CatalogFallbackLabel.BLANK
+        "伴音制式" -> CatalogFallbackLabel.AUDIO_STANDARD
+        "视频制式" -> CatalogFallbackLabel.VIDEO_STANDARD
+        "召回" -> CatalogFallbackLabel.RECALL
+        "空格" -> CatalogFallbackLabel.SPACE
+        "节目" -> CatalogFallbackLabel.PROGRAM_ITEM
+        "电视/广播" -> CatalogFallbackLabel.TV_RADIO
+        "自定义方形" -> CatalogFallbackLabel.CUSTOM_SQUARE
+        "标记" -> CatalogFallbackLabel.MARK
+        "邮件" -> CatalogFallbackLabel.MAIL
+        "照片" -> CatalogFallbackLabel.PHOTO
+        "桌面" -> CatalogFallbackLabel.DESKTOP
+        "添加" -> CatalogFallbackLabel.ADD
+        "软键盘" -> CatalogFallbackLabel.SOFT_KEYBOARD
+        "设定" -> CatalogFallbackLabel.SETUP
+        "搜索+" -> CatalogFallbackLabel.SEARCH_NEXT
+        "搜索-" -> CatalogFallbackLabel.SEARCH_PREV
+        "列表" -> CatalogFallbackLabel.LIST
+        "浏览" -> CatalogFallbackLabel.BROWSE
+        "日历" -> CatalogFallbackLabel.CALENDAR
+        "上一轨" -> CatalogFallbackLabel.PREV_TRACK
+        "下一轨" -> CatalogFallbackLabel.NEXT_TRACK
+        "立体声" -> CatalogFallbackLabel.STEREO
+        "待机" -> CatalogFallbackLabel.STANDBY
         else -> null
     }
 
@@ -525,8 +675,8 @@ internal object LegacyLabelMap {
         val canonical = catalogAliases[type]?.get(raw) ?: catalogLabelAliases[raw]
             ?: catalogCanonicalNames[type]?.takeIf { it == raw }
             ?: return when {
-                catalogFallbackKey(button.label) != null -> CatalogLabelMetadata(fallbackKey = catalogFallbackKey(button.label))
-                catalogFallbackLabel(button.label) != null -> CatalogLabelMetadata(fallbackLabel = catalogFallbackLabel(button.label))
+                catalogFallbackKey(raw) != null -> CatalogLabelMetadata(fallbackKey = catalogFallbackKey(raw))
+                catalogFallbackLabel(raw) != null -> CatalogLabelMetadata(fallbackLabel = catalogFallbackLabel(raw))
                 else -> null
             }
         if (canonical == "OK") return CatalogLabelMetadata(literalOk = true)

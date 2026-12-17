@@ -17,10 +17,16 @@ import org.qinyan.rimoat.i18n.displayText
 fun catalogPrefersEnglish(context: Context): Boolean =
     org.qinyan.rimoat.i18n.catalogPrefersEnglish(context)
 
+fun catalogPrefersTraditionalChinese(context: Context): Boolean =
+    org.qinyan.rimoat.i18n.catalogPrefersTraditionalChinese(context)
+
 fun IrBrand.displayName(context: Context): String = displayText.resolve(context)
 
-fun IrBrand.displayName(preferEnglish: Boolean, otherBrandLabel: String): String =
-    displayText.displayName(preferEnglish, otherBrandLabel)
+fun IrBrand.displayName(
+    preferEnglish: Boolean,
+    otherBrandLabel: String,
+    preferTraditionalChinese: Boolean = false
+): String = displayText.displayName(preferEnglish, otherBrandLabel, preferTraditionalChinese)
 
 fun IrRemoteModel.brandDisplayName(context: Context): String =
     UiText.CatalogBrand(brandCn, brandEn, isOtherCatalogBrand(brandIdx)).resolve(context)

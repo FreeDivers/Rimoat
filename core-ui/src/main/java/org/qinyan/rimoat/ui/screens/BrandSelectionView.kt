@@ -93,6 +93,7 @@ fun BrandSelectionView(
     val keyboard = LocalSoftwareKeyboardController.current
     val searchFocus = rememberSearchFocusController()
     val preferEnglish = catalogPrefersEnglish(brandContext)
+    val preferTraditionalChinese = catalogPrefersTraditionalChinese(brandContext)
     val otherBrandLabel = stringResource(R.string.screen_other_brand)
     val precomputed = if (preferEnglish) precomputedGroupsEn else precomputedGroupsCn
     val groups = remember(brands, preferEnglish, precomputed) {
@@ -114,10 +115,14 @@ fun BrandSelectionView(
                                 )
                                 val measurer = rememberTextMeasurer()
                                 val labelStyle = MaterialTheme.typography.labelLarge
-                                val minimumWidth = remember(popular, preferEnglish, otherBrandLabel, labelStyle, density) {
+                                val minimumWidth = remember(popular, preferEnglish, preferTraditionalChinese, otherBrandLabel, labelStyle, density) {
                                     with(density) {
                                         (popular.maxOfOrNull {
-                                            measurer.measure(it.displayName(preferEnglish, otherBrandLabel), labelStyle, softWrap = false).size.width
+                                            measurer.measure(
+                                                it.displayName(preferEnglish, otherBrandLabel, preferTraditionalChinese),
+                                                labelStyle,
+                                                softWrap = false
+                                            ).size.width
                                         } ?: 0).toDp()
                                     } + 16.dp
                                 }
@@ -149,7 +154,7 @@ fun BrandSelectionView(
                                                             BrandMark(brand)
                                                             Spacer(Modifier.height(8.dp))
                                                             Text(
-                                                                brand.displayName(preferEnglish, otherBrandLabel),
+                                                                brand.displayName(preferEnglish, otherBrandLabel, preferTraditionalChinese),
                                                                 style = MaterialTheme.typography.labelLarge,
                                                                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                                                                 maxLines = 2,
@@ -228,7 +233,7 @@ fun BrandSelectionView(
                                                 contentType = { _, _ -> "brand" }) { index, brand ->
                                                 BrandListItem(
                                                     brand = brand,
-                                                    displayName = brand.displayName(preferEnglish, otherBrandLabel),
+                                                    displayName = brand.displayName(preferEnglish, otherBrandLabel, preferTraditionalChinese),
                                                     enabled = !isLoading,
                                                     compact = compactItem,
                                                     index = index,

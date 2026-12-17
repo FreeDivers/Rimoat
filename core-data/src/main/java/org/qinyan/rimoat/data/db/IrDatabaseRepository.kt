@@ -235,6 +235,7 @@ class IrDatabaseRepository(
     private var database: SQLiteDatabase? = null
     @Volatile private var cachedCategories: List<IrCategory>? = null
     @Volatile private var remotesHasModelName: Boolean? = null
+    @Volatile private var brandsHasNameTw: Boolean? = null
     @Volatile private var signalIndexRef: SoftReference<Map<Int, List<IndexedCatalogSignal>>>? = null
     private val signalIndexMutex = Mutex()
     private val mutex = Mutex()
@@ -261,6 +262,7 @@ class IrDatabaseRepository(
             database = db
             cachedCategories = null
             remotesHasModelName = null
+            brandsHasNameTw = null
             signalIndexRef = null
             db
         }
@@ -312,14 +314,21 @@ class IrDatabaseRepository(
     suspend fun getBrandsById(ids: Set<Int>): Map<Int, IrBrand> = withContext(Dispatchers.IO) {
         if (ids.isEmpty()) return@withContext emptyMap()
         val db = getDb()
+        val nameTwSelect = if (hasBrandNameTwColumn(db)) "COALESCE(name_tw, '')" else "''"
         buildMap {
             ids.chunked(500).forEach { chunk ->
                 val placeholders = chunk.joinToString(",") { "?" }
-                db.rawQuery("SELECT brand_idx, name_cn, name_en, pinyin FROM brands WHERE brand_idx IN ($placeholders)",
+                db.rawQuery("SELECT brand_idx, name_cn, name_en, pinyin, $nameTwSelect FROM brands WHERE brand_idx IN ($placeholders)",
                     chunk.map(Int::toString).toTypedArray()).use { cursor ->
                     while (cursor.moveToNext()) {
-                        val brand = IrBrand(cursor.getInt(0), cursor.getString(1).orEmpty(),
-                            cursor.getString(2).orEmpty(), cursor.getString(3).orEmpty(), 0)
+                        val brand = IrBrand(
+                            brandIdx = cursor.getInt(0),
+                            nameCn = cursor.getString(1).orEmpty(),
+                            nameEn = cursor.getString(2).orEmpty(),
+                            pinyin = cursor.getString(3).orEmpty(),
+                            remoteCount = 0,
+                            nameTw = cursor.getString(4).orEmpty()
+                        )
                         put(brand.brandIdx, brand)
                     }
                 }
@@ -354,12 +363,13 @@ class IrDatabaseRepository(
         searchQuery: String
     ): List<IrBrand> = withContext(Dispatchers.IO) {
         val db = getDb()
+        val nameTwSelect = if (hasBrandNameTwColumn(db)) "COALESCE(b.name_tw, '')" else "''"
         val list = mutableListOf<IrBrand>()
         val searchClause = buildBrandSearchClause(searchQuery)
 
         val sql = if (searchClause == null) {
             """
-            SELECT g.brand_idx, g.brand_cn, g.brand_en, b.pinyin, g.cnt
+            SELECT g.brand_idx, g.brand_cn, g.brand_en, b.pinyin, g.cnt, $nameTwSelect
             FROM (
                 SELECT brand_idx, brand_cn, brand_en, COUNT(remote_id) AS cnt
                 FROM remotes
@@ -374,7 +384,7 @@ class IrDatabaseRepository(
             """.trimIndent()
         } else {
             """
-            SELECT r.brand_idx, r.brand_cn, r.brand_en, b.pinyin, COUNT(r.remote_id) as cnt
+            SELECT r.brand_idx, r.brand_cn, r.brand_en, b.pinyin, COUNT(r.remote_id) as cnt, $nameTwSelect
             FROM remotes r
             LEFT JOIN brands b ON r.brand_idx = b.brand_idx
             WHERE r.category_id = ? AND (${searchClause.first})
@@ -398,7 +408,8 @@ class IrDatabaseRepository(
                         nameCn = it.getString(1) ?: "未知品牌",
                         nameEn = it.getString(2) ?: "",
                         pinyin = it.getString(3) ?: "",
-                        remoteCount = it.getInt(4)
+                        remoteCount = it.getInt(4),
+                        nameTw = it.getString(5) ?: ""
                     )
                 )
             }
@@ -417,7 +428,7 @@ class IrDatabaseRepository(
             if (extraBrandIds.isNotEmpty()) {
                 val placeholders = extraBrandIds.joinToString(",") { "?" }
                 val extraSql = """
-                    SELECT r.brand_idx, r.brand_cn, r.brand_en, b.pinyin, COUNT(r.remote_id) AS cnt
+                    SELECT r.brand_idx, r.brand_cn, r.brand_en, b.pinyin, COUNT(r.remote_id) AS cnt, $nameTwSelect
                     FROM remotes r
                     LEFT JOIN brands b ON r.brand_idx = b.brand_idx
                     WHERE r.category_id = ? AND r.brand_idx IN ($placeholders)
@@ -432,7 +443,8 @@ class IrDatabaseRepository(
                             nameCn = extraCursor.getString(1) ?: "未知品牌",
                             nameEn = extraCursor.getString(2) ?: "",
                             pinyin = extraCursor.getString(3) ?: "",
-                            remoteCount = extraCursor.getInt(4)
+                            remoteCount = extraCursor.getInt(4),
+                            nameTw = extraCursor.getString(5) ?: ""
                         )
                         if (existingBrandIds.add(brand.brandIdx)) {
                             list.add(brand)
@@ -451,13 +463,15 @@ class IrDatabaseRepository(
         if (limit <= 0) return@withContext emptyList()
         val searchClause = buildBrandSearchClause(searchQuery) ?: return@withContext emptyList()
         val db = getDb()
+        val nameTwSelect = if (hasBrandNameTwColumn(db)) "COALESCE(b.name_tw, '')" else "''"
 
         val sql = """
             SELECT r.brand_idx,
                    COALESCE(NULLIF(b.name_cn, ''), MAX(r.brand_cn)) AS name_cn,
                    COALESCE(NULLIF(b.name_en, ''), MAX(r.brand_en)) AS name_en,
                    COALESCE(b.pinyin, '') AS pinyin,
-                   COUNT(r.remote_id) AS cnt
+                   COUNT(r.remote_id) AS cnt,
+                   $nameTwSelect AS name_tw
             FROM remotes r
             LEFT JOIN brands b ON r.brand_idx = b.brand_idx
             WHERE r.brand_idx NOT IN (0, 1745) AND (${searchClause.first})
@@ -476,7 +490,8 @@ class IrDatabaseRepository(
                         nameCn = cursor.getString(1) ?: "",
                         nameEn = cursor.getString(2) ?: "",
                         pinyin = cursor.getString(3) ?: "",
-                        remoteCount = cursor.getInt(4)
+                        remoteCount = cursor.getInt(4),
+                        nameTw = cursor.getString(5) ?: ""
                     )
                 )
             }
@@ -499,7 +514,8 @@ class IrDatabaseRepository(
                            COALESCE(NULLIF(b.name_cn, ''), MAX(r.brand_cn)) AS name_cn,
                            COALESCE(NULLIF(b.name_en, ''), MAX(r.brand_en)) AS name_en,
                            COALESCE(b.pinyin, '') AS pinyin,
-                           COUNT(r.remote_id) AS cnt
+                           COUNT(r.remote_id) AS cnt,
+                           $nameTwSelect AS name_tw
                     FROM remotes r
                     LEFT JOIN brands b ON r.brand_idx = b.brand_idx
                     WHERE r.brand_idx IN ($placeholders)
@@ -513,7 +529,8 @@ class IrDatabaseRepository(
                             nameCn = extraCursor.getString(1) ?: "",
                             nameEn = extraCursor.getString(2) ?: "",
                             pinyin = extraCursor.getString(3) ?: "",
-                            remoteCount = extraCursor.getInt(4)
+                            remoteCount = extraCursor.getInt(4),
+                            nameTw = extraCursor.getString(5) ?: ""
                         )
                         byId[brand.brandIdx] = brand
                     }
@@ -544,6 +561,23 @@ class IrDatabaseRepository(
             }
         }
         remotesHasModelName = found
+        return found
+    }
+
+    private fun hasBrandNameTwColumn(db: SQLiteDatabase): Boolean {
+        brandsHasNameTw?.let { return it }
+        var found = false
+        db.rawQuery("PRAGMA table_info(brands)", null).use { cursor ->
+            val nameIdx = cursor.getColumnIndex("name")
+            while (cursor.moveToNext()) {
+                val colName = if (nameIdx >= 0) cursor.getString(nameIdx) else cursor.getString(1)
+                if (colName == "name_tw") {
+                    found = true
+                    break
+                }
+            }
+        }
+        brandsHasNameTw = found
         return found
     }
 
@@ -698,13 +732,15 @@ class IrDatabaseRepository(
         val ids = org.qinyan.rimoat.data.allPopularCatalogBrandIds.take(limit)
         if (ids.isEmpty()) return@withContext emptyList()
         val db = getDb()
+        val nameTwSelect = if (hasBrandNameTwColumn(db)) "COALESCE(b.name_tw, '')" else "''"
         val placeholders = ids.joinToString(",") { "?" }
         val sql = """
             SELECT r.brand_idx,
                    COALESCE(NULLIF(b.name_cn, ''), MAX(r.brand_cn)) AS name_cn,
                    COALESCE(NULLIF(b.name_en, ''), MAX(r.brand_en)) AS name_en,
                    COALESCE(b.pinyin, '') AS pinyin,
-                   COUNT(r.remote_id) AS cnt
+                   COUNT(r.remote_id) AS cnt,
+                   $nameTwSelect AS name_tw
             FROM remotes r
             LEFT JOIN brands b ON r.brand_idx = b.brand_idx
             WHERE r.brand_idx IN ($placeholders)
@@ -718,7 +754,8 @@ class IrDatabaseRepository(
                     nameCn = cursor.getString(1) ?: "",
                     nameEn = cursor.getString(2) ?: "",
                     pinyin = cursor.getString(3) ?: "",
-                    remoteCount = cursor.getInt(4)
+                    remoteCount = cursor.getInt(4),
+                    nameTw = cursor.getString(5) ?: ""
                 )
                 byId[brand.brandIdx] = brand
             }
