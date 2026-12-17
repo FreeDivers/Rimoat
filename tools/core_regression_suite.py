@@ -77,6 +77,7 @@ MODULE_SUITES: tuple[ModuleSuite, ...] = (
         source_dir="core-model/src/test/java",
         tests=(
             TestSelector("org.qinyan.rimoat.AcTimerStateTest", ("timer",)),
+            TestSelector("org.qinyan.rimoat.ComboAndChannelMacroModelTest", ("control_state",)),
             TestSelector("org.qinyan.rimoat.CoreModelFoundationTest", ("control_state",)),
             TestSelector("org.qinyan.rimoat.IrPulseParsingTest", ("hardware_protocols",)),
         ),
@@ -137,6 +138,7 @@ MODULE_SUITES: tuple[ModuleSuite, ...] = (
             TestSelector("org.qinyan.rimoat.FlipperIrImporterTest", ("backup",)),
             TestSelector("org.qinyan.rimoat.IrFormatMigrationTest", ("backup",)),
             TestSelector("org.qinyan.rimoat.MigrationRegressionTest", ("backup",)),
+            TestSelector("org.qinyan.rimoat.RemoteBackupComboAndMacrosTest", ("backup", "control_state")),
             TestSelector("org.qinyan.rimoat.RemoteProfileSerializationTest", ("backup",)),
             TestSelector("org.qinyan.rimoat.RemoteStorageRegressionTest", ("backup",)),
             TestSelector("org.qinyan.rimoat.RimoatRoomMigrationTest", ("backup",)),
@@ -187,6 +189,7 @@ MODULE_SUITES: tuple[ModuleSuite, ...] = (
         source_dir="feature-control/src/test/java",
         tests=(
             TestSelector("org.qinyan.rimoat.AcTimerDurationFormattingTest", ("timer",)),
+            TestSelector("org.qinyan.rimoat.ComboAndChannelMacroControlTest", ("control_state",)),
             TestSelector("org.qinyan.rimoat.ControlLearningCapabilityAndRepeatTest", ("control_state", "demo_isolation")),
             TestSelector("org.qinyan.rimoat.ControlPanelsPolicyAndViewModelTest", ("control_state",)),
             TestSelector("org.qinyan.rimoat.PanelPolicyTest", ("control_state",)),
@@ -224,7 +227,6 @@ MODULE_SUITES: tuple[ModuleSuite, ...] = (
         source_dir="feature-widget/src/test/java",
         tests=(
             TestSelector("org.qinyan.rimoat.WidgetCommandsTest", ("widget_concurrency",)),
-            TestSelector("org.qinyan.rimoat.widget.WidgetPickerLanguageTest", ("widget_concurrency", "ui_conventions")),
             TestSelector("org.qinyan.rimoat.widget.WidgetPreviewSizingTest", ("widget_concurrency",)),
         ),
     ),
@@ -270,6 +272,7 @@ MODULE_SUITES: tuple[ModuleSuite, ...] = (
             TestSelector("org.qinyan.rimoat.ui.learning.AdversarialUiWorkflowTest", ("demo_isolation",)),
             # Widget runtime concurrency and convergence
             TestSelector("org.qinyan.rimoat.widget.WidgetConvergenceTest", ("widget_concurrency",)),
+            TestSelector("org.qinyan.rimoat.widget.WidgetPickerLanguageTest", ("widget_concurrency", "ui_conventions")),
             TestSelector("org.qinyan.rimoat.widget.WidgetRuntimeConcurrencyTest", ("widget_concurrency",)),
             # App update explicit proxy consent and state machine
             TestSelector("org.qinyan.rimoat.data.update.AppReleaseTest", ("app_update",)),

@@ -1,6 +1,5 @@
 package org.qinyan.rimoat
 
-import org.qinyan.rimoat.i18n.R
 import org.qinyan.rimoat.testing.AppStringsResourceRule
 import org.qinyan.rimoat.data.*
 import org.qinyan.rimoat.hardware.IrSignal
@@ -13,7 +12,6 @@ import org.junit.Test
 import kotlinx.coroutines.*
 import org.qinyan.rimoat.data.db.*
 import org.qinyan.rimoat.ui.viewmodel.AddRemoteViewModel
-import org.qinyan.rimoat.i18n.UiText
 import android.app.Application
 import android.content.Context
 import android.content.ContextWrapper
@@ -207,24 +205,28 @@ class ButtonParityTest {
                     return listOf(IrSignal.Raw(38000, intArrayOf(9000, 4500, 560)))
                 }
             }
-            for ((limit, action, resource) in listOf(
-                Triple(16, AcAction.TEMP_DOWN, R.string.control_reason_temperature_minimum),
-                Triple(30, AcAction.TEMP_UP, R.string.control_reason_temperature_maximum))) {
+            for ((limit, action, expectedReason) in listOf(
+                Triple(16, AcAction.TEMP_DOWN, AcUnavailableReason.TEMPERATURE_MINIMUM),
+                Triple(30, AcAction.TEMP_UP, AcUnavailableReason.TEMPERATURE_MAXIMUM))) {
                 val profile = RemoteProfile("ac", "AC", category = DeviceCategory.AC, acProtocolId = 1,
                     acSettings = AcSettings(temperature = limit))
                 val vm = RemoteControlViewModel("ac", initialProfile = profile, acSignalEncoder = encoder)
                 stores.put("ac_$limit", vm)
                 dispatcher.scheduler.advanceUntilIdle()
-                assertNotNull(profile.acSettings.temperatureBoundaryReason(action))
+                assertEquals(expectedReason, profile.acSettings.temperatureBoundaryReason(action))
+                assertEquals(expectedReason, vm.acUnavailableReasons.value[action])
+                assertEquals(expectedReason, vm.protocolAcTempUnavailableReason(action))
+                assertFalse(action in vm.availableAcActions.value)
                 if (action == AcAction.TEMP_DOWN) vm.decreaseTemp() else vm.increaseTemp()
                 dispatcher.scheduler.advanceUntilIdle()
-                assertEquals(UiText.resource(R.string.msg_send_incomplete, UiText.Resource(resource)), vm.operationError.value)
+                assertNull(vm.operationError.value)
+                assertNull(vm.operationAppError.value)
                 assertEquals(limit, vm.acState.value.temperature)
                 assertTrue(sent.isEmpty())
-                vm.clearOperationError()
                 if (action == AcAction.TEMP_DOWN) vm.increaseTemp() else vm.decreaseTemp()
                 dispatcher.scheduler.advanceUntilIdle()
                 assertEquals(if (limit == 16) 17 else 29, sent.single().temperature)
+                assertNull(vm.protocolAcTempUnavailableReason(action))
                 assertNull(vm.operationError.value)
                 sent.clear()
             }

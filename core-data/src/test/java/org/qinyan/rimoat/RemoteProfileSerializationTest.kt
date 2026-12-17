@@ -132,8 +132,12 @@ class RemoteProfileSerializationTest {
         assertEquals(null, old.brandIdx)
         assertEquals(null, old.buttons.single().key)
         assertEquals(null, old.buttons.single().matchConclusion)
-        val updated = old.copy(keySchemaVersion = 1, brandIdx = 42,
-            buttons = listOf(old.buttons.single().copy(key = org.qinyan.rimoat.data.ButtonKey.POWER)))
+        val updated = old.copy(
+            keySchemaVersion = 1,
+            brandIdx = 42,
+            buttons = listOf(old.buttons.single().copy(key = org.qinyan.rimoat.data.ButtonKey.POWER)),
+            updatedAt = 1_700_000_000_000L
+        )
         assertEquals(updated, json.decodeFromString<RemoteProfile>(json.encodeToString(RemoteProfile.serializer(), updated)))
         assertEquals("电源", updated.buttons.single().builtinLabel)
     }

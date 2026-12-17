@@ -8,6 +8,7 @@ import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -680,23 +681,53 @@ class PairingMatchQualityEvaluationTest {
             val acIndexModes = acIndexRoot.getValue("modes").jsonObject
 
             var totalAcRemotes = 0
+            var statefulAcRemotes = 0
+            var openSourceStaticAcRemotes = 0
             var mappedAcRemotes = 0
             val observedProtocols = LinkedHashSet<Int>()
             for (brand in acBrands) {
                 val remotes = catalog.getRemotesForBrand(acCategory.id, brand.brandIdx)
                 totalAcRemotes += remotes.size
                 for (remote in remotes) {
+                    val isOpenSourceStaticAc = remote.remoteId.contains("_open_")
                     val protocol = acStore.protocolFor(remote.remoteId)
-                    if (protocol != null) {
-                        mappedAcRemotes++
-                        observedProtocols += protocol
+                    if (isOpenSourceStaticAc) {
+                        openSourceStaticAcRemotes++
+                        assertNull(
+                            "Open-source static AC remote ${remote.remoteId} should not map to ac_index.json",
+                            protocol
+                        )
+                        val staticProfile = catalog.buildRemoteProfile(remote)
+                        assertNull(
+                            "Open-source static AC profile ${remote.remoteId} should have null acProtocolId",
+                            staticProfile.acProtocolId
+                        )
+                        assertTrue(
+                            "Open-source static AC profile ${remote.remoteId} must build non-empty static buttons",
+                            staticProfile.buttons.isNotEmpty() && staticProfile.buttons.all { it.hasSignal }
+                        )
+                    } else {
+                        statefulAcRemotes++
+                        if (protocol != null) {
+                            mappedAcRemotes++
+                            observedProtocols += protocol
+                        }
                     }
                 }
             }
 
             assertTrue("Catalog must contain AC remotes", totalAcRemotes > 0)
-            assertEquals("Every AC remote in catalog_v1.db must map to a stateful protocol", totalAcRemotes, mappedAcRemotes)
-            assertEquals("ac_index.json remote count matches catalog AC remotes", acIndexRemotes.size, mappedAcRemotes)
+            assertEquals(
+                "Baseline stateful AC and open-source static AC must partition total AC remotes",
+                totalAcRemotes,
+                statefulAcRemotes + openSourceStaticAcRemotes
+            )
+            assertEquals(
+                "Every baseline stateful AC remote in catalog_v1.db must map to a stateful protocol",
+                statefulAcRemotes,
+                mappedAcRemotes
+            )
+            assertEquals("ac_index.json remote count matches baseline stateful AC remotes", acIndexRemotes.size, mappedAcRemotes)
             assertEquals("ac_index.json distinct protocol count", acIndexModes.size, observedProtocols.size)
 
             // Inspect top 3 non-generic AC brands through real PairingModelCache and prepareAcTrialStep.
@@ -713,18 +744,23 @@ class PairingMatchQualityEvaluationTest {
 
             for (brand in sampleAcBrands) {
                 val remotes = catalog.getRemotesForBrand(acCategory.id, brand.brandIdx)
+                val statefulRemotes = remotes.filterNot { it.remoteId.contains("_open_") }
+                assertTrue(
+                    "Sample AC brand ${brand.nameEn} should contain baseline stateful AC remotes",
+                    statefulRemotes.isNotEmpty()
+                )
                 val cache = PairingModelCache(catalog)
-                val prepared = cache.prepare(remotes.first(), remotes)
+                val prepared = cache.prepare(statefulRemotes.first(), statefulRemotes)
                 assertTrue(
                     "Stateful AC brand ${brand.nameEn} should index initial-trial AC signal groups",
                     cache.allSignalGroups.isNotEmpty()
                 )
                 assertTrue(
                     "Stateful AC brand ${brand.nameEn} should rank distinguishing AC trial keys when protocols differ",
-                    remotes.size <= 1 || prepared.distinguishingKeys.isNotEmpty()
+                    statefulRemotes.size <= 1 || prepared.distinguishingKeys.isNotEmpty()
                 )
 
-                for (remote in remotes) {
+                for (remote in statefulRemotes) {
                     totalSampleAcModels++
                     val profile = catalog.buildRemoteProfile(remote)
                     assertNotNull("AC profile ${remote.remoteId} must carry acProtocolId", profile.acProtocolId)
@@ -750,7 +786,7 @@ class PairingMatchQualityEvaluationTest {
                 }
             }
 
-            assertEquals("Zero AC buttons may be treated as static pairing keys", 0, staticPairingKeysInAc)
+            assertEquals("Zero stateful AC buttons may be treated as static pairing keys", 0, staticPairingKeysInAc)
             assertTrue(
                 "Stateful AC trial steps must emit state-dependent frames across consecutive TEMP_UP steps",
                 statefulDistinctTempFramesVerified > 0
@@ -762,7 +798,8 @@ class PairingMatchQualityEvaluationTest {
             println("=== STATEFUL AC PROTOCOL SEPARATE AUDIT ===")
             println(
                 "AC_CATALOG_SUMMARY brands=${acBrands.size} remotes=$totalAcRemotes " +
-                    "mappedStateful=$mappedAcRemotes distinctProtocols=${observedProtocols.size} " +
+                    "mappedStateful=$mappedAcRemotes openStatic=$openSourceStaticAcRemotes " +
+                    "distinctProtocols=${observedProtocols.size} " +
                     "sampleBrands=${sampleAcBrands.joinToString(",") { "${it.brandIdx}:${it.nameCn}/${it.nameEn}(N=${it.remoteCount})" }} " +
                     "sampleModels=$totalSampleAcModels sampleButtons=$totalSampleAcButtons " +
                     "staticPairingKeys=$staticPairingKeysInAc statefulDistinctTempSteps=$statefulDistinctTempFramesVerified"
