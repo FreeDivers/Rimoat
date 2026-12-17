@@ -9,6 +9,9 @@ import org.qinyan.rimoat.i18n.UiText
 enum class SerialIrModule(private val sourceLabel: String) {
     UNCONFIGURED("未配置"), YS_IRTM("YS-IRTM"), IR_TOY("USB IR Toy v2");
 
+    val supportsLearning: Boolean
+        get() = this == YS_IRTM || this == IR_TOY
+
     fun toUiText(): UiText =
         if (this == UNCONFIGURED) UiText.Resource(R.string.msg_serial_unconfigured)
         else UiText.Dynamic(sourceLabel)
@@ -61,6 +64,9 @@ data class SerialIrSettings(
     val baudRate: Int = 9600,
     val moduleAddress: Int = 0xA1
 ) {
+    val isLearnCapableConfigured: Boolean
+        get() = module.supportsLearning && vendorId != null && productId != null
+
     fun validate() {
         require((vendorId == null) == (productId == null)) { AppStrings.get(R.string.msg_usb_ids_incomplete) }
         require(vendorId == null || vendorId in 0..65535 && productId!! in 0..65535) { AppStrings.get(R.string.msg_usb_ids_invalid) }

@@ -1,6 +1,7 @@
 package org.qinyan.rimoat.hardware.serial
 
 import org.qinyan.rimoat.testing.AppStringsResourceRule
+import org.qinyan.rimoat.hardware.CaptureSource
 import org.qinyan.rimoat.hardware.IrProtocolEncoder
 import org.qinyan.rimoat.hardware.IrSignal
 import org.junit.Assert.*
@@ -59,5 +60,35 @@ class UsbUartProtocolTest {
         for (bad in listOf(intArrayOf(), intArrayOf(0), intArrayOf(1), intArrayOf(1_398_100), intArrayOf(Int.MIN_VALUE))) {
             assertThrows(IllegalArgumentException::class.java) { IrToyProtocol.encode(IrSignal.Raw(patternMicros = bad)) }
         }
+    }
+
+    @Test fun irToySamplingTicksDecodeToMicrosAndStopAtTerminator() {
+        assertEquals(21, IrToyProtocol.ticksToMicros(1))
+        assertEquals(64, IrToyProtocol.ticksToMicros(3))
+        assertEquals(9003, IrToyProtocol.ticksToMicros(0x01A6))
+        assertEquals(4501, IrToyProtocol.ticksToMicros(0x00D3))
+        assertEquals(555, IrToyProtocol.ticksToMicros(26))
+
+        val rawBytes = bytes(0x01, 0xA6, 0x00, 0xD3, 0x00, 26, 0xFF, 0xFF, 0x00, 0x50)
+        assertArrayEquals(intArrayOf(9003, 4501, 555), IrToyProtocol.decodeSamplingBytes(rawBytes))
+
+        assertThrows(IllegalArgumentException::class.java) { IrToyProtocol.ticksToMicros(0) }
+        assertThrows(IllegalArgumentException::class.java) { IrToyProtocol.ticksToMicros(0xFFFF) }
+    }
+
+    @Test fun ysIrtmReceivedThreeByteFramesDecodeToStandardAndExtendedNecRaw() {
+        val stdNec = UsbUartProtocol.decodeYsIrtmFrame(0x12, 0xED, 0x34)
+        assertEquals(IrSignal.Nec(address = 0x12, command = 0x34, extended = false), stdNec)
+        val stdRaw = UsbUartProtocol.decodeYsIrtmFrameToRaw(0x12, 0xED, 0x34).getOrThrow()
+        assertEquals(38_000, stdRaw.frequencyHz)
+        assertEquals(CaptureSource.HARDWARE, stdRaw.captureSource)
+        assertArrayEquals(bytes(0xA1, 0xF1, 0x12, 0xED, 0x34), UsbUartProtocol.buildYsIrtmPacket(stdRaw))
+
+        val extNec = UsbUartProtocol.decodeYsIrtmFrame(0xFE, 0x00, 0x45)
+        assertEquals(IrSignal.Nec(address = 0x00FE, command = 0x45, extended = true), extNec)
+        val extRaw = UsbUartProtocol.decodeYsIrtmFrameToRaw(0xFE, 0x00, 0x45).getOrThrow()
+        assertEquals(38_000, extRaw.frequencyHz)
+        assertEquals(CaptureSource.HARDWARE, extRaw.captureSource)
+        assertArrayEquals(bytes(0xA1, 0xF1, 0xFE, 0x00, 0x45), UsbUartProtocol.buildYsIrtmPacket(extRaw))
     }
 }

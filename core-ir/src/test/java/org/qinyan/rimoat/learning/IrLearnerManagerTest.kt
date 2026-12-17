@@ -7,10 +7,12 @@ import org.qinyan.rimoat.i18n.toUiText
 import org.qinyan.rimoat.testing.AppStringsResourceRule
 import org.qinyan.rimoat.testing.PackagedStringResources
 import android.content.Context
+import org.qinyan.rimoat.hardware.CaptureSource
 import org.qinyan.rimoat.hardware.HardwareEnvironment
 import org.qinyan.rimoat.hardware.IrSignal
 import org.qinyan.rimoat.hardware.learning.IrLearner
 import org.qinyan.rimoat.hardware.learning.IrLearnerManager
+import org.qinyan.rimoat.hardware.learning.LearnerHardwareState
 import org.qinyan.rimoat.hardware.learning.LearnerType
 import org.qinyan.rimoat.hardware.learning.LearningState
 import org.qinyan.rimoat.hardware.learning.MockIrLearner
@@ -173,6 +175,66 @@ class IrLearnerManagerTest {
                 usbAvailable.value = true
                 assertSame(usbLearner, manager.activeLearner.first { it === usbLearner })
                 assertEquals(LearnerType.USB_TIQIAA, manager.learnerType.first { it == LearnerType.USB_TIQIAA })
+            }
+        } finally {
+            manager.cancel()
+            manager.unregisterReceiver()
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun usbSerialLearnerUpdatesHardwareStateAndConfirmsHardwareCapture() = runBlocking<Unit> {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val manager = IrLearnerManager(context = null, scope = scope)
+        try {
+            val serialAvailable = MutableStateFlow(true)
+            val serialState = MutableStateFlow<LearningState>(LearningState.Idle)
+            val capturedRaw = IrSignal.Raw(38_000, intArrayOf(9000, 4500, 560, 560, 560, 1690), CaptureSource.HARDWARE)
+            val serialLearner = object : IrLearner {
+                override val type = LearnerType.USB_SERIAL
+                override val isAvailable: StateFlow<Boolean> = serialAvailable.asStateFlow()
+                override val state: StateFlow<LearningState> = serialState.asStateFlow()
+                override suspend fun startLearning(timeoutSeconds: Int): Result<IrSignal.Raw> {
+                    serialState.value = LearningState.Captured(capturedRaw)
+                    return Result.success(capturedRaw)
+                }
+                override fun cancel() {
+                    serialState.value = LearningState.Idle
+                }
+            }
+
+            @Suppress("UNCHECKED_CAST")
+            val usbLearnerField = IrLearnerManager::class.java.getDeclaredField("_usbLearner").apply {
+                isAccessible = true
+            }
+            val usbFlow = usbLearnerField.get(manager) as MutableStateFlow<IrLearner?>
+
+            withTimeout(5_000) {
+                assertEquals(LearnerHardwareState.Simulated, manager.hardwareState.first { it == LearnerHardwareState.Simulated })
+
+                usbFlow.value = serialLearner
+                assertEquals(LearnerType.USB_SERIAL, manager.learnerType.first { it == LearnerType.USB_SERIAL })
+                assertEquals(
+                    LearnerHardwareState.Ready(LearnerType.USB_SERIAL, null),
+                    manager.hardwareState.first { it is LearnerHardwareState.Ready }
+                )
+
+                val result = manager.startLearning(timeoutSeconds = 5)
+                assertTrue(result.isSuccess)
+                assertEquals(CaptureSource.HARDWARE, result.getOrThrow().captureSource)
+                assertTrue(manager.receiveConfirmed.value)
+
+                manager.setForceMockMode(true)
+                assertEquals(LearnerHardwareState.Simulated, manager.hardwareState.first { it == LearnerHardwareState.Simulated })
+                manager.setForceMockMode(false)
+                assertEquals(
+                    LearnerHardwareState.Ready(LearnerType.USB_SERIAL, null),
+                    manager.hardwareState.first { it is LearnerHardwareState.Ready }
+                )
+
+                serialAvailable.value = false
+                assertEquals(LearnerHardwareState.Simulated, manager.hardwareState.first { it == LearnerHardwareState.Simulated })
             }
         } finally {
             manager.cancel()

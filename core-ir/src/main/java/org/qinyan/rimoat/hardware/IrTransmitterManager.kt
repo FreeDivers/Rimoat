@@ -474,6 +474,7 @@ class IrTransmitterManager(
     fun release() {
         tiqiaaTransmitter.closeCachedSession()
         elkSmartTransmitter.closeCachedSession()
+        usbSerialTransmitter.closeCachedSession()
         audioTransmitter.release()
         if (usbPermissionsLazy.isInitialized()) {
             try { usbPermissionsLazy.value.close() } catch (_: Exception) {}

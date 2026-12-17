@@ -13,9 +13,13 @@ class LearningTimeoutException(message: String = "IR learning timed out") : Time
 enum class LearnerType {
     USB_TIQIAA,
     USB_ELKSMART,
+    USB_SERIAL,
     HUAWEI_OEM,
     MOCK,
-    NONE
+    NONE;
+
+    val isPhysical: Boolean
+        get() = this == USB_TIQIAA || this == USB_ELKSMART || this == USB_SERIAL || this == HUAWEI_OEM
 }
 
 /**
