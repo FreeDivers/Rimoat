@@ -10,4 +10,10 @@
     <string name="home_hardware_next_serial_setup">去發射通道裡選好 USB 序列埠模組就能發射。</string>
     <string name="home_hardware_next_channel_disconnected">重新插好剛選的配件，或者在發射通道裡切回自動選擇。</string>
     <string name="home_hardware_action_select_receiver">選擇接收器</string>
+    <string name="home_learn_unavailable_no_receiver">未偵測到紅外線接收器，請先連接支援紅外線學習的 USB 接收器。</string>
+    <string name="home_learn_unavailable_usb_waiting">已連接 USB 接收器，在彈窗裡允許授權後就能學習。</string>
+    <string name="home_learn_unavailable_usb_permission_required">已連接 USB 接收器，允許 USB 授權後就能學習。</string>
+    <string name="home_learn_unavailable_usb_permission_denied">USB 接收器暫未獲得授權，重新允許授權後就能學習。</string>
+    <string name="home_learn_unavailable_demo_mode">紅外線接收目前處於示範模式，切回實體接收器後就能學習。</string>
+    <string name="home_learn_unavailable_checking">正在偵測紅外線學習硬體，請稍等一下。</string>
 </resources>

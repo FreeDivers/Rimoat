@@ -204,6 +204,11 @@ fun RemoteListScreen(
         fabMenuExpanded = false
     }
     val snackbar = remember { SnackbarHostState() }
+    val disabledLearningFeedback = rememberHomeLearningUnavailableFeedback(
+        receiveCapability = hardwareState.receive,
+        snackbarHostState = snackbar,
+        active = screenActive
+    )
     val rooms by viewModel.rooms.collectAsStateWithLifecycle()
     val selectedRoom by viewModel.selectedRoom.collectAsStateWithLifecycle()
     val recentFirst by viewModel.recentFirst.collectAsStateWithLifecycle()
@@ -337,7 +342,8 @@ fun RemoteListScreen(
                         if (!transferBusy) {
                             importBackupLauncher.launch(HomeBackupImportMimeTypes)
                         }
-                    }
+                    },
+                    disabledLearningFeedback = disabledLearningFeedback
                 )
             }
 
@@ -410,7 +416,8 @@ fun RemoteListScreen(
                 onSizeChange = { fabHeightPx = it.height; fabWidthPx = it.width },
                 onAddRemoteClick = onAddRemoteClick,
                 onLearnRemoteClick = onLearnRemoteClick,
-                learningHardwareReady = learningHardwareReady
+                learningHardwareReady = learningHardwareReady,
+                disabledLearningFeedback = disabledLearningFeedback
             )
         }
         search.SearchOverlay(

@@ -3,7 +3,11 @@ package org.qinyan.rimoat.ui.screens
 import org.qinyan.rimoat.testing.attachTestReceiver
 import org.qinyan.rimoat.i18n.R
 import android.app.Application
+import android.content.Context
+import android.content.Intent
 import android.content.res.Configuration
+import android.hardware.usb.UsbDevice
+import android.hardware.usb.UsbManager
 import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivityResultRegistryOwner
@@ -15,9 +19,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
@@ -30,6 +39,7 @@ import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -50,6 +60,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import org.junit.After
@@ -68,9 +80,14 @@ import org.qinyan.rimoat.data.RemoteProfile
 import org.qinyan.rimoat.data.RemoteRepository
 import org.qinyan.rimoat.data.ThemePreferences
 import org.qinyan.rimoat.data.db.IrBrand
+import org.qinyan.rimoat.hardware.ControllerTestUsbManagerShadow
 import org.qinyan.rimoat.hardware.IrSignal
 import org.qinyan.rimoat.hardware.IrTransmitterManager
+import org.qinyan.rimoat.hardware.learning.IrLearner
 import org.qinyan.rimoat.hardware.learning.IrLearnerManager
+import org.qinyan.rimoat.hardware.learning.LearnerType
+import org.qinyan.rimoat.hardware.learning.LearningState
+import org.qinyan.rimoat.hardware.learning.UsbDeviceFilter
 import org.qinyan.rimoat.i18n.AppStrings
 import org.qinyan.rimoat.testing.collectScreenshotDifference
 import org.qinyan.rimoat.ui.learning.CustomRemoteWizardScreen
@@ -87,9 +104,16 @@ import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
+import org.robolectric.shadow.api.Shadow
+import org.robolectric.util.ReflectionHelpers
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "zh-rCN-w411dp-h891dp-port-mdpi", application = Application::class)
+@Config(
+    sdk = [35],
+    qualifiers = "zh-rCN-w411dp-h891dp-port-mdpi",
+    application = Application::class,
+    shadows = [ControllerTestUsbManagerShadow::class]
+)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @LooperMode(LooperMode.Mode.PAUSED)
 @OptIn(ExperimentalRoborazziApi::class)
@@ -100,14 +124,45 @@ class HomeSearchDiscoveryRoborazziTest {
     private val job = SupervisorJob()
     private val scope = CoroutineScope(job + Dispatchers.IO)
     private val managers = mutableListOf<IrTransmitterManager>()
+    private val learners = mutableListOf<IrLearnerManager>()
     private val options = RoborazziOptions(
         recordOptions = RoborazziOptions.RecordOptions(imageIoFormat = LosslessWebPImageIoFormat())
     )
 
+    private class FakeIrLearner(
+        override val type: LearnerType,
+        available: Boolean = true
+    ) : IrLearner {
+        private val _available = MutableStateFlow(available)
+        override val isAvailable: StateFlow<Boolean> = _available
+        override val state: StateFlow<LearningState> = MutableStateFlow(LearningState.Idle)
+        fun setAvailable(value: Boolean) {
+            _available.value = value
+        }
+        override suspend fun startLearning(timeoutSeconds: Int): Result<IrSignal.Raw> =
+            Result.success(IrSignal.Raw(38000, intArrayOf(9000, 4500, 560, 560)))
+        override fun cancel() {}
+    }
+
+    private fun fakeTiqiaaDevice(
+        deviceName: String = "/dev/bus/usb/001/001",
+        productName: String = "Tiqiaa IR"
+    ): UsbDevice = Shadow.newInstanceOf(UsbDevice::class.java).also { dev ->
+        ReflectionHelpers.setField(dev, "mName", deviceName)
+        ReflectionHelpers.setField(dev, "mVendorId", UsbDeviceFilter.TIQIAA_VID_SILABS)
+        ReflectionHelpers.setField(dev, "mProductId", UsbDeviceFilter.TIQIAA_PID)
+        ReflectionHelpers.setField(dev, "mProductName", productName)
+    }
+
     @After
     fun cleanup() {
         RuntimeEnvironment.setFontScale(1f)
+        val usbManager = app.getSystemService(Context.USB_SERVICE) as UsbManager
+        Shadow.extract<ControllerTestUsbManagerShadow>(usbManager).reset()
+        learners.forEach { it.unregisterReceiver() }
+        learners.clear()
         managers.forEach { it.release() }
+        managers.clear()
         runBlocking { job.cancelAndJoin() }
     }
 
@@ -141,6 +196,8 @@ class HomeSearchDiscoveryRoborazziTest {
             repository.editRoom(null, "书房")
         }
         val manager = IrTransmitterManager(app, scope).also { managers += it }
+        val dynamicReceiver = FakeIrLearner(LearnerType.HUAWEI_OEM, available = false)
+        val learnerManager = IrLearnerManager(app, scope) { dynamicReceiver }.also { learners += it }
         val popularBrands = listOf(
             IrBrand(483, "小米", "Xiaomi", "xiaomi", 25),
             IrBrand(25, "格力", "Gree", "geli", 13),
@@ -160,7 +217,8 @@ class HomeSearchDiscoveryRoborazziTest {
                 }
             },
             loadPopularBrands = { popularBrands },
-            brandSearchDebounceMs = 0L
+            brandSearchDebounceMs = 0L,
+            learnerManager = learnerManager
         )
         val backupVm = BackupViewModel(repository, BackupFileStore(app), ThemePreferences(app).isDynamicColorSupported)
         var clickedBrand: IrBrand? = null
@@ -234,16 +292,65 @@ class HomeSearchDiscoveryRoborazziTest {
         }
         capture("brands_chip")
 
-        // Open MoreVert overflow menu on the first brand row (Xiaomi, 483) -> shows Match remote & Learn remote.
+        // Open MoreVert overflow menu on the first brand row (Xiaomi, 483) without learning hardware:
+        // "Match remote" is enabled while "Learn remote" is disabled with SensorsOff & reason custom action.
+        compose.waitUntil(5_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            homeVm.homeHardwareState.value.receive == HomeReceiveCapability.DemoNoHardware
+        }
+        val reasonActionLabel = app.getString(R.string.control_show_reason)
+        val hasReasonAction = SemanticsMatcher("has unavailable reason action") { node ->
+            node.config.getOrElseNullable(SemanticsActions.CustomActions) { null }
+                ?.any { it.label == reasonActionLabel } == true
+        }
+        val noReceiverMsg = app.getString(R.string.home_learn_unavailable_no_receiver)
         val moreDesc = app.getString(R.string.control_more_options)
         compose.onAllNodesWithContentDescription(moreDesc)[0].assertIsDisplayed().performClick()
         compose.waitForIdle()
-        compose.onNodeWithText(app.getString(R.string.home_action_match_remote)).assertIsDisplayed()
-        compose.onNodeWithText(app.getString(R.string.home_action_learn_remote)).assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.home_action_match_remote)).assertIsDisplayed().assertIsEnabled()
+        val disabledLearnItem = compose.onNodeWithTag("home_search_brand_learn_remote")
+        disabledLearnItem.assertIsDisplayed().assertIsNotEnabled().assert(hasReasonAction)
+        capture("brand_overflow_menu_disabled")
+
+        // Tapping disabled "Learn remote" twice keeps menu open without navigating; 3rd tap shows snackbar inside search overlay.
+        disabledLearnItem.performClick()
+        compose.waitForIdle()
+        disabledLearnItem.assertIsDisplayed()
+        compose.onAllNodesWithText(noReceiverMsg).assertCountEquals(0)
+        disabledLearnItem.performClick()
+        compose.waitForIdle()
+        disabledLearnItem.assertIsDisplayed()
+        compose.onAllNodesWithText(noReceiverMsg).assertCountEquals(0)
+        disabledLearnItem.performClick()
+        compose.waitUntil(5_000) {
+            compose.onAllNodes(
+                hasText(noReceiverMsg) and hasAnyAncestor(hasTestTag("home_search_snackbar_host"))
+            ).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.waitForIdle()
+        assertEquals(null, learnClickedBrand)
+        compose.onNode(
+            hasText(noReceiverMsg) and hasAnyAncestor(isDialog()) and hasAnyAncestor(hasTestTag("home_search_snackbar_host"))
+        ).assertIsDisplayed()
+        capture("brand_overflow_disabled_hint")
+        compose.onNodeWithContentDescription(app.getString(R.string.control_dismiss_message)).performClick()
+        compose.waitForIdle()
+
+        // Enable learning receiver hardware -> "Learn remote" becomes enabled and navigates on click.
+        dynamicReceiver.setAvailable(true)
+        compose.waitUntil(5_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            homeVm.homeHardwareState.value.receive is HomeReceiveCapability.Ready
+        }
+        compose.waitForIdle()
+        compose.onAllNodesWithContentDescription(moreDesc)[0].assertIsDisplayed().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText(app.getString(R.string.home_action_match_remote)).assertIsDisplayed().assertIsEnabled()
+        compose.onNodeWithTag("home_search_brand_learn_remote").assertIsDisplayed().assertIsEnabled()
         capture("brand_overflow_menu")
 
         // Tap "Learn remote" in menu -> invokes onLearnBrandClick and clears search filters on collapse.
-        compose.onNodeWithText(app.getString(R.string.home_action_learn_remote)).performClick()
+        compose.onNodeWithTag("home_search_brand_learn_remote").performClick()
         compose.waitUntil(5_000) { homeVm.selectedSearchFilters.value.isEmpty() }
         compose.waitForIdle()
         assertEquals(483, learnClickedBrand?.brandIdx)
@@ -908,5 +1015,98 @@ class HomeSearchDiscoveryRoborazziTest {
         capture("large_font_search_chips")
 
         assertTrue(homeVm.allRemotes.value.first { it.id == "stb_1" }.name == "客厅盒子")
+    }
+
+    @Test
+    fun searchBrandLearnShowsUsbPermissionReasonInsideSearchOverlay() {
+        AppStrings.initialize(app)
+        val remotesDir = app.filesDir.resolve("remotes").apply {
+            deleteRecursively()
+            mkdirs()
+        }
+        val tv = RemoteProfile("tv_1", "客厅电视", brand = "索尼", brandIdx = 59, room = "客厅", category = DeviceCategory.TV)
+        remotesDir.resolve("${tv.id}.json").writeText(Json.encodeToString(RemoteProfile.serializer(), tv))
+        val repository = RemoteRepository(app, scope)
+        runBlocking { repository.awaitLoaded() }
+
+        val usbManager = app.getSystemService(Context.USB_SERVICE) as UsbManager
+        val shadowUsb = Shadow.extract<ControllerTestUsbManagerShadow>(usbManager)
+        val tiqiaa = fakeTiqiaaDevice()
+        shadowUsb.devices[tiqiaa.deviceName] = tiqiaa
+        shadowUsb.permissions[tiqiaa.deviceName] = false
+
+        val manager = IrTransmitterManager(app, scope).also { managers += it }
+        val learnerManager = IrLearnerManager(app, scope).also { learners += it }
+        val popularBrands = listOf(
+            IrBrand(483, "小米", "Xiaomi", "xiaomi", 25),
+            IrBrand(25, "格力", "Gree", "geli", 13)
+        )
+        val homeVm = RemoteListViewModel(
+            repository = repository,
+            transmitterManager = manager,
+            loadPopularBrands = { popularBrands },
+            brandSearchDebounceMs = 0L,
+            learnerManager = learnerManager
+        )
+        val backupVm = BackupViewModel(repository, BackupFileStore(app), ThemePreferences(app).isDynamicColorSupported)
+        var learnClickedBrand: IrBrand? = null
+
+        compose.setContent {
+            IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                RemoteListScreen(
+                    viewModel = homeVm,
+                    onRemoteClick = {},
+                    onAddRemoteClick = {},
+                    onLearnBrandClick = { learnClickedBrand = it },
+                    backupViewModel = backupVm
+                )
+            }
+        }
+
+        compose.waitUntil(5_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            homeVm.filteredRemotes.value.size == 1 &&
+                homeVm.homeHardwareState.value.receive == HomeReceiveCapability.UsbPermissionRequired
+        }
+        compose.waitForIdle()
+
+        compose.onNodeWithTag("home_search_collapsed_input").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("home_search_chip_brands").performClick()
+        compose.waitUntil(5_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            homeVm.brandSearchResults.value.size == popularBrands.size
+        }
+
+        val reasonActionLabel = app.getString(R.string.control_show_reason)
+        val hasReasonAction = SemanticsMatcher("has unavailable reason action") { node ->
+            node.config.getOrElseNullable(SemanticsActions.CustomActions) { null }
+                ?.any { it.label == reasonActionLabel } == true
+        }
+        val usbPermMsg = app.getString(R.string.home_learn_unavailable_usb_permission_required)
+        val moreDesc = app.getString(R.string.control_more_options)
+
+        compose.onAllNodesWithContentDescription(moreDesc)[0].assertIsDisplayed().performClick()
+        compose.waitForIdle()
+        val learnNode = compose.onNodeWithTag("home_search_brand_learn_remote")
+            .assertIsDisplayed()
+            .assertIsNotEnabled()
+            .assert(hasReasonAction)
+            .fetchSemanticsNode()
+
+        // TalkBack custom action displays the USB-permission reason directly inside the search overlay.
+        val reasonAction = learnNode.config[SemanticsActions.CustomActions].first { it.label == reasonActionLabel }
+        compose.runOnIdle { assertTrue(reasonAction.action()) }
+        compose.waitUntil(5_000) {
+            compose.onAllNodes(
+                hasText(usbPermMsg) and hasAnyAncestor(isDialog()) and hasAnyAncestor(hasTestTag("home_search_snackbar_host"))
+            ).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.waitForIdle()
+        assertNull(learnClickedBrand)
+        compose.onNode(
+            hasText(usbPermMsg) and hasAnyAncestor(isDialog()) and hasAnyAncestor(hasTestTag("home_search_snackbar_host"))
+        ).assertIsDisplayed()
+        capture("brand_overflow_usb_permission_hint")
     }
 }

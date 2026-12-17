@@ -19,6 +19,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SearchBarValue
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -337,6 +338,20 @@ internal fun HomeSearchSession.SearchOverlay(
                 val activeSearchRoom by viewModel.activeSearchRoom.collectAsStateWithLifecycle()
                 val activeRoomRemotes by viewModel.activeRoomRemotes.collectAsStateWithLifecycle()
                 val hardwareState by viewModel.homeHardwareState.collectAsStateWithLifecycle()
+                val searchOverlayActive = screenActive &&
+                    !isExitingSearchForNavigation &&
+                    searchBarState.targetValue == SearchBarValue.Expanded
+                val searchSnackbar = remember { SnackbarHostState() }
+                LaunchedEffect(searchOverlayActive) {
+                    if (!searchOverlayActive) {
+                        searchSnackbar.currentSnackbarData?.dismiss()
+                    }
+                }
+                val disabledLearningFeedback = rememberHomeLearningUnavailableFeedback(
+                    receiveCapability = hardwareState.receive,
+                    snackbarHostState = searchSnackbar,
+                    active = searchOverlayActive
+                )
                 val defaultSearchRemotes = remember(allRemotes) {
                     allRemotes.sortedWith(homeDefaultRemoteComparator)
                 }
@@ -396,7 +411,9 @@ internal fun HomeSearchSession.SearchOverlay(
                                 navigateFromSearch(dialogKeyboard, dialogView) { navigation.onBrandClick(brand) }
                             },
                             onLearnBrandClick = { brand ->
-                                navigateFromSearch(dialogKeyboard, dialogView) { navigation.onLearnBrandClick(brand) }
+                                if (hardwareState.receive.isLearningHardwareReady) {
+                                    navigateFromSearch(dialogKeyboard, dialogView) { navigation.onLearnBrandClick(brand) }
+                                }
                             },
                             onCatalogModelClick = { model ->
                                 navigateFromSearch(dialogKeyboard, dialogView) { navigation.onCatalogModelClick(model) }
@@ -405,7 +422,9 @@ internal fun HomeSearchSession.SearchOverlay(
                                 navigateFromSearch(dialogKeyboard, dialogView, navigation.onAddRemoteClick)
                             },
                             onLearnRemote = {
-                                navigateFromSearch(dialogKeyboard, dialogView, navigation.onLearnRemoteClick)
+                                if (hardwareState.receive.isLearningHardwareReady) {
+                                    navigateFromSearch(dialogKeyboard, dialogView, navigation.onLearnRemoteClick)
+                                }
                             },
                             topInsetPadding = topInsetPadding,
                             showFilterChips = !isInlineAccessoryDocked,
@@ -415,7 +434,9 @@ internal fun HomeSearchSession.SearchOverlay(
                                     dialogFocusManager.clearFocus(force = true)
                                 }
                             },
-                            learningHardwareReady = hardwareState.receive.isLearningHardwareReady
+                            learningHardwareReady = hardwareState.receive.isLearningHardwareReady,
+                            disabledLearningFeedback = disabledLearningFeedback,
+                            snackbarHostState = searchSnackbar
                         )
                     }
                 }

@@ -21,6 +21,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -42,6 +43,7 @@ import org.qinyan.rimoat.hardware.learning.LearnerType
 import org.qinyan.rimoat.hardware.learning.LearningState
 import org.qinyan.rimoat.hardware.learning.UsbDeviceFilter
 import org.qinyan.rimoat.hardware.serial.SerialIrSettings
+import org.qinyan.rimoat.i18n.R
 import org.qinyan.rimoat.testing.AppStringsResourceRule
 import org.qinyan.rimoat.ui.viewmodel.RemoteListViewModel
 import org.robolectric.RobolectricTestRunner
@@ -384,5 +386,66 @@ class HomeHardwareCapabilityTest {
             repo.close()
             tempDir.deleteRecursively()
         }
+    }
+
+    @Test
+    fun disabledLearningTapDetectorTriggersOnRepeatedTapsWithinWindowAndResets() {
+        var nowMs = 1_000L
+        val detector = HomeDisabledLearningTapDetector(
+            windowMs = HOME_DISABLED_LEARN_TAP_WINDOW_MS,
+            threshold = HOME_DISABLED_LEARN_TAP_THRESHOLD,
+            clockMs = { nowMs }
+        )
+
+        // First two taps stay quiet; third tap within 5 seconds triggers and clears buffer.
+        assertFalse(detector.recordTap())
+        nowMs += 1_500L
+        assertFalse(detector.recordTap())
+        nowMs += 1_500L
+        assertTrue(detector.recordTap())
+
+        // After triggering, a single tap must not re-trigger immediately.
+        nowMs += 500L
+        assertFalse(detector.recordTap())
+        nowMs += 500L
+        assertFalse(detector.recordTap())
+
+        // Advancing past the 5-second window expires earlier taps.
+        nowMs += HOME_DISABLED_LEARN_TAP_WINDOW_MS + 1L
+        assertFalse(detector.recordTap())
+        nowMs += 1_000L
+        assertFalse(detector.recordTap())
+        nowMs += 1_000L
+        assertTrue(detector.recordTap())
+
+        // Explicit reset clears any pending taps.
+        assertFalse(detector.recordTap())
+        assertFalse(detector.recordTap())
+        detector.reset()
+        assertFalse(detector.recordTap())
+        assertFalse(detector.recordTap())
+        assertTrue(detector.recordTap())
+    }
+
+    @Test
+    fun receiveCapabilityMapsEveryUnavailableStateToDistinctReasonResource() {
+        assertNull(HomeReceiveCapability.Ready(LearnerType.USB_TIQIAA).unavailableReasonRes())
+        assertNull(HomeReceiveCapability.Ready(LearnerType.USB_ELKSMART).unavailableReasonRes())
+        assertNull(HomeReceiveCapability.Ready(LearnerType.HUAWEI_OEM).unavailableReasonRes())
+
+        val mapping = mapOf(
+            HomeReceiveCapability.DemoNoHardware to R.string.home_learn_unavailable_no_receiver,
+            HomeReceiveCapability.UsbPermissionRequired to R.string.home_learn_unavailable_usb_permission_required,
+            HomeReceiveCapability.WaitingUsbPermission to R.string.home_learn_unavailable_usb_waiting,
+            HomeReceiveCapability.UsbPermissionDenied to R.string.home_learn_unavailable_usb_permission_denied,
+            HomeReceiveCapability.DemoSelected to R.string.home_learn_unavailable_demo_mode,
+            HomeReceiveCapability.Checking to R.string.home_learn_unavailable_checking
+        )
+        mapping.forEach { (capability, expectedRes) ->
+            assertFalse(capability.isLearningHardwareReady)
+            assertEquals(expectedRes, capability.unavailableReasonRes())
+            assertTrue(app.getString(expectedRes).isNotBlank())
+        }
+        assertEquals(mapping.size, mapping.values.toSet().size)
     }
 }

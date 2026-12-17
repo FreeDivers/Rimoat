@@ -23,6 +23,7 @@ import androidx.compose.ui.platform.LocalSoundEffect
 import androidx.compose.ui.platform.SoundEffect
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -860,6 +861,94 @@ class HomeHardwareOnboardingRoborazziTest {
         assertTrue("Expected all landscape markers present: $indices in $orderedMarkers", indices.all { it >= 0 })
         assertEquals(indices.sorted(), indices)
         capture("landscape_amoled_both_ready")
+    }
+
+    @Test
+    fun disabledEmptyLearnButtonShowsReasonOnRepeatedTapAndAccessibilityAction() {
+        val vm = createFixture()
+        var learnClicks = 0
+        compose.setContent {
+            IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                RemoteListScreen(
+                    viewModel = vm.home,
+                    onRemoteClick = {},
+                    onAddRemoteClick = {},
+                    onLearnRemoteClick = { learnClicks++ },
+                    backupViewModel = vm.homeBackup
+                )
+            }
+        }
+
+        compose.waitUntil(5_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            vm.home.isRepositoryLoaded.value &&
+                vm.home.homeHardwareState.value.receive == HomeReceiveCapability.DemoNoHardware
+        }
+        compose.waitForIdle()
+
+        val reasonActionLabel = app.getString(R.string.control_show_reason)
+        val hasReasonAction = SemanticsMatcher("has unavailable reason action") { node ->
+            node.config.getOrElseNullable(SemanticsActions.CustomActions) { null }
+                ?.any { it.label == reasonActionLabel } == true
+        }
+        val noReceiverMsg = app.getString(R.string.home_learn_unavailable_no_receiver)
+        val usbPermMsg = app.getString(R.string.home_learn_unavailable_usb_permission_required)
+
+        // 1. No receiver: 1st and 2nd taps stay quiet; 3rd tap shows no-receiver reason snackbar.
+        val learnButton = compose.onNodeWithTag("home_empty_learn_button")
+        learnButton.assertIsDisplayed().assertIsNotEnabled().assert(hasReasonAction)
+        learnButton.performClick()
+        compose.waitForIdle()
+        compose.onAllNodesWithText(noReceiverMsg).assertCountEquals(0)
+        learnButton.performClick()
+        compose.waitForIdle()
+        compose.onAllNodesWithText(noReceiverMsg).assertCountEquals(0)
+        learnButton.performClick()
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText(noReceiverMsg).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.waitForIdle()
+        assertEquals(0, learnClicks)
+        compose.onNodeWithText(noReceiverMsg).assertIsDisplayed()
+        capture("empty_learn_no_receiver_hint")
+
+        // Dismiss the first snackbar cleanly.
+        compose.onNodeWithContentDescription(app.getString(R.string.control_dismiss_message)).performClick()
+        compose.waitForIdle()
+        compose.onAllNodesWithText(noReceiverMsg).assertCountEquals(0)
+
+        // 2. Attach USB receiver without permission -> TalkBack custom action reports USB permission reason in one action.
+        val tiqiaa = fakeTiqiaaDevice()
+        shadowUsb.devices[tiqiaa.deviceName] = tiqiaa
+        shadowUsb.permissions[tiqiaa.deviceName] = false
+        app.sendBroadcast(Intent(UsbManager.ACTION_USB_DEVICE_ATTACHED).setPackage(app.packageName))
+        compose.waitUntil(5_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            vm.home.homeHardwareState.value.receive == HomeReceiveCapability.UsbPermissionRequired
+        }
+        compose.waitForIdle()
+
+        val learnNode = learnButton.assertIsDisplayed().assertIsNotEnabled().assert(hasReasonAction).fetchSemanticsNode()
+        val reasonAction = learnNode.config[SemanticsActions.CustomActions].first { it.label == reasonActionLabel }
+        compose.runOnIdle { assertTrue(reasonAction.action()) }
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText(usbPermMsg).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.waitForIdle()
+        assertEquals(0, learnClicks)
+        compose.onNodeWithText(usbPermMsg).assertIsDisplayed()
+        capture("empty_learn_usb_permission_hint")
+
+        // 3. Grant USB permission -> button enables, clears disabled custom action, and navigates on click.
+        shadowUsb.permissions[tiqiaa.deviceName] = true
+        app.sendBroadcast(Intent(UsbPermissionController.ACTION).setPackage(app.packageName))
+        compose.waitUntil(5_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            vm.home.homeHardwareState.value.receive is HomeReceiveCapability.Ready
+        }
+        compose.waitForIdle()
+        learnButton.assertIsDisplayed().assertIsEnabled().performClick()
+        assertEquals(1, learnClicks)
     }
 
     private fun collectSemanticsOrder(node: SemanticsNode): List<String> {

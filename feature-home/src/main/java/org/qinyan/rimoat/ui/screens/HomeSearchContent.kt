@@ -32,15 +32,20 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.MeetingRoom
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Sensors
+import androidx.compose.material.icons.rounded.SensorsOff
 import androidx.compose.material.icons.rounded.SettingsRemote
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuDefaults
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,6 +53,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -61,6 +67,10 @@ import androidx.compose.ui.platform.testTag
 import kotlin.math.abs
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -71,6 +81,7 @@ import org.qinyan.rimoat.i18n.UiText
 import org.qinyan.rimoat.i18n.asString
 import org.qinyan.rimoat.i18n.displayText
 import org.qinyan.rimoat.ui.components.ActionIconButton
+import org.qinyan.rimoat.ui.components.AppSnackbarHost
 import org.qinyan.rimoat.ui.components.CategoryIconBadge
 import org.qinyan.rimoat.ui.components.ExpressiveDropdownMenu
 import org.qinyan.rimoat.ui.components.ExpressiveEmptyState
@@ -126,6 +137,8 @@ internal fun HomeSearchBody(
     showFilterChips: Boolean = true,
     onScrollDismissKeyboard: () -> Unit = {},
     learningHardwareReady: Boolean = true,
+    disabledLearningFeedback: HomeDisabledLearningFeedback? = null,
+    snackbarHostState: SnackbarHostState? = null,
     modelResults: List<IrRemoteModel> = emptyList(),
     onCatalogModelClick: (IrRemoteModel) -> Unit = {}
 ) {
@@ -199,6 +212,8 @@ internal fun HomeSearchBody(
                     showFilterChips = showFilterChips,
                     onScrollDismissKeyboard = onScrollDismissKeyboard,
                     learningHardwareReady = learningHardwareReady,
+                    disabledLearningFeedback = disabledLearningFeedback,
+                    snackbarHostState = snackbarHostState,
                     modelResults = modelResults,
                     onCatalogModelClick = onCatalogModelClick
                 )
@@ -236,6 +251,8 @@ private fun HomeSearchResultsPage(
     showFilterChips: Boolean,
     onScrollDismissKeyboard: () -> Unit,
     learningHardwareReady: Boolean = true,
+    disabledLearningFeedback: HomeDisabledLearningFeedback? = null,
+    snackbarHostState: SnackbarHostState? = null,
     modelResults: List<IrRemoteModel> = emptyList(),
     onCatalogModelClick: (IrRemoteModel) -> Unit = {}
 ) {
@@ -279,6 +296,12 @@ private fun HomeSearchResultsPage(
                             showAddAction = true,
                             actionsEnabled = true,
                             learningHardwareReady = learningHardwareReady,
+                            onDisabledLearnTap = disabledLearningFeedback?.let { feedback ->
+                                { feedback.onDisabledTap() }
+                            },
+                            onShowDisabledLearnReason = disabledLearningFeedback?.let { feedback ->
+                                { feedback.onShowReasonNow() }
+                            },
                             onResetSearch = onResetSearch,
                             onMatchRemote = onMatchRemote,
                             onLearnRemote = onLearnRemote
@@ -406,6 +429,8 @@ private fun HomeSearchResultsPage(
                                 count = brandResults.size,
                                 onClick = { onBrandClick(brand) },
                                 onLearnClick = { onLearnBrandClick(brand) },
+                                learningHardwareReady = learningHardwareReady,
+                                disabledLearningFeedback = disabledLearningFeedback,
                                 modifier = Modifier.animateItem(
                                     fadeInSpec = motion.defaultEffectsSpec(),
                                     placementSpec = motion.defaultSpatialSpec(),
@@ -415,6 +440,15 @@ private fun HomeSearchResultsPage(
                         }
                     }
                 }
+            }
+            if (snackbarHostState != null) {
+                AppSnackbarHost(
+                    hostState = snackbarHostState,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(start = startInset, end = endInset)
+                        .testTag("home_search_snackbar_host")
+                )
             }
         }
 
@@ -626,9 +660,26 @@ private fun HomeSearchBrandRow(
     count: Int,
     onClick: () -> Unit,
     onLearnClick: () -> Unit,
+    learningHardwareReady: Boolean = true,
+    disabledLearningFeedback: HomeDisabledLearningFeedback? = null,
     modifier: Modifier = Modifier
 ) {
     var showActions by remember { mutableStateOf(false) }
+    val reasonActionLabel = stringResource(R.string.control_show_reason)
+    val defaultMenuColors = MenuDefaults.itemColors()
+    val learnMenuColors = if (learningHardwareReady) {
+        defaultMenuColors
+    } else {
+        MenuDefaults.itemColors(
+            textColor = defaultMenuColors.disabledTextColor,
+            leadingIconColor = defaultMenuColors.disabledLeadingIconColor,
+            trailingIconColor = defaultMenuColors.disabledTrailingIconColor,
+            disabledTextColor = defaultMenuColors.disabledTextColor,
+            disabledLeadingIconColor = defaultMenuColors.disabledLeadingIconColor,
+            disabledTrailingIconColor = defaultMenuColors.disabledTrailingIconColor
+        )
+    }
+    val currentRipple = LocalRippleConfiguration.current
     ExpressiveSegmentedSurface(
         index = index,
         count = count,
@@ -677,16 +728,56 @@ private fun HomeSearchBrandRow(
                         index = 0,
                         count = 2
                     )
-                    ExpressiveMenuItem(
-                        onClick = {
-                            showActions = false
-                            onLearnClick()
-                        },
-                        text = { Text(stringResource(R.string.home_action_learn_remote)) },
-                        leadingIcon = { Icon(Icons.Rounded.Sensors, contentDescription = null) },
-                        index = 1,
-                        count = 2
-                    )
+                    CompositionLocalProvider(
+                        LocalRippleConfiguration provides if (learningHardwareReady) currentRipple else null
+                    ) {
+                        ExpressiveMenuItem(
+                            onClick = {
+                                if (learningHardwareReady) {
+                                    showActions = false
+                                    onLearnClick()
+                                } else if (disabledLearningFeedback?.onDisabledTap() == true) {
+                                    showActions = false
+                                }
+                            },
+                            text = { Text(stringResource(R.string.home_action_learn_remote)) },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = if (learningHardwareReady) {
+                                        Icons.Rounded.Sensors
+                                    } else {
+                                        Icons.Rounded.SensorsOff
+                                    },
+                                    contentDescription = null
+                                )
+                            },
+                            enabled = learningHardwareReady || disabledLearningFeedback != null,
+                            colors = learnMenuColors,
+                            index = 1,
+                            count = 2,
+                            modifier = Modifier
+                                .testTag("home_search_brand_learn_remote")
+                                .focusProperties { canFocus = learningHardwareReady }
+                                .then(
+                                    if (!learningHardwareReady) {
+                                        Modifier.semantics {
+                                            disabled()
+                                            if (disabledLearningFeedback != null) {
+                                                customActions = listOf(
+                                                    CustomAccessibilityAction(reasonActionLabel) {
+                                                        val shown = disabledLearningFeedback.onShowReasonNow()
+                                                        if (shown) showActions = false
+                                                        shown
+                                                    }
+                                                )
+                                            }
+                                        }
+                                    } else {
+                                        Modifier
+                                    }
+                                )
+                        )
+                    }
                 }
             }
         }
