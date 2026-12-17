@@ -250,7 +250,7 @@ class WidgetRuntimeConcurrencyTest {
             )
             val shortcut = WidgetShortcut(profile.id, "power")
             val updatedWidgets = CopyOnWriteArrayList<Triple<Int, Boolean, WidgetFeedback?>>()
-            val busyEntered = CompletableDeferred<Unit>()
+            val transmitEntered = CompletableDeferred<Unit>()
             val allowContinue = CompletableDeferred<Unit>()
             val finallyActive = CompletableDeferred<Boolean>()
 
@@ -259,14 +259,17 @@ class WidgetRuntimeConcurrencyTest {
                 app.repository.saveRemote(profile)
                 app.widgets.awaitReady()
                 app.widgets.save(11, WidgetConfiguration(WidgetKind.SINGLE, profile.id, listOf(shortcut)))
+                delay(120)
+                app.widgets.beforeCommandExecution = { widgetId, _ ->
+                    if (widgetId == 11 && !transmitEntered.isCompleted) {
+                        transmitEntered.complete(Unit)
+                        allowContinue.await()
+                    }
+                }
                 app.widgets.updateWidgetById = { widgetId ->
-                    // Suspend in the busy update so cancellation happens while perform holds actionMutex.
                     val feedback = app.widgets.feedback.value[widgetId]
                     updatedWidgets += Triple(widgetId, currentCoroutineContext().isActive, feedback)
-                    if (feedback?.busy == true) {
-                        busyEntered.complete(Unit)
-                        allowContinue.await()
-                    } else if (feedback?.error == true) {
+                    if (feedback?.error == true && !finallyActive.isCompleted) {
                         delay(1)
                         finallyActive.complete(currentCoroutineContext().isActive)
                     }
@@ -276,7 +279,9 @@ class WidgetRuntimeConcurrencyTest {
                     val job = launch(Dispatchers.Default) {
                         app.widgets.perform(11, shortcut)
                     }
-                    busyEntered.await()
+                    transmitEntered.await()
+                    assertTrue("No pre-transmit busy IPC refresh before command execution", updatedWidgets.isEmpty())
+                    assertFalse("Global sending lockout must stay false", app.widgets.state.value.sending)
                     job.cancel()
                     job.join()
                     assertTrue("finally update must run inside NonCancellable", finallyActive.await())
@@ -289,75 +294,258 @@ class WidgetRuntimeConcurrencyTest {
                 assertEquals(org.qinyan.rimoat.i18n.UiText.Resource(R.string.widget_interrupted), interrupted.text)
                 assertFalse(app.widgets.state.value.sending)
 
-                // Verify the mutex was unlocked and a follow-up command succeeds cleanly.
-                app.widgets.updateWidgetById = {}
+                // Verify the mutex was unlocked, follow-up clears the error banner once, and a repeat tap emits zero IPC.
+                app.widgets.beforeCommandExecution = null
+                updatedWidgets.clear()
                 app.widgets.perform(11, shortcut)
                 assertNull(app.widgets.feedback.value[11])
+                assertEquals("Clearing previous error banner refreshes target widget once", listOf(11), updatedWidgets.map { it.first })
+
+                updatedWidgets.clear()
+                app.widgets.perform(11, shortcut)
+                delay(120)
+                assertTrue("Clean repeat static button tap performs zero redundant IPC", updatedWidgets.isEmpty())
             }
         } finally {
+            app.widgets.beforeCommandExecution = null
             app.transmitterManager.release()
             app.learnerManager.unregisterReceiver()
             runBlocking { app.applicationScope.coroutineContext[Job]!!.cancelAndJoin() }
         }
     }
 
-    @Test fun concurrentPerformMarksGlobalSendingAndRefreshesSecondWidget() {
+    @Test
+    @Config(shadows = [PickerMetadataShadow::class, FakeConsumerIrManager::class])
+    fun rapidAndConcurrentPerformSkipsPreTransmitBusyLockoutAndBoundsBurstClicks() = runBlocking {
         val app = RuntimeEnvironment.getApplication() as IrRemoteApplication
+        val consumerIr = requireNotNull(app.getSystemService(ConsumerIrManager::class.java))
+        val irHardware = Shadow.extract<FakeConsumerIrManager>(consumerIr).apply {
+            resetTransmissions()
+            hasEmitter = true
+        }
         try {
-            val profile = RemoteProfile(
-                id = "tv_busy",
-                name = "Busy TV",
+            app.transmitterManager.refreshHardware()
+            app.transmitterManager.selectTransmitterType(TransmitterType.BUILT_IN)
+            val tvProfile = RemoteProfile(
+                id = "tv_fast",
+                name = "Fast TV",
                 category = DeviceCategory.TV,
-                buttons = listOf(RemoteButton("power", "Power", iconName = "power", rawPattern = listOf(9000, 4500, 560)))
+                buttons = listOf(RemoteButton("vol_up", "Volume +", iconName = "add", rawPattern = listOf(9000, 4500, 560)))
             )
-            val shortcut = WidgetShortcut(profile.id, "power")
-            val firstBusy = CompletableDeferred<Unit>()
-            val releaseFirst = CompletableDeferred<Unit>()
-            val secondSawSending = CompletableDeferred<Boolean>()
+            val acProfile = RemoteProfile(
+                id = "ac_fast",
+                name = "Fast AC",
+                category = DeviceCategory.AC,
+                acProtocolId = 27,
+                acSettings = AcSettings(powerOn = true, temperature = 24)
+            )
+            val volShortcut = WidgetShortcut(tvProfile.id, "vol_up")
+            val tempUpShortcut = WidgetShortcut(acProfile.id, WidgetCommands.PREFIX + AcAction.TEMP_UP.name)
+            val updatedWidgets = CopyOnWriteArrayList<Int>()
             val fullUpdatesDuringPerform = AtomicInteger(0)
 
-            runBlocking {
-                app.repository.awaitLoaded()
-                app.repository.saveRemote(profile)
-                app.widgets.awaitReady()
-                app.widgets.save(21, WidgetConfiguration(WidgetKind.SINGLE, profile.id, listOf(shortcut)))
-                app.widgets.save(22, WidgetConfiguration(WidgetKind.SINGLE, profile.id, listOf(shortcut)))
-                // Wait for any initial debounced snapshot updates to settle.
-                delay(150)
-
-                app.widgets.updateAllWidgets = {
-                    fullUpdatesDuringPerform.incrementAndGet()
+            app.repository.awaitLoaded()
+            app.repository.saveRemote(tvProfile)
+            app.repository.saveRemote(acProfile)
+            app.widgets.awaitReady()
+            app.widgets.save(21, WidgetConfiguration(WidgetKind.SINGLE, tvProfile.id, listOf(volShortcut)))
+            app.widgets.save(22, WidgetConfiguration(WidgetKind.PANEL, tvProfile.id, listOf(volShortcut)))
+            app.widgets.save(23, WidgetConfiguration(WidgetKind.STATUS, acProfile.id, listOf(tempUpShortcut)))
+            withTimeout(5_000) {
+                app.widgets.state.first {
+                    it.commands[tvProfile.id]?.any { c -> c.id == volShortcut.buttonId } == true &&
+                        it.commands[acProfile.id]?.any { c -> c.id == tempUpShortcut.buttonId } == true
                 }
-                app.widgets.updateWidgetById = { widgetId ->
-                    if (widgetId == 21 && app.widgets.feedback.value[21]?.busy == true) {
-                        firstBusy.complete(Unit)
-                        releaseFirst.await()
-                    } else if (widgetId == 22) {
-                        secondSawSending.complete(app.widgets.state.value.sending)
-                    }
-                }
+            }
+            delay(150)
 
-                withTimeout(5_000) {
-                    val first = async(Dispatchers.Default) { app.widgets.perform(21, shortcut) }
-                    firstBusy.await()
-                    assertTrue(app.widgets.state.value.sending)
-                    assertEquals("perform must only update the active widget, not call updateAll", 0, fullUpdatesDuringPerform.get())
+            app.widgets.updateAllWidgets = { fullUpdatesDuringPerform.incrementAndGet() }
+            app.widgets.updateWidgetById = { widgetId -> updatedWidgets += widgetId }
 
-                    app.widgets.perform(22, shortcut)
-                    assertTrue("Rejected second widget must refresh with global sending=true", secondSawSending.await())
-                    assertNull("Rejected widget does not queue a command or overwrite error feedback", app.widgets.feedback.value[22])
-
-                    releaseFirst.complete(Unit)
-                    first.await()
-                }
-
+            // 1) Fast consecutive static TV taps emit IR immediately with zero pre- or post-transmit IPC and no busy lockout.
+            repeat(3) {
+                app.widgets.perform(21, volShortcut)
                 assertFalse(app.widgets.state.value.sending)
                 assertNull(app.widgets.feedback.value[21])
             }
+            delay(120)
+            assertEquals(3, irHardware.transmitCount)
+            assertEquals("Static SINGLE/PANEL taps must trigger zero RemoteViews IPC", emptyList<Int>(), updatedWidgets.toList())
+            assertEquals("Static taps must never trigger updateAll", 0, fullUpdatesDuringPerform.get())
+
+            // 2) Concurrent burst on widget 21 stays bounded (active + 1 follow-up = 2) with zero global busy lockout on widget 22.
+            val firstEntered = CompletableDeferred<Unit>()
+            val releaseFirst = CompletableDeferred<Unit>()
+            app.widgets.beforeCommandExecution = { widgetId, _ ->
+                if (widgetId == 21 && !firstEntered.isCompleted) {
+                    firstEntered.complete(Unit)
+                    releaseFirst.await()
+                }
+            }
+            withTimeout(5_000) {
+                val first = async(Dispatchers.Default) { app.widgets.perform(21, volShortcut) }
+                firstEntered.await()
+                assertFalse("In-flight perform must not flip global sending lockout", app.widgets.state.value.sending)
+                assertNull("In-flight perform must not set transient busy feedback", app.widgets.feedback.value[21])
+                assertTrue("No pre-transmit widget IPC before IR dispatch", updatedWidgets.isEmpty())
+                assertEquals(0, fullUpdatesDuringPerform.get())
+
+                // Burst 4 overlapping taps on widget 21 + 1 overlapping tap on unrelated widget 22.
+                repeat(4) { app.widgets.perform(21, volShortcut) }
+                app.widgets.perform(22, volShortcut)
+                assertNull("Overlapping tap on widget 22 must not write error or busy feedback", app.widgets.feedback.value[22])
+                assertTrue("Overlapping taps must not push busy IPC refreshes", updatedWidgets.isEmpty())
+
+                releaseFirst.complete(Unit)
+                first.await()
+            }
+            app.widgets.beforeCommandExecution = null
+            delay(120)
+            assertEquals("Active + 1 bounded follow-up slot = 2 sends for burst (total 5)", 5, irHardware.transmitCount)
+            assertEquals(emptyList<Int>(), updatedWidgets.toList())
+            assertEquals(0, fullUpdatesDuringPerform.get())
+
+            // 3) Unrelated widget 22 and AC widget 23 succeed immediately without lockout after burst drains.
+            app.widgets.perform(22, volShortcut)
+            app.widgets.perform(23, tempUpShortcut)
+            app.widgets.perform(23, tempUpShortcut)
+            assertEquals(8, irHardware.transmitCount)
+            assertEquals(26, app.repository.getRemote(acProfile.id)!!.acSettings.temperature)
+            assertFalse(app.widgets.state.value.sending)
+            assertEquals("Only AC widget 23 should refresh on AC temperature changes", setOf(23), updatedWidgets.toSet())
+            assertEquals(0, fullUpdatesDuringPerform.get())
         } finally {
+            app.widgets.beforeCommandExecution = null
+            irHardware.resetTransmissions()
             app.transmitterManager.release()
             app.learnerManager.unregisterReceiver()
-            runBlocking { app.applicationScope.coroutineContext[Job]!!.cancelAndJoin() }
+            app.applicationScope.coroutineContext[Job]!!.cancelAndJoin()
+        }
+    }
+
+    @Test
+    @Config(shadows = [PickerMetadataShadow::class, FakeConsumerIrManager::class])
+    fun targetedRefreshUpdatesOnlyChangedWidgetsSiblingsAndErrorLifecycle() = runBlocking {
+        val app = RuntimeEnvironment.getApplication() as IrRemoteApplication
+        val consumerIr = requireNotNull(app.getSystemService(ConsumerIrManager::class.java))
+        val irHardware = Shadow.extract<FakeConsumerIrManager>(consumerIr).apply {
+            resetTransmissions()
+            hasEmitter = true
+        }
+        try {
+            app.transmitterManager.refreshHardware()
+            app.transmitterManager.selectTransmitterType(TransmitterType.BUILT_IN)
+            val livingAc = RemoteProfile(
+                id = "ac_living_target",
+                name = "Living AC",
+                category = DeviceCategory.AC,
+                acProtocolId = 27,
+                acSettings = AcSettings(powerOn = true, temperature = 26)
+            )
+            val bedroomAc = RemoteProfile(
+                id = "ac_bedroom_target",
+                name = "Bedroom AC",
+                category = DeviceCategory.AC,
+                acProtocolId = 27,
+                acSettings = AcSettings(powerOn = true, temperature = 25)
+            )
+            val tvProfile = RemoteProfile(
+                id = "tv_target",
+                name = "Living TV",
+                category = DeviceCategory.TV,
+                buttons = listOf(
+                    RemoteButton("vol_up", "Volume +", iconName = "add", rawPattern = listOf(9000, 4500, 560)),
+                    RemoteButton("power", "Power", iconName = "power", rawPattern = listOf(9000, 4500, 560))
+                )
+            )
+            val livingTempUp = WidgetShortcut(livingAc.id, WidgetCommands.PREFIX + AcAction.TEMP_UP.name)
+            val bedroomTempUp = WidgetShortcut(bedroomAc.id, WidgetCommands.PREFIX + AcAction.TEMP_UP.name)
+            val tvVolUp = WidgetShortcut(tvProfile.id, "vol_up")
+            val tvPower = WidgetShortcut(tvProfile.id, "power")
+
+            app.repository.awaitLoaded()
+            app.repository.saveRemote(livingAc)
+            app.repository.saveRemote(bedroomAc)
+            app.repository.saveRemote(tvProfile)
+            app.widgets.awaitReady()
+            app.widgets.updateWidgetById = {}
+            app.widgets.updateAllWidgets = {}
+            app.widgets.save(31, WidgetConfiguration(WidgetKind.STATUS, livingAc.id, listOf(livingTempUp)))
+            app.widgets.save(32, WidgetConfiguration(WidgetKind.SINGLE, livingAc.id, listOf(livingTempUp)))
+            app.widgets.save(33, WidgetConfiguration(WidgetKind.STATUS, bedroomAc.id, listOf(bedroomTempUp)))
+            app.widgets.save(34, WidgetConfiguration(WidgetKind.SINGLE, tvProfile.id, listOf(tvVolUp)))
+            app.widgets.save(35, WidgetConfiguration(WidgetKind.STATUS, tvProfile.id, listOf(tvPower, tvVolUp)))
+            withTimeout(5_000) {
+                app.widgets.state.first {
+                    it.commands[livingAc.id]?.any { c -> c.id == livingTempUp.buttonId } == true &&
+                        it.commands[bedroomAc.id]?.any { c -> c.id == bedroomTempUp.buttonId } == true &&
+                        it.commands[tvProfile.id]?.any { c -> c.id == tvVolUp.buttonId } == true
+                }
+            }
+            delay(150)
+
+            val updatedWidgets = CopyOnWriteArrayList<Int>()
+            val updateAllCount = AtomicInteger(0)
+            app.widgets.updateWidgetById = { widgetId -> updatedWidgets += widgetId }
+            app.widgets.updateAllWidgets = { updateAllCount.incrementAndGet() }
+
+            // 1) Stateful AC update refreshes ONLY target widget 31 and sibling widget 32 bound to livingAc.
+            app.widgets.perform(31, livingTempUp)
+            delay(120)
+            assertEquals(1, irHardware.transmitCount)
+            assertEquals(27, app.repository.getRemote(livingAc.id)!!.acSettings.temperature)
+            assertEquals(setOf(31, 32), updatedWidgets.toSet())
+            assertEquals("Each visibly changed AC widget refreshes once without duplicate debounced IPC", 2, updatedWidgets.size)
+            assertEquals(0, updateAllCount.get())
+
+            // 2) First TV Volume+ tap updates only TV STATUS sibling (35: lastCommand null -> vol_up); repeat taps emit 0 IPC.
+            updatedWidgets.clear()
+            app.widgets.perform(34, tvVolUp)
+            delay(120)
+            assertEquals(listOf(35), updatedWidgets.toList())
+            assertEquals(0, updateAllCount.get())
+
+            updatedWidgets.clear()
+            app.widgets.perform(34, tvVolUp)
+            app.widgets.perform(34, tvVolUp)
+            delay(120)
+            assertEquals(emptyList<Int>(), updatedWidgets.toList())
+            assertEquals(0, updateAllCount.get())
+
+            // 3) Transmission failure refreshes ONLY target widget 34; recovery clears error on ONLY widget 34.
+            updatedWidgets.clear()
+            app.widgets.beforeCommandExecution = { _, _ -> throw IOException("transient emitter error") }
+            app.widgets.perform(34, tvVolUp)
+            delay(120)
+            assertTrue(app.widgets.feedback.value[34]?.error == true)
+            assertEquals(listOf(34), updatedWidgets.toList())
+            assertEquals(0, updateAllCount.get())
+
+            updatedWidgets.clear()
+            app.widgets.beforeCommandExecution = null
+            app.widgets.perform(34, tvVolUp)
+            delay(120)
+            assertNull(app.widgets.feedback.value[34])
+            assertEquals(listOf(34), updatedWidgets.toList())
+            assertEquals(0, updateAllCount.get())
+
+            // 4) Deleting tv_target invalidates and refreshes ONLY TV widgets 34 and 35 (not AC widgets 31-33).
+            updatedWidgets.clear()
+            app.repository.deleteRemote(tvProfile.id)
+            withTimeout(5_000) {
+                while (!updatedWidgets.containsAll(listOf(34, 35))) {
+                    delay(20)
+                }
+            }
+            delay(120)
+            assertEquals(setOf(34, 35), updatedWidgets.toSet())
+            assertEquals(0, updateAllCount.get())
+        } finally {
+            app.widgets.beforeCommandExecution = null
+            irHardware.resetTransmissions()
+            app.transmitterManager.release()
+            app.learnerManager.unregisterReceiver()
+            app.applicationScope.coroutineContext[Job]!!.cancelAndJoin()
         }
     }
 

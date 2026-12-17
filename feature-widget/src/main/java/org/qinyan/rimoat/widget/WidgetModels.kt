@@ -66,6 +66,16 @@ data class WidgetConfiguration(
     companion object { const val MAX_SHORTCUTS = 12 }
 }
 
+internal fun WidgetConfiguration.referencedRemoteIds(): Set<String> = when (kind) {
+    WidgetKind.PANEL -> buildSet {
+        shortcuts.forEach { if (it.remoteId.isNotBlank()) add(it.remoteId) }
+    }
+    WidgetKind.SINGLE, WidgetKind.STATUS -> buildSet {
+        if (remoteId.isNotBlank()) add(remoteId)
+        shortcuts.forEach { if (it.remoteId.isNotBlank()) add(it.remoteId) }
+    }
+}
+
 data class WidgetCommand(
     val id: String,
     val label: String,

@@ -383,8 +383,8 @@ class WidgetConvergenceTest {
             // 2) Rapid 5-tap burst on widget 52 executes at most 2 sends (active + 1 bounded slot, never 5).
             val busyEntered = CompletableDeferred<Unit>()
             val releaseBusy = CompletableDeferred<Unit>()
-            runtime.updateWidgetById = { widgetId ->
-                if (widgetId == 52 && runtime.feedback.value[52]?.busy == true && !busyEntered.isCompleted) {
+            runtime.beforeCommandExecution = { widgetId, _ ->
+                if (widgetId == 52 && !busyEntered.isCompleted) {
                     busyEntered.complete(Unit)
                     releaseBusy.await()
                 }
@@ -396,7 +396,7 @@ class WidgetConvergenceTest {
                 releaseBusy.complete(Unit)
                 active.await()
             }
-            runtime.updateWidgetById = {}
+            runtime.beforeCommandExecution = null
             assertEquals("Active send + 1 bounded follow-up slot = 2 total sends for the 5-tap burst", 4, irHardware.transmitCount)
             assertEquals("Press haptics fire only for actually executed sends", 4, pressHaptics.get())
 
@@ -479,8 +479,9 @@ class WidgetConvergenceTest {
             // Tap 1 fails (unconfirmed audio) -> buffered tap 2 must be discarded, not re-attempted.
             val busyEntered = CompletableDeferred<Unit>()
             val releaseBusy = CompletableDeferred<Unit>()
-            runtime.updateWidgetById = { widgetId ->
-                if (widgetId == 61 && runtime.feedback.value[61]?.busy == true && !busyEntered.isCompleted) {
+            runtime.updateWidgetById = {}
+            runtime.beforeCommandExecution = { widgetId, _ ->
+                if (widgetId == 61 && !busyEntered.isCompleted) {
                     busyEntered.complete(Unit)
                     releaseBusy.await()
                 }
@@ -492,6 +493,7 @@ class WidgetConvergenceTest {
                 releaseBusy.complete(Unit)
                 active.await()
             }
+            runtime.beforeCommandExecution = null
             assertEquals("Failed tap 1 must discard the buffered slot without firing a second attempt", 1, pressHaptics.get())
             assertEquals(0, FakeAudioTrackShadow.writeCount.get())
             assertEquals(R.string.audio_ir_confirmation_required, (runtime.feedback.value[61]?.text as? org.qinyan.rimoat.i18n.UiText.Resource)?.id)
@@ -499,8 +501,8 @@ class WidgetConvergenceTest {
             // Cancelled tap 1 -> buffered tap 2 must also be discarded cleanly.
             val cancelEntered = CompletableDeferred<Unit>()
             val neverRelease = CompletableDeferred<Unit>()
-            runtime.updateWidgetById = { widgetId ->
-                if (widgetId == 61 && runtime.feedback.value[61]?.busy == true && !cancelEntered.isCompleted) {
+            runtime.beforeCommandExecution = { widgetId, _ ->
+                if (widgetId == 61 && !cancelEntered.isCompleted) {
                     cancelEntered.complete(Unit)
                     neverRelease.await()
                 }
@@ -511,6 +513,7 @@ class WidgetConvergenceTest {
                 runtime.perform(61, shortcut)
                 active.cancelAndJoin()
             }
+            runtime.beforeCommandExecution = null
             assertEquals(2, pressHaptics.get())
             assertFalse(runtime.state.value.sending)
         } finally {
