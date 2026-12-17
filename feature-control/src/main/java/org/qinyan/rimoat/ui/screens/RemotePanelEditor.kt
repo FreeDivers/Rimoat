@@ -40,6 +40,7 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.School
+import androidx.compose.material.icons.rounded.SensorsOff
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.*
@@ -49,6 +50,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -158,7 +160,8 @@ fun RemotePanelEditor(
     onAddButton: ((label: String, semanticKey: ButtonKey?, onAdded: (RemoteButton) -> Unit) -> Unit)? = null,
     onRenameButton: ((buttonId: String, newLabel: String) -> Unit)? = null,
     onDeleteButton: ((buttonId: String) -> Unit)? = null,
-    onLearnButton: ((RemoteButton) -> Unit)? = null
+    onLearnButton: ((RemoteButton) -> Unit)? = null,
+    receiveCapability: ControlReceiveCapability = ControlReceiveCapability.Unmanaged
 ) {
     val motion = AppMotion.current
     var layout by rememberSaveable(profile.id, stateSaver = PanelLayoutSaver) {
@@ -191,6 +194,12 @@ fun RemotePanelEditor(
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
     val screenActive = isLifecycleResumed()
+    val learningHardwareReady = receiveCapability.isLearningHardwareReady
+    val disabledLearningFeedback = rememberControlLearningUnavailableFeedback(
+        receiveCapability = receiveCapability,
+        snackbarHostState = snackbarHostState,
+        active = screenActive
+    )
     val activeSaveError = saveAppError ?: saveError?.let { AppError.Resource(it) }
     LaunchedEffect(screenActive, activeSaveError) {
         if (screenActive) activeSaveError?.let { appError ->
@@ -390,19 +399,69 @@ fun RemotePanelEditor(
                                         verticalArrangement = Arrangement.spacedBy(Spacing.small)
                                     ) {
                                         if (onLearnButton != null) {
-                                            FilledTonalButton(
-                                                onClick = {
-                                                    newlyAddedButtonId = null
-                                                    onLearnButton(added)
-                                                },
-                                                shapes = ButtonDefaults.shapes(),
-                                                modifier = Modifier
-                                                    .heightIn(min = 48.dp)
-                                                    .testTag("panel_editor_added_learn")
+                                            val reasonActionLabel = stringResource(R.string.control_show_reason)
+                                            val disabledByHardware = !learningHardwareReady
+                                            val baseColors = ButtonDefaults.filledTonalButtonColors()
+                                            val learnColors = if (disabledByHardware) {
+                                                ButtonDefaults.filledTonalButtonColors(
+                                                    containerColor = baseColors.disabledContainerColor,
+                                                    contentColor = baseColors.disabledContentColor,
+                                                    disabledContainerColor = baseColors.disabledContainerColor,
+                                                    disabledContentColor = baseColors.disabledContentColor
+                                                )
+                                            } else {
+                                                baseColors
+                                            }
+                                            val restingShape = ButtonDefaults.filledTonalShape
+                                            val learnShapes = if (disabledByHardware) {
+                                                ButtonDefaults.shapes(shape = restingShape, pressedShape = restingShape)
+                                            } else {
+                                                ButtonDefaults.shapes()
+                                            }
+                                            val currentRipple = LocalRippleConfiguration.current
+                                            CompositionLocalProvider(
+                                                LocalRippleConfiguration provides if (disabledByHardware) null else currentRipple
                                             ) {
-                                                Icon(Icons.Rounded.School, contentDescription = null, modifier = Modifier.size(18.dp))
-                                                Spacer(Modifier.width(Spacing.compact))
-                                                Text(stringResource(R.string.panel_editor_action_learn_now))
+                                                FilledTonalButton(
+                                                    onClick = {
+                                                        if (learningHardwareReady) {
+                                                            newlyAddedButtonId = null
+                                                            onLearnButton(added)
+                                                        } else {
+                                                            disabledLearningFeedback.onDisabledTap()
+                                                        }
+                                                    },
+                                                    colors = learnColors,
+                                                    elevation = if (disabledByHardware) null else ButtonDefaults.filledTonalButtonElevation(),
+                                                    shapes = learnShapes,
+                                                    modifier = Modifier
+                                                        .heightIn(min = 48.dp)
+                                                        .testTag("panel_editor_added_learn")
+                                                        .then(
+                                                            if (disabledByHardware) {
+                                                                Modifier
+                                                                    .focusProperties { canFocus = false }
+                                                                    .semantics {
+                                                                        disabled()
+                                                                        customActions = listOf(
+                                                                            CustomAccessibilityAction(reasonActionLabel) {
+                                                                                disabledLearningFeedback.onShowReasonNow()
+                                                                            }
+                                                                        )
+                                                                    }
+                                                            } else {
+                                                                Modifier
+                                                            }
+                                                        )
+                                                ) {
+                                                    Icon(
+                                                        imageVector = if (learningHardwareReady) Icons.Rounded.School else Icons.Rounded.SensorsOff,
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                    Spacer(Modifier.width(Spacing.compact))
+                                                    Text(stringResource(R.string.panel_editor_action_learn_now))
+                                                }
                                             }
                                         }
                                     }
@@ -435,6 +494,8 @@ fun RemotePanelEditor(
                         onLearn = if (supportsTileActions && entryButton != null && onLearnButton != null) {
                             { onLearnButton(entryButton) }
                         } else null,
+                        learningHardwareReady = learningHardwareReady,
+                        disabledLearningFeedback = disabledLearningFeedback,
                         onRename = if (supportsTileActions && entryButton != null && onRenameButton != null) {
                             { renamingButtonId = entryButton.id }
                         } else null,
@@ -628,6 +689,8 @@ private fun PanelTile(
     modifier: Modifier = Modifier,
     gestures: Modifier = Modifier,
     onLearn: (() -> Unit)? = null,
+    learningHardwareReady: Boolean = true,
+    disabledLearningFeedback: ControlDisabledLearningFeedback? = null,
     onRename: (() -> Unit)? = null,
     onDelete: (() -> Unit)? = null
 ) {
@@ -733,17 +796,71 @@ private fun PanelTile(
                     ) {
                         menuItems.forEachIndexed { idx, action ->
                             when (action) {
-                                "learn" -> ExpressiveMenuItem(
-                                    onClick = {
-                                        menuExpanded = false
-                                        onLearn?.invoke()
-                                    },
-                                    text = { Text(stringResource(R.string.button_action_ir_learn)) },
-                                    index = idx,
-                                    count = menuItems.size,
-                                    leadingIcon = { Icon(Icons.Rounded.School, contentDescription = null) },
-                                    modifier = Modifier.testTag("panel_tile_action_learn_${entry.button.id}")
-                                )
+                                "learn" -> {
+                                    val reasonActionLabel = stringResource(R.string.control_show_reason)
+                                    val disabledTint = colors.onSurface.copy(alpha = 0.38f)
+                                    val learnMenuColors = if (learningHardwareReady) {
+                                        MenuDefaults.itemColors()
+                                    } else {
+                                        MenuDefaults.itemColors(
+                                            textColor = disabledTint,
+                                            leadingIconColor = disabledTint,
+                                            disabledTextColor = disabledTint,
+                                            disabledLeadingIconColor = disabledTint
+                                        )
+                                    }
+                                    val currentRipple = LocalRippleConfiguration.current
+                                    CompositionLocalProvider(
+                                        LocalRippleConfiguration provides if (learningHardwareReady) currentRipple else null
+                                    ) {
+                                        ExpressiveMenuItem(
+                                            onClick = {
+                                                if (learningHardwareReady) {
+                                                    menuExpanded = false
+                                                    onLearn?.invoke()
+                                                } else if (disabledLearningFeedback?.onDisabledTap() == true) {
+                                                    menuExpanded = false
+                                                }
+                                            },
+                                            text = { Text(stringResource(R.string.button_action_ir_learn)) },
+                                            enabled = learningHardwareReady || disabledLearningFeedback != null,
+                                            colors = learnMenuColors,
+                                            index = idx,
+                                            count = menuItems.size,
+                                            leadingIcon = {
+                                                Icon(
+                                                    imageVector = if (learningHardwareReady) {
+                                                        Icons.Rounded.School
+                                                    } else {
+                                                        Icons.Rounded.SensorsOff
+                                                    },
+                                                    contentDescription = null
+                                                )
+                                            },
+                                            modifier = Modifier
+                                                .testTag("panel_tile_action_learn_${entry.button.id}")
+                                                .focusProperties { canFocus = learningHardwareReady }
+                                                .then(
+                                                    if (!learningHardwareReady) {
+                                                        Modifier.semantics {
+                                                            disabled()
+                                                            if (disabledLearningFeedback != null) {
+                                                                customActions = listOf(
+                                                                    CustomAccessibilityAction(reasonActionLabel) {
+                                                                        val shown = disabledLearningFeedback.onShowReasonNow()
+                                                                        if (shown) menuExpanded = false
+                                                                        shown
+                                                                    }
+                                                                )
+                                                            }
+                                                        }
+                                                    } else {
+                                                        Modifier
+                                                    }
+                                                )
+                                        )
+                                    }
+                                }
                                 "rename" -> ExpressiveMenuItem(
                                     onClick = {
                                         menuExpanded = false

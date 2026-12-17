@@ -291,4 +291,143 @@ class VolumeKeyActionResolverTest {
             VolumeKeyActionResolver.resolve(tv, KeyEvent.KEYCODE_VOLUME_DOWN, Surface.ROTATION_180)
         )
     }
+
+    @Test
+    fun fallsBackToChannelButtonsWhenVolumeKeysAreAbsentOrUnlearned() {
+        val chUp = signalButton(id = "ch_up", key = ButtonKey.CHANNEL_UP)
+        val chDown = signalButton(id = "ch_down", key = ButtonKey.CHANNEL_DOWN)
+        val stbNoVolume = RemoteProfile(
+            id = "stb_ch_only",
+            name = "Set-Top Box",
+            category = DeviceCategory.TV,
+            applianceType = ApplianceType.SET_TOP_BOX,
+            buttons = listOf(
+                signalButton(id = "vol_up", key = ButtonKey.VOLUME_UP, withSignal = false),
+                signalButton(id = "vol_down", key = ButtonKey.VOLUME_DOWN, withSignal = false),
+                chUp,
+                chDown
+            )
+        )
+        assertEquals(
+            VolumeKeyAction.Button(chUp, isTemperature = false),
+            VolumeKeyActionResolver.resolve(stbNoVolume, VolumeKeyDirection.UP)
+        )
+        assertEquals(
+            VolumeKeyAction.Button(chDown, isTemperature = false),
+            VolumeKeyActionResolver.resolve(stbNoVolume, VolumeKeyDirection.DOWN)
+        )
+        assertEquals(
+            VolumeKeyAction.Button(chDown, isTemperature = false),
+            VolumeKeyActionResolver.resolve(stbNoVolume, KeyEvent.KEYCODE_VOLUME_UP, Surface.ROTATION_180)
+        )
+
+        // Legacy channel IDs resolve when key is null.
+        val legacyChUp = signalButton(id = "stb_channel_up", key = null)
+        val legacyChDown = signalButton(id = "stb_channel_down", key = null)
+        val legacyTv = RemoteProfile(
+            id = "tv_legacy_ch",
+            name = "Legacy TV",
+            category = DeviceCategory.TV,
+            buttons = listOf(legacyChUp, legacyChDown)
+        )
+        assertEquals(
+            VolumeKeyAction.Button(legacyChUp, isTemperature = false),
+            VolumeKeyActionResolver.resolve(legacyTv, VolumeKeyDirection.UP)
+        )
+        assertEquals(
+            VolumeKeyAction.Button(legacyChDown, isTemperature = false),
+            VolumeKeyActionResolver.resolve(legacyTv, VolumeKeyDirection.DOWN)
+        )
+    }
+
+    @Test
+    fun volumeKeysTakePriorityAndDoNotMixPartialVolumeWithChannelFallback() {
+        val volUp = signalButton(id = "vol_up", key = ButtonKey.VOLUME_UP)
+        val chUp = signalButton(id = "ch_up", key = ButtonKey.CHANNEL_UP)
+        val chDown = signalButton(id = "ch_down", key = ButtonKey.CHANNEL_DOWN)
+        val partialVolumeTv = RemoteProfile(
+            id = "tv_partial_vol",
+            name = "Partial Volume TV",
+            category = DeviceCategory.TV,
+            buttons = listOf(volUp, chUp, chDown)
+        )
+        assertEquals(
+            VolumeKeyAction.Button(volUp, isTemperature = false),
+            VolumeKeyActionResolver.resolve(partialVolumeTv, VolumeKeyDirection.UP)
+        )
+        assertNull(VolumeKeyActionResolver.resolve(partialVolumeTv, VolumeKeyDirection.DOWN))
+    }
+
+    @Test
+    fun fanAndAirPurifierFallBackToFanSpeedButtonsWhenVolumeIsAbsent() {
+        // Real catalog fans expose speed +/- via CONTINUOUS_UP / CONTINUOUS_DOWN.
+        val speedUp = signalButton(id = "fan_854", key = ButtonKey.CONTINUOUS_UP)
+        val speedDown = signalButton(id = "fan_855", key = ButtonKey.CONTINUOUS_DOWN)
+        val fan = RemoteProfile(
+            id = "fan_catalog",
+            name = "Floor Fan",
+            category = DeviceCategory.FAN,
+            applianceType = ApplianceType.FAN,
+            buttons = listOf(speedUp, speedDown)
+        )
+        assertEquals(
+            VolumeKeyAction.Button(speedUp, isTemperature = false),
+            VolumeKeyActionResolver.resolve(fan, VolumeKeyDirection.UP)
+        )
+        assertEquals(
+            VolumeKeyAction.Button(speedDown, isTemperature = false),
+            VolumeKeyActionResolver.resolve(fan, VolumeKeyDirection.DOWN)
+        )
+        assertEquals(
+            VolumeKeyAction.Button(speedDown, isTemperature = false),
+            VolumeKeyActionResolver.resolve(fan, KeyEvent.KEYCODE_VOLUME_UP, Surface.ROTATION_180)
+        )
+
+        // Air purifier with explicit directional speed IDs (including hyphenated and +/- suffixes).
+        val purifierUp = signalButton(id = "FanPower+", key = null)
+        val purifierDown = signalButton(id = "FanPower-", key = null)
+        val purifier = RemoteProfile(
+            id = "purifier_1",
+            name = "Air Purifier",
+            category = DeviceCategory.FAN,
+            applianceType = ApplianceType.AIR_PURIFIER,
+            buttons = listOf(purifierUp, purifierDown)
+        )
+        assertEquals(
+            VolumeKeyAction.Button(purifierUp, isTemperature = false),
+            VolumeKeyActionResolver.resolve(purifier, VolumeKeyDirection.UP)
+        )
+        assertEquals(
+            VolumeKeyAction.Button(purifierDown, isTemperature = false),
+            VolumeKeyActionResolver.resolve(purifier, VolumeKeyDirection.DOWN)
+        )
+
+        val hyphenUp = signalButton(id = "fan-up", key = ButtonKey.FAN_SPEED)
+        val hyphenDown = signalButton(id = "fan-down", key = ButtonKey.FAN_SPEED)
+        val customFan = RemoteProfile(
+            id = "custom_fan",
+            name = "Custom Fan",
+            category = DeviceCategory.CUSTOM,
+            buttons = listOf(hyphenUp, hyphenDown)
+        )
+        assertEquals(
+            VolumeKeyAction.Button(hyphenUp, isTemperature = false),
+            VolumeKeyActionResolver.resolve(customFan, VolumeKeyDirection.UP)
+        )
+        assertEquals(
+            VolumeKeyAction.Button(hyphenDown, isTemperature = false),
+            VolumeKeyActionResolver.resolve(customFan, VolumeKeyDirection.DOWN)
+        )
+
+        // Non-fan Light remote should not treat CONTINUOUS_UP/DOWN as fan speed.
+        val light = RemoteProfile(
+            id = "light_1",
+            name = "Ceiling Light",
+            category = DeviceCategory.CUSTOM,
+            applianceType = ApplianceType.LIGHT,
+            buttons = listOf(speedUp, speedDown)
+        )
+        assertNull(VolumeKeyActionResolver.resolve(light, VolumeKeyDirection.UP))
+        assertNull(VolumeKeyActionResolver.resolve(light, VolumeKeyDirection.DOWN))
+    }
 }

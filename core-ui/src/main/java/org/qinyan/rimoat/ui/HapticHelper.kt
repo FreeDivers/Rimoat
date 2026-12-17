@@ -10,18 +10,12 @@ import android.os.VibratorManager
 import android.provider.Settings
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.waitForUpOrCancellation
 
 /** One effect per feedback event; never stack Compose and vibrator APIs for the same event. */
 object HapticHelper {
@@ -150,7 +144,10 @@ class PressHapticFeedback(val modifier: Modifier, private val click: () -> Unit)
     operator fun invoke() = click()
 }
 
-/** Observe DOWN before scroll/tap disambiguation without consuming the gesture. */
+/**
+ * Delivers tactile feedback strictly when the control confirms dispatch, avoiding speculative
+ * pointer-down vibration on gestures later cancelled by container scrolling.
+ */
 @Composable
 fun rememberPressHaptic(source: MutableInteractionSource, enabled: Boolean, learning: Boolean = false): PressHapticFeedback {
     val context = LocalContext.current
@@ -158,23 +155,10 @@ fun rememberPressHaptic(source: MutableInteractionSource, enabled: Boolean, lear
     val active by rememberUpdatedState(enabled)
     val isLearning by rememberUpdatedState(learning)
     return remember(source, context, haptic) {
-        var delivered = false
         fun emit() {
             if (isLearning) HapticHelper.performSelection(haptic, context)
             else HapticHelper.performRemoteClick(haptic, context)
         }
-        val modifier = Modifier.pointerInput(source, context, haptic) {
-            awaitEachGesture {
-                awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                delivered = active
-                if (active) emit()
-                val up = waitForUpOrCancellation(PointerEventPass.Initial)
-                if (up != null) awaitPointerEvent(PointerEventPass.Final)
-                // Click handlers run in Main. Clear a held/repeated press afterwards,
-                // so a later keyboard/accessibility click still gets its own feedback.
-                delivered = false
-            }
-        }
-        PressHapticFeedback(modifier) { if (!delivered && active) emit(); delivered = false }
+        PressHapticFeedback(Modifier) { if (active) emit() }
     }
 }

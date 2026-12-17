@@ -3,34 +3,67 @@ package org.qinyan.rimoat.ui.screens
 import org.qinyan.rimoat.i18n.R
 import android.app.Application
 import android.content.Context
+import android.content.ContextWrapper
+import android.hardware.usb.UsbDevice
+import android.hardware.usb.UsbManager
+import android.os.Looper
+import android.os.ThrowingVibrator
+import android.os.ThrowingVibratorManager
+import android.os.VibrationAttributes
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.provider.Settings
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelStore
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.LosslessWebPImageIoFormat
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.captureRoboImage
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.ErrorCollector
 import org.junit.runner.RunWith
+import org.qinyan.rimoat.NavEntryTailSettlingTracker
 import org.qinyan.rimoat.data.*
+import org.qinyan.rimoat.hardware.ControllerTestUsbManagerShadow
 import org.qinyan.rimoat.hardware.IrSignal
+import org.qinyan.rimoat.hardware.IrTransmitterManager
+import org.qinyan.rimoat.hardware.learning.IrLearner
+import org.qinyan.rimoat.hardware.learning.IrLearnerManager
+import org.qinyan.rimoat.hardware.learning.LearnerType
+import org.qinyan.rimoat.hardware.learning.LearningState
+import org.qinyan.rimoat.hardware.learning.UsbDeviceFilter
 import org.qinyan.rimoat.i18n.AppStrings
 import org.qinyan.rimoat.testing.collectScreenshotDifference
+import org.qinyan.rimoat.ui.components.TOUCHPAD_BACK_TEST_TAG
 import org.qinyan.rimoat.ui.components.TOUCHPAD_TEST_TAG
 import org.qinyan.rimoat.ui.components.supportsTouchpad
 import org.qinyan.rimoat.ui.theme.IrRemoteTheme
 import org.qinyan.rimoat.ui.viewmodel.RemoteControlViewModel
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
+import org.robolectric.shadow.api.Shadow
+import org.robolectric.util.ReflectionHelpers
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "zh-rCN-w411dp-h891dp-mdpi", application = Application::class)
@@ -104,18 +137,28 @@ class RemoteTouchpadRoborazziTest {
         signals.filterIsInstance<IrSignal.Nec>().map { it.command }
 
     @Test
-    fun eligibilityMatchesTvAndProjectorWithDirectionsOnly() {
+    fun eligibilityMatchesAllAppliancesWithFourCardinalDirections() {
         assertTrue(tvProfile(category = DeviceCategory.TV, applianceType = ApplianceType.TV).supportsTouchpad())
         assertTrue(tvProfile(category = DeviceCategory.TV, applianceType = ApplianceType.SET_TOP_BOX).supportsTouchpad())
+        assertTrue(tvProfile(category = DeviceCategory.TV, applianceType = ApplianceType.IPTV).supportsTouchpad())
         assertTrue(tvProfile(category = DeviceCategory.TV, applianceType = ApplianceType.STREAMING_BOX).supportsTouchpad())
         assertTrue(tvProfile(category = DeviceCategory.PROJECTOR, applianceType = ApplianceType.PROJECTOR).supportsTouchpad())
+        assertTrue(tvProfile(category = DeviceCategory.AUDIO, applianceType = ApplianceType.AUDIO).supportsTouchpad())
+        assertTrue(tvProfile(category = DeviceCategory.AUDIO, applianceType = ApplianceType.DVD).supportsTouchpad())
+        assertTrue(tvProfile(category = DeviceCategory.CUSTOM, applianceType = ApplianceType.ROBOT_VACUUM).supportsTouchpad())
+        assertTrue(tvProfile(category = DeviceCategory.CUSTOM, applianceType = ApplianceType.CUSTOM).supportsTouchpad())
+        assertTrue(tvProfile(category = DeviceCategory.FAN, applianceType = ApplianceType.FAN).supportsTouchpad())
 
-        assertFalse(tvProfile(category = DeviceCategory.AUDIO, applianceType = ApplianceType.DVD).supportsTouchpad())
-        assertFalse(tvProfile(category = DeviceCategory.CUSTOM, applianceType = ApplianceType.CUSTOM).supportsTouchpad())
-        assertFalse(tvProfile(category = DeviceCategory.FAN, applianceType = ApplianceType.FAN).supportsTouchpad())
         assertFalse(
             RemoteProfile("tv_no_dpad", "极简电视", category = DeviceCategory.TV, buttons = listOf(
                 necKey("power", "电源", 0x01, ButtonKey.POWER, "power")
+            )).supportsTouchpad()
+        )
+        assertFalse(
+            RemoteProfile("amp_partial_dpad", "功放", category = DeviceCategory.AUDIO, applianceType = ApplianceType.AUDIO, buttons = listOf(
+                necKey("up", "上", 0x11, ButtonKey.UP),
+                necKey("down", "下", 0x12, ButtonKey.DOWN),
+                necKey("left", "左", 0x13, ButtonKey.LEFT)
             )).supportsTouchpad()
         )
     }
@@ -245,6 +288,16 @@ class RemoteTouchpadRoborazziTest {
             compose.waitForIdle()
             assertEquals(listOf(0x23), sentCommands(sent))
 
+            // One-hand thumb-reachable Back corner button meets >= 48dp touch target and sends Back without firing OK.
+            sent.clear()
+            val backCorner = compose.onNodeWithTag(TOUCHPAD_BACK_TEST_TAG).assertIsDisplayed()
+            val backCornerBounds = backCorner.fetchSemanticsNode().boundsInRoot
+            assertTrue("Touchpad Back button width must be >= 48dp", backCornerBounds.width >= 48f)
+            assertTrue("Touchpad Back button height must be >= 48dp", backCornerBounds.height >= 48f)
+            backCorner.performClick()
+            compose.waitForIdle()
+            assertEquals(listOf(0x16), sentCommands(sent))
+
             // TalkBack custom accessibility actions dispatch directions and back.
             sent.clear()
             val semantics = pad.fetchSemanticsNode().config
@@ -326,6 +379,7 @@ class RemoteTouchpadRoborazziTest {
             compose.waitForIdle()
             val pad = compose.onNodeWithTag(TOUCHPAD_TEST_TAG)
             pad.assertIsDisplayed()
+            compose.onAllNodesWithTag(TOUCHPAD_BACK_TEST_TAG).assertCountEquals(0)
             repeat(3) {
                 pad.performTouchInput {
                     down(0, Offset(center.x - 40f, center.y))
@@ -403,5 +457,329 @@ class RemoteTouchpadRoborazziTest {
             RuntimeEnvironment.setFontScale(1f)
             compose.runOnIdle { store.clear() }
         }
+    }
+
+    @Test
+    fun amplifierWithFourDirectionsSupportsOneHandTouchpadAndBackCorner() {
+        val sent = mutableListOf<IrSignal>()
+        val amp = tvProfile(
+            id = "amp_denon",
+            name = "客厅功放",
+            category = DeviceCategory.AUDIO,
+            applianceType = ApplianceType.AUDIO
+        )
+        val store = ViewModelStore()
+        val vm = RemoteControlViewModel(amp.id, initialProfile = amp, onTransmitSignal = { sent += it })
+            .also { store.put("remote", it) }
+        try {
+            compose.setContent {
+                IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                    RemoteControlScreen(vm, onBack = {})
+                }
+            }
+            compose.waitForIdle()
+            compose.onNodeWithContentDescription(app.getString(R.string.control_enter_touchpad))
+                .assertIsDisplayed()
+                .performClick()
+            compose.waitForIdle()
+
+            compose.onNodeWithTag(TOUCHPAD_TEST_TAG).assertIsDisplayed()
+            compose.onNodeWithTag(TOUCHPAD_BACK_TEST_TAG).assertIsDisplayed().performClick()
+            compose.onNodeWithTag(TOUCHPAD_TEST_TAG).performTouchInput { click(center) }
+            compose.waitForIdle()
+            assertEquals(listOf(0x16, 0x15), sentCommands(sent))
+            capture("touchpad_amplifier_portrait_active")
+        } finally {
+            compose.runOnIdle { store.clear() }
+        }
+    }
+
+    @Test
+    fun scrollableRemoteKeyDoesNotVibrateOnCancelledScrollAndAlignsHapticOneToOneWithTransmit() {
+        Settings.System.putInt(app.contentResolver, Settings.System.HAPTIC_FEEDBACK_ENABLED, 1)
+        val vibrator = object : ThrowingVibrator(throwOnVibrate = false) {
+            override fun areEffectsSupported(vararg effectIds: Int): IntArray =
+                IntArray(effectIds.size) { Vibrator.VIBRATION_EFFECT_SUPPORT_YES }
+            override fun vibrate(effect: VibrationEffect, attributes: VibrationAttributes) = vibrate(effect)
+        }
+        val manager = ThrowingVibratorManager(vibrator)
+        val hapticContext = object : ContextWrapper(app) {
+            override fun getApplicationContext(): Context = this
+            override fun getSystemService(name: String): Any? =
+                if (name == Context.VIBRATOR_MANAGER_SERVICE) manager else super.getSystemService(name)
+        }
+        val sent = mutableListOf<IrSignal>()
+        val profile = tvProfile(id = "tv_haptic_scroll", name = "书房电视")
+        val store = ViewModelStore()
+        val vm = RemoteControlViewModel(profile.id, initialProfile = profile, onTransmitSignal = { sent += it })
+            .also { store.put("remote", it) }
+        try {
+            compose.setContent {
+                CompositionLocalProvider(LocalContext provides hapticContext) {
+                    IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                        RemoteControlScreen(vm, onBack = {})
+                    }
+                }
+            }
+            compose.waitForIdle()
+            val powerKey = compose.onNodeWithContentDescription("电源").assertIsDisplayed()
+
+            // Pointer-down followed by vertical scroll / cancel must neither vibrate nor transmit.
+            powerKey.performTouchInput {
+                down(center)
+                moveBy(Offset(0f, -140f))
+                up()
+            }
+            compose.waitForIdle()
+            assertEquals("Cancelled scroll gesture must not emit false-positive haptic", 0, vibrator.vibrateEffectCallCount)
+            assertTrue("Cancelled scroll gesture must not transmit IR", sent.isEmpty())
+
+            // Clean tap vibrates once in strict 1:1 lockstep with actual IR transmit.
+            powerKey.performTouchInput { click(center) }
+            compose.waitForIdle()
+            assertEquals(1, vibrator.vibrateEffectCallCount)
+            assertEquals(listOf(0x01), sentCommands(sent))
+        } finally {
+            compose.runOnIdle { store.clear() }
+        }
+    }
+
+    @Test
+    @Config(
+        sdk = [35],
+        qualifiers = "zh-rCN-w411dp-h891dp-mdpi",
+        application = Application::class,
+        shadows = [ControllerTestUsbManagerShadow::class]
+    )
+    fun controlLearningGatesDisableEntriesShowReasonHintsAndAllowMidSessionExit() {
+        val usbManager = app.getSystemService(Context.USB_SERVICE) as UsbManager
+        val shadowUsb = Shadow.extract<ControllerTestUsbManagerShadow>(usbManager)
+        shadowUsb.reset()
+
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val availableFlow = MutableStateFlow(false)
+        val fakeBuiltIn = object : IrLearner {
+            override val type: LearnerType = LearnerType.HUAWEI_OEM
+            override val isAvailable: StateFlow<Boolean> = availableFlow
+            override val state: StateFlow<LearningState> = MutableStateFlow(LearningState.Idle)
+            override suspend fun startLearning(timeoutSeconds: Int): Result<IrSignal.Raw> =
+                Result.success(IrSignal.Raw(38000, intArrayOf(9000, 4500, 560, 560)))
+            override fun cancel() {}
+        }
+        val tx = IrTransmitterManager(app, scope)
+        val rx = IrLearnerManager(app, scope) { fakeBuiltIn }
+        val base = tvProfile(id = "tv_gate", name = "客厅电视")
+        val seeded = base.copy(
+            buttons = base.buttons.map { btn ->
+                if (btn.key == ButtonKey.HOME) {
+                    btn.copy(
+                        matchConclusion = ButtonMatchConclusion(
+                            functionId = ButtonKey.HOME.name,
+                            signalVersion = base.signalVersionFor(btn),
+                            outcome = MatchConclusionOutcome.INVALID,
+                            provenance = MatchConclusionProvenance.USER_CONFIRMED
+                        )
+                    )
+                } else btn
+            }
+        )
+        val store = ViewModelStore()
+        val vm = RemoteControlViewModel(
+            remoteId = seeded.id,
+            transmitterManager = tx,
+            learnerManager = rx,
+            initialProfile = seeded
+        ).also { store.put("remote", it) }
+
+        val reasonActionLabel = app.getString(R.string.control_show_reason)
+        val hasReasonAction = SemanticsMatcher("has unavailable reason action") { node ->
+            node.config.getOrElseNullable(SemanticsActions.CustomActions) { null }
+                ?.any { it.label == reasonActionLabel } == true
+        }
+        val noReceiverMsg = app.getString(R.string.home_learn_unavailable_no_receiver)
+        val usbPermMsg = app.getString(R.string.home_learn_unavailable_usb_permission_required)
+
+        try {
+            compose.setContent {
+                IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                    RemoteControlScreen(vm, onBack = {})
+                }
+            }
+            compose.waitUntil(5_000) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                vm.receiveCapability.value == ControlReceiveCapability.DemoNoHardware
+            }
+            compose.waitForIdle()
+
+            // 1. Top bar learning toggle disabled -> 1st & 2nd taps quiet -> 3rd tap shows no-receiver Snackbar.
+            val topToggle = compose.onNodeWithTag("control_learning_toggle")
+                .assertIsDisplayed()
+                .assertIsNotEnabled()
+                .assert(hasReasonAction)
+
+            topToggle.performClick()
+            compose.waitForIdle()
+            compose.onAllNodesWithText(noReceiverMsg).assertCountEquals(0)
+
+            topToggle.performClick()
+            compose.waitForIdle()
+            compose.onAllNodesWithText(noReceiverMsg).assertCountEquals(0)
+
+            topToggle.performClick()
+            compose.waitUntil(5_000) {
+                compose.onAllNodesWithText(noReceiverMsg).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.waitForIdle()
+            assertFalse(vm.isLearningMode.value)
+            compose.onNodeWithText(noReceiverMsg).assertIsDisplayed()
+            capture("control_learning_gate_no_receiver")
+            compose.onNodeWithContentDescription(app.getString(R.string.control_dismiss_message)).performClick()
+            compose.waitForIdle()
+
+            // 2. Match Conclusions -> Key Action Dialog "Learn this key" is disabled & custom action shows Snackbar.
+            compose.onNodeWithContentDescription(app.getString(R.string.control_more_options)).performClick()
+            compose.waitForIdle()
+            compose.onNodeWithText(app.getString(R.string.match_control_menu_status)).performClick()
+            compose.waitUntil(5_000) {
+                compose.onAllNodesWithTag("match_row_home").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("match_row_home").performClick()
+            compose.waitUntil(5_000) {
+                compose.onAllNodesWithTag("match_key_learn_button").fetchSemanticsNodes().isNotEmpty()
+            }
+            val matchLearnNode = compose.onNodeWithTag("match_key_learn_button")
+                .assertIsDisplayed()
+                .assertIsNotEnabled()
+                .assert(hasReasonAction)
+                .fetchSemanticsNode()
+            val matchReasonAction = matchLearnNode.config[SemanticsActions.CustomActions]
+                .first { it.label == reasonActionLabel }
+            compose.runOnIdle { assertTrue(matchReasonAction.action()) }
+            compose.waitUntil(5_000) {
+                compose.onAllNodesWithText(noReceiverMsg).fetchSemanticsNodes().isNotEmpty()
+            }
+            assertNull(vm.learningDialogButton.value)
+            compose.onNodeWithContentDescription(app.getString(R.string.control_dismiss_message)).performClick()
+            compose.waitForIdle()
+
+            // 3. Layout Editor tile menu "Learn Key" is disabled & 3 taps show Snackbar.
+            compose.onNodeWithContentDescription(app.getString(R.string.control_more_options)).performClick()
+            compose.waitForIdle()
+            compose.onNodeWithText(app.getString(R.string.control_edit_panel)).performClick()
+            compose.waitUntil(5_000) {
+                compose.onAllNodesWithTag("panel_tile_menu_home").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("panel_tile_menu_home").performClick()
+            compose.waitForIdle()
+            val tileLearn = compose.onNodeWithTag("panel_tile_action_learn_home")
+                .assertIsDisplayed()
+                .assertIsNotEnabled()
+                .assert(hasReasonAction)
+            repeat(3) {
+                tileLearn.performClick()
+                compose.waitForIdle()
+            }
+            compose.waitUntil(5_000) {
+                compose.onAllNodesWithText(noReceiverMsg).fetchSemanticsNodes().isNotEmpty()
+            }
+            assertNull(vm.learningDialogButton.value)
+            compose.onNodeWithContentDescription(app.getString(R.string.screen_back)).performClick()
+            compose.waitUntil(5_000) {
+                compose.onAllNodesWithTag("control_learning_toggle").fetchSemanticsNodes().isNotEmpty()
+            }
+
+            // 4. Attach USB receiver awaiting authorization -> TalkBack action shows USB-permission reason.
+            val tiqiaa = Shadow.newInstanceOf(UsbDevice::class.java).also { dev ->
+                ReflectionHelpers.setField(dev, "mName", "/dev/bus/usb/001/007")
+                ReflectionHelpers.setField(dev, "mVendorId", UsbDeviceFilter.TIQIAA_VID_SILABS)
+                ReflectionHelpers.setField(dev, "mProductId", UsbDeviceFilter.TIQIAA_PID)
+                ReflectionHelpers.setField(dev, "mProductName", "Tiqiaa IR")
+            }
+            shadowUsb.devices[tiqiaa.deviceName] = tiqiaa
+            shadowUsb.permissions[tiqiaa.deviceName] = false
+            runBlocking { tx.refreshHardware() }
+            rx.scanUsbDevices()
+            compose.waitUntil(5_000) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                vm.receiveCapability.value == ControlReceiveCapability.UsbPermissionRequired
+            }
+            compose.waitForIdle()
+            val usbToggleNode = compose.onNodeWithTag("control_learning_toggle")
+                .assertIsNotEnabled()
+                .assert(hasReasonAction)
+                .fetchSemanticsNode()
+            val usbReasonAction = usbToggleNode.config[SemanticsActions.CustomActions]
+                .first { it.label == reasonActionLabel }
+            compose.runOnIdle { assertTrue(usbReasonAction.action()) }
+            compose.waitUntil(5_000) {
+                compose.onAllNodesWithText(usbPermMsg).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText(usbPermMsg).assertIsDisplayed()
+            compose.onNodeWithContentDescription(app.getString(R.string.control_dismiss_message)).performClick()
+            compose.waitForIdle()
+
+            // 5. Receiver ready -> enter learning mode -> unplug mid-session -> toggle stays enabled to EXIT.
+            shadowUsb.reset()
+            availableFlow.value = true
+            compose.waitUntil(5_000) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                vm.receiveCapability.value.isLearningHardwareReady
+            }
+            compose.waitForIdle()
+            compose.onNodeWithTag("control_learning_toggle").assertIsEnabled().performClick()
+            compose.waitForIdle()
+            assertTrue(vm.isLearningMode.value)
+
+            availableFlow.value = false
+            compose.waitUntil(5_000) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                !vm.receiveCapability.value.isLearningHardwareReady
+            }
+            compose.waitForIdle()
+            // Still enabled while isLearningMode == true so the user can exit learning mode cleanly!
+            compose.onNodeWithTag("control_learning_toggle").assertIsEnabled().performClick()
+            compose.waitForIdle()
+            assertFalse(vm.isLearningMode.value)
+            compose.onNodeWithTag("control_learning_toggle").assertIsNotEnabled()
+        } finally {
+            shadowUsb.reset()
+            tx.release()
+            rx.unregisterReceiver()
+            compose.runOnIdle { store.clear() }
+            runBlocking { scope.coroutineContext[Job]?.cancelAndJoin() }
+        }
+    }
+
+    @Test
+    fun navEntryTailSettlingTrackerUnlocksEnteringTailAndBlocksExitingOrPaused() {
+        val tracker = NavEntryTailSettlingTracker(settleThresholdPx = 12f)
+
+        // Entering STARTED screen starts displaced off-screen -> blocked while visibly sliding.
+        assertFalse(tracker.onLifecycleState(Lifecycle.State.STARTED, hostResumed = true))
+        assertFalse(tracker.onPositionInRoot(Lifecycle.State.STARTED, hostResumed = true, offsetX = 400f, offsetY = 0f))
+        assertFalse(tracker.onPositionInRoot(Lifecycle.State.STARTED, hostResumed = true, offsetX = 25f, offsetY = 0f))
+
+        // Arrives within sub-threshold tail window -> unlocks immediately before spring finishes!
+        assertTrue(tracker.onPositionInRoot(Lifecycle.State.STARTED, hostResumed = true, offsetX = 6f, offsetY = 0f))
+        assertTrue(tracker.isEnteringTailSettled)
+        assertTrue(tracker.onLifecycleState(Lifecycle.State.STARTED, hostResumed = true))
+
+        // Host Activity pauses mid-tail -> immediately re-blocks.
+        assertFalse(tracker.onLifecycleState(Lifecycle.State.STARTED, hostResumed = false))
+        assertFalse(tracker.isEnteringTailSettled)
+
+        // Transition completes -> RESUMED is interactive.
+        assertTrue(tracker.onLifecycleState(Lifecycle.State.RESUMED, hostResumed = true))
+
+        // Exiting transition (RESUMED -> STARTED at x=0) must remain strictly blocked.
+        assertFalse(tracker.onLifecycleState(Lifecycle.State.STARTED, hostResumed = true))
+        assertFalse(tracker.onPositionInRoot(Lifecycle.State.STARTED, hostResumed = true, offsetX = 0f, offsetY = 0f))
+        assertFalse(tracker.onPositionInRoot(Lifecycle.State.STARTED, hostResumed = true, offsetX = 2f, offsetY = 0f))
+
+        // Backgrounded (CREATED) resets state so a later pop-back re-entry can unlock at its tail too.
+        assertFalse(tracker.onLifecycleState(Lifecycle.State.CREATED, hostResumed = true))
+        assertFalse(tracker.onLifecycleState(Lifecycle.State.STARTED, hostResumed = true))
+        assertFalse(tracker.onPositionInRoot(Lifecycle.State.STARTED, hostResumed = true, offsetX = -100f, offsetY = 0f))
+        assertTrue(tracker.onPositionInRoot(Lifecycle.State.STARTED, hostResumed = true, offsetX = -3f, offsetY = 0f))
     }
 }

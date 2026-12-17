@@ -15,7 +15,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.qinyan.rimoat.ui.HapticHelper
-import org.qinyan.rimoat.ui.rememberPressHaptic
 
 class RemoteKeyController(
     val hapticModifier: Modifier,
@@ -64,12 +63,14 @@ fun rememberRemoteKeyController(
     val gesture = remember(interactionSource) { RemoteKeyGesture() }
     val haptic = LocalHapticFeedback.current
     val context = LocalContext.current
-    val clickHaptic = rememberPressHaptic(interactionSource, enabled && resumed, learning)
-    val latestClickHaptic by rememberUpdatedState(clickHaptic)
     val longPressTimeout = LocalViewConfiguration.current.longPressTimeoutMillis
     val canInteract = { lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) }
     val canHold = { canInteract() && latestEnabled && !latestLearning && latestRepeat != null }
     val canRepeat = { canHold() && !latestThrottleRepeat }
+    val emitClickHaptic: () -> Unit = {
+        if (latestLearning) HapticHelper.performSelection(haptic, context)
+        else HapticHelper.performRemoteClick(haptic, context)
+    }
     val repeatAction: () -> Unit = {
         HapticHelper.performSelection(haptic, context)
         latestRepeat?.invoke()
@@ -167,13 +168,13 @@ fun rememberRemoteKeyController(
         if (!canInteract()) false
         else if (!latestEnabled) diagnose(false)
         else {
-            latestClickHaptic()
+            emitClickHaptic()
             latestClick()
             true
         }
     }
     return RemoteKeyController(
-        hapticModifier = clickHaptic.modifier,
+        hapticModifier = Modifier,
         click = {
             gesture.job?.cancel()
             if (!gesture.consumed) semanticsClick()

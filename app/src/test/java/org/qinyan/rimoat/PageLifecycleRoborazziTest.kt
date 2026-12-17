@@ -60,7 +60,11 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.qinyan.rimoat.data.RemoteProfile
+import org.qinyan.rimoat.data.ThemePreferences
 import org.qinyan.rimoat.data.db.IrBrand
+import org.qinyan.rimoat.hardware.IrSignal
+import org.qinyan.rimoat.hardware.learning.LearnerType
+import org.qinyan.rimoat.testing.attachTestReceiver
 import org.qinyan.rimoat.ui.PressHapticFeedback
 import org.qinyan.rimoat.ui.rememberPressHaptic
 import org.qinyan.rimoat.ui.components.AppSnackbarHost
@@ -175,7 +179,7 @@ class PageLifecycleRoborazziTest {
             assertSame(original.modifier, feedback.modifier)
             compose.onNodeWithTag("haptic").performTouchInput { down(center) }
             compose.runOnIdle {
-                assertEquals(1, vibrator.vibrateEffectCallCount)
+                assertEquals(0, vibrator.vibrateEffectCallCount)
                 assertEquals(0, clicks)
             }
             compose.onNodeWithTag("haptic").performTouchInput { up() }
@@ -189,9 +193,13 @@ class PageLifecycleRoborazziTest {
                 assertEquals(2, clicks)
             }
             compose.onNodeWithTag("haptic").performTouchInput { down(center); cancel() }
+            compose.runOnIdle {
+                assertEquals(2, vibrator.vibrateEffectCallCount)
+                assertEquals(2, clicks)
+            }
             compose.onNodeWithTag("haptic").performClick()
             compose.runOnIdle {
-                assertEquals(4, vibrator.vibrateEffectCallCount)
+                assertEquals(3, vibrator.vibrateEffectCallCount)
                 assertEquals(3, clicks)
                 enabled.value = false
             }
@@ -199,12 +207,12 @@ class PageLifecycleRoborazziTest {
             compose.runOnIdle {
                 assertSame(original, feedback)
                 original()
-                assertEquals(4, vibrator.vibrateEffectCallCount)
+                assertEquals(3, vibrator.vibrateEffectCallCount)
                 enabled.value = true
             }
             compose.waitForIdle()
             compose.onNodeWithTag("haptic").performClick()
-            compose.runOnIdle { assertEquals(5, vibrator.vibrateEffectCallCount) }
+            compose.runOnIdle { assertEquals(4, vibrator.vibrateEffectCallCount) }
         }
     }
 
@@ -253,22 +261,36 @@ class PageLifecycleRoborazziTest {
     }
 
     @Test fun systemBackLeavesWizardAndRemovesDraft() {
-        launch("list").use { scenario ->
-            awaitText(R.string.home_action_learn_remote)
-            compose.onNodeWithText(app.getString(R.string.home_action_learn_remote)).performClick()
-            awaitText(R.string.screen_category_tv)
-            compose.onNodeWithText(app.getString(R.string.screen_category_tv)).performClick()
-            val drafts = app.filesDir.resolve("wizard-drafts")
-            compose.waitUntil(10_000) { drafts.listFiles()?.any { it.extension == "json" } == true }
-            capture("page_lifecycle_wizard_before_back")
+        val themePrefs = ThemePreferences(app)
+        val previousSuppressRotation = themePrefs.suppressRotationPrompt.value
+        themePrefs.setSuppressRotationPrompt(true)
+        try {
+            launch("list").use { scenario ->
+                awaitText(R.string.home_action_learn_remote)
+                compose.waitUntil(10_000) { app.learnerManager.isInitialCheckComplete.value }
+                app.learnerManager.attachTestReceiver(IrSignal.Raw(38000, intArrayOf(9000, 4500, 560, 560)))
+                compose.waitUntil(10_000) {
+                    app.learnerManager.learnerType.value == LearnerType.USB_TIQIAA &&
+                        app.learnerManager.isAvailable.value
+                }
+                compose.waitForIdle()
+                compose.onNodeWithText(app.getString(R.string.home_action_learn_remote)).performClick()
+                awaitText(R.string.screen_category_tv)
+                compose.onNodeWithText(app.getString(R.string.screen_category_tv)).performClick()
+                val drafts = app.filesDir.resolve("wizard-drafts")
+                compose.waitUntil(10_000) { drafts.listFiles()?.any { it.extension == "json" } == true }
+                capture("page_lifecycle_wizard_before_back")
 
-            // First back returns from LEARNING to SETUP; second back exits the wizard and removes the draft.
-            scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
-            awaitText(R.string.screen_category_tv)
-            scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
-            awaitText(R.string.screen_no_saved_remotes)
-            compose.waitUntil(10_000) { drafts.listFiles().orEmpty().none { it.extension == "json" } }
-            capture("page_lifecycle_wizard_after_back")
+                // First back returns from LEARNING to SETUP; second back exits the wizard and removes the draft.
+                scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+                awaitText(R.string.screen_category_tv)
+                scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+                awaitText(R.string.screen_no_saved_remotes)
+                compose.waitUntil(10_000) { drafts.listFiles().orEmpty().none { it.extension == "json" } }
+                capture("page_lifecycle_wizard_after_back")
+            }
+        } finally {
+            themePrefs.setSuppressRotationPrompt(previousSuppressRotation)
         }
     }
 
@@ -344,45 +366,59 @@ class PageLifecycleRoborazziTest {
     @Test fun widgetIntentDuringWizardPromptsAndPreservesDraftWhenCancelled() {
         val profile = RemoteProfile(id = "fixture-remote", name = "Living room TV")
         runBlocking { app.repository.awaitLoaded(); app.repository.saveRemote(profile) }
-        launch("list").use { scenario ->
-            awaitText(R.string.screen_search_short)
-            compose.onNodeWithContentDescription(app.getString(R.string.screen_add_remote)).performClick()
-            awaitText(R.string.home_action_learn_remote)
-            compose.onNodeWithText(app.getString(R.string.home_action_learn_remote)).performClick()
-            awaitText(R.string.screen_category_tv)
-            compose.onNodeWithText(app.getString(R.string.screen_category_tv)).performClick()
-            val drafts = app.filesDir.resolve("wizard-drafts")
-            compose.waitUntil(10_000) { drafts.listFiles()?.any { it.extension == "json" } == true }
+        val themePrefs = ThemePreferences(app)
+        val previousSuppressRotation = themePrefs.suppressRotationPrompt.value
+        themePrefs.setSuppressRotationPrompt(true)
+        try {
+            launch("list").use { scenario ->
+                awaitText(R.string.screen_search_short)
+                compose.waitUntil(10_000) { app.learnerManager.isInitialCheckComplete.value }
+                app.learnerManager.attachTestReceiver(IrSignal.Raw(38000, intArrayOf(9000, 4500, 560, 560)))
+                compose.waitUntil(10_000) {
+                    app.learnerManager.learnerType.value == LearnerType.USB_TIQIAA &&
+                        app.learnerManager.isAvailable.value
+                }
+                compose.waitForIdle()
+                compose.onNodeWithContentDescription(app.getString(R.string.screen_add_remote)).performClick()
+                awaitText(R.string.home_action_learn_remote)
+                compose.onNodeWithText(app.getString(R.string.home_action_learn_remote)).performClick()
+                awaitText(R.string.screen_category_tv)
+                compose.onNodeWithText(app.getString(R.string.screen_category_tv)).performClick()
+                val drafts = app.filesDir.resolve("wizard-drafts")
+                compose.waitUntil(10_000) { drafts.listFiles()?.any { it.extension == "json" } == true }
 
-            val widgetIntent = Intent(app, MainActivity::class.java).apply {
-                action = "org.qinyan.rimoat.OPEN_WIDGET"
-                putExtra("widget_destination", "remote")
-                putExtra("widget_remote_id", profile.id)
-            }
-            val dispatchNewIntent = MainActivity::class.java.getDeclaredMethod("onNewIntent", Intent::class.java)
-                .apply { isAccessible = true }
-            scenario.onActivity { dispatchNewIntent.invoke(it, widgetIntent) }
-            awaitText(R.string.screen_leave_learning_title)
-            capture("page_lifecycle_wizard_leave_dialog", dialog = true)
+                val widgetIntent = Intent(app, MainActivity::class.java).apply {
+                    action = "org.qinyan.rimoat.OPEN_WIDGET"
+                    putExtra("widget_destination", "remote")
+                    putExtra("widget_remote_id", profile.id)
+                }
+                val dispatchNewIntent = MainActivity::class.java.getDeclaredMethod("onNewIntent", Intent::class.java)
+                    .apply { isAccessible = true }
+                scenario.onActivity { dispatchNewIntent.invoke(it, widgetIntent) }
+                awaitText(R.string.screen_leave_learning_title)
+                capture("page_lifecycle_wizard_leave_dialog", dialog = true)
 
-            // Cancelling preserves the draft and stays on the wizard.
-            compose.onNodeWithText(app.getString(R.string.screen_continue_learning)).performClick()
-            compose.waitUntil(10_000) {
-                compose.onAllNodesWithText(app.getString(R.string.screen_leave_learning_title)).fetchSemanticsNodes().isEmpty()
-            }
-            assertTrue(drafts.listFiles()?.any { it.extension == "json" } == true)
-            capture("page_lifecycle_wizard_stay_after_cancel")
+                // Cancelling preserves the draft and stays on the wizard.
+                compose.onNodeWithText(app.getString(R.string.screen_continue_learning)).performClick()
+                compose.waitUntil(10_000) {
+                    compose.onAllNodesWithText(app.getString(R.string.screen_leave_learning_title)).fetchSemanticsNodes().isEmpty()
+                }
+                assertTrue(drafts.listFiles()?.any { it.extension == "json" } == true)
+                capture("page_lifecycle_wizard_stay_after_cancel")
 
-            // Confirming discards the draft and switches to the widget destination.
-            scenario.onActivity { dispatchNewIntent.invoke(it, widgetIntent) }
-            awaitText(R.string.screen_discard_and_switch)
-            compose.onNodeWithText(app.getString(R.string.screen_discard_and_switch)).performClick()
-            compose.waitUntil(10_000) {
-                compose.onAllNodesWithText(profile.name).fetchSemanticsNodes().isNotEmpty() &&
-                    drafts.listFiles().orEmpty().none { it.extension == "json" }
+                // Confirming discards the draft and switches to the widget destination.
+                scenario.onActivity { dispatchNewIntent.invoke(it, widgetIntent) }
+                awaitText(R.string.screen_discard_and_switch)
+                compose.onNodeWithText(app.getString(R.string.screen_discard_and_switch)).performClick()
+                compose.waitUntil(10_000) {
+                    compose.onAllNodesWithText(profile.name).fetchSemanticsNodes().isNotEmpty() &&
+                        drafts.listFiles().orEmpty().none { it.extension == "json" }
+                }
+                compose.onNodeWithText(profile.name).assertIsDisplayed()
+                capture("page_lifecycle_wizard_switched_after_confirm")
             }
-            compose.onNodeWithText(profile.name).assertIsDisplayed()
-            capture("page_lifecycle_wizard_switched_after_confirm")
+        } finally {
+            themePrefs.setSuppressRotationPrompt(previousSuppressRotation)
         }
     }
 }

@@ -5,15 +5,18 @@ import androidx.lifecycle.viewModelScope
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -39,7 +42,9 @@ import org.qinyan.rimoat.hardware.TransmissionReceipt
 import org.qinyan.rimoat.hardware.TransmitLog
 import org.qinyan.rimoat.hardware.TransmitterType
 import org.qinyan.rimoat.hardware.learning.IrLearnerManager
+import org.qinyan.rimoat.hardware.learning.LearnerHardwareState
 import org.qinyan.rimoat.hardware.learning.LearnerType
+import org.qinyan.rimoat.hardware.serial.SerialIrSettings
 import org.qinyan.rimoat.i18n.AppError
 import org.qinyan.rimoat.i18n.ErrorAction
 import org.qinyan.rimoat.i18n.R
@@ -47,6 +52,8 @@ import org.qinyan.rimoat.i18n.UiText
 import org.qinyan.rimoat.i18n.UiTextException
 import org.qinyan.rimoat.i18n.toAppError
 import org.qinyan.rimoat.i18n.wrapped
+import org.qinyan.rimoat.ui.screens.ControlReceiveCapability
+import org.qinyan.rimoat.ui.screens.resolveControlReceiveCapability
 
 class RemoteControlViewModel(
     val remoteId: String,
@@ -91,6 +98,54 @@ class RemoteControlViewModel(
         ?: MutableStateFlow(false).asStateFlow()
     val isLearnerForceMock: StateFlow<Boolean> = learnerManager?.forceMockMode
         ?: MutableStateFlow(false).asStateFlow()
+
+    private fun computeReceiveCapability(): ControlReceiveCapability {
+        val learner = learnerManager
+        val transmitter = transmitterManager
+        return resolveControlReceiveCapability(
+            hasLearnerManager = learner != null,
+            hasTransmitterManager = transmitter != null,
+            learnerCheckComplete = learner?.isInitialCheckComplete?.value
+                ?: transmitter?.isInitialCheckComplete?.value
+                ?: true,
+            learnerType = learner?.learnerType?.value ?: LearnerType.NONE,
+            isLearnerAvailable = learner?.isAvailable?.value ?: false,
+            learnerForceMock = learner?.forceMockMode?.value ?: false,
+            learnerHardwareState = learner?.hardwareState?.value ?: LearnerHardwareState.Unavailable,
+            availableTransmitterTypes = transmitter?.availableTransmitters?.value
+                ?.mapTo(mutableSetOf()) { it.type }
+                .orEmpty(),
+            usbDevices = transmitter?.usbDevices?.value.orEmpty(),
+            serialSettings = transmitter?.serialSettings?.value ?: SerialIrSettings(),
+            serialSettingsLoaded = transmitter?.serialSettingsLoaded?.value ?: false
+        )
+    }
+
+    val receiveCapability: StateFlow<ControlReceiveCapability> = run {
+        val flows = buildList<Flow<*>> {
+            learnerManager?.let {
+                add(it.isInitialCheckComplete)
+                add(it.learnerType)
+                add(it.isAvailable)
+                add(it.forceMockMode)
+                add(it.hardwareState)
+            }
+            transmitterManager?.let {
+                add(it.isInitialCheckComplete)
+                add(it.availableTransmitters)
+                add(it.usbDevices)
+                add(it.serialSettings)
+                add(it.serialSettingsLoaded)
+            }
+        }
+        if (flows.isEmpty()) {
+            MutableStateFlow<ControlReceiveCapability>(ControlReceiveCapability.Unmanaged).asStateFlow()
+        } else {
+            combine(flows) { computeReceiveCapability() }
+                .distinctUntilChanged()
+                .stateIn(viewModelScope, SharingStarted.Eagerly, computeReceiveCapability())
+        }
+    }
 
     private val activeExecutor: RemoteCommandExecutor = commandExecutor
         ?: if (repository != null) {
@@ -426,6 +481,13 @@ class RemoteControlViewModel(
         viewModelScope.launch {
             runCatching { activeExecutor.journal.load() }
             refreshAcState()
+        }
+        if (learnerManager != null && transmitterManager != null) {
+            viewModelScope.launch(Dispatchers.IO) {
+                transmitterManager.usbDevices.drop(1).collect {
+                    learnerManager.scanUsbDevices()
+                }
+            }
         }
         viewModelScope.launch {
             transmitterManager?.lastTransmitLog?.collect { log ->

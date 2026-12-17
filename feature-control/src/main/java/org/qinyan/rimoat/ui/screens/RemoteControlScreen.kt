@@ -95,6 +95,7 @@ fun RemoteControlScreen(
         val remote by viewModel.remoteProfile.collectAsStateWithLifecycle()
         val available by viewModel.availableAcActions.collectAsStateWithLifecycle()
         val panelSaveError by viewModel.panelSaveError.collectAsStateWithLifecycle()
+        val receiveCapability by viewModel.receiveCapability.collectAsStateWithLifecycle()
         var showEditor by androidx.compose.runtime.saveable.rememberSaveable(viewModel.remoteId) { mutableStateOf(false) }
         var visitRecorded by androidx.compose.runtime.saveable.rememberSaveable(viewModel.remoteId) { mutableStateOf(false) }
         val editing = showEditor && remote != null
@@ -140,7 +141,8 @@ fun RemoteControlScreen(
                                 showEditor = false
                                 viewModel.startLearningButton(button)
                             }
-                        } else null
+                        } else null,
+                        receiveCapability = receiveCapability
                     )
                 }
             } else {
@@ -210,7 +212,14 @@ private fun RemoteControlContent(
     val panelSaveAppError by viewModel.panelSaveAppError.collectAsStateWithLifecycle()
     val learningError by viewModel.learningError.collectAsStateWithLifecycle()
     val isSavingButton by viewModel.isSavingButton.collectAsStateWithLifecycle()
+    val receiveCapability by viewModel.receiveCapability.collectAsStateWithLifecycle()
+    val learningHardwareReady = receiveCapability.isLearningHardwareReady
     val snackbarHostState = remember { androidx.compose.material3.SnackbarHostState() }
+    val disabledLearningFeedback = rememberControlLearningUnavailableFeedback(
+        receiveCapability = receiveCapability,
+        snackbarHostState = snackbarHostState,
+        active = screenActive
+    )
     val feedbackScope = rememberCoroutineScope()
     var showTransmitterSheet by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var showMatchSummarySheet by androidx.compose.runtime.saveable.rememberSaveable(viewModel.remoteId) { mutableStateOf(false) }
@@ -298,7 +307,9 @@ private fun RemoteControlContent(
                 remote?.id?.let { touchpadPrefs.setEnabled(it, false) }
                 viewModel.setLearningMode(true)
                 viewModel.startLearningButton(button)
-            }
+            },
+            learningHardwareReady = learningHardwareReady,
+            disabledLearningFeedback = disabledLearningFeedback
         )
     }
     val inspectedMatchButton = remember(remote, inspectedMatchButtonId) {
@@ -327,7 +338,9 @@ private fun RemoteControlContent(
             onDismiss = {
                 viewModel.clearReverifyState()
                 inspectedMatchButtonId = null
-            }
+            },
+            learningHardwareReady = learningHardwareReady,
+            disabledLearningFeedback = disabledLearningFeedback
         )
     }
     val activeOperationError = operationAppError ?: operationError?.let { AppError.Resource(it) }
@@ -397,7 +410,9 @@ private fun RemoteControlContent(
                             viewModel.setLearningMode(false)
                             showMatchSummarySheet = true
                         }
-                    } else null
+                    } else null,
+                    learningHardwareReady = learningHardwareReady,
+                    disabledLearningFeedback = disabledLearningFeedback
                 ) {
                     val transmitFeedback by viewModel.lastTransmitLog.collectAsStateWithLifecycle()
                     HardwareStatusButton(
