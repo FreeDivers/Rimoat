@@ -1,4 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="settings_open_last_remote_on_launch">起動時に最後に使ったリモコンを開く</string>
+    <string name="quick_tile_remote_label">クイックリモコン</string>
+    <string name="quick_tile_add_remote_subtitle">リモコンを追加</string>
+    <string name="quick_tile_remote_open_cd">%1$sを開く</string>
+    <string name="quick_tile_remote_empty_cd">クイックリモコン、リモコンを追加</string>
 </resources>
