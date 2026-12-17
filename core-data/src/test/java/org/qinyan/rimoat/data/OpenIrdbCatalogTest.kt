@@ -2,6 +2,7 @@ package org.qinyan.rimoat.data
 
 import android.app.Application
 import android.content.Context
+import android.database.sqlite.SQLiteDatabase
 import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -93,7 +94,9 @@ class OpenIrdbCatalogTest {
         assertEquals(DeviceCategory.CUSTOM, heaterProfile.category)
 
         val roombaModels = repository.getRemotesForBrand(14, 22851)
-        val roombaProfile = repository.buildRemoteProfile(roombaModels.single())
+        assertTrue(roombaModels.size >= 4)
+        val roombaCombo = roombaModels.first { it.remoteId == "R_spec_vacuum_22851_open_1" }
+        val roombaProfile = repository.buildRemoteProfile(roombaCombo)
         assertEquals(ApplianceType.ROBOT_VACUUM, roombaProfile.applianceType)
         assertEquals(DeviceCategory.CUSTOM, roombaProfile.category)
         assertEquals("iRobot Roomba Combo (R1118)", roombaProfile.name)
@@ -172,5 +175,107 @@ class OpenIrdbCatalogTest {
         assertEquals(36000, primaryTest!!.frequencyHz)
         assertTrue(primaryTest.alternateRawPattern.isNotEmpty())
         assertNotNull(secondaryTest)
+    }
+
+    @Test
+    fun multiSourceScaleCatalogCoversLircSmartIrGirrLibAndPreservesPhysicalWaveforms() = runBlocking {
+        assertEquals(9, CatalogUpgrade.VERSION)
+
+        SQLiteDatabase.openDatabase(
+            bundledCatalogDbFile().absolutePath,
+            null,
+            SQLiteDatabase.OPEN_READONLY
+        ).use { db ->
+            val version = db.rawQuery("SELECT value FROM catalog_metadata WHERE key = 'version'", null).use { c ->
+                assertTrue(c.moveToFirst())
+                c.getString(0)
+            }
+            assertEquals("9", version)
+
+            val totalRemotes = db.rawQuery("SELECT COUNT(*) FROM remotes", null).use { c ->
+                c.moveToFirst()
+                c.getInt(0)
+            }
+            val openRemotes = db.rawQuery(
+                "SELECT COUNT(*) FROM remotes WHERE remote_id LIKE 'R_spec_%_open_%'",
+                null
+            ).use { c ->
+                c.moveToFirst()
+                c.getInt(0)
+            }
+            assertEquals(13651, totalRemotes - openRemotes)
+            assertTrue("Expected >= 3000 open-source remotes, got $openRemotes", openRemotes >= 3000)
+            assertTrue("Expected >= 16650 total remotes, got $totalRemotes", totalRemotes >= 16650)
+        }
+
+        // All 14 categories exist and build clean profiles
+        val categories = repository.getCategories()
+        assertEquals((1..14).toList(), categories.map { it.id }.sorted())
+
+        // 1. LIRC multi-block coalesced Sony RM-ED006 TV remote (12-bit + 15-bit SIRC @ 40 kHz, 38 buttons)
+        val sonyRmEd006 = repository.searchModels("RM-ED006").first { it.remoteId == "R_spec_tv_59_open_32" }
+        assertEquals("RM-ED006", sonyRmEd006.realModelName)
+        val rmEd006Profile = repository.buildRemoteProfile(sonyRmEd006)
+        assertEquals(ApplianceType.TV, rmEd006Profile.applianceType)
+        assertEquals("索尼 RM-ED006", rmEd006Profile.name)
+        assertEquals(38, rmEd006Profile.buttons.size)
+        assertTrue(rmEd006Profile.buttons.all { it.frequencyHz == 40000 })
+        val rmEd006SourceSignal = rmEd006Profile.buttons.first().toIrSignal() as IrSignal.Raw
+        assertEquals(40000, rmEd006SourceSignal.frequencyHz)
+        assertTrue(rmEd006SourceSignal.patternMicros[0] in 2300..2600)
+
+        // 2. LIRC Philips RC6 TV remote (26PFL5604H @ 36 kHz with dual-state toggle waveforms & ~2666/889 µs leader)
+        val philipsRc6Tv = repository.searchModels("26PFL5604H").single { it.remoteId == "R_spec_tv_49_open_4" }
+        val rc6Profile = repository.buildRemoteProfile(philipsRc6Tv)
+        assertTrue(rc6Profile.buttons.size >= 40)
+        val rc6Power = rc6Profile.buttons.first()
+        assertEquals(36000, rc6Power.frequencyHz)
+        assertEquals(36000, rc6Power.alternateFrequencyHz)
+        val rc6T0 = rc6Power.toIrSignal(0) as IrSignal.Raw
+        val rc6T1 = rc6Power.toIrSignal(1) as IrSignal.Raw
+        assertTrue(rc6T0.patternMicros[0] in 2500..2850)
+        assertTrue(rc6T0.patternMicros[1] in 750..1050)
+        assertFalse(rc6T0.patternMicros.contentEquals(rc6T1.patternMicros))
+
+        // 3. LIRC Roomba Discovery 4220 robot vacuum, Dyson fan 922662-06, and Nikon ML-L3 camera shutter
+        val roombaDiscovery = repository.searchModels("Discovery 4220").single()
+        assertEquals(14, roombaDiscovery.categoryId)
+        assertEquals(ApplianceType.ROBOT_VACUUM, repository.buildRemoteProfile(roombaDiscovery).applianceType)
+
+        val dysonFan = repository.searchModels("922662-06").single()
+        assertEquals(3, dysonFan.categoryId)
+        assertEquals("戴森 922662-06", repository.buildRemoteProfile(dysonFan).name)
+
+        val nikonMlL3 = repository.searchModels("ML-L3").first { it.brandIdx == 45 }
+        assertEquals(7, nikonMlL3.categoryId)
+        val nikonProfile = repository.buildRemoteProfile(nikonMlL3)
+        assertEquals(ApplianceType.CAMERA, nikonProfile.applianceType)
+        assertTrue(nikonProfile.buttons.any { it.label == "快门" })
+
+        // 4. SmartIR Broadlink 0x26 physical NEC timing verification (Rinnai heater & Optoma HD27 projector)
+        val rinnaiHeater = repository.searchModels("Enduro 13").single()
+        assertEquals("R_spec_heater_12718_open_1", rinnaiHeater.remoteId)
+        val rinnaiProfile = repository.buildRemoteProfile(rinnaiHeater)
+        assertEquals(ApplianceType.WATER_HEATER, rinnaiProfile.applianceType)
+        assertTrue(rinnaiProfile.name.startsWith("林内 Enduro 13"))
+        val rinnaiOff = rinnaiProfile.buttons.first().toIrSignal() as IrSignal.Raw
+        assertEquals(38000, rinnaiOff.frequencyHz)
+        // Verify Broadlink 0x26 32.768 kHz crystal tick decoding hits exact NEC ~9000 / ~4500 / ~560 µs timings
+        assertTrue("Expected ~9000us NEC header mark, got ${rinnaiOff.patternMicros[0]}", rinnaiOff.patternMicros[0] in 8700..9300)
+        assertTrue("Expected ~4500us NEC header space, got ${rinnaiOff.patternMicros[1]}", rinnaiOff.patternMicros[1] in 4250..4750)
+        assertTrue("Expected ~560us NEC bit mark, got ${rinnaiOff.patternMicros[2]}", rinnaiOff.patternMicros[2] in 480..650)
+
+        val xiaomiMiBox = repository.searchModels("MiBox").first { it.brandIdx == 483 }
+        assertEquals(11, xiaomiMiBox.categoryId)
+        assertEquals("小米 MiBox / MItv", repository.buildRemoteProfile(xiaomiMiBox).name)
+
+        val atombergStudio = repository.searchModels("Studio+").first { it.categoryId == 3 }
+        assertEquals("Atomberg Studio+", repository.buildRemoteProfile(atombergStudio).name)
+
+        // 5. GirrLib Sennheiser Ambeo soundbar (36045 Hz exact carrier preserved)
+        val ambeo = repository.searchModels("Ambeo").single()
+        val ambeoProfile = repository.buildRemoteProfile(ambeo)
+        assertEquals("森海塞尔 Ambeo", ambeoProfile.name)
+        assertTrue(ambeoProfile.buttons.all { it.frequencyHz == 36045 })
     }
 }
