@@ -32,11 +32,13 @@ STATIC_AUDITS: tuple[tuple[str, str], ...] = (
 
 REQUIRED_DOMAINS: tuple[str, ...] = (
     "demo_isolation",
+    "hardware_protocols",
     "audio_routing",
     "backup",
     "pairing",
-    "ac_recovery",
+    "control_state",
     "timer",
+    "quick_tile",
     "widget_concurrency",
     "module_boundary",
     "ui_conventions",
@@ -75,6 +77,8 @@ MODULE_SUITES: tuple[ModuleSuite, ...] = (
         source_dir="core-model/src/test/java",
         tests=(
             TestSelector("org.qinyan.rimoat.AcTimerStateTest", ("timer",)),
+            TestSelector("org.qinyan.rimoat.CoreModelFoundationTest", ("control_state",)),
+            TestSelector("org.qinyan.rimoat.IrPulseParsingTest", ("hardware_protocols",)),
         ),
     ),
     ModuleSuite(
@@ -84,6 +88,7 @@ MODULE_SUITES: tuple[ModuleSuite, ...] = (
         source_dir="core-i18n/src/test/java",
         tests=(
             TestSelector("org.qinyan.rimoat.AppLanguageTest", ("ui_conventions",)),
+            TestSelector("org.qinyan.rimoat.testing.AppStringsResourceRuleTest", ("ui_conventions",)),
         ),
     ),
     ModuleSuite(
@@ -92,8 +97,33 @@ MODULE_SUITES: tuple[ModuleSuite, ...] = (
         report_dir="core-ir/build/test-results/testDebugUnitTest",
         source_dir="core-ir/src/test/java",
         tests=(
-            TestSelector("org.qinyan.rimoat.hardware.HardwareStateRegressionTest", ("demo_isolation",)),
-            TestSelector("org.qinyan.rimoat.learning.IrLearnerManagerTest", ("demo_isolation",)),
+            TestSelector("org.qinyan.rimoat.BuiltInIrTransmitterTest", ("hardware_protocols",)),
+            TestSelector("org.qinyan.rimoat.IrProtocolEncoderTest", ("hardware_protocols",)),
+            TestSelector("org.qinyan.rimoat.MockIrTransmitterTest", ("demo_isolation",)),
+            TestSelector("org.qinyan.rimoat.hardware.BuiltInIrCarrierRangeTest", ("hardware_protocols",)),
+            TestSelector("org.qinyan.rimoat.hardware.HardwareStateRegressionTest", ("demo_isolation", "hardware_protocols")),
+            TestSelector("org.qinyan.rimoat.hardware.UsbPermissionControllerTest", ("hardware_protocols",)),
+            TestSelector("org.qinyan.rimoat.hardware.audio.AudioPcmBuilderTest", ("audio_routing", "hardware_protocols")),
+            TestSelector("org.qinyan.rimoat.hardware.learning.UsbLearnerLifecycleTest", ("hardware_protocols",)),
+            TestSelector("org.qinyan.rimoat.hardware.serial.SerialConnectionsTest", ("hardware_protocols",)),
+            TestSelector("org.qinyan.rimoat.hardware.serial.SerialIrSessionTest", ("hardware_protocols",)),
+            TestSelector("org.qinyan.rimoat.hardware.serial.SerialIrSettingsTest", ("hardware_protocols",)),
+            TestSelector("org.qinyan.rimoat.hardware.serial.UsbSerialKeepAliveAndLearnerTest", ("hardware_protocols",)),
+            TestSelector("org.qinyan.rimoat.hardware.serial.UsbUartProtocolTest", ("hardware_protocols",)),
+            TestSelector("org.qinyan.rimoat.hardware.usb.ElkSmartProtocolFormatterTest", ("hardware_protocols",)),
+            TestSelector("org.qinyan.rimoat.hardware.usb.ElkSmartSessionTest", ("hardware_protocols",)),
+            TestSelector("org.qinyan.rimoat.hardware.usb.ElkSmartUsbTransmitterTest", ("hardware_protocols",)),
+            TestSelector("org.qinyan.rimoat.hardware.usb.TiqiaaProtocolFormatterTest", ("hardware_protocols",)),
+            TestSelector("org.qinyan.rimoat.hardware.usb.TiqiaaSessionTest", ("hardware_protocols",)),
+            TestSelector("org.qinyan.rimoat.hardware.usb.UsbKeepAliveSessionTest", ("hardware_protocols",)),
+            TestSelector("org.qinyan.rimoat.hardware.usb.UsbLearningSessionRegressionTest", ("hardware_protocols",)),
+            TestSelector("org.qinyan.rimoat.learning.AdversarialLearningProtocolStressTest", ("hardware_protocols",)),
+            TestSelector("org.qinyan.rimoat.learning.ElkSmartProtocolTest", ("hardware_protocols",)),
+            TestSelector("org.qinyan.rimoat.learning.HuaweiIrLearnerTest", ("hardware_protocols",)),
+            TestSelector("org.qinyan.rimoat.learning.IrLearnerManagerTest", ("demo_isolation", "hardware_protocols")),
+            TestSelector("org.qinyan.rimoat.learning.IrSignalSanitizerTest", ("hardware_protocols",)),
+            TestSelector("org.qinyan.rimoat.learning.MockIrLearnerTest", ("demo_isolation",)),
+            TestSelector("org.qinyan.rimoat.learning.TiqiaaProtocolTest", ("hardware_protocols",)),
         ),
     ),
     ModuleSuite(
@@ -102,13 +132,21 @@ MODULE_SUITES: tuple[ModuleSuite, ...] = (
         report_dir="core-data/build/test-results/testDebugUnitTest",
         source_dir="core-data/src/test/java",
         tests=(
-            TestSelector("org.qinyan.rimoat.MigrationRegressionTest", ("backup",)),
-            TestSelector("org.qinyan.rimoat.RimoatRoomMigrationTest", ("backup",)),
-            TestSelector("org.qinyan.rimoat.i18n.AppErrorMappingTest", ("ui_conventions",)),
             TestSelector("org.qinyan.rimoat.AcTimerRecordAndPreviewTest", ("timer",)),
-            TestSelector("org.qinyan.rimoat.data.SkyworthTimer670Test", ("timer",)),
+            TestSelector("org.qinyan.rimoat.CatalogKeyLabelsTest", ("pairing", "ui_conventions")),
+            TestSelector("org.qinyan.rimoat.FlipperIrImporterTest", ("backup",)),
+            TestSelector("org.qinyan.rimoat.IrFormatMigrationTest", ("backup",)),
+            TestSelector("org.qinyan.rimoat.MigrationRegressionTest", ("backup",)),
+            TestSelector("org.qinyan.rimoat.RemoteProfileSerializationTest", ("backup",)),
+            TestSelector("org.qinyan.rimoat.RemoteStorageRegressionTest", ("backup",)),
+            TestSelector("org.qinyan.rimoat.RimoatRoomMigrationTest", ("backup",)),
             TestSelector("org.qinyan.rimoat.data.AcProtocolEngineRegressionTest", ("pairing", "timer")),
+            TestSelector("org.qinyan.rimoat.data.AppColorModeTest", ("ui_conventions",)),
             TestSelector("org.qinyan.rimoat.data.OpenIrdbCatalogTest", ("pairing",)),
+            TestSelector("org.qinyan.rimoat.data.RemoteCommandJournalBenchmarkTest", ("control_state",)),
+            TestSelector("org.qinyan.rimoat.data.SkyworthTimer670Test", ("timer",)),
+            TestSelector("org.qinyan.rimoat.i18n.AppErrorMappingTest", ("ui_conventions",)),
+            TestSelector("org.qinyan.rimoat.learning.AdversarialIrLearnerTest", ("hardware_protocols",)),
         ),
     ),
     ModuleSuite(
@@ -117,9 +155,20 @@ MODULE_SUITES: tuple[ModuleSuite, ...] = (
         report_dir="core-ui/build/test-results/testDebugUnitTest",
         source_dir="core-ui/src/test/java",
         tests=(
-            TestSelector("org.qinyan.rimoat.learning.LearnedSignalPersistenceTest", ("demo_isolation",)),
-            TestSelector("org.qinyan.rimoat.ui.components.TransmitterChannelStateTest", ("audio_routing",)),
+            TestSelector("org.qinyan.rimoat.AcPowerLearningSemanticsTest", ("control_state",)),
             TestSelector("org.qinyan.rimoat.AcTimerOptionsTest", ("timer",)),
+            TestSelector("org.qinyan.rimoat.BrandIndexTest", ("pairing",)),
+            TestSelector("org.qinyan.rimoat.BrandMonogramTest", ("ui_conventions",)),
+            TestSelector("org.qinyan.rimoat.ControlAvailabilityTest", ("control_state",)),
+            TestSelector("org.qinyan.rimoat.DisplayRefreshRateTest", ("ui_conventions",)),
+            TestSelector("org.qinyan.rimoat.MaterialShapeTokensTest", ("ui_conventions",)),
+            TestSelector("org.qinyan.rimoat.SerialSettingsDraftTest", ("hardware_protocols",)),
+            TestSelector("org.qinyan.rimoat.TimerInputTest", ("timer",)),
+            TestSelector("org.qinyan.rimoat.learning.LearnedSignalPersistenceTest", ("demo_isolation",)),
+            TestSelector("org.qinyan.rimoat.ui.components.HardwareVolumeKeyDispatcherTest", ("control_state",)),
+            TestSelector("org.qinyan.rimoat.ui.components.TouchpadKeysTest", ("control_state",)),
+            TestSelector("org.qinyan.rimoat.ui.components.TransmitterChannelStateTest", ("audio_routing",)),
+            TestSelector("org.qinyan.rimoat.ui.components.VolumeKeyActionResolverTest", ("control_state",)),
         ),
     ),
     ModuleSuite(
@@ -137,8 +186,13 @@ MODULE_SUITES: tuple[ModuleSuite, ...] = (
         report_dir="feature-control/build/test-results/testDebugUnitTest",
         source_dir="feature-control/src/test/java",
         tests=(
+            TestSelector("org.qinyan.rimoat.AcTimerDurationFormattingTest", ("timer",)),
+            TestSelector("org.qinyan.rimoat.ControlLearningCapabilityAndRepeatTest", ("control_state", "demo_isolation")),
+            TestSelector("org.qinyan.rimoat.ControlPanelsPolicyAndViewModelTest", ("control_state",)),
+            TestSelector("org.qinyan.rimoat.PanelPolicyTest", ("control_state",)),
+            TestSelector("org.qinyan.rimoat.SimulationIsolationTest", ("control_state", "demo_isolation")),
+            TestSelector("org.qinyan.rimoat.TvLazySectionsTest", ("control_state",)),
             TestSelector("org.qinyan.rimoat.ui.learning.SingleButtonLearningFlowTest", ("demo_isolation",)),
-            TestSelector("org.qinyan.rimoat.SimulationIsolationTest", ("ac_recovery", "demo_isolation")),
         ),
     ),
     ModuleSuite(
@@ -147,8 +201,8 @@ MODULE_SUITES: tuple[ModuleSuite, ...] = (
         report_dir="feature-pairing/build/test-results/testDebugUnitTest",
         source_dir="feature-pairing/src/test/java",
         tests=(
-            TestSelector("org.qinyan.rimoat.PairingProgressTest", ("pairing",)),
             TestSelector("org.qinyan.rimoat.PairingModelCacheTest", ("pairing",)),
+            TestSelector("org.qinyan.rimoat.PairingProgressTest", ("pairing",)),
         ),
     ),
     ModuleSuite(
@@ -157,7 +211,10 @@ MODULE_SUITES: tuple[ModuleSuite, ...] = (
         report_dir="feature-learning/build/test-results/testDebugUnitTest",
         source_dir="feature-learning/src/test/java",
         tests=(
+            TestSelector("org.qinyan.rimoat.ui.learning.CustomRemoteWizardViewModelTest", ("demo_isolation",)),
             TestSelector("org.qinyan.rimoat.ui.learning.LearningApplianceTypeTest", ("demo_isolation",)),
+            TestSelector("org.qinyan.rimoat.ui.learning.LearningScenesAndWorkflowTest", ("demo_isolation",)),
+            TestSelector("org.qinyan.rimoat.ui.learning.WizardRestorationTest", ("demo_isolation",)),
         ),
     ),
     ModuleSuite(
@@ -167,6 +224,8 @@ MODULE_SUITES: tuple[ModuleSuite, ...] = (
         source_dir="feature-widget/src/test/java",
         tests=(
             TestSelector("org.qinyan.rimoat.WidgetCommandsTest", ("widget_concurrency",)),
+            TestSelector("org.qinyan.rimoat.widget.WidgetPickerLanguageTest", ("widget_concurrency", "ui_conventions")),
+            TestSelector("org.qinyan.rimoat.widget.WidgetPreviewSizingTest", ("widget_concurrency",)),
         ),
     ),
     ModuleSuite(
@@ -175,22 +234,45 @@ MODULE_SUITES: tuple[ModuleSuite, ...] = (
         report_dir="app/build/test-results/testDebugUnitTest",
         source_dir="app/src/test/java",
         tests=(
-            # Audio IR routing and channel selection
-            TestSelector("org.qinyan.rimoat.hardware.audio.AudioIrTransmitterTest", ("audio_routing",)),
-            TestSelector("org.qinyan.rimoat.hardware.IrTransmitterManagerMultiSourceTest", ("audio_routing",)),
-            # Backup round-trip, migration, and rollback
-            TestSelector("org.qinyan.rimoat.RemoteBackupRegressionTest", ("backup",)),
-            # Saved match conclusions integration
-            TestSelector("org.qinyan.rimoat.SavedMatchConclusionsTest", ("pairing",)),
-            # AC save-failure recovery integration
-            TestSelector("org.qinyan.rimoat.RemoteControlViewModelTest", ("ac_recovery",)),
-            # Widget runtime concurrency integration
-            TestSelector("org.qinyan.rimoat.widget.WidgetRuntimeConcurrencyTest", ("widget_concurrency",)),
-            # Module dependency boundary guard
+            # Application DI graph, module boundaries, and motion conventions
+            TestSelector("org.qinyan.rimoat.ApplicationGraphTest", ("module_boundary",)),
             TestSelector("org.qinyan.rimoat.ModuleBoundaryTest", ("module_boundary",)),
-            # Motion and MD3E UI convention guard
+            TestSelector("org.qinyan.rimoat.MotionNavigationTest", ("ui_conventions",)),
             TestSelector("org.qinyan.rimoat.ui.motion.MotionConventionGuardTest", ("ui_conventions",)),
+            # Localization, shortcuts, and quick settings tile
+            TestSelector("org.qinyan.rimoat.LocalizedButtonMetadataTest", ("ui_conventions",)),
+            TestSelector("org.qinyan.rimoat.i18n.AppLanguageResourcesTest", ("ui_conventions",)),
+            TestSelector("org.qinyan.rimoat.data.RemoteShortcutManagerTest", ("ui_conventions",)),
+            TestSelector("org.qinyan.rimoat.tile.RemoteQuickTileServiceTest", ("quick_tile",)),
+            # Audio IR routing, channel selection, and external USB permission
+            TestSelector("org.qinyan.rimoat.hardware.audio.AudioIrTransmitterTest", ("audio_routing",)),
+            TestSelector("org.qinyan.rimoat.hardware.IrTransmitterManagerMultiSourceTest", ("audio_routing", "hardware_protocols")),
+            TestSelector("org.qinyan.rimoat.ui.components.ExternalUsbPermissionTest", ("hardware_protocols",)),
+            # Backup round-trip, migration, and rollback
+            TestSelector("org.qinyan.rimoat.ButtonKeyMigrationTest", ("backup",)),
+            TestSelector("org.qinyan.rimoat.DirectionIdMigrationTest", ("backup",)),
+            TestSelector("org.qinyan.rimoat.RemoteBackupRegressionTest", ("backup",)),
+            TestSelector("org.qinyan.rimoat.data.CoreDataFoundationTest", ("backup",)),
+            # Pairing, search, AC protocols, and saved match conclusions
+            TestSelector("org.qinyan.rimoat.AddRemoteLifecycleTest", ("pairing",)),
+            TestSelector("org.qinyan.rimoat.HomeSearchTest", ("pairing",)),
+            TestSelector("org.qinyan.rimoat.PairingMatchQualityEvaluationTest", ("pairing",)),
+            TestSelector("org.qinyan.rimoat.SavedMatchConclusionsTest", ("pairing",)),
+            TestSelector("org.qinyan.rimoat.data.AcProtocolStandardSamplesTest", ("pairing",)),
+            TestSelector("org.qinyan.rimoat.data.AcSignalStoreTest", ("pairing", "timer")),
+            TestSelector("org.qinyan.rimoat.data.Protocol670PilotEncoderTest", ("timer",)),
+            # Remote control state, recovery, reliability, and learning workflows
+            TestSelector("org.qinyan.rimoat.ButtonParityTest", ("control_state",)),
+            TestSelector("org.qinyan.rimoat.PerfAndReliabilityRegressionTest", ("control_state",)),
+            TestSelector("org.qinyan.rimoat.RemoteControlViewModelTest", ("control_state",)),
+            TestSelector("org.qinyan.rimoat.StateRecoveryRegressionTest", ("control_state",)),
+            TestSelector("org.qinyan.rimoat.ui.learning.AdversarialPersistenceAndHapticTest", ("demo_isolation",)),
+            TestSelector("org.qinyan.rimoat.ui.learning.AdversarialUiWorkflowTest", ("demo_isolation",)),
+            # Widget runtime concurrency and convergence
+            TestSelector("org.qinyan.rimoat.widget.WidgetConvergenceTest", ("widget_concurrency",)),
+            TestSelector("org.qinyan.rimoat.widget.WidgetRuntimeConcurrencyTest", ("widget_concurrency",)),
             # App update explicit proxy consent and state machine
+            TestSelector("org.qinyan.rimoat.data.update.AppReleaseTest", ("app_update",)),
             TestSelector("org.qinyan.rimoat.data.update.AppUpdateRepositoryTest", ("app_update",)),
             TestSelector("org.qinyan.rimoat.ui.viewmodel.AppUpdateViewModelTest", ("app_update",)),
             # Open-source license catalog integrity

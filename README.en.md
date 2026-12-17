@@ -18,11 +18,11 @@
 
 ## Features
 
-- Remote controls for common home appliances
-- Infrared signal learning
-- External USB IR blasters
-- Material 3 Expressive UI
-- Home screen widgets
+- Offline IR catalog matching for common home appliances (with feedback undo, 1.5s auto-sweep, and AC trial state carryover)
+- Infrared signal learning via USB IR receivers, `USB IR Toy v2` / `YS-IRTM` serial modules, and supported built-in receivers
+- External USB, serial (short-lived keep-alive), and audio IR blasters with persistent USB attach authorization
+- Virtual combo remote linking and favorite multi-digit channel macros
+- Material 3 Expressive UI, home screen widgets, and Quick Settings tile with lock-screen direct control
 
 ## Screenshots
 
@@ -50,17 +50,17 @@
 
 ## Project Architecture & Local Storage
 
-Rimoat is structured as an offline-first 11-module layered Android project (see [settings.gradle.kts](settings.gradle.kts), with layer boundaries enforced by `ModuleBoundaryTest`):
+Rimoat is structured as an offline-first 11-module layered Android project (see [settings.gradle.kts](settings.gradle.kts), with layer boundaries enforced by `ModuleBoundaryTest`; all plugin and dependency versions are centralized in [gradle/libs.versions.toml](gradle/libs.versions.toml) and each library module owns its `consumer-rules.pro` R8 rules):
 
-- **Core layers** (strictly bottom-up dependencies): `:core-model` (domain models and pure JVM unit tests), `:core-i18n` (localized string resources and formatting), `:core-ir` (built-in/USB/serial/audio transmitters and IR receiver learning), `:core-data` (Room database, offline catalog queries, pure-Kotlin parametric AC protocol engine, backup/undo, and command execution), and `:core-ui` (MD3E theme tokens, motion primitives, and shared components).
-- **Feature layers** (depend only on core layers, isolated from each other): `:feature-home` (library, search, and cascading filters), `:feature-control` (remote/AC panels, AC state calibration, and single-button repair), `:feature-pairing` (offline catalog code matching and recommendation), `:feature-learning` (custom remote learning wizard), and `:feature-widget` (Jetpack Glance home screen widgets and configuration).
-- **Application entry**: `:app` (Koin dependency graph in `AppModules`, `MainActivity`, Navigation 3 `AppNavHost`, Settings, launcher shortcuts, offline assets under `app/src/main/assets/`, and integration/Roborazzi tests).
+- **Core layers** (strictly bottom-up dependencies): `:core-model` (domain models, virtual combo remote and channel macro models, and pure JVM unit tests), `:core-i18n` (localized string resources and formatting), `:core-ir` (built-in/USB/serial short-lived keep-alive/audio transmitters and IR learning including `UsbSerialIrLearner` for `USB IR Toy v2` and `YS-IRTM`), `:core-data` (Room database, offline catalog queries with Traditional Chinese `name_tw` brand names and localized keys, pure-Kotlin 101-protocol AC engine, `StaticButtonSignalGrouping`, non-blocking `RemoteCommandJournal` page-cache fast path, backup/undo, and command execution), and `:core-ui` (MD3E theme tokens, motion primitives, and shared components).
+- **Feature layers** (depend only on core layers, isolated from each other): `:feature-home` (library, search, cascading filters, and unified receiver-hardware gating), `:feature-control` (universal/AC remote panels, match conclusions, virtual combo remote linking, favorite multi-digit channel macros, and receiver-hardware gating), `:feature-pairing` (offline catalog matching, feedback undo, 1.5s auto-sweep, and AC trial state carryover), `:feature-learning` (custom remote learning wizard), and `:feature-widget` (Jetpack Glance home screen widgets, configuration, and targeted state-diff refreshes via `WidgetRuntime`).
+- **Application entry**: `:app` (Koin dependency graph in `AppModules`, `MainActivity`, `UsbAttachActivity` for persistent USB authorization, `RemoteQuickTileService` Quick Settings tile, Navigation 3 `AppNavHost`, Settings, launcher shortcuts, offline assets under `app/src/main/assets/`, and integration/Roborazzi tests).
 
 Remotes, rooms, bundled IR catalogs, and preferences are stored 100% locally offline on the device with no cloud account, telemetry, or background uploads. The `INTERNET` and `REQUEST_INSTALL_PACKAGES` permissions are used solely when you manually trigger **Check for updates** in Settings to fetch and install GitHub Releases (direct GitHub connection only by default; third-party proxy mirrors are never contacted unless a direct connection fails and you explicitly confirm them in the update dialog):
 
 - **Room database (`rimoat.db`, WAL mode)**: authoritative store for remotes, trash, rooms, and storage metadata; legacy file-based JSON data is migrated atomically once via `LegacyJsonToRoomMigrator`.
-- **Bundled read-only offline catalogs**: `catalog_v1.db` (tracked via Git LFS), `ac_index.json`, and `ac_features.json` under `app/src/main/assets/`, paired with the pure-Kotlin parametric AC protocol engine in `:core-data` covering all 101 AC protocols, timer schedules, and extended state actions offline.
-- **JSON files & lightweight preferences**: external backups (`RemoteBackup` JSON v2 with import-parity export preflight, plus Flipper `.ir` / Pronto Hex / LIRC exchange), import undo snapshots (`migration/before-import.json`), append-only command journal (`remote-commands.json` + `.log`), widget bindings (`widgets.json`), serial IR settings (`serial_ir.json`), learning drafts (`wizard-drafts/`), and `SharedPreferences` (theme/portable prefs, cold-start launch, touchpad, transmitter/USB policy, and Android ≤12 language).
+- **Bundled read-only offline catalogs**: `catalog_v1.db` (tracked via Git LFS, including Traditional Chinese `name_tw` brand names and localized catalog key mappings), `ac_index.json`, and `ac_features.json` under `app/src/main/assets/`, paired with the pure-Kotlin parametric AC protocol engine in `:core-data` covering all 101 AC protocols, timer schedules, and extended state actions offline.
+- **JSON files & lightweight preferences**: external backups (`RemoteBackup` JSON v2 with import-parity export preflight, plus Flipper `.ir` / Pronto Hex / LIRC exchange), import undo snapshots (`migration/before-import.json`), non-blocking append-only command journal (`remote-commands.json` + `.log`), widget bindings (`widgets.json`), serial IR settings (`serial_ir.json`), learning drafts (`wizard-drafts/`), and `SharedPreferences` (theme/portable prefs, cold-start launch, touchpad, transmitter/USB policy, and Android ≤12 language).
 
 See [DESIGN.md](DESIGN.md) for UI/widget guidelines and [docs/USB_IR_PROTOCOLS.md](docs/USB_IR_PROTOCOLS.md) for external USB/serial IR protocol details.
 
@@ -81,8 +81,9 @@ Building requires JDK 21, Android SDK (`compileSdk 37.1`, `minSdk 24`, `targetSd
 # Run local Roborazzi lossless WebP UI verification (baselines live in gitignored app/src/test/screenshots/)
 ./gradlew :app:verifyRoborazziDebug --tests 'org.qinyan.rimoat.ui.screens.HomeSearchDiscoveryRoborazziTest' --console=plain -q
 
-# Run the shared CI core regression suite used by PR and tag-release workflows
+# Run the shared CI core regression suite (all 11 modules' non-visual unit tests + static audits) and release lint
 python -B tools/core_regression_suite.py
+./gradlew :app:lintRelease --console=plain -q
 
 # Run static audits individually
 python -B tools/audit_i18n.py

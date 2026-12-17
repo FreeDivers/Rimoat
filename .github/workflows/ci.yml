@@ -42,6 +42,9 @@ jobs:
       - name: Run core regression suite
         run: python3 -B tools/core_regression_suite.py
 
+      - name: Run release lint
+        run: ./gradlew :app:lintRelease --console=plain -q
+
       - name: Build unsigned release APK
         run: ./gradlew :app:assembleRelease --console=plain -q
 
