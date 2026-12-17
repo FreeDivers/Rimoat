@@ -3,7 +3,10 @@ package org.qinyan.rimoat.hardware.serial
 import org.qinyan.rimoat.i18n.R
 import org.qinyan.rimoat.i18n.AppStrings
 import android.hardware.usb.UsbDevice
+import org.qinyan.rimoat.hardware.CaptureSource
+import org.qinyan.rimoat.hardware.IrProtocolEncoder
 import org.qinyan.rimoat.hardware.IrSignal
+import org.qinyan.rimoat.hardware.learning.IrSignalSanitizer
 import com.hoho.android.usbserial.driver.UsbSerialProber
 import kotlin.math.abs
 
@@ -16,6 +19,37 @@ object UsbUartProtocol {
         if ((device.vendorId == 0x10C4 || device.vendorId == 0x045E) && device.productId == 0x8468) null
         else UsbSerialProber.getDefaultProber().probeDevice(device)
     }.getOrNull()
+
+    /**
+     * Decodes a 3-byte YS-IRTM NEC receive frame `[addrLo, addrHi, cmd]` into structured NEC parameters.
+     * Standard 8-bit NEC uses `addrHi == addrLo xor 0xFF`; all other pairs represent extended 16-bit NEC.
+     */
+    fun decodeYsIrtmFrame(addrLo: Int, addrHi: Int, command: Int): IrSignal.Nec {
+        val lo = addrLo and 0xFF
+        val hi = addrHi and 0xFF
+        val cmd = command and 0xFF
+        val standard = (lo xor hi) == 0xFF
+        val address = if (standard) lo else ((hi shl 8) or lo)
+        return IrSignal.Nec(address = address, command = cmd, extended = !standard)
+    }
+
+    /**
+     * Encodes a 3-byte YS-IRTM NEC receive frame into a sanitized 38 kHz [IrSignal.Raw] pulse pattern.
+     */
+    fun decodeYsIrtmFrameToRaw(
+        addrLo: Int,
+        addrHi: Int,
+        command: Int,
+        captureSource: CaptureSource = CaptureSource.HARDWARE
+    ): Result<IrSignal.Raw> {
+        val nec = decodeYsIrtmFrame(addrLo, addrHi, command)
+        val encoded = IrProtocolEncoder.encodeNec(nec, IrProtocolEncoder.DEFAULT_NEC_FREQUENCY_HZ)
+        return IrSignalSanitizer.sanitize(
+            frequencyHz = IrProtocolEncoder.DEFAULT_NEC_FREQUENCY_HZ,
+            patternMicros = encoded.patternMicros,
+            captureSource = captureSource
+        )
+    }
 
     fun buildYsIrtmNecPacket(
         address: Int,

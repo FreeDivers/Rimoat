@@ -92,6 +92,7 @@ fun HardwareStatusBanner(
             learnerType == LearnerType.MOCK -> stringResource(R.string.screen_demo_mode)
             learnerType == LearnerType.USB_TIQIAA -> stringResource(R.string.control_tiqiaa)
             learnerType == LearnerType.USB_ELKSMART -> stringResource(R.string.control_elksmart)
+            learnerType == LearnerType.USB_SERIAL -> stringResource(R.string.control_serial_ir)
             else -> stringResource(R.string.screen_builtin_receiver)
         }
         Text(

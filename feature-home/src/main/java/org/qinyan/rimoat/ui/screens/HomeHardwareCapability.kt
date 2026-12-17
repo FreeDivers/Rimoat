@@ -80,7 +80,9 @@ internal fun resolveHomeHardwareState(
         isLearnerAvailable = isLearnerAvailable,
         learnerForceMock = learnerForceMock,
         availableTransmitterTypes = availableTransmitterTypes,
-        usbDevices = usbDevices
+        usbDevices = usbDevices,
+        serialSettings = serialSettings,
+        serialSettingsLoaded = serialSettingsLoaded
     )
     return HomeHardwareState(
         transmit = transmit,
@@ -172,15 +174,20 @@ private fun resolveReceiveCapability(
     isLearnerAvailable: Boolean,
     learnerForceMock: Boolean,
     availableTransmitterTypes: Set<TransmitterType>,
-    usbDevices: List<UsbAccessState>
+    usbDevices: List<UsbAccessState>,
+    serialSettings: SerialIrSettings,
+    serialSettingsLoaded: Boolean
 ): HomeReceiveCapability {
     if (!learnerCheckComplete) return HomeReceiveCapability.Checking
     if (learnerForceMock) return HomeReceiveCapability.DemoSelected
+
+    val serialLearnConfigured = serialSettingsLoaded && serialSettings.isLearnCapableConfigured
 
     if (hasLearnerManager) {
         val physicalLearnerReady = isLearnerAvailable && learnerType in setOf(
             LearnerType.USB_TIQIAA,
             LearnerType.USB_ELKSMART,
+            LearnerType.USB_SERIAL,
             LearnerType.HUAWEI_OEM
         )
         if (physicalLearnerReady) {
@@ -193,9 +200,15 @@ private fun resolveReceiveCapability(
         if (TransmitterType.USB_ELKSMART in availableTransmitterTypes) {
             return HomeReceiveCapability.Ready(LearnerType.USB_ELKSMART)
         }
+        if (serialLearnConfigured && TransmitterType.USB_SERIAL in availableTransmitterTypes) {
+            return HomeReceiveCapability.Ready(LearnerType.USB_SERIAL)
+        }
     }
 
-    val receiverUsb = usbDevices.filter { it.transmitterType in receiverTypes }
+    val receiverUsb = usbDevices.filter {
+        it.transmitterType in receiverTypes ||
+            (serialLearnConfigured && it.transmitterType == TransmitterType.USB_SERIAL)
+    }
     return when {
         receiverUsb.any { !it.granted && it.pending } -> HomeReceiveCapability.WaitingUsbPermission
         receiverUsb.any { !it.granted && it.denied } -> HomeReceiveCapability.UsbPermissionDenied

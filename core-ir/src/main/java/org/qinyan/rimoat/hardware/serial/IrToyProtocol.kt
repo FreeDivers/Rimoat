@@ -8,10 +8,36 @@ import kotlin.math.roundToInt
 
 /** USB IR Toy sampling firmware: 48 MHz / 4 / 256 timer, BE words, FFFF terminator. */
 internal object IrToyProtocol {
+    const val TICK_MICROS_NUMERATOR = 64L
+    const val TICK_MICROS_DENOMINATOR = 3L
+    const val TERMINATOR_TICKS = 0xFFFF
+    val RESET_COMMAND = ByteArray(5)
+    val SAMPLING_MODE_COMMAND = byteArrayOf('S'.code.toByte())
+
     fun carrierCommand(frequencyHz: Int): ByteArray {
         require(frequencyHz in 20_000..100_000) { AppStrings.get(R.string.msg_irtoy_carrier_range) }
         val period = (3_000_000.0 / frequencyHz).roundToInt() - 1
         return byteArrayOf(0x06, period.toByte(), 0) // firmware derives 50% duty from period
+    }
+
+    fun ticksToMicros(ticks: Int): Int {
+        require(ticks in 1 until TERMINATOR_TICKS) { AppStrings.get(R.string.msg_irtoy_pulse_range) }
+        return ((ticks.toLong() * TICK_MICROS_NUMERATOR + 1L) / TICK_MICROS_DENOMINATOR).toInt()
+    }
+
+    /** Decodes big-endian 16-bit IR Toy sampling ticks into microsecond pulses until `0xFFFF` or end of data. */
+    fun decodeSamplingBytes(data: ByteArray, length: Int = data.size): IntArray {
+        val count = minOf(length, data.size)
+        val pulses = ArrayList<Int>(count / 2)
+        var i = 0
+        while (i + 1 < count) {
+            val ticks = ((data[i].toInt() and 0xFF) shl 8) or (data[i + 1].toInt() and 0xFF)
+            i += 2
+            if (ticks == TERMINATOR_TICKS) break
+            if (ticks == 0) continue
+            pulses.add(ticksToMicros(ticks))
+        }
+        return pulses.toIntArray()
     }
 
     fun encode(signal: IrSignal.Raw): ByteArray {

@@ -42,6 +42,7 @@ import org.qinyan.rimoat.hardware.learning.IrLearnerManager
 import org.qinyan.rimoat.hardware.learning.LearnerType
 import org.qinyan.rimoat.hardware.learning.LearningState
 import org.qinyan.rimoat.hardware.learning.UsbDeviceFilter
+import org.qinyan.rimoat.hardware.serial.SerialIrModule
 import org.qinyan.rimoat.hardware.serial.SerialIrSettings
 import org.qinyan.rimoat.i18n.R
 import org.qinyan.rimoat.testing.AppStringsResourceRule
@@ -220,6 +221,68 @@ class HomeHardwareCapabilityTest {
         assertEquals(HomeTransmitCapability.Ready(TransmitterType.BUILT_IN), builtInPlusDeniedReceiver.transmit)
         assertEquals(HomeReceiveCapability.UsbPermissionDenied, builtInPlusDeniedReceiver.receive)
         assertFalse(builtInPlusDeniedReceiver.receive.isLearningHardwareReady)
+
+        // Learn-capable USB serial module (IR Toy / YS-IRTM) reports awaiting permission when ungranted,
+        // and Ready(USB_SERIAL) once granted and available via IrLearnerManager.
+        val configuredIrToy = SerialIrSettings(
+            module = SerialIrModule.IR_TOY,
+            vendorId = 0x04D8,
+            productId = 0xFD08,
+            baudRate = 115200
+        )
+        val serialPermRequired = resolveHomeHardwareState(
+            transmitterCheckComplete = true,
+            channelChoice = ChannelChoice.Auto,
+            activeTransmitterType = TransmitterType.MOCK,
+            isActiveTransmitterReady = true,
+            availableTransmitterTypes = emptySet(),
+            usbDevices = listOf(
+                UsbAccessState(
+                    deviceName = "/dev/bus/usb/001/011",
+                    label = "USB IR Toy v2",
+                    granted = false,
+                    transmitterType = TransmitterType.USB_SERIAL
+                )
+            ),
+            audioOutput = AudioOutputState(),
+            serialSettings = configuredIrToy,
+            serialSettingsLoaded = true,
+            learnerCheckComplete = true,
+            hasLearnerManager = true,
+            learnerType = LearnerType.NONE,
+            isLearnerAvailable = false,
+            learnerForceMock = false
+        )
+        assertEquals(HomeTransmitCapability.UsbPermissionRequired, serialPermRequired.transmit)
+        assertEquals(HomeReceiveCapability.UsbPermissionRequired, serialPermRequired.receive)
+        assertFalse(serialPermRequired.receive.isLearningHardwareReady)
+
+        val serialReady = resolveHomeHardwareState(
+            transmitterCheckComplete = true,
+            channelChoice = ChannelChoice.Auto,
+            activeTransmitterType = TransmitterType.USB_SERIAL,
+            isActiveTransmitterReady = true,
+            availableTransmitterTypes = setOf(TransmitterType.USB_SERIAL),
+            usbDevices = listOf(
+                UsbAccessState(
+                    deviceName = "/dev/bus/usb/001/011",
+                    label = "USB IR Toy v2",
+                    granted = true,
+                    transmitterType = TransmitterType.USB_SERIAL
+                )
+            ),
+            audioOutput = AudioOutputState(),
+            serialSettings = configuredIrToy,
+            serialSettingsLoaded = true,
+            learnerCheckComplete = true,
+            hasLearnerManager = true,
+            learnerType = LearnerType.USB_SERIAL,
+            isLearnerAvailable = true,
+            learnerForceMock = false
+        )
+        assertEquals(HomeTransmitCapability.Ready(TransmitterType.USB_SERIAL), serialReady.transmit)
+        assertEquals(HomeReceiveCapability.Ready(LearnerType.USB_SERIAL), serialReady.receive)
+        assertTrue(serialReady.receive.isLearningHardwareReady)
     }
 
     @Test
@@ -431,6 +494,7 @@ class HomeHardwareCapabilityTest {
     fun receiveCapabilityMapsEveryUnavailableStateToDistinctReasonResource() {
         assertNull(HomeReceiveCapability.Ready(LearnerType.USB_TIQIAA).unavailableReasonRes())
         assertNull(HomeReceiveCapability.Ready(LearnerType.USB_ELKSMART).unavailableReasonRes())
+        assertNull(HomeReceiveCapability.Ready(LearnerType.USB_SERIAL).unavailableReasonRes())
         assertNull(HomeReceiveCapability.Ready(LearnerType.HUAWEI_OEM).unavailableReasonRes())
 
         val mapping = mapOf(

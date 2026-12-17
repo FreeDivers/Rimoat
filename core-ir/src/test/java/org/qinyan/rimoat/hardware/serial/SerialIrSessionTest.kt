@@ -24,6 +24,7 @@ class SerialIrSessionTest {
         var badCapacity = false
         var firmware = "V222"
         var bytesSent = 0
+        var frameBytesSent = 0
         var transmitting = false
         fun enqueue(vararg bytes: Int) { replies.addAll(bytes.map { it.toByte() }) }
         override fun write(data: ByteArray, timeoutMs: Int) {
@@ -35,16 +36,17 @@ class SerialIrSessionTest {
                 return
             }
             when {
-                data.contentEquals(ByteArray(5)) -> { transmitting = false; replies.clear() }
+                data.contentEquals(ByteArray(5)) -> { transmitting = false; frameBytesSent = 0; replies.clear() }
                 data.contentEquals(byteArrayOf(0x76)) -> replies.addAll(firmware.toByteArray().toList())
                 data.contentEquals(byteArrayOf(0x53)) -> replies.addAll("S01".toByteArray().toList())
-                data.contentEquals(byteArrayOf(0x26, 0x25, 0x24, 0x03)) -> { transmitting = true; enqueue(if (badCapacity) 1 else 62) }
+                data.contentEquals(byteArrayOf(0x26, 0x25, 0x24, 0x03)) -> { transmitting = true; frameBytesSent = 0; enqueue(if (badCapacity) 1 else 62) }
                 transmitting -> {
                     assertTrue(data.size <= 32 && data.size % 2 == 0)
                     bytesSent += data.size
+                    frameBytesSent += data.size
                     enqueue(62)
                     if (data.takeLast(2) == listOf((-1).toByte(), (-1).toByte())) {
-                        val count = bytesSent + if (wrongCount) 2 else 0
+                        val count = frameBytesSent + if (wrongCount) 2 else 0
                         enqueue('t'.code, count ushr 8, count and 255, if (failComplete) 'F'.code else 'C'.code)
                         transmitting = false
                     }
@@ -135,5 +137,21 @@ class SerialIrSessionTest {
             Port(true).apply { wrongCount = true }, Port(true).apply { failComplete = true })) {
             try { SerialIrSession(bad).transmit(toy, nec); fail("Expected failure") } catch (_: IOException) {}
         }
+    }
+
+    @Test fun toyKeepAliveHandshakesOnceAcrossConsecutiveTransmitsAndDrainsIdleBytes() = runBlocking {
+        val port = Port(toy = true).apply { fragmented = false }
+        val session = SerialIrSession(port, resetSettleMs = 0L, ysPostAckDelayMs = 0L)
+
+        session.transmit(toy, nec, keepAlive = true)
+        // Simulate stray sampling bytes received while idle between taps.
+        port.enqueue(0x00, 0x10, 0xFF, 0xFF)
+        session.transmit(toy, nec, keepAlive = true)
+        session.transmit(toy, nec, keepAlive = true)
+
+        assertEquals(1, port.writes.count { it.contentEquals(byteArrayOf('v'.code.toByte())) })
+        assertEquals(1, port.writes.count { it.contentEquals(byteArrayOf('S'.code.toByte())) })
+        assertEquals(3, port.writes.count { it.contentEquals(byteArrayOf(0x26, 0x25, 0x24, 0x03)) })
+        assertEquals(136 * 3, port.bytesSent)
     }
 }

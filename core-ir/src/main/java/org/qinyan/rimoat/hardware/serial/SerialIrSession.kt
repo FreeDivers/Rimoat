@@ -19,11 +19,23 @@ interface SerialPortIo {
 }
 
 @androidx.annotation.VisibleForTesting
-class SerialIrSession(private val port: SerialPortIo) {
+class SerialIrSession internal constructor(
+    private val port: SerialPortIo,
+    private val resetSettleMs: Long,
+    private val ysPostAckDelayMs: Long
+) {
+    constructor(port: SerialPortIo) : this(
+        port = port,
+        resetSettleMs = 50L,
+        ysPostAckDelayMs = 120L
+    )
+
     // FTDI includes a two-byte USB status header; tiny reads fail there and may also
     // truncate coalesced CDC replies. Read whole packets, retain unused protocol bytes.
     private val pendingInput = ArrayDeque<Byte>()
     private val readBuffer = ByteArray(4096)
+    private var irToyInitialized = false
+
     private suspend fun write(data: ByteArray) {
         currentCoroutineContext().ensureActive()
         port.write(data, 1000)
@@ -87,6 +99,10 @@ class SerialIrSession(private val port: SerialPortIo) {
     }
 
     suspend fun transmit(settings: SerialIrSettings, signal: IrSignal) {
+        transmit(settings, signal, keepAlive = false)
+    }
+
+    internal suspend fun transmit(settings: SerialIrSettings, signal: IrSignal, keepAlive: Boolean) {
         settings.validate()
         when (settings.module) {
             SerialIrModule.YS_IRTM -> {
@@ -94,8 +110,8 @@ class SerialIrSession(private val port: SerialPortIo) {
                 drain()
                 write(frame)
                 readYsIrtmAck()
-                // ACK confirms command acceptance, allow the NEC waveform to finish before closing.
-                delay(120)
+                // ACK confirms command acceptance, allow the NEC waveform to finish before closing or next frame.
+                if (ysPostAckDelayMs > 0L) delay(ysPostAckDelayMs)
             }
             SerialIrModule.IR_TOY -> transmitIrToy(when (signal) {
                 is IrSignal.Raw -> signal
@@ -103,20 +119,20 @@ class SerialIrSession(private val port: SerialPortIo) {
                     require(signal.address in 0..65535 && signal.command in 0..255) { AppStrings.get(R.string.msg_nec_parameters_invalid) }
                     IrProtocolEncoder.encodeNec(signal)
                 }
-            })
+            }, keepAlive = keepAlive)
             SerialIrModule.UNCONFIGURED -> error(AppStrings.get(R.string.msg_configure_serial_first))
         }
     }
 
     private suspend fun resetToy() {
-        write(ByteArray(5))
-        delay(50)
+        write(IrToyProtocol.RESET_COMMAND)
+        if (resetSettleMs > 0L) delay(resetSettleMs)
         drain()
     }
 
     private suspend fun samplingMode() {
         resetToy()
-        write(byteArrayOf('S'.code.toByte()))
+        write(IrToyProtocol.SAMPLING_MODE_COMMAND)
         val protocol = readExact(3).toString(Charsets.US_ASCII)
         if (protocol != "S01") {
             try { android.util.Log.w("SerialIrSession", "Unsupported IR Toy sampling protocol: $protocol") } catch (_: Throwable) {}
@@ -124,18 +140,23 @@ class SerialIrSession(private val port: SerialPortIo) {
         }
     }
 
-    private suspend fun transmitIrToy(signal: IrSignal.Raw) {
+    private suspend fun transmitIrToy(signal: IrSignal.Raw, keepAlive: Boolean) {
         val payload = IrToyProtocol.encode(signal)
-        resetToy()
-        write(byteArrayOf('v'.code.toByte()))
-        val version = readExact(4).toString(Charsets.US_ASCII)
-        if (!version.matches(Regex("V2[0-9]{2}")) || version.substring(2).toInt() < 22) {
-            try { android.util.Log.w("SerialIrSession", "Unsupported IR Toy firmware: $version") } catch (_: Throwable) {}
-            throw IOException(AppStrings.get(R.string.msg_irtoy_firmware_required))
+        if (!irToyInitialized) {
+            resetToy()
+            write(byteArrayOf('v'.code.toByte()))
+            val version = readExact(4).toString(Charsets.US_ASCII)
+            if (!version.matches(Regex("V2[0-9]{2}")) || version.substring(2).toInt() < 22) {
+                try { android.util.Log.w("SerialIrSession", "Unsupported IR Toy firmware: $version") } catch (_: Throwable) {}
+                throw IOException(AppStrings.get(R.string.msg_irtoy_firmware_required))
+            }
+            samplingMode()
+            irToyInitialized = true
+        } else {
+            drain()
         }
         var streaming = false
         try {
-            samplingMode()
             write(IrToyProtocol.carrierCommand(signal.frequencyHz))
             streaming = true
             write(byteArrayOf(0x26, 0x25, 0x24, 0x03))
@@ -155,8 +176,11 @@ class SerialIrSession(private val port: SerialPortIo) {
                 try { android.util.Log.w("SerialIrSession", "Incomplete IR Toy transmit report: $count/${payload.size}, tag=${report[0]}, status=${report[3]}") } catch (_: Throwable) {}
                 throw IOException(AppStrings.get(R.string.msg_irtoy_send_incomplete))
             }
-            samplingMode()
+            if (!keepAlive) {
+                samplingMode()
+            }
         } catch (failure: Exception) {
+            irToyInitialized = false
             // Never replay a partially sent command. Best-effort terminator and reset only,
             // including cancellation; the driver is closed by the caller afterwards.
             withContext(NonCancellable) {

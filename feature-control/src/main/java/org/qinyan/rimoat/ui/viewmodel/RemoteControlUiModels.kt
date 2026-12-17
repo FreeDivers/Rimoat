@@ -26,5 +26,6 @@ fun hasPhysicalIrReceiver(learnerType: LearnerType, isAvailable: Boolean): Boole
     isAvailable && learnerType in setOf(
         LearnerType.USB_TIQIAA,
         LearnerType.USB_ELKSMART,
+        LearnerType.USB_SERIAL,
         LearnerType.HUAWEI_OEM
     )

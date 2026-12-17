@@ -54,7 +54,8 @@ val TransmitterType.isExternalIr: Boolean
 val LearnerType.isExternalIr: Boolean
     get() = when (this) {
         LearnerType.USB_TIQIAA,
-        LearnerType.USB_ELKSMART -> true
+        LearnerType.USB_ELKSMART,
+        LearnerType.USB_SERIAL -> true
         LearnerType.HUAWEI_OEM,
         LearnerType.MOCK,
         LearnerType.NONE -> false
