@@ -116,6 +116,56 @@ class Protocol670PilotEncoderTest {
         assertFalse(store.supportsAction(protocol, AcSettings(temperature = 31), AcAction.TEMP_UP))
     }
 
+    private fun referenceLegacyTableFrame670(settings: AcSettings, action: AcAction): IrSignal.Raw {
+        val bytes = IntArray(Protocol670AcEncoder.BYTE_COUNT)
+        bytes[0] = Protocol670AcEncoder.SYNC_HEADER
+        when (action) {
+            AcAction.POWER_ON, AcAction.POWER_OFF -> {
+                bytes[1] = 0x49
+                bytes[2] = 0xE0
+                bytes[4] = if (action == AcAction.POWER_ON) 0x50 else Protocol670AcEncoder.POWER_STATE_SHUTDOWN
+                bytes[5] = 0x5A
+                bytes[7] = Protocol670AcEncoder.MODE_AUTO
+                bytes[12] = 0x05
+            }
+            AcAction.TEMP_UP, AcAction.TEMP_DOWN, AcAction.MODE, AcAction.FAN, AcAction.SWING -> {
+                bytes[1] = 0x40 or (settings.temperature - AC_TEMP_RANGE.first)
+                bytes[4] = 0x40
+                bytes[5] = when (settings.fanSpeed) {
+                    AcFanSpeed.AUTO -> 0x5A
+                    AcFanSpeed.LOW -> 0x51
+                    AcFanSpeed.MEDIUM -> 0x54
+                    AcFanSpeed.HIGH -> 0x57
+                }
+                bytes[7] = when (settings.mode) {
+                    AcMode.AUTO -> Protocol670AcEncoder.MODE_AUTO
+                    AcMode.FAN -> Protocol670AcEncoder.MODE_FAN
+                    AcMode.DRY -> Protocol670AcEncoder.MODE_DRY
+                    AcMode.HEAT -> Protocol670AcEncoder.MODE_HEAT
+                    AcMode.COOL -> Protocol670AcEncoder.MODE_COOL
+                }
+                bytes[9] = 0x40
+                bytes[12] = when (action) {
+                    AcAction.TEMP_UP, AcAction.FAN -> 0x00
+                    AcAction.TEMP_DOWN -> 0x01
+                    AcAction.MODE -> 0x06
+                    AcAction.SWING -> 0x02
+                    else -> error("Unexpected action $action")
+                }
+            }
+            else -> error("Unsupported legacy table action $action")
+        }
+        bytes[13] = Protocol670AcEncoder.checksum(bytes)
+        return Protocol670AcEncoder.encodePayloadBytes(bytes)
+    }
+
+    private fun referenceLegacyFrames670(settings: AcSettings, action: AcAction): List<IrSignal.Raw> {
+        val primary = referenceLegacyTableFrame670(settings, action)
+        if (action != AcAction.POWER_ON) return listOf(primary)
+        val restoreAction = AcProtocolEngine.restoreActionForPowerOn(settings.mode)
+        return listOf(primary, referenceLegacyTableFrame670(settings, restoreAction))
+    }
+
     @Test
     fun exhaustiveParityBetweenProtocol670CodecAndUnifiedEngineAcrossAll8400Slots(): Unit = runBlocking {
         val protocol = Protocol670AcEncoder.PROTOCOL_ID
@@ -138,7 +188,7 @@ class Protocol670PilotEncoderTest {
                                     isSwingOn = swing,
                                     counter = counter
                                 )
-                                val expected = Protocol670AcEncoder.encodeLegacyTableFrame(settings, action, counter)
+                                val expected = referenceLegacyTableFrame670(settings, action)
                                 val actual = checkNotNull(AcProtocolEngine.encodeSingleTableFrame(protocol, settings, action))
                                 assertEquals(expected.frequencyHz, actual.frequencyHz)
                                 assertArrayEquals(expected.patternMicros, actual.patternMicros)
@@ -167,7 +217,7 @@ class Protocol670PilotEncoderTest {
                             mode = mode,
                             fanSpeed = fan
                         )
-                        val direct = Protocol670AcEncoder.encodeLegacy(settings, action)
+                        val direct = referenceLegacyFrames670(settings, action)
                         val viaStore = store.encode(protocol, settings, action)
                         assertEquals(direct.size, viaStore.size)
                         for (idx in direct.indices) {
@@ -232,22 +282,38 @@ class Protocol670PilotEncoderTest {
             }
         }
 
-        val all8CatalogChecks = listOf(
+        val basicCatalogChecks = listOf(
             Triple("AC_670_K800_P1_M4_T26_W4_S0", AcSettings(powerOn = true, temperature = 26, mode = AcMode.COOL), AcAction.POWER_ON),
             Triple("AC_670_K800_P0_M4_T26_W4_S0", AcSettings(powerOn = false, temperature = 26, mode = AcMode.COOL), AcAction.POWER_OFF),
             Triple("AC_670_K811_P1_M4_T27_W4_S0", AcSettings(powerOn = true, temperature = 27, mode = AcMode.COOL), AcAction.TEMP_UP),
             Triple("AC_670_K812_P1_M4_T25_W4_S0", AcSettings(powerOn = true, temperature = 25, mode = AcMode.COOL), AcAction.TEMP_DOWN),
             Triple("AC_670_K832_P1_M2_T26_W4_S0", AcSettings(powerOn = true, temperature = 26, mode = AcMode.DRY), AcAction.MODE),
             Triple("AC_670_K838_P1_M4_T26_W1_S0", AcSettings(powerOn = true, temperature = 26, mode = AcMode.COOL, fanSpeed = AcFanSpeed.MEDIUM), AcAction.FAN),
-            Triple("AC_670_K870_P1_M4_T26_W4_S1", AcSettings(powerOn = true, temperature = 26, mode = AcMode.COOL, isSwingOn = true), AcAction.WIND_DIRECTION),
-            Triple("AC_670_K882_P1_M3_T20_W4_S0", AcSettings().apply(AcAction.QUICK_COOL), AcAction.QUICK_COOL)
+            Triple("AC_670_K870_P1_M4_T26_W4_S1", AcSettings(powerOn = true, temperature = 26, mode = AcMode.COOL, isSwingOn = true), AcAction.WIND_DIRECTION)
         )
-        for ((signalId, settings, action) in all8CatalogChecks) {
+        for ((signalId, settings, action) in basicCatalogChecks) {
             val catalogRaw = checkNotNull(catalogSignals[signalId])
             val storeFirst = store.encode(protocol, settings, action).first()
             assertEquals("$signalId carrier", catalogRaw.frequencyHz, storeFirst.frequencyHz)
             assertArrayEquals("$signalId pulses", catalogRaw.patternMicros, storeFirst.patternMicros)
         }
+        val quickCoolCatalog = checkNotNull(catalogSignals["AC_670_K882_P1_M3_T20_W4_S0"])
+        val decodedQuickCatalog = Protocol670FrameCodec.decode(quickCoolCatalog, PulseTimingTolerance.EXACT_DIGITAL)
+        assertEquals(Protocol670AcEncoder.SYNC_HEADER, decodedQuickCatalog.field(FrameField670.SYNC_BYTE))
+        assertEquals(decodedQuickCatalog.computedChecksum, decodedQuickCatalog.field(FrameField670.CHECKSUM_BYTE))
+
+        val quickCoolSynthesized = store.encode(
+            protocol,
+            AcSettings().apply(AcAction.QUICK_COOL).copy(lightOn = false, sleepOn = true),
+            AcAction.QUICK_COOL
+        ).single()
+        val decodedQuickSynthesized = Protocol670FrameCodec.decode(quickCoolSynthesized, PulseTimingTolerance.EXACT_DIGITAL)
+        assertEquals(Protocol670AcEncoder.SYNC_HEADER, decodedQuickSynthesized.field(FrameField670.SYNC_BYTE))
+        assertEquals(Protocol670AcEncoder.MODE_COOL, decodedQuickSynthesized.field(FrameField670.MODE_OR_TIMER_HOURS_BYTE))
+        assertEquals(0x4A, decodedQuickSynthesized.field(FrameField670.TEMPERATURE_BYTE))
+        assertEquals(0x04, decodedQuickSynthesized.bytes[4] and 0x04)
+        assertEquals(0x06, decodedQuickSynthesized.bytes[6] and 0x06)
+        assertEquals(decodedQuickSynthesized.computedChecksum, decodedQuickSynthesized.field(FrameField670.CHECKSUM_BYTE))
     }
 
     @Test

@@ -22,7 +22,8 @@ data class IrBrand(
     val nameCn: String,
     val nameEn: String,
     val pinyin: String,
-    val remoteCount: Int
+    val remoteCount: Int,
+    val nameTw: String = ""
 ) {
     val isOther: Boolean get() = isOtherCatalogBrand(brandIdx)
     val canonicalName: String get() = nameCn.ifBlank { nameEn }
@@ -123,11 +124,47 @@ private val LEGACY_PLACEHOLDER_MODEL_REGEX = Regex(
     "(?i)(?:_(?:型号|方案|专用方案|通用方案)\\d*$|通用.*方案\\d*$)"
 )
 private val PURE_BRAND_SERIAL_REGEX = Regex("^\\d*$")
+private val EMBEDDED_MODEL_TOKEN_REGEX = Regex("[A-Za-z0-9]+(?:[._-][A-Za-z0-9]+)*")
+private val TIMING_OR_UNIT_TOKEN_REGEX = Regex(
+    "(?i)^\\d+(?:\\.\\d+)?(?:ms|us|s|hz|khz|mhz|bit|bits|ch|w|v|a|mah|k)$"
+)
+private val STATE_SERIAL_TOKEN_REGEX = Regex("(?i)^(?:on|off)\\d+$")
+
+private fun extractModelTokensFromHanDescriptor(
+    candidate: String,
+    trimmedBrandEn: String
+): String? {
+    val extracted = ArrayList<String>(4)
+    val seenUpper = HashSet<String>(4)
+    for (match in EMBEDDED_MODEL_TOKEN_REGEX.findAll(candidate)) {
+        val token = match.value.trim('.', '_', '-')
+        if (token.length < 3) continue
+        if (TIMING_OR_UNIT_TOKEN_REGEX.matches(token) || STATE_SERIAL_TOKEN_REGEX.matches(token)) continue
+        var hasLetter = false
+        var hasDigit = false
+        for (ch in token) {
+            if (ch in 'A'..'Z' || ch in 'a'..'z') hasLetter = true
+            else if (ch in '0'..'9') hasDigit = true
+        }
+        val isLongPartNumber = !hasLetter && token.all { it in '0'..'9' } && token.length >= 6
+        if (!(hasLetter && hasDigit) && !isLongPartNumber) continue
+        if (trimmedBrandEn.isNotEmpty() && token.startsWith(trimmedBrandEn, ignoreCase = true)) {
+            val tail = token.substring(trimmedBrandEn.length)
+            if (PURE_BRAND_SERIAL_REGEX.matches(tail)) continue
+        }
+        if (seenUpper.add(token.uppercase(Locale.ROOT))) {
+            extracted.add(token)
+        }
+    }
+    return extracted.takeIf { it.isNotEmpty() }?.joinToString(" / ")
+}
 
 /**
  * Extracts a clean, user-facing hardware or remote model identifier from [modelName],
  * filtering out legacy generated serial placeholders (e.g. `TCL_电视_型号57`, `宏碁_方案2`),
- * single-character control garbage, and internal Chinese AC scheme notes.
+ * single-character control garbage, and non-model timing/pulse notes while preserving real
+ * alphanumeric remote codes embedded in Chinese scheme descriptions (e.g. `RN02 / R51`,
+ * `ARC470A / ARC466A`, `SG10A / WG114 / PG04`, `RAR_5E2_22B`).
  */
 fun cleanCatalogModelName(
     modelName: String,
@@ -146,7 +183,9 @@ fun cleanCatalogModelName(
     if (trimmedBrandEn.isNotEmpty() && candidate.startsWith("${trimmedBrandEn}_", ignoreCase = true)) {
         candidate = candidate.substring(trimmedBrandEn.length + 1).trim()
     }
-    if (HAN_CHARACTER_REGEX.containsMatchIn(candidate)) return null
+    if (HAN_CHARACTER_REGEX.containsMatchIn(candidate)) {
+        return extractModelTokensFromHanDescriptor(candidate, trimmedBrandEn)
+    }
     if (candidate.length < 2 || candidate.none { it.isLetterOrDigit() }) return null
     if (candidate.all { it.isDigit() } && candidate.length <= 2) return null
     if (trimmedBrandEn.isNotEmpty() && candidate.startsWith(trimmedBrandEn, ignoreCase = true)) {

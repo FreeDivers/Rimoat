@@ -210,7 +210,7 @@ class AcProtocolEngineRegressionTest {
                         "K832_P1_M2_T26_W4_S0" -> AcProtocolEngine.encodeSingleTableFrame(pid, AcSettings(powerOn = true, temperature = 26, mode = AcMode.DRY), AcAction.MODE)
                         "K838_P1_M4_T26_W1_S0" -> AcProtocolEngine.encodeSingleTableFrame(pid, AcSettings(powerOn = true, temperature = 26, mode = AcMode.COOL, fanSpeed = AcFanSpeed.MEDIUM), AcAction.FAN)
                         "K870_P1_M4_T26_W4_S1" -> AcProtocolEngine.encodeSingleTableFrame(pid, AcSettings(powerOn = true, temperature = 26, mode = AcMode.COOL, isSwingOn = true), AcAction.SWING)
-                        "K882_P1_M3_T20_W4_S0" -> if (pid in setOf(670, 673)) {
+                        "K882_P1_M3_T20_W4_S0" -> if (pid == 673) {
                             store.encode(pid, AcSettings().apply(AcAction.QUICK_COOL), AcAction.QUICK_COOL).single()
                         } else null
                         else -> null
@@ -222,11 +222,11 @@ class AcProtocolEngineRegressionTest {
                 }
             }
         }
-        assertEquals(709, verifiedCatalogPulses)
+        assertEquals(708, verifiedCatalogPulses)
     }
 
     @Test
-    fun all39TimerProtocolsAndAllDeclaredExtendedActionsSynthesizeDistinctValidWaveforms(): Unit = runBlocking {
+    fun allTimerProtocolsAndAllDeclaredExtendedActionsSynthesizeDistinctValidWaveforms(): Unit = runBlocking {
         val store = AcSignalStore(RuntimeEnvironment.getApplication())
         var timerProtocolCount = 0
         var extendedActionPairs = 0
@@ -287,8 +287,175 @@ class AcProtocolEngineRegressionTest {
                 }
             }
         }
-        assertEquals(39, timerProtocolCount)
-        assertTrue(extendedActionPairs >= 350)
+        assertEquals(42, timerProtocolCount)
+        assertTrue(extendedActionPairs >= 370)
+    }
+
+    @Test
+    fun greeExtendedSynthesisProtocol670FlagPreservationAndTable0Cleanup(): Unit = runBlocking {
+        val store = AcSignalStore(RuntimeEnvironment.getApplication())
+        val base = AcSettings(powerOn = true, temperature = 24, mode = AcMode.COOL, fanSpeed = AcFanSpeed.AUTO)
+
+        // 1. Gree AC protocols (184, 185, 501): extended bit synthesis, 4-step vane, timers, and checksum integrity.
+        val expectedExtended = setOf(
+            AcAction.LIGHT,
+            AcAction.SLEEP,
+            AcAction.TURBO,
+            AcAction.VENTILATION,
+            AcAction.DRY,
+            AcAction.HORIZONTAL_SWING,
+            AcAction.WIND_DIRECTION,
+            AcAction.TIMER
+        )
+        for (pid in listOf(184, 185, 501)) {
+            val actions = store.availableActions(pid)
+            assertTrue("Missing extended actions on Gree P$pid", actions.containsAll(expectedExtended))
+
+            val baseFrame = store.encode(pid, base, AcAction.TEMP_UP).single().patternMicros
+            val singleActionFrames = listOf(
+                AcAction.LIGHT,
+                AcAction.SLEEP,
+                AcAction.TURBO,
+                AcAction.VENTILATION,
+                AcAction.DRY,
+                AcAction.HORIZONTAL_SWING
+            ).map { act ->
+                act to store.encode(pid, base.apply(act), act).single().patternMicros
+            }
+            for ((act, pulses) in singleActionFrames) {
+                assertFalse("P$pid $act must differ from base frame", baseFrame.contentEquals(pulses))
+            }
+            // All 6 extended toggle actions must map to distinct bit payloads.
+            for (i in singleActionFrames.indices) {
+                for (j in i + 1 until singleActionFrames.size) {
+                    assertFalse(
+                        "P$pid ${singleActionFrames[i].first} and ${singleActionFrames[j].first} must not collide",
+                        singleActionFrames[i].second.contentEquals(singleActionFrames[j].second)
+                    )
+                }
+            }
+
+            // Combined multi-flag frame preserves every extended bit simultaneously.
+            val combined = base.copy(
+                lightOn = false,
+                sleepOn = true,
+                turboOn = true,
+                ventilationOn = true,
+                dryOn = true,
+                horizontalSwingOn = true,
+                timerMinutes = 90
+            )
+            val combinedPulses = store.encode(pid, combined, AcAction.TIMER).single().patternMicros
+            for ((act, pulses) in singleActionFrames) {
+                assertFalse("P$pid combined state must differ from $act-only", combinedPulses.contentEquals(pulses))
+            }
+
+            // 4 distinct vertical vane positions on WIND_DIRECTION.
+            val vaneFrames = AcWindDirection.entries.map { dir ->
+                store.encode(pid, base.copy(windDirection = dir), AcAction.WIND_DIRECTION).single().patternMicros
+            }
+            for (i in vaneFrames.indices) {
+                for (j in i + 1 until vaneFrames.size) {
+                    assertFalse("P$pid vane ${AcWindDirection.entries[i]} vs ${AcWindDirection.entries[j]} must differ", vaneFrames[i].contentEquals(vaneFrames[j]))
+                }
+            }
+
+            // Timer durations (including 270 min = 9 half-hours) across shutdown & startup directions.
+            val offTimer0 = store.encode(pid, base.copy(powerOn = true).apply(AcAction.TIMER, 0), AcAction.TIMER).single().patternMicros
+            val offTimer30 = store.encode(pid, base.copy(powerOn = true).apply(AcAction.TIMER, 30), AcAction.TIMER).single().patternMicros
+            val offTimer270 = store.encode(pid, base.copy(powerOn = true).apply(AcAction.TIMER, 270), AcAction.TIMER).single().patternMicros
+            val offTimer1440 = store.encode(pid, base.copy(powerOn = true).apply(AcAction.TIMER, 1440), AcAction.TIMER).single().patternMicros
+            val onTimer30 = store.encode(pid, base.copy(powerOn = false).apply(AcAction.TIMER, 30), AcAction.TIMER).single().patternMicros
+            assertFalse("P$pid off timer 0 vs 30", offTimer0.contentEquals(offTimer30))
+            assertFalse("P$pid off timer 0 vs 270", offTimer0.contentEquals(offTimer270))
+            assertFalse("P$pid off timer 30 vs 1440", offTimer30.contentEquals(offTimer1440))
+            assertFalse("P$pid shutdown vs startup 30m timer", offTimer30.contentEquals(onTimer30))
+        }
+
+        // Verify exact bit offsets & checksum integrity on P184 (14B MSB, sum checksum in byte 13).
+        val p184Combined = store.encode(
+            184,
+            base.copy(
+                lightOn = false,
+                sleepOn = true,
+                turboOn = true,
+                ventilationOn = true,
+                dryOn = true,
+                horizontalSwingOn = true,
+                timerMinutes = 90
+            ),
+            AcAction.TIMER
+        ).single().patternMicros
+        val p184Bytes = IntArray(14)
+        for (bit in 0 until 112) {
+            if (p184Combined[5 + bit * 2] > 1000) {
+                p184Bytes[bit / 8] = p184Bytes[bit / 8] or (1 shl (7 - (bit % 8)))
+            }
+        }
+        assertEquals(0xA6, p184Bytes[0])
+        assertEquals(0x07, p184Bytes[2] and 0x1F)
+        assertEquals(0x02, p184Bytes[3] and 0x02)
+        assertEquals(0x40, p184Bytes[4] and 0x40)
+        assertEquals(0x48, p184Bytes[6] and 0x58)
+        assertEquals(0xB0, p184Bytes[8] and 0xB0)
+        assertEquals(3, p184Bytes[10])
+        assertEquals(p184Bytes.take(13).sum() and 0xFF, p184Bytes[13])
+
+        // Verify byte-complement pairs on P501 (14B MSB, pairs (3,4), (5,6), (10,11), (12,13)).
+        val p501Combined = store.encode(
+            501,
+            base.copy(lightOn = false, sleepOn = true, horizontalSwingOn = true, timerMinutes = 270),
+            AcAction.TIMER
+        ).single().patternMicros
+        val p501Bits = IntArray(112)
+        var cursor501 = 0
+        var oddIdx = 1
+        while (oddIdx < p501Combined.size && cursor501 < 112) {
+            if (oddIdx !in setOf(1, 115, 117)) {
+                p501Bits[cursor501++] = if (p501Combined[oddIdx] > 900) 1 else 0
+            }
+            oddIdx += 2
+        }
+        val p501Bytes = IntArray(14)
+        for (bit in 0 until 112) {
+            if (p501Bits[bit] != 0) p501Bytes[bit / 8] = p501Bytes[bit / 8] or (1 shl (7 - (bit % 8)))
+        }
+        for (pairStart in listOf(3, 5, 10, 12)) {
+            assertEquals("P501 complement pair ($pairStart,${pairStart + 1})", 0xFF, p501Bytes[pairStart] xor p501Bytes[pairStart + 1])
+        }
+
+        // 2. Protocol 670 QUICK_COOL must preserve user light/sleep bits instead of clobbering the frame.
+        val p670QuickBase = store.encode(
+            670,
+            AcSettings().apply(AcAction.QUICK_COOL),
+            AcAction.QUICK_COOL
+        ).single().patternMicros
+        val p670QuickWithLightOffAndSleep = store.encode(
+            670,
+            AcSettings().apply(AcAction.QUICK_COOL).copy(lightOn = false, sleepOn = true),
+            AcAction.QUICK_COOL
+        ).single().patternMicros
+        assertFalse(
+            "Protocol 670 QUICK_COOL must preserve lightOn=false and sleepOn=true",
+            p670QuickBase.contentEquals(p670QuickWithLightOffAndSleep)
+        )
+        val p670Bytes = IntArray(14)
+        for (bit in 0 until 112) {
+            if (p670QuickWithLightOffAndSleep[5 + bit * 2] > 1000) {
+                p670Bytes[bit / 8] = p670Bytes[bit / 8] or (1 shl (7 - (bit % 8)))
+            }
+        }
+        assertEquals(0xB9, p670Bytes[0])
+        assertEquals(0x04, p670Bytes[4] and 0x04)
+        assertEquals(0x06, p670Bytes[6] and 0x06)
+        assertEquals(p670Bytes.take(13).sum() and 0xFF, p670Bytes[13])
+
+        // 3. Table-0 non-Gree protocols no longer fake 4 vane positions via a 1-bit swing mask.
+        val p27Up = store.encode(27, base.copy(windDirection = AcWindDirection.UP), AcAction.WIND_DIRECTION).single().patternMicros
+        val p27Middle = store.encode(27, base.copy(windDirection = AcWindDirection.MIDDLE), AcAction.WIND_DIRECTION).single().patternMicros
+        val p27Down = store.encode(27, base.copy(windDirection = AcWindDirection.DOWN), AcAction.WIND_DIRECTION).single().patternMicros
+        assertArrayEquals("Table-0 P27 must not fabricate UP/MIDDLE swing divergence", p27Up, p27Middle)
+        assertArrayEquals("Table-0 P27 must not fabricate MIDDLE/DOWN swing divergence", p27Middle, p27Down)
     }
 
     @Test

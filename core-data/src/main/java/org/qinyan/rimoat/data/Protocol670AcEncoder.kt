@@ -3,7 +3,7 @@ package org.qinyan.rimoat.data
 import org.qinyan.rimoat.hardware.IrSignal
 
 /**
- * Pure-Kotlin pulse-distance encoder for AC Protocol 670 (`R_air_58_1`).
+ * Pure-Kotlin pulse-distance timer encoder and constants for AC Protocol 670 (`R_air_58_1`).
  *
  * Frame geometry:
  * - Carrier: 38,000 Hz
@@ -13,12 +13,9 @@ import org.qinyan.rimoat.hardware.IrSignal
  * - Stop trailer: `554` us mark (229 pulses total)
  * - Checksum: `bytes[13] = (bytes[0] + ... + bytes[12]) & 0xFF`
  *
- * Basic state frames (`POWER_ON`, `POWER_OFF`, `TEMP_UP`, `TEMP_DOWN`, `MODE`, `FAN`) do not
- * embed a counter toggle bit or vertical-swing bit. `POWER_ON` emits a fixed wake frame followed
- * by a state-restore frame (`TEMP_UP` for `COOL`/`HEAT`, `MODE` for `AUTO`/`DRY`/`FAN`).
- *
- * Timer encoding (`0..1440` minutes across shutdown `0x20` and startup `0x40` flags) follows the
- * `SkyworthTimer670` hour/minute layout directly in pure Kotlin.
+ * Basic and non-timer extended frames are synthesized by `AcProtocolEngine` and
+ * `AcExtendedSynthesizer`; this encoder handles the dedicated 14-byte timer frame layout
+ * (`0..1440` minutes across shutdown `0x20` and startup `0x40` flags).
  */
 @androidx.annotation.VisibleForTesting
 object Protocol670AcEncoder {
@@ -37,12 +34,7 @@ object Protocol670AcEncoder {
     const val ONE_SPACE_MICROS: Int = 1662
 
     const val SYNC_HEADER: Int = 0xB9
-    const val POWER_TEMPLATE_TEMP: Int = 0x49
-    const val POWER_TEMPLATE_MARKER: Int = 0xE0
-    const val POWER_STATE_WAKE_ON: Int = 0x50
-    const val POWER_STATE_ACTIVE: Int = 0x40
     const val POWER_STATE_SHUTDOWN: Int = 0x10
-    const val ACTIVE_STATE_FLAG: Int = 0x40
 
     const val TIMER_FLAG_SHUTDOWN: Int = 0x20
     const val TIMER_FLAG_STARTUP: Int = 0x40
@@ -55,16 +47,6 @@ object Protocol670AcEncoder {
     const val MODE_HEAT: Int = 0x61
     const val MODE_COOL: Int = 0x62
 
-    const val FAN_AUTO: Int = 0x5A
-    const val FAN_LOW: Int = 0x51
-    const val FAN_MEDIUM: Int = 0x54
-    const val FAN_HIGH: Int = 0x57
-
-    const val CMD_TEMP_UP_OR_FAN: Int = 0x00
-    const val CMD_TEMP_DOWN: Int = 0x01
-    const val CMD_SWING_SLOT: Int = 0x02
-    const val CMD_POWER: Int = 0x05
-    const val CMD_MODE: Int = 0x06
     const val CMD_TIMER: Int = 0x0D
 
     /** Declared basic actions verified pulse-for-pulse across the 8,400-state matrix. */
@@ -103,68 +85,8 @@ object Protocol670AcEncoder {
         AcAction.CLEAN
     )
 
-    fun supportsLegacyAction(settings: AcSettings, action: AcAction): Boolean {
-        if (!settings.isLegacyState() || action !in VERIFIED_LEGACY_ACTIONS) return false
-        require(settings.temperature in AC_TEMP_RANGE) {
-            "Temperature ${settings.temperature} outside $AC_TEMP_RANGE"
-        }
-        return true
-    }
-
-    fun restoreActionForPowerOn(mode: AcMode): AcAction =
-        if (mode == AcMode.COOL || mode == AcMode.HEAT) AcAction.TEMP_UP else AcAction.MODE
-
-    fun modeByte(mode: AcMode): Int = when (mode) {
-        AcMode.AUTO -> MODE_AUTO
-        AcMode.FAN -> MODE_FAN
-        AcMode.DRY -> MODE_DRY
-        AcMode.HEAT -> MODE_HEAT
-        AcMode.COOL -> MODE_COOL
-    }
-
-    fun fanByte(fanSpeed: AcFanSpeed): Int = when (fanSpeed) {
-        AcFanSpeed.AUTO -> FAN_AUTO
-        AcFanSpeed.LOW -> FAN_LOW
-        AcFanSpeed.MEDIUM -> FAN_MEDIUM
-        AcFanSpeed.HIGH -> FAN_HIGH
-    }
-
-    /** Encodes the ordered transmission frames for a verified Protocol 670 basic action. */
-    fun encodeLegacy(settings: AcSettings, action: AcAction): List<IrSignal.Raw> {
-        require(settings.isLegacyState()) { "Protocol 670 basic encoder requires a legacy AC state" }
-        require(action in VERIFIED_LEGACY_ACTIONS) { "Action $action is outside Protocol 670 basic scope" }
-        require(settings.temperature in AC_TEMP_RANGE) {
-            "Temperature ${settings.temperature} outside $AC_TEMP_RANGE"
-        }
-        val primary = encodeSingleLegacyFrame(settings, action, settings.counter)
-        if (action != AcAction.POWER_ON) return listOf(primary)
-        val restore = encodeSingleLegacyFrame(settings, restoreActionForPowerOn(settings.mode), settings.counter + 1)
-        return listOf(primary, restore)
-    }
-
-    /** Encodes a single burst for a verified basic action. */
-    fun encodeSingleLegacyFrame(
-        settings: AcSettings,
-        action: AcAction,
-        sequenceCounter: Int = settings.counter
-    ): IrSignal.Raw {
-        require(action in VERIFIED_LEGACY_ACTIONS) { "Action $action is outside Protocol 670 basic scope" }
-        return encodeLegacyTableFrame(settings, action, sequenceCounter)
-    }
-
     /**
-     * Encodes one burst corresponding to a basic 8,400-state slot, including the undeclared
-     * `SWING` command slot (`0x02`) for table parity verification.
-     */
-    @androidx.annotation.VisibleForTesting
-    fun encodeLegacyTableFrame(
-        settings: AcSettings,
-        action: AcAction,
-        @Suppress("UNUSED_PARAMETER") sequenceCounter: Int = settings.counter
-    ): IrSignal.Raw = encodePayloadBytes(buildLegacyPayloadBytes(settings, action))
-
-    /**
-     * Encodes a Protocol 670 timer command (`0..1440` minutes) matching `SkyworthTimer670` rules.
+     * Encodes a Protocol 670 dedicated timer command (`0..1440` minutes).
      *
      * Byte 3 carries `0x20` for scheduled shutdown (`powerOn == true`) and `0x40` for scheduled
      * startup (`powerOn == false`). Cancellation (`0` minutes) preserves `0x65` in byte 7; positive
@@ -185,42 +107,6 @@ object Protocol670AcEncoder {
         bytes[12] = CMD_TIMER
         bytes[13] = checksum(bytes)
         return encodePayloadBytes(bytes)
-    }
-
-    @androidx.annotation.VisibleForTesting
-    fun buildLegacyPayloadBytes(settings: AcSettings, action: AcAction): IntArray {
-        require(settings.temperature in AC_TEMP_RANGE) {
-            "Temperature ${settings.temperature} outside $AC_TEMP_RANGE"
-        }
-        val bytes = IntArray(BYTE_COUNT)
-        bytes[0] = SYNC_HEADER
-        when (action) {
-            AcAction.POWER_ON, AcAction.POWER_OFF -> {
-                bytes[1] = POWER_TEMPLATE_TEMP
-                bytes[2] = POWER_TEMPLATE_MARKER
-                bytes[4] = if (action == AcAction.POWER_ON) POWER_STATE_WAKE_ON else POWER_STATE_SHUTDOWN
-                bytes[5] = FAN_AUTO
-                bytes[7] = MODE_AUTO
-                bytes[12] = CMD_POWER
-            }
-            AcAction.TEMP_UP, AcAction.TEMP_DOWN, AcAction.MODE, AcAction.FAN, AcAction.SWING -> {
-                bytes[1] = 0x40 or (settings.temperature - AC_TEMP_RANGE.first)
-                bytes[4] = POWER_STATE_ACTIVE
-                bytes[5] = fanByte(settings.fanSpeed)
-                bytes[7] = modeByte(settings.mode)
-                bytes[9] = ACTIVE_STATE_FLAG
-                bytes[12] = when (action) {
-                    AcAction.TEMP_UP, AcAction.FAN -> CMD_TEMP_UP_OR_FAN
-                    AcAction.TEMP_DOWN -> CMD_TEMP_DOWN
-                    AcAction.MODE -> CMD_MODE
-                    AcAction.SWING -> CMD_SWING_SLOT
-                    else -> error("Unexpected basic table action: $action")
-                }
-            }
-            else -> throw IllegalArgumentException("Action $action is not a Protocol 670 basic table action")
-        }
-        bytes[13] = checksum(bytes)
-        return bytes
     }
 
     fun checksum(bytes: IntArray): Int {

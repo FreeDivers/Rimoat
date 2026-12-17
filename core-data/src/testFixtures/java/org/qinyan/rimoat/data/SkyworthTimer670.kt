@@ -1,7 +1,6 @@
 package org.qinyan.rimoat.data
 
 /** Restores the hour field overwritten by protocol 670's timer encoder. */
-@androidx.annotation.VisibleForTesting
 object SkyworthTimer670 {
     fun restoreHours(original: IntArray, minutes: Int): IntArray {
         require(minutes in 0..1440)
