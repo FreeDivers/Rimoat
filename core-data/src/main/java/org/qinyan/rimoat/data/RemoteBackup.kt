@@ -719,11 +719,42 @@ object RemoteBackupCodec {
         requireUiText(settings.timerMinutes in 0..1440, R.string.msg_ac_timer_invalid)
     }
 
+    internal fun validatePanelLayout(layout: RemotePanelLayout) {
+        layout.comboBindings?.let { bindings ->
+            listOfNotNull(
+                bindings.powerAndSourceRemoteId,
+                bindings.navigationAndChannelRemoteId,
+                bindings.volumeRemoteId
+            ).forEach { targetId ->
+                requireUiText(
+                    targetId.isEmpty() || targetId.matches(REMOTE_ID_PATTERN),
+                    R.string.msg_remote_id_invalid
+                )
+            }
+        }
+        val channels = layout.favoriteChannels
+        requireUiText(
+            channels.size <= FavoriteChannelMacro.MAX_MACROS_PER_REMOTE &&
+                channels.map { it.id }.distinct().size == channels.size,
+            R.string.msg_backup_format_unsupported
+        )
+        channels.forEach { macro ->
+            requireUiText(
+                macro.id.isNotBlank() && macro.id.length <= FavoriteChannelMacro.MAX_ID_LENGTH &&
+                    macro.name.isNotBlank() && macro.name.length <= FavoriteChannelMacro.MAX_NAME_LENGTH &&
+                    FavoriteChannelMacro.isValidDigits(macro.digits) &&
+                    macro.stepDelayMs in FavoriteChannelMacro.MIN_STEP_DELAY_MS..FavoriteChannelMacro.MAX_STEP_DELAY_MS,
+                R.string.msg_backup_format_unsupported
+            )
+        }
+    }
+
     fun validate(profile: RemoteProfile) {
         requireUiText(profile.id.matches(Regex("[A-Za-z0-9_-]{1,128}")), R.string.msg_remote_id_invalid)
         requireUiText(profile.name.isNotBlank() && profile.name.length <= 100 && profile.room.length <= 60, R.string.msg_name_room_invalid)
         requireUiText(profile.buttons.size <= 256 && profile.buttons.map { it.id }.distinct().size == profile.buttons.size, R.string.msg_buttons_invalid)
         validateAcSettings(profile.acSettings)
+        validatePanelLayout(profile.panelLayout)
         profile.buttons.forEach { button ->
             requireUiText(button.captureSource != CaptureSource.DEMO, R.string.learning_demo_preview)
             requireUiText(button.label.isNotBlank() && button.label.length <= 100 && button.id.length in 1..200, R.string.msg_button_id_invalid)

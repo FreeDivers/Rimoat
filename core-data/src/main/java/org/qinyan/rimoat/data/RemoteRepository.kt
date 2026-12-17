@@ -707,17 +707,22 @@ class RemoteRepository(
             ensureMigratedLocked()
             val current = _remotes.value.firstOrNull { it.id == id }
                 ?: throw UiTextException(UiText.Resource(R.string.msg_remote_missing))
+            val sanitizedLayout = layout.copy(
+                comboBindings = layout.comboBindings?.sanitizedFor(id)?.takeIf { it.hasAnyBinding },
+                favoriteChannels = layout.favoriteChannels.map { it.sanitized() }
+            )
+            RemoteBackupCodec.validatePanelLayout(sanitizedLayout)
             val ts = System.currentTimeMillis()
             beforeWriteForTest?.invoke()
             val count = requireDatabase().remoteDao().updatePanelLayout(
                 id = id,
-                panelLayoutJson = RemoteEntityMapper.encodePanelLayout(layout),
+                panelLayoutJson = RemoteEntityMapper.encodePanelLayout(sanitizedLayout),
                 ts = ts
             )
             if (count == 0) {
                 throw UiTextException(UiText.Resource(R.string.msg_remote_missing))
             }
-            val updated = current.copy(panelLayout = layout, updatedAt = ts)
+            val updated = current.copy(panelLayout = sanitizedLayout, updatedAt = ts)
             _remotes.value = (_remotes.value.filter { it.id != id } + updated).sortedRemotes()
         }
     }

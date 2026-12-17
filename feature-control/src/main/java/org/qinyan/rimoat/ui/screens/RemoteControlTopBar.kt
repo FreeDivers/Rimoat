@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Done
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FactCheck
+import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -58,6 +59,8 @@ internal fun RemoteControlTopBar(
     menuExpanded: Boolean,
     onMenuChange: (Boolean) -> Unit,
     onInspectMatchResults: (() -> Unit)? = null,
+    onOpenComboLinking: (() -> Unit)? = null,
+    activeComboCount: Int = 0,
     learningHardwareReady: Boolean = true,
     disabledLearningFeedback: ControlDisabledLearningFeedback? = null,
     hardwareStatus: @Composable () -> Unit
@@ -180,7 +183,9 @@ internal fun RemoteControlTopBar(
                 }
                 ExpressiveDropdownMenu(expanded = menuExpanded,
                     onDismissRequest = { onMenuChange(false) }) {
-                    val itemCount = 2 + (if (onInspectMatchResults != null) 1 else 0)
+                    val itemCount = 2 +
+                        (if (onOpenComboLinking != null) 1 else 0) +
+                        (if (onInspectMatchResults != null) 1 else 0)
                     var itemIndex = 0
                     ExpressiveMenuItem(
                         onClick = { onMenuChange(false); onEdit() },
@@ -189,6 +194,19 @@ internal fun RemoteControlTopBar(
                         index = itemIndex++,
                         count = itemCount
                     )
+                    if (onOpenComboLinking != null) {
+                        ExpressiveMenuItem(
+                            onClick = { onMenuChange(false); onOpenComboLinking() },
+                            text = { Text(stringResource(R.string.control_combo_menu_title)) },
+                            supportingText = if (activeComboCount > 0) {
+                                { Text(stringResource(R.string.control_combo_menu_active_summary, activeComboCount)) }
+                            } else null,
+                            leadingIcon = { Icon(Icons.Rounded.Link, contentDescription = null) },
+                            modifier = Modifier.testTag("control_combo_menu_item"),
+                            index = itemIndex++,
+                            count = itemCount
+                        )
+                    }
                     if (onInspectMatchResults != null) {
                         ExpressiveMenuItem(
                             onClick = { onMenuChange(false); onInspectMatchResults() },

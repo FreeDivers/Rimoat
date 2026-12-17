@@ -49,6 +49,7 @@ import org.qinyan.rimoat.data.AcUnavailableReason
 import org.qinyan.rimoat.data.RemoteButton
 import org.qinyan.rimoat.data.RemoteTouchpadPreferences
 import org.qinyan.rimoat.data.hasMatchInspectionContext
+import org.qinyan.rimoat.data.supportsComboRemoteLinking
 import org.qinyan.rimoat.i18n.AppError
 import org.qinyan.rimoat.i18n.ErrorAction
 import org.qinyan.rimoat.i18n.R
@@ -178,6 +179,10 @@ private fun RemoteControlContent(
     externalOverlayActive: Boolean = false
 ) {
     val remote by viewModel.remoteProfile.collectAsStateWithLifecycle()
+    val allRemotes by viewModel.allRemotes.collectAsStateWithLifecycle()
+    val resolvedComboTargets by viewModel.resolvedComboTargets.collectAsStateWithLifecycle()
+    val effectiveControlProfile by viewModel.effectiveControlProfile.collectAsStateWithLifecycle()
+    val activeChannelMacro by viewModel.activeChannelMacro.collectAsStateWithLifecycle()
     val isRepositoryLoaded by viewModel.isRepositoryLoaded.collectAsStateWithLifecycle()
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -223,6 +228,9 @@ private fun RemoteControlContent(
     val feedbackScope = rememberCoroutineScope()
     var showTransmitterSheet by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var showMatchSummarySheet by androidx.compose.runtime.saveable.rememberSaveable(viewModel.remoteId) { mutableStateOf(false) }
+    var showComboLinkingSheet by androidx.compose.runtime.saveable.rememberSaveable(viewModel.remoteId) { mutableStateOf(false) }
+    var showAddChannelDialog by androidx.compose.runtime.saveable.rememberSaveable(viewModel.remoteId) { mutableStateOf(false) }
+    var editingChannelMacroId by androidx.compose.runtime.saveable.rememberSaveable(viewModel.remoteId) { mutableStateOf<String?>(null) }
     var inspectedMatchButtonId by androidx.compose.runtime.saveable.rememberSaveable(viewModel.remoteId) { mutableStateOf<String?>(null) }
     var unavailableDetail by remember { mutableStateOf<UnavailableControl?>(null) }
     var menuExpanded by remember { mutableStateOf(false) }
@@ -275,6 +283,9 @@ private fun RemoteControlContent(
         learningDialogButton != null ||
         showTransmitterSheet ||
         showMatchSummarySheet ||
+        showComboLinkingSheet ||
+        showAddChannelDialog ||
+        editingChannelMacroId != null ||
         inspectedMatchButtonId != null ||
         unavailableDetail != null ||
         menuExpanded ||
@@ -284,17 +295,49 @@ private fun RemoteControlContent(
         hasActiveOverlay, hostActivity, explainUnavailable
     )
 
-    val presentationKey = remember(remote) {
-        remote?.copy(updatedAt = 0L, lastUsedAt = 0L, lastSentAt = 0L)
+    val displayBase = if (isLearningMode) remote else (effectiveControlProfile ?: remote)
+    val presentationKey = remember(displayBase) {
+        displayBase?.copy(updatedAt = 0L, lastUsedAt = 0L, lastSentAt = 0L)
     }
     val profile = remember(presentationKey, isLearningMode) {
-        remote?.let { if (isLearningMode) it else it.withPanelPresentation() }
+        displayBase?.let { if (isLearningMode) it else it.withPanelPresentation() }
     }
     val touchpadPrefs = remember(context) { RemoteTouchpadPreferences.get(context) }
     val enabledTouchpadIds by touchpadPrefs.enabledRemoteIds.collectAsStateWithLifecycle()
     val resolvedTouchpadKeys = remember(presentationKey, profile) {
-        val raw = remote ?: return@remember null
+        val raw = displayBase ?: return@remember null
         touchpadKeys(raw, profile ?: raw)
+    }
+    val availableDigits = remember(remote, resolvedComboTargets) {
+        val raw = remote ?: return@remember emptySet()
+        resolveComboDigitButtons(raw, resolvedComboTargets).keys
+    }
+    val comboPanelState = remember(resolvedComboTargets, viewModel) {
+        ComboPanelState(
+            targets = resolvedComboTargets,
+            onSendAuxiliaryButton = viewModel::sendAuxiliaryComboButton,
+            onOpenLinkingSheet = {
+                viewModel.setLearningMode(false)
+                showComboLinkingSheet = true
+            }
+        )
+    }
+    val favoriteChannelPanelState = remember(remote?.favoriteChannels, activeChannelMacro, availableDigits, viewModel) {
+        FavoriteChannelPanelState(
+            channels = remote?.favoriteChannels.orEmpty(),
+            activeMacro = activeChannelMacro,
+            availableDigits = availableDigits,
+            onTriggerMacro = viewModel::triggerFavoriteChannelMacro,
+            onCancelMacro = viewModel::cancelChannelMacro,
+            onAddChannel = {
+                editingChannelMacroId = null
+                showAddChannelDialog = true
+            },
+            onEditChannel = { macro ->
+                showAddChannelDialog = false
+                editingChannelMacroId = macro.id
+            }
+        )
     }
     val isTouchpadPreferred = remote?.id?.let { it in enabledTouchpadIds } == true
     val isTouchpadActive = resolvedTouchpadKeys != null && isTouchpadPreferred && !isLearningMode && !isEditing
@@ -411,6 +454,13 @@ private fun RemoteControlContent(
                             showMatchSummarySheet = true
                         }
                     } else null,
+                    onOpenComboLinking = if (remote?.supportsComboRemoteLinking() == true) {
+                        {
+                            viewModel.setLearningMode(false)
+                            showComboLinkingSheet = true
+                        }
+                    } else null,
+                    activeComboCount = resolvedComboTargets.activeCount,
                     learningHardwareReady = learningHardwareReady,
                     disabledLearningFeedback = disabledLearningFeedback
                 ) {
@@ -514,7 +564,9 @@ private fun RemoteControlContent(
                         onInspectInvalidButton = { button ->
                             viewModel.clearReverifyState()
                             inspectedMatchButtonId = button.id
-                        }
+                        },
+                        comboState = comboPanelState,
+                        channelMacroState = favoriteChannelPanelState
                     )
                 }
             }
@@ -538,6 +590,45 @@ private fun RemoteControlContent(
                 showMatchSummarySheet = false
                 viewModel.clearReverifyState()
                 inspectedMatchButtonId = button.id
+            }
+        )
+    }
+
+    if (screenActive && showComboLinkingSheet && remote != null) {
+        ComboRemoteLinkingBottomSheet(
+            primary = remote!!,
+            allRemotes = allRemotes,
+            resolvedTargets = resolvedComboTargets,
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            onUpdateBindings = viewModel::saveComboBindings,
+            onDismiss = { showComboLinkingSheet = false }
+        )
+    }
+
+    val editingChannelMacro = remember(remote, editingChannelMacroId) {
+        val targetId = editingChannelMacroId ?: return@remember null
+        remote?.favoriteChannels?.firstOrNull { it.id == targetId }
+    }
+    if (screenActive && (showAddChannelDialog || editingChannelMacro != null) && remote != null) {
+        FavoriteChannelEditorDialog(
+            initial = editingChannelMacro,
+            availableDigits = availableDigits,
+            onSave = { macro ->
+                viewModel.saveFavoriteChannel(macro)
+                org.qinyan.rimoat.ui.HapticHelper.performSaveSuccess(haptic, context)
+                showAddChannelDialog = false
+                editingChannelMacroId = null
+            },
+            onDelete = editingChannelMacro?.let { target ->
+                {
+                    viewModel.deleteFavoriteChannel(target.id)
+                    showAddChannelDialog = false
+                    editingChannelMacroId = null
+                }
+            },
+            onDismiss = {
+                showAddChannelDialog = false
+                editingChannelMacroId = null
             }
         )
     }

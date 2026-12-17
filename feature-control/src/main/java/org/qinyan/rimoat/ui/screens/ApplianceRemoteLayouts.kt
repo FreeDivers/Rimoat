@@ -79,7 +79,9 @@ internal fun LazyListScope.dispatchStaticRemoteItems(
     onNumberPadChange: ((Boolean) -> Unit)? = null,
     onStartLearning: () -> Unit = {},
     onEdit: () -> Unit = {},
-    onInspectInvalidButton: ((RemoteButton) -> Unit)? = null
+    onInspectInvalidButton: ((RemoteButton) -> Unit)? = null,
+    comboState: ComboPanelState? = null,
+    channelMacroState: FavoriteChannelPanelState? = null
 ) {
     when (profile.effectiveApplianceType()) {
         ApplianceType.TV,
@@ -96,7 +98,9 @@ internal fun LazyListScope.dispatchStaticRemoteItems(
             onUnavailable = onUnavailable,
             showNumberPad = showNumberPad,
             onNumberPadChange = onNumberPadChange,
-            onInspectInvalidButton = onInspectInvalidButton
+            onInspectInvalidButton = onInspectInvalidButton,
+            comboState = comboState,
+            channelMacroState = channelMacroState
         )
         ApplianceType.AUDIO,
         ApplianceType.DVD -> mediaRemoteItems(
@@ -112,7 +116,8 @@ internal fun LazyListScope.dispatchStaticRemoteItems(
             onNumberPadChange = onNumberPadChange,
             onStartLearning = onStartLearning,
             onEdit = onEdit,
-            onInspectInvalidButton = onInspectInvalidButton
+            onInspectInvalidButton = onInspectInvalidButton,
+            comboState = comboState
         )
         ApplianceType.PROJECTOR -> projectorRemoteItems(
             profile = profile,
@@ -493,7 +498,8 @@ internal fun LazyListScope.mediaRemoteItems(
     onNumberPadChange: ((Boolean) -> Unit)? = null,
     onStartLearning: () -> Unit = {},
     onEdit: () -> Unit = {},
-    onInspectInvalidButton: ((RemoteButton) -> Unit)? = null
+    onInspectInvalidButton: ((RemoteButton) -> Unit)? = null,
+    comboState: ComboPanelState? = null
 ) {
     if (morePage) {
         remoteItem("media_more") {
@@ -523,6 +529,12 @@ internal fun LazyListScope.mediaRemoteItems(
     }
 
     val media = mediaApplianceButtons(profile)
+    if (!isLearningMode && comboState?.targets?.hasAnyActive == true) {
+        remoteItem("media_combo_bar") {
+            ComboActiveQuickBar(comboState = comboState)
+            Spacer(Modifier.height(Spacing.large))
+        }
+    }
     if (media.header.isNotEmpty()) {
         remoteItem("media_header") {
             RemoteKeyCard {

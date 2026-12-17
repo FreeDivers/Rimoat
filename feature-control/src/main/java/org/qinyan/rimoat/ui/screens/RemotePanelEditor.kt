@@ -633,7 +633,7 @@ fun RemotePanelEditor(
         text = { Text(stringResource(R.string.panel_restore_confirm)) },
         confirmButton = {
             Button(
-                onClick = { update(RemotePanelLayout()); confirmReset = false },
+                onClick = { update(layout.copy(order = emptyList(), hidden = emptySet())); confirmReset = false },
                 colors = expressiveDestructiveButtonColors(),
                 modifier = Modifier.heightIn(min = 48.dp),
                 shapes = ButtonDefaults.shapes()

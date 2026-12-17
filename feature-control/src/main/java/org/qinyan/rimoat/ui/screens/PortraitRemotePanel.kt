@@ -64,7 +64,9 @@ internal fun PortraitRemotePanel(
     explainUnavailable: (RemoteButton, AcUnavailableReason) -> Unit,
     onChildOverlayOpenChanged: (Boolean) -> Unit,
     onEdit: () -> Unit,
-    onInspectInvalidButton: ((RemoteButton) -> Unit)? = null
+    onInspectInvalidButton: ((RemoteButton) -> Unit)? = null,
+    comboState: ComboPanelState? = null,
+    channelMacroState: FavoriteChannelPanelState? = null
 ) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val acPanel = profile.hasAcControlPanel()
@@ -124,7 +126,9 @@ internal fun PortraitRemotePanel(
                             onNumberPadChange = onNumberPadChange,
                             onStartLearning = { viewModel.setLearningMode(true) },
                             onEdit = onEdit,
-                            onInspectInvalidButton = onInspectInvalidButton
+                            onInspectInvalidButton = onInspectInvalidButton,
+                            comboState = comboState,
+                            channelMacroState = channelMacroState
                         )
                     }
 
