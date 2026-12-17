@@ -10,4 +10,10 @@
     <string name="home_hardware_next_serial_setup">去发射通道里选好 USB 串口模块就能发射。</string>
     <string name="home_hardware_next_channel_disconnected">重新插好刚选的配件，或者在发射通道里切回自动选择。</string>
     <string name="home_hardware_action_select_receiver">选择接收器</string>
+    <string name="home_learn_unavailable_no_receiver">未检测到红外接收器，请先连接支持红外学习的 USB 接收器。</string>
+    <string name="home_learn_unavailable_usb_waiting">已连接 USB 接收器，在弹窗里允许授权后就能学习。</string>
+    <string name="home_learn_unavailable_usb_permission_required">已连接 USB 接收器，允许 USB 授权后就能学习。</string>
+    <string name="home_learn_unavailable_usb_permission_denied">USB 接收器暂未获得授权，重新允许授权后就能学习。</string>
+    <string name="home_learn_unavailable_demo_mode">红外接收当前处于演示模式，切回实体接收器后就能学习。</string>
+    <string name="home_learn_unavailable_checking">正在检测红外学习硬件，请稍等一下。</string>
 </resources>

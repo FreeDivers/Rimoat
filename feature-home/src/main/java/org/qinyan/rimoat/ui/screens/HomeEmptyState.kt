@@ -29,16 +29,22 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
@@ -72,7 +78,9 @@ internal fun EmptyStateView(
     hasSearchQuery: Boolean,
     actionsEnabled: Boolean,
     showAddAction: Boolean = true,
-    learningHardwareReady: Boolean = true
+    learningHardwareReady: Boolean = true,
+    onDisabledLearnTap: (() -> Unit)? = null,
+    onShowDisabledLearnReason: (() -> Boolean)? = null
 ) {
     ExpressiveEmptyState(
         message = if (isSearch) {
@@ -104,6 +112,8 @@ internal fun EmptyStateView(
                         onLearnRemote = onLearnRemote,
                         actionsEnabled = actionsEnabled,
                         learningHardwareReady = learningHardwareReady,
+                        onDisabledLearnTap = onDisabledLearnTap,
+                        onShowDisabledLearnReason = onShowDisabledLearnReason,
                         modifier = Modifier.widthIn(max = HomeEmptyMaxContentWidth)
                     )
                 }
@@ -123,7 +133,9 @@ fun HomeFirstUseEmptyState(
     onMatchRemote: () -> Unit,
     onLearnRemote: () -> Unit,
     onRestoreBackup: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onDisabledLearnTap: (() -> Unit)? = null,
+    onShowDisabledLearnReason: (() -> Boolean)? = null
 ) {
     val learningHardwareReady = hardwareState.receive.isLearningHardwareReady
     val badgeSize = if (wide) 72.dp else 88.dp
@@ -154,6 +166,8 @@ fun HomeFirstUseEmptyState(
             actionsEnabled = actionsEnabled,
             transferBusy = transferBusy,
             learningHardwareReady = learningHardwareReady,
+            onDisabledLearnTap = onDisabledLearnTap,
+            onShowDisabledLearnReason = onShowDisabledLearnReason,
             modifier = Modifier
                 .widthIn(max = HomeEmptyMaxContentWidth)
                 .semantics {
@@ -267,6 +281,8 @@ private fun HomeFirstUseEntryActions(
     actionsEnabled: Boolean,
     transferBusy: Boolean,
     learningHardwareReady: Boolean,
+    onDisabledLearnTap: (() -> Unit)? = null,
+    onShowDisabledLearnReason: (() -> Boolean)? = null,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -279,6 +295,8 @@ private fun HomeFirstUseEntryActions(
             onLearnRemote = onLearnRemote,
             actionsEnabled = actionsEnabled,
             learningHardwareReady = learningHardwareReady,
+            onDisabledLearnTap = onDisabledLearnTap,
+            onShowDisabledLearnReason = onShowDisabledLearnReason,
             modifier = Modifier.fillMaxWidth()
         )
         TextButton(
@@ -310,6 +328,8 @@ private fun HomePrimaryDualActions(
     onLearnRemote: () -> Unit,
     actionsEnabled: Boolean,
     learningHardwareReady: Boolean = true,
+    onDisabledLearnTap: (() -> Unit)? = null,
+    onShowDisabledLearnReason: (() -> Boolean)? = null,
     modifier: Modifier = Modifier
 ) {
     val matchLabel = stringResource(R.string.home_action_match_remote)
@@ -333,17 +353,6 @@ private fun HomePrimaryDualActions(
             val spacing = Spacing.medium
             val neededSideBySide = with(density) { (matchWidth + learnWidth).toDp() } +
                 buttonHorizontalChrome * 2 + disabledIconExtra + spacing
-            val learnButtonContent: @Composable () -> Unit = {
-                if (!receiverReady) {
-                    Icon(
-                        imageVector = Icons.Rounded.SensorsOff,
-                        contentDescription = null,
-                        modifier = Modifier.size(ButtonDefaults.IconSize)
-                    )
-                    Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-                }
-                Text(learnLabel, textAlign = TextAlign.Center)
-            }
             if (neededSideBySide <= maxWidth) {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(spacing, Alignment.CenterHorizontally),
@@ -357,14 +366,14 @@ private fun HomePrimaryDualActions(
                     ) {
                         Text(matchLabel, textAlign = TextAlign.Center)
                     }
-                    FilledTonalButton(
-                        onClick = onLearnRemote,
-                        enabled = actionsEnabled && receiverReady,
-                        modifier = Modifier.heightIn(min = 48.dp).testTag("home_empty_learn_button"),
-                        shapes = ButtonDefaults.shapes()
-                    ) {
-                        learnButtonContent()
-                    }
+                    HomeEmptyLearnButton(
+                        label = learnLabel,
+                        actionsEnabled = actionsEnabled,
+                        receiverReady = receiverReady,
+                        onLearnRemote = onLearnRemote,
+                        onDisabledLearnTap = onDisabledLearnTap,
+                        onShowDisabledLearnReason = onShowDisabledLearnReason
+                    )
                 }
             } else {
                 Column(
@@ -380,16 +389,98 @@ private fun HomePrimaryDualActions(
                     ) {
                         Text(matchLabel, textAlign = TextAlign.Center)
                     }
-                    FilledTonalButton(
-                        onClick = onLearnRemote,
-                        enabled = actionsEnabled && receiverReady,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("home_empty_learn_button"),
-                        shapes = ButtonDefaults.shapes()
-                    ) {
-                        learnButtonContent()
-                    }
+                    HomeEmptyLearnButton(
+                        label = learnLabel,
+                        actionsEnabled = actionsEnabled,
+                        receiverReady = receiverReady,
+                        onLearnRemote = onLearnRemote,
+                        onDisabledLearnTap = onDisabledLearnTap,
+                        onShowDisabledLearnReason = onShowDisabledLearnReason,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun HomeEmptyLearnButton(
+    label: String,
+    actionsEnabled: Boolean,
+    receiverReady: Boolean,
+    onLearnRemote: () -> Unit,
+    onDisabledLearnTap: (() -> Unit)?,
+    onShowDisabledLearnReason: (() -> Boolean)?,
+    modifier: Modifier = Modifier
+) {
+    val reasonActionLabel = stringResource(R.string.control_show_reason)
+    val hasUnavailableFeedback = onDisabledLearnTap != null || onShowDisabledLearnReason != null
+    val disabledByHardware = actionsEnabled && !receiverReady && hasUnavailableFeedback
+    val baseColors = ButtonDefaults.filledTonalButtonColors()
+    val colors = if (disabledByHardware) {
+        ButtonDefaults.filledTonalButtonColors(
+            containerColor = baseColors.disabledContainerColor,
+            contentColor = baseColors.disabledContentColor,
+            disabledContainerColor = baseColors.disabledContainerColor,
+            disabledContentColor = baseColors.disabledContentColor
+        )
+    } else {
+        baseColors
+    }
+    val restingShape = ButtonDefaults.filledTonalShape
+    val shapes = if (disabledByHardware) {
+        ButtonDefaults.shapes(shape = restingShape, pressedShape = restingShape)
+    } else {
+        ButtonDefaults.shapes()
+    }
+    val currentRipple = LocalRippleConfiguration.current
+    CompositionLocalProvider(
+        LocalRippleConfiguration provides if (disabledByHardware) null else currentRipple
+    ) {
+        FilledTonalButton(
+            onClick = {
+                if (receiverReady) {
+                    onLearnRemote()
+                } else {
+                    onDisabledLearnTap?.invoke()
+                }
+            },
+            enabled = actionsEnabled && (receiverReady || hasUnavailableFeedback),
+            colors = colors,
+            elevation = if (disabledByHardware) null else ButtonDefaults.filledTonalButtonElevation(),
+            shapes = shapes,
+            modifier = modifier
+                .heightIn(min = 48.dp)
+                .testTag("home_empty_learn_button")
+                .then(
+                    if (disabledByHardware) {
+                        Modifier
+                            .focusProperties { canFocus = false }
+                            .semantics {
+                                disabled()
+                                if (onShowDisabledLearnReason != null) {
+                                    customActions = listOf(
+                                        CustomAccessibilityAction(reasonActionLabel) {
+                                            onShowDisabledLearnReason()
+                                        }
+                                    )
+                                }
+                            }
+                    } else {
+                        Modifier
+                    }
+                )
+        ) {
+            if (!receiverReady) {
+                Icon(
+                    imageVector = Icons.Rounded.SensorsOff,
+                    contentDescription = null,
+                    modifier = Modifier.size(ButtonDefaults.IconSize)
+                )
+                Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+            }
+            Text(label, textAlign = TextAlign.Center)
         }
     }
 }

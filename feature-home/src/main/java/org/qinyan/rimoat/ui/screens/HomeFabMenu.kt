@@ -47,7 +47,9 @@ import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -71,7 +73,8 @@ internal fun BoxScope.HomeFabMenu(
     onSizeChange: (IntSize) -> Unit,
     onAddRemoteClick: () -> Unit,
     onLearnRemoteClick: () -> Unit,
-    learningHardwareReady: Boolean = true
+    learningHardwareReady: Boolean = true,
+    disabledLearningFeedback: HomeDisabledLearningFeedback? = null
 ) {
     val motion = AppMotion.current
     val addRemoteLabel = stringResource(R.string.screen_add_remote)
@@ -177,6 +180,7 @@ internal fun BoxScope.HomeFabMenu(
                     } else {
                         MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
                     }
+                    val reasonActionLabel = stringResource(R.string.control_show_reason)
                     val currentRipple = LocalRippleConfiguration.current
                     CompositionLocalProvider(
                         LocalRippleConfiguration provides if (learningHardwareReady) currentRipple else null
@@ -186,6 +190,8 @@ internal fun BoxScope.HomeFabMenu(
                                 if (learningHardwareReady) {
                                     onExpandedChange(false)
                                     onLearnRemoteClick()
+                                } else if (disabledLearningFeedback?.onDisabledTap() == true) {
+                                    onExpandedChange(false)
                                 }
                             },
                             text = { Text(stringResource(R.string.home_action_learn_remote)) },
@@ -206,7 +212,18 @@ internal fun BoxScope.HomeFabMenu(
                                 .focusProperties { canFocus = learningHardwareReady }
                                 .then(
                                     if (!learningHardwareReady) {
-                                        Modifier.semantics { disabled() }
+                                        Modifier.semantics {
+                                            disabled()
+                                            if (disabledLearningFeedback != null) {
+                                                customActions = listOf(
+                                                    CustomAccessibilityAction(reasonActionLabel) {
+                                                        val shown = disabledLearningFeedback.onShowReasonNow()
+                                                        if (shown) onExpandedChange(false)
+                                                        shown
+                                                    }
+                                                )
+                                            }
+                                        }
                                     } else {
                                         Modifier
                                     }

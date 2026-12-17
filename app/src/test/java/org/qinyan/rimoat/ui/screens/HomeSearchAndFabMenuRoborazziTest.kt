@@ -25,6 +25,9 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import kotlinx.coroutines.launch
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -1480,5 +1483,83 @@ class HomeSearchAndFabMenuRoborazziTest {
         compose.waitForIdle()
         compose.onAllNodesWithTag("home_search_expanded_input").assertCountEquals(0)
         compose.onNodeWithTag("home_search_collapsed_input").assertIsNotFocused()
+    }
+
+    @Test
+    fun disabledFabLearnItemShowsReasonSnackbarOnRepeatedTapAndCustomAction() {
+        val tv = RemoteProfile("tv_1", "客厅电视", brand = "索尼", room = "客厅", category = DeviceCategory.TV)
+        val ac = RemoteProfile("ac_1", "卧室空调", brand = "格力", room = "卧室", category = DeviceCategory.AC)
+        val vm = fixture(listOf(tv, ac))
+        var learnClicks = 0
+
+        compose.setContent {
+            IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                RemoteListScreen(
+                    viewModel = vm.home,
+                    onRemoteClick = {},
+                    onAddRemoteClick = {},
+                    onLearnRemoteClick = { learnClicks++ },
+                    backupViewModel = vm.homeBackup
+                )
+            }
+        }
+
+        compose.waitUntil(5_000) {
+            Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            vm.home.filteredRemotes.value.size == 2 &&
+                vm.home.homeHardwareState.value.receive == HomeReceiveCapability.DemoNoHardware
+        }
+        compose.waitForIdle()
+
+        val reasonActionLabel = app.getString(R.string.control_show_reason)
+        val hasReasonAction = SemanticsMatcher("has unavailable reason action") { node ->
+            node.config.getOrElseNullable(SemanticsActions.CustomActions) { null }
+                ?.any { it.label == reasonActionLabel } == true
+        }
+        val noReceiverMsg = app.getString(R.string.home_learn_unavailable_no_receiver)
+
+        // Expand FAB menu -> 1st & 2nd taps keep menu open without snackbar; 3rd tap closes menu & shows snackbar.
+        compose.onNodeWithTag("home_fab_toggle").performClick()
+        compose.waitForIdle()
+        val fabLearn = compose.onNodeWithTag("home_fab_learn_remote")
+        fabLearn.assertIsDisplayed().assertIsNotEnabled().assert(hasReasonAction)
+
+        fabLearn.performClick()
+        compose.waitForIdle()
+        fabLearn.assertIsDisplayed()
+        compose.onAllNodesWithText(noReceiverMsg).assertCountEquals(0)
+
+        fabLearn.performClick()
+        compose.waitForIdle()
+        fabLearn.assertIsDisplayed()
+        compose.onAllNodesWithText(noReceiverMsg).assertCountEquals(0)
+
+        fabLearn.performClick()
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText(noReceiverMsg).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.waitForIdle()
+        assertEquals(0, learnClicks)
+        compose.onAllNodesWithTag("home_fab_menu_scrim").assertCountEquals(0)
+        compose.onNodeWithText(noReceiverMsg).assertIsDisplayed()
+        capture("fab_learn_disabled_hint")
+
+        // Dismiss snackbar, re-open FAB menu, and invoke TalkBack custom action to inspect reason in one action.
+        compose.onNodeWithContentDescription(app.getString(R.string.control_dismiss_message)).performClick()
+        compose.waitForIdle()
+        compose.onAllNodesWithText(noReceiverMsg).assertCountEquals(0)
+
+        compose.onNodeWithTag("home_fab_toggle").performClick()
+        compose.waitForIdle()
+        val fabLearnNode = fabLearn.assertIsDisplayed().assertIsNotEnabled().assert(hasReasonAction).fetchSemanticsNode()
+        val reasonAction = fabLearnNode.config[SemanticsActions.CustomActions].first { it.label == reasonActionLabel }
+        compose.runOnIdle { assertTrue(reasonAction.action()) }
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText(noReceiverMsg).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.waitForIdle()
+        assertEquals(0, learnClicks)
+        compose.onAllNodesWithTag("home_fab_menu_scrim").assertCountEquals(0)
+        compose.onNodeWithText(noReceiverMsg).assertIsDisplayed()
     }
 }

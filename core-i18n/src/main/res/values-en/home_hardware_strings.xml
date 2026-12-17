@@ -10,4 +10,10 @@
     <string name="home_hardware_next_serial_setup">Set up your USB serial module in channel settings to start sending.</string>
     <string name="home_hardware_next_channel_disconnected">Plug your selected accessory back in, or switch back to Auto in channel settings.</string>
     <string name="home_hardware_action_select_receiver">Select receiver</string>
+    <string name="home_learn_unavailable_no_receiver">No IR learning receiver connected. Plug in a supported USB IR receiver to start learning.</string>
+    <string name="home_learn_unavailable_usb_waiting">USB IR receiver connected. Tap Allow in the USB prompt to start learning.</string>
+    <string name="home_learn_unavailable_usb_permission_required">USB IR receiver connected. Grant USB permission to start learning.</string>
+    <string name="home_learn_unavailable_usb_permission_denied">USB IR receiver permission was declined. Reauthorize it to start learning.</string>
+    <string name="home_learn_unavailable_demo_mode">IR learning is in demo mode. Switch back to a physical receiver to start learning.</string>
+    <string name="home_learn_unavailable_checking">Checking IR learning hardware—please wait a moment.</string>
 </resources>

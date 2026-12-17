@@ -87,7 +87,8 @@ internal fun HomeRemoteGrid(
     navigation: HomeNavigation,
     flight: HomeFlight,
     selectedApplianceType: ApplianceType? = null,
-    onRestoreBackup: () -> Unit = {}
+    onRestoreBackup: () -> Unit = {},
+    disabledLearningFeedback: HomeDisabledLearningFeedback? = null
 ) {
     val motion = AppMotion.current
     val currentRemotes by rememberUpdatedState(remotes)
@@ -310,13 +311,23 @@ internal fun HomeRemoteGrid(
                                         showAddAction = true,
                                         actionsEnabled = showEmptyState,
                                         learningHardwareReady = hardwareState.receive.isLearningHardwareReady,
+                                        onDisabledLearnTap = disabledLearningFeedback?.let { feedback ->
+                                            { if (showEmptyState) feedback.onDisabledTap() }
+                                        },
+                                        onShowDisabledLearnReason = disabledLearningFeedback?.let { feedback ->
+                                            { showEmptyState && feedback.onShowReasonNow() }
+                                        },
                                         onResetSearch = {
                                             if (showEmptyState) {
                                                 viewModel.resetFilters()
                                             }
                                         },
                                         onMatchRemote = { if (showEmptyState) navigation.onAddRemoteClick() },
-                                        onLearnRemote = { if (showEmptyState) navigation.onLearnRemoteClick() }
+                                        onLearnRemote = {
+                                            if (showEmptyState && hardwareState.receive.isLearningHardwareReady) {
+                                                navigation.onLearnRemoteClick()
+                                            }
+                                        }
                                     )
                                 }
                                 HomeEmptyOverlayMode.FirstUse -> {
@@ -326,8 +337,18 @@ internal fun HomeRemoteGrid(
                                         actionsEnabled = showEmptyState,
                                         transferBusy = transferBusy,
                                         onMatchRemote = { if (showEmptyState) navigation.onAddRemoteClick() },
-                                        onLearnRemote = { if (showEmptyState) navigation.onLearnRemoteClick() },
-                                        onRestoreBackup = { if (showEmptyState) onRestoreBackup() }
+                                        onLearnRemote = {
+                                            if (showEmptyState && hardwareState.receive.isLearningHardwareReady) {
+                                                navigation.onLearnRemoteClick()
+                                            }
+                                        },
+                                        onRestoreBackup = { if (showEmptyState) onRestoreBackup() },
+                                        onDisabledLearnTap = disabledLearningFeedback?.let { feedback ->
+                                            { if (showEmptyState) feedback.onDisabledTap() }
+                                        },
+                                        onShowDisabledLearnReason = disabledLearningFeedback?.let { feedback ->
+                                            { showEmptyState && feedback.onShowReasonNow() }
+                                        }
                                     )
                                 }
                             }

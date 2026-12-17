@@ -10,4 +10,10 @@
     <string name="home_hardware_next_serial_setup">送信チャンネル設定で USB シリアルモジュールを選ぶと送信できます。</string>
     <string name="home_hardware_next_channel_disconnected">選んだアクセサリを挿し直すか、送信チャンネル設定で自動選択に戻してください。</string>
     <string name="home_hardware_action_select_receiver">受信機を選択</string>
+    <string name="home_learn_unavailable_no_receiver">赤外線受信機が未接続です。対応する USB 赤外線受信機を接続すると学習できます。</string>
+    <string name="home_learn_unavailable_usb_waiting">USB 受信機を接続しました。確認画面でアクセスを許可すると学習できます。</string>
+    <string name="home_learn_unavailable_usb_permission_required">USB 受信機を接続しました。USB アクセスを許可すると学習できます。</string>
+    <string name="home_learn_unavailable_usb_permission_denied">USB 受信機のアクセス許可が拒否されました。再度許可すると学習できます。</string>
+    <string name="home_learn_unavailable_demo_mode">赤外線受信はデモモードです。実機の受信機に切り替えると学習できます。</string>
+    <string name="home_learn_unavailable_checking">赤外線学習ハードウェアを確認しています。少しお待ちください。</string>
 </resources>
