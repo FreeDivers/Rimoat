@@ -382,19 +382,6 @@ class RemoteRepository(
         provenance: MatchConclusionProvenance = MatchConclusionProvenance.USER_CONFIRMED
     ) = performUpdateButtonMatchConclusion(remoteId, buttonId, outcome, provenance)
 
-    /**
-     * Atomically verifies that the target remote and button still exist and match [expectedOriginalButton]
-     * before applying a single-button static repair. Preserves remote/button IDs, label, layout, room,
-     * favorite, all other buttons, and widget bindings while updating only the target button's signal
-     * and user-confirmed valid conclusion.
-     */
-    suspend fun repairStaticButtonChecked(
-        remoteId: String,
-        buttonId: String,
-        expectedOriginalButton: RemoteButton,
-        replacement: StaticButtonRepairReplacement
-    ): RemoteProfile = performRepairStaticButtonChecked(remoteId, buttonId, expectedOriginalButton, replacement)
-
     suspend fun deleteButton(
         remoteId: String,
         buttonId: String,

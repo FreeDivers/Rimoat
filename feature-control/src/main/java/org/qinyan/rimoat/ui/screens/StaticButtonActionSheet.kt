@@ -7,35 +7,19 @@
 package org.qinyan.rimoat.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoFixHigh
-import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.RadioButtonUnchecked
-import androidx.compose.material.icons.rounded.School
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.SheetState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ToggleButton
@@ -45,25 +29,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.SoundEffectOnInteraction
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.qinyan.rimoat.data.ButtonKey
-import org.qinyan.rimoat.data.RemoteButton
 import org.qinyan.rimoat.i18n.R
 import org.qinyan.rimoat.i18n.labelRes
-import org.qinyan.rimoat.i18n.localizedButtonLabel
-import org.qinyan.rimoat.ui.HapticHelper
-import org.qinyan.rimoat.ui.components.ExpressiveSegmentedListItem
-import org.qinyan.rimoat.ui.components.ExpressiveShapeTokens
 import org.qinyan.rimoat.ui.components.ExpressiveTextField
 import org.qinyan.rimoat.ui.components.SectionHeader
 import org.qinyan.rimoat.ui.components.expressiveDestructiveButtonColors
@@ -71,183 +44,9 @@ import org.qinyan.rimoat.ui.components.expressiveToggleButtonColors
 import org.qinyan.rimoat.ui.components.resolveButtonIcon
 import org.qinyan.rimoat.ui.motion.InlineNotice
 import org.qinyan.rimoat.ui.motion.MotionAlertDialog
-import org.qinyan.rimoat.ui.theme.ExpressiveSurface
-import org.qinyan.rimoat.ui.theme.ProvideExpressiveSheetSurface
 import org.qinyan.rimoat.ui.theme.SilenceWindowClickSounds
 import org.qinyan.rimoat.ui.theme.Spacing
 import org.qinyan.rimoat.ui.viewmodel.RemoteControlViewModel
-
-private data class ButtonActionEntry(
-    val testTag: String,
-    val titleRes: Int,
-    val icon: ImageVector,
-    val onClick: () -> Unit
-)
-
-/** Compact MD3E bottom sheet opened by long-pressing any static button in normal control mode. */
-@Composable
-internal fun StaticButtonActionSheet(
-    button: RemoteButton,
-    sheetState: SheetState,
-    onDismiss: () -> Unit,
-    onCatalogRepair: (() -> Unit)?,
-    onIrLearn: (() -> Unit)?,
-    onRename: (() -> Unit)?
-) {
-    val context = LocalContext.current
-    val haptic = LocalHapticFeedback.current
-    val label = localizedButtonLabel(button, context)
-    val colorKeyVisual = semanticColorKeyVisual(button.key)
-    val icon = colorKeyVisual?.icon ?: resolveButtonIcon(button) ?: Icons.Rounded.RadioButtonUnchecked
-    val actions = buildList {
-        if (onCatalogRepair != null) {
-            add(
-                ButtonActionEntry(
-                    testTag = "button_action_catalog_repair",
-                    titleRes = R.string.button_action_catalog_repair,
-                    icon = Icons.Rounded.AutoFixHigh,
-                    onClick = onCatalogRepair
-                )
-            )
-        }
-        if (onIrLearn != null) {
-            add(
-                ButtonActionEntry(
-                    testTag = "button_action_ir_learn",
-                    titleRes = R.string.button_action_ir_learn,
-                    icon = Icons.Rounded.School,
-                    onClick = onIrLearn
-                )
-            )
-        }
-        if (onRename != null) {
-            add(
-                ButtonActionEntry(
-                    testTag = "button_action_rename",
-                    titleRes = R.string.button_action_rename,
-                    icon = Icons.Rounded.Edit,
-                    onClick = onRename
-                )
-            )
-        }
-    }
-
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = ExpressiveSurface.sheetContainer
-    ) {
-        ProvideExpressiveSheetSurface {
-            SilenceWindowClickSounds()
-            SoundEffectOnInteraction(enabled = false) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .verticalScroll(rememberScrollState())
-                        .navigationBarsPadding()
-                        .padding(horizontal = Spacing.page)
-                        .padding(bottom = Spacing.large)
-                        .testTag("static_button_action_sheet"),
-                    verticalArrangement = Arrangement.spacedBy(Spacing.medium)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(Spacing.medium)
-                    ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = colorKeyVisual?.containerColor ?: MaterialTheme.colorScheme.secondaryContainer,
-                            contentColor = colorKeyVisual?.contentColor ?: MaterialTheme.colorScheme.onSecondaryContainer,
-                            modifier = Modifier.size(44.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp))
-                            }
-                        }
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            if (!button.hasSignal) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Info,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.tertiary,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                    Text(
-                                        text = stringResource(R.string.button_action_status_no_signal),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.tertiary
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(ExpressiveShapeTokens.SegmentedGap)
-                    ) {
-                        actions.forEachIndexed { index, entry ->
-                            ExpressiveSegmentedListItem(
-                                index = index,
-                                count = actions.size,
-                                containerColor = ExpressiveSurface.sheetCard,
-                                onClick = {
-                                    HapticHelper.performSelection(haptic, context)
-                                    entry.onClick()
-                                },
-                                modifier = Modifier.testTag(entry.testTag),
-                                leadingContent = {
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = MaterialTheme.colorScheme.primaryContainer,
-                                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        modifier = Modifier.size(40.dp)
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(
-                                                imageVector = entry.icon,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(20.dp)
-                                            )
-                                        }
-                                    }
-                                },
-                                headlineContent = {
-                                    Text(
-                                        text = stringResource(entry.titleRes),
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Medium
-                                    )
-                                },
-                                trailingContent = {
-                                    Icon(
-                                        imageVector = Icons.Rounded.ChevronRight,
-                                        contentDescription = null
-                                    )
-                                }
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
 
 /** Curated semantic presets for creating custom buttons with recognizable icons and catalog identity. */
 internal val CUSTOM_BUTTON_PRESET_KEYS: List<ButtonKey> = listOf(

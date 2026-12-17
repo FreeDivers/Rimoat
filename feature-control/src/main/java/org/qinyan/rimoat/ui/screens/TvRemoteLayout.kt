@@ -105,8 +105,7 @@ fun LazyListScope.tvRemoteItems(
     onUnavailable: ((RemoteButton) -> Unit)? = null,
     showNumberPad: Boolean? = null,
     onNumberPadChange: ((Boolean) -> Unit)? = null,
-    onInspectInvalidButton: ((RemoteButton) -> Unit)? = null,
-    onButtonActionMenu: ((RemoteButton) -> Unit)? = null
+    onInspectInvalidButton: ((RemoteButton) -> Unit)? = null
 ) {
     val applianceType = profile.effectiveApplianceType()
     val isStreamingBox = applianceType == ApplianceType.STREAMING_BOX
@@ -142,8 +141,7 @@ fun LazyListScope.tvRemoteItems(
                         isLearningMode = isLearningMode,
                         onRepeatButton = onRepeatButton,
                         onUnavailable = onUnavailable,
-                        onInspectInvalidButton = onInspectInvalidButton,
-                        onButtonActionMenu = onButtonActionMenu
+                        onInspectInvalidButton = onInspectInvalidButton
                     )
                 },
                 preserveOrder = profile.panelLayout.order.isNotEmpty(),
@@ -168,8 +166,7 @@ fun LazyListScope.tvRemoteItems(
                             isLearningMode = isLearningMode,
                             onRepeatButton = onRepeatButton,
                             onUnavailable = onUnavailable,
-                            onInspectInvalidButton = onInspectInvalidButton,
-                            onButtonActionMenu = onButtonActionMenu
+                            onInspectInvalidButton = onInspectInvalidButton
                         )
                     },
                     onUnavailable = onUnavailable
@@ -229,8 +226,7 @@ fun LazyListScope.tvRemoteItems(
                             isLearningMode = isLearningMode,
                             onRepeatButton = onRepeatButton,
                             onUnavailable = onUnavailable,
-                            onInspectInvalidButton = onInspectInvalidButton,
-                            onButtonActionMenu = onButtonActionMenu
+                            onInspectInvalidButton = onInspectInvalidButton
                         )
                     },
                     onUnavailable = onUnavailable
@@ -266,8 +262,7 @@ fun LazyListScope.tvRemoteItems(
                     isLearningMode = isLearningMode,
                     onRepeatButton = onRepeatButton,
                     onUnavailable = onUnavailable,
-                    onInspectInvalidButton = onInspectInvalidButton,
-                    onButtonActionMenu = onButtonActionMenu
+                    onInspectInvalidButton = onInspectInvalidButton
                 )
             }
 
@@ -286,8 +281,7 @@ fun LazyListScope.tvRemoteItems(
                     isLearningMode = isLearningMode,
                     onRepeatButton = onRepeatButton,
                     onUnavailable = onUnavailable,
-                    onInspectInvalidButton = onInspectInvalidButton,
-                    onButtonActionMenu = onButtonActionMenu
+                    onInspectInvalidButton = onInspectInvalidButton
                 )
             }
         }
@@ -306,8 +300,7 @@ fun LazyListScope.tvRemoteItems(
                 isLearningMode = isLearningMode,
                 onRepeatButton = onRepeatButton,
                 onUnavailable = onUnavailable,
-                onInspectInvalidButton = onInspectInvalidButton,
-                onButtonActionMenu = onButtonActionMenu
+                onInspectInvalidButton = onInspectInvalidButton
             )
             Spacer(modifier = Modifier.height(Spacing.large))
         }
@@ -324,8 +317,7 @@ fun LazyListScope.tvRemoteItems(
                 isLearningMode = isLearningMode,
                 onRepeatButton = onRepeatButton,
                 onUnavailable = onUnavailable,
-                onInspectInvalidButton = onInspectInvalidButton,
-                onButtonActionMenu = onButtonActionMenu
+                onInspectInvalidButton = onInspectInvalidButton
             )
             Spacer(modifier = Modifier.height(Spacing.large))
         }
@@ -382,7 +374,6 @@ fun LazyListScope.tvRemoteItems(
                                         onUnavailable = onUnavailable,
                                         onLearnButton = onLearnButton,
                                         onInspectInvalidButton = onInspectInvalidButton,
-                                        onButtonActionMenu = onButtonActionMenu,
                                         isLearningMode = isLearningMode,
                                         modifier = Modifier.width(56.dp),
                                         diameter = 56.dp
@@ -411,8 +402,7 @@ fun LazyListScope.tvRemoteItems(
                             isLearningMode = isLearningMode,
                             onRepeatButton = onRepeatButton,
                             onUnavailable = onUnavailable,
-                            onInspectInvalidButton = onInspectInvalidButton,
-                            onButtonActionMenu = onButtonActionMenu
+                            onInspectInvalidButton = onInspectInvalidButton
                         )
                     },
                     onUnavailable = onUnavailable
@@ -438,8 +428,7 @@ internal fun TvRockerCard(
     isLearningMode: Boolean,
     onRepeatButton: ((RemoteButton) -> Unit)?,
     onUnavailable: ((RemoteButton) -> Unit)?,
-    onInspectInvalidButton: ((RemoteButton) -> Unit)? = null,
-    onButtonActionMenu: ((RemoteButton) -> Unit)? = null
+    onInspectInvalidButton: ((RemoteButton) -> Unit)? = null
 ) {
     EnsureSilentInteraction {
         ProvideStandardMotionScheme {
@@ -461,8 +450,7 @@ internal fun TvRockerCard(
                             isLearningMode = isLearningMode,
                             onRepeatButton = onRepeatButton,
                             onUnavailable = onUnavailable,
-                            onInspectInvalidButton = onInspectInvalidButton,
-                            onButtonActionMenu = onButtonActionMenu
+                            onInspectInvalidButton = onInspectInvalidButton
                         )
                     }
                     if (topButton != null && bottomButton != null) {
@@ -483,8 +471,7 @@ internal fun TvRockerCard(
                             isLearningMode = isLearningMode,
                             onRepeatButton = onRepeatButton,
                             onUnavailable = onUnavailable,
-                            onInspectInvalidButton = onInspectInvalidButton,
-                            onButtonActionMenu = onButtonActionMenu
+                            onInspectInvalidButton = onInspectInvalidButton
                         )
                     }
                 }
@@ -508,8 +495,7 @@ private fun TvRockerHalf(
     isLearningMode: Boolean,
     onRepeatButton: ((RemoteButton) -> Unit)?,
     onUnavailable: ((RemoteButton) -> Unit)?,
-    onInspectInvalidButton: ((RemoteButton) -> Unit)? = null,
-    onButtonActionMenu: ((RemoteButton) -> Unit)? = null
+    onInspectInvalidButton: ((RemoteButton) -> Unit)? = null
 ) {
     val enabled = isLearningMode || button.hasSignal
     val isInvalid = !isLearningMode && button.hasSignal && profile.resolveMatchConclusion(button).isInvalid
@@ -521,12 +507,8 @@ private fun TvRockerHalf(
         interactionSource = interactionSource,
         enabled = enabled,
         learning = isLearningMode,
-        onClick = when {
-            isLearningMode && onLearnButton != null -> ({ onLearnButton(button) })
-            isInvalid && onInspectInvalidButton != null -> ({ onInspectInvalidButton(button) })
-            else -> ({ onSendButton(button) })
-        },
-        onRepeat = if (isInvalid && onInspectInvalidButton != null) null else onRepeatButton?.let { action -> { action(button) } },
+        onClick = if (isLearningMode && onLearnButton != null) ({ onLearnButton(button) }) else ({ onSendButton(button) }),
+        onRepeat = onRepeatButton?.let { action -> { action(button) } },
         onUnavailable = onUnavailable?.let { explain -> { explain(button) } }
     )
     val spokenLabel = if (isLearningMode) stringResource(R.string.control_learn, label) else label
@@ -536,9 +518,6 @@ private fun TvRockerHalf(
     val invalidStateLabel = if (isInvalid) stringResource(R.string.match_key_state_invalid) else null
     val inspectActionLabel = if (isInvalid && onInspectInvalidButton != null) {
         stringResource(R.string.match_action_inspect_key)
-    } else null
-    val manageActionLabel = if (!isLearningMode && onButtonActionMenu != null) {
-        stringResource(R.string.button_action_menu_a11y, label)
     } else null
     val contentColor = when {
         isLearningMode -> MaterialTheme.colorScheme.primary
@@ -566,7 +545,7 @@ private fun TvRockerHalf(
                 if (enabled) {
                     onClick(action = controller.semanticsClick)
                     val actions = buildList {
-                        if (!isLearningMode && !isInvalid && onRepeatButton != null) {
+                        if (!isLearningMode && onRepeatButton != null) {
                             add(CustomAccessibilityAction(repeatActionLabel) { controller.accessibleRepeat() })
                         }
                         if (inspectActionLabel != null && onInspectInvalidButton != null) {
@@ -575,26 +554,11 @@ private fun TvRockerHalf(
                                 true
                             })
                         }
-                        if (manageActionLabel != null && onButtonActionMenu != null) {
-                            add(CustomAccessibilityAction(manageActionLabel) {
-                                onButtonActionMenu(button)
-                                true
-                            })
-                        }
                     }
                     if (actions.isNotEmpty()) customActions = actions
                 } else if (onUnavailable != null) {
                     onClick(unavailableActionLabel, controller.diagnose)
-                    val actions = buildList {
-                        add(CustomAccessibilityAction(reasonActionLabel, controller.showReason))
-                        if (manageActionLabel != null && onButtonActionMenu != null) {
-                            add(CustomAccessibilityAction(manageActionLabel) {
-                                onButtonActionMenu(button)
-                                true
-                            })
-                        }
-                    }
-                    customActions = actions
+                    customActions = listOf(CustomAccessibilityAction(reasonActionLabel, controller.showReason))
                 }
             }
     ) {

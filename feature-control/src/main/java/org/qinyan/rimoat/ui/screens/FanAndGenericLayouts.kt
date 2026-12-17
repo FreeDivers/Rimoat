@@ -51,8 +51,7 @@ fun LazyListScope.fanRemoteItems(
     morePage: Boolean = false,
     inlineExtensions: Boolean = false,
     onUnavailable: ((RemoteButton) -> Unit)? = null,
-    onInspectInvalidButton: ((RemoteButton) -> Unit)? = null,
-    onButtonActionMenu: ((RemoteButton) -> Unit)? = null
+    onInspectInvalidButton: ((RemoteButton) -> Unit)? = null
 ) {
     groupedApplianceRemoteItems(
         profile = profile,
@@ -63,8 +62,7 @@ fun LazyListScope.fanRemoteItems(
         morePage = morePage,
         inlineExtensions = inlineExtensions,
         onUnavailable = onUnavailable,
-        onInspectInvalidButton = onInspectInvalidButton,
-        onButtonActionMenu = onButtonActionMenu
+        onInspectInvalidButton = onInspectInvalidButton
     )
 }
 
@@ -83,8 +81,7 @@ fun LazyListScope.genericRemoteItems(
     onUnavailable: ((RemoteButton) -> Unit)? = null,
     onStartLearning: () -> Unit = {},
     onEdit: () -> Unit = {},
-    onInspectInvalidButton: ((RemoteButton) -> Unit)? = null,
-    onButtonActionMenu: ((RemoteButton) -> Unit)? = null
+    onInspectInvalidButton: ((RemoteButton) -> Unit)? = null
 ) {
     if (morePage) {
         remoteItem("generic_functions") {
@@ -99,8 +96,7 @@ fun LazyListScope.genericRemoteItems(
                         isLearningMode = isLearningMode,
                         onRepeatButton = onRepeatButton,
                         onUnavailable = onUnavailable,
-                        onInspectInvalidButton = onInspectInvalidButton,
-                        onButtonActionMenu = onButtonActionMenu
+                        onInspectInvalidButton = onInspectInvalidButton
                     )
                 },
                 preserveOrder = profile.panelLayout.order.isNotEmpty(),
@@ -136,7 +132,6 @@ fun LazyListScope.genericRemoteItems(
                         onRepeatButton = onRepeatButton,
                         onLearnButton = onLearnButton,
                         onInspectInvalidButton = onInspectInvalidButton,
-                        onButtonActionMenu = onButtonActionMenu,
                         isLearningMode = isLearningMode,
                         variant = RemoteButtonVariant.POWER,
                         diameter = 72.dp
@@ -189,7 +184,7 @@ fun LazyListScope.genericRemoteItems(
                     )
                     GenericNumberPad(
                         profile, numbers, onSendButton, onLearnButton, isLearningMode, onRepeatButton,
-                        onUnavailable, onInspectInvalidButton, onButtonActionMenu
+                        onUnavailable, onInspectInvalidButton
                     )
                 }
             }
@@ -207,8 +202,7 @@ fun LazyListScope.genericRemoteItems(
                         isLearningMode = isLearningMode,
                         onRepeatButton = onRepeatButton,
                         onUnavailable = onUnavailable,
-                        onInspectInvalidButton = onInspectInvalidButton,
-                        onButtonActionMenu = onButtonActionMenu
+                        onInspectInvalidButton = onInspectInvalidButton
                     )
                 }
                 if (numbers.isNotEmpty()) {
@@ -236,8 +230,7 @@ private fun GenericNumberPad(
     isLearningMode: Boolean,
     onRepeatButton: ((RemoteButton) -> Unit)?,
     onUnavailable: ((RemoteButton) -> Unit)?,
-    onInspectInvalidButton: ((RemoteButton) -> Unit)? = null,
-    onButtonActionMenu: ((RemoteButton) -> Unit)? = null
+    onInspectInvalidButton: ((RemoteButton) -> Unit)? = null
 ) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val columns = ((maxWidth.value + 16f) / 72f).toInt().coerceIn(1, 3)
@@ -266,7 +259,6 @@ private fun GenericNumberPad(
                                 onUnavailable = onUnavailable,
                                 onLearnButton = onLearnButton,
                                 onInspectInvalidButton = onInspectInvalidButton,
-                                onButtonActionMenu = onButtonActionMenu,
                                 isLearningMode = isLearningMode,
                                 modifier = Modifier.width(56.dp),
                                 diameter = 56.dp

@@ -33,7 +33,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -159,8 +158,7 @@ fun RemotePanelEditor(
     onAddButton: ((label: String, semanticKey: ButtonKey?, onAdded: (RemoteButton) -> Unit) -> Unit)? = null,
     onRenameButton: ((buttonId: String, newLabel: String) -> Unit)? = null,
     onDeleteButton: ((buttonId: String) -> Unit)? = null,
-    onLearnButton: ((RemoteButton) -> Unit)? = null,
-    onRepairButton: ((RemoteButton) -> Unit)? = null
+    onLearnButton: ((RemoteButton) -> Unit)? = null
 ) {
     val motion = AppMotion.current
     var layout by rememberSaveable(profile.id, stateSaver = PanelLayoutSaver) {
@@ -179,7 +177,7 @@ fun RemotePanelEditor(
     var newlyAddedButtonId by rememberSaveable(profile.id) { mutableStateOf<String?>(null) }
     val isDynamicAc = profile.effectiveCategory() == DeviceCategory.AC && !profile.useStaticAcButtons && profile.acProtocolId != null
     val supportsAddButton = !isDynamicAc && onAddButton != null
-    val supportsTileActions = !isDynamicAc && (onRenameButton != null || onDeleteButton != null || onLearnButton != null || onRepairButton != null)
+    val supportsTileActions = !isDynamicAc && (onRenameButton != null || onDeleteButton != null || onLearnButton != null)
     val newlyAddedButton = remember(profile.buttons, newlyAddedButtonId) {
         newlyAddedButtonId?.let { id -> profile.buttons.firstOrNull { it.id == id } }
     }
@@ -407,22 +405,6 @@ fun RemotePanelEditor(
                                                 Text(stringResource(R.string.panel_editor_action_learn_now))
                                             }
                                         }
-                                        if (onRepairButton != null && profile.supportsStaticButtonRepair(added)) {
-                                            FilledTonalButton(
-                                                onClick = {
-                                                    newlyAddedButtonId = null
-                                                    onRepairButton(added)
-                                                },
-                                                shapes = ButtonDefaults.shapes(),
-                                                modifier = Modifier
-                                                    .heightIn(min = 48.dp)
-                                                    .testTag("panel_editor_added_repair")
-                                            ) {
-                                                Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, modifier = Modifier.size(18.dp))
-                                                Spacer(Modifier.width(Spacing.compact))
-                                                Text(stringResource(R.string.panel_editor_action_repair_now))
-                                            }
-                                        }
                                     }
                                 }
                             }
@@ -452,9 +434,6 @@ fun RemotePanelEditor(
                         },
                         onLearn = if (supportsTileActions && entryButton != null && onLearnButton != null) {
                             { onLearnButton(entryButton) }
-                        } else null,
-                        onRepair = if (supportsTileActions && entryButton != null && onRepairButton != null && profile.supportsStaticButtonRepair(entryButton)) {
-                            { onRepairButton(entryButton) }
                         } else null,
                         onRename = if (supportsTileActions && entryButton != null && onRenameButton != null) {
                             { renamingButtonId = entryButton.id }
@@ -649,7 +628,6 @@ private fun PanelTile(
     modifier: Modifier = Modifier,
     gestures: Modifier = Modifier,
     onLearn: (() -> Unit)? = null,
-    onRepair: (() -> Unit)? = null,
     onRename: (() -> Unit)? = null,
     onDelete: (() -> Unit)? = null
 ) {
@@ -673,7 +651,7 @@ private fun PanelTile(
     val container by animateColorAsState(if (visible) colors.secondaryContainer else Color.Transparent, motion.defaultEffectsSpec(), label = "PanelTileColor")
     val content = if (visible) colors.onSecondaryContainer else colors.onSurface.copy(alpha = .38f)
     val description = stringResource(R.string.panel_show_control, entry.label)
-    val hasTileMenu = onLearn != null || onRepair != null || onRename != null || onDelete != null
+    val hasTileMenu = onLearn != null || onRename != null || onDelete != null
     var menuExpanded by remember { mutableStateOf(false) }
     val needsSignal = entry.button != null && !entry.button.hasSignal
     Surface(
@@ -745,7 +723,6 @@ private fun PanelTile(
                         }
                     }
                     val menuItems = buildList {
-                        if (onRepair != null) add("repair")
                         if (onLearn != null) add("learn")
                         if (onRename != null) add("rename")
                         if (onDelete != null) add("delete")
@@ -756,17 +733,6 @@ private fun PanelTile(
                     ) {
                         menuItems.forEachIndexed { idx, action ->
                             when (action) {
-                                "repair" -> ExpressiveMenuItem(
-                                    onClick = {
-                                        menuExpanded = false
-                                        onRepair?.invoke()
-                                    },
-                                    text = { Text(stringResource(R.string.button_action_catalog_repair)) },
-                                    index = idx,
-                                    count = menuItems.size,
-                                    leadingIcon = { Icon(Icons.Rounded.AutoFixHigh, contentDescription = null) },
-                                    modifier = Modifier.testTag("panel_tile_action_repair_${entry.button.id}")
-                                )
                                 "learn" -> ExpressiveMenuItem(
                                     onClick = {
                                         menuExpanded = false

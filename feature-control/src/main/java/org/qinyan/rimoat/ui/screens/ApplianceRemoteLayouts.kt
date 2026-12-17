@@ -79,8 +79,7 @@ internal fun LazyListScope.dispatchStaticRemoteItems(
     onNumberPadChange: ((Boolean) -> Unit)? = null,
     onStartLearning: () -> Unit = {},
     onEdit: () -> Unit = {},
-    onInspectInvalidButton: ((RemoteButton) -> Unit)? = null,
-    onButtonActionMenu: ((RemoteButton) -> Unit)? = null
+    onInspectInvalidButton: ((RemoteButton) -> Unit)? = null
 ) {
     when (profile.effectiveApplianceType()) {
         ApplianceType.TV,
@@ -97,8 +96,7 @@ internal fun LazyListScope.dispatchStaticRemoteItems(
             onUnavailable = onUnavailable,
             showNumberPad = showNumberPad,
             onNumberPadChange = onNumberPadChange,
-            onInspectInvalidButton = onInspectInvalidButton,
-            onButtonActionMenu = onButtonActionMenu
+            onInspectInvalidButton = onInspectInvalidButton
         )
         ApplianceType.AUDIO,
         ApplianceType.DVD -> mediaRemoteItems(
@@ -114,8 +112,7 @@ internal fun LazyListScope.dispatchStaticRemoteItems(
             onNumberPadChange = onNumberPadChange,
             onStartLearning = onStartLearning,
             onEdit = onEdit,
-            onInspectInvalidButton = onInspectInvalidButton,
-            onButtonActionMenu = onButtonActionMenu
+            onInspectInvalidButton = onInspectInvalidButton
         )
         ApplianceType.PROJECTOR -> projectorRemoteItems(
             profile = profile,
@@ -130,8 +127,7 @@ internal fun LazyListScope.dispatchStaticRemoteItems(
             onNumberPadChange = onNumberPadChange,
             onStartLearning = onStartLearning,
             onEdit = onEdit,
-            onInspectInvalidButton = onInspectInvalidButton,
-            onButtonActionMenu = onButtonActionMenu
+            onInspectInvalidButton = onInspectInvalidButton
         )
         ApplianceType.LIGHT -> lightRemoteItems(
             profile = profile,
@@ -146,8 +142,7 @@ internal fun LazyListScope.dispatchStaticRemoteItems(
             onNumberPadChange = onNumberPadChange,
             onStartLearning = onStartLearning,
             onEdit = onEdit,
-            onInspectInvalidButton = onInspectInvalidButton,
-            onButtonActionMenu = onButtonActionMenu
+            onInspectInvalidButton = onInspectInvalidButton
         )
         ApplianceType.FAN,
         ApplianceType.AIR_PURIFIER,
@@ -165,8 +160,7 @@ internal fun LazyListScope.dispatchStaticRemoteItems(
             onNumberPadChange = onNumberPadChange,
             onStartLearning = onStartLearning,
             onEdit = onEdit,
-            onInspectInvalidButton = onInspectInvalidButton,
-            onButtonActionMenu = onButtonActionMenu
+            onInspectInvalidButton = onInspectInvalidButton
         )
         ApplianceType.AC,
         ApplianceType.CAMERA,
@@ -181,8 +175,7 @@ internal fun LazyListScope.dispatchStaticRemoteItems(
             onUnavailable = onUnavailable,
             onStartLearning = onStartLearning,
             onEdit = onEdit,
-            onInspectInvalidButton = onInspectInvalidButton,
-            onButtonActionMenu = onButtonActionMenu
+            onInspectInvalidButton = onInspectInvalidButton
         )
     }
 }
@@ -197,8 +190,7 @@ internal fun StbQuickSectionCard(
     isLearningMode: Boolean,
     onRepeatButton: ((RemoteButton) -> Unit)?,
     onUnavailable: ((RemoteButton) -> Unit)?,
-    onInspectInvalidButton: ((RemoteButton) -> Unit)?,
-    onButtonActionMenu: ((RemoteButton) -> Unit)?
+    onInspectInvalidButton: ((RemoteButton) -> Unit)?
 ) {
     if (colorKeys.isEmpty() && programQuick.isEmpty()) return
     RemoteKeyCard {
@@ -217,8 +209,7 @@ internal fun StbQuickSectionCard(
                         isLearningMode = isLearningMode,
                         onRepeatButton = onRepeatButton,
                         onUnavailable = onUnavailable,
-                        onInspectInvalidButton = onInspectInvalidButton,
-                        onButtonActionMenu = onButtonActionMenu
+                        onInspectInvalidButton = onInspectInvalidButton
                     )
                 }
             }
@@ -242,8 +233,7 @@ internal fun StbQuickSectionCard(
                                 isLearningMode = isLearningMode,
                                 onRepeatButton = onRepeatButton,
                                 onUnavailable = onUnavailable,
-                                onInspectInvalidButton = onInspectInvalidButton,
-                                onButtonActionMenu = onButtonActionMenu
+                                onInspectInvalidButton = onInspectInvalidButton
                             )
                         },
                         onUnavailable = onUnavailable
@@ -264,8 +254,7 @@ private fun AdaptiveColorKeyGrid(
     isLearningMode: Boolean,
     onRepeatButton: ((RemoteButton) -> Unit)?,
     onUnavailable: ((RemoteButton) -> Unit)?,
-    onInspectInvalidButton: ((RemoteButton) -> Unit)?,
-    onButtonActionMenu: ((RemoteButton) -> Unit)?
+    onInspectInvalidButton: ((RemoteButton) -> Unit)?
 ) {
     val labels = buttons.map { localizedButtonLabel(it) }
     val density = LocalDensity.current
@@ -296,8 +285,7 @@ private fun AdaptiveColorKeyGrid(
                             isLearningMode = isLearningMode,
                             onRepeatButton = onRepeatButton,
                             onUnavailable = onUnavailable,
-                            onInspectInvalidButton = onInspectInvalidButton,
-                            onButtonActionMenu = onButtonActionMenu
+                            onInspectInvalidButton = onInspectInvalidButton
                         )
                     }
                     repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
@@ -317,8 +305,7 @@ internal fun SectionedRemoteKeyCard(
     isLearningMode: Boolean,
     onRepeatButton: ((RemoteButton) -> Unit)?,
     onUnavailable: ((RemoteButton) -> Unit)?,
-    onInspectInvalidButton: ((RemoteButton) -> Unit)?,
-    onButtonActionMenu: ((RemoteButton) -> Unit)?
+    onInspectInvalidButton: ((RemoteButton) -> Unit)?
 ) {
     if (buttons.isEmpty()) return
     RemoteKeyCard {
@@ -338,8 +325,7 @@ internal fun SectionedRemoteKeyCard(
                         isLearningMode = isLearningMode,
                         onRepeatButton = onRepeatButton,
                         onUnavailable = onUnavailable,
-                        onInspectInvalidButton = onInspectInvalidButton,
-                        onButtonActionMenu = onButtonActionMenu
+                        onInspectInvalidButton = onInspectInvalidButton
                     )
                 },
                 onUnavailable = onUnavailable
@@ -357,8 +343,7 @@ internal fun MultiSectionRemoteKeyCard(
     isLearningMode: Boolean,
     onRepeatButton: ((RemoteButton) -> Unit)?,
     onUnavailable: ((RemoteButton) -> Unit)?,
-    onInspectInvalidButton: ((RemoteButton) -> Unit)?,
-    onButtonActionMenu: ((RemoteButton) -> Unit)?
+    onInspectInvalidButton: ((RemoteButton) -> Unit)?
 ) {
     val nonEmpty = sections.filter { it.buttons.isNotEmpty() }
     if (nonEmpty.isEmpty()) return
@@ -384,8 +369,7 @@ internal fun MultiSectionRemoteKeyCard(
                                 isLearningMode = isLearningMode,
                                 onRepeatButton = onRepeatButton,
                                 onUnavailable = onUnavailable,
-                                onInspectInvalidButton = onInspectInvalidButton,
-                                onButtonActionMenu = onButtonActionMenu
+                                onInspectInvalidButton = onInspectInvalidButton
                             )
                         },
                         onUnavailable = onUnavailable
@@ -433,8 +417,7 @@ internal fun CollapsibleNumberPadCard(
     isLearningMode: Boolean,
     onRepeatButton: ((RemoteButton) -> Unit)?,
     onUnavailable: ((RemoteButton) -> Unit)?,
-    onInspectInvalidButton: ((RemoteButton) -> Unit)?,
-    onButtonActionMenu: ((RemoteButton) -> Unit)?
+    onInspectInvalidButton: ((RemoteButton) -> Unit)?
 ) {
     if (numbers.isEmpty()) return
     val sortedNumbers = remember(numbers) {
@@ -482,7 +465,6 @@ internal fun CollapsibleNumberPadCard(
                                             onRepeatButton = onRepeatButton,
                                             onUnavailable = onUnavailable,
                                             onInspectInvalidButton = onInspectInvalidButton,
-                                            onButtonActionMenu = onButtonActionMenu,
                                             modifier = Modifier.width(56.dp),
                                             diameter = 56.dp
                                         )
@@ -511,8 +493,7 @@ internal fun LazyListScope.mediaRemoteItems(
     onNumberPadChange: ((Boolean) -> Unit)? = null,
     onStartLearning: () -> Unit = {},
     onEdit: () -> Unit = {},
-    onInspectInvalidButton: ((RemoteButton) -> Unit)? = null,
-    onButtonActionMenu: ((RemoteButton) -> Unit)? = null
+    onInspectInvalidButton: ((RemoteButton) -> Unit)? = null
 ) {
     if (morePage) {
         remoteItem("media_more") {
@@ -527,8 +508,7 @@ internal fun LazyListScope.mediaRemoteItems(
                         isLearningMode = isLearningMode,
                         onRepeatButton = onRepeatButton,
                         onUnavailable = onUnavailable,
-                        onInspectInvalidButton = onInspectInvalidButton,
-                        onButtonActionMenu = onButtonActionMenu
+                        onInspectInvalidButton = onInspectInvalidButton
                     )
                 },
                 preserveOrder = profile.panelLayout.order.isNotEmpty(),
@@ -557,8 +537,7 @@ internal fun LazyListScope.mediaRemoteItems(
                             isLearningMode = isLearningMode,
                             onRepeatButton = onRepeatButton,
                             onUnavailable = onUnavailable,
-                            onInspectInvalidButton = onInspectInvalidButton,
-                            onButtonActionMenu = onButtonActionMenu
+                            onInspectInvalidButton = onInspectInvalidButton
                         )
                     },
                     onUnavailable = onUnavailable
@@ -585,8 +564,7 @@ internal fun LazyListScope.mediaRemoteItems(
                     isLearningMode = isLearningMode,
                     onRepeatButton = onRepeatButton,
                     onUnavailable = onUnavailable,
-                    onInspectInvalidButton = onInspectInvalidButton,
-                    onButtonActionMenu = onButtonActionMenu
+                    onInspectInvalidButton = onInspectInvalidButton
                 )
             }
             Spacer(Modifier.height(Spacing.large))
@@ -604,8 +582,7 @@ internal fun LazyListScope.mediaRemoteItems(
                 isLearningMode = isLearningMode,
                 onRepeatButton = onRepeatButton,
                 onUnavailable = onUnavailable,
-                onInspectInvalidButton = onInspectInvalidButton,
-                onButtonActionMenu = onButtonActionMenu
+                onInspectInvalidButton = onInspectInvalidButton
             )
             Spacer(Modifier.height(Spacing.large))
         }
@@ -636,8 +613,7 @@ internal fun LazyListScope.mediaRemoteItems(
                 isLearningMode = isLearningMode,
                 onRepeatButton = onRepeatButton,
                 onUnavailable = onUnavailable,
-                onInspectInvalidButton = onInspectInvalidButton,
-                onButtonActionMenu = onButtonActionMenu
+                onInspectInvalidButton = onInspectInvalidButton
             )
             Spacer(Modifier.height(Spacing.large))
         }
@@ -657,8 +633,7 @@ internal fun LazyListScope.mediaRemoteItems(
                             isLearningMode = isLearningMode,
                             onRepeatButton = onRepeatButton,
                             onUnavailable = onUnavailable,
-                            onInspectInvalidButton = onInspectInvalidButton,
-                            onButtonActionMenu = onButtonActionMenu
+                            onInspectInvalidButton = onInspectInvalidButton
                         )
                     },
                     onUnavailable = onUnavailable
@@ -680,8 +655,7 @@ internal fun LazyListScope.mediaRemoteItems(
                 isLearningMode = isLearningMode,
                 onRepeatButton = onRepeatButton,
                 onUnavailable = onUnavailable,
-                onInspectInvalidButton = onInspectInvalidButton,
-                onButtonActionMenu = onButtonActionMenu
+                onInspectInvalidButton = onInspectInvalidButton
             )
             Spacer(Modifier.height(Spacing.large))
         }
@@ -702,8 +676,7 @@ internal fun LazyListScope.mediaRemoteItems(
                             isLearningMode = isLearningMode,
                             onRepeatButton = onRepeatButton,
                             onUnavailable = onUnavailable,
-                            onInspectInvalidButton = onInspectInvalidButton,
-                            onButtonActionMenu = onButtonActionMenu
+                            onInspectInvalidButton = onInspectInvalidButton
                         )
                     },
                     onUnavailable = onUnavailable
@@ -727,8 +700,7 @@ internal fun LazyListScope.projectorRemoteItems(
     onNumberPadChange: ((Boolean) -> Unit)? = null,
     onStartLearning: () -> Unit = {},
     onEdit: () -> Unit = {},
-    onInspectInvalidButton: ((RemoteButton) -> Unit)? = null,
-    onButtonActionMenu: ((RemoteButton) -> Unit)? = null
+    onInspectInvalidButton: ((RemoteButton) -> Unit)? = null
 ) {
     if (morePage) {
         remoteItem("projector_more") {
@@ -743,8 +715,7 @@ internal fun LazyListScope.projectorRemoteItems(
                         isLearningMode = isLearningMode,
                         onRepeatButton = onRepeatButton,
                         onUnavailable = onUnavailable,
-                        onInspectInvalidButton = onInspectInvalidButton,
-                        onButtonActionMenu = onButtonActionMenu
+                        onInspectInvalidButton = onInspectInvalidButton
                     )
                 },
                 preserveOrder = profile.panelLayout.order.isNotEmpty(),
@@ -773,8 +744,7 @@ internal fun LazyListScope.projectorRemoteItems(
                             isLearningMode = isLearningMode,
                             onRepeatButton = onRepeatButton,
                             onUnavailable = onUnavailable,
-                            onInspectInvalidButton = onInspectInvalidButton,
-                            onButtonActionMenu = onButtonActionMenu
+                            onInspectInvalidButton = onInspectInvalidButton
                         )
                     },
                     onUnavailable = onUnavailable
@@ -802,8 +772,7 @@ internal fun LazyListScope.projectorRemoteItems(
                 isLearningMode = isLearningMode,
                 onRepeatButton = onRepeatButton,
                 onUnavailable = onUnavailable,
-                onInspectInvalidButton = onInspectInvalidButton,
-                onButtonActionMenu = onButtonActionMenu
+                onInspectInvalidButton = onInspectInvalidButton
             )
             Spacer(Modifier.height(Spacing.large))
         }
@@ -834,8 +803,7 @@ internal fun LazyListScope.projectorRemoteItems(
                 isLearningMode = isLearningMode,
                 onRepeatButton = onRepeatButton,
                 onUnavailable = onUnavailable,
-                onInspectInvalidButton = onInspectInvalidButton,
-                onButtonActionMenu = onButtonActionMenu
+                onInspectInvalidButton = onInspectInvalidButton
             )
             Spacer(Modifier.height(Spacing.large))
         }
@@ -858,8 +826,7 @@ internal fun LazyListScope.projectorRemoteItems(
                     isLearningMode = isLearningMode,
                     onRepeatButton = onRepeatButton,
                     onUnavailable = onUnavailable,
-                    onInspectInvalidButton = onInspectInvalidButton,
-                    onButtonActionMenu = onButtonActionMenu
+                    onInspectInvalidButton = onInspectInvalidButton
                 )
             }
             Spacer(Modifier.height(Spacing.large))
@@ -880,8 +847,7 @@ internal fun LazyListScope.projectorRemoteItems(
                             isLearningMode = isLearningMode,
                             onRepeatButton = onRepeatButton,
                             onUnavailable = onUnavailable,
-                            onInspectInvalidButton = onInspectInvalidButton,
-                            onButtonActionMenu = onButtonActionMenu
+                            onInspectInvalidButton = onInspectInvalidButton
                         )
                     },
                     onUnavailable = onUnavailable
@@ -903,8 +869,7 @@ internal fun LazyListScope.projectorRemoteItems(
                 isLearningMode = isLearningMode,
                 onRepeatButton = onRepeatButton,
                 onUnavailable = onUnavailable,
-                onInspectInvalidButton = onInspectInvalidButton,
-                onButtonActionMenu = onButtonActionMenu
+                onInspectInvalidButton = onInspectInvalidButton
             )
             Spacer(Modifier.height(Spacing.large))
         }
@@ -925,8 +890,7 @@ internal fun LazyListScope.projectorRemoteItems(
                             isLearningMode = isLearningMode,
                             onRepeatButton = onRepeatButton,
                             onUnavailable = onUnavailable,
-                            onInspectInvalidButton = onInspectInvalidButton,
-                            onButtonActionMenu = onButtonActionMenu
+                            onInspectInvalidButton = onInspectInvalidButton
                         )
                     },
                     onUnavailable = onUnavailable
@@ -950,8 +914,7 @@ internal fun LazyListScope.lightRemoteItems(
     onNumberPadChange: ((Boolean) -> Unit)? = null,
     onStartLearning: () -> Unit = {},
     onEdit: () -> Unit = {},
-    onInspectInvalidButton: ((RemoteButton) -> Unit)? = null,
-    onButtonActionMenu: ((RemoteButton) -> Unit)? = null
+    onInspectInvalidButton: ((RemoteButton) -> Unit)? = null
 ) {
     if (morePage) {
         remoteItem("light_more") {
@@ -966,8 +929,7 @@ internal fun LazyListScope.lightRemoteItems(
                         isLearningMode = isLearningMode,
                         onRepeatButton = onRepeatButton,
                         onUnavailable = onUnavailable,
-                        onInspectInvalidButton = onInspectInvalidButton,
-                        onButtonActionMenu = onButtonActionMenu
+                        onInspectInvalidButton = onInspectInvalidButton
                     )
                 },
                 preserveOrder = profile.panelLayout.order.isNotEmpty(),
@@ -997,7 +959,6 @@ internal fun LazyListScope.lightRemoteItems(
                             onRepeatButton = onRepeatButton,
                             onLearnButton = onLearnButton,
                             onInspectInvalidButton = onInspectInvalidButton,
-                            onButtonActionMenu = onButtonActionMenu,
                             isLearningMode = isLearningMode,
                             variant = RemoteButtonVariant.POWER,
                             diameter = RemoteControlSizes.PowerDiameter
@@ -1020,8 +981,7 @@ internal fun LazyListScope.lightRemoteItems(
                                     isLearningMode = isLearningMode,
                                     onRepeatButton = onRepeatButton,
                                     onUnavailable = onUnavailable,
-                                    onInspectInvalidButton = onInspectInvalidButton,
-                                    onButtonActionMenu = onButtonActionMenu
+                                    onInspectInvalidButton = onInspectInvalidButton
                                 )
                             },
                             onUnavailable = onUnavailable
@@ -1056,8 +1016,7 @@ internal fun LazyListScope.lightRemoteItems(
                 isLearningMode = isLearningMode,
                 onRepeatButton = onRepeatButton,
                 onUnavailable = onUnavailable,
-                onInspectInvalidButton = onInspectInvalidButton,
-                onButtonActionMenu = onButtonActionMenu
+                onInspectInvalidButton = onInspectInvalidButton
             )
             Spacer(Modifier.height(Spacing.large))
         }
@@ -1091,8 +1050,7 @@ internal fun LazyListScope.lightRemoteItems(
                             isLearningMode = isLearningMode,
                             onRepeatButton = onRepeatButton,
                             onUnavailable = onUnavailable,
-                            onInspectInvalidButton = onInspectInvalidButton,
-                            onButtonActionMenu = onButtonActionMenu
+                            onInspectInvalidButton = onInspectInvalidButton
                         )
                     },
                     onUnavailable = onUnavailable
@@ -1114,8 +1072,7 @@ internal fun LazyListScope.lightRemoteItems(
                 isLearningMode = isLearningMode,
                 onRepeatButton = onRepeatButton,
                 onUnavailable = onUnavailable,
-                onInspectInvalidButton = onInspectInvalidButton,
-                onButtonActionMenu = onButtonActionMenu
+                onInspectInvalidButton = onInspectInvalidButton
             )
             Spacer(Modifier.height(Spacing.large))
         }
@@ -1136,8 +1093,7 @@ internal fun LazyListScope.lightRemoteItems(
                             isLearningMode = isLearningMode,
                             onRepeatButton = onRepeatButton,
                             onUnavailable = onUnavailable,
-                            onInspectInvalidButton = onInspectInvalidButton,
-                            onButtonActionMenu = onButtonActionMenu
+                            onInspectInvalidButton = onInspectInvalidButton
                         )
                     },
                     onUnavailable = onUnavailable
@@ -1163,8 +1119,7 @@ internal fun LazyListScope.groupedApplianceRemoteItems(
     onNumberPadChange: ((Boolean) -> Unit)? = null,
     onStartLearning: () -> Unit = {},
     onEdit: () -> Unit = {},
-    onInspectInvalidButton: ((RemoteButton) -> Unit)? = null,
-    onButtonActionMenu: ((RemoteButton) -> Unit)? = null
+    onInspectInvalidButton: ((RemoteButton) -> Unit)? = null
 ) {
     if (morePage) {
         remoteItem("grouped_more") {
@@ -1179,8 +1134,7 @@ internal fun LazyListScope.groupedApplianceRemoteItems(
                         isLearningMode = isLearningMode,
                         onRepeatButton = onRepeatButton,
                         onUnavailable = onUnavailable,
-                        onInspectInvalidButton = onInspectInvalidButton,
-                        onButtonActionMenu = onButtonActionMenu
+                        onInspectInvalidButton = onInspectInvalidButton
                     )
                 },
                 preserveOrder = profile.panelLayout.order.isNotEmpty(),
@@ -1212,7 +1166,6 @@ internal fun LazyListScope.groupedApplianceRemoteItems(
                             onRepeatButton = onRepeatButton,
                             onLearnButton = onLearnButton,
                             onInspectInvalidButton = onInspectInvalidButton,
-                            onButtonActionMenu = onButtonActionMenu,
                             isLearningMode = isLearningMode,
                             variant = RemoteButtonVariant.POWER,
                             diameter = RemoteControlSizes.PowerDiameter
@@ -1230,8 +1183,7 @@ internal fun LazyListScope.groupedApplianceRemoteItems(
                                 isLearningMode = isLearningMode,
                                 onRepeatButton = onRepeatButton,
                                 onUnavailable = onUnavailable,
-                                onInspectInvalidButton = onInspectInvalidButton,
-                                onButtonActionMenu = onButtonActionMenu
+                                onInspectInvalidButton = onInspectInvalidButton
                             )
                         },
                         onUnavailable = onUnavailable
@@ -1270,8 +1222,7 @@ internal fun LazyListScope.groupedApplianceRemoteItems(
                 isLearningMode = isLearningMode,
                 onRepeatButton = onRepeatButton,
                 onUnavailable = onUnavailable,
-                onInspectInvalidButton = onInspectInvalidButton,
-                onButtonActionMenu = onButtonActionMenu
+                onInspectInvalidButton = onInspectInvalidButton
             )
             if (grouped.numbers.isNotEmpty() || extras.isNotEmpty()) {
                 Spacer(Modifier.height(Spacing.large))
@@ -1291,8 +1242,7 @@ internal fun LazyListScope.groupedApplianceRemoteItems(
                             isLearningMode = isLearningMode,
                             onRepeatButton = onRepeatButton,
                             onUnavailable = onUnavailable,
-                            onInspectInvalidButton = onInspectInvalidButton,
-                            onButtonActionMenu = onButtonActionMenu
+                            onInspectInvalidButton = onInspectInvalidButton
                         )
                     },
                     onUnavailable = onUnavailable
@@ -1316,8 +1266,7 @@ internal fun LazyListScope.groupedApplianceRemoteItems(
                 isLearningMode = isLearningMode,
                 onRepeatButton = onRepeatButton,
                 onUnavailable = onUnavailable,
-                onInspectInvalidButton = onInspectInvalidButton,
-                onButtonActionMenu = onButtonActionMenu
+                onInspectInvalidButton = onInspectInvalidButton
             )
             if (extras.isNotEmpty()) Spacer(Modifier.height(Spacing.large))
         }
@@ -1337,8 +1286,7 @@ internal fun LazyListScope.groupedApplianceRemoteItems(
                             isLearningMode = isLearningMode,
                             onRepeatButton = onRepeatButton,
                             onUnavailable = onUnavailable,
-                            onInspectInvalidButton = onInspectInvalidButton,
-                            onButtonActionMenu = onButtonActionMenu
+                            onInspectInvalidButton = onInspectInvalidButton
                         )
                     },
                     onUnavailable = onUnavailable

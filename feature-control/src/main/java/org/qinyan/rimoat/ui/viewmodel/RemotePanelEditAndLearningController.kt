@@ -34,6 +34,7 @@ import org.qinyan.rimoat.i18n.UiText
 import org.qinyan.rimoat.i18n.toAppError
 import org.qinyan.rimoat.i18n.wrapped
 import org.qinyan.rimoat.ui.components.panelKey
+import org.qinyan.rimoat.ui.learning.applySanitizedLearnedSignal
 
 internal class RemotePanelEditAndLearningController(
     private val remoteId: String,
@@ -339,7 +340,7 @@ internal class RemotePanelEditAndLearningController(
         clearOperationError()
         operationScope.launch {
             try {
-                val updatedButton = button.withLearnedSignal(signal)
+                val updatedButton = applySanitizedLearnedSignal(button, signal)
                 withContext(NonCancellable) {
                     repository?.updateButton(remoteId, updatedButton, invalidateConclusion = true)
                 }

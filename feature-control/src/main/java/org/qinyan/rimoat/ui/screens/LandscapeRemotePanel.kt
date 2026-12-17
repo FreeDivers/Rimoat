@@ -172,8 +172,7 @@ fun LandscapeRemotePanel(
     onInspectInvalidButton: ((RemoteButton) -> Unit)? = null,
     resolvedAcState: ResolvedAcControlState? = null,
     onOpenAcSyncSheet: (() -> Unit)? = null,
-    onRetryPendingAcSave: (() -> Unit)? = null,
-    onButtonActionMenu: ((RemoteButton) -> Unit)? = null
+    onRetryPendingAcSave: (() -> Unit)? = null
 ) {
     val acPanel = profile.hasAcControlPanel()
     val dynamicAc = acPanel && !profile.useStaticAcButtons && profile.acProtocolId != null
@@ -197,8 +196,7 @@ fun LandscapeRemotePanel(
             onInspectInvalidButton = onInspectInvalidButton,
             resolvedAcState = resolvedAcState,
             onOpenSyncSheet = onOpenAcSyncSheet,
-            onRetryPendingSave = onRetryPendingAcSave,
-            onButtonActionMenu = onButtonActionMenu
+            onRetryPendingSave = onRetryPendingAcSave
         )
     }
     CompositionLocalProvider(LocalCompactRemoteButtons provides true) {
@@ -322,7 +320,6 @@ fun LandscapeRemotePanel(
                             onRepeatButton = onRepeatButton,
                             onUnavailable = explain,
                             onInspectInvalidButton = onInspectInvalidButton,
-                            onButtonActionMenu = onButtonActionMenu,
                             diameter = 72.dp,
                             variant = if (button.isPowerKey()) RemoteButtonVariant.POWER else RemoteButtonVariant.STANDARD
                         )
@@ -345,8 +342,7 @@ fun LandscapeRemotePanel(
                 isLearningMode = isLearningMode,
                 onRepeatButton = onRepeatButton,
                 onUnavailable = explain,
-                onInspectInvalidButton = onInspectInvalidButton,
-                onButtonActionMenu = onButtonActionMenu
+                onInspectInvalidButton = onInspectInvalidButton
             )
         } else {
             val paneProfile = if (isLearningMode && profile.effectiveCategory() == DeviceCategory.TV) tvLearningProfile(profile) else profile
@@ -361,7 +357,7 @@ fun LandscapeRemotePanel(
                     if (split.primary.isEmpty()) RemoteIdentity(profile, transmitterType)
                     else PrimaryRemoteControls(
                         paneProfile, split.primary, onSendButton, onLearnButton, isLearningMode,
-                        onRepeatButton, explain, onInspectInvalidButton, onButtonActionMenu
+                        onRepeatButton, explain, onInspectInvalidButton
                     )
                 }
             }, secondary = {
@@ -388,8 +384,7 @@ fun LandscapeRemotePanel(
                                                         isLearningMode = isLearningMode,
                                                         onRepeatButton = onRepeatButton,
                                                         onUnavailable = explain,
-                                                        onInspectInvalidButton = onInspectInvalidButton,
-                                                        onButtonActionMenu = onButtonActionMenu
+                                                        onInspectInvalidButton = onInspectInvalidButton
                                                     )
                                                 },
                                                 onUnavailable = explain
@@ -406,8 +401,7 @@ fun LandscapeRemotePanel(
                                             isLearningMode = isLearningMode,
                                             onRepeatButton = onRepeatButton,
                                             onUnavailable = explain,
-                                            onInspectInvalidButton = onInspectInvalidButton,
-                                            onButtonActionMenu = onButtonActionMenu
+                                            onInspectInvalidButton = onInspectInvalidButton
                                         )
                                     }
                                     if (streamingQuick.isNotEmpty()) {
@@ -420,8 +414,7 @@ fun LandscapeRemotePanel(
                                             isLearningMode = isLearningMode,
                                             onRepeatButton = onRepeatButton,
                                             onUnavailable = explain,
-                                            onInspectInvalidButton = onInspectInvalidButton,
-                                            onButtonActionMenu = onButtonActionMenu
+                                            onInspectInvalidButton = onInspectInvalidButton
                                         )
                                     }
                                 }
@@ -448,8 +441,7 @@ fun LandscapeRemotePanel(
                                                             Box(Modifier.padding(top = 16.dp)) {
                                                                 NumberGrid(
                                                                     paneProfile, split.numbers, onSendButton, onLearnButton,
-                                                                    isLearningMode, onRepeatButton, explain, onInspectInvalidButton,
-                                                                    onButtonActionMenu
+                                                                    isLearningMode, onRepeatButton, explain, onInspectInvalidButton
                                                                 )
                                                             }
                                                         }
@@ -467,8 +459,7 @@ fun LandscapeRemotePanel(
                                                                 isLearningMode = isLearningMode,
                                                                 onRepeatButton = onRepeatButton,
                                                                 onUnavailable = explain,
-                                                                onInspectInvalidButton = onInspectInvalidButton,
-                                                                onButtonActionMenu = onButtonActionMenu
+                                                                onInspectInvalidButton = onInspectInvalidButton
                                                             )
                                                         },
                                                         preserveOrder = profile.panelLayout.order.isNotEmpty(),
@@ -490,8 +481,7 @@ fun LandscapeRemotePanel(
                                                     Box(Modifier.padding(top = 16.dp)) {
                                                         NumberGrid(
                                                             paneProfile, split.numbers, onSendButton, onLearnButton,
-                                                            isLearningMode, onRepeatButton, explain, onInspectInvalidButton,
-                                                            onButtonActionMenu
+                                                            isLearningMode, onRepeatButton, explain, onInspectInvalidButton
                                                         )
                                                     }
                                                 }
@@ -508,8 +498,7 @@ fun LandscapeRemotePanel(
                                                     isLearningMode = isLearningMode,
                                                     onRepeatButton = onRepeatButton,
                                                     onUnavailable = explain,
-                                                    onInspectInvalidButton = onInspectInvalidButton,
-                                                    onButtonActionMenu = onButtonActionMenu
+                                                    onInspectInvalidButton = onInspectInvalidButton
                                                 )
                                             },
                                             preserveOrder = profile.panelLayout.order.isNotEmpty(),
@@ -553,8 +542,7 @@ private fun LandscapeSpecializedAppliancePanel(
     isLearningMode: Boolean,
     onRepeatButton: (RemoteButton) -> Unit,
     onUnavailable: (RemoteButton) -> Unit,
-    onInspectInvalidButton: ((RemoteButton) -> Unit)?,
-    onButtonActionMenu: ((RemoteButton) -> Unit)?
+    onInspectInvalidButton: ((RemoteButton) -> Unit)?
 ) {
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
@@ -576,8 +564,7 @@ private fun LandscapeSpecializedAppliancePanel(
                 isLearningMode = isLearningMode,
                 onRepeatButton = onRepeatButton,
                 onUnavailable = onUnavailable,
-                onInspectInvalidButton = onInspectInvalidButton,
-                onButtonActionMenu = onButtonActionMenu
+                onInspectInvalidButton = onInspectInvalidButton
             )
         } else {
             RemoteKeyCard {
@@ -592,8 +579,7 @@ private fun LandscapeSpecializedAppliancePanel(
                             isLearningMode = isLearningMode,
                             onRepeatButton = onRepeatButton,
                             onUnavailable = onUnavailable,
-                            onInspectInvalidButton = onInspectInvalidButton,
-                            onButtonActionMenu = onButtonActionMenu
+                            onInspectInvalidButton = onInspectInvalidButton
                         )
                     },
                     onUnavailable = onUnavailable
@@ -631,8 +617,7 @@ private fun LandscapeSpecializedAppliancePanel(
                             isLearningMode = isLearningMode,
                             onRepeatButton = onRepeatButton,
                             onUnavailable = onUnavailable,
-                            onInspectInvalidButton = onInspectInvalidButton,
-                            onButtonActionMenu = onButtonActionMenu
+                            onInspectInvalidButton = onInspectInvalidButton
                         )
                     }
                     if (media.header.isEmpty() && media.volume.isEmpty()) RemoteIdentity(profile, transmitterType)
@@ -681,8 +666,7 @@ private fun LandscapeSpecializedAppliancePanel(
                         isLearningMode = isLearningMode,
                         onRepeatButton = onRepeatButton,
                         onUnavailable = onUnavailable,
-                        onInspectInvalidButton = onInspectInvalidButton,
-                        onButtonActionMenu = onButtonActionMenu
+                        onInspectInvalidButton = onInspectInvalidButton
                     )
                     GridCard(pjt.fallbackMain)
                 }
@@ -716,8 +700,7 @@ private fun LandscapeSpecializedAppliancePanel(
                         isLearningMode = isLearningMode,
                         onRepeatButton = onRepeatButton,
                         onUnavailable = onUnavailable,
-                        onInspectInvalidButton = onInspectInvalidButton,
-                        onButtonActionMenu = onButtonActionMenu
+                        onInspectInvalidButton = onInspectInvalidButton
                     )
                     GridCard(light.fallbackMain)
                 }
@@ -743,8 +726,7 @@ private fun LandscapeSpecializedAppliancePanel(
                         isLearningMode = isLearningMode,
                         onRepeatButton = onRepeatButton,
                         onUnavailable = onUnavailable,
-                        onInspectInvalidButton = onInspectInvalidButton,
-                        onButtonActionMenu = onButtonActionMenu
+                        onInspectInvalidButton = onInspectInvalidButton
                     )
                     GridCard(grouped.fallbackMain)
                 }
@@ -786,8 +768,7 @@ private fun LandscapeSpecializedAppliancePanel(
                                                     isLearningMode = isLearningMode,
                                                     onRepeatButton = onRepeatButton,
                                                     onUnavailable = onUnavailable,
-                                                    onInspectInvalidButton = onInspectInvalidButton,
-                                                    onButtonActionMenu = onButtonActionMenu
+                                                    onInspectInvalidButton = onInspectInvalidButton
                                                 )
                                             }
                                             if (page == 1) {
@@ -802,8 +783,7 @@ private fun LandscapeSpecializedAppliancePanel(
                                                             isLearningMode = isLearningMode,
                                                             onRepeatButton = onRepeatButton,
                                                             onUnavailable = onUnavailable,
-                                                            onInspectInvalidButton = onInspectInvalidButton,
-                                                            onButtonActionMenu = onButtonActionMenu
+                                                            onInspectInvalidButton = onInspectInvalidButton
                                                         )
                                                     },
                                                     preserveOrder = profile.panelLayout.order.isNotEmpty(),
@@ -824,8 +804,7 @@ private fun LandscapeSpecializedAppliancePanel(
                                             isLearningMode = isLearningMode,
                                             onRepeatButton = onRepeatButton,
                                             onUnavailable = onUnavailable,
-                                            onInspectInvalidButton = onInspectInvalidButton,
-                                            onButtonActionMenu = onButtonActionMenu
+                                            onInspectInvalidButton = onInspectInvalidButton
                                         )
                                     }
                                     if (extras.isNotEmpty()) {
@@ -840,8 +819,7 @@ private fun LandscapeSpecializedAppliancePanel(
                                                     isLearningMode = isLearningMode,
                                                     onRepeatButton = onRepeatButton,
                                                     onUnavailable = onUnavailable,
-                                                    onInspectInvalidButton = onInspectInvalidButton,
-                                                    onButtonActionMenu = onButtonActionMenu
+                                                    onInspectInvalidButton = onInspectInvalidButton
                                                 )
                                             },
                                             preserveOrder = profile.panelLayout.order.isNotEmpty(),
@@ -952,8 +930,7 @@ private fun PrimaryRemoteControls(
     learning: Boolean,
     onRepeat: (RemoteButton) -> Unit,
     onUnavailable: (RemoteButton) -> Unit,
-    onInspectInvalidButton: ((RemoteButton) -> Unit)? = null,
-    onButtonActionMenu: ((RemoteButton) -> Unit)? = null
+    onInspectInvalidButton: ((RemoteButton) -> Unit)? = null
 ) {
     val directions = if (profile.effectiveCategory() == DeviceCategory.TV) tvStandardButtons(profile).dpad
     else genericDirectionButtons(buttons)
@@ -991,8 +968,7 @@ private fun PrimaryRemoteControls(
                         isLearningMode = learning,
                         onRepeatButton = onRepeat,
                         onUnavailable = onUnavailable,
-                        onInspectInvalidButton = onInspectInvalidButton,
-                        onButtonActionMenu = onButtonActionMenu
+                        onInspectInvalidButton = onInspectInvalidButton
                     )
                 },
                 onUnavailable = onUnavailable
@@ -1010,8 +986,7 @@ private fun NumberGrid(
     learning: Boolean,
     onRepeat: (RemoteButton) -> Unit,
     onUnavailable: (RemoteButton) -> Unit,
-    onInspectInvalidButton: ((RemoteButton) -> Unit)? = null,
-    onButtonActionMenu: ((RemoteButton) -> Unit)? = null
+    onInspectInvalidButton: ((RemoteButton) -> Unit)? = null
 ) {
     Surface(
         shape = ExpressiveShapeTokens.NumberPad,
@@ -1033,7 +1008,6 @@ private fun NumberGrid(
                                 onRepeatButton = onRepeat,
                                 onUnavailable = onUnavailable,
                                 onInspectInvalidButton = onInspectInvalidButton,
-                                onButtonActionMenu = onButtonActionMenu,
                                 modifier = Modifier.width(56.dp),
                                 diameter = 56.dp
                             )

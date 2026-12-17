@@ -1294,7 +1294,6 @@ class RimoatRoomMigrationTest {
 
         withRepo(dir) { repo ->
             repo.saveRemote(initial)
-            val saved = checkNotNull(repo.getRemote(initial.id))
             val db = repo.openDatabaseForTest().openHelper.writableDatabase
 
             fun guardSiblingsExcept(allowedButtonId: String, block: suspend () -> Unit) {
@@ -1363,31 +1362,7 @@ class RimoatRoomMigrationTest {
             }
             assertTrue(repo.getRemote(initial.id)!!.buttons.first { it.id == "mute" }.isLearned)
 
-            // 4. Single-button repair updates only power.
-            val powerBefore = repo.getRemote(initial.id)!!.buttons.first { it.id == "power" }
-            val replacementPayload = checkNotNull(
-                StaticButtonSignalPayload.fromButton(
-                    powerBefore.copy(
-                        rawPattern = listOf(2400, 600, 1200, 600, 1200),
-                        alternateRawPattern = listOf(2400, 600, 600, 600, 1200),
-                        alternateFrequencyHz = 40000
-                    )
-                )
-            )
-            guardSiblingsExcept("power") {
-                repo.repairStaticButtonChecked(
-                    remoteId = initial.id,
-                    buttonId = "power",
-                    expectedOriginalButton = saved.buttons.first { it.id == "power" },
-                    replacement = StaticButtonRepairReplacement.ReplaceSignal(replacementPayload)
-                )
-            }
-            assertEquals(
-                listOf(2400, 600, 600, 600, 1200),
-                repo.getRemote(initial.id)!!.buttons.first { it.id == "power" }.alternateRawPattern
-            )
-
-            // 5. Single-button matchConclusion updates only vol_up.
+            // 4. Single-button matchConclusion updates only vol_up.
             guardSiblingsExcept("vol_up") {
                 repo.updateButtonMatchConclusion(
                     remoteId = initial.id,

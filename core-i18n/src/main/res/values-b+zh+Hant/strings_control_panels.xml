@@ -44,26 +44,8 @@
     <string name="panel_editor_needs_signal">待錄碼</string>
     <string name="panel_editor_added_banner">已新增「%1$s」</string>
     <string name="panel_editor_action_learn_now">立即錄碼</string>
-    <string name="panel_editor_action_repair_now">碼庫換碼</string>
     <string name="panel_editor_limit_reached">目前遙控器按鍵數量已達上限。</string>
 
-    <string name="button_action_menu_a11y">管理%1$s</string>
-    <string name="button_action_catalog_repair">從碼庫更換候選訊號</string>
-    <string name="button_action_catalog_repair_sub">查找同品牌或臨時指定品牌的同功能候選碼並試發確認</string>
     <string name="button_action_ir_learn">紅外線接收學習</string>
-    <string name="button_action_ir_learn_sub">使用外接紅外線接收器重新錄製原遙控器訊號</string>
     <string name="button_action_rename">重新命名按鍵</string>
-    <string name="button_action_status_no_signal">尚未儲存紅外線訊號</string>
-
-    <string name="button_repair_pick_brand">指定品牌查找候選</string>
-    <string name="button_repair_change_brand">更換查找品牌</string>
-    <string name="button_repair_clear_brand">清除</string>
-    <string name="button_repair_temp_brand_banner">目前臨時查找品牌：%1$s</string>
-    <string name="button_repair_temp_brand_with_category">目前臨時查找：%1$s（%2$s）</string>
-    <string name="button_repair_brand_dialog_title">指定查找品牌</string>
-    <string name="button_repair_brand_category_section">碼庫品類</string>
-    <string name="button_repair_brand_function_section">查找功能鍵位</string>
-    <string name="button_repair_brand_search_label">搜尋品牌</string>
-    <string name="button_repair_brand_loading">正在載入品牌列表…</string>
-    <string name="button_repair_brand_empty">找不到相符的品牌。</string>
 </resources>
