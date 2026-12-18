@@ -108,7 +108,6 @@ import org.qinyan.rimoat.ui.motion.InlineNotice
 import org.qinyan.rimoat.ui.motion.MotionAlertDialog
 import org.qinyan.rimoat.ui.motion.StateFade
 import org.qinyan.rimoat.ui.motion.StateSwap
-import org.qinyan.rimoat.ui.motion.animateLayoutChange
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 import org.qinyan.rimoat.ui.theme.ProvideExpressiveSheetSurface
 import org.qinyan.rimoat.ui.theme.SilenceWindowClickSounds
@@ -367,7 +366,6 @@ internal fun MatchConclusionsBottomSheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .navigationBarsPadding()
-                        .animateLayoutChange()
                 ) {
                     ExpressiveSheetHeader(
                         title = stringResource(R.string.match_sheet_title),
@@ -456,6 +454,8 @@ internal fun MatchConclusionsBottomSheet(
                     StateSwap(
                         target = selectedFilter to sections,
                         contentKey = { it.first },
+                        enterSpec = AppMotion.current.fastEffectsSpec(),
+                        crossfade = false,
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f, fill = false)
@@ -588,8 +588,6 @@ fun MatchKeyActionDialog(
     disabledLearningFeedback: ControlDisabledLearningFeedback? = null
 ) {
     val context = LocalContext.current
-    val configuration = LocalConfiguration.current
-    val stableWindowHeight = (configuration.screenHeightDp.dp * 0.9f).coerceAtMost(660.dp)
     val buttonLabel = localizedButtonLabel(button, context)
     val conclusion = remember(profile, button) { profile.resolveMatchConclusion(button) }
     val visual = matchStateVisual(conclusion.state)
@@ -603,8 +601,6 @@ fun MatchKeyActionDialog(
 
     MotionAlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
-        animateSize = false,
-        stableWindowHeight = stableWindowHeight,
         properties = DialogProperties(
             dismissOnBackPress = !busy,
             dismissOnClickOutside = !busy

@@ -7,9 +7,12 @@ import android.view.animation.PathInterpolator
 import android.view.animation.Transformation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.material3.AlertDialogDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -19,10 +22,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
@@ -56,6 +61,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
+import org.robolectric.shadows.ShadowDialog
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-w411dp-h891dp-port-mdpi", application = Application::class)
@@ -287,6 +293,128 @@ class MotionPrimitivesAnimationTest {
         val collapsedHeight = compose.onNodeWithTag("notice_host").fetchSemanticsNode().boundsInRoot.height
         assertEquals(0f, collapsedHeight, 0.5f)
         assertTrue(compose.onAllNodesWithText("Invalid remote name").fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
+    fun motionAlertDialogKeepsWindowBoundsInvariantDuringDownwardExpansion() {
+        verifyDialogWindowBoundsStayInvariantDuringExpansion(useBasicDialog = false)
+    }
+
+    @Test
+    fun motionBasicAlertDialogKeepsWindowBoundsInvariantDuringDownwardExpansion() {
+        verifyDialogWindowBoundsStayInvariantDuringExpansion(useBasicDialog = true)
+    }
+
+    private fun verifyDialogWindowBoundsStayInvariantDuringExpansion(useBasicDialog: Boolean) {
+        var expanded by mutableStateOf(false)
+        var dismissed by mutableStateOf(false)
+        val bodyHeights = mutableListOf<Int>()
+        compose.setContent {
+            IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                if (!dismissed) {
+                    if (!useBasicDialog) {
+                        MotionAlertDialog(
+                            onDismissRequest = { dismissed = true },
+                            title = { Text("Expandable Dialog", Modifier.testTag("exp_dialog_title")) },
+                            text = {
+                                Column(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .onSizeChanged { bodyHeights += it.height }
+                                ) {
+                                    Text("Summary line")
+                                    ExpandSection(visible = expanded) {
+                                        Box(Modifier.fillMaxWidth().height(180.dp).testTag("exp_dialog_body"))
+                                    }
+                                }
+                            },
+                            confirmButton = {
+                                TextButton(
+                                    onClick = { expanded = !expanded },
+                                    modifier = Modifier.testTag("exp_dialog_confirm")
+                                ) { Text("Toggle") }
+                            }
+                        )
+                    } else {
+                        MotionBasicAlertDialog(onDismissRequest = { dismissed = true }) {
+                            Surface(
+                                shape = AlertDialogDefaults.shape,
+                                color = AlertDialogDefaults.containerColor,
+                                modifier = Modifier.onSizeChanged { bodyHeights += it.height }
+                            ) {
+                                Column(Modifier.fillMaxWidth().padding(24.dp)) {
+                                    Text("Expandable Basic Dialog", Modifier.testTag("exp_dialog_title"))
+                                    StateSwap(
+                                        target = expanded,
+                                        enterSpec = AppMotion.current.fastEffectsSpec(),
+                                        crossfade = false
+                                    ) { isExpanded ->
+                                        Box(
+                                            Modifier
+                                                .fillMaxWidth()
+                                                .height(if (isExpanded) 200.dp else 40.dp)
+                                        )
+                                    }
+                                    TextButton(
+                                        onClick = { expanded = !expanded },
+                                        modifier = Modifier.testTag("exp_dialog_confirm")
+                                    ) { Text("Toggle") }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        compose.waitForIdle()
+        val window = checkNotNull(ShadowDialog.getLatestDialog()?.window)
+        val initialWindowWidth = window.decorView.width
+        val initialWindowHeight = window.decorView.height
+        val titleNode = compose.onNodeWithTag("exp_dialog_title")
+        val confirmNode = compose.onNodeWithTag("exp_dialog_confirm")
+        val initialConfirmBottom = confirmNode.fetchSemanticsNode().boundsInRoot.bottom
+        val initialBodyHeight = bodyHeights.last()
+        bodyHeights.clear()
+
+        compose.mainClock.autoAdvance = false
+        try {
+            Snapshot.withMutableSnapshot { expanded = true }
+            repeat(24) {
+                compose.mainClock.advanceTimeByFrame()
+                assertEquals(
+                    "Dialog window width must stay invariant during expansion (basic=$useBasicDialog)",
+                    initialWindowWidth,
+                    window.decorView.width
+                )
+                assertEquals(
+                    "Dialog window height must stay invariant during expansion (basic=$useBasicDialog)",
+                    initialWindowHeight,
+                    window.decorView.height
+                )
+            }
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        compose.waitForIdle()
+        val settledConfirmBottom = confirmNode.fetchSemanticsNode().boundsInRoot.bottom
+        assertTrue(
+            "Dialog should pass through smooth intermediate frames (basic=$useBasicDialog, heights=${bodyHeights.distinct()})",
+            bodyHeights.distinct().size > 2 &&
+                bodyHeights.last() > initialBodyHeight + 40 &&
+                settledConfirmBottom > initialConfirmBottom + 40f
+        )
+
+        // Tapping in the transparent margin above the centered card dismisses the dialog.
+        val dialogRoot = compose.onNode(isDialog()).fetchSemanticsNode().boundsInRoot
+        val settledTitleTop = titleNode.fetchSemanticsNode().boundsInRoot.top
+        if (settledTitleTop - dialogRoot.top > 32f) {
+            compose.onNode(isDialog()).performTouchInput {
+                click(Offset(center.x, 8f))
+            }
+            compose.waitForIdle()
+            assertTrue("Outside tap should dismiss dialog (basic=$useBasicDialog)", dismissed)
+        }
     }
 
     @Test

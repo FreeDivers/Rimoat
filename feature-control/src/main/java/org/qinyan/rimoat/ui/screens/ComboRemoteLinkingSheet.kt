@@ -79,6 +79,7 @@ import org.qinyan.rimoat.ui.components.ExpressiveSingleChoiceRow
 import org.qinyan.rimoat.ui.components.SectionHeader
 import org.qinyan.rimoat.ui.components.expressiveToggleButtonColors
 import org.qinyan.rimoat.ui.components.getCategoryIcon
+import org.qinyan.rimoat.ui.motion.AppMotion
 import org.qinyan.rimoat.ui.motion.InlineNotice
 import org.qinyan.rimoat.ui.motion.StateSwap
 import org.qinyan.rimoat.ui.motion.animateLayoutChange
@@ -344,7 +345,6 @@ internal fun ComboRemoteLinkingBottomSheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .navigationBarsPadding()
-                        .animateLayoutChange()
                         .testTag("combo_linking_sheet")
                 ) {
                     ExpressiveSheetHeader(
@@ -402,7 +402,10 @@ internal fun ComboRemoteLinkingBottomSheet(
                         target = selectedRole,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = Spacing.page, vertical = Spacing.compact)
+                            .padding(horizontal = Spacing.page, vertical = Spacing.compact),
+                        enterSpec = AppMotion.current.fastEffectsSpec(),
+                        crossfade = false,
+                        compact = true
                     ) { role ->
                         Text(
                             text = stringResource(roleDescriptionRes(role)),
@@ -431,6 +434,7 @@ internal fun ComboRemoteLinkingBottomSheet(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(max = 420.dp)
+                            .animateLayoutChange()
                             .testTag("combo_candidate_list"),
                         contentPadding = PaddingValues(
                             start = Spacing.page,

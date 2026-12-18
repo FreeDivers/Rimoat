@@ -147,7 +147,7 @@
 - **遥控双页水平滑动（`RemoteControlPages` `HorizontalPager`）**的点击翻页和手势吸附均使用 `pageSpatialSpec`。胶囊指示器读取 Pager 的连续位置，选页回调在页面收稳时触发。
 
 **B. 弹窗、浮层与条件显隐**
-- **对话框（`MotionAlertDialog` / `MotionBasicAlertDialog`）**由 Compose 入场，使用 `dialogEnterSpatialSpec` 缩放（`0.94 → 1.0`）与 `defaultEffectsSpec` 淡入，使用 `RimoatDialogAnimation` 的 `150ms` 系统窗口动画退场。内容已用 `StateSwap` 或 `ExpandSection` 负责尺寸变化时，将外层的 `animateSize` 设为 `false`。
+- **对话框（`MotionAlertDialog` / `MotionBasicAlertDialog`）**默认固定系统窗口布局高度并让弹窗表面在窗口内垂直居中包裹内容，避免内部向下展开或折叠时逐帧触发 `WindowManager` 重排与缓冲区重建；由 Compose 入场，使用 `dialogEnterSpatialSpec` 缩放（`0.94 → 1.0`）与 `defaultEffectsSpec` 淡入，使用 `RimoatDialogAnimation` 的 `150ms` 系统窗口动画退场。`animateSize` 默认关闭（`false`），内部变高统一由 `ExpandSection`、`InlineNotice` 或 `StateSwap` 驱动，禁止在外层圆角 `Surface` 之外叠加 `animateContentSize` 裁切底部圆角与操作按钮。
 - **串口模块配置**固定窗口的布局范围，弹窗表面居中并按内容包裹。选择模块时，参数区用 `ExpandSection` 在单列布局的模块列表下方展开。横屏宽窗口保留双栏，参数区在右栏展开，两栏独立滚动。取消和保存留在弹窗底部。
 - **页内锚定菜单（`ExpressiveAnchoredDropdownMenu`）**使用 `menuEnterSpatialSpec` 展开，使用 `compactLayoutSpatialSpec` 收起，透明度使用 `fastEffectsSpec`。
 - **悬浮气泡（`MotionPopup`）**显隐均使用 `compactLayoutSpatialSpec` 与 `fastEffectsSpec`。

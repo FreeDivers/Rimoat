@@ -15,11 +15,9 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.serialization.encodeToString
@@ -31,6 +29,7 @@ import org.qinyan.rimoat.ui.components.ExpressiveShapeTokens
 import org.qinyan.rimoat.ui.components.ExpressiveSingleChoiceRow
 import org.qinyan.rimoat.ui.components.TwoPaneLayout
 import org.qinyan.rimoat.ui.components.getCategoryIcon
+import org.qinyan.rimoat.ui.motion.AppMotion
 import org.qinyan.rimoat.ui.motion.MotionAlertDialog
 import org.qinyan.rimoat.ui.motion.StateFade
 import org.qinyan.rimoat.ui.motion.StateSwap
@@ -129,27 +128,19 @@ internal fun WidgetShortcutPicker(
         val selectedProfile = if (lockedToRemote) boundProfile else
             snapshot.profiles.firstOrNull { it.id == chooseRemoteId }
                 ?: if (showTwoPane) snapshot.profiles.firstOrNull() else null
-        val configuration = LocalConfiguration.current
-        // Keep the window bounds fixed across the remote-to-button transition so LazyColumn
-        // measures against full available height once instead of resizing the Dialog window per frame.
-        val stableWindowHeight = if (!showTwoPane && !lockedToRemote) {
-            (configuration.screenHeightDp.dp * .9f).coerceAtMost(660.dp)
-        } else {
-            Dp.Unspecified
-        }
+        val fastFadeSpec = AppMotion.current.fastEffectsSpec<Float>()
         MotionAlertDialog(
             onDismissRequest = onDismissShortcut,
             title = {
                 StateFade(
-                    target = selectedProfile?.name ?: stringResource(R.string.widget_select_remote)
+                    target = selectedProfile?.name ?: stringResource(R.string.widget_select_remote),
+                    enterSpec = fastFadeSpec
                 ) { titleText ->
                     Text(titleText)
                 }
             },
             modifier = if (showTwoPane) Modifier.safeDrawingPadding().widthIn(max = 840.dp).fillMaxWidth() else Modifier,
             properties = DialogProperties(usePlatformDefaultWidth = !showTwoPane),
-            animateSize = false,
-            stableWindowHeight = stableWindowHeight,
             text = {
                 val remoteItem: @Composable (Int, RemoteProfile) -> Unit = { index, profile ->
                     ExpressiveSingleChoiceRow(
@@ -252,6 +243,7 @@ internal fun WidgetShortcutPicker(
                         target = selectedProfile,
                         modifier = Modifier.fillMaxWidth(),
                         contentKey = { it?.id },
+                        enterSpec = fastFadeSpec,
                         crossfade = false
                     ) { profile ->
                         if (profile == null) {

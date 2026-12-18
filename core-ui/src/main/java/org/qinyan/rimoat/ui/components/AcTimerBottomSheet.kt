@@ -185,7 +185,7 @@ fun AcTimerBottomSheet(
             modifier = Modifier.padding(bottom = 8.dp)
         )
         Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp).animateLayoutChange(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            .padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             var lastVisibleRecord by remember {
                 mutableStateOf(recordState.takeIf { it != null && it !is AcTimerRecordState.None })

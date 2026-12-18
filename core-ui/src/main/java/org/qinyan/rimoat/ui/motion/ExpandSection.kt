@@ -34,7 +34,7 @@ fun ExpandSection(
     content: @Composable () -> Unit
 ) {
     val motion = AppMotion.current
-    val sizeSpec = if (compact) AppMotion.compactLayoutSpatialSpec<IntSize>() else AppMotion.layoutSpatialSpec<IntSize>()
+    val sizeSpec = if (compact) AppMotion.compactLayoutSizeSpatialSpec() else AppMotion.layoutSizeSpatialSpec()
     val enter = expandVertically(sizeSpec, expandFrom = expandFrom) +
         fadeIn(motion.fastEffectsSpec())
     val exit = shrinkVertically(sizeSpec, shrinkTowards = expandFrom) +

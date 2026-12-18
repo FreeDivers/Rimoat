@@ -47,6 +47,7 @@ import org.qinyan.rimoat.ui.components.ExpressiveButtonLoadingIndicator
 import org.qinyan.rimoat.ui.components.ExpressiveShapeTokens
 import org.qinyan.rimoat.ui.components.ExpressiveSingleChoiceRow
 import org.qinyan.rimoat.ui.components.getCategoryIcon
+import org.qinyan.rimoat.ui.motion.AppMotion
 import org.qinyan.rimoat.ui.motion.InlineNotice
 import org.qinyan.rimoat.ui.motion.MotionBasicAlertDialog
 import org.qinyan.rimoat.ui.motion.StateSwap
@@ -91,7 +92,11 @@ internal fun WizardCatalogFallbackDialog(
                     style = MaterialTheme.typography.headlineSmall,
                     modifier = Modifier.semantics { heading() }
                 )
-                StateSwap(state.isLoading to state.models.isEmpty()) { (loading, empty) ->
+                StateSwap(
+                    target = state.isLoading to state.models.isEmpty(),
+                    enterSpec = AppMotion.current.fastEffectsSpec(),
+                    crossfade = false
+                ) { (loading, empty) ->
                     Column(
                         modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(Spacing.medium)

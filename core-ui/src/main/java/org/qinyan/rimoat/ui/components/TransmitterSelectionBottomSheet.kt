@@ -302,7 +302,13 @@ private fun AudioAccessoryDialog(valid: Boolean, onConfirm: suspend () -> Boolea
             Text(stringResource(R.string.audio_ir_title))
         },
         text = {
-            StateSwap(target = valid, modifier = Modifier.verticalScroll(rememberScrollState())) { current ->
+            StateSwap(
+                target = valid,
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                enterSpec = AppMotion.current.fastEffectsSpec(),
+                crossfade = false,
+                compact = true
+            ) { current ->
                 Text(
                     stringResource(if (current) R.string.audio_ir_message else R.string.audio_ir_route_changed),
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }

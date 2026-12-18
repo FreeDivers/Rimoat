@@ -7,9 +7,12 @@ import org.qinyan.rimoat.i18n.UiTextStateSaver
 import org.qinyan.rimoat.i18n.asString
 import org.qinyan.rimoat.i18n.toAppError
 import androidx.annotation.StringRes
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import org.qinyan.rimoat.ui.motion.AppMotion
 import org.qinyan.rimoat.ui.motion.ExpandSection
-import org.qinyan.rimoat.ui.motion.FadeVisibility
 import org.qinyan.rimoat.ui.motion.InlineNotice
 import org.qinyan.rimoat.ui.motion.ProvideExpandScrollHost
 import org.qinyan.rimoat.ui.motion.StateFade
@@ -24,22 +27,27 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.rounded.Usb
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.qinyan.rimoat.hardware.IrTransmitterManager
@@ -96,19 +104,19 @@ fun SerialIrSettingsForm(
     }
     val scope = rememberCoroutineScope()
     val wide = rememberWideLayout()
-    val configuration = LocalConfiguration.current
-    val stableWindowHeight = (configuration.screenHeightDp.dp * .9f).coerceAtMost(660.dp)
+    val fastFadeSpec = motion.fastEffectsSpec<Float>()
     MotionAlertDialog(
         onDismissRequest = { if (!saving) onDismiss() },
         modifier = if (wide) modifier.widthIn(max = 680.dp).fillMaxWidth(.96f) else modifier,
         properties = DialogProperties(usePlatformDefaultWidth = !wide),
-        animateSize = false,
-        stableWindowHeight = stableWindowHeight,
         title = { Text(stringResource(R.string.control_serial_config)) },
         text = {
-            Box(Modifier.fillMaxWidth()) {
-                FadeVisibility(!loaded) { LinearWavyProgressIndicator(Modifier.fillMaxWidth()) }
-                FadeVisibility(loaded) {
+            StateSwap(
+                loaded, Modifier.fillMaxWidth(), enterSpec = fastFadeSpec, crossfade = false, compact = true
+            ) { ready ->
+                if (!ready) {
+                    LinearWavyProgressIndicator(Modifier.fillMaxWidth())
+                } else {
                     val moduleEntries = SerialIrModule.entries
                     val modulesAnchor = rememberExpandScrollAnchor()
                     val modules: @Composable () -> Unit = {
@@ -163,17 +171,26 @@ fun SerialIrSettingsForm(
                                     selectedDevice != null -> stringResource(R.string.control_port_count, selectedDevice.portCount)
                                     else -> null
                                 }
-                                ExposedDropdownMenuBox(
-                                    expanded = deviceMenu && selectorInteractive,
-                                    onExpandedChange = { deviceMenu = it && selectorInteractive }
-                                ) {
+                                val dropdownOpen = deviceMenu && selectorInteractive
+                                val arrowRotation by animateFloatAsState(
+                                    targetValue = if (dropdownOpen) 180f else 0f,
+                                    animationSpec = AppMotion.compactLayoutSpatialSpec(),
+                                    label = "SerialDeviceDropdownArrow"
+                                )
+                                Box(Modifier.fillMaxWidth()) {
                                     ExpressiveTextField(
                                         value = deviceLabel,
                                         onValueChange = {},
                                         readOnly = true,
                                         enabled = selectorInteractive,
                                         leadingIcon = { Icon(Icons.Rounded.Usb, null) },
-                                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(deviceMenu && selectorInteractive) },
+                                        trailingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Filled.ArrowDropDown,
+                                                contentDescription = null,
+                                                modifier = Modifier.graphicsLayer { rotationZ = arrowRotation }
+                                            )
+                                        },
                                         supportingText = deviceSupport?.let { support -> {
                                             Text(support, Modifier.semantics {
                                                 if (selectionMissing) liveRegion = LiveRegionMode.Polite
@@ -181,14 +198,39 @@ fun SerialIrSettingsForm(
                                         } },
                                         isError = selectionMissing,
                                         modifier = Modifier.fillMaxWidth()
-                                            .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled = selectorInteractive)
+                                            .then(
+                                                if (selectorInteractive) {
+                                                    Modifier.pointerInput(Unit) {
+                                                        awaitEachGesture {
+                                                            val down = awaitFirstDown(pass = PointerEventPass.Initial)
+                                                            if (down.type == PointerType.Touch ||
+                                                                down.type == PointerType.Stylus ||
+                                                                down.type == PointerType.Mouse
+                                                            ) {
+                                                                val up = waitForUpOrCancellation(pass = PointerEventPass.Initial)
+                                                                if (up != null) {
+                                                                    deviceMenu = !deviceMenu
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                } else {
+                                                    Modifier
+                                                }
+                                            )
                                             .semantics {
                                                 selected = selectedDevice != null
                                                 stateDescription = deviceLabel
+                                                if (selectorInteractive) {
+                                                    onClick {
+                                                        deviceMenu = !deviceMenu
+                                                        true
+                                                    }
+                                                }
                                             }
                                     )
                                     ExpressiveDropdownMenu(
-                                        expanded = deviceMenu && selectorInteractive,
+                                        expanded = dropdownOpen,
                                         onDismissRequest = { deviceMenu = false },
                                         selectable = true
                                     ) {
@@ -243,36 +285,36 @@ fun SerialIrSettingsForm(
                                     enabled = !saving,
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
                                 )
-                                StateSwap(parameterModule, crossfade = false, compact = true) { visibleModule ->
-                                    when (visibleModule) {
-                                        SerialIrModule.YS_IRTM -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                            ExpressiveTextField(
-                                                value = baud,
-                                                onValueChange = { baud = it; error = null },
-                                                label = { Text(stringResource(R.string.control_baud_rate)) },
-                                                isError = errorField == SerialInputField.BAUD,
-                                                supportingText = if (errorField == SerialInputField.BAUD) {
-                                                    { SerialInputSupport(error) }
-                                                } else null,
-                                                modifier = Modifier.fillMaxWidth(),
-                                                singleLine = true,
-                                                enabled = !saving,
-                                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-                                            )
-                                            ExpressiveTextField(
-                                                value = address,
-                                                onValueChange = { address = it; error = null },
-                                                label = { Text(stringResource(R.string.control_module_address)) },
-                                                isError = errorField == SerialInputField.ADDRESS,
-                                                supportingText = if (errorField == SerialInputField.ADDRESS) {
-                                                    { SerialInputSupport(error) }
-                                                } else null,
-                                                modifier = Modifier.fillMaxWidth(),
-                                                singleLine = true,
-                                                enabled = !saving
-                                            )
-                                        }
-                                        SerialIrModule.IR_TOY, SerialIrModule.UNCONFIGURED -> Unit
+                                ExpandSection(
+                                    visible = parameterModule == SerialIrModule.YS_IRTM,
+                                    compact = true
+                                ) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                        ExpressiveTextField(
+                                            value = baud,
+                                            onValueChange = { baud = it; error = null },
+                                            label = { Text(stringResource(R.string.control_baud_rate)) },
+                                            isError = errorField == SerialInputField.BAUD,
+                                            supportingText = if (errorField == SerialInputField.BAUD) {
+                                                { SerialInputSupport(error) }
+                                            } else null,
+                                            modifier = Modifier.fillMaxWidth(),
+                                            singleLine = true,
+                                            enabled = !saving,
+                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                                        )
+                                        ExpressiveTextField(
+                                            value = address,
+                                            onValueChange = { address = it; error = null },
+                                            label = { Text(stringResource(R.string.control_module_address)) },
+                                            isError = errorField == SerialInputField.ADDRESS,
+                                            supportingText = if (errorField == SerialInputField.ADDRESS) {
+                                                { SerialInputSupport(error) }
+                                            } else null,
+                                            modifier = Modifier.fillMaxWidth(),
+                                            singleLine = true,
+                                            enabled = !saving
+                                        )
                                     }
                                 }
                                 InlineNotice(error.takeIf { errorField == null }) { message ->

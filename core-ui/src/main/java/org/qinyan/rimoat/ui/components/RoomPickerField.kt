@@ -46,6 +46,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.qinyan.rimoat.data.resolveRoomName
 import org.qinyan.rimoat.ui.motion.MotionAlertDialog
+import org.qinyan.rimoat.ui.motion.animateLayoutChange
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 import org.qinyan.rimoat.ui.theme.LocalExpressiveDialogSurface
 
@@ -82,6 +83,7 @@ fun RoomPickerField(
                 .heightIn(max = 144.dp)
                 .scrollEdgeFade(scrollState, vertical = true)
                 .verticalScroll(scrollState)
+                .animateLayoutChange()
                 .selectableGroup()
                 .testTag("room_picker"),
             horizontalArrangement = Arrangement.spacedBy(8.dp),

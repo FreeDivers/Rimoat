@@ -56,6 +56,7 @@ import org.qinyan.rimoat.ui.components.ExpressiveShapeTokens
 import org.qinyan.rimoat.ui.components.TwoPaneLayout
 import org.qinyan.rimoat.ui.components.rememberContentTopAppBarScrollBehavior
 import org.qinyan.rimoat.ui.components.rememberWideLayout
+import org.qinyan.rimoat.ui.motion.AppMotion
 import org.qinyan.rimoat.ui.motion.MotionAlertDialog
 import org.qinyan.rimoat.ui.motion.StateSwap
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
@@ -247,7 +248,9 @@ private fun AboutContent(versionName: String, onBack: () -> Unit, onLicensesClic
                     }
                     StateSwap(
                         target = stateKey,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth(),
+                        enterSpec = AppMotion.current.fastEffectsSpec(),
+                        crossfade = false
                     ) { key ->
                         when (key) {
                             0 -> Box(

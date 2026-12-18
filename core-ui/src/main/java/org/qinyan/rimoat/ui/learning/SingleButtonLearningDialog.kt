@@ -36,6 +36,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Replay
+import org.qinyan.rimoat.ui.motion.AppMotion
 import org.qinyan.rimoat.ui.motion.InlineNotice
 import org.qinyan.rimoat.ui.motion.MotionBasicAlertDialog
 import org.qinyan.rimoat.ui.motion.StateSwap
@@ -419,6 +420,7 @@ fun SingleButtonLearningDialogContent(
     val splitDialog = isWideLayout(availableWidth, availableHeight)
     val buttonLabel = localizedButtonLabel(button, LocalContext.current)
     val actionsEnabled = !isSaving && !isTesting
+    val fastFadeSpec = AppMotion.current.fastEffectsSpec<Float>()
     MotionBasicAlertDialog(
         onDismissRequest = onDismiss,
         modifier = (if (splitDialog) Modifier.widthIn(max = 960.dp).fillMaxWidth(.96f) else Modifier)
@@ -443,7 +445,12 @@ fun SingleButtonLearningDialogContent(
                     InlineNotice(saveError?.takeUnless { (state as? LearningState.Captured)?.signal?.isDemo == true }) {
                         LearningDialogMessage(it, error = true)
                     }
-                    StateSwap(state, contentKey = { it::class }) { visibleState ->
+                    StateSwap(
+                        target = state,
+                        contentKey = { it::class },
+                        enterSpec = fastFadeSpec,
+                        crossfade = false
+                    ) { visibleState ->
                         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             when (visibleState) {
                                 is LearningState.Idle -> if (isHardwareAvailable) {

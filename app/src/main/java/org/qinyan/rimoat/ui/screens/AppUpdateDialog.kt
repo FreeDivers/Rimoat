@@ -167,16 +167,10 @@ internal fun AppUpdateDialog(
         else -> null
     }
     val latestAction by rememberUpdatedState(action)
-    val configuration = LocalConfiguration.current
-    // Keep dialog window bounds fixed across phase transitions so expanding release notes
-    // animates inside Compose instead of triggering per-frame WindowManager relayouts.
-    val stableWindowHeight = (configuration.screenHeightDp.dp * 0.9f).coerceAtMost(660.dp)
     val fastFadeSpec = AppMotion.current.fastEffectsSpec<Float>()
     MotionAlertDialog(
         onDismissRequest = { if (guardedPhase) confirmCancel = true else onCancel() },
         modifier = modifier.testTag("app_update_dialog"),
-        animateSize = false,
-        stableWindowHeight = stableWindowHeight,
         properties = DialogProperties(dismissOnClickOutside = !guardedPhase),
         title = { Text(stringResource(title)) },
         text = {

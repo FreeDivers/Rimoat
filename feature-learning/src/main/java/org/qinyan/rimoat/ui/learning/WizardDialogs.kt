@@ -81,7 +81,7 @@ internal fun ChangeLearningTypeDialog(
                 Text(stringResource(R.string.wizard_change_type_title, type.label()),
                     style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
                 Text(stringResource(R.string.wizard_change_type_message), style = MaterialTheme.typography.bodyMedium)
-                errorMessage?.let {
+                InlineNotice(errorMessage) {
                     Text(it.asString(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error,
                         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                 }

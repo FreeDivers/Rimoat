@@ -1,8 +1,10 @@
 package org.qinyan.rimoat.ui.motion
 
 import androidx.compose.animation.*
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.rememberTransition
 import androidx.compose.animation.core.spring
@@ -10,8 +12,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MotionScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -34,6 +38,16 @@ object AppMotion {
     fun <T> pageRevertSpatialSpec() = spring<T>(dampingRatio = 1.0f, stiffness = 1400f)
     fun <T> layoutSpatialSpec() = spring<T>(dampingRatio = 1.0f, stiffness = 700f)
     fun <T> compactLayoutSpatialSpec() = spring<T>(dampingRatio = 1.0f, stiffness = 1400f)
+    fun layoutSizeSpatialSpec() = spring(
+        dampingRatio = 1.0f,
+        stiffness = 700f,
+        visibilityThreshold = IntSize.VisibilityThreshold
+    )
+    fun compactLayoutSizeSpatialSpec() = spring(
+        dampingRatio = 1.0f,
+        stiffness = 1400f,
+        visibilityThreshold = IntSize.VisibilityThreshold
+    )
     fun <T> highlightEffectsSpec() = spring<T>(dampingRatio = 1.0f, stiffness = 350f)
 
     /**
@@ -104,7 +118,7 @@ fun <T> StateFade(
     modifier: Modifier = Modifier,
     contentKey: (T) -> Any? = { it },
     enterSpec: FiniteAnimationSpec<Float> = AppMotion.current.defaultEffectsSpec(),
-    exitSpec: FiniteAnimationSpec<Float> = AppMotion.current.fastEffectsSpec(),
+    exitSpec: FiniteAnimationSpec<Float> = enterSpec,
     content: @Composable (T) -> Unit
 ) {
     AnimatedContent(target, modifier, transitionSpec = {
@@ -119,30 +133,49 @@ fun <T> StateSwap(
     modifier: Modifier = Modifier,
     contentKey: (T) -> Any? = { it },
     enterSpec: FiniteAnimationSpec<Float> = AppMotion.current.defaultEffectsSpec(),
-    exitSpec: FiniteAnimationSpec<Float> = AppMotion.current.fastEffectsSpec(),
+    exitSpec: FiniteAnimationSpec<Float> = enterSpec,
     crossfade: Boolean = true,
     compact: Boolean = false,
     contentAlignment: Alignment = Alignment.TopStart,
     content: @Composable (T) -> Unit
 ) {
-    val sizeSpec = if (compact) AppMotion.compactLayoutSpatialSpec<IntSize>() else AppMotion.layoutSpatialSpec<IntSize>()
-    val targetKey = if (crossfade) null else contentKey(target)
+    val sizeSpec = if (compact) AppMotion.compactLayoutSizeSpatialSpec() else AppMotion.layoutSizeSpatialSpec()
+    if (!crossfade) {
+        val activeKey = contentKey(target)
+        val inspectionMode = LocalInspectionMode.current
+        var initialized by remember { mutableStateOf(false) }
+        val alphaAnim = remember(activeKey) {
+            Animatable(if (initialized && !inspectionMode) 0.88f else 1f)
+        }
+        LaunchedEffect(activeKey) {
+            initialized = true
+            if (alphaAnim.value < 1f) {
+                alphaAnim.animateTo(1f, enterSpec)
+            }
+        }
+        Box(
+            modifier = modifier
+                .animateContentSize(sizeSpec, alignment = contentAlignment)
+                .graphicsLayer { alpha = alphaAnim.value },
+            contentAlignment = contentAlignment
+        ) {
+            key(activeKey) {
+                content(target)
+            }
+        }
+        return
+    }
     AnimatedContent(
         targetState = target,
-        modifier = if (crossfade) modifier else modifier.animateContentSize(sizeSpec, alignment = contentAlignment),
+        modifier = modifier,
         contentAlignment = contentAlignment,
         transitionSpec = {
-            val exit = if (crossfade) fadeOut(exitSpec) else ExitTransition.None
-            val enter = fadeIn(enterSpec, initialAlpha = if (crossfade) 0f else 0.72f)
-            (enter togetherWith exit).using(if (crossfade) SizeTransform { _, _ -> sizeSpec } else null)
+            (fadeIn(enterSpec) togetherWith fadeOut(exitSpec)).using(SizeTransform { _, _ -> sizeSpec })
         },
         contentKey = contentKey,
         label = "StateSwap"
     ) { state ->
-        // The direct handoff animates the host size after removing the old subtree.
-        if (crossfade || contentKey(state) == targetKey) {
-            content(state)
-        }
+        content(state)
     }
 }
 
@@ -215,4 +248,4 @@ fun <T : Any> MotionPopup(
 }
 
 fun Modifier.animateLayoutChange(): Modifier =
-    animateContentSize(AppMotion.layoutSpatialSpec())
+    animateContentSize(AppMotion.layoutSizeSpatialSpec())

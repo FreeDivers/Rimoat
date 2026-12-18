@@ -13,6 +13,11 @@ class MotionConventionGuardTest {
         val bareBasicAlertDialog = Regex("""\bBasicAlertDialog\s*\(""")
         val barePopup = Regex("""\bPopup\s*\(""")
         val bareIfProgress = Regex("""\bif\s*\([^)]*\)\s*(?:\{\s*)?LinearWavyProgressIndicator\s*\(""")
+        val disabledStableDialogWindow = Regex("""\bstableWindowHeight\s*=\s*Dp\.Unspecified\b""")
+        val dialogAnimateSizeEnabled = Regex(
+            """\bMotion(?:Basic)?AlertDialog\s*\((?:(?!\bMotion(?:Basic)?AlertDialog\s*\().){0,500}?\banimateSize\s*=\s*true\b""",
+            RegexOption.DOT_MATCHES_ALL
+        )
 
         sourceRoots().asSequence().flatMap { it.walkTopDown() }
             .filter { it.isFile && it.extension == "kt" }
@@ -34,6 +39,9 @@ class MotionConventionGuardTest {
                         if (bareBasicAlertDialog.containsMatchIn(codeLine)) {
                             violations += "$relative:$lineNumber uses bare BasicAlertDialog( instead of MotionBasicAlertDialog"
                         }
+                        if (disabledStableDialogWindow.containsMatchIn(codeLine)) {
+                            violations += "$relative:$lineNumber disables dialog window stabilization via stableWindowHeight = Dp.Unspecified"
+                        }
                     }
 
                     if (relative != "motion/AppMotion.kt" && barePopup.containsMatchIn(codeLine)) {
@@ -41,8 +49,15 @@ class MotionConventionGuardTest {
                     }
                 }
 
-                // Check single-line and multi-line bare `if (...) LinearWavyProgressIndicator(` outside motion wrappers.
                 val joined = strippedLines.joinToString("\n")
+                if (relative != "motion/MotionDialog.kt") {
+                    dialogAnimateSizeEnabled.findAll(joined).forEach { match ->
+                        val lineIndex = joined.substring(0, match.range.first).count { it == '\n' }
+                        if (!rawLines[lineIndex].contains(ALLOW_MARKER)) {
+                            violations += "$relative:${lineIndex + 1} enables outer animateSize = true on dialog instead of inner ExpandSection / InlineNotice / StateSwap"
+                        }
+                    }
+                }
                 bareIfProgress.findAll(joined).forEach { match ->
                     val lineIndex = joined.substring(0, match.range.first).count { it == '\n' }
                     val rawLine = rawLines[lineIndex]

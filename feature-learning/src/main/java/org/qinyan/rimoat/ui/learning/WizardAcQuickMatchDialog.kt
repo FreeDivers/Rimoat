@@ -53,8 +53,10 @@ import org.qinyan.rimoat.ui.HapticHelper
 import org.qinyan.rimoat.ui.components.ExpressiveButtonLoadingIndicator
 import org.qinyan.rimoat.ui.components.ExpressiveShapeTokens
 import org.qinyan.rimoat.ui.components.ExpressiveSingleChoiceRow
+import org.qinyan.rimoat.ui.motion.AppMotion
 import org.qinyan.rimoat.ui.motion.InlineNotice
 import org.qinyan.rimoat.ui.motion.MotionBasicAlertDialog
+import org.qinyan.rimoat.ui.motion.StateFade
 import org.qinyan.rimoat.ui.motion.StateSwap
 import org.qinyan.rimoat.ui.theme.SilenceWindowClickSounds
 import org.qinyan.rimoat.ui.theme.Spacing
@@ -102,13 +104,21 @@ fun WizardAcQuickMatchDialog(
                     is AcQuickMatchPhase.Matched -> R.string.learning_ac_match_found_title
                     else -> R.string.learning_ac_match_title
                 }
-                Text(
-                    text = stringResource(headingRes),
-                    style = MaterialTheme.typography.headlineSmall,
-                    modifier = Modifier.semantics { heading() }
-                )
+                val fastFadeSpec = AppMotion.current.fastEffectsSpec<Float>()
+                StateFade(target = headingRes, enterSpec = fastFadeSpec) { titleRes ->
+                    Text(
+                        text = stringResource(titleRes),
+                        style = MaterialTheme.typography.headlineSmall,
+                        modifier = Modifier.semantics { heading() }
+                    )
+                }
 
-                StateSwap(state.phase, contentKey = { it::class }) { phase ->
+                StateSwap(
+                    target = state.phase,
+                    contentKey = { it::class },
+                    enterSpec = fastFadeSpec,
+                    crossfade = false
+                ) { phase ->
                     Column(
                         modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(Spacing.medium)

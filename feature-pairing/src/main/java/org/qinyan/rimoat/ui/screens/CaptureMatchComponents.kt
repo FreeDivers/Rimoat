@@ -61,6 +61,7 @@ import org.qinyan.rimoat.ui.HapticHelper
 import org.qinyan.rimoat.ui.components.expressiveToggleButtonColors
 import org.qinyan.rimoat.ui.components.rememberExpressiveShape
 import org.qinyan.rimoat.ui.learning.IrListeningRipple
+import org.qinyan.rimoat.ui.motion.AppMotion
 import org.qinyan.rimoat.ui.motion.MotionAlertDialog
 import org.qinyan.rimoat.ui.motion.StateSwap
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
@@ -230,7 +231,11 @@ fun CaptureMatchDialog(
             ) {
                 StateSwap(
                     target = state,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
+                    contentKey = { it::class },
+                    enterSpec = AppMotion.current.fastEffectsSpec(),
+                    crossfade = false,
+                    compact = true
                 ) { current ->
                     Column(
                         modifier = Modifier
