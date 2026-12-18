@@ -252,8 +252,19 @@ class AddRemoteViewModel(
                 allCategories = categories
                 val draft = progress
                 _uiState.update { it.copy(categories = categories, isLoading = restoring && draft.captureQuery != null) }
-                val category = categories.firstOrNull { it.id == draft.categoryId }
-                if (restoring && category != null && draft.step != AddRemoteStep.CATEGORY) {
+                val capture = draft.captureQuery?.takeIf {
+                    restoring && draft.step in listOf(AddRemoteStep.WIZARD, AddRemoteStep.CONFIRM)
+                }
+                val originId = if (capture == null) draft.categoryId else capture.categoryId
+                val category = categories.firstOrNull { it.id == originId }
+                if (capture != null && capture.returnStep == AddRemoteStep.CATEGORY) {
+                    val locked = initialBrand?.takeIf { it.brandIdx == capture.brandIdx }
+                    val supported = locked?.let { filterMatchableCategories(irDbRepository.getCategoriesForBrand(it.brandIdx)) }
+                    if (epoch != loadEpoch) return@launch
+                    _uiState.update {
+                        it.copy(lockedBrand = locked, selectedBrand = locked, categories = supported ?: categories)
+                    }
+                } else if (restoring && category != null && draft.step != AddRemoteStep.CATEGORY) {
                     _uiState.update {
                         it.copy(
                             selectedCategory = category,
@@ -285,30 +296,28 @@ class AddRemoteViewModel(
                             isLoading = draft.captureQuery != null
                         )
                     }
-                    val brand = brands.firstOrNull { it.brandIdx == draft.brandId }
-                        ?: if (draft.brandId != null && draft.query.isNotBlank() && draft.step in listOf(AddRemoteStep.WIZARD, AddRemoteStep.CONFIRM)) {
-                            irDbRepository.getBrandsForCategory(category.id, "").firstOrNull { it.brandIdx == draft.brandId }
-                        } else null
-                    if (epoch != loadEpoch) return@launch
-                    val restoreWizard = brand != null && draft.step in listOf(AddRemoteStep.WIZARD, AddRemoteStep.CONFIRM)
-                    if (draft.captureQuery != null && restoreWizard && brand != null) {
-                        val session = findCapturedSession(draft.captureQuery)
+                    if (capture == null && draft.step in listOf(AddRemoteStep.WIZARD, AddRemoteStep.CONFIRM)) {
+                        val brand = brands.firstOrNull { it.brandIdx == draft.brandId }
+                            ?: if (draft.brandId != null && draft.query.isNotBlank()) {
+                                irDbRepository.getBrandsForCategory(category.id, "").firstOrNull { it.brandIdx == draft.brandId }
+                            } else null
                         if (epoch != loadEpoch) return@launch
-                        restoring = false
-                        if (session.matches.isEmpty()) {
-                            _uiState.update { it.copy(isLoading = false, captureMatchState = CaptureMatchState.NoMatch) }
-                        } else {
-                            selection.selectCapturedCandidates(category, brand, session, draft.step) {
-                                restoring = true
-                                loadCategories()
-                            }
-                        }
-                    } else {
-                        restoring = false
-                        _uiState.update { it.copy(isLoading = false) }
-                        if (restoreWizard && brand != null) selectBrand(brand, draft.step)
+                        if (brand != null) selectBrand(brand, draft.step)
                     }
-                } else {
+                }
+                if (capture != null) {
+                    val session = findCapturedSession(capture)
+                    if (epoch != loadEpoch) return@launch
+                    restoring = false
+                    if (session.matches.isEmpty()) {
+                        _uiState.update { it.copy(isLoading = false, captureMatchState = CaptureMatchState.NoMatch) }
+                    } else {
+                        selection.selectCapturedCandidates(session, draft.step) {
+                            restoring = true
+                            loadCategories()
+                        }
+                    }
+                } else if (epoch == loadEpoch) {
                     restoring = false
                     _uiState.update { it.copy(isLoading = false) }
                 }
@@ -846,7 +855,14 @@ class AddRemoteViewModel(
     private suspend fun findCapturedSession(query: CaptureQuery): CaptureSession {
         val matches = irDbRepository.matchCapturedSignal(query.signal, query.categoryId, query.brandIdx)
         kotlin.coroutines.coroutineContext.ensureActive()
-        return CaptureSession(query, matches.distinctBy { it.model.remoteId })
+        val candidates = matches.distinctBy { it.model.remoteId }
+        val brands = if (irDbRepository is IrDatabaseRepository) {
+            irDbRepository.getBrandsById(candidates.mapTo(mutableSetOf()) { it.model.brandIdx })
+        } else {
+            (unfilteredBrands + listOfNotNull(_uiState.value.lockedBrand)).associateBy { it.brandIdx }
+        }
+        kotlin.coroutines.coroutineContext.ensureActive()
+        return CaptureSession(query, candidates, brands)
     }
 
     fun startCaptureMatch(learner: IrLearnerManager? = learnerManager) {
@@ -937,27 +953,6 @@ class AddRemoteViewModel(
                     _uiState.update { it.copy(captureMatchState = CaptureMatchState.NoMatch) }
                     return@launch
                 }
-                val matchedModels = session.models
-                val topModel = matchedModels.first()
-                val resolvedCategory = _uiState.value.selectedCategory?.takeIf { it.id == topModel.categoryId }
-                    ?: allCategories.firstOrNull { it.id == topModel.categoryId }
-                    ?: irDbRepository.getCategories().firstOrNull { it.id == topModel.categoryId }
-                    ?: IrCategory(
-                        id = topModel.categoryId,
-                        nameCn = topModel.categoryName,
-                        nameEn = topModel.categoryName,
-                        code = ApplianceType.fromSourceRemoteId(topModel.remoteId)?.catalogCode.orEmpty()
-                    )
-                ensureActive()
-                val resolvedBrand = _uiState.value.selectedBrand?.takeIf { it.brandIdx == topModel.brandIdx }
-                    ?: unfilteredBrands.firstOrNull { it.brandIdx == topModel.brandIdx }
-                    ?: IrBrand(
-                        brandIdx = topModel.brandIdx,
-                        nameCn = topModel.brandCn,
-                        nameEn = topModel.brandEn,
-                        pinyin = "",
-                        remoteCount = matchedModels.count { it.brandIdx == topModel.brandIdx }
-                    )
                 _uiState.update { it.copy(captureMatchState = CaptureMatchState.Idle) }
                 activeCaptureLearner = null
                 restoring = false
@@ -965,11 +960,7 @@ class AddRemoteViewModel(
                 tests.resetSession()
                 clearFeedback()
                 cancelLoad()
-                selection.selectCapturedCandidates(
-                    category = resolvedCategory,
-                    brand = resolvedBrand,
-                    session = session
-                ) { startCaptureMatch(manager) }
+                selection.selectCapturedCandidates(session) { startCaptureMatch(manager) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -1131,8 +1122,10 @@ class AddRemoteViewModel(
         val brand = state.selectedBrand ?: return
         if (saving || state.isSendingTest) return
         val session = state.captureSession
-        progressStore.clearBrandSession(category.id, brand.brandIdx)
-        progress = progress.copy(brands = progress.brands - progressStore.brandKey(category.id, brand.brandIdx))
+        if (session == null) {
+            progressStore.clearBrandSession(category.id, brand.brandIdx)
+            progress = progress.copy(brands = progress.brands - progressStore.brandKey(category.id, brand.brandIdx))
+        }
         _uiState.update {
             it.copy(
                 remotes = emptyList(),
@@ -1150,11 +1143,7 @@ class AddRemoteViewModel(
         }
         tests.resetSession()
         if (session != null) {
-            selection.selectCapturedCandidates(
-                category = category,
-                brand = brand,
-                session = session
-            ) { restartMatching() }
+            selection.selectCapturedCandidates(session) { restartMatching() }
         } else {
             selectBrand(brand)
         }
@@ -1243,40 +1232,25 @@ class AddRemoteViewModel(
                 val state = _uiState.value
                 val captureReturn = state.captureMatchReturnStep.takeIf { state.isCaptureMatchedSession }
                 when {
-                    captureReturn == AddRemoteStep.CATEGORY -> {
+                    captureReturn != null -> {
+                        val origin = state.captureSession?.query
                         _uiState.update {
-                            it.copy(
-                                step = AddRemoteStep.CATEGORY,
-                                selectedCategory = null,
-                                selectedBrand = state.lockedBrand,
-                                testedButton = null,
-                                acTrialState = null,
-                                autoAdvanceNotice = null,
-                                captureSession = null,
-                                remotes = emptyList(),
-                                currentRemoteIndex = 0,
-                                primaryTestKey = null,
-                                secondaryTestKey = null,
-                                allPreviewButtons = emptyList(),
-                                activeCandidateIds = emptySet()
-                            )
-                        }
-                        true
-                    }
-                    captureReturn == AddRemoteStep.BRAND -> {
-                        _uiState.update {
-                            it.copy(
-                                step = AddRemoteStep.BRAND,
-                                testedButton = null,
-                                acTrialState = null,
-                                autoAdvanceNotice = null,
-                                captureSession = null,
-                                remotes = emptyList(),
-                                currentRemoteIndex = 0,
-                                primaryTestKey = null,
-                                secondaryTestKey = null,
-                                allPreviewButtons = emptyList(),
-                                activeCandidateIds = emptySet()
+                            AddRemoteUiState(
+                                step = captureReturn,
+                                categories = it.categories,
+                                selectedCategory = if (captureReturn == AddRemoteStep.BRAND) {
+                                    it.categories.firstOrNull { category -> category.id == origin?.categoryId }
+                                } else null,
+                                selectedBrand = it.lockedBrand,
+                                lockedBrand = it.lockedBrand,
+                                brands = it.brands,
+                                brandGroupsCn = it.brandGroupsCn,
+                                brandGroupsEn = it.brandGroupsEn,
+                                brandSearchQuery = it.brandSearchQuery,
+                                brandKindFilter = it.brandKindFilter,
+                                matchingModels = it.matchingModels,
+                                room = it.room,
+                                sessionRevision = it.sessionRevision
                             )
                         }
                         true

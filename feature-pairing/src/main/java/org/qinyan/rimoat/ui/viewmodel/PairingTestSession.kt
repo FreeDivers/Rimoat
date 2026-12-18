@@ -399,7 +399,8 @@ class PairingTestSession(
         progress.recordConfirmedFeedback(state, button, result, matchesInitialAcGroup = matchesInitialAcGroup)
         val confirmedSeq = state.selectedCategory?.id?.let { catId ->
             state.selectedBrand?.brandIdx?.let { brandIdx ->
-                progress.progress.brands[progress.brandKey(catId, brandIdx)]?.feedbackHistory?.lastOrNull()?.sequence
+                val key = progress.sessionKey(catId, brandIdx, state.isCaptureMatchedSession)
+                progress.progress.brands[key]?.feedbackHistory?.lastOrNull()?.sequence
             }
         }
         if (button.acAction != null && modelId != null) {

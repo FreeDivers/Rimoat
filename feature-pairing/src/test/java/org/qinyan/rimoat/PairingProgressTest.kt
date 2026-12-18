@@ -1713,6 +1713,147 @@ class PairingProgressTest {
         } finally { cleanupTestResources(store, managerRef, repoRef, dir) }
     }
 
+    @Test fun capturedIdentityFollowsSwitchesAndFeedbackWithoutChangingSearchScope() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val dir = Files.createTempDirectory("pairing_identity").toFile()
+        val context = createTestContext(dir)
+        val store = ViewModelStore()
+        val repo = RemoteRepository(context, backgroundScope)
+        val manager = IrTransmitterManager(context, backgroundScope)
+        val release = CompletableDeferred<Unit>()
+        val entered = CompletableDeferred<Unit>()
+        try {
+            val receiver = object : org.qinyan.rimoat.hardware.learning.IrLearner {
+                override val type = org.qinyan.rimoat.hardware.learning.LearnerType.USB_TIQIAA
+                override val isAvailable = kotlinx.coroutines.flow.MutableStateFlow(true)
+                override val state = kotlinx.coroutines.flow.MutableStateFlow<org.qinyan.rimoat.hardware.learning.LearningState>(
+                    org.qinyan.rimoat.hardware.learning.LearningState.Idle
+                )
+                override suspend fun startLearning(timeoutSeconds: Int) = Result.success(
+                    IrSignal.Raw(38000, intArrayOf(9000, 4500, 560, 1690, 560), CaptureSource.HARDWARE)
+                )
+                override fun cancel() = Unit
+            }
+            val learner = org.qinyan.rimoat.hardware.learning.IrLearnerManager(null, backgroundScope) { receiver }
+            val base = Catalog()
+            val stb = IrCategory(5, "机顶盒", "STB", "stb")
+            val tv = base.getRemotesForBrand(1, 1).first().copy(modelName = "TV-A1")
+            val box = IrRemoteModel("box", 5, "机顶盒", 2, "乙", "B", 42, "BX-42", 1)
+            val other = box.copy(remoteId = "other", brandIdx = 1745, brandCn = "", brandEn = "", modelName = "")
+            val queries = mutableListOf<Pair<Int?, Int?>>()
+            fun trialButton(id: String) = base.button(id).copy(
+                key = ButtonKey.POWER,
+                rawPattern = listOf(9000, 4500, 560, if (id == tv.remoteId) 1690 else 560, 560)
+            )
+            val catalog = object : IrCatalog by base {
+                override suspend fun getCategories() = listOf(base.category, stb)
+                override suspend fun buildRemoteProfile(model: IrRemoteModel, customName: String?) =
+                    RemoteProfile(model.remoteId, customName ?: "test", buttons = listOf(trialButton(model.remoteId)))
+                override suspend fun getCategoriesForBrand(brandIdx: Int) = getCategories()
+                override suspend fun matchCapturedSignal(
+                    signal: IrSignal.Raw, categoryId: Int?, brandIdx: Int?, limit: Int
+                ): List<IrSignalMatchCandidate> {
+                    queries += categoryId to brandIdx
+                    return listOf(tv, box, other).filter {
+                        (categoryId == null || it.categoryId == categoryId) &&
+                            (brandIdx == null || it.brandIdx == brandIdx)
+                    }.map { IrSignalMatchCandidate(it, 1f, "Power", 800) }
+                }
+                override suspend fun getTestKeysForRemote(remoteId: String): Pair<RemoteButton?, RemoteButton?> {
+                    if (remoteId == other.remoteId && entered.complete(Unit)) {
+                        withContext(NonCancellable) { release.await() }
+                    }
+                    return trialButton(remoteId) to null
+                }
+            }
+            val handle = SavedStateHandle()
+            fun createVm(brand: IrBrand? = null) = AddRemoteViewModel(
+                catalog, repo, manager, handle, initialBrand = brand, learnerManager = learner
+            ) { _, _ -> Result.success(TransmissionReceipt(simulated = false)) }.also { store.put("identity", it) }
+            val vm = createVm()
+            awaitUiState(vm) { !it.isLoading && learner.isAvailable.value && learner.learnerType.value == receiver.type }
+            vm.startCaptureMatch()
+            awaitUiState(vm) { it.currentRemote == tv && !it.isLoading }
+            vm.selectModel(other.remoteId)
+            entered.await()
+            vm.selectModel(box.remoteId)
+            awaitUiState(vm) { it.currentRemote == box && !it.isLoading }
+            release.complete(Unit)
+            runCurrent()
+            assertEquals(stb, vm.uiState.value.selectedCategory)
+            assertEquals(box.brandIdx, vm.uiState.value.selectedBrand?.brandIdx)
+            assertEquals("B BX-42", vm.uiState.value.defaultRemoteName?.resolve(context))
+            assertEquals(trialButton(box.remoteId), vm.uiState.value.primaryTestKey)
+            vm.selectModel(other.remoteId)
+            awaitUiState(vm) { it.currentRemote == other && !it.isLoading }
+            assertEquals(context.getString(R.string.screen_default_remote_name,
+                context.getString(R.string.screen_other_brand), context.getString(R.string.screen_category_set_top_box)),
+                vm.uiState.value.defaultRemoteName?.resolve(context))
+            vm.selectModel(tv.remoteId)
+            awaitUiState(vm) { it.currentRemote == tv && !it.isLoading }
+            assertEquals("A TV-A1", vm.uiState.value.defaultRemoteName?.resolve(context))
+            pressAndWait(vm, trialButton(tv.remoteId))
+            vm.confirmTest(false)
+            awaitUiState(vm) { it.currentRemote == box && !it.isLoading }
+            assertEquals(stb, vm.uiState.value.selectedCategory)
+            assertEquals("B BX-42", vm.uiState.value.defaultRemoteName?.resolve(context))
+            assertTrue(vm.undoLastFeedback())
+            awaitUiState(vm) { it.currentRemote == tv }
+            vm.proceedToConfirm()
+            val name = "Home  客厅"
+            vm.updateCustomName(name)
+            assertTrue(vm.handleBack())
+            vm.selectModel(box.remoteId)
+            awaitUiState(vm) { it.currentRemote == box }
+            vm.proceedToConfirm()
+            vm.onScreenStopped()
+            val restored = createVm()
+            awaitUiState(restored) { it.step == AddRemoteStep.CONFIRM && !it.isLoading }
+            assertEquals(box, restored.uiState.value.currentRemote)
+            assertEquals(stb, restored.uiState.value.selectedCategory)
+            assertEquals(name, restored.uiState.value.customRemoteName)
+            assertNull(restored.uiState.value.defaultRemoteName)
+            assertTrue(restored.handleBack())
+            restored.startCaptureMatch()
+            awaitUiState(restored) { it.currentRemote == tv && !it.isLoading }
+            assertEquals(List(3) { null to null }, queries)
+            assertTrue(restored.handleBack())
+            assertNull(restored.uiState.value.selectedCategory)
+            assertNull(restored.uiState.value.selectedBrand)
+            restored.selectCategory(base.category)
+            awaitUiState(restored) { !it.isLoading }
+            restored.searchBrand("A")
+            awaitUiState(restored) { !it.isLoading }
+            restored.startCaptureMatch()
+            awaitUiState(restored) { it.currentRemote == tv && !it.isLoading }
+            assertEquals(1 to null, queries.last())
+            restored.restartMatching()
+            awaitUiState(restored) { it.currentRemote == tv && !it.isLoading }
+            assertTrue(restored.handleBack())
+            assertEquals(AddRemoteStep.BRAND, restored.uiState.value.step)
+            assertEquals("A", restored.uiState.value.brandSearchQuery)
+            assertNull(restored.uiState.value.selectedBrand)
+            restored.selectBrand(base.brands.first())
+            awaitUiState(restored) { it.step == AddRemoteStep.WIZARD && !it.isLoading }
+            assertEquals("", restored.uiState.value.customRemoteName)
+            val locked = base.brands.first()
+            restored.startFromBrand(locked)
+            awaitUiState(restored) { !it.isLoading }
+            restored.startCaptureMatch()
+            awaitUiState(restored) { it.currentRemote == tv && !it.isLoading }
+            assertEquals(null to locked.brandIdx, queries.last())
+            restored.onScreenStopped()
+            val lockedRestore = createVm(locked)
+            awaitUiState(lockedRestore) { it.currentRemote == tv && !it.isLoading }
+            assertTrue(lockedRestore.handleBack())
+            assertEquals(locked, lockedRestore.uiState.value.lockedBrand)
+            assertEquals(locked, lockedRestore.uiState.value.selectedBrand)
+        } finally {
+            release.complete(Unit)
+            cleanupTestResources(store, manager, repo, dir)
+        }
+    }
+
     @Test fun captureRestoresCompleteHitsByIdAndIgnoresCancelledSearchResults() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val dir = Files.createTempDirectory("pairing_capture_restore_").toFile()
@@ -1786,6 +1927,7 @@ class PairingProgressTest {
             awaitUiState(restored) { it.step == AddRemoteStep.CONFIRM && !it.isLoading }
             assertEquals(results, restored.uiState.value.captureSession?.matches)
             assertEquals(target, restored.uiState.value.currentRemote)
+            assertEquals(target.brandIdx, restored.uiState.value.selectedBrand?.brandIdx)
             assertEquals("My TV", restored.uiState.value.customRemoteName)
             assertEquals(2, captures)
             assertEquals(List(3) { Triple(signal, null, null) }, queries)

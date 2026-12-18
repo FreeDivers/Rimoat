@@ -11,6 +11,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.*
 import org.junit.Rule
@@ -186,6 +187,131 @@ class PairingUxImprovementsRoborazziTest {
             manager.release()
             scope.cancel()
             repo.close()
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w411dp-h891dp-port-mdpi")
+    fun fullCatalogSwitchKeepsLocalizedSetTopBoxProfile() = replayCapturedIdentity(customName = null)
+
+    @Test
+    @Config(qualifiers = "zh-rCN-w320dp-h891dp-port-mdpi")
+    fun narrowCapturedIdentityKeepsEditedNameAtDoubleFontScale() = replayCapturedIdentity(customName = "客厅盒子")
+
+    private fun replayCapturedIdentity(customName: String?) {
+        val dark = customName != null
+        RuntimeEnvironment.setFontScale(if (dark) 2f else 1f)
+        AppStrings.initialize(app)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val store = ViewModelStore()
+        val catalog = IrDatabaseRepository(app)
+        val tvId = "R_tv_58_80_66"
+        val boxId = "R_compat_stb_2_3"
+        val key = runBlocking { requireNotNull(catalog.getTestKeysForRemote(tvId).first) }
+        val gate = CompletableDeferred<Result<IrSignal.Raw>>()
+        val receiver = FakePhysicalIrLearner(LearnerType.USB_TIQIAA, gate)
+        val learner = IrLearnerManager(null, scope) { receiver }
+        val manager = IrTransmitterManager(app, scope)
+        val repo = RemoteRepository(app, scope)
+        val vm = AddRemoteViewModel(catalog, repo, manager, learnerManager = learner) { _, _ ->
+            error("Selecting and saving must not transmit")
+        }.also { store.put("identity", it) }
+        val persisted = androidx.compose.runtime.mutableStateOf<RemoteProfile?>(null)
+        var saved: RemoteProfile? = null
+        fun awaitState(check: () -> Boolean) {
+            compose.waitUntil(120_000) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                check()
+            }
+            compose.waitForIdle()
+        }
+        fun capture(step: String) {
+            val variant = if (dark) "narrow_dark" else "light"
+            compose.onRoot().captureRoboImage(
+                "src/test/screenshots/pairing_identity_${step}_$variant.webp", roborazziOptions = screenshotOptions
+            )
+        }
+        fun select(id: String) {
+            val models = vm.uiState.value.remotes
+            val index = models.indexOfFirst { it.remoteId == id }
+            assertTrue(id, index >= 0)
+            compose.onNodeWithTag("pairing_select_scheme_button").assertIsEnabled().performClick()
+            compose.onNodeWithTag("pairing_scheme_list").performScrollToIndex(index)
+            val position = app.getString(R.string.screen_code_position, index + 1, models.size)
+            compose.onNode(hasText(position) and hasAnyAncestor(isDialog())).assertIsDisplayed().performClick()
+            awaitState { vm.uiState.value.currentRemote?.remoteId == id && !vm.uiState.value.isLoading }
+            val title = app.getString(R.string.screen_match_brand, models[index].brandDisplayName(app))
+            val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+            compose.onNodeWithText(title, useUnmergedTree = true).assertIsDisplayed()
+                .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            assertFalse(title, layouts.single().hasVisualOverflow)
+        }
+        try {
+            compose.setContent {
+                IrRemoteTheme(darkTheme = dark, dynamicColor = false) {
+                    val result = persisted.value
+                    if (result == null) {
+                        AddRemoteScreen(viewModel = vm, onBack = {}, onRemoteCreated = { saved = it })
+                    } else {
+                        androidx.compose.material3.Surface {
+                            RemoteCard(result, onClick = {}, onToggleFavorite = {}, onDelete = {},
+                                catalogBrand = vm.uiState.value.selectedBrand)
+                        }
+                    }
+                }
+            }
+            awaitState { !vm.uiState.value.isLoading && learner.isAvailable.value && learner.learnerType.value == receiver.type }
+            compose.onNodeWithTag("pairing_capture_match_entry").assertIsEnabled().performClick()
+            gate.complete(Result.success(IrSignal.Raw(key.frequencyHz, key.rawPattern.toIntArray(), CaptureSource.HARDWARE)))
+            awaitState { vm.uiState.value.isCaptureMatchedSession && !vm.uiState.value.isLoading }
+            select(tvId)
+            assertEquals("tv", vm.uiState.value.selectedCategory?.code)
+            capture("tv")
+            select(boxId)
+            val state = vm.uiState.value
+            val box = requireNotNull(state.currentRemote)
+            assertEquals(2, box.brandIdx)
+            assertEquals(3, box.modelId)
+            assertEquals("stb", state.selectedCategory?.code)
+            assertEquals(box.brandIdx, state.selectedBrand?.brandIdx)
+            val defaultName = app.getString(R.string.screen_default_remote_name,
+                box.brandDisplayName(app), app.getString(R.string.screen_category_set_top_box))
+            assertEquals(defaultName, state.defaultRemoteName?.resolve(app))
+            val english = app.createConfigurationContext(android.content.res.Configuration(app.resources.configuration).apply {
+                setLocale(java.util.Locale.US)
+            })
+            assertEquals("DigiVision Set-top box", state.defaultRemoteName?.resolve(english))
+            capture("box")
+            compose.onNodeWithText(app.getString(R.string.screen_use_code)).assertIsEnabled().performClick()
+            awaitState { vm.uiState.value.step == AddRemoteStep.CONFIRM }
+            compose.onNodeWithText(defaultName).assertIsDisplayed()
+            if (customName != null) {
+                compose.onNodeWithText(app.getString(R.string.screen_edit_name)).performScrollTo().performClick()
+                compose.onNode(hasSetTextAction()).performTextReplacement(customName)
+                compose.onNodeWithContentDescription(app.getString(R.string.screen_confirm_name)).performScrollTo().performClick()
+                awaitState { vm.uiState.value.customRemoteName == customName }
+                compose.onNodeWithText(customName).assertIsDisplayed()
+            }
+            capture("confirm")
+            compose.onNodeWithText(app.getString(R.string.screen_save)).performScrollTo().performClick()
+            awaitState { saved != null }
+            val result = runBlocking { repo.loadAllRemotes().single { it.id == saved!!.id } }
+            assertEquals(customName ?: defaultName, result.name)
+            assertEquals(box.brandCn, result.brand)
+            assertEquals(box.brandIdx, result.brandIdx)
+            assertEquals(ApplianceType.SET_TOP_BOX, result.applianceType)
+            assertEquals(ApplianceType.SET_TOP_BOX.category, result.category)
+            assertEquals(boxId, result.sourceRemoteId)
+            assertTrue(result.buttons.isNotEmpty() && result.buttons.all { it.id.startsWith(boxId) })
+            compose.runOnIdle { persisted.value = result }
+            compose.onNodeWithText(result.name).assertIsDisplayed()
+            capture("saved")
+        } finally {
+            compose.runOnIdle { store.clear() }
+            manager.release()
+            scope.cancel()
+            repo.close()
+            RuntimeEnvironment.setFontScale(1f)
         }
     }
 

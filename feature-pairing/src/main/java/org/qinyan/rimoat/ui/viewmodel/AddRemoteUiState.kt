@@ -44,9 +44,16 @@ data class PairingAutoAdvanceNotice(
 
 data class CaptureSession(
     val query: CaptureQuery,
-    val matches: List<IrSignalMatchCandidate>
+    val matches: List<IrSignalMatchCandidate>,
+    val brandsById: Map<Int, IrBrand> = emptyMap()
 ) {
     val models = matches.map { it.model }
+
+    fun brandFor(model: IrRemoteModel): IrBrand = brandsById[model.brandIdx] ?: model.toCatalogBrand()
+
+    fun categoryFor(model: IrRemoteModel, categories: List<IrCategory>): IrCategory =
+        categories.firstOrNull { it.id == model.categoryId }
+            ?: IrCategory(model.categoryId, model.categoryName, model.categoryName, model.resolvedApplianceType().catalogCode)
 }
 
 sealed interface CaptureMatchState {
