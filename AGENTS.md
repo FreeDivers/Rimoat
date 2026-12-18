@@ -72,7 +72,7 @@
 ## 2. 模块与包结构规范
 11 模块分层（[settings.gradle.kts](settings.gradle.kts)），核心层单向依赖由 `ModuleBoundaryTest` 守卫，特性模块仅依赖核心层且彼此隔离：
 - **核心层**（自底向上）：`:core-model`（`Models`/`AcSettings`/`AcTimerSchedule`/`ApplianceType`/`IrSignal`、收藏频道宏定义及纯单测）→ `:core-i18n`（`core-i18n/src/main/res/values*/`、`AppLanguage`/`AppStrings`/`UiText`/`AtomicLocalFile` 与格式化映射）→ `:core-ir`（`IrTransmitter`/`IrTransmitterManager`/`IrProtocolEncoder`、内置/USB/串口短保活/音频发射及 `hardware/learning/`，含 `UsbSerialIrLearner` 支持 `USB IR Toy v2` 与 `YS-IRTM` 学习）→ `:core-data`（`RimoatDatabase`、迁移、`RemoteRepository`、`RemoteBackupCodec`、`RemoteCommandExecutor`、`RemoteCommandJournal`、`AcSignalStore`/纯 Kotlin 101 协议空调编码引擎 `ac/AcProtocolEngine`、`Protocol670AcEncoder`、`IrDatabaseRepository`（含繁体品牌名 `name_tw` 与本地化码库键名）、`StaticButtonSignalGrouping` 与偏好）→ `:core-ui`（`ui/theme/`、`ui/motion/`、`ui/components/`、备份与学习通用弹窗）。
-- **特性层**：`:feature-home`（首页、悬浮搜索、级联筛选与统一接收硬件门控）、`:feature-control`（遥控面板、验证结论、收藏频道宏与接收硬件门控）、`:feature-pairing`（码库匹配、反馈撤销、1.5 秒自动轮询与空调试按状态承接）、`:feature-learning`（学习向导与草稿）、`:feature-widget`（Glance 小组件、配置页与 `WidgetRuntime`）。
+- **特性层**：`:feature-home`（首页、悬浮搜索、级联筛选与统一接收硬件门控）、`:feature-control`（遥控面板、验证结论、收藏频道宏与接收硬件门控）、`:feature-pairing`（码库匹配、反馈撤销、按波形分组的 1.5 秒自动试按、暂停和返回上一组与空调试按状态承接）、`:feature-learning`（学习向导与草稿）、`:feature-widget`（Glance 小组件、配置页与 `WidgetRuntime`）。
 - **应用入口**：`:app`（`IrRemoteApplication`、`AppModules`、`MainActivity`、`UsbAttachActivity`、`RemoteQuickTileService`、`AppNavHost`、`SettingsScreen`、`RemoteShortcutManager`、`app/src/main/assets/` 与集成/Roborazzi 测试 `app/src/test/`）。
 
 ## 3. 核心硬件抽象层（统一接口）
