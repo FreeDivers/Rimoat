@@ -218,6 +218,7 @@ class PairingModelSelection(
             val eval = progressStore.evaluateSession(
                 categoryId = state.selectedCategory?.id,
                 brandIdx = state.selectedBrand?.brandIdx,
+                captured = state.isCaptureMatchedSession,
                 remotes = state.remotes,
                 currentRemoteId = currentModel.remoteId,
                 currentButtons = allKeys,
@@ -419,31 +420,25 @@ class PairingModelSelection(
     }
 
     fun selectCapturedCandidates(
-        category: IrCategory,
-        brand: IrBrand,
         session: CaptureSession,
         restoreStep: AddRemoteStep? = null,
         retry: () -> Unit
     ) {
         val remotes = session.models
         if (remotes.isEmpty()) return
-        val targetKey = progressStore.brandKey(category.id, brand.brandIdx)
+        val targetKey = PairingProgressStore.CAPTURE_KEY
         val epoch = beginLoading()
         modelCache.clear()
         allNoResponsePrompted = false
         val saved = progressStore.progress.brands[targetKey].takeIf { restoreStep != null }
-        if (restoreStep == null) {
-            progressStore.clearBrandSession(category.id, brand.brandIdx)
-            progressStore.progress = progressStore.progress.copy(
-                brands = progressStore.progress.brands - targetKey
-            )
-        }
         pendingBrandKey = targetKey
         loadJob = scope.launch {
             try {
                 val savedIndex = remotes.indexOfFirst { it.remoteId == saved?.remoteId }
                 val selectedIndex = savedIndex.coerceAtLeast(0)
                 val firstRemote = remotes[selectedIndex]
+                val brand = session.brandFor(firstRemote)
+                val category = session.categoryFor(firstRemote, uiState.value.categories)
                 // One power signal can match thousands of remotes. Load their profiles on selection.
                 val prepared = modelCache.prepare(firstRemote, remotes, eagerIndex = false)
                 val (primaryKey, secondaryKey, previewKeys) = prepared
@@ -451,9 +446,14 @@ class PairingModelSelection(
                 val allKeys = mergeModelPairingButtons(primaryKey, secondaryKey, previewKeys)
                 prepareAcTrial(firstRemote, allKeys)
                 if (epoch != loadEpoch) return@launch
+                if (restoreStep == null) {
+                    progressStore.clearSession(targetKey)
+                    progressStore.progress = progressStore.progress.copy(brands = progressStore.progress.brands - targetKey)
+                }
                 val eval = progressStore.evaluateSession(
                     categoryId = category.id,
                     brandIdx = brand.brandIdx,
+                    captured = true,
                     remotes = remotes,
                     currentRemoteId = firstRemote.remoteId,
                     currentButtons = allKeys,
@@ -615,22 +615,23 @@ class PairingModelSelection(
             val eval = progressStore.evaluateSession(
                 categoryId = state.selectedCategory?.id,
                 brandIdx = state.selectedBrand?.brandIdx,
+                captured = state.isCaptureMatchedSession,
                 remotes = state.remotes,
                 currentRemoteId = model.remoteId,
                 currentButtons = allKeys,
                 loadedButtonsByRemote = modelCache.loadedButtons,
                 signalGroupsByRemote = modelCache.allSignalGroups
             )
-            val updatedDefaultName = if (
-                state.defaultRemoteName != null &&
-                state.selectedBrand != null &&
-                state.selectedCategory != null
-            ) {
-                defaultRemoteNameFor(state.selectedBrand, state.selectedCategory, model)
+            val brand = state.captureSession?.brandFor(model) ?: state.selectedBrand
+            val category = state.captureSession?.categoryFor(model, state.categories) ?: state.selectedCategory
+            val updatedDefaultName = if (state.defaultRemoteName != null && brand != null && category != null) {
+                defaultRemoteNameFor(brand, category, model)
             } else {
                 state.defaultRemoteName
             }
             state.copy(
+                selectedBrand = brand,
+                selectedCategory = category,
                 currentRemoteIndex = newIndex,
                 defaultRemoteName = updatedDefaultName,
                 verifiedFunctions = eval.verifiedFunctions,

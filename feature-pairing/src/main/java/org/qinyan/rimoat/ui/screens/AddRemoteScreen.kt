@@ -56,6 +56,8 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.material3.MaterialTheme
@@ -255,50 +257,62 @@ fun AddRemoteScreen(
                     }
                 }
                 if (stepState.step == AddRemoteStep.WIZARD) {
-                    ExpressiveCompactTopBar(
-                        title = title,
-                        navigationIcon = navIcon,
-                        actions = {
-                            if (hasPhysicalReceiver) {
+                    Column {
+                        ExpressiveCompactTopBar(
+                            title = if (stepState.isCaptureMatchedSession) "" else title,
+                            navigationIcon = navIcon,
+                            actions = {
+                                if (hasPhysicalReceiver) {
+                                    ActionIconButton(
+                                        stringResource(R.string.pairing_capture_match_title),
+                                        onClick = {
+                                            HapticHelper.performSelection(haptic, context)
+                                            viewModel.startCaptureMatch(activeLearnerManager)
+                                        },
+                                        enabled = !blocked && !stepState.isLoading
+                                    ) {
+                                        Icon(Icons.Rounded.Sensors, contentDescription = null)
+                                    }
+                                    Spacer(Modifier.width(4.dp))
+                                }
+                                org.qinyan.rimoat.ui.components.ScreenRotationIconButton()
+                                Spacer(Modifier.width(4.dp))
                                 ActionIconButton(
-                                    stringResource(R.string.pairing_capture_match_title),
+                                    stringResource(R.string.pairing_restart),
                                     onClick = {
                                         HapticHelper.performSelection(haptic, context)
-                                        viewModel.startCaptureMatch(activeLearnerManager)
+                                        showRestart = true
                                     },
                                     enabled = !blocked && !stepState.isLoading
                                 ) {
-                                    Icon(Icons.Rounded.Sensors, contentDescription = null)
+                                    Icon(Icons.Rounded.Refresh, contentDescription = null)
                                 }
                                 Spacer(Modifier.width(4.dp))
-                            }
-                            org.qinyan.rimoat.ui.components.ScreenRotationIconButton()
-                            Spacer(Modifier.width(4.dp))
-                            ActionIconButton(
-                                stringResource(R.string.pairing_restart),
-                                onClick = {
-                                    HapticHelper.performSelection(haptic, context)
-                                    showRestart = true
-                                },
-                                enabled = !blocked && !stepState.isLoading
-                            ) {
-                                Icon(Icons.Rounded.Refresh, contentDescription = null)
-                            }
-                            Spacer(Modifier.width(4.dp))
-                            HardwareStatusButton(
-                                transmitterType = transmitterType,
-                                isReady = isHardwareReady,
-                                forceMock = isForceMock,
-                                onClick = { showTransmitterSheet = true },
-                                transmitFeedback = lastTransmitLog?.takeIf { it.isSuccess && screenActive },
-                                onFeedbackFinished = { log ->
-                                    if (log.transmitterType != TransmitterType.MOCK) {
-                                        viewModel.dismissFeedback(log)
+                                HardwareStatusButton(
+                                    transmitterType = transmitterType,
+                                    isReady = isHardwareReady,
+                                    forceMock = isForceMock,
+                                    onClick = { showTransmitterSheet = true },
+                                    transmitFeedback = lastTransmitLog?.takeIf { it.isSuccess && screenActive },
+                                    onFeedbackFinished = { log ->
+                                        if (log.transmitterType != TransmitterType.MOCK) {
+                                            viewModel.dismissFeedback(log)
+                                        }
                                     }
-                                }
+                                )
+                            }
+                        )
+                        if (stepState.isCaptureMatchedSession) {
+                            Text(
+                                text = title,
+                                style = MaterialTheme.typography.titleMedium,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = Spacing.large, vertical = Spacing.small)
+                                    .semantics { heading() }
                             )
                         }
-                    )
+                    }
                 } else {
                     ExpressivePageTopBar(
                         title = title,

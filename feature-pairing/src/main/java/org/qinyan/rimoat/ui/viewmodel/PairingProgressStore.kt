@@ -75,7 +75,7 @@ class PairingProgressStore(private val savedStateHandle: SavedStateHandle) {
         if (category != null && brand != null && model != null &&
             state.step in listOf(AddRemoteStep.WIZARD, AddRemoteStep.CONFIRM)
         ) {
-            val key = brandKey(category.id, brand.brandIdx)
+            val key = sessionKey(category.id, brand.brandIdx, state.isCaptureMatchedSession)
             updateBrandProgress(key) { previous ->
                 previous.copy(remoteId = model.remoteId, name = state.customRemoteName)
             }
@@ -182,7 +182,8 @@ class PairingProgressStore(private val savedStateHandle: SavedStateHandle) {
         currentRemoteId: String,
         currentButtons: List<RemoteButton>,
         loadedButtonsByRemote: Map<String, List<RemoteButton>?> = emptyMap(),
-        signalGroupsByRemote: Map<String, Map<String, PairingSignalGroup>> = emptyMap()
+        signalGroupsByRemote: Map<String, Map<String, PairingSignalGroup>> = emptyMap(),
+        captured: Boolean = false
     ): PairingSessionEvaluation {
         val allCandidateIds = remotes.map { it.remoteId }
         val fallbackActive = allCandidateIds.toSet()
@@ -204,7 +205,7 @@ class PairingProgressStore(private val savedStateHandle: SavedStateHandle) {
             )
         }
 
-        val key = brandKey(categoryId, brandIdx)
+        val key = sessionKey(categoryId, brandIdx, captured)
         val brand = progress.brands[key] ?: BrandProgress()
         val buttonsByRemote = resolveButtonsMap(key, currentRemoteId, currentButtons, loadedButtonsByRemote)
         val validRecords = validFeedbackRecords(key, brand, buttonsByRemote)
@@ -395,7 +396,8 @@ class PairingProgressStore(private val savedStateHandle: SavedStateHandle) {
         currentRemoteId = remoteId,
         currentButtons = buttons,
         loadedButtonsByRemote = loadedButtonsByRemote,
-        signalGroupsByRemote = signalGroupsByRemote
+        signalGroupsByRemote = signalGroupsByRemote,
+        captured = state.isCaptureMatchedSession
     ).observations
 
     fun verifiedFor(
@@ -412,14 +414,15 @@ class PairingProgressStore(private val savedStateHandle: SavedStateHandle) {
         currentRemoteId = remoteId,
         currentButtons = buttons,
         loadedButtonsByRemote = loadedButtonsByRemote,
-        signalGroupsByRemote = signalGroupsByRemote
+        signalGroupsByRemote = signalGroupsByRemote,
+        captured = state.isCaptureMatchedSession
     ).verifiedFunctions
 
     fun recordTransmission(state: AddRemoteUiState, button: RemoteButton, simulated: Boolean) {
         val categoryId = state.selectedCategory?.id ?: return
         val brandIdx = state.selectedBrand?.brandIdx ?: return
         val modelId = state.currentRemote?.remoteId ?: return
-        val key = brandKey(categoryId, brandIdx)
+        val key = sessionKey(categoryId, brandIdx, state.isCaptureMatchedSession)
         sessionTestedButtons.getOrPut("$key:$modelId") { LinkedHashMap() }[button.id] = button
         val transmitted = PairingObservation(
             fingerprint = pairingFingerprint(button),
@@ -453,7 +456,7 @@ class PairingProgressStore(private val savedStateHandle: SavedStateHandle) {
         val categoryId = state.selectedCategory?.id ?: return
         val brandIdx = state.selectedBrand?.brandIdx ?: return
         val modelId = state.currentRemote?.remoteId ?: return
-        val key = brandKey(categoryId, brandIdx)
+        val key = sessionKey(categoryId, brandIdx, state.isCaptureMatchedSession)
         sessionTestedButtons.getOrPut("$key:$modelId") { LinkedHashMap() }[button.id] = button
         val fp = pairingFingerprint(button)
         updateBrandProgress(key) { rawBrand ->
@@ -491,7 +494,7 @@ class PairingProgressStore(private val savedStateHandle: SavedStateHandle) {
         val categoryId = state.selectedCategory?.id ?: return null
         val brandIdx = state.selectedBrand?.brandIdx ?: return null
         val currentRemoteId = state.currentRemote?.remoteId ?: return null
-        val key = brandKey(categoryId, brandIdx)
+        val key = sessionKey(categoryId, brandIdx, state.isCaptureMatchedSession)
         val existingBrand = progress.brands[key] ?: return null
         val normalized = normalizeBrandHistory(existingBrand)
         val currentButtons = mergeModelPairingButtons(
@@ -521,7 +524,7 @@ class PairingProgressStore(private val savedStateHandle: SavedStateHandle) {
         val categoryId = state.selectedCategory?.id ?: return false
         val brandIdx = state.selectedBrand?.brandIdx ?: return false
         val currentRemoteId = state.currentRemote?.remoteId ?: return false
-        val key = brandKey(categoryId, brandIdx)
+        val key = sessionKey(categoryId, brandIdx, state.isCaptureMatchedSession)
         val existingBrand = progress.brands[key] ?: return false
         val normalized = normalizeBrandHistory(existingBrand)
         val currentButtons = mergeModelPairingButtons(
@@ -539,10 +542,16 @@ class PairingProgressStore(private val savedStateHandle: SavedStateHandle) {
         return true
     }
 
-    fun clearBrandSession(categoryId: Int, brandIdx: Int) {
-        val prefix = "${brandKey(categoryId, brandIdx)}:"
+    fun clearBrandSession(categoryId: Int, brandIdx: Int) = clearSession(brandKey(categoryId, brandIdx))
+
+    internal fun clearSession(key: String) {
+        val prefix = "$key:"
         sessionTestedButtons.keys.removeAll { it.startsWith(prefix) }
     }
+
+    // A single recording may match many brands. Keep its feedback together and separate from brand drafts.
+    internal fun sessionKey(category: Int, brand: Int, captured: Boolean) =
+        if (captured) CAPTURE_KEY else brandKey(category, brand)
 
     fun brandKey(category: Int, brand: Int) = "$category:$brand"
 
@@ -578,7 +587,8 @@ class PairingProgressStore(private val savedStateHandle: SavedStateHandle) {
         savedStateHandle.remove<String>("pairing_progress")
     }
 
-    private companion object {
+    companion object {
+        internal const val CAPTURE_KEY = "capture"
         private const val MAX_SAVED_BRANDS = 5
     }
 }
