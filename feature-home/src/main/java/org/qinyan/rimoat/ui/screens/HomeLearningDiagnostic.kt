@@ -1,21 +1,17 @@
 package org.qinyan.rimoat.ui.screens
 
-import android.os.SystemClock
 import androidx.annotation.StringRes
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.qinyan.rimoat.i18n.R
-
-internal const val HOME_DISABLED_LEARN_TAP_WINDOW_MS = 5_000L
-internal const val HOME_DISABLED_LEARN_TAP_THRESHOLD = 3
 
 @StringRes
 internal fun HomeReceiveCapability.unavailableReasonRes(): Int? = when (this) {
@@ -26,35 +22,6 @@ internal fun HomeReceiveCapability.unavailableReasonRes(): Int? = when (this) {
     HomeReceiveCapability.UsbPermissionDenied -> R.string.home_learn_unavailable_usb_permission_denied
     HomeReceiveCapability.DemoSelected -> R.string.home_learn_unavailable_demo_mode
     HomeReceiveCapability.DemoNoHardware -> R.string.home_learn_unavailable_no_receiver
-}
-
-/**
- * Tracks repeated taps on a disabled learning entry within [windowMs] so accidental single taps
- * stay quiet while persistent taps trigger an on-demand diagnostic hint.
- */
-internal class HomeDisabledLearningTapDetector(
-    private val windowMs: Long = HOME_DISABLED_LEARN_TAP_WINDOW_MS,
-    private val threshold: Int = HOME_DISABLED_LEARN_TAP_THRESHOLD,
-    private val clockMs: () -> Long = SystemClock::uptimeMillis
-) {
-    private val taps = ArrayDeque<Long>()
-
-    fun recordTap(): Boolean {
-        val now = clockMs()
-        while (taps.isNotEmpty() && now - taps.first() > windowMs) {
-            taps.removeFirst()
-        }
-        taps.addLast(now)
-        if (taps.size >= threshold) {
-            taps.clear()
-            return true
-        }
-        return false
-    }
-
-    fun reset() {
-        taps.clear()
-    }
 }
 
 internal class HomeDisabledLearningFeedback(
@@ -68,49 +35,27 @@ internal fun rememberHomeLearningUnavailableFeedback(
     snackbarHostState: SnackbarHostState,
     active: Boolean = true
 ): HomeDisabledLearningFeedback {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val detector = remember { HomeDisabledLearningTapDetector() }
-    val latestContext by rememberUpdatedState(context)
-    val latestReceive by rememberUpdatedState(receiveCapability)
-    val latestActive by rememberUpdatedState(active)
-    val latestSnackbar by rememberUpdatedState(snackbarHostState)
-
-    LaunchedEffect(receiveCapability.isLearningHardwareReady, active) {
-        if (receiveCapability.isLearningHardwareReady || !active) {
-            detector.reset()
-        }
-    }
-
-    return remember(detector, scope) {
-        fun showReason(): Boolean {
-            val reasonRes = latestReceive.unavailableReasonRes()
-            if (!latestActive || reasonRes == null) return false
-            detector.reset()
-            val message = latestContext.getString(reasonRes)
-            val host = latestSnackbar
-            scope.launch {
-                host.currentSnackbarData?.dismiss()
-                host.showSnackbar(
-                    message = message,
-                    withDismissAction = true,
-                    duration = SnackbarDuration.Short
-                )
-            }
-            return true
-        }
-
-        HomeDisabledLearningFeedback(
-            onDisabledTap = {
-                if (!latestActive || latestReceive.isLearningHardwareReady) {
-                    false
-                } else if (detector.recordTap()) {
-                    showReason()
-                } else {
-                    false
+    val reason = receiveCapability.unavailableReasonRes()?.takeIf { active }
+    val message = reason?.let { LocalContext.current.getString(it) }
+    // A receiver or host change cancels only this hint and invalidates its old actions.
+    return key(message, snackbarHostState) {
+        val scope = rememberCoroutineScope()
+        remember(scope) {
+            var hint: Job? = null
+            fun showReason(): Boolean {
+                if (message == null || !scope.isActive) return false
+                if (hint?.isActive == true) return true
+                hint = scope.launch {
+                    snackbarHostState.currentSnackbarData?.dismiss()
+                    snackbarHostState.showSnackbar(
+                        message = message,
+                        withDismissAction = true,
+                        duration = SnackbarDuration.Short
+                    )
                 }
-            },
-            onShowReasonNow = ::showReason
-        )
+                return true
+            }
+            HomeDisabledLearningFeedback(onDisabledTap = ::showReason, onShowReasonNow = ::showReason)
+        }
     }
 }

@@ -219,7 +219,7 @@ private fun RemoteControlContent(
     val disabledLearningFeedback = rememberControlLearningUnavailableFeedback(
         receiveCapability = receiveCapability,
         snackbarHostState = snackbarHostState,
-        active = screenActive
+        active = screenActive && !isSavingButton && !isEditing && !externalOverlayActive
     )
     val feedbackScope = rememberCoroutineScope()
     var showTransmitterSheet by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
@@ -437,7 +437,7 @@ private fun RemoteControlContent(
                         }
                     } else null,
                     learningHardwareReady = learningHardwareReady,
-                    disabledLearningFeedback = disabledLearningFeedback
+                    disabledLearningFeedback = disabledLearningFeedback.takeUnless { hasActiveOverlay }
                 ) {
                     val transmitFeedback by viewModel.lastTransmitLog.collectAsStateWithLifecycle()
                     HardwareStatusButton(

@@ -9,6 +9,10 @@ import android.hardware.usb.UsbManager
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Looper
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.runComposeUiTest
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -452,42 +456,57 @@ class HomeHardwareCapabilityTest {
     }
 
     @Test
-    fun disabledLearningTapDetectorTriggersOnRepeatedTapsWithinWindowAndResets() {
-        var nowMs = 1_000L
-        val detector = HomeDisabledLearningTapDetector(
-            windowMs = HOME_DISABLED_LEARN_TAP_WINDOW_MS,
-            threshold = HOME_DISABLED_LEARN_TAP_THRESHOLD,
-            clockMs = { nowMs }
-        )
+    @OptIn(ExperimentalTestApi::class)
+    fun firstLearningTapExplainsReasonOnceAndIgnoresInactiveOrReadyState() = runComposeUiTest {
+        val host = SnackbarHostState()
+        val active = mutableStateOf(false)
+        val receive = mutableStateOf<HomeReceiveCapability>(HomeReceiveCapability.DemoNoHardware)
+        lateinit var feedback: HomeDisabledLearningFeedback
+        setContent {
+            feedback = rememberHomeLearningUnavailableFeedback(receive.value, host, active.value)
+        }
+        runOnIdle {
+            assertFalse(feedback.onDisabledTap())
+            assertFalse(feedback.onShowReasonNow())
+            active.value = true
+        }
+        runOnIdle {
+            assertNull(host.currentSnackbarData)
+            assertTrue(feedback.onDisabledTap())
+        }
+        val first = runOnIdle { checkNotNull(host.currentSnackbarData) }
+        assertEquals(app.getString(R.string.home_learn_unavailable_no_receiver), first.visuals.message)
+        runOnIdle {
+            assertTrue(feedback.onDisabledTap())
+            assertTrue(feedback.onShowReasonNow())
+        }
+        runOnIdle {
+            assertTrue(first === host.currentSnackbarData)
+            receive.value = HomeReceiveCapability.Ready(LearnerType.USB_TIQIAA)
+        }
+        runOnIdle {
+            assertNull(host.currentSnackbarData)
+            assertFalse(feedback.onDisabledTap())
+            assertFalse(feedback.onShowReasonNow())
+        }
+    }
 
-        // First two taps stay quiet; third tap within 5 seconds triggers and clears buffer.
-        assertFalse(detector.recordTap())
-        nowMs += 1_500L
-        assertFalse(detector.recordTap())
-        nowMs += 1_500L
-        assertTrue(detector.recordTap())
-
-        // After triggering, a single tap must not re-trigger immediately.
-        nowMs += 500L
-        assertFalse(detector.recordTap())
-        nowMs += 500L
-        assertFalse(detector.recordTap())
-
-        // Advancing past the 5-second window expires earlier taps.
-        nowMs += HOME_DISABLED_LEARN_TAP_WINDOW_MS + 1L
-        assertFalse(detector.recordTap())
-        nowMs += 1_000L
-        assertFalse(detector.recordTap())
-        nowMs += 1_000L
-        assertTrue(detector.recordTap())
-
-        // Explicit reset clears any pending taps.
-        assertFalse(detector.recordTap())
-        assertFalse(detector.recordTap())
-        detector.reset()
-        assertFalse(detector.recordTap())
-        assertFalse(detector.recordTap())
-        assertTrue(detector.recordTap())
+    @Test
+    fun onlyMissingTransmitterAndUnapprovedUsbExplainFirstUse() {
+        assertEquals(R.string.home_empty_connect_transmitter, HomeTransmitCapability.DemoNoHardware.firstUseHintRes())
+        assertEquals(R.string.home_empty_allow_usb, HomeTransmitCapability.UsbPermissionRequired.firstUseHintRes())
+        assertEquals(R.string.home_empty_allow_usb, HomeTransmitCapability.UsbPermissionDenied.firstUseHintRes())
+        listOf(
+            HomeTransmitCapability.Checking,
+            HomeTransmitCapability.WaitingUsbPermission,
+            HomeTransmitCapability.DemoSelected,
+            HomeTransmitCapability.Ready(TransmitterType.BUILT_IN),
+            HomeTransmitCapability.Ready(TransmitterType.USB_TIQIAA),
+            HomeTransmitCapability.SerialConfigurationRequired,
+            HomeTransmitCapability.AudioConfirmationRequired(multipleOutputs = true),
+            HomeTransmitCapability.AudioConfirmationRequired(multipleOutputs = false),
+            HomeTransmitCapability.SelectedChannelDisconnected(TransmitterType.USB_SERIAL)
+        ).forEach { assertNull(it.toString(), it.firstUseHintRes()) }
     }
 
     @Test

@@ -30,6 +30,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
@@ -49,6 +50,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.lifecycle.ViewModelStore
 import java.util.Locale
 import kotlin.math.abs
@@ -312,16 +314,8 @@ class HomeSearchDiscoveryRoborazziTest {
         disabledLearnItem.assertIsDisplayed().assertIsNotEnabled().assert(hasReasonAction)
         capture("brand_overflow_menu_disabled")
 
-        // Tapping disabled "Learn remote" twice keeps menu open without navigating; 3rd tap shows snackbar inside search overlay.
-        disabledLearnItem.performClick()
-        compose.waitForIdle()
-        disabledLearnItem.assertIsDisplayed()
-        compose.onAllNodesWithText(noReceiverMsg).assertCountEquals(0)
-        disabledLearnItem.performClick()
-        compose.waitForIdle()
-        disabledLearnItem.assertIsDisplayed()
-        compose.onAllNodesWithText(noReceiverMsg).assertCountEquals(0)
-        disabledLearnItem.performClick()
+        // The first tap must show the reason inside the search dialog.
+        disabledLearnItem.performTouchInput { click() }
         compose.waitUntil(5_000) {
             compose.onAllNodes(
                 hasText(noReceiverMsg) and hasAnyAncestor(hasTestTag("home_search_snackbar_host"))

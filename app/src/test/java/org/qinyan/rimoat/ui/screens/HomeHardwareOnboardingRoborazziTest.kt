@@ -32,6 +32,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
@@ -47,6 +48,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.core.app.ActivityOptionsCompat
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.LosslessWebPImageIoFormat
@@ -238,6 +240,17 @@ class HomeHardwareOnboardingRoborazziTest {
         )
     }
 
+    private fun assertTransmitHint(expected: Int? = null) {
+        if (expected == null) {
+            compose.onAllNodesWithTag("home_empty_transmit_hint").assertCountEquals(0)
+        } else {
+            compose.onNodeWithTag("home_empty_transmit_hint")
+                .assert(hasText(app.getString(expected)))
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+                .assertIsDisplayed()
+        }
+    }
+
     private fun capture(name: String, dialog: Boolean = false) {
         compose.waitForIdle()
         screenshotDifferences.collectScreenshotDifference {
@@ -292,6 +305,7 @@ class HomeHardwareOnboardingRoborazziTest {
         compose.onNodeWithTag("home_empty_match_button").assertIsDisplayed().assertIsEnabled()
         compose.onNodeWithTag("home_empty_learn_button").assertIsDisplayed().assertIsNotEnabled()
         compose.onNodeWithTag("home_empty_restore_backup_button").assertIsDisplayed().assertIsEnabled()
+        assertTransmitHint(R.string.home_empty_connect_transmitter)
         capture("no_hardware_light")
 
         // 2. Built-in transmit only -> Ready(BUILT_IN) + DemoNoHardware -> Learn remains disabled.
@@ -303,6 +317,7 @@ class HomeHardwareOnboardingRoborazziTest {
         }
         compose.onNodeWithTag("home_empty_match_button").assertIsDisplayed().assertIsEnabled()
         compose.onNodeWithTag("home_empty_learn_button").assertIsDisplayed().assertIsNotEnabled()
+        assertTransmitHint()
         capture("builtin_tx_only_light")
 
         // 3. Receive only -> Built-in receiver ready while no emitter is present -> Learn immediately enabled.
@@ -314,6 +329,7 @@ class HomeHardwareOnboardingRoborazziTest {
                 it.receive == HomeReceiveCapability.Ready(LearnerType.HUAWEI_OEM)
         }
         compose.onNodeWithTag("home_empty_learn_button").assertIsDisplayed().assertIsEnabled()
+        assertTransmitHint(R.string.home_empty_connect_transmitter)
         capture("rx_only_light")
         dynamicReceiver.setAvailable(false)
 
@@ -328,6 +344,7 @@ class HomeHardwareOnboardingRoborazziTest {
                 it.receive == HomeReceiveCapability.DemoNoHardware
         }
         compose.onNodeWithTag("home_empty_learn_button").assertIsDisplayed().assertIsNotEnabled()
+        assertTransmitHint()
         capture("ordinary_headphones_light")
 
         // Clicking top-bar channel status button opens existing TransmitterSelectionBottomSheet -> Audio confirmation dialog.
@@ -361,6 +378,9 @@ class HomeHardwareOnboardingRoborazziTest {
         assertEquals("Empty home screen itself must not auto-request USB permission", 0, shadowUsb.requested.size)
         compose.onNodeWithTag("home_empty_learn_button").assertIsDisplayed().assertIsNotEnabled()
 
+        assertTransmitHint(R.string.home_empty_allow_usb)
+        capture("permission_required_light")
+
         // Open existing channel sheet via top-bar channel button and authorize once; pending disables button.
         compose.onNodeWithContentDescription(app.getString(R.string.control_channel_settings)).assertIsDisplayed().performClick()
         compose.waitForIdle()
@@ -379,6 +399,8 @@ class HomeHardwareOnboardingRoborazziTest {
         }
         compose.onNodeWithTag("home_empty_learn_button").assertIsDisplayed().assertIsNotEnabled()
 
+        assertTransmitHint()
+
         // System denies permission -> Permission denied state keeps Learn disabled.
         app.sendBroadcast(Intent(UsbPermissionController.ACTION).setPackage(app.packageName))
         waitState {
@@ -386,6 +408,7 @@ class HomeHardwareOnboardingRoborazziTest {
                 it.receive == HomeReceiveCapability.UsbPermissionDenied
         }
         compose.onNodeWithTag("home_empty_learn_button").assertIsDisplayed().assertIsNotEnabled()
+        assertTransmitHint(R.string.home_empty_allow_usb)
         capture("permission_denied_light")
 
         // 6. Reauthorize from top-bar channel sheet while built-in IR is ready, then grant via broadcast -> both ready!
@@ -395,6 +418,7 @@ class HomeHardwareOnboardingRoborazziTest {
             it.transmit == HomeTransmitCapability.Ready(TransmitterType.BUILT_IN) &&
                 it.receive == HomeReceiveCapability.UsbPermissionDenied
         }
+        assertTransmitHint()
         compose.onNodeWithContentDescription(app.getString(R.string.control_channel_settings)).assertIsDisplayed().performClick()
         compose.waitForIdle()
         compose.onNode(
@@ -412,7 +436,9 @@ class HomeHardwareOnboardingRoborazziTest {
                 it.receive == HomeReceiveCapability.Ready(LearnerType.USB_TIQIAA)
         }
         compose.onNodeWithTag("home_empty_learn_button").assertIsDisplayed().assertIsEnabled()
+        assertTransmitHint()
         capture("both_tx_rx_ready_light")
+        assertEquals(2, shadowUsb.requested.size)
         assertEquals(0, clickSounds)
     }
 
@@ -449,9 +475,18 @@ class HomeHardwareOnboardingRoborazziTest {
         compose.onAllNodesWithTag("home_hardware_card").assertCountEquals(0)
         compose.onNodeWithTag("home_empty_match_button").assertIsDisplayed().assertIsEnabled()
         compose.onNodeWithTag("home_empty_learn_button").assertIsDisplayed().assertIsNotEnabled()
+        assertTransmitHint()
         capture("checking_light")
 
-        // Transition from Checking -> Manual Demo mode with independent Ready receiver.
+        compose.runOnIdle {
+            stateFlow.value = HomeHardwareState(
+                transmit = HomeTransmitCapability.DemoNoHardware,
+                receive = HomeReceiveCapability.Checking
+            )
+        }
+        assertTransmitHint(R.string.home_empty_connect_transmitter)
+
+        // Selecting demo hides the previous transmitter hint, independently of the receiver.
         compose.runOnIdle {
             stateFlow.value = HomeHardwareState(
                 transmit = HomeTransmitCapability.DemoSelected,
@@ -461,7 +496,56 @@ class HomeHardwareOnboardingRoborazziTest {
         compose.waitForIdle()
         compose.onNodeWithTag("home_empty_learn_button").assertIsDisplayed().assertIsEnabled().performClick()
         assertEquals(1, learnClicks)
+        assertTransmitHint()
         capture("demo_manual_with_rx_light")
+    }
+
+    @Test
+    fun emptyLearnButtonIgnoresTouchesWhileBusyOrInactive() {
+        val busy = androidx.compose.runtime.mutableStateOf(true)
+        val active = androidx.compose.runtime.mutableStateOf(true)
+        var explanations = 0
+        var learnClicks = 0
+        compose.setContent {
+            IrRemoteTheme(darkTheme = true, dynamicColor = false) {
+                HomeFirstUseEmptyState(
+                    hardwareState = HomeHardwareState(
+                        HomeTransmitCapability.DemoNoHardware,
+                        HomeReceiveCapability.DemoNoHardware
+                    ),
+                    wide = false,
+                    actionsEnabled = active.value,
+                    transferBusy = busy.value,
+                    onMatchRemote = {},
+                    onLearnRemote = { learnClicks++ },
+                    onRestoreBackup = {},
+                    onDisabledLearnTap = { explanations++ },
+                    onShowDisabledLearnReason = {
+                        explanations++
+                        true
+                    }
+                )
+            }
+        }
+        val learn = compose.onNodeWithTag("home_empty_learn_button")
+        fun checkBlocked() {
+            val node = learn.assertIsDisplayed().assertIsNotEnabled().fetchSemanticsNode()
+            assertFalse(SemanticsActions.CustomActions in node.config)
+            learn.performTouchInput { click() }
+            compose.runOnIdle { assertEquals(0, explanations) }
+        }
+        checkBlocked()
+        compose.runOnIdle {
+            busy.value = false
+            active.value = false
+        }
+        checkBlocked()
+        compose.runOnIdle { active.value = true }
+        learn.assertIsNotEnabled().performTouchInput { click() }
+        compose.runOnIdle {
+            assertEquals(1, explanations)
+            assertEquals(0, learnClicks)
+        }
     }
 
     @Test
@@ -499,11 +583,13 @@ class HomeHardwareOnboardingRoborazziTest {
         compose.onNodeWithTag("home_load_error_state").assertIsDisplayed()
         compose.onNodeWithText(app.getString(R.string.home_load_failed_title)).assertIsDisplayed()
         compose.onAllNodesWithTag("home_first_use_empty").assertCountEquals(0)
+        assertTransmitHint()
         compose.onAllNodesWithTag("home_hardware_card").assertCountEquals(0)
         compose.mainClock.advanceTimeBy(10_000)
         compose.waitForIdle()
         compose.onNodeWithTag("home_load_error_state").assertIsDisplayed()
         compose.onAllNodesWithTag("home_first_use_empty").assertCountEquals(0)
+        assertTransmitHint()
         capture("load_failure_error_state")
 
         // 2. Repair database row and tap Retry -> transitions straight to existing remotes grid without first-use page.
@@ -516,6 +602,7 @@ class HomeHardwareOnboardingRoborazziTest {
         compose.waitForIdle()
         compose.onNodeWithText("客厅电视").assertIsDisplayed()
         compose.onAllNodesWithTag("home_first_use_empty").assertCountEquals(0)
+        assertTransmitHint()
         compose.onAllNodesWithTag("home_hardware_card").assertCountEquals(0)
 
         // 3. Filter empty (only TV exists -> AC absent from category menu; filter to empty room) -> shows filter-empty message, NOT first-use page.
@@ -534,6 +621,7 @@ class HomeHardwareOnboardingRoborazziTest {
         compose.waitForIdle()
         compose.onNodeWithText(app.getString(R.string.screen_filter_empty)).assertIsDisplayed()
         compose.onAllNodesWithTag("home_first_use_empty").assertCountEquals(0)
+        assertTransmitHint()
         compose.onAllNodesWithTag("home_hardware_card").assertCountEquals(0)
 
         // 4. Empty search result -> shows search-empty message, NOT first-use page.
@@ -547,6 +635,7 @@ class HomeHardwareOnboardingRoborazziTest {
         compose.waitForIdle()
         compose.onNodeWithText(app.getString(R.string.screen_search_empty)).assertIsDisplayed()
         compose.onAllNodesWithTag("home_first_use_empty").assertCountEquals(0)
+        assertTransmitHint()
         compose.onAllNodesWithTag("home_hardware_card").assertCountEquals(0)
     }
 
@@ -708,6 +797,7 @@ class HomeHardwareOnboardingRoborazziTest {
             compose.waitForIdle()
 
             compose.onAllNodesWithTag("home_first_use_empty").assertCountEquals(0)
+            assertTransmitHint()
             compose.onNodeWithTag("home_floating_toolbar").assertIsDisplayed()
             compose.onNodeWithTag("home_fab_toggle").assertIsDisplayed()
             capture("after_backup_import_populated")
@@ -727,6 +817,7 @@ class HomeHardwareOnboardingRoborazziTest {
             compose.mainClock.advanceTimeBy(5_000)
             compose.waitForIdle()
             compose.onAllNodesWithTag("home_first_use_empty").assertCountEquals(0)
+            assertTransmitHint()
         } finally {
             backupFile.delete()
         }
@@ -741,7 +832,7 @@ class HomeHardwareOnboardingRoborazziTest {
         shadowUsb.permissions[tiqiaa.deviceName] = false
 
         val vm = createFixture()
-        // Record denied state so the contextual hardware action button is also present in the traversal order.
+        // Include the permission hint in the reading order.
         vm.home.transmitterManager.requestUsbPermission(tiqiaa.deviceName)
         app.sendBroadcast(Intent(UsbPermissionController.ACTION).setPackage(app.packageName))
 
@@ -762,11 +853,12 @@ class HomeHardwareOnboardingRoborazziTest {
         compose.waitUntil(5_000) {
             Shadows.shadowOf(Looper.getMainLooper()).idle()
             vm.home.homeHardwareState.value.transmit == HomeTransmitCapability.UsbPermissionDenied &&
-                vm.home.homeHardwareState.value.receive == HomeTransmitCapability.UsbPermissionDenied.let { HomeReceiveCapability.UsbPermissionDenied }
+                vm.home.homeHardwareState.value.receive == HomeReceiveCapability.UsbPermissionDenied
         }
         compose.waitForIdle()
         assertEquals(2f, app.resources.configuration.fontScale, 0f)
         assertEquals(2f, actualFontScale, 0f)
+        assertTransmitHint(R.string.home_empty_allow_usb)
         capture("narrow_320_en_200_top")
 
         // Verify semantics properties: heading and logical top-to-bottom reading order.
@@ -777,10 +869,11 @@ class HomeHardwareOnboardingRoborazziTest {
         compose.onAllNodesWithTag("home_hardware_card").assertCountEquals(0)
 
         // Verify TalkBack reading order inside the empty state:
-        // Heading -> Match -> Learn -> Restore.
+        // Heading -> permission hint -> Match -> Learn -> Restore.
         val rootChildrenOrder = collectSemanticsOrder(compose.onNodeWithTag("home_first_use_empty").fetchSemanticsNode())
         val expectedTagsOrTexts = listOf(
             headingText,
+            "home_empty_transmit_hint",
             "home_empty_match_button",
             "home_empty_learn_button",
             "home_empty_restore_backup_button"
@@ -860,11 +953,12 @@ class HomeHardwareOnboardingRoborazziTest {
         val indices = expected.map { orderedMarkers.indexOf(it) }
         assertTrue("Expected all landscape markers present: $indices in $orderedMarkers", indices.all { it >= 0 })
         assertEquals(indices.sorted(), indices)
+        assertTransmitHint()
         capture("landscape_amoled_both_ready")
     }
 
     @Test
-    fun disabledEmptyLearnButtonShowsReasonOnRepeatedTapAndAccessibilityAction() {
+    fun disabledEmptyLearnButtonShowsReasonOnFirstTapAndAccessibilityAction() {
         val vm = createFixture()
         var learnClicks = 0
         compose.setContent {
@@ -894,16 +988,10 @@ class HomeHardwareOnboardingRoborazziTest {
         val noReceiverMsg = app.getString(R.string.home_learn_unavailable_no_receiver)
         val usbPermMsg = app.getString(R.string.home_learn_unavailable_usb_permission_required)
 
-        // 1. No receiver: 1st and 2nd taps stay quiet; 3rd tap shows no-receiver reason snackbar.
+        // The first physical tap explains the restriction without navigating.
         val learnButton = compose.onNodeWithTag("home_empty_learn_button")
         learnButton.assertIsDisplayed().assertIsNotEnabled().assert(hasReasonAction)
-        learnButton.performClick()
-        compose.waitForIdle()
-        compose.onAllNodesWithText(noReceiverMsg).assertCountEquals(0)
-        learnButton.performClick()
-        compose.waitForIdle()
-        compose.onAllNodesWithText(noReceiverMsg).assertCountEquals(0)
-        learnButton.performClick()
+        learnButton.performTouchInput { click() }
         compose.waitUntil(5_000) {
             compose.onAllNodesWithText(noReceiverMsg).fetchSemanticsNodes().isNotEmpty()
         }
@@ -912,7 +1000,10 @@ class HomeHardwareOnboardingRoborazziTest {
         compose.onNodeWithText(noReceiverMsg).assertIsDisplayed()
         capture("empty_learn_no_receiver_hint")
 
-        // Dismiss the first snackbar cleanly.
+        // More taps while visible must leave no message queued after dismissal.
+        repeat(3) { learnButton.performTouchInput { click() } }
+        compose.waitForIdle()
+        compose.onAllNodesWithText(noReceiverMsg).assertCountEquals(1)
         compose.onNodeWithContentDescription(app.getString(R.string.control_dismiss_message)).performClick()
         compose.waitForIdle()
         compose.onAllNodesWithText(noReceiverMsg).assertCountEquals(0)
@@ -947,7 +1038,10 @@ class HomeHardwareOnboardingRoborazziTest {
             vm.home.homeHardwareState.value.receive is HomeReceiveCapability.Ready
         }
         compose.waitForIdle()
-        learnButton.assertIsDisplayed().assertIsEnabled().performClick()
+        compose.onAllNodesWithText(usbPermMsg).assertCountEquals(0)
+        assertTrue(shadowUsb.requested.isEmpty())
+        compose.runOnIdle { assertFalse(reasonAction.action()) }
+        learnButton.assertIsDisplayed().assertIsEnabled().performTouchInput { click() }
         assertEquals(1, learnClicks)
     }
 

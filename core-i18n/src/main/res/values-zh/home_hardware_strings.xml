@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="home_empty_action_restore_backup">恢复备份</string>
+    <string name="home_empty_connect_transmitter">接上红外发射器，就能控制电器了。</string>
+    <string name="home_empty_allow_usb">允许 USB 授权后，就能用红外发射器了。</string>
     <string name="home_load_failed_title">无法读取已保存的遥控器</string>
     <string name="home_hardware_tx_label">红外发射</string>
     <string name="home_hardware_rx_label">红外学习</string>

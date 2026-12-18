@@ -37,6 +37,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
@@ -1486,7 +1487,7 @@ class HomeSearchAndFabMenuRoborazziTest {
     }
 
     @Test
-    fun disabledFabLearnItemShowsReasonSnackbarOnRepeatedTapAndCustomAction() {
+    fun disabledFabLearnItemShowsReasonSnackbarOnFirstTapAndCustomAction() {
         val tv = RemoteProfile("tv_1", "客厅电视", brand = "索尼", room = "客厅", category = DeviceCategory.TV)
         val ac = RemoteProfile("ac_1", "卧室空调", brand = "格力", room = "卧室", category = DeviceCategory.AC)
         val vm = fixture(listOf(tv, ac))
@@ -1518,23 +1519,13 @@ class HomeSearchAndFabMenuRoborazziTest {
         }
         val noReceiverMsg = app.getString(R.string.home_learn_unavailable_no_receiver)
 
-        // Expand FAB menu -> 1st & 2nd taps keep menu open without snackbar; 3rd tap closes menu & shows snackbar.
+        // The first tap closes the menu and shows the reason.
         compose.onNodeWithTag("home_fab_toggle").performClick()
         compose.waitForIdle()
         val fabLearn = compose.onNodeWithTag("home_fab_learn_remote")
         fabLearn.assertIsDisplayed().assertIsNotEnabled().assert(hasReasonAction)
 
-        fabLearn.performClick()
-        compose.waitForIdle()
-        fabLearn.assertIsDisplayed()
-        compose.onAllNodesWithText(noReceiverMsg).assertCountEquals(0)
-
-        fabLearn.performClick()
-        compose.waitForIdle()
-        fabLearn.assertIsDisplayed()
-        compose.onAllNodesWithText(noReceiverMsg).assertCountEquals(0)
-
-        fabLearn.performClick()
+        fabLearn.performTouchInput { click() }
         compose.waitUntil(5_000) {
             compose.onAllNodesWithText(noReceiverMsg).fetchSemanticsNodes().isNotEmpty()
         }

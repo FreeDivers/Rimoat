@@ -1,5 +1,6 @@
 package org.qinyan.rimoat.ui.screens
 
+import androidx.annotation.StringRes
 import org.qinyan.rimoat.hardware.ChannelChoice
 import org.qinyan.rimoat.hardware.TransmitterType
 import org.qinyan.rimoat.hardware.UsbAccessState
@@ -7,6 +8,7 @@ import org.qinyan.rimoat.hardware.audio.AudioOutputState
 import org.qinyan.rimoat.hardware.learning.LearnerType
 import org.qinyan.rimoat.hardware.serial.SerialIrModule
 import org.qinyan.rimoat.hardware.serial.SerialIrSettings
+import org.qinyan.rimoat.i18n.R
 import org.qinyan.rimoat.ui.learning.receiverTypes
 
 private val HOME_USB_TRANSMITTER_TYPES = setOf(
@@ -26,6 +28,14 @@ sealed interface HomeTransmitCapability {
     data class SelectedChannelDisconnected(val type: TransmitterType) : HomeTransmitCapability
     data object DemoSelected : HomeTransmitCapability
     data object DemoNoHardware : HomeTransmitCapability
+}
+
+@StringRes
+internal fun HomeTransmitCapability.firstUseHintRes(): Int? = when (this) {
+    HomeTransmitCapability.DemoNoHardware -> R.string.home_empty_connect_transmitter
+    HomeTransmitCapability.UsbPermissionRequired,
+    HomeTransmitCapability.UsbPermissionDenied -> R.string.home_empty_allow_usb
+    else -> null
 }
 
 sealed interface HomeReceiveCapability {
