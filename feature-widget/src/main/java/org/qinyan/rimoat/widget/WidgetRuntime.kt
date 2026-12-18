@@ -253,11 +253,6 @@ class WidgetRuntime(
         val is24HourFormat: Boolean
     )
 
-    private data class PendingWidgetAction(
-        val widgetId: Int,
-        val shortcut: WidgetShortcut
-    )
-
     private data class ActionOutcome(
         val succeeded: Boolean,
         val shouldRefreshTarget: Boolean
@@ -270,10 +265,11 @@ class WidgetRuntime(
     private val _feedback = MutableStateFlow<Map<Int, WidgetFeedback>>(emptyMap())
     val feedback = _feedback.asStateFlow()
     private val ready = CompletableDeferred<Unit>()
-    private val actionMutex = Mutex()
     private val performLock = Any()
-    private var activeAction: PendingWidgetAction? = null
-    private var pendingAction: PendingWidgetAction? = null
+    private val actionQueue = WidgetActionQueue()
+    private var deadline: Job? = null
+    @androidx.annotation.VisibleForTesting
+    var elapsedMillis: () -> Long = android.os.SystemClock::elapsedRealtime
     private val observationLock = Any()
     private val observationMutex = Mutex()
     private var observation: Job? = null
@@ -821,103 +817,121 @@ class WidgetRuntime(
 
     suspend fun perform(widgetId: Int, shortcut: WidgetShortcut) {
         awaitReady()
-        val requested = PendingWidgetAction(widgetId, shortcut)
-        val acquired = synchronized(performLock) {
-            val running = activeAction
-            if (running == null) {
-                activeAction = requested
-                true
-            } else {
-                // Keep at most one bounded follow-up tap on the same widget while active,
-                // skipping duplicate in-flight timer presets and cross-widget taps.
-                val sameWidget = running.widgetId == widgetId
-                val duplicateInFlightTimerPreset =
-                    running.shortcut == shortcut && shortcut.explicitTimerPresetMinutes() != null
-                if (sameWidget && !duplicateInFlightTimerPreset) {
-                    pendingAction = requested
+        val route = transmitterManager.currentTransmitterTypeAfterCheck()
+        val profile = repository.getRemote(shortcut.remoteId)
+        val request = WidgetAction(
+            widgetId, shortcut, store.configurations.value[widgetId],
+            repository.remoteInstanceVersion(shortcut.remoteId), route,
+            if (route == TransmitterType.AUDIO) transmitterManager.audioTransmitter.confirmedConnection else null,
+            WidgetCommand(shortcut.buttonId, "", null).isPower(profile), elapsedMillis()
+        )
+        currentCoroutineContext().ensureActive()
+        var changed = false
+        val admission = synchronized(performLock) {
+            actionQueue.offer(request).also { result ->
+                when (result) {
+                    WidgetActionQueue.Admission.START -> Unit
+                    WidgetActionQueue.Admission.WAIT -> if (actionQueue.firstWaiting === request) watchDeadlineLocked()
+                    WidgetActionQueue.Admission.REJECT -> changed = rejectLocked(request, R.string.widget_action_busy)
                 }
-                false
             }
         }
-        if (!acquired) {
-            // Avoid cross-process busy refreshes on overlapping taps so launcher buttons stay responsive.
+        if (admission != WidgetActionQueue.Admission.START) {
+            if (changed) withContext(NonCancellable) { updateWidget(widgetId) }
             return
         }
-        try {
-            actionMutex.lock()
-        } catch (e: CancellationException) {
-            synchronized(performLock) {
-                if (activeAction === requested) {
-                    activeAction = null
-                    pendingAction = null
-                }
-            }
-            throw e
-        }
-        var current = requested
-        val touchedWidgetIds = LinkedHashSet<Int>()
-        val touchedRemoteIds = LinkedHashSet<String>()
-        val failedWidgetIds = LinkedHashSet<Int>()
-        var clearedInLoop = false
+        val touched = linkedSetOf<String>()
+        var current = request
+        var finished = false
+        var failed = false
         try {
             while (true) {
-                touchedWidgetIds += current.widgetId
-                if (current.shortcut.remoteId.isNotBlank()) {
-                    touchedRemoteIds += current.shortcut.remoteId
-                }
-                val outcome = executeSingleAction(current.widgetId, current.shortcut)
-                if (outcome.shouldRefreshTarget) {
-                    failedWidgetIds += current.widgetId
-                }
+                touched += current.shortcut.remoteId
+                val outcome = executeSingleAction(current, queued = current !== request)
+                failed = outcome.shouldRefreshTarget
                 val next = synchronized(performLock) {
-                    if (!outcome.succeeded) {
-                        pendingAction = null
-                        activeAction = null
-                        clearedInLoop = true
-                        null
-                    } else {
-                        val buffered = pendingAction
-                        pendingAction = null
-                        activeAction = buffered
-                        if (buffered == null) clearedInLoop = true
-                        buffered
+                    if (outcome.succeeded && !actionQueue.rejected) {
+                        _feedback.update { it - widgetId }
                     }
-                }
-                if (next == null) break
+                    val waiting = actionQueue.firstWaiting
+                    if (waiting != null && expired(waiting)) {
+                        actionQueue.expire(waiting)
+                        rejectLocked(waiting, R.string.widget_interrupted)
+                        failed = true
+                    }
+                    val next = actionQueue.finish(current, outcome.succeeded)
+                    watchDeadlineLocked()
+                    finished = next == null
+                    next
+                } ?: break
                 current = next
             }
-        } catch (e: CancellationException) {
-            failedWidgetIds += current.widgetId
-            throw e
         } finally {
-            if (!clearedInLoop) {
-                synchronized(performLock) {
-                    pendingAction = null
-                    activeAction = null
-                }
+            if (!finished) synchronized(performLock) {
+                actionQueue.finish(current, succeeded = false)
+                watchDeadlineLocked()
+                rejectLocked(current, R.string.widget_interrupted)
+                failed = true
             }
-            actionMutex.unlock()
             withContext(NonCancellable) {
                 refreshWidgetsAfterPerform(
-                    touchedWidgetIds = touchedWidgetIds,
-                    touchedRemoteIds = touchedRemoteIds,
-                    failedWidgetIds = failedWidgetIds
+                    touchedWidgetIds = setOf(widgetId),
+                    touchedRemoteIds = touched,
+                    failedWidgetIds = if (failed) setOf(widgetId) else emptySet()
                 )
             }
         }
     }
 
-    private suspend fun executeSingleAction(widgetId: Int, shortcut: WidgetShortcut): ActionOutcome {
-        return try {
-            val configuration = store.configurations.value[widgetId]
-                ?: throw UiTextException(UiText.Resource(R.string.widget_select_remote_first))
-            if (shortcut !in configuration.shortcuts) {
-                throw UiTextException(UiText.Resource(R.string.widget_shortcut_changed))
+    private fun expired(action: WidgetAction) = elapsedMillis() - action.requestedAt >= WidgetActionQueue.MAX_WAIT_MS
+
+    // Only the oldest waiting action needs a deadline. Never interrupt a physical transmission.
+    private fun watchDeadlineLocked() {
+        deadline?.cancel()
+        deadline = null
+        val first = actionQueue.firstWaiting ?: return
+        deadline = applicationScope.launch {
+            delay(WidgetActionQueue.MAX_WAIT_MS - (elapsedMillis() - first.requestedAt))
+            val changed = synchronized(performLock) {
+                actionQueue.expire(first) && rejectLocked(first, R.string.widget_interrupted)
             }
+            if (changed) updateWidget(first.widgetId)
+        }
+    }
+
+    private fun rejectLocked(request: WidgetAction, @androidx.annotation.StringRes reason: Int): Boolean {
+        val feedback = WidgetFeedback(UiText.Resource(reason), error = true, shortcut = request.shortcut)
+        if (_feedback.value[request.widgetId] == feedback) return false
+        _feedback.update { it + (request.widgetId to feedback) }
+        return true
+    }
+
+    private fun validateRequest(request: WidgetAction, queued: Boolean) {
+        applicationScope.ensureActive()
+        if (queued && expired(request)) throw UiTextException(UiText.Resource(R.string.widget_interrupted))
+        val binding = store.configurations.value[request.widgetId]
+            ?: throw UiTextException(UiText.Resource(R.string.widget_select_remote_first))
+        if (binding !== request.binding || request.shortcut !in binding.shortcuts) {
+            throw UiTextException(UiText.Resource(R.string.widget_shortcut_changed))
+        }
+        if (repository.remoteInstanceVersion(request.shortcut.remoteId) != request.version) {
+            throw UiTextException(UiText.Resource(R.string.msg_remote_changed))
+        }
+        if (transmitterManager.currentTransmitterType() != request.route ||
+            (request.route == TransmitterType.AUDIO && transmitterManager.audioTransmitter.confirmedConnection !== request.audioConnection)) {
+            throw UiTextException(UiText.Resource(R.string.msg_transmitter_changed))
+        }
+    }
+
+    private suspend fun executeSingleAction(request: WidgetAction, queued: Boolean): ActionOutcome {
+        val widgetId = request.widgetId
+        val shortcut = request.shortcut
+        return try {
+            currentCoroutineContext().ensureActive()
+            validateRequest(request, queued)
             val profile = repository.getRemote(shortcut.remoteId)
                 ?: throw UiTextException(UiText.Resource(R.string.widget_remote_removed))
-            val isSimulated = transmitterManager.transmitterType.value == TransmitterType.MOCK ||
-                transmitterManager.forceMockMode.value
+            val isSimulated = request.route == TransmitterType.MOCK
             val liveSettings = if (profile.isWidgetDynamicAc) {
                 widgetAcSettings(
                     profile = profile,
@@ -952,12 +966,17 @@ class WidgetRuntime(
                 is WidgetShortcutIntent.TransmitAc,
                 is WidgetShortcutIntent.TransmitButton -> Unit
             }
-            performKeyPressHaptic(app)
+            val action = widgetAcActionForId(profile, shortcut.buttonId)
+            if (action != null && liveSettings?.temperatureBoundaryReason(action) != null) {
+                val reason = if (action == AcAction.TEMP_UP) R.string.control_reason_temperature_maximum
+                    else R.string.control_reason_temperature_minimum
+                throw UiTextException(UiText.Resource(reason))
+            }
             beforeCommandExecution?.invoke(widgetId, shortcut)
             val validateBinding: suspend () -> Unit = {
-                if (shortcut !in store.configurations.value[widgetId]?.shortcuts.orEmpty()) {
-                    throw UiTextException(UiText.Resource(R.string.widget_shortcut_changed))
-                }
+                currentCoroutineContext().ensureActive()
+                validateRequest(request, queued)
+                performKeyPressHaptic(app)
             }
             val result = when (executionIntent) {
                 is WidgetShortcutIntent.TransmitAc -> commands.executeAcCommand(
@@ -977,15 +996,15 @@ class WidgetRuntime(
                 is WidgetShortcutIntent.OpenTimerConfig,
                 is WidgetShortcutIntent.Unavailable -> null
             }
-            val warning = result?.warning
-            _feedback.update {
-                if (warning != null) {
+            if (result == null) throw UiTextException(UiText.Resource(R.string.widget_interrupted))
+            val warning = result.warning
+            if (warning != null) {
+                _feedback.update {
                     it + (widgetId to WidgetFeedback(warning, error = true, shortcut = shortcut, persistenceOnly = true))
-                } else it - widgetId
+                }
             }
-            ActionOutcome(succeeded = result != null, shouldRefreshTarget = warning != null)
+            ActionOutcome(succeeded = warning == null, shouldRefreshTarget = warning != null)
         } catch (e: CancellationException) {
-            _feedback.update { it + (widgetId to WidgetFeedback(UiText.Resource(R.string.widget_interrupted), error = true, shortcut = shortcut)) }
             throw e
         } catch (e: Exception) {
             val detail = e.toAppError(R.string.widget_send_failed).message

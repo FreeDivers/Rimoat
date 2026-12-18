@@ -20,6 +20,7 @@
     <string name="widget_button_unavailable">按鍵不可用，請重新選擇</string>
     <string name="widget_sending">傳送中</string>
     <string name="widget_no_modes">沒有可用模式</string>
+    <string name="widget_action_busy">上一個指令還在傳送，這次沒送出</string>
     <string name="widget_interrupted">操作已中斷</string>
     <string name="widget_send_failed">傳送失敗，請再試一次</string>
     <string name="widget_open_list">開啟遙控器列表</string>

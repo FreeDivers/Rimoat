@@ -380,7 +380,7 @@ class WidgetConvergenceTest {
             assertEquals(2, pressHaptics.get())
             assertEquals(28, app.repository.getRemote(acProfile.id)!!.acSettings.temperature)
 
-            // 2) Rapid 5-tap burst on widget 52 executes at most 2 sends (active + 1 bounded slot, never 5).
+            // Every tap in a five-step burst must reach the transmitter in order.
             val busyEntered = CompletableDeferred<Unit>()
             val releaseBusy = CompletableDeferred<Unit>()
             runtime.beforeCommandExecution = { widgetId, _ ->
@@ -397,10 +397,11 @@ class WidgetConvergenceTest {
                 active.await()
             }
             runtime.beforeCommandExecution = null
-            assertEquals("Active send + 1 bounded follow-up slot = 2 total sends for the 5-tap burst", 4, irHardware.transmitCount)
-            assertEquals("Press haptics fire only for actually executed sends", 4, pressHaptics.get())
+            assertEquals(7, irHardware.transmitCount)
+            assertEquals(7, pressHaptics.get())
+            assertNull(runtime.feedback.value[52])
 
-            // 3) Cross-widget tap while widget 51 is busy does not queue widget 52 behind widget 51.
+            // A different widget gets immediate feedback instead of a delayed send.
             val crossEntered = CompletableDeferred<Unit>()
             val crossRelease = CompletableDeferred<Unit>()
             encoder.beforeEncode = { _, _ ->
@@ -413,11 +414,63 @@ class WidgetConvergenceTest {
                 val active = async(Dispatchers.Default) { runtime.perform(51, tempUp) }
                 crossEntered.await()
                 runtime.perform(52, volUp)
+                val rejected = requireNotNull(runtime.feedback.value[52])
+                assertTrue(rejected.error)
+                assertEquals(volUp, rejected.shortcut)
+                assertEquals(org.qinyan.rimoat.i18n.UiText.Resource(R.string.widget_action_busy), rejected.text)
+                assertFalse(rejected.busy)
                 crossRelease.complete(Unit)
                 active.await()
             }
             encoder.beforeEncode = { _, _ -> }
-            assertEquals("Cross-widget tap must not be queued into widget 51's single-step slot", 5, irHardware.transmitCount)
+            assertEquals(8, irHardware.transmitCount)
+            assertEquals(8, pressHaptics.get())
+            runtime.perform(52, volUp)
+            assertNull(runtime.feedback.value[52])
+            assertEquals(9, irHardware.transmitCount)
+
+            // Only the first step can still raise the temperature from 29 to 30.
+            val atLimit = CompletableDeferred<Unit>()
+            val releaseLimit = CompletableDeferred<Unit>()
+            encoder.beforeEncode = { _, _ ->
+                atLimit.complete(Unit)
+                releaseLimit.await()
+            }
+            withTimeout(5_000) {
+                val active = async(Dispatchers.Default) { runtime.perform(51, tempUp) }
+                atLimit.await()
+                runtime.perform(51, tempUp)
+                releaseLimit.complete(Unit)
+                active.await()
+            }
+            assertEquals(30, app.repository.getRemote(acProfile.id)!!.acSettings.temperature)
+            assertEquals(10, irHardware.transmitCount)
+            assertEquals(10, pressHaptics.get())
+            assertEquals(tempUp, runtime.feedback.value[51]?.shortcut)
+            assertTrue(runtime.feedback.value[51]?.error == true)
+
+            val cold = acProfile.copy(id = "ac_cold", acSettings = AcSettings(powerOn = true, temperature = 17))
+            app.repository.saveRemote(cold)
+            val down = WidgetShortcut(cold.id, WidgetCommands.PREFIX + AcAction.TEMP_DOWN.name)
+            runtime.save(51, WidgetConfiguration(WidgetKind.STATUS, cold.id, listOf(down)))
+            val lowering = CompletableDeferred<Unit>()
+            val releaseLowering = CompletableDeferred<Unit>()
+            encoder.beforeEncode = { _, _ ->
+                lowering.complete(Unit)
+                releaseLowering.await()
+            }
+            withTimeout(5_000) {
+                val active = async(Dispatchers.Default) { runtime.perform(51, down) }
+                lowering.await()
+                runtime.perform(51, down)
+                releaseLowering.complete(Unit)
+                active.await()
+            }
+            assertEquals(16, app.repository.getRemote(cold.id)!!.acSettings.temperature)
+            assertEquals(11, irHardware.transmitCount)
+            assertEquals(11, pressHaptics.get())
+            assertEquals(down, runtime.feedback.value[51]?.shortcut)
+            assertTrue(runtime.feedback.value[51]?.error == true)
         } finally {
             testScope.coroutineContext[Job]!!.cancelAndJoin()
             irHardware.resetTransmissions()
@@ -447,10 +500,10 @@ class WidgetConvergenceTest {
                 id = "tv_fail_discard",
                 name = "Audio TV",
                 category = DeviceCategory.TV,
-                buttons = listOf(RemoteButton("power", "Power", rawPattern = listOf(9000, 4500, 560)))
+                buttons = listOf(RemoteButton("vol_up", "Volume +", rawPattern = listOf(9000, 4500, 560)))
             )
             app.repository.saveRemote(tv)
-            val shortcut = WidgetShortcut(tv.id, "power")
+            val shortcut = WidgetShortcut(tv.id, "vol_up")
             val pressHaptics = AtomicInteger(0)
             val journal = RemoteCommandJournal()
             val executor = RemoteCommandExecutor.create(
@@ -514,8 +567,15 @@ class WidgetConvergenceTest {
                 active.cancelAndJoin()
             }
             runtime.beforeCommandExecution = null
-            assertEquals(2, pressHaptics.get())
+            assertEquals(1, pressHaptics.get())
             assertFalse(runtime.state.value.sending)
+            assertEquals(0, FakeAudioTrackShadow.writeCount.get())
+            assertEquals(shortcut, runtime.feedback.value[61]?.shortcut)
+            assertTrue(app.transmitterManager.confirmAudioAccessory(requireNotNull(app.transmitterManager.audioTransmitter.output.value.connection)))
+            assertEquals(0, FakeAudioTrackShadow.writeCount.get())
+            runtime.perform(61, shortcut)
+            assertEquals(1, FakeAudioTrackShadow.writeCount.get())
+            assertNull(runtime.feedback.value[61])
         } finally {
             testScope.coroutineContext[Job]!!.cancelAndJoin()
             FakeAudioTrackShadow.resetCounts()
