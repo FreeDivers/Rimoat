@@ -20,6 +20,7 @@
     <string name="widget_button_unavailable">按键不可用，请重新选择</string>
     <string name="widget_sending">发送中</string>
     <string name="widget_no_modes">没有可用模式</string>
+    <string name="widget_action_busy">上一条还在发，这次没发出去</string>
     <string name="widget_interrupted">操作已中断</string>
     <string name="widget_send_failed">发送失败，请重试</string>
     <string name="widget_open_list">打开遥控器列表</string>

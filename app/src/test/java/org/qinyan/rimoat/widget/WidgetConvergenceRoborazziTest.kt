@@ -28,6 +28,7 @@ import com.github.takahirom.roborazzi.LosslessWebPImageIoFormat
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.captureRoboImage
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -93,6 +94,67 @@ class WidgetConvergenceRoborazziTest {
             RemoteButton("vol_down", "Volume -", iconName = "remove", rawPattern = listOf(9000, 4500, 560))
         )
     )
+
+    @Test
+    @Config(application = IrRemoteApplication::class, shadows = [PickerMetadataShadow::class])
+    fun rejectedStepShowsRetryOnTheAffectedKeyUntilAnotherTapSucceeds(): Unit = runBlocking {
+        val app = RuntimeEnvironment.getApplication() as IrRemoteApplication
+        val runtime = app.widgets
+        val key = WidgetShortcut(tvProfile.id, "vol_up")
+        val config = WidgetConfiguration(WidgetKind.STATUS, tvProfile.id, listOf(key))
+        val entered = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val release = kotlinx.coroutines.CompletableDeferred<Unit>()
+        try {
+            app.transmitterManager.setForceMockMode(true)
+            app.transmitterManager.mockTransmitter.simulateDelayMs = 0
+            app.repository.awaitLoaded()
+            app.repository.saveRemote(tvProfile)
+            runtime.awaitReady()
+            runtime.updateAllWidgets = {}
+            runtime.updateWidgetById = {}
+            runtime.save(26, config)
+            val base = WidgetSnapshot(
+                loaded = true, simulated = true, profiles = listOf(tvProfile),
+                commands = mapOf(tvProfile.id to WidgetCommands.choices(tvProfile))
+            )
+            RuntimeEnvironment.setFontScale(2f)
+            val size = DpSize(152.dp, 240.dp)
+            val initial = base.copy(localeTags = "zh-CN", colorMode = AppColorMode.DARK, fontScale = 2f)
+            renderStatusCompact("burst_initial", size, config, initial, key.buttonId, expectBusy = false)
+            runtime.beforeCommandExecution = { _, _ ->
+                entered.complete(Unit)
+                release.await()
+            }
+            kotlinx.coroutines.withTimeout(5_000) {
+                val active = async(kotlinx.coroutines.Dispatchers.Default) { runtime.perform(26, key) }
+                entered.await()
+                repeat(5) { runtime.perform(26, key) }
+                release.complete(Unit)
+                active.await()
+            }
+            runtime.beforeCommandExecution = null
+            val feedback = requireNotNull(runtime.feedback.value[26])
+            assertEquals(key, feedback.shortcut)
+            assertTrue(feedback.error)
+            for (locale in listOf("en", "zh-CN", "ja", "zh-Hant")) {
+                for (mode in listOf(AppColorMode.LIGHT, AppColorMode.DARK)) {
+                    val state = initial.copy(localeTags = locale, colorMode = mode)
+                    renderStatusCompact("burst_rejected_${locale}_$mode", size, config, state, key.buttonId,
+                        feedback = feedback, expectBusy = true)
+                }
+            }
+            runtime.perform(26, key)
+            assertEquals(null, runtime.feedback.value[26])
+            renderStatusCompact("burst_recovered", size, config, initial, key.buttonId, expectBusy = false)
+        } finally {
+            release.complete(Unit)
+            RuntimeEnvironment.setFontScale(1f)
+            runtime.beforeCommandExecution = null
+            app.transmitterManager.release()
+            app.learnerManager.unregisterReceiver()
+            app.applicationScope.coroutineContext[Job]!!.cancelAndJoin()
+        }
+    }
 
     @Test
     fun compactTwoByOneStatusAlwaysKeepsPrimaryShortcutForAcAndTvAcrossThemesAndDoubleFont() = runBlocking {
@@ -209,7 +271,9 @@ class WidgetConvergenceRoborazziTest {
         configuration: WidgetConfiguration,
         snapshot: WidgetSnapshot,
         expectedPrimaryButtonId: String,
-        overrideFontScale: Float = snapshot.fontScale
+        overrideFontScale: Float = snapshot.fontScale,
+        feedback: WidgetFeedback? = null,
+        expectBusy: Boolean? = null
     ) {
         val controller = Robolectric.buildActivity(Activity::class.java).setup()
         try {
@@ -223,7 +287,7 @@ class WidgetConvergenceRoborazziTest {
             val context = WidgetPreviewComposer.previewContext(activity.createConfigurationContext(resourceConfig))
             val state = snapshot.copy(fontScale = overrideFontScale, configurations = mapOf(-1 to configuration))
             val remoteViews = GlanceRemoteViews().compose(context = context, size = size) {
-                WidgetColorTheme(state) { RemoteWidgetContent(configuration.kind, -1, state, null) }
+                WidgetColorTheme(state) { RemoteWidgetContent(configuration.kind, -1, state, feedback) }
             }.remoteViews
             val parent = FrameLayout(context)
             activity.setContentView(parent, ViewGroup.LayoutParams(size.width.value.toInt(), size.height.value.toInt()))
@@ -261,6 +325,12 @@ class WidgetConvergenceRoborazziTest {
             }
             assertTrue("Compact STATUS widget must not substitute primary key with MoreControls", !hasMoreControlsIcon)
 
+            if (expectBusy != null) {
+                val reason = context.getString(R.string.widget_action_busy)
+                val descriptions = descendants(parent).mapNotNull { it.contentDescription?.toString() }
+                assertEquals(overrideFontScale, context.resources.configuration.fontScale, 0.001f)
+                assertEquals(descriptions.toString(), expectBusy, descriptions.any { reason in it })
+            }
             val allText = descendants(parent).filterIsInstance<TextView>().joinToString(" ") { it.text.toString() }
             assertTrue("No banned U+00B7 separator", !allText.contains("\u00B7"))
 

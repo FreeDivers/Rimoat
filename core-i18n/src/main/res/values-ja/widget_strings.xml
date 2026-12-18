@@ -28,6 +28,7 @@
     <string name="widget_button_unavailable">このボタンは使えません。選び直してください</string>
     <string name="widget_sending">送信中</string>
     <string name="widget_no_modes">利用できるモードがありません</string>
+    <string name="widget_action_busy">送信中のため、今回の操作は見送りました</string>
     <string name="widget_interrupted">操作が中断されました</string>
     <string name="widget_send_failed">送信できませんでした。再試行してください</string>
     <string name="widget_open_list">リモコン一覧を開く</string>
