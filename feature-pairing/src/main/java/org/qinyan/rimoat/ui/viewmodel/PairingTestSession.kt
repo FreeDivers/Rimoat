@@ -192,7 +192,22 @@ class PairingTestSession(
         return initialAcSettingsByRemote[model.remoteId] ?: AcSettings()
     }
 
-    fun testSignal(button: RemoteButton) {
+    internal suspend fun previewSweepSignal(model: IrRemoteModel, button: RemoteButton): SweepSignal? {
+        val route = transmitterManager.currentTransmitterTypeAfterCheck()
+        if (button.acAction == null) return sweepSignal(button, testPressCounts["$route:${button.id}"] ?: 0)
+        val simulated = if (usesDefaultTransmitter) route == TransmitterType.MOCK else transmitterManager.forceMockMode.value
+        val base = resolveAcTrialBase(model, simulated, acTrialSessionId)
+        val step = irDbRepository.prepareAcTrialStep(model, button, base) as? AcTrialStepResult.Ready ?: return null
+        return sweepFrames(step.signals)
+    }
+
+    fun testSignal(button: RemoteButton) = sendTrial(button)
+
+    internal fun sendTrial(
+        button: RemoteButton,
+        beforeSend: ((SweepSignal?) -> Boolean)? = null,
+        onSent: ((SweepSignal?, Boolean) -> Unit)? = null
+    ) {
         val snapshot = uiState.value
         if (snapshot.isSendingTest || snapshot.isLoading || snapshot.step != AddRemoteStep.WIZARD) return
         val currentModel = snapshot.currentRemote ?: return
@@ -289,10 +304,20 @@ class PairingTestSession(
                     return@launch
                 }
 
+                val sweepKey = if (beforeSend == null) null else if (acStep == null) {
+                    sweepSignal(button, index)
+                } else {
+                    sweepFrames(signals)
+                }
+                if (beforeSend?.invoke(sweepKey) == false) {
+                    uiState.update { it.copy(testedButton = null, canConfirmTest = false) }
+                    return@launch
+                }
                 val receipt = (transmitOnRoute?.invoke(signals, feedbackOwner, selectedRoute)
                     ?: transmitSignals(signals, feedbackOwner)).getOrThrow()
 
                 if (epoch == testEpoch && sessionId == acTrialSessionId && uiState.value.currentRemote?.remoteId == modelId) {
+                    onSent?.invoke(sweepKey, receipt.simulated)
                     testPressCounts[countKey] = (index + 1) and 1
                     if (acStep != null) {
                         val entryKey = AcTrialKey(modelId, receipt.simulated)

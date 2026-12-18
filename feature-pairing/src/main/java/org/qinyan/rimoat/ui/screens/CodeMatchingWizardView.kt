@@ -175,6 +175,7 @@ fun CodeMatchingWizardView(
     onUndoFeedback: (() -> Unit)? = null,
     onToggleAutoSweep: (() -> Unit)? = null,
     onStopAutoSweep: () -> Unit = {},
+    onPreviousSweepGroup: (() -> Unit)? = null,
     onDismissAllNoResponse: () -> Unit = {},
     onRestartMatching: () -> Unit = {},
     showActions: Boolean = true
@@ -222,7 +223,7 @@ fun CodeMatchingWizardView(
     }
     val stageHintMessage: Pair<String, String>? = when {
         state.isAutoSweeping -> {
-            val sweptLabel = (state.testedButton ?: autoSweepKey)?.let { localizedButtonLabel(it, context) }
+            val sweptLabel = (state.nextSweepKey ?: state.testedButton ?: autoSweepKey)?.let { localizedButtonLabel(it, context) }
             sweptLabel?.let {
                 "pairing_auto_sweep_hint" to stringResource(R.string.pairing_auto_sweep_hint, it)
             }
@@ -391,7 +392,7 @@ fun CodeMatchingWizardView(
                 ) {
                     if (canShowAutoSweep) {
                         val sweepEnabled = !state.isSaving &&
-                            (state.isAutoSweeping || (!busy && autoSweepKey != null))
+                            (state.isAutoSweeping || (!state.autoSweepComplete && !busy && autoSweepKey != null))
                         ToggleButton(
                             checked = state.isAutoSweeping,
                             onCheckedChange = {
@@ -412,11 +413,28 @@ fun CodeMatchingWizardView(
                             Spacer(Modifier.width(6.dp))
                             Text(
                                 text = stringResource(
-                                    if (state.isAutoSweeping) R.string.pairing_action_stop_auto_sweep
-                                    else R.string.pairing_action_auto_sweep
+                                    when {
+                                        state.isAutoSweeping -> R.string.pairing_action_stop_auto_sweep
+                                        state.autoSweepComplete -> R.string.pairing_sweep_complete
+                                        state.hasSweepHistory -> R.string.pairing_action_resume_sweep
+                                        else -> R.string.pairing_action_auto_sweep
+                                    }
                                 ),
                                 style = MaterialTheme.typography.labelLarge
                             )
+                        }
+                    }
+                    if (state.canReturnToPreviousGroup && onPreviousSweepGroup != null) {
+                        TextButton(
+                            onClick = {
+                                HapticHelper.performSelection(haptic, context)
+                                onPreviousSweepGroup()
+                            },
+                            enabled = !busy && !state.isSaving,
+                            shapes = ButtonDefaults.shapes(),
+                            modifier = Modifier.heightIn(min = 48.dp).testTag("pairing_sweep_previous")
+                        ) {
+                            Text(stringResource(R.string.pairing_action_previous_group))
                         }
                     }
                     if (canShowUndo) {

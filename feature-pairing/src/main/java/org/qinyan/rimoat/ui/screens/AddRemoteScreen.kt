@@ -437,6 +437,7 @@ fun AddRemoteScreen(
                             onUndoFeedback = { viewModel.undoLastFeedback() },
                             onToggleAutoSweep = viewModel::toggleAutoSweep,
                             onStopAutoSweep = viewModel::stopAutoSweep,
+                            onPreviousSweepGroup = viewModel::previousSweepGroup,
                             onDismissAllNoResponse = viewModel::dismissAllNoResponseDialog,
                             onRestartMatching = viewModel::restartMatching,
                             showActions = wide,

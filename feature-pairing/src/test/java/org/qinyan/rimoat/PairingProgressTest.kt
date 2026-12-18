@@ -460,7 +460,8 @@ class PairingProgressTest {
     }
 
     private class FourCandidateCatalog(
-        private val includePartialFifthCandidate: Boolean = false
+        private val includePartialFifthCandidate: Boolean = false,
+        private val powerPulses: List<Int> = emptyList()
     ) : IrCatalog {
         val category = IrCategory(1, "电视", "TV", "tv")
         val brandA = IrBrand(1, "示例甲", "BrandA", "branda", if (includePartialFifthCandidate) 5 else 4)
@@ -498,14 +499,14 @@ class PairingProgressTest {
             )
             if (number == 5) {
                 return listOf(
-                    key(ButtonKey.POWER, 560),
+                    key(ButtonKey.POWER, powerPulses.getOrNull(number - 1) ?: 560),
                     key(ButtonKey.OK, 585)
                 )
             }
             val sourcePulse = (if (number <= 2) 610 else 600) + sourcePulseOffset
             val okPulse = 580 + number
             return listOf(
-                key(ButtonKey.POWER, 560),
+                key(ButtonKey.POWER, powerPulses.getOrNull(number - 1) ?: 560),
                 key(ButtonKey.VOLUME_UP, 570),
                 key(ButtonKey.SOURCE, sourcePulse),
                 key(ButtonKey.OK, okPulse)
@@ -2112,104 +2113,151 @@ class PairingProgressTest {
         } finally { cleanupTestResources(store, managerRef, repoRef, dir) }
     }
 
+    @Test fun sweepSignalIncludesCarrierPressPhaseAndAllAcFrames() {
+        val power = FourCandidateCatalog().buttonsFor("r1").first()
+        val alternate = power.copy(alternateRawPattern = listOf(9000, 4500, 670))
+        assertEquals(sweepSignal(power, 0), sweepSignal(power.copy(id = "other"), 1))
+        assertNotEquals(sweepSignal(power, 0), sweepSignal(power.copy(frequencyHz = 40000), 0))
+        assertNotEquals(sweepSignal(power, 0), sweepSignal(alternate, 0))
+        assertNotEquals(sweepSignal(alternate, 0), sweepSignal(alternate, 1))
+        assertNotEquals(sweepSignal(alternate, 0), sweepSignal(alternate.copy(alternateFrequencyHz = 40000), 0))
+        val first = IrSignal.Raw(38000, intArrayOf(9000, 4500, 560))
+        val second = IrSignal.Raw(38000, intArrayOf(9000, 4500, 570))
+        assertNotEquals(sweepFrames(listOf(first, second)), sweepFrames(listOf(first, first)))
+        assertNotEquals(sweepFrames(listOf(first, second)), sweepFrames(listOf(second, first)))
+        assertNull(sweepFrames(emptyList()))
+        assertNull(sweepSignal(power.copy(frequencyHz = 0), 0))
+    }
+
     @Test fun autoSweepStepsThroughCandidatesStopsAtEndOnConfirmAndOnLifecycleStop() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val dir = Files.createTempDirectory("pairing_auto_sweep_").toFile()
         val context = createTestContext(dir)
         val store = ViewModelStore()
-        var repoRef: RemoteRepository? = null
-        var managerRef: IrTransmitterManager? = null
+        val repo = RemoteRepository(context, backgroundScope)
+        val manager = IrTransmitterManager(context, backgroundScope)
         try {
-            val catalog = FourCandidateCatalog()
-            val repo = RemoteRepository(context, backgroundScope).also { repoRef = it }
-            val manager = IrTransmitterManager(context, backgroundScope).also { managerRef = it }
-            val transmittedIds = mutableListOf<String>()
-            val vm = AddRemoteViewModel(
-                irDbRepository = catalog,
-                remoteRepository = repo,
-                transmitterManager = manager,
-                initialBrand = catalog.brandA,
-                autoSweepIntervalMs = 1_500L
-            ) { _, _ ->
-                transmittedIds += checkNotNull(vmRef?.uiState?.value?.currentRemote?.remoteId)
-                Result.success(TransmissionReceipt(simulated = false))
+            val catalog = FourCandidateCatalog(true, listOf(560, 560, 570, 560, 580))
+            val sent = mutableListOf<Pair<Long, Int>>()
+            var fail = false
+            val vm = AddRemoteViewModel(catalog, repo, manager, initialBrand = catalog.brandA) { signals, _ ->
+                sent += testScheduler.currentTime to (signals.single() as IrSignal.Raw).patternMicros.last()
+                if (fail) Result.failure(IllegalStateException()) else Result.success(TransmissionReceipt(false))
             }.also { store.put("auto_sweep", it) }
-            vmRef = vm
-
             awaitUiState(vm) { it.step == AddRemoteStep.WIZARD && !it.isLoading }
-            assertFalse(vm.uiState.value.isAutoSweeping)
-
-            // 1. Toggle auto-sweep on -> emits r1, waits 1.5s -> r2 -> r3 -> r4 (end of candidates) and stops cleanly.
-            vm.toggleAutoSweep()
+            val started = testScheduler.currentTime
+            fun advance(ms: Long) {
+                advanceTimeBy(ms)
+                runCurrent()
+            }
+            vm.startAutoSweep()
             runCurrent()
             assertTrue(vm.uiState.value.isAutoSweeping)
-            assertEquals(listOf("r1"), transmittedIds)
+            assertFalse(vm.uiState.value.canReturnToPreviousGroup)
             assertEquals("r1_POWER", vm.uiState.value.testedButton?.id)
+            assertEquals("r3_POWER", vm.uiState.value.nextSweepKey?.id)
             assertTrue(vm.uiState.value.canConfirmTest)
-
-            advanceTimeBy(1_500L)
+            vm.previousSweepGroup()
+            advance(1_499)
+            assertEquals(listOf(started to 560), sent)
+            advance(1)
+            assertEquals(listOf(started to 560, started + 1_500 to 570), sent)
+            assertEquals("r3_POWER", vm.uiState.value.testedButton?.id)
+            assertEquals("r5_POWER", vm.uiState.value.nextSweepKey?.id)
+            vm.stopAutoSweep()
+            vm.startAutoSweep()
+            vm.stopAutoSweep()
+            advance(5_000)
+            assertEquals(2, sent.size)
+            assertTrue(vm.uiState.value.canReturnToPreviousGroup)
+            vm.previousSweepGroup()
             runCurrent()
-            assertEquals("r2", vm.uiState.value.currentRemote?.remoteId)
-            assertEquals(listOf("r1", "r2"), transmittedIds)
-
-            advanceTimeBy(1_500L)
-            runCurrent()
-            assertEquals("r3", vm.uiState.value.currentRemote?.remoteId)
-            assertEquals(listOf("r1", "r2", "r3"), transmittedIds)
-
-            advanceTimeBy(1_500L)
-            runCurrent()
-            assertEquals("r4", vm.uiState.value.currentRemote?.remoteId)
-            assertEquals(listOf("r1", "r2", "r3", "r4"), transmittedIds)
-            // Reached end of candidates: auto-sweep stops automatically without wrapping and keeps confirmation ready.
             assertFalse(vm.uiState.value.isAutoSweeping)
+            assertFalse(vm.uiState.value.canReturnToPreviousGroup)
+            assertEquals("r1_POWER", vm.uiState.value.focusedKeyId)
             assertTrue(vm.uiState.value.canConfirmTest)
-            assertEquals("r4_POWER", vm.uiState.value.testedButton?.id)
-            advanceTimeBy(5_000L)
-            runCurrent()
-            assertEquals(4, transmittedIds.size)
-
-            // 2. Confirming "Responded" mid-sweep stops auto-sweep immediately and keeps candidate verified.
-            vm.selectModel(0)
-            awaitUiState(vm) { it.currentRemote?.remoteId == "r1" && !it.isLoading }
-            vm.toggleAutoSweep()
-            runCurrent()
-            assertTrue(vm.uiState.value.isAutoSweeping)
-            assertEquals(5, transmittedIds.size)
+            assertFalse(vm.uiState.value.canUndoFeedback)
             vm.confirmTest(true)
             runCurrent()
+            assertTrue("r1_POWER" in vm.uiState.value.verifiedFunctions)
+            assertEquals(setOf("r1", "r2", "r4"), vm.uiState.value.activeCandidateIds)
+            assertTrue(vm.undoLastFeedback())
+            runCurrent()
+            assertTrue(vm.uiState.value.verifiedFunctions.isEmpty())
+            assertEquals(5, vm.uiState.value.activeCandidateIndices().size)
+            assertEquals(2, sent.size)
+            vm.startAutoSweep()
+            advance(1_500)
+            assertEquals(listOf(560, 570, 580), sent.map { it.second })
+            assertEquals("r5_POWER", vm.uiState.value.testedButton?.id)
+            assertFalse(vm.uiState.value.isAutoSweeping)
+            assertTrue(vm.uiState.value.autoSweepComplete)
+            vm.startAutoSweep()
+            advance(5_000)
+            assertEquals(3, sent.size)
+            vm.previousSweepGroup()
+            runCurrent()
+            assertEquals("r3_POWER", vm.uiState.value.testedButton?.id)
+            vm.testSignal(checkNotNull(vm.uiState.value.testedButton))
+            runCurrent()
+            assertEquals(listOf(560, 570, 580, 570), sent.map { it.second })
+
+            vm.selectModel(0)
+            runCurrent()
+            vm.startAutoSweep()
+            runCurrent()
+            assertTrue(vm.uiState.value.isAutoSweeping)
+            vm.confirmTest(true)
+            advance(5_000)
             assertFalse(vm.uiState.value.isAutoSweeping)
             assertTrue("r1_POWER" in vm.uiState.value.verifiedFunctions)
-            advanceTimeBy(5_000L)
-            runCurrent()
-            assertEquals(5, transmittedIds.size)
-
-            // 3. Stopping via onScreenStopped() or handleBack() stops auto-sweep immediately.
-            vm.toggleAutoSweep()
-            runCurrent()
+            assertEquals(5, sent.size)
+            assertTrue(vm.undoLastFeedback())
+            vm.startAutoSweep()
+            advance(1_499)
+            assertEquals(5, sent.size)
+            advance(1)
             assertTrue(vm.uiState.value.isAutoSweeping)
             vm.onScreenStopped()
-            runCurrent()
+            advance(5_000)
             assertFalse(vm.uiState.value.isAutoSweeping)
-            val countAfterStop = transmittedIds.size
-            advanceTimeBy(5_000L)
+            assertEquals(6, sent.size)
+            vm.selectModel(0)
             runCurrent()
-            assertEquals(countAfterStop, transmittedIds.size)
-
-            vm.toggleAutoSweep()
+            vm.startAutoSweep()
             runCurrent()
-            assertTrue(vm.uiState.value.isAutoSweeping)
             assertTrue(vm.handleBack())
-            runCurrent()
             assertFalse(vm.uiState.value.isAutoSweeping)
             assertEquals(AddRemoteStep.WIZARD, vm.uiState.value.step)
+            advance(5_000)
+            assertEquals(7, sent.size)
+            fail = true
+            vm.startAutoSweep()
+            advance(5_000)
+            assertEquals(8, sent.size)
+            assertFalse(vm.uiState.value.isAutoSweeping)
+            assertFalse(vm.uiState.value.canConfirmTest)
+
+            fail = false
+            vm.selectModel(0)
+            vm.startAutoSweep()
+            runCurrent()
+            assertTrue(vm.uiState.value.isAutoSweeping)
+            vm.startCaptureMatch()
+            advance(3_000)
+            assertFalse(vm.uiState.value.isAutoSweeping)
+            assertEquals(9, sent.size)
+            vm.startAutoSweep()
+            runCurrent()
+            vm.proceedToConfirm()
+            advance(3_000)
+            assertEquals(AddRemoteStep.CONFIRM, vm.uiState.value.step)
+            assertFalse(vm.uiState.value.isAutoSweeping)
+            assertEquals(9, sent.size)
         } finally {
-            vmRef = null
-            cleanupTestResources(store, managerRef, repoRef, dir)
+            cleanupTestResources(store, manager, repo, dir)
         }
     }
-
-    private var vmRef: AddRemoteViewModel? = null
 
     @Test fun largeBrandOpensFirstCandidateImmediatelyAndIndexesProgressivelyInBackground() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))

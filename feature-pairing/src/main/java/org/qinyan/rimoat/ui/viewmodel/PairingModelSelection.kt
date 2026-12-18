@@ -3,6 +3,7 @@ package org.qinyan.rimoat.ui.viewmodel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -524,6 +525,19 @@ class PairingModelSelection(
         if (index in state.remotes.indices) {
             updateModelIndex(index)
         }
+    }
+
+    /** Prepare in the sweep coroutine so pausing also cancels any pending model change. */
+    internal suspend fun selectSweepCandidate(index: Int) {
+        val state = uiState.value
+        if (state.currentRemoteIndex == index) return
+        val model = state.remotes[index]
+        val data = modelCache.prepare(model, state.remotes, eagerIndex = !state.isCaptureMatchedSession)
+        prepareAcTrial(model, mergeModelPairingButtons(data.primaryTestKey, data.secondaryTestKey, data.allPreviewButtons))
+        kotlin.coroutines.coroutineContext.ensureActive()
+        checkpoint()
+        clearFeedback()
+        applyPreparedModel(index, model, data)
     }
 
     fun skipNoResponse() {

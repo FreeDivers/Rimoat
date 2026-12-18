@@ -625,7 +625,7 @@ class ConfirmRemoteInteractionRoborazziTest {
             compose.onAllNodesWithTag("pairing_auto_advance_hint").assertCountEquals(0)
             compose.onAllNodesWithTag("pairing_undo_feedback_button").assertCountEquals(0)
 
-            // 3. Enable Auto-sweep -> shows active sweep hint and Stop label; tapping again stops immediately.
+            // Pause preserves the pending response and offers to resume with the next signal.
             compose.onNodeWithTag("pairing_auto_sweep_toggle").performClick()
             compose.waitUntil(5_000) {
                 Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
@@ -640,7 +640,8 @@ class ConfirmRemoteInteractionRoborazziTest {
             compose.waitForIdle()
             assertFalse(vm.uiState.value.isAutoSweeping)
             compose.onAllNodesWithTag("pairing_auto_sweep_hint").assertCountEquals(0)
-            compose.onNodeWithText(app.getString(R.string.pairing_action_auto_sweep)).assertIsDisplayed()
+            compose.onNodeWithText(app.getString(R.string.pairing_action_resume_sweep)).assertIsDisplayed()
+            assertTrue(vm.uiState.value.canConfirmTest)
         } finally {
             compose.runOnIdle { store.clear() }
             transmitter.release()
