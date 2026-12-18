@@ -1855,6 +1855,157 @@ class PairingProgressTest {
         }
     }
 
+    @Test fun additionalKeyKeepsScopeFeedbackAndHistoryAcrossInterruptions() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val dir = Files.createTempDirectory("capture_keys").toFile()
+        val context = createTestContext(dir)
+        val store = ViewModelStore()
+        val repo = RemoteRepository(context, backgroundScope)
+        val manager = IrTransmitterManager(context, backgroundScope)
+        val blocked = CompletableDeferred<Unit>()
+        val entered = CompletableDeferred<Unit>()
+        try {
+            fun frame(code: Int) = IrSignal.Raw(38000, intArrayOf(9000, 4500, 560, code, 560), CaptureSource.HARDWARE)
+            val power = frame(560)
+            val volume = frame(1690)
+            var response = Result.success(power)
+            val listening = CompletableDeferred<Unit>()
+            var waitForDisconnect = false
+            val receiver = object : org.qinyan.rimoat.hardware.learning.IrLearner {
+                override val type = org.qinyan.rimoat.hardware.learning.LearnerType.USB_TIQIAA
+                override val isAvailable = kotlinx.coroutines.flow.MutableStateFlow(true)
+                override val state = kotlinx.coroutines.flow.MutableStateFlow<org.qinyan.rimoat.hardware.learning.LearningState>(
+                    org.qinyan.rimoat.hardware.learning.LearningState.Idle
+                )
+                override suspend fun startLearning(timeoutSeconds: Int): Result<IrSignal.Raw> {
+                    if (waitForDisconnect) {
+                        listening.complete(Unit)
+                        awaitCancellation()
+                    }
+                    return response
+                }
+                override fun cancel() = Unit
+            }
+            val learner = org.qinyan.rimoat.hardware.learning.IrLearnerManager(null, backgroundScope) { receiver }
+            val base = Catalog()
+            val models = base.getRemotesForBrand(1, 1) + base.getRemotesForBrand(1, 2).first()
+            val target = models.last()
+            val scopes = mutableListOf<Pair<Int?, Int?>>()
+            var hold = true
+            val catalog = object : IrCatalog by base {
+                override suspend fun matchCapturedSignal(
+                    signal: IrSignal.Raw, categoryId: Int?, brandIdx: Int?, limit: Int
+                ) = models.map { IrSignalMatchCandidate(it, 1f, "Power", 800) }
+                override suspend fun captureKeySignals(remoteIds: Set<String>) = models.associate { model ->
+                    model.remoteId to buildMap {
+                        put(800, setOf("power"))
+                        put(804, setOf("shared"))
+                        if (model != models[1]) put(807, setOf(model.brandIdx.toString()))
+                        put(809, setOf(model.remoteId))
+                    }
+                }
+                override suspend fun matchCaptureKey(
+                    signal: IrSignal.Raw, keyType: Int, candidates: List<IrSignalMatchCandidate>,
+                    categoryId: Int?, brandIdx: Int?
+                ): List<IrSignalMatchCandidate> {
+                    scopes += categoryId to brandIdx
+                    assertEquals(809, keyType)
+                    assertEquals(models, candidates.map { it.model })
+                    if (signal == volume && hold) {
+                        entered.complete(Unit)
+                        withContext(NonCancellable) { blocked.await() }
+                    }
+                    return when (signal) {
+                        volume -> listOf(IrSignalMatchCandidate(target, 1f, "Volume", 809))
+                        frame(1234) -> listOf(IrSignalMatchCandidate(models.first(), 1f, "Mute", 804))
+                        else -> emptyList()
+                    }
+                }
+            }
+            val handle = SavedStateHandle()
+            fun create() = AddRemoteViewModel(catalog, repo, manager, handle, learnerManager = learner) { _, _ ->
+                Result.success(TransmissionReceipt(simulated = false))
+            }.also { store.put("capture", it) }
+            val vm = create()
+            awaitUiState(vm) { !it.isLoading && learner.isAvailable.value && learner.learnerType.value == receiver.type }
+            vm.startCaptureMatch()
+            awaitUiState(vm) { it.isCaptureMatchedSession }
+            val first = requireNotNull(vm.uiState.value.captureSession)
+            assertEquals(listOf(809, 807), first.suggestedKeyTypes)
+            val ac = CaptureSession(first.query, first.matches.map {
+                it.copy(model = it.model.copy(categoryId = 2), acProtocolId = 628)
+            })
+            assertTrue(catalog.suggestKeys(ac).suggestedKeyTypes.isEmpty())
+            assertNull(catalog.refine(ac, CapturedKey(809, volume, target.remoteId)))
+            vm.selectModel(target.remoteId)
+            awaitUiState(vm) { it.currentRemote == target }
+            vm.updateCustomName("My TV")
+            pressAndWait(vm, base.button(target.remoteId))
+            vm.confirmTest(true)
+            val observations = vm.uiState.value.observations
+            assertEquals(1, vm.uiState.value.verifiedCount)
+            suspend fun rejected(result: Result<IrSignal.Raw>, check: (CaptureMatchState) -> Boolean) {
+                response = result
+                vm.captureAdditionalKey(809)
+                awaitUiState(vm) { check(it.captureMatchState) }
+                vm.dismissCaptureMatch()
+                assertEquals(first, vm.uiState.value.captureSession)
+                assertEquals(observations, vm.uiState.value.observations)
+            }
+            for (signal in listOf(power, frame(1234), frame(900))) {
+                rejected(Result.success(signal)) { it == CaptureMatchState.NoMatch }
+            }
+            rejected(Result.failure(org.qinyan.rimoat.hardware.learning.LearningTimeoutException())) {
+                it == CaptureMatchState.Timeout
+            }
+            rejected(Result.success(volume.copy(captureSource = CaptureSource.DEMO))) { it is CaptureMatchState.Error }
+            response = Result.success(volume)
+            vm.captureAdditionalKey(809)
+            entered.await()
+            vm.cancelCaptureMatch()
+            hold = false
+            blocked.complete(Unit)
+            runCurrent()
+            assertEquals(first, vm.uiState.value.captureSession)
+            waitForDisconnect = true
+            vm.captureAdditionalKey(809)
+            listening.await()
+            receiver.isAvailable.value = false
+            awaitUiState(vm) { it.captureMatchState is CaptureMatchState.Error }
+            assertEquals(first, vm.uiState.value.captureSession)
+            vm.dismissCaptureMatch()
+            waitForDisconnect = false
+            receiver.isAvailable.value = true
+            awaitUiState(vm) { learner.isAvailable.value && learner.learnerType.value == receiver.type }
+            vm.captureAdditionalKey(809)
+            awaitUiState(vm) { it.remotes == listOf(target) }
+            assertEquals(observations, vm.uiState.value.observations)
+            assertEquals(1, vm.uiState.value.captureSession!!.query.additionalKeys.size)
+            vm.captureAdditionalKey(809)
+            runCurrent()
+            assertEquals(1, vm.uiState.value.captureSession!!.query.additionalKeys.size)
+            vm.onScreenStopped()
+            receiver.isAvailable.value = false
+            val restored = create()
+            awaitUiState(restored) { it.remotes == listOf(target) && !it.isLoading }
+            assertEquals("My TV", restored.uiState.value.customRemoteName)
+            assertEquals(observations, restored.uiState.value.observations)
+            restored.undoCaptureKey()
+            awaitUiState(restored) { it.remotes == models && !it.isLoading }
+            assertEquals(target, restored.uiState.value.currentRemote)
+            assertEquals(first, restored.uiState.value.captureSession)
+            assertEquals(observations, restored.uiState.value.observations)
+            assertTrue(scopes.isNotEmpty() && scopes.all { it == (null to null) })
+            restored.skipCaptureSuggestion()
+            assertTrue(restored.uiState.value.captureSession!!.query.skipped)
+            restored.proceedToConfirm()
+            assertEquals(AddRemoteStep.CONFIRM, restored.uiState.value.step)
+        } finally {
+            blocked.complete(Unit)
+            cleanupTestResources(store, manager, repo, dir)
+        }
+    }
+
     @Test fun captureRestoresCompleteHitsByIdAndIgnoresCancelledSearchResults() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val dir = Files.createTempDirectory("pairing_capture_restore_").toFile()

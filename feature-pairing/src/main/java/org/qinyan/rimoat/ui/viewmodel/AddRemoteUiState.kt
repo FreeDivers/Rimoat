@@ -45,9 +45,18 @@ data class PairingAutoAdvanceNotice(
 data class CaptureSession(
     val query: CaptureQuery,
     val matches: List<IrSignalMatchCandidate>,
-    val brandsById: Map<Int, IrBrand> = emptyMap()
+    val brandsById: Map<Int, IrBrand> = emptyMap(),
+    val suggestedKeyTypes: List<Int> = emptyList(),
+    val previous: CaptureSession? = null
 ) {
     val models = matches.map { it.model }
+
+    // An unlabelled first press can correspond to different functions across brands.
+    fun suggestionsFor(remoteId: String?): List<Int> {
+        val first = generateSequence(this) { it.previous }.last()
+        val matched = first.matches.firstOrNull { it.model.remoteId == remoteId }?.matchedKeyType
+        return suggestedKeyTypes.filterNot { it == matched }
+    }
 
     fun brandFor(model: IrRemoteModel): IrBrand = brandsById[model.brandIdx] ?: model.toCatalogBrand()
 
@@ -156,6 +165,7 @@ data class AddRemoteUiState(
     val acTrialState: AcTrialDisplayState? = null,
     val captureMatchState: CaptureMatchState = CaptureMatchState.Idle,
     val captureSession: CaptureSession? = null,
+    val requestedCaptureKey: Int? = null,
     val focusedKeyId: String? = null,
     val showAllNoResponseDialog: Boolean = false,
     val isAutoSweeping: Boolean = false,

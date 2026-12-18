@@ -12,7 +12,16 @@ data class CaptureQuery(
     val signal: IrSignal.Raw,
     val categoryId: Int?,
     val brandIdx: Int?,
-    val returnStep: AddRemoteStep
+    val returnStep: AddRemoteStep,
+    val additionalKeys: List<CapturedKey> = emptyList(),
+    val skipped: Boolean = false
+)
+
+@Serializable
+data class CapturedKey(
+    val keyType: Int,
+    val signal: IrSignal.Raw,
+    val previousRemoteId: String
 )
 
 /** Preserve navigation and completed test observations, never a pending transmission or confirmation action. */

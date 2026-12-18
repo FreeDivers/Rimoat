@@ -33,4 +33,10 @@
     <string name="pairing_action_previous_group">上一组</string>
     <string name="pairing_sweep_complete">已试完</string>
     <string name="pairing_auto_sweep_hint">接下来试「%1$s」，有反应就暂停。</string>
+    <string name="pairing_capture_add">再识别「%1$s」</string>
+    <string name="pairing_capture_change">换个键</string>
+    <string name="pairing_capture_skip">跳过</string>
+    <string name="pairing_capture_undo">撤销上次补录</string>
+    <string name="pairing_capture_press">把原遥控器对准接收器，按一下「%1$s」。</string>
+    <string name="pairing_capture_mismatch">「%1$s」没匹配上，可以再按一次，或返回上一步选方案。</string>
 </resources>

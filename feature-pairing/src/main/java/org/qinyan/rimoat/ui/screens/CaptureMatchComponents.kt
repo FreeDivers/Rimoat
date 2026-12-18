@@ -32,6 +32,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ContainedLoadingIndicator
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -39,7 +40,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ToggleButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -57,6 +62,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import org.qinyan.rimoat.i18n.R
 import org.qinyan.rimoat.i18n.asString
+import org.qinyan.rimoat.i18n.labelRes
+import org.qinyan.rimoat.ui.motion.ExpandSection
+import org.qinyan.rimoat.ui.viewmodel.CaptureSession
+import org.qinyan.rimoat.ui.viewmodel.captureFunctions
 import org.qinyan.rimoat.ui.HapticHelper
 import org.qinyan.rimoat.ui.components.expressiveToggleButtonColors
 import org.qinyan.rimoat.ui.components.rememberExpressiveShape
@@ -205,18 +214,82 @@ internal fun CaptureMatchEntryCard(
 }
 
 @Composable
+internal fun CaptureFollowUp(
+    session: CaptureSession,
+    remoteId: String?,
+    enabled: Boolean,
+    receiverReady: Boolean,
+    onCapture: (Int) -> Unit,
+    onSkip: () -> Unit,
+    onUndo: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val types = remember(session, remoteId) { session.suggestionsFor(remoteId) }
+    val suggest = receiverReady && types.isNotEmpty() && !session.query.skipped
+    val haptic = LocalHapticFeedback.current
+    val context = LocalContext.current
+    var index by rememberSaveable(session.query.signal, session.query.additionalKeys.size, remoteId) { mutableIntStateOf(0) }
+    ExpandSection(visible = suggest || session.previous != null, modifier = modifier) {
+        FlowRow(
+            modifier = Modifier.fillMaxWidth().padding(bottom = Spacing.small),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.small, Alignment.CenterHorizontally),
+            verticalArrangement = Arrangement.spacedBy(Spacing.small)
+        ) {
+            if (suggest) {
+                val type = types.getOrElse(index) { types.first() }
+                val label = stringResource(captureFunctions.getValue(type).labelRes)
+                FilledTonalButton(
+                    onClick = { HapticHelper.performSelection(haptic, context); onCapture(type) },
+                    enabled = enabled,
+                    shapes = ButtonDefaults.shapes(),
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("pairing_capture_add")
+                ) {
+                    Text(stringResource(R.string.pairing_capture_add, label), textAlign = TextAlign.Center)
+                }
+                if (types.size > 1) {
+                    TextButton(
+                        onClick = {
+                            HapticHelper.performSelection(haptic, context)
+                            index = (index + 1) % types.size
+                        },
+                        enabled = enabled,
+                        shapes = ButtonDefaults.shapes(),
+                        modifier = Modifier.heightIn(min = 48.dp).testTag("pairing_capture_change")
+                    ) { Text(stringResource(R.string.pairing_capture_change)) }
+                }
+                TextButton(
+                    onClick = { HapticHelper.performSelection(haptic, context); onSkip() },
+                    enabled = enabled,
+                    shapes = ButtonDefaults.shapes(),
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("pairing_capture_skip")
+                ) { Text(stringResource(R.string.pairing_capture_skip)) }
+            }
+            if (session.previous != null) {
+                TextButton(
+                    onClick = { HapticHelper.performSelection(haptic, context); onUndo() },
+                    enabled = enabled,
+                    shapes = ButtonDefaults.shapes(),
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("pairing_capture_undo")
+                ) { Text(stringResource(R.string.pairing_capture_undo)) }
+            }
+        }
+    }
+}
+
+@Composable
 @androidx.annotation.VisibleForTesting
 fun CaptureMatchDialog(
     state: CaptureMatchState,
     onRetry: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    requestedKey: Int? = null
 ) {
+    val keyLabel = requestedKey?.let { captureFunctions[it] }?.let { stringResource(it.labelRes) }
     val canRetry = state is CaptureMatchState.NoMatch ||
         state is CaptureMatchState.Timeout ||
         state is CaptureMatchState.Error
-    val isSearching = state is CaptureMatchState.Searching
     MotionAlertDialog(
-        onDismissRequest = { if (!isSearching) onDismiss() },
+        onDismissRequest = onDismiss,
         modifier = Modifier
             .safeDrawingPadding()
             .testTag("pairing_capture_match_dialog"),
@@ -252,7 +325,8 @@ fun CaptureMatchDialog(
                                     totalSeconds = current.totalSeconds
                                 )
                                 Text(
-                                    text = stringResource(R.string.pairing_capture_match_listening_hint),
+                                    text = if (keyLabel == null) stringResource(R.string.pairing_capture_match_listening_hint)
+                                    else stringResource(R.string.pairing_capture_press, keyLabel),
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     textAlign = TextAlign.Center,
@@ -272,7 +346,8 @@ fun CaptureMatchDialog(
                             }
                             CaptureMatchState.NoMatch -> {
                                 Text(
-                                    text = stringResource(R.string.pairing_capture_match_no_match),
+                                    text = if (keyLabel == null) stringResource(R.string.pairing_capture_match_no_match)
+                                    else stringResource(R.string.pairing_capture_mismatch, keyLabel),
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     textAlign = TextAlign.Center,
@@ -318,7 +393,6 @@ fun CaptureMatchDialog(
             } else {
                 TextButton(
                     onClick = onDismiss,
-                    enabled = !isSearching,
                     shapes = ButtonDefaults.shapes(),
                     modifier = Modifier
                         .heightIn(min = 48.dp)

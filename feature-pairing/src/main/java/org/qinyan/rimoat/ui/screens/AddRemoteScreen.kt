@@ -441,6 +441,20 @@ fun AddRemoteScreen(
                             onDismissAllNoResponse = viewModel::dismissAllNoResponseDialog,
                             onRestartMatching = viewModel::restartMatching,
                             showActions = wide,
+                            captureActions = {
+                                stepState.captureSession?.let { session ->
+                                    CaptureFollowUp(
+                                        session = session,
+                                        remoteId = stepState.currentRemote?.remoteId,
+                                        enabled = !blocked && !stepState.isLoading && !stepState.isAutoSweeping &&
+                                            !stepState.canConfirmTest && stepState.captureMatchState == CaptureMatchState.Idle,
+                                        receiverReady = hasPhysicalReceiver,
+                                        onCapture = { viewModel.captureAdditionalKey(it, activeLearnerManager) },
+                                        onSkip = viewModel::skipCaptureSuggestion,
+                                        onUndo = viewModel::undoCaptureKey
+                                    )
+                                }
+                            },
                             onMatched = {
                                 HapticHelper.performRemoteClick(haptic, context)
                                 viewModel.proceedToConfirm()
@@ -482,9 +496,10 @@ fun AddRemoteScreen(
     if (uiState.captureMatchState != CaptureMatchState.Idle && screenActive) {
         CaptureMatchDialog(
             state = uiState.captureMatchState,
+            requestedKey = uiState.requestedCaptureKey,
             onRetry = {
                 HapticHelper.performSelection(haptic, context)
-                viewModel.startCaptureMatch(activeLearnerManager)
+                viewModel.retryCaptureMatch(activeLearnerManager)
             },
             onDismiss = {
                 HapticHelper.performSelection(haptic, context)

@@ -33,4 +33,10 @@
     <string name="pairing_action_previous_group">前のグループ</string>
     <string name="pairing_sweep_complete">テスト完了</string>
     <string name="pairing_auto_sweep_hint">次は「%1$s」です。反応したら一時停止してください。</string>
+    <string name="pairing_capture_add">次に「%1$s」を受信</string>
+    <string name="pairing_capture_change">別のキー</string>
+    <string name="pairing_capture_skip">スキップ</string>
+    <string name="pairing_capture_undo">前の受信結果に戻す</string>
+    <string name="pairing_capture_press">元のリモコンを受信機に向けて「%1$s」を一度押してください。</string>
+    <string name="pairing_capture_mismatch">「%1$s」に一致する候補が見つかりません。もう一度押すか、前の候補に戻ってください。</string>
 </resources>

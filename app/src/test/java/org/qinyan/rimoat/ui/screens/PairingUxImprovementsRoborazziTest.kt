@@ -316,6 +316,122 @@ class PairingUxImprovementsRoborazziTest {
     }
 
     @Test
+    @Config(qualifiers = "zh-rCN-w320dp-h891dp-port-mdpi")
+    fun captureAnotherKeyRecoverAndSaveAtDoubleFontScale() {
+        RuntimeEnvironment.setFontScale(2f)
+        AppStrings.initialize(app)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val store = ViewModelStore()
+        val catalog = IrDatabaseRepository(app)
+        val targetId = "R_tv_58_80_66"
+        val brand = runBlocking { catalog.getBrandsForCategory(1).single { it.brandIdx == 58 } }
+        val target = runBlocking { catalog.getRemotesForBrand(1, 58).single { it.remoteId == targetId } }
+        val buttons = runBlocking { catalog.buildRemoteProfile(target).buttons }
+        fun signal(type: Int) = buttons.single { it.sourceKeyType == type }.let {
+            IrSignal.Raw(it.frequencyHz, it.rawPattern.toIntArray(), CaptureSource.HARDWARE)
+        }
+        val inputs = kotlinx.coroutines.channels.Channel<IrSignal.Raw>(kotlinx.coroutines.channels.Channel.UNLIMITED)
+        val receiver = object : IrLearner {
+            override val type = LearnerType.USB_TIQIAA
+            override val isAvailable = MutableStateFlow(true)
+            override val state = MutableStateFlow<LearningState>(LearningState.Idle)
+            override suspend fun startLearning(timeoutSeconds: Int) = Result.success(inputs.receive())
+            override fun cancel() = Unit
+        }
+        val learner = IrLearnerManager(null, scope) { receiver }
+        val manager = IrTransmitterManager(app, scope)
+        val repo = RemoteRepository(app, scope)
+        val vm = AddRemoteViewModel(catalog, repo, manager, initialBrand = brand, initialCategoryId = 1,
+            learnerManager = learner) { _, _ -> error("Capture and save must not transmit") }
+            .also { store.put("multikey", it) }
+        var saved: RemoteProfile? = null
+        fun awaitState(done: () -> Boolean) {
+            compose.waitUntil(60_000) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                done() && !vm.uiState.value.isLoading
+            }
+            compose.waitForIdle()
+        }
+        fun capture(name: String, dialog: Boolean = false) {
+            val root = if (dialog) compose.onNode(isDialog()) else compose.onRoot()
+            root.captureRoboImage("src/test/screenshots/pairing_multikey_$name.webp", roborazziOptions = screenshotOptions)
+        }
+        fun touchAction(tag: String) {
+            val node = compose.onNodeWithTag(tag).performScrollTo().assertIsDisplayed().assertIsEnabled()
+            node.performTouchInput { click() }
+            compose.waitForIdle()
+        }
+        try {
+            compose.setContent {
+                IrRemoteTheme(darkTheme = true, dynamicColor = false) {
+                    AddRemoteScreen(viewModel = vm, onBack = {}, onRemoteCreated = { saved = it })
+                }
+            }
+            awaitState { vm.uiState.value.step == AddRemoteStep.WIZARD && learner.isAvailable.value &&
+                learner.learnerType.value == receiver.type }
+            compose.onNodeWithContentDescription(app.getString(R.string.pairing_capture_match_title)).performClick()
+            inputs.trySend(signal(800)).getOrThrow()
+            awaitState { vm.uiState.value.captureSession != null }
+            val first = requireNotNull(vm.uiState.value.captureSession)
+            assertTrue(first.models.size >= 44)
+            val volume = first.suggestedKeyTypes.indexOf(809)
+            assertTrue(volume >= 0)
+            val action = compose.onNodeWithTag("pairing_capture_add").performScrollTo().assertIsDisplayed()
+            assertEquals(2f, action.fetchSemanticsNode().layoutInfo.density.fontScale, 0f)
+            capture("suggested")
+            repeat(volume) { touchAction("pairing_capture_change") }
+            action.assertTextContains(app.getString(R.string.control_volume_up), substring = true)
+            touchAction("pairing_capture_add")
+            awaitState { vm.uiState.value.captureMatchState is CaptureMatchState.Listening }
+            val dialog = compose.onNode(isDialog())
+            assertEquals(2f, dialog.fetchSemanticsNode().layoutInfo.density.fontScale, 0f)
+            action.assertIsNotEnabled()
+            compose.onNode(hasText(app.getString(R.string.control_volume_up), substring = true) and hasAnyAncestor(isDialog()))
+                .performScrollTo().assertIsDisplayed()
+            capture("listen", dialog = true)
+            inputs.trySend(signal(800)).getOrThrow()
+            awaitState { vm.uiState.value.captureMatchState == CaptureMatchState.NoMatch }
+            assertEquals(first, vm.uiState.value.captureSession)
+            compose.onNodeWithTag("pairing_capture_match_retry").assertIsDisplayed().assertIsEnabled()
+            capture("retry", dialog = true)
+            compose.onNodeWithTag("pairing_capture_match_retry").performClick()
+            inputs.trySend(signal(809)).getOrThrow()
+            awaitState { vm.uiState.value.remotes == listOf(target) }
+            assertEquals(0, vm.uiState.value.verifiedCount)
+            compose.onNodeWithTag("pairing_capture_undo").performScrollTo().assertIsDisplayed()
+            capture("narrowed")
+            touchAction("pairing_capture_undo")
+            awaitState { vm.uiState.value.captureSession == first }
+            capture("restored")
+            touchAction("pairing_capture_skip")
+            compose.onNodeWithTag("pairing_capture_add").assertDoesNotExist()
+            compose.onNodeWithTag("pairing_select_scheme_button").assertIsEnabled().performClick()
+            val index = first.models.indexOf(target)
+            compose.onNodeWithTag("pairing_scheme_list").performScrollToIndex(index)
+            val position = app.getString(R.string.screen_code_position, index + 1, first.models.size)
+            compose.onNode(hasText(position) and hasAnyAncestor(isDialog())).assertIsDisplayed().performClick()
+            awaitState { vm.uiState.value.currentRemote == target }
+            capture("manual")
+            compose.onNodeWithText(app.getString(R.string.screen_use_code)).assertIsEnabled().performClick()
+            awaitState { vm.uiState.value.step == AddRemoteStep.CONFIRM }
+            capture("confirm")
+            compose.onNodeWithText(app.getString(R.string.screen_save)).performScrollTo().performClick()
+            awaitState { saved != null }
+            val read = runBlocking { repo.loadAllRemotes().single { it.id == saved!!.id } }
+            assertEquals(targetId, read.sourceRemoteId)
+            assertTrue(read.verifiedFunctions.isEmpty())
+            assertTrue(read.buttons.none { it.matchConclusion != null })
+        } finally {
+            compose.runOnIdle { store.clear() }
+            inputs.close()
+            manager.release()
+            scope.cancel()
+            repo.close()
+            RuntimeEnvironment.setFontScale(1f)
+        }
+    }
+
+    @Test
     fun captureToMatchFlowWithPhysicalReceiverEntersWizardAndSupportsDarkTheme() {
         AppStrings.initialize(app)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)

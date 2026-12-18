@@ -178,7 +178,8 @@ fun CodeMatchingWizardView(
     onPreviousSweepGroup: (() -> Unit)? = null,
     onDismissAllNoResponse: () -> Unit = {},
     onRestartMatching: () -> Unit = {},
-    showActions: Boolean = true
+    showActions: Boolean = true,
+    captureActions: (@Composable () -> Unit)? = null
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
@@ -521,6 +522,7 @@ fun CodeMatchingWizardView(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
+                    captureActions?.invoke()
                     Surface(
                         shape = RoundedCornerShape(28.dp),
                         color = ExpressiveSurface.card,
