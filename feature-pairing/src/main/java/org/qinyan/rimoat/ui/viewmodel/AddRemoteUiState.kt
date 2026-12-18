@@ -160,6 +160,10 @@ data class AddRemoteUiState(
     val showAllNoResponseDialog: Boolean = false,
     val isAutoSweeping: Boolean = false,
     val autoSweepEmitSeq: Int = 0,
+    val canReturnToPreviousGroup: Boolean = false,
+    val hasSweepHistory: Boolean = false,
+    val autoSweepComplete: Boolean = false,
+    val nextSweepKey: RemoteButton? = null,
     val sessionRevision: Int = 0
 ) {
     val isCaptureMatchedSession: Boolean get() = captureSession != null
@@ -195,9 +199,6 @@ data class AddRemoteUiState(
         val last = active.last()
         return last.takeIf { it != baseIndex }
     }
-
-    fun nextAutoSweepCandidateIndex(baseIndex: Int = currentRemoteIndex): Int? =
-        activeCandidateIndices().firstOrNull { it > baseIndex }
 
     val isConvergedReadyToSave: Boolean
         get() {

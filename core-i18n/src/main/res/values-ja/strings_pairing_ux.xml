@@ -28,6 +28,9 @@
     <string name="pairing_all_unresponsive_message">送信部を機器に近づけて別のボタンを試すか、履歴を消去して最初からやり直せます。</string>
     <string name="pairing_action_continue_trying">手動で続ける</string>
     <string name="pairing_action_auto_sweep">自動テスト</string>
-    <string name="pairing_action_stop_auto_sweep">自動テスト停止</string>
-    <string name="pairing_auto_sweep_hint">「%1$s」を順に送信中です。反応したら停止または「反応あり」を押してください。</string>
+    <string name="pairing_action_stop_auto_sweep">一時停止</string>
+    <string name="pairing_action_resume_sweep">再開</string>
+    <string name="pairing_action_previous_group">前のグループ</string>
+    <string name="pairing_sweep_complete">テスト完了</string>
+    <string name="pairing_auto_sweep_hint">次は「%1$s」です。反応したら一時停止してください。</string>
 </resources>

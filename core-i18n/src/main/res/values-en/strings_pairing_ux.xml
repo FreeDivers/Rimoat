@@ -31,6 +31,9 @@
     <string name="pairing_all_unresponsive_message">Aim closer at the appliance and keep trying other keys, or clear your test history to start over.</string>
     <string name="pairing_action_continue_trying">Keep trying</string>
     <string name="pairing_action_auto_sweep">Auto-sweep</string>
-    <string name="pairing_action_stop_auto_sweep">Stop sweep</string>
-    <string name="pairing_auto_sweep_hint">Sending %1$s across candidates every 1.5s. Tap Responded or stop as soon as it reacts.</string>
+    <string name="pairing_action_stop_auto_sweep">Pause</string>
+    <string name="pairing_action_resume_sweep">Resume</string>
+    <string name="pairing_action_previous_group">Previous group</string>
+    <string name="pairing_sweep_complete">Sweep complete</string>
+    <string name="pairing_auto_sweep_hint">Next key: %1$s. Pause when the device responds.</string>
 </resources>

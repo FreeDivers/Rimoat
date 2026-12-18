@@ -654,6 +654,92 @@ class CodeMatchingSwitchRoborazziTest {
         }
     }
 
+    @Test
+    @Config(qualifiers = "zh-rCN-w320dp-h640dp-port-mdpi")
+    fun narrowSweepPausesAndReturnsToTheEarlierAcTrialWithoutSendingAgain() {
+        RuntimeEnvironment.setFontScale(2f)
+        AppStrings.initialize(app)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val store = ViewModelStore()
+        val (brand, catalog, _) = createAcWizardFixture()
+        val manager = IrTransmitterManager(app, scope)
+        val repo = RemoteRepository(app, scope)
+        val firstSend = CompletableDeferred<Unit>()
+        val sent = mutableListOf<List<IrSignal>>()
+        val vm = AddRemoteViewModel(catalog, repo, manager, initialBrand = brand) { signals, _ ->
+            sent += signals
+            firstSend.await()
+            Result.success(TransmissionReceipt(simulated = false))
+        }.also { store.put("sweep", it) }
+        try {
+            assertEquals(2f, app.resources.configuration.fontScale, 0.01f)
+            compose.setContent {
+                IrRemoteTheme(darkTheme = true, dynamicColor = false) {
+                    AddRemoteScreen(viewModel = vm, onBack = {}, onRemoteCreated = {})
+                }
+            }
+            val looper = Shadows.shadowOf(Looper.getMainLooper())
+            fun waitForState(condition: () -> Boolean) {
+                compose.waitUntil(5_000) {
+                    looper.idle()
+                    condition()
+                }
+                compose.waitForIdle()
+            }
+            val toggle = compose.onNodeWithTag("pairing_auto_sweep_toggle")
+            val previous = compose.onNodeWithTag("pairing_sweep_previous")
+            waitForState { vm.uiState.value.step == AddRemoteStep.WIZARD && !vm.uiState.value.isLoading }
+            previous.assertDoesNotExist()
+            toggle.assertIsDisplayed().assertIsEnabled().performClick()
+            waitForState { vm.uiState.value.isSendingTest && sent.size == 1 }
+            compose.onNodeWithTag("pairing_auto_sweep_hint").assertIsDisplayed()
+            toggle.assertIsEnabled().performClick()
+            waitForState { !vm.uiState.value.isAutoSweeping }
+            toggle.assertIsNotEnabled()
+            firstSend.complete(Unit)
+            waitForState { vm.uiState.value.canConfirmTest && !vm.uiState.value.isSendingTest }
+            val first = checkNotNull(vm.uiState.value.acTrialState)
+            assertEquals(AcTrialStatus.SENT_UNCONFIRMED, first.status)
+            assertTrue(first.settings.powerOn)
+            previous.assertDoesNotExist()
+            compose.onRoot().captureRoboImage(
+                "src/test/screenshots/code_matching_sweep_paused_narrow_large.webp",
+                roborazziOptions = screenshotOptions
+            )
+            toggle.assertIsEnabled().performClick()
+            looper.idleFor(java.time.Duration.ofMillis(1_500))
+            waitForState { vm.uiState.value.autoSweepComplete }
+            assertEquals(2, sent.size)
+            assertEquals("ac_2", vm.uiState.value.currentRemote?.remoteId)
+            toggle.assertIsNotEnabled()
+            previous.assertIsDisplayed().assertIsEnabled()
+            compose.onRoot().captureRoboImage(
+                "src/test/screenshots/code_matching_sweep_last_narrow_large.webp",
+                roborazziOptions = screenshotOptions
+            )
+            previous.performClick()
+            waitForState { vm.uiState.value.currentRemote?.remoteId == "ac_1" && vm.uiState.value.canConfirmTest }
+            assertEquals(first, vm.uiState.value.acTrialState)
+            assertEquals(2, sent.size)
+            previous.assertDoesNotExist()
+            compose.onNodeWithTag("pairing_answers_group").assertIsDisplayed()
+            compose.onRoot().captureRoboImage(
+                "src/test/screenshots/code_matching_sweep_return_narrow_large.webp",
+                roborazziOptions = screenshotOptions
+            )
+            compose.onNodeWithText(app.getString(R.string.screen_responded)).assertIsDisplayed().performClick()
+            waitForState { vm.uiState.value.acTrialState?.status == AcTrialStatus.CONFIRMED_EFFECTIVE }
+            assertEquals(first.settings, vm.uiState.value.acTrialState?.settings)
+            assertEquals(2, sent.size)
+        } finally {
+            RuntimeEnvironment.setFontScale(1f)
+            compose.runOnIdle { store.clear() }
+            manager.release()
+            scope.cancel()
+            repo.close()
+        }
+    }
+
     private fun createAcWizardFixture(): Triple<IrBrand, IrCatalog, MutableList<Pair<AcSettings, AcAction>>> {
         val category = IrCategory(2, "空调", "Air conditioner", "ac")
         val brand = IrBrand(20, "示例空调", "ExampleAC", "shilikongtiao", 2)
