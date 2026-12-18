@@ -78,7 +78,7 @@
 ## 3. 核心硬件抽象层（统一接口）
 UI 与小组件层不得感知信号发送通道，所有发射统一经 `IrTransmitterManager`（或 `RemoteCommandExecutor`）路由：
 - **接口与信号**：以 `:core-model` 的 `hardware/IrSignal.kt`（`IrSignal.Raw` 微秒脉冲、`IrSignal.Nec` 地址与命令码）和 `:core-ir` 的 `hardware/IrTransmitter.kt`（`IrTransmitter`、`TransmitterType`）为准。
-- **编码转换、授权与接收门控**：`IrSignal.Nec` 发往仅支持脉冲的通道前经 `IrProtocolEncoder` 转为 38000Hz `IrSignal.Raw`；已连接并授权外置 USB/串口设备时优先路由外置（`UsbAttachActivity` 声明 `USB_DEVICE_ATTACHED` 支持持久授权，串口会话按短保活复用），否则回退内置红外或模拟模式。接收学习统一支持内置 OEM、USB 接收头与串口 `UsbSerialIrLearner`（`USB IR Toy v2`/`YS-IRTM`）；首页、搜索、控制页、布局编辑与验证结论共用接收硬件门控与连按原因提示。
+- **编码转换、授权与接收门控**：`IrSignal.Nec` 发往仅支持脉冲的通道前经 `IrProtocolEncoder` 转为 38000Hz `IrSignal.Raw`；已连接并授权外置 USB/串口设备时优先路由外置（`UsbAttachActivity` 声明 `USB_DEVICE_ATTACHED` 支持持久授权，串口会话按短保活复用），否则回退内置红外或模拟模式。接收学习统一支持内置 OEM、USB 接收头与串口 `UsbSerialIrLearner`（`USB IR Toy v2`/`YS-IRTM`）；首页、搜索、控制页、布局编辑与验证结论共用接收硬件门控。受限学习入口保留禁用外观，首次点击或使用无障碍操作即提示原因。普通受限遥控键保留连按提示。
 
 ## 4. 本地数据模型与持久化
 - **Room 权威库（`rimoat.db`，WAL，schema 导出至 `core-data/schemas/`）**：含 `remotes`（分块读取防 2 MiB `CursorWindow` 溢出）、`trash_remotes`、`rooms`、`storage_meta`（迁移与撤销导入事务标记）；按键、布局、空调状态与验证结论以 JSON 存于列内。旧 `filesDir/remotes/*.json`、`.trash`、`rooms.json` 及挂起日志由 `LegacyJsonToRoomMigrator` 原子迁入。
