@@ -65,7 +65,6 @@ internal fun PortraitRemotePanel(
     onChildOverlayOpenChanged: (Boolean) -> Unit,
     onEdit: () -> Unit,
     onInspectInvalidButton: ((RemoteButton) -> Unit)? = null,
-    comboState: ComboPanelState? = null,
     channelMacroState: FavoriteChannelPanelState? = null
 ) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -127,7 +126,6 @@ internal fun PortraitRemotePanel(
                             onStartLearning = { viewModel.setLearningMode(true) },
                             onEdit = onEdit,
                             onInspectInvalidButton = onInspectInvalidButton,
-                            comboState = comboState,
                             channelMacroState = channelMacroState
                         )
                     }

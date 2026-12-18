@@ -720,18 +720,6 @@ object RemoteBackupCodec {
     }
 
     internal fun validatePanelLayout(layout: RemotePanelLayout) {
-        layout.comboBindings?.let { bindings ->
-            listOfNotNull(
-                bindings.powerAndSourceRemoteId,
-                bindings.navigationAndChannelRemoteId,
-                bindings.volumeRemoteId
-            ).forEach { targetId ->
-                requireUiText(
-                    targetId.isEmpty() || targetId.matches(REMOTE_ID_PATTERN),
-                    R.string.msg_remote_id_invalid
-                )
-            }
-        }
         val channels = layout.favoriteChannels
         requireUiText(
             channels.size <= FavoriteChannelMacro.MAX_MACROS_PER_REMOTE &&
