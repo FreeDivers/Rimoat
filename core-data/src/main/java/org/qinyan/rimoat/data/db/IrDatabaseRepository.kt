@@ -30,6 +30,8 @@ import org.qinyan.rimoat.data.matchesAnyQuery
 import org.qinyan.rimoat.data.matchingJapaneseBrandIds
 import org.qinyan.rimoat.hardware.IrSignal
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -181,11 +183,12 @@ interface IrCatalog {
     ): List<IrRemoteModel> = emptyList()
     suspend fun getPopularBrands(limit: Int = 20): List<IrBrand> = emptyList()
     suspend fun getCategoriesForBrand(brandIdx: Int): List<IrCategory> = emptyList()
+    /** Pairing needs every matching remote. Display limits apply after resolving signal references. */
     suspend fun matchCapturedSignal(
         signal: IrSignal.Raw,
         categoryId: Int? = null,
         brandIdx: Int? = null,
-        limit: Int = 20
+        limit: Int = Int.MAX_VALUE
     ): List<IrSignalMatchCandidate> = emptyList()
 }
 
@@ -193,7 +196,7 @@ suspend fun IrCatalog.matchCapturedSignal(
     signal: IrSignal.Raw,
     applianceType: ApplianceType?,
     brandIdx: Int? = null,
-    limit: Int = 20
+    limit: Int = Int.MAX_VALUE
 ): List<IrSignalMatchCandidate> {
     val categoryId = applianceType
         ?.takeUnless { it == ApplianceType.CUSTOM }
@@ -856,6 +859,7 @@ class IrDatabaseRepository(
             val buckets = HashMap<Int, MutableList<IndexedCatalogSignal>>()
             db.rawQuery("SELECT signal_id, frequency, pulses FROM signals", null).use { cursor ->
                 while (cursor.moveToNext()) {
+                    currentCoroutineContext().ensureActive()
                     val signalId = cursor.getString(0) ?: continue
                     val frequency = cursor.getInt(1)
                     val csv = runCatching { inflateUtf8(cursor.getBlob(2)) }.getOrNull() ?: continue
@@ -961,6 +965,7 @@ class IrDatabaseRepository(
             val refsBySignalId = HashMap<String, MutableList<RemoteKeyRef>>()
             db.rawQuery(sql, args.toTypedArray()).use { cursor ->
                 while (cursor.moveToNext()) {
+                    currentCoroutineContext().ensureActive()
                     val model = IrRemoteModel(
                         remoteId = cursor.getString(0),
                         categoryId = cursor.getInt(1),
@@ -1001,6 +1006,7 @@ class IrDatabaseRepository(
                     batch.toTypedArray()
                 ).use { cursor ->
                     while (cursor.moveToNext()) {
+                        currentCoroutineContext().ensureActive()
                         val signalId = cursor.getString(0) ?: continue
                         val frequency = cursor.getInt(1)
                         val csv = runCatching { inflateUtf8(cursor.getBlob(2)) }.getOrNull() ?: continue
@@ -1032,10 +1038,6 @@ class IrDatabaseRepository(
                 }
             }
             if (matchedSignalScores.isNotEmpty()) {
-                val topMatchedSignals = matchedSignalScores.entries
-                    .sortedByDescending { it.value }
-                    .take(64)
-                    .associate { it.key to it.value }
                 val sql = """
                     SELECT r.remote_id, r.category_id, r.category_name, r.brand_idx, r.brand_cn, r.brand_en,
                            r.model_id, r.model_name, r.key_count, k.data
@@ -1045,6 +1047,7 @@ class IrDatabaseRepository(
                 """.trimIndent()
                 db.rawQuery(sql, null).use { cursor ->
                     while (cursor.moveToNext()) {
+                        currentCoroutineContext().ensureActive()
                         val jsonText = runCatching { inflateUtf8(cursor.getBlob(9)) }.getOrNull() ?: continue
                         var bestScore = 0f
                         var bestKeyName = ""
@@ -1053,8 +1056,8 @@ class IrDatabaseRepository(
                         for (entry in rows) {
                             val arr = entry.jsonArray
                             if (arr.size < 3) continue
-                            val primaryScore = arr[2].jsonPrimitive.contentOrNull?.let(topMatchedSignals::get) ?: 0f
-                            val altScore = arr.getOrNull(4)?.jsonPrimitive?.contentOrNull?.let(topMatchedSignals::get) ?: 0f
+                            val primaryScore = arr[2].jsonPrimitive.contentOrNull?.let(matchedSignalScores::get) ?: 0f
+                            val altScore = arr.getOrNull(4)?.jsonPrimitive?.contentOrNull?.let(matchedSignalScores::get) ?: 0f
                             val rowScore = maxOf(primaryScore, altScore)
                             if (rowScore > bestScore) {
                                 bestScore = rowScore
@@ -1086,8 +1089,11 @@ class IrDatabaseRepository(
         val hasHighConfidenceAcHit = bestByRemote.values.any { it.model.categoryId == 2 && it.score >= 0.92f }
         if (acStore != null && (categoryId == null || categoryId == 2) && !hasHighConfidenceAcHit) {
             val matchedProtocols = runCatching {
-                acStore.matchProtocolsByRawSignal(signal, maxProtocols = 5)
-            }.getOrDefault(emptyList())
+                acStore.matchProtocolsByRawSignal(signal, maxProtocols = Int.MAX_VALUE)
+            }.getOrElse {
+                currentCoroutineContext().ensureActive()
+                emptyList()
+            }
             for ((protocolId, protoScore) in matchedProtocols) {
                 val remoteIds = acStore.remoteIdsForProtocol(protocolId)
                 val models = loadRemoteModelsByIds(db, remoteIds, categoryId = 2, brandIdx = brandIdx)
@@ -1109,6 +1115,7 @@ class IrDatabaseRepository(
                     .thenByDescending { it.model.keyCount }
                     .thenBy { it.model.brandIdx }
                     .thenBy { it.model.modelId }
+                    .thenBy { it.model.remoteId }
             )
             .take(limit)
     }

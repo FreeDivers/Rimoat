@@ -10,6 +10,7 @@ import org.qinyan.rimoat.data.RemoteButton
 import org.qinyan.rimoat.data.db.IrBrand
 import org.qinyan.rimoat.data.db.IrCategory
 import org.qinyan.rimoat.data.db.IrRemoteModel
+import org.qinyan.rimoat.data.db.IrSignalMatchCandidate
 import org.qinyan.rimoat.hardware.learning.LearnerType
 import org.qinyan.rimoat.ui.screens.BrandIndexGroup
 
@@ -40,6 +41,13 @@ data class PairingAutoAdvanceNotice(
     val fromSchemeNumber: Int,
     val eliminatedCount: Int
 )
+
+data class CaptureSession(
+    val query: CaptureQuery,
+    val matches: List<IrSignalMatchCandidate>
+) {
+    val models = matches.map { it.model }
+}
 
 sealed interface CaptureMatchState {
     data object Idle : CaptureMatchState
@@ -140,14 +148,16 @@ data class AddRemoteUiState(
     val canRestoreCandidates: Boolean = false,
     val acTrialState: AcTrialDisplayState? = null,
     val captureMatchState: CaptureMatchState = CaptureMatchState.Idle,
-    val isCaptureMatchedSession: Boolean = false,
-    val captureMatchReturnStep: AddRemoteStep? = null,
+    val captureSession: CaptureSession? = null,
     val focusedKeyId: String? = null,
     val showAllNoResponseDialog: Boolean = false,
     val isAutoSweeping: Boolean = false,
     val autoSweepEmitSeq: Int = 0,
     val sessionRevision: Int = 0
 ) {
+    val isCaptureMatchedSession: Boolean get() = captureSession != null
+    val captureMatchReturnStep: AddRemoteStep? = captureSession?.query?.returnStep
+
     val verifiedCount: Int
         get() = observations.values.count { it.result == PairingResult.VALID }
 

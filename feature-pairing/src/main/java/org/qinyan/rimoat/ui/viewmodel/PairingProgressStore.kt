@@ -17,7 +17,8 @@ data class ProgressCheckpointKey(
     val observations: Map<String, PairingObservation>,
     val activeCandidateIds: Set<String>,
     val candidateStatus: PairingCandidateStatus,
-    val canUndoFeedback: Boolean
+    val canUndoFeedback: Boolean,
+    val captureQuery: CaptureQuery? = null
 )
 
 @androidx.annotation.VisibleForTesting
@@ -65,7 +66,8 @@ class PairingProgressStore(private val savedStateHandle: SavedStateHandle) {
             categoryId = state.selectedCategory?.id,
             brandId = state.selectedBrand?.brandIdx,
             step = state.step,
-            query = state.brandSearchQuery
+            query = state.brandSearchQuery,
+            captureQuery = state.captureSession?.query
         )
         val category = state.selectedCategory
         val brand = state.selectedBrand

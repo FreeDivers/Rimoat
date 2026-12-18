@@ -415,9 +415,9 @@ fun AddRemoteScreen(
                                 viewModel.prevModel()
                             },
                             onConfirmTest = viewModel::confirmTest,
-                            onSelectModel = { index ->
+                            onSelectModel = { remoteId ->
                                 HapticHelper.performRemoteClick(haptic, context)
-                                viewModel.selectModel(index)
+                                viewModel.selectModel(remoteId)
                             },
                             onSwitchKey = viewModel::switchTestKey,
                             onUndoFeedback = { viewModel.undoLastFeedback() },

@@ -399,8 +399,7 @@ class PairingModelSelection(
                         canUndoFeedback = eval.canUndoFeedback,
                         canRestoreCandidates = eval.canRestoreCandidates,
                         acTrialState = acTrial,
-                        isCaptureMatchedSession = false,
-                        captureMatchReturnStep = null,
+                        captureSession = null,
                         focusedKeyId = null,
                         showAllNoResponseDialog = false,
                         testedButton = null,
@@ -422,24 +421,31 @@ class PairingModelSelection(
     fun selectCapturedCandidates(
         category: IrCategory,
         brand: IrBrand,
-        remotes: List<IrRemoteModel>,
-        returnStep: AddRemoteStep,
+        session: CaptureSession,
+        restoreStep: AddRemoteStep? = null,
         retry: () -> Unit
     ) {
+        val remotes = session.models
         if (remotes.isEmpty()) return
         val targetKey = progressStore.brandKey(category.id, brand.brandIdx)
         val epoch = beginLoading()
         modelCache.clear()
         allNoResponsePrompted = false
-        progressStore.clearBrandSession(category.id, brand.brandIdx)
-        progressStore.progress = progressStore.progress.copy(
-            brands = progressStore.progress.brands - targetKey
-        )
+        val saved = progressStore.progress.brands[targetKey].takeIf { restoreStep != null }
+        if (restoreStep == null) {
+            progressStore.clearBrandSession(category.id, brand.brandIdx)
+            progressStore.progress = progressStore.progress.copy(
+                brands = progressStore.progress.brands - targetKey
+            )
+        }
         pendingBrandKey = targetKey
         loadJob = scope.launch {
             try {
-                val firstRemote = remotes.first()
-                val prepared = modelCache.prepare(firstRemote, remotes)
+                val savedIndex = remotes.indexOfFirst { it.remoteId == saved?.remoteId }
+                val selectedIndex = savedIndex.coerceAtLeast(0)
+                val firstRemote = remotes[selectedIndex]
+                // One power signal can match thousands of remotes. Load their profiles on selection.
+                val prepared = modelCache.prepare(firstRemote, remotes, eagerIndex = false)
                 val (primaryKey, secondaryKey, previewKeys) = prepared
                 val defaultName = defaultRemoteNameFor(brand, category, firstRemote)
                 val allKeys = mergeModelPairingButtons(primaryKey, secondaryKey, previewKeys)
@@ -458,16 +464,16 @@ class PairingModelSelection(
                 finishLoading()
                 uiState.update {
                     it.copy(
-                        step = AddRemoteStep.WIZARD,
+                        step = restoreStep?.takeIf { savedIndex >= 0 } ?: AddRemoteStep.WIZARD,
                         selectedCategory = category,
                         selectedBrand = brand,
                         remotes = remotes,
-                        currentRemoteIndex = 0,
+                        currentRemoteIndex = selectedIndex,
                         primaryTestKey = primaryKey,
                         secondaryTestKey = secondaryKey,
                         allPreviewButtons = previewKeys,
-                        customRemoteName = "",
-                        defaultRemoteName = defaultName,
+                        customRemoteName = saved?.name.orEmpty(),
+                        defaultRemoteName = defaultName.takeIf { saved?.name.isNullOrBlank() },
                         verifiedFunctions = eval.verifiedFunctions,
                         observations = eval.observations,
                         distinguishingKeys = eval.distinguishingKeys.toSet(),
@@ -481,8 +487,7 @@ class PairingModelSelection(
                         canUndoFeedback = eval.canUndoFeedback,
                         canRestoreCandidates = eval.canRestoreCandidates,
                         acTrialState = acTrial,
-                        isCaptureMatchedSession = true,
-                        captureMatchReturnStep = returnStep,
+                        captureSession = session,
                         focusedKeyId = null,
                         showAllNoResponseDialog = false,
                         testedButton = null,
@@ -492,7 +497,6 @@ class PairingModelSelection(
                         errorAction = null
                     )
                 }
-                startProgressiveIndexing(category.id, brand.brandIdx, remotes)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -699,7 +703,7 @@ class PairingModelSelection(
         pendingModelIndex = newIndex
         loadJob = scope.launch {
             try {
-                val prepared = modelCache.prepare(model, remotes)
+                val prepared = modelCache.prepare(model, remotes, eagerIndex = !state.isCaptureMatchedSession)
                 val allKeys = mergeModelPairingButtons(
                     prepared.primaryTestKey,
                     prepared.secondaryTestKey,
