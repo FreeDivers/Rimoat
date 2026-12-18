@@ -423,6 +423,7 @@ class PairingModelSelection(
     fun selectCapturedCandidates(
         session: CaptureSession,
         restoreStep: AddRemoteStep? = null,
+        preferredRemoteId: String? = null,
         retry: () -> Unit
     ) {
         val remotes = session.models
@@ -435,7 +436,7 @@ class PairingModelSelection(
         pendingBrandKey = targetKey
         loadJob = scope.launch {
             try {
-                val savedIndex = remotes.indexOfFirst { it.remoteId == saved?.remoteId }
+                val savedIndex = remotes.indexOfFirst { it.remoteId == (preferredRemoteId ?: saved?.remoteId) }
                 val selectedIndex = savedIndex.coerceAtLeast(0)
                 val firstRemote = remotes[selectedIndex]
                 val brand = session.brandFor(firstRemote)

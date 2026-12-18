@@ -489,6 +489,7 @@ class AddRemoteViewModel(
 
     fun selectCategory(category: IrCategory) {
         if (saving) return
+        cancelCaptureMatch()
         val locked = _uiState.value.lockedBrand
         if (locked != null) {
             flowCompleted = false
@@ -656,7 +657,7 @@ class AddRemoteViewModel(
 
     fun testSignal(button: RemoteButton) {
         stopAutoSweep()
-        if (!selection.busy) tests.testSignal(button)
+        if (!selection.busy && _uiState.value.captureMatchState == CaptureMatchState.Idle) tests.testSignal(button)
     }
 
     fun confirmTest(responded: Boolean) {
@@ -900,21 +901,66 @@ class AddRemoteViewModel(
             (unfilteredBrands + listOfNotNull(_uiState.value.lockedBrand)).associateBy { it.brandIdx }
         }
         kotlin.coroutines.coroutineContext.ensureActive()
-        return CaptureSession(query, candidates, brands)
+        val initial = CaptureSession(query.copy(additionalKeys = emptyList(), skipped = false), candidates, brands)
+        var session = irDbRepository.suggestKeys(initial)
+        for (key in query.additionalKeys) {
+            session = irDbRepository.refine(session, key) ?: break
+        }
+        return session.copy(query = session.query.copy(skipped = query.skipped))
     }
 
-    fun startCaptureMatch(learner: IrLearnerManager? = learnerManager) {
+    fun startCaptureMatch(learner: IrLearnerManager? = learnerManager) = beginCapture(learner, null)
+
+    fun captureAdditionalKey(keyType: Int, learner: IrLearnerManager? = learnerManager) {
+        val state = _uiState.value
+        if (!canEditCapture(state) || keyType !in state.captureSession?.suggestedKeyTypes.orEmpty()) return
+        beginCapture(learner, keyType)
+    }
+
+    fun retryCaptureMatch(learner: IrLearnerManager? = learnerManager) =
+        beginCapture(learner, _uiState.value.requestedCaptureKey)
+
+    private fun canEditCapture(state: AddRemoteUiState) = state.step == AddRemoteStep.WIZARD &&
+        !state.isSaving && !state.isLoading && !state.isSendingTest && !selection.busy &&
+        state.captureMatchState == CaptureMatchState.Idle
+
+    fun skipCaptureSuggestion() {
+        val state = _uiState.value
+        val session = state.captureSession ?: return
+        if (!canEditCapture(state)) return
+        _uiState.update { it.copy(captureSession = session.copy(query = session.query.copy(skipped = true))) }
+    }
+
+    fun undoCaptureKey() {
+        val state = _uiState.value
+        val session = state.captureSession ?: return
+        val previous = session.previous ?: return
+        if (!canEditCapture(state)) return
+        applyCaptureRefinement(previous, session.query.additionalKeys.last().previousRemoteId)
+    }
+
+    private fun applyCaptureRefinement(session: CaptureSession, preferredId: String?) {
+        checkpoint()
+        resetSweep()
+        clearFeedback()
+        selection.selectCapturedCandidates(session, AddRemoteStep.WIZARD, preferredId) {
+            applyCaptureRefinement(session, preferredId)
+        }
+    }
+
+    private fun beginCapture(learner: IrLearnerManager?, requestedKey: Int?) {
         stopAutoSweep()
         val state = _uiState.value
-        if (saving || state.isSendingTest || captureJob?.isActive == true) return
+        if (saving || state.isSendingTest || state.isLoading || selection.busy || captureJob?.isActive == true) return
         val manager = learner ?: learnerManager ?: return
+        cancelCaptureMatch()
+        _uiState.update { it.copy(requestedCaptureKey = requestedKey) }
         if (!isPhysicalReceiverReady(manager.learnerType.value, manager.isAvailable.value, manager.forceMockMode.value)) {
             _uiState.update {
                 it.copy(captureMatchState = CaptureMatchState.Error(UiText.Resource(R.string.pairing_capture_match_demo_blocked)))
             }
             return
         }
-        cancelCaptureMatch()
         val epoch = captureEpoch
         activeCaptureLearner = manager
         val originStep = _uiState.value.step
@@ -938,8 +984,18 @@ class AddRemoteViewModel(
             )
         }
         captureStateObserverJob = viewModelScope.launch {
-            manager.state.collect { learningState ->
-                if (learningState is LearningState.Listening) {
+            combine(manager.state, manager.isAvailable, manager.learnerType, manager.forceMockMode) {
+                learningState, available, type, mock -> learningState to isPhysicalReceiverReady(type, available, mock)
+            }.collect { (learningState, ready) ->
+                if (epoch != captureEpoch) return@collect
+                if (!ready) {
+                    cancelCaptureMatch()
+                    _uiState.update {
+                        it.copy(requestedCaptureKey = requestedKey, captureMatchState = CaptureMatchState.Error(
+                            UiText.Resource(R.string.pairing_capture_match_demo_blocked)
+                        ))
+                    }
+                } else if (learningState is LearningState.Listening) {
                     _uiState.update { current ->
                         if (current.captureMatchState is CaptureMatchState.Listening) {
                             current.copy(
@@ -971,7 +1027,10 @@ class AddRemoteViewModel(
                     _uiState.update { it.copy(captureMatchState = nextState) }
                     return@launch
                 }
-                if (rawSignal.isDemo) {
+                if (rawSignal.isDemo || !isPhysicalReceiverReady(
+                        manager.learnerType.value, manager.isAvailable.value, manager.forceMockMode.value
+                    )
+                ) {
                     _uiState.update {
                         it.copy(captureMatchState = CaptureMatchState.Error(UiText.Resource(R.string.pairing_capture_match_demo_blocked)))
                     }
@@ -984,15 +1043,27 @@ class AddRemoteViewModel(
                         _uiState.value.captureMatchReturnStep
                             ?: if (_uiState.value.lockedBrand != null) AddRemoteStep.CATEGORY else AddRemoteStep.BRAND
                 }
-                val query = state.captureSession?.query?.copy(signal = rawSignal)
-                    ?: CaptureQuery(rawSignal, scopeCategoryId, scopeBrandIdx, returnStep)
-                val session = findCapturedSession(query)
-                if (session.matches.isEmpty()) {
+                val origin = state.captureSession?.query
+                val session = if (requestedKey != null) {
+                    val key = CapturedKey(requestedKey, rawSignal, requireNotNull(state.currentRemote).remoteId)
+                    irDbRepository.refine(requireNotNull(state.captureSession), key)
+                } else {
+                    val query = origin?.copy(signal = rawSignal, additionalKeys = emptyList(), skipped = false)
+                        ?: CaptureQuery(rawSignal, scopeCategoryId, scopeBrandIdx, returnStep)
+                    findCapturedSession(query)
+                }
+                ensureActive()
+                if (epoch != captureEpoch) return@launch
+                if (session == null || session.matches.isEmpty()) {
                     _uiState.update { it.copy(captureMatchState = CaptureMatchState.NoMatch) }
                     return@launch
                 }
-                _uiState.update { it.copy(captureMatchState = CaptureMatchState.Idle) }
+                _uiState.update { it.copy(captureMatchState = CaptureMatchState.Idle, requestedCaptureKey = null) }
                 activeCaptureLearner = null
+                if (requestedKey != null) {
+                    applyCaptureRefinement(session, state.currentRemote?.remoteId)
+                    return@launch
+                }
                 restoring = false
                 tests.cancel()
                 resetTestSession()
@@ -1000,6 +1071,9 @@ class AddRemoteViewModel(
                 cancelLoad()
                 selection.selectCapturedCandidates(session) { startCaptureMatch(manager) }
             } catch (e: CancellationException) {
+                if (epoch == captureEpoch) {
+                    _uiState.update { it.copy(captureMatchState = CaptureMatchState.Idle, requestedCaptureKey = null) }
+                }
                 throw e
             } catch (e: Exception) {
                 ensureActive()
@@ -1024,16 +1098,16 @@ class AddRemoteViewModel(
         captureJob = null
         activeCaptureLearner?.cancel()
         activeCaptureLearner = null
-        if (_uiState.value.captureMatchState != CaptureMatchState.Idle) {
-            _uiState.update { it.copy(captureMatchState = CaptureMatchState.Idle) }
-        }
+        _uiState.update { it.copy(captureMatchState = CaptureMatchState.Idle, requestedCaptureKey = null) }
     }
 
     fun dismissCaptureMatch() = cancelCaptureMatch()
 
     fun proceedToConfirm() {
         stopAutoSweep()
-        if (_uiState.value.isSendingTest || _uiState.value.isLoading || selection.busy) return
+        if (_uiState.value.isSendingTest || _uiState.value.isLoading || selection.busy ||
+            _uiState.value.captureMatchState != CaptureMatchState.Idle
+        ) return
         _uiState.update { it.copy(step = AddRemoteStep.CONFIRM, error = null, errorAction = null) }
     }
 
@@ -1052,7 +1126,7 @@ class AddRemoteViewModel(
         stopAutoSweep()
         val state = _uiState.value
         val model = state.currentRemote ?: return
-        if (state.isSaving || state.isLoading || selection.busy) return
+        if (state.isSaving || state.isLoading || selection.busy || state.captureMatchState != CaptureMatchState.Idle) return
         val epoch = ++saveEpoch
         _uiState.update { it.copy(isLoading = true, isSaving = true, error = null, errorAction = null) }
         saveJob = viewModelScope.launch {

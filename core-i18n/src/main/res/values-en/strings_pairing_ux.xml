@@ -36,4 +36,10 @@
     <string name="pairing_action_previous_group">Previous group</string>
     <string name="pairing_sweep_complete">Sweep complete</string>
     <string name="pairing_auto_sweep_hint">Next key: %1$s. Pause when the device responds.</string>
+    <string name="pairing_capture_add">Capture %1$s next</string>
+    <string name="pairing_capture_change">Change key</string>
+    <string name="pairing_capture_skip">Skip</string>
+    <string name="pairing_capture_undo">Undo last capture</string>
+    <string name="pairing_capture_press">Point the original remote at the receiver and press %1$s once.</string>
+    <string name="pairing_capture_mismatch">No match for %1$s. Try that key again or go back to the previous results.</string>
 </resources>

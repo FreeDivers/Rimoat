@@ -42,9 +42,7 @@ fun mergeModelPairingButtons(
     allPreviewButtons: List<RemoteButton>
 ): List<RemoteButton> {
     val preferred = listOfNotNull(primaryTestKey, secondaryTestKey).map { test ->
-        // Keep the original draft identity when the catalog only added display metadata.
-        val actual = allPreviewButtons.firstOrNull { it.id == test.id }
-        if (actual == null || test.copy(key = actual.key, catalogLabel = actual.catalogLabel) == actual) test else actual
+        allPreviewButtons.firstOrNull { it.id == test.id } ?: test
     }
     return (preferred + allPreviewButtons).distinctBy { it.id }
 }
@@ -157,6 +155,11 @@ class PairingProgressStore(private val savedStateHandle: SavedStateHandle) {
         return result
     }
 
+    // Older catalog trials were recorded before semantic keys were filled in for the preview.
+    private fun RemoteButton.matchesDraft(fingerprint: String): Boolean =
+        pairingFingerprint(this) == fingerprint ||
+            (key != null && sourceKeyType != null && pairingFingerprint(copy(key = null)) == fingerprint)
+
     private fun validFeedbackRecords(
         brandKey: String,
         brand: BrandProgress,
@@ -171,7 +174,7 @@ class PairingProgressStore(private val savedStateHandle: SavedStateHandle) {
             val actual = buttons[record.buttonId]
                 ?: sessionTestedButtons["$brandKey:${record.remoteId}"]?.get(record.buttonId)
                 ?: return@filter false
-            pairingFingerprint(actual) == record.fingerprint
+            actual.matchesDraft(record.fingerprint)
         }
     }
 
@@ -216,7 +219,7 @@ class PairingProgressStore(private val savedStateHandle: SavedStateHandle) {
         val storedCurrent = brand.observations[currentRemoteId].orEmpty()
         for ((buttonId, button) in currentMap) {
             val stored = storedCurrent[buttonId] ?: continue
-            if (!stored.isConfirmed && stored.fingerprint == pairingFingerprint(button)) {
+            if (!stored.isConfirmed && button.matchesDraft(stored.fingerprint)) {
                 resolvedObservations[buttonId] = stored
             }
         }
@@ -226,7 +229,6 @@ class PairingProgressStore(private val savedStateHandle: SavedStateHandle) {
             if (record.remoteId == currentRemoteId) {
                 val button = currentMap[record.buttonId] ?: continue
                 val fp = pairingFingerprint(button)
-                if (fp != record.fingerprint) continue
                 resolvedObservations[record.buttonId] = PairingObservation(
                     fingerprint = fp,
                     result = record.result,
