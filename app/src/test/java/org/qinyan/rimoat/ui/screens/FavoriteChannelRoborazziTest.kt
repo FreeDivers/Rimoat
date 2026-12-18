@@ -4,7 +4,7 @@ import android.app.Application
 import android.content.ContextWrapper
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasScrollAction
-import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -37,7 +37,6 @@ import org.junit.rules.ErrorCollector
 import org.junit.runner.RunWith
 import org.qinyan.rimoat.data.ApplianceType
 import org.qinyan.rimoat.data.ButtonKey
-import org.qinyan.rimoat.data.ComboRemoteBindings
 import org.qinyan.rimoat.data.DeviceCategory
 import org.qinyan.rimoat.data.FavoriteChannelMacro
 import org.qinyan.rimoat.data.RemoteButton
@@ -63,7 +62,7 @@ import org.robolectric.annotation.LooperMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @LooperMode(LooperMode.Mode.PAUSED)
 @OptIn(ExperimentalRoborazziApi::class)
-class ComboAndChannelMacroRoborazziTest {
+class FavoriteChannelRoborazziTest {
 
     @get:Rule
     val screenshotDifferences = ErrorCollector()
@@ -107,7 +106,7 @@ class ComboAndChannelMacroRoborazziTest {
             )
         )
         val digits = (0..9).map { d ->
-            rawBtn("stb_num_$d", "$d", digitButtonKey(d)!!, 3000 + d * 10)
+            rawBtn("stb_num_$d", "$d", ButtonKey.valueOf("DIGIT_$d"), 3000 + d * 10)
         }
         val stb = RemoteProfile(
             id = "living_stb",
@@ -130,10 +129,6 @@ class ComboAndChannelMacroRoborazziTest {
                 rawBtn("stb_ch_down", "频道-", ButtonKey.CHANNEL_DOWN, 4410)
             ) + digits,
             panelLayout = RemotePanelLayout(
-                comboBindings = ComboRemoteBindings(
-                    powerAndSourceRemoteId = tv.id,
-                    volumeRemoteId = soundbar.id
-                ),
                 favoriteChannels = listOf(
                     FavoriteChannelMacro("ch_cctv1", "CCTV-1", "101", 150),
                     FavoriteChannelMacro("ch_cctv5", "CCTV-5", "508", 220)
@@ -144,10 +139,10 @@ class ComboAndChannelMacroRoborazziTest {
     }
 
     @Test
-    fun comboStbPanelRendersQuickBarAndFavoriteChannelsAndDispatchesMacros() {
+    fun stbPanelUsesItsOwnKeysAndDispatchesFavoriteChannels() {
         val app = RuntimeEnvironment.getApplication()
         AppStrings.initialize(app)
-        val dir = Files.createTempDirectory("roborazzi-combo-panel-").toFile()
+        val dir = Files.createTempDirectory("roborazzi-stb-panel-").toFile()
         val ctx = object : ContextWrapper(app) {
             override fun getFilesDir(): File = dir
         }
@@ -193,20 +188,12 @@ class ComboAndChannelMacroRoborazziTest {
             }
             composeRule.waitForIdle()
 
-            // Verify Combo Active Quick Bar + auxiliary TV Power/Input + Soundbar badge render cleanly.
-            composeRule.onNodeWithTag("combo_active_quick_bar").assertIsDisplayed()
-            composeRule.onNodeWithTag("combo_aux_power_button").assertIsDisplayed()
-            composeRule.onNodeWithTag("combo_aux_source_button").assertIsDisplayed()
-            composeRule.onNodeWithTag("combo_badge_volume").assertIsDisplayed()
+            composeRule.onNodeWithTag("combo_active_quick_bar").assertDoesNotExist()
 
             composeRule.onRoot().captureScreenshot(
-                "src/test/screenshots/combo_stb_panel_top_light.webp",
+                "src/test/screenshots/stb_panel_top_light.webp",
                 options
             )
-
-            // Tap auxiliary TV Power -> sends TV's power pulse (1100).
-            composeRule.onNodeWithTag("combo_aux_power_button").performClick()
-            composeRule.waitUntil(5_000) { 1100 in sentPulses }
 
             // Scroll the LazyColumn to the Favorite Channels strip near the number pad and inspect visual layout.
             composeRule.onNode(hasScrollAction()).performScrollToKey("tv_favorite_channels")
@@ -215,14 +202,14 @@ class ComboAndChannelMacroRoborazziTest {
             composeRule.onNodeWithTag("fav_channel_chip_ch_cctv1").assertIsDisplayed()
             composeRule.onNodeWithTag("fav_channel_chip_ch_cctv5").assertIsDisplayed()
             composeRule.onRoot().captureScreenshot(
-                "src/test/screenshots/combo_stb_favorite_channels_light.webp",
+                "src/test/screenshots/stb_favorite_channels_light.webp",
                 options
             )
 
             // Tap CCTV-1 -> sequentially transmits digits 1 (3010), 0 (3000), 1 (3010).
             composeRule.onNodeWithTag("fav_channel_chip_ch_cctv1").performClick()
-            composeRule.waitUntil(5_000) { sentPulses.size >= 4 && vm.activeChannelMacro.value == null }
-            assertEquals(listOf(1100, 3010, 3000, 3010), sentPulses.toList())
+            composeRule.waitUntil(5_000) { sentPulses.size >= 3 && vm.activeChannelMacro.value == null }
+            assertEquals(listOf(3010, 3000, 3010), sentPulses.toList())
         } finally {
             composeRule.runOnIdle { store.clear() }
             runBlocking { scope.coroutineContext[Job]?.cancelAndJoin() }
@@ -232,18 +219,16 @@ class ComboAndChannelMacroRoborazziTest {
     }
 
     @Test
-    fun comboLinkingBottomSheetShowsSameRoomCandidatesAndUpdatesSelectionInDarkTheme() {
+    fun stbMenuKeepsPanelEditingWithoutDeviceLinkingInDarkTheme() {
         val app = RuntimeEnvironment.getApplication()
         AppStrings.initialize(app)
-        val dir = Files.createTempDirectory("roborazzi-combo-sheet-").toFile()
+        val dir = Files.createTempDirectory("roborazzi-stb-menu-").toFile()
         val ctx = object : ContextWrapper(app) {
             override fun getFilesDir(): File = dir
         }
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val store = ViewModelStore()
         val (tv, soundbar, stb) = sampleRemotes()
-        val bedroomAmp = soundbar.copy(id = "bedroom_amp", name = "卧室音响", room = "卧室")
-        val unlinkedStb = stb.copy(panelLayout = RemotePanelLayout(favoriteChannels = stb.favoriteChannels))
         var repo: RemoteRepository? = null
 
         try {
@@ -252,13 +237,12 @@ class ComboAndChannelMacroRoborazziTest {
                 repo.awaitLoaded()
                 repo.saveRemote(tv)
                 repo.saveRemote(soundbar)
-                repo.saveRemote(bedroomAmp)
-                repo.saveRemote(unlinkedStb)
+                repo.saveRemote(stb)
             }
             val vm = RemoteControlViewModel(
-                remoteId = unlinkedStb.id,
+                remoteId = stb.id,
                 repository = repo,
-                initialProfile = unlinkedStb
+                initialProfile = stb
             ).also { store.put("vm", it) }
 
             composeRule.setContent {
@@ -268,24 +252,18 @@ class ComboAndChannelMacroRoborazziTest {
             }
             composeRule.waitForIdle()
 
-            // Open overflow menu -> tap Combo Remote Linking.
             composeRule.onNodeWithContentDescription(app.getString(R.string.control_more_options)).performClick()
             composeRule.waitForIdle()
-            composeRule.onNodeWithTag("control_combo_menu_item").assertIsDisplayed().performClick()
-            composeRule.waitUntil(5_000) {
-                composeRule.onAllNodes(hasTestTag("combo_linking_sheet")).fetchSemanticsNodes().isNotEmpty()
-            }
-
-            composeRule.onNodeWithTag("combo_candidate_${soundbar.id}").assertIsDisplayed()
-            composeRule.onNodeWithTag("combo_candidate_${soundbar.id}").performClick()
-            composeRule.waitUntil(5_000) {
-                runBlocking { repo.getRemote(unlinkedStb.id)?.comboBindings?.volumeRemoteId == soundbar.id }
-            }
-            composeRule.waitForIdle()
-            composeRule.onNodeWithTag("combo_linking_sheet").captureScreenshot(
-                "src/test/screenshots/combo_linking_sheet_dark.webp",
+            composeRule.onNodeWithTag("control_combo_menu_item").assertDoesNotExist()
+            val edit = composeRule.onNodeWithText(app.getString(R.string.control_edit_panel))
+            edit.assertIsDisplayed()
+            composeRule.onNode(isPopup()).captureScreenshot(
+                "src/test/screenshots/stb_menu_dark.webp",
                 options
             )
+            edit.performClick()
+            composeRule.waitForIdle()
+            composeRule.onNode(isPopup()).assertDoesNotExist()
         } finally {
             composeRule.runOnIdle { store.clear() }
             runBlocking { scope.coroutineContext[Job]?.cancelAndJoin() }

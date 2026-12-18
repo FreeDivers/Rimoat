@@ -708,7 +708,6 @@ class RemoteRepository(
             val current = _remotes.value.firstOrNull { it.id == id }
                 ?: throw UiTextException(UiText.Resource(R.string.msg_remote_missing))
             val sanitizedLayout = layout.copy(
-                comboBindings = layout.comboBindings?.sanitizedFor(id)?.takeIf { it.hasAnyBinding },
                 favoriteChannels = layout.favoriteChannels.map { it.sanitized() }
             )
             RemoteBackupCodec.validatePanelLayout(sanitizedLayout)

@@ -17,7 +17,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -25,8 +24,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.qinyan.rimoat.data.ApplianceType
 import org.qinyan.rimoat.data.ButtonKey
-import org.qinyan.rimoat.data.ComboRemoteBindings
-import org.qinyan.rimoat.data.ComboRemoteRole
 import org.qinyan.rimoat.data.DeviceCategory
 import org.qinyan.rimoat.data.FavoriteChannelMacro
 import org.qinyan.rimoat.data.RemoteButton
@@ -40,10 +37,6 @@ import org.qinyan.rimoat.hardware.TransmitterType
 import org.qinyan.rimoat.i18n.AppStrings
 import org.qinyan.rimoat.ui.components.VolumeKeyAction
 import org.qinyan.rimoat.ui.components.VolumeKeyActionResolver
-import org.qinyan.rimoat.ui.screens.digitButtonKey
-import org.qinyan.rimoat.ui.screens.findComboAuxiliaryPowerButton
-import org.qinyan.rimoat.ui.screens.findComboAuxiliarySourceButton
-import org.qinyan.rimoat.ui.screens.rankComboCandidates
 import org.qinyan.rimoat.ui.viewmodel.RemoteControlViewModel
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
@@ -52,7 +45,7 @@ import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "zh-rCN", application = Application::class)
-class ComboAndChannelMacroControlTest {
+class FavoriteChannelControlTest {
 
     private val app: Application
         get() = RuntimeEnvironment.getApplication()
@@ -84,16 +77,16 @@ class ComboAndChannelMacroControlTest {
             rawBtn(
                 id = "${prefix}_num_$d",
                 label = "$d",
-                key = digitButtonKey(d)!!,
+                key = ButtonKey.valueOf("DIGIT_$d"),
                 markerPulse = basePulse + d * 10,
                 altPulse = basePulse + 1000 + d * 10
             )
         }
 
     @Test
-    fun comboRoutingDispatchesAcrossTvStbAndSoundbarWithRepeatAndGracefulTrashFallback() {
+    fun panelAndHardwareKeysUseOnlyTheCurrentRemoteWithOtherDevicesInTheRoom() {
         AppStrings.initialize(app)
-        val dir = Files.createTempDirectory("combo-routing-").toFile()
+        val dir = Files.createTempDirectory("panel-keys-").toFile()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val store = ViewModelStore()
         val sentPulses = CopyOnWriteArrayList<Int>()
@@ -117,7 +110,6 @@ class ComboAndChannelMacroControlTest {
             applianceType = ApplianceType.AUDIO,
             room = "客厅",
             buttons = listOf(
-                // Dual-toggle waveform verifies fresh press advances toggle while repeat preserves parity.
                 rawBtn("amp_vol_up", "音量+", ButtonKey.VOLUME_UP, 2100, altPulse = 2101),
                 rawBtn("amp_vol_down", "音量-", ButtonKey.VOLUME_DOWN, 2200, altPulse = 2201)
             )
@@ -131,15 +123,9 @@ class ComboAndChannelMacroControlTest {
             buttons = listOf(
                 rawBtn("stb_power", "电源", ButtonKey.POWER, 3100),
                 rawBtn("stb_mute", "静音", ButtonKey.MUTE, 3200),
-                rawBtn("stb_vol_up", "音量+", ButtonKey.VOLUME_UP, 3300),
+                rawBtn("stb_vol_up", "音量+", ButtonKey.VOLUME_UP, 3300, altPulse = 3301),
                 rawBtn("stb_ch_up", "频道+", ButtonKey.CHANNEL_UP, 3400)
-            ) + digitButtons("stb", 4000),
-            panelLayout = RemotePanelLayout(
-                comboBindings = ComboRemoteBindings(
-                    powerAndSourceRemoteId = tv.id,
-                    volumeRemoteId = soundbar.id
-                )
-            )
+            ) + digitButtons("stb", 4000)
         )
 
         try {
@@ -170,50 +156,27 @@ class ComboAndChannelMacroControlTest {
                 commandExecutor = executor
             ).also { store.put("vm", it) }
 
-            waitUntil { vm.resolvedComboTargets.value.volume?.id == soundbar.id }
-
-            // 1. Volume + routes to Soundbar (2100); long-press repeat keeps same toggle phase (2100);
-            //    next distinct press advances toggle phase (2101).
             val stbVolUp = stb.buttons.first { it.key == ButtonKey.VOLUME_UP }
             vm.sendButton(stbVolUp)
-            waitUntil { sentPulses.size == 1 }
+            waitUntil { sentPulses.size == 1 && !vm.isTransmitting.value }
             vm.repeatButton(stbVolUp)
-            waitUntil { sentPulses.size == 2 }
+            waitUntil { sentPulses.size == 2 && !vm.isTransmitting.value }
             vm.sendButton(stbVolUp)
             waitUntil { sentPulses.size == 3 }
-            assertEquals(listOf(2100, 2100, 2101), sentPulses.toList())
+            assertEquals(listOf(3300, 3300, 3301), sentPulses.toList())
 
-            // 2. Soundbar lacks Mute -> falls back cleanly to STB's own Mute (3200).
             val stbMute = stb.buttons.first { it.key == ButtonKey.MUTE }
             vm.sendButton(stbMute)
             waitUntil { sentPulses.size == 4 }
             assertEquals(3200, sentPulses.last())
 
-            // 3. Hardware Volume Key resolves Volume Down on effectiveControlProfile even though STB has no Vol Down!
-            val effective = checkNotNull(vm.effectiveControlProfile.value)
-            val resolvedDown = VolumeKeyActionResolver.resolve(effective, KeyEvent.KEYCODE_VOLUME_DOWN)
-            assertTrue(resolvedDown is VolumeKeyAction.Button)
-            vm.sendButton((resolvedDown as VolumeKeyAction.Button).button)
-            waitUntil { sentPulses.size == 5 }
-            assertEquals(2200, sentPulses.last())
-
-            // 4. Auxiliary TV Power & Input Source dispatch TV's signals while STB Power stays on STB.
-            val tvPower = checkNotNull(findComboAuxiliaryPowerButton(tv))
-            val tvSource = checkNotNull(findComboAuxiliarySourceButton(tv))
-            vm.sendAuxiliaryComboButton(tv.id, tvPower)
-            waitUntil { sentPulses.size == 6 }
-            vm.sendAuxiliaryComboButton(tv.id, tvSource)
-            waitUntil { sentPulses.size == 7 }
+            val profile = checkNotNull(vm.remoteProfile.value)
+            assertNull(VolumeKeyActionResolver.resolve(profile, KeyEvent.KEYCODE_VOLUME_DOWN))
+            val up = VolumeKeyActionResolver.resolve(profile, KeyEvent.KEYCODE_VOLUME_UP) as VolumeKeyAction.Button
+            assertEquals(stbVolUp.id, up.button.id)
             vm.sendButton(stb.buttons.first { it.key == ButtonKey.POWER })
-            waitUntil { sentPulses.size == 8 }
-            assertEquals(listOf(1100, 1200, 3100), sentPulses.takeLast(3))
-
-            // 5. Deleting Soundbar (moving to Trash) falls back cleanly to STB's own Volume + (3300).
-            runBlocking { repo.deleteRemote(soundbar.id) }
-            waitUntil { vm.resolvedComboTargets.value.volume == null }
-            vm.sendButton(stbVolUp)
-            waitUntil { sentPulses.size == 9 }
-            assertEquals(3300, sentPulses.last())
+            waitUntil { sentPulses.size == 5 }
+            assertEquals(3100, sentPulses.last())
         } finally {
             store.clear()
             runBlocking { scope.coroutineContext[Job]?.cancelAndJoin() }
@@ -229,22 +192,13 @@ class ComboAndChannelMacroControlTest {
         val sentPulses = CopyOnWriteArrayList<Int>()
         val recordedDelays = CopyOnWriteArrayList<Long>()
 
-        val stb = RemoteProfile(
-            id = "stb_linked",
-            name = "机顶盒",
-            category = DeviceCategory.TV,
-            applianceType = ApplianceType.SET_TOP_BOX,
-            buttons = digitButtons("stb", 5000)
-        )
-        // TV has no digits of its own; it links navigation/channel to STB.
         val tv = RemoteProfile(
             id = "tv_main",
             name = "客厅电视",
             category = DeviceCategory.TV,
             applianceType = ApplianceType.TV,
-            buttons = listOf(rawBtn("tv_power", "电源", ButtonKey.POWER, 1000)),
+            buttons = listOf(rawBtn("tv_power", "电源", ButtonKey.POWER, 1000)) + digitButtons("tv", 5000),
             panelLayout = RemotePanelLayout(
-                comboBindings = ComboRemoteBindings(navigationAndChannelRemoteId = stb.id),
                 favoriteChannels = listOf(
                     FavoriteChannelMacro("ch_112", "CCTV-1", "112", stepDelayMs = 220),
                     FavoriteChannelMacro("ch_508", "CCTV-5", "508", stepDelayMs = 380)
@@ -261,11 +215,9 @@ class ComboAndChannelMacroControlTest {
         ).also { store.put("vm", it) }
 
         try {
-            vm.setLinkedRemotesForTesting(listOf(stb))
             vm.macroStepDelayForTesting = { ms -> recordedDelays += ms }
-            waitUntil { vm.resolvedComboTargets.value.navigationAndChannel?.id == stb.id }
 
-            // 1. Sequential multi-digit burst "112" routes to STB digits 1, 1 (toggled parity!), 2 with two 220ms delays.
+            // Repeated digits use the alternate pulse on the second press.
             vm.triggerFavoriteChannelMacro(tv.favoriteChannels[0])
             waitUntil { sentPulses.size == 3 && vm.activeChannelMacro.value == null }
             assertEquals(listOf(5010, 6010, 5020), sentPulses.toList())
@@ -329,49 +281,6 @@ class ComboAndChannelMacroControlTest {
         } finally {
             store.clear()
         }
-    }
-
-    @Test
-    fun candidateRankingPrioritizesSameRoomCompatibleDevicesAndExcludesSelf() {
-        val primary = RemoteProfile(
-            id = "stb_living",
-            name = "客厅机顶盒",
-            category = DeviceCategory.TV,
-            applianceType = ApplianceType.SET_TOP_BOX,
-            room = "客厅"
-        )
-        val sameRoomAc = RemoteProfile(
-            id = "ac_living",
-            name = "客厅空调",
-            category = DeviceCategory.AC,
-            applianceType = ApplianceType.AC,
-            room = "客厅"
-        )
-        val sameRoomSoundbar = RemoteProfile(
-            id = "amp_living",
-            name = "客厅音响",
-            category = DeviceCategory.AUDIO,
-            applianceType = ApplianceType.AUDIO,
-            room = "客厅",
-            buttons = listOf(rawBtn("vol_up", "音量+", ButtonKey.VOLUME_UP, 500))
-        )
-        val bedroomSoundbar = RemoteProfile(
-            id = "amp_bed",
-            name = "卧室音响",
-            category = DeviceCategory.AUDIO,
-            applianceType = ApplianceType.AUDIO,
-            room = "卧室",
-            buttons = listOf(rawBtn("vol_up", "音量+", ButtonKey.VOLUME_UP, 600))
-        )
-
-        val groups = rankComboCandidates(
-            primary = primary,
-            allRemotes = listOf(primary, sameRoomAc, bedroomSoundbar, sameRoomSoundbar),
-            role = ComboRemoteRole.VOLUME
-        )
-        assertTrue(groups.sameRoom.none { it.profile.id == primary.id })
-        assertEquals(listOf("amp_living", "ac_living"), groups.sameRoom.map { it.profile.id })
-        assertEquals(listOf("amp_bed"), groups.otherRemotes.map { it.profile.id })
     }
 
     @Test

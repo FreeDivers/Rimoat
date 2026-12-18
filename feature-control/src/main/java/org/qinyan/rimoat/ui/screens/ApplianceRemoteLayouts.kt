@@ -80,7 +80,6 @@ internal fun LazyListScope.dispatchStaticRemoteItems(
     onStartLearning: () -> Unit = {},
     onEdit: () -> Unit = {},
     onInspectInvalidButton: ((RemoteButton) -> Unit)? = null,
-    comboState: ComboPanelState? = null,
     channelMacroState: FavoriteChannelPanelState? = null
 ) {
     when (profile.effectiveApplianceType()) {
@@ -99,7 +98,6 @@ internal fun LazyListScope.dispatchStaticRemoteItems(
             showNumberPad = showNumberPad,
             onNumberPadChange = onNumberPadChange,
             onInspectInvalidButton = onInspectInvalidButton,
-            comboState = comboState,
             channelMacroState = channelMacroState
         )
         ApplianceType.AUDIO,
@@ -117,7 +115,6 @@ internal fun LazyListScope.dispatchStaticRemoteItems(
             onStartLearning = onStartLearning,
             onEdit = onEdit,
             onInspectInvalidButton = onInspectInvalidButton,
-            comboState = comboState
         )
         ApplianceType.PROJECTOR -> projectorRemoteItems(
             profile = profile,
@@ -499,7 +496,6 @@ internal fun LazyListScope.mediaRemoteItems(
     onStartLearning: () -> Unit = {},
     onEdit: () -> Unit = {},
     onInspectInvalidButton: ((RemoteButton) -> Unit)? = null,
-    comboState: ComboPanelState? = null
 ) {
     if (morePage) {
         remoteItem("media_more") {
@@ -529,12 +525,6 @@ internal fun LazyListScope.mediaRemoteItems(
     }
 
     val media = mediaApplianceButtons(profile)
-    if (!isLearningMode && comboState?.targets?.hasAnyActive == true) {
-        remoteItem("media_combo_bar") {
-            ComboActiveQuickBar(comboState = comboState)
-            Spacer(Modifier.height(Spacing.large))
-        }
-    }
     if (media.header.isNotEmpty()) {
         remoteItem("media_header") {
             RemoteKeyCard {

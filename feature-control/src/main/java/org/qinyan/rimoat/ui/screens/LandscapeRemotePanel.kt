@@ -169,7 +169,6 @@ fun LandscapeRemotePanel(
     onEdit: () -> Unit = {},
     onOverlayOpenChanged: (Boolean) -> Unit = {},
     onInspectInvalidButton: ((RemoteButton) -> Unit)? = null,
-    comboState: ComboPanelState? = null,
     channelMacroState: FavoriteChannelPanelState? = null
 ) {
     val acPanel = profile.hasAcControlPanel()
@@ -337,7 +336,6 @@ fun LandscapeRemotePanel(
                 onRepeatButton = onRepeatButton,
                 onUnavailable = explain,
                 onInspectInvalidButton = onInspectInvalidButton,
-                comboState = comboState
             )
         } else {
             val paneProfile = if (isLearningMode && profile.effectiveCategory() == DeviceCategory.TV) tvLearningProfile(profile) else profile
@@ -363,13 +361,9 @@ fun LandscapeRemotePanel(
                         if (!hasSecondary) RemoteIdentity(profile, transmitterType)
                         MeasuredPanelSections(
                             availableHeight,
-                            hasCommon = split.common.isNotEmpty() || !stbQuick.isEmpty || streamingQuick.isNotEmpty() ||
-                                (!isLearningMode && comboState?.targets?.hasAnyActive == true),
+                            hasCommon = split.common.isNotEmpty() || !stbQuick.isEmpty || streamingQuick.isNotEmpty(),
                             common = {
                                 Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                                    if (!isLearningMode && comboState?.targets?.hasAnyActive == true) {
-                                        ComboActiveQuickBar(comboState = comboState)
-                                    }
                                     if (split.common.isNotEmpty()) {
                                         RemoteKeyCard {
                                             RemoteFunctionGrid(
@@ -557,7 +551,6 @@ private fun LandscapeSpecializedAppliancePanel(
     onRepeatButton: (RemoteButton) -> Unit,
     onUnavailable: (RemoteButton) -> Unit,
     onInspectInvalidButton: ((RemoteButton) -> Unit)?,
-    comboState: ComboPanelState? = null
 ) {
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
@@ -640,9 +633,6 @@ private fun LandscapeSpecializedAppliancePanel(
             }
             secondaryCommonContent = {
                 Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    if (!isLearningMode && comboState?.targets?.hasAnyActive == true) {
-                        ComboActiveQuickBar(comboState = comboState)
-                    }
                     if (media.hasFullDpad) {
                         GridCard(media.header + media.volume)
                     } else {

@@ -11,15 +11,12 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.qinyan.rimoat.data.ApplianceType
 import org.qinyan.rimoat.data.ButtonKey
-import org.qinyan.rimoat.data.ComboRemoteBindings
-import org.qinyan.rimoat.data.ComboRemoteRole
 import org.qinyan.rimoat.data.DeviceCategory
 import org.qinyan.rimoat.data.FavoriteChannelMacro
 import org.qinyan.rimoat.data.RemoteBackup
@@ -28,6 +25,7 @@ import org.qinyan.rimoat.data.RemoteButton
 import org.qinyan.rimoat.data.RemotePanelLayout
 import org.qinyan.rimoat.data.RemoteProfile
 import org.qinyan.rimoat.data.RemoteRepository
+import org.qinyan.rimoat.data.db.RemoteEntityMapper
 import org.qinyan.rimoat.testing.AppStringsResourceRule
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
@@ -35,7 +33,7 @@ import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
-class RemoteBackupComboAndMacrosTest {
+class RemoteBackupFavoriteChannelsTest {
 
     @get:Rule
     val strings = AppStringsResourceRule()
@@ -52,12 +50,7 @@ class RemoteBackupComboAndMacrosTest {
     )
 
     @Test
-    fun v2BackupRoundTripsComboBindingsAndFavoriteChannelsAndReadsLegacyPayloads() {
-        val bindings = ComboRemoteBindings(
-            powerAndSourceRemoteId = "living_tv",
-            navigationAndChannelRemoteId = null,
-            volumeRemoteId = "living_soundbar"
-        )
+    fun v2BackupPreservesFavoriteChannelsAndIgnoresObsoleteBindings() {
         val channels = listOf(
             FavoriteChannelMacro(id = "ch_cctv1", name = "CCTV-1", digits = "101", stepDelayMs = 220),
             FavoriteChannelMacro(id = "ch_sports", name = "Sports HD", digits = "508", stepDelayMs = 380)
@@ -78,19 +71,33 @@ class RemoteBackupComboAndMacrosTest {
             panelLayout = RemotePanelLayout(
                 order = listOf("key:power"),
                 hidden = emptySet(),
-                comboBindings = bindings,
                 favoriteChannels = channels
             )
         )
+        val row = RemoteEntityMapper.toEntity(stb)
+        val oldRow = row.copy(panelLayoutJson = row.panelLayoutJson.replaceFirst(
+            "{", """{"comboBindings":{"volumeRemoteId":"living_amp"},"""
+        ))
+        val stored = RemoteEntityMapper.toProfile(oldRow, RemoteEntityMapper.toButtonEntities(stb))
+        assertEquals(stb.panelLayout, stored.panelLayout)
+        assertEquals(stb.buttons, stored.buttons)
+
         val backup = RemoteBackup(remotes = listOf(stb), rooms = listOf("Living Room"))
         val exported = RemoteBackupCodec.encodeValidatedExport(backup)
-        val decoded = RemoteBackupCodec.decodeBackup(exported.text)
+        val legacyLayout = exported.text.replaceFirst(
+            "\"panelLayout\": {",
+            """"panelLayout": {"comboBindings":{"volumeRemoteId":"living_amp"},"""
+        )
+        assertTrue(legacyLayout.contains("comboBindings"))
+        val decoded = RemoteBackupCodec.decodeBackup(legacyLayout)
         val restored = decoded.remotes.single()
 
-        assertEquals(bindings, restored.comboBindings)
+        assertEquals(stb.panelLayout, restored.panelLayout)
+        assertEquals(stb.buttons.map { it.id }, restored.buttons.map { it.id })
+        assertTrue("comboBindings" !in RemoteBackupCodec.encodeValidatedExport(decoded).text)
         assertEquals(channels, restored.favoriteChannels)
 
-        // Existing v1/v2 backup payloads without comboBindings or favoriteChannels still decode cleanly.
+        // Existing v1/v2 backup payloads without favoriteChannels still decode cleanly.
         val legacyBackupJson = """
             {
               "format": "rimoat.backup",
@@ -109,25 +116,17 @@ class RemoteBackupComboAndMacrosTest {
             }
         """.trimIndent()
         val legacyDecoded = RemoteBackupCodec.decodeBackup(legacyBackupJson).remotes.single()
-        assertEquals(ComboRemoteBindings(), legacyDecoded.comboBindings)
         assertTrue(legacyDecoded.favoriteChannels.isEmpty())
     }
 
     @Test
-    fun backupValidationRejectsMalformedComboIdsAndFavoriteChannels() {
+    fun backupValidationRejectsMalformedFavoriteChannels() {
         val base = RemoteProfile(
             id = "tv_1",
             name = "TV",
             category = DeviceCategory.TV,
             buttons = listOf(btn("power", "Power", ButtonKey.POWER, 560))
         )
-
-        val badCombo = base.copy(
-            panelLayout = RemotePanelLayout(
-                comboBindings = ComboRemoteBindings(volumeRemoteId = "../bad id!")
-            )
-        )
-        assertTrue(runCatching { RemoteBackupCodec.validate(badCombo) }.isFailure)
 
         val badDigits = base.copy(
             panelLayout = RemotePanelLayout(
@@ -155,30 +154,8 @@ class RemoteBackupComboAndMacrosTest {
     }
 
     @Test
-    fun roomPersistenceRoundTripsComboAndMacrosAndDegradesCleanlyWhenLinkedRemoteTrashed() = runBlocking {
-        val dir = Files.createTempDirectory("room-combo-macros-").toFile()
-        val tv = RemoteProfile(
-            id = "living_tv",
-            name = "Living Room TV",
-            category = DeviceCategory.TV,
-            applianceType = ApplianceType.TV,
-            room = "Living Room",
-            buttons = listOf(
-                btn("tv_power", "Power", ButtonKey.POWER, 700),
-                btn("tv_source", "Input", ButtonKey.SOURCE, 710)
-            )
-        )
-        val soundbar = RemoteProfile(
-            id = "living_amp",
-            name = "Living Room Soundbar",
-            category = DeviceCategory.AUDIO,
-            applianceType = ApplianceType.AUDIO,
-            room = "Living Room",
-            buttons = listOf(
-                btn("amp_vol_up", "Volume +", ButtonKey.VOLUME_UP, 800),
-                btn("amp_vol_down", "Volume -", ButtonKey.VOLUME_DOWN, 810)
-            )
-        )
+    fun roomPersistsFavoriteChannelsAfterReopening() = runBlocking {
+        val dir = Files.createTempDirectory("room-favorite-channels-").toFile()
         val stb = RemoteProfile(
             id = "living_stb",
             name = "Living Room STB",
@@ -192,10 +169,6 @@ class RemoteBackupComboAndMacrosTest {
                 btn("num_0", "0", ButtonKey.DIGIT_0, 930)
             )
         )
-        val expectedBindings = ComboRemoteBindings(
-            powerAndSourceRemoteId = tv.id,
-            volumeRemoteId = soundbar.id
-        )
         val expectedMacros = listOf(
             FavoriteChannelMacro(id = "ch_1", name = "CCTV-1", digits = "101", stepDelayMs = 150)
         )
@@ -204,13 +177,10 @@ class RemoteBackupComboAndMacrosTest {
             val repo = RemoteRepository(isolatedContext(dir), writeScope)
             try {
                 repo.awaitLoaded()
-                repo.saveRemote(tv)
-                repo.saveRemote(soundbar)
                 repo.saveRemote(stb)
                 repo.updatePanelLayout(
                     stb.id,
                     RemotePanelLayout(
-                        comboBindings = expectedBindings.copy(navigationAndChannelRemoteId = stb.id),
                         favoriteChannels = expectedMacros
                     )
                 )
@@ -219,34 +189,12 @@ class RemoteBackupComboAndMacrosTest {
                 repo.close()
             }
 
-            // Cold reload from Room verifies zero-migration persistence and self-reference stripping.
             val readScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
             val coldRepo = RemoteRepository(isolatedContext(dir), readScope)
             try {
                 coldRepo.awaitLoaded()
                 val loadedStb = checkNotNull(coldRepo.getRemote(stb.id))
-                assertEquals(expectedBindings, loadedStb.comboBindings)
-                assertNull(loadedStb.comboBindings.navigationAndChannelRemoteId)
                 assertEquals(expectedMacros, loadedStb.favoriteChannels)
-
-                // Move linked Soundbar to Trash -> active resolution gracefully falls back without crashing.
-                assertTrue(coldRepo.deleteRemote(soundbar.id))
-                val targetsAfterTrash = loadedStb.comboBindings.resolveActiveTargets(
-                    primaryRemoteId = loadedStb.id,
-                    availableRemotes = coldRepo.remotes.value.associateBy { it.id }
-                )
-                assertEquals(tv.id, targetsAfterTrash.powerAndSource?.id)
-                assertNull(targetsAfterTrash.volume)
-                assertTrue(targetsAfterTrash.isMissing(ComboRemoteRole.VOLUME))
-
-                // Restoring Soundbar from Trash seamlessly re-activates the combo volume link.
-                val trashEntry = coldRepo.deletedEntries().single { it.profile.id == soundbar.id }
-                coldRepo.restoreDeleted(soundbar.id, trashEntry.entryId)
-                val targetsAfterRestore = loadedStb.comboBindings.resolveActiveTargets(
-                    primaryRemoteId = loadedStb.id,
-                    availableRemotes = coldRepo.remotes.value.associateBy { it.id }
-                )
-                assertEquals(soundbar.id, targetsAfterRestore.volume?.id)
             } finally {
                 readScope.coroutineContext[Job]?.cancelAndJoin()
                 coldRepo.close()

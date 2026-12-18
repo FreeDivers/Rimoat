@@ -35,7 +35,6 @@ internal fun RemoteControlPanels(
     onChildOverlayOpenChanged: (Boolean) -> Unit,
     onEdit: () -> Unit,
     onInspectInvalidButton: ((RemoteButton) -> Unit)? = null,
-    comboState: ComboPanelState? = null,
     channelMacroState: FavoriteChannelPanelState? = null
 ) {
     val wide = rememberWideLayout()
@@ -89,7 +88,6 @@ internal fun RemoteControlPanels(
                             onStartLearning = { viewModel.setLearningMode(true) }, onEdit = onEdit,
                             onOverlayOpenChanged = onChildOverlayOpenChanged,
                             onInspectInvalidButton = onInspectInvalidButton,
-                            comboState = comboState,
                             channelMacroState = channelMacroState
                         )
                     } else {
@@ -113,7 +111,6 @@ internal fun RemoteControlPanels(
                             onChildOverlayOpenChanged = onChildOverlayOpenChanged,
                             onEdit = onEdit,
                             onInspectInvalidButton = onInspectInvalidButton,
-                            comboState = comboState,
                             channelMacroState = channelMacroState
                         )
                     }

@@ -3,20 +3,16 @@ package org.qinyan.rimoat
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.qinyan.rimoat.data.ApplianceType
-import org.qinyan.rimoat.data.ComboRemoteBindings
-import org.qinyan.rimoat.data.ComboRemoteRole
 import org.qinyan.rimoat.data.DeviceCategory
 import org.qinyan.rimoat.data.FavoriteChannelMacro
 import org.qinyan.rimoat.data.RemotePanelLayout
 import org.qinyan.rimoat.data.RemoteProfile
-import org.qinyan.rimoat.data.supportsComboRemoteLinking
 import org.qinyan.rimoat.data.supportsFavoriteChannelMacros
 
-class ComboAndChannelMacroModelTest {
+class FavoriteChannelModelTest {
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -24,39 +20,12 @@ class ComboAndChannelMacroModelTest {
     }
 
     @Test
-    fun legacyPanelLayoutWithoutComboOrMacrosDeserializesWithSafeDefaults() {
+    fun legacyPanelLayoutWithoutFavoriteChannelsDeserializesWithSafeDefaults() {
         val legacyJson = """{"order":["key:power"],"hidden":["key:mute"]}"""
         val decoded = json.decodeFromString(RemotePanelLayout.serializer(), legacyJson)
         assertEquals(listOf("key:power"), decoded.order)
         assertEquals(setOf("key:mute"), decoded.hidden)
-        assertNull(decoded.comboBindings)
         assertTrue(decoded.favoriteChannels.isEmpty())
-    }
-
-    @Test
-    fun comboBindingsSanitizeSelfReferenceAndDetectMissingTargets() {
-        val raw = ComboRemoteBindings(
-            powerAndSourceRemoteId = " tv_main ",
-            navigationAndChannelRemoteId = "stb_primary",
-            volumeRemoteId = "   "
-        )
-        val sanitized = raw.sanitizedFor(primaryRemoteId = "stb_primary")
-        assertEquals("tv_main", sanitized.powerAndSourceRemoteId)
-        assertNull(sanitized.navigationAndChannelRemoteId)
-        assertNull(sanitized.volumeRemoteId)
-        assertTrue(sanitized.hasAnyBinding)
-
-        val tv = RemoteProfile(id = "tv_main", name = "Living Room TV", category = DeviceCategory.TV)
-        val active = ComboRemoteBindings(
-            powerAndSourceRemoteId = "tv_main",
-            volumeRemoteId = "deleted_amp"
-        ).resolveActiveTargets("stb_primary", mapOf(tv.id to tv))
-
-        assertEquals(tv, active.powerAndSource)
-        assertNull(active.volume)
-        assertFalse(active.isMissing(ComboRemoteRole.POWER_AND_SOURCE))
-        assertTrue(active.isMissing(ComboRemoteRole.VOLUME))
-        assertEquals(1, active.activeCount)
     }
 
     @Test
@@ -94,13 +63,6 @@ class ComboAndChannelMacroModelTest {
         val dvd = RemoteProfile("dvd", "DVD", category = DeviceCategory.AUDIO, applianceType = ApplianceType.DVD)
         val ac = RemoteProfile("ac", "AC", category = DeviceCategory.AC, applianceType = ApplianceType.AC)
         val fan = RemoteProfile("fan", "Fan", category = DeviceCategory.FAN, applianceType = ApplianceType.FAN)
-
-        listOf(tv, stb, iptv, box, amp, dvd).forEach {
-            assertTrue("${it.id} should support combo linking", it.supportsComboRemoteLinking())
-        }
-        listOf(ac, fan).forEach {
-            assertFalse("${it.id} should not support combo linking", it.supportsComboRemoteLinking())
-        }
 
         listOf(tv, stb, iptv).forEach {
             assertTrue("${it.id} should support channel macros", it.supportsFavoriteChannelMacros())

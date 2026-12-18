@@ -65,16 +65,8 @@ data class RemoteProfile(
     val keySchemaVersion: Int = 0,
     val brandIdx: Int? = null
 ) {
-    val comboBindings: ComboRemoteBindings
-        get() = panelLayout.comboBindings?.sanitizedFor(id) ?: ComboRemoteBindings()
-
     val favoriteChannels: List<FavoriteChannelMacro>
         get() = panelLayout.favoriteChannels
-
-    fun withComboBindings(bindings: ComboRemoteBindings?): RemoteProfile {
-        val cleaned = bindings?.sanitizedFor(id)?.takeIf { it.hasAnyBinding }
-        return copy(panelLayout = panelLayout.copy(comboBindings = cleaned))
-    }
 
     fun withFavoriteChannels(channels: List<FavoriteChannelMacro>): RemoteProfile =
         copy(panelLayout = panelLayout.copy(favoriteChannels = channels))

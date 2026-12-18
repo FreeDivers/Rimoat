@@ -107,7 +107,6 @@ fun LazyListScope.tvRemoteItems(
     showNumberPad: Boolean? = null,
     onNumberPadChange: ((Boolean) -> Unit)? = null,
     onInspectInvalidButton: ((RemoteButton) -> Unit)? = null,
-    comboState: ComboPanelState? = null,
     channelMacroState: FavoriteChannelPanelState? = null
 ) {
     val applianceType = profile.effectiveApplianceType()
@@ -152,13 +151,6 @@ fun LazyListScope.tvRemoteItems(
             )
         }
         return
-    }
-
-    if (!isLearningMode && comboState?.targets?.hasAnyActive == true) {
-        remoteItem("tv_combo_bar") {
-            ComboActiveQuickBar(comboState = comboState)
-            Spacer(Modifier.height(Spacing.large))
-        }
     }
 
     remoteItem("tv_section_0") {
