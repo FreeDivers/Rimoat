@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.ViewModelStore
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -179,12 +180,15 @@ class CatalogMultiKeyCaptureTest {
         vm.selectModel(selected.remoteId)
         session.await { it.currentRemote == selected }
         vm.skipCaptureSuggestion()
-        vm.startAutoSweep()
         val nextKey = requireNotNull(catalog.getTestKeysForRemote(expectedNext.remoteId).first)
-        session.await { session.sent.size == 1 && it.nextSweepKey?.id == nextKey.id }
+        vm.startAutoSweep()
+        val first = vm.uiState.first { it.nextSweepKey?.id == nextKey.id && session.sent.size == 1 }
+        assertEquals(selected, first.currentRemote)
+        assertTrue(first.canConfirmTest)
         advanceTimeBy(1_500)
-        session.await { it.canReturnToPreviousGroup && !it.isSendingTest }
+        val second = vm.uiState.first { it.canReturnToPreviousGroup && !it.isSendingTest }
         vm.stopAutoSweep()
+        assertEquals(expectedNext, second.currentRemote)
         assertEquals(2, session.sent.size)
         assertNotEquals(session.sent.first().second, session.sent.last().second)
         vm.previousSweepGroup()
