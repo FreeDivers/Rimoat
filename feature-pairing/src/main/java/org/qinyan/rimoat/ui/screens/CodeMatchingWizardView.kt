@@ -87,6 +87,7 @@ import androidx.compose.ui.unit.dp
 import org.qinyan.rimoat.data.AcUnavailableReason
 import org.qinyan.rimoat.data.ButtonKey
 import org.qinyan.rimoat.data.RemoteButton
+import org.qinyan.rimoat.data.db.IrRemoteModel
 import org.qinyan.rimoat.i18n.R
 import org.qinyan.rimoat.i18n.labelRes
 import org.qinyan.rimoat.i18n.localizedButtonLabel
@@ -169,7 +170,7 @@ fun CodeMatchingWizardView(
     onPrevModel: () -> Unit,
     onMatched: () -> Unit,
     onConfirmTest: (Boolean) -> Unit = {},
-    onSelectModel: (Int) -> Unit = {},
+    onSelectModel: (String) -> Unit = {},
     onSwitchKey: (() -> Unit)? = null,
     onUndoFeedback: (() -> Unit)? = null,
     onToggleAutoSweep: (() -> Unit)? = null,
@@ -715,20 +716,18 @@ fun CodeMatchingWizardView(
         val hasFiltering = state.candidateStatus == PairingCandidateStatus.NARROWED ||
             state.candidateStatus == PairingCandidateStatus.ALL_NO_RESPONSE ||
             state.candidateStatus == PairingCandidateStatus.CONTRADICTORY
-        val indexedRemotes = state.remotes.mapIndexed { idx, model -> idx to model }
-        val activeEntries = if (hasFiltering) {
-            indexedRemotes.filter { (_, model) ->
-                val mismatch = state.candidateMismatchCounts[model.remoteId] ?: 0
-                val isCompatible = state.activeCandidateIds.isEmpty() || model.remoteId in state.activeCandidateIds
-                mismatch == 0 && isCompatible
+        val (activeEntries, excludedEntries) = remember(
+            hasFiltering, state.remotes, state.candidateMismatchCounts, state.activeCandidateIds
+        ) {
+            if (hasFiltering) {
+                state.remotes.withIndex().partition { (_, model) ->
+                    val mismatch = state.candidateMismatchCounts[model.remoteId] ?: 0
+                    val isCompatible = state.activeCandidateIds.isEmpty() || model.remoteId in state.activeCandidateIds
+                    mismatch == 0 && isCompatible
+                }
+            } else {
+                emptyList<IndexedValue<IrRemoteModel>>() to emptyList<IndexedValue<IrRemoteModel>>()
             }
-        } else {
-            indexedRemotes
-        }
-        val excludedEntries = if (hasFiltering) {
-            indexedRemotes.filterNot { (idx, _) -> activeEntries.any { it.first == idx } }
-        } else {
-            emptyList()
         }
         val splitSections = hasFiltering && activeEntries.isNotEmpty() && excludedEntries.isNotEmpty()
         MotionAlertDialog(
@@ -764,7 +763,7 @@ fun CodeMatchingWizardView(
                                 selected = originalIndex == state.currentRemoteIndex,
                                 onClick = {
                                     showSchemeDialog = false
-                                    onSelectModel(originalIndex)
+                                    onSelectModel(model.remoteId)
                                 },
                                 index = rowIndex,
                                 count = activeEntries.size,
@@ -793,7 +792,7 @@ fun CodeMatchingWizardView(
                                 selected = originalIndex == state.currentRemoteIndex,
                                 onClick = {
                                     showSchemeDialog = false
-                                    onSelectModel(originalIndex)
+                                    onSelectModel(model.remoteId)
                                 },
                                 index = rowIndex,
                                 count = excludedEntries.size,
@@ -827,7 +826,7 @@ fun CodeMatchingWizardView(
                                 selected = index == state.currentRemoteIndex,
                                 onClick = {
                                     showSchemeDialog = false
-                                    onSelectModel(index)
+                                    onSelectModel(model.remoteId)
                                 },
                                 index = index,
                                 count = state.remotes.size,

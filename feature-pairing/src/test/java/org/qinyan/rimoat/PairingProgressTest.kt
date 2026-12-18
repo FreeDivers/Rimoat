@@ -1713,6 +1713,92 @@ class PairingProgressTest {
         } finally { cleanupTestResources(store, managerRef, repoRef, dir) }
     }
 
+    @Test fun captureRestoresCompleteHitsByIdAndIgnoresCancelledSearchResults() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val dir = Files.createTempDirectory("pairing_capture_restore_").toFile()
+        val context = createTestContext(dir)
+        val store = ViewModelStore()
+        val repo = RemoteRepository(context, backgroundScope)
+        val manager = IrTransmitterManager(context, backgroundScope)
+        val oldSearch = CompletableDeferred<Unit>()
+        val enteredSearch = CompletableDeferred<Unit>()
+        try {
+            val signal = IrSignal.Raw(38000, intArrayOf(9000, 4500, 560, 1690, 560), CaptureSource.HARDWARE)
+            var captures = 0
+            val receiver = object : org.qinyan.rimoat.hardware.learning.IrLearner {
+                override val type = org.qinyan.rimoat.hardware.learning.LearnerType.USB_TIQIAA
+                override val isAvailable = kotlinx.coroutines.flow.MutableStateFlow(true)
+                override val state = kotlinx.coroutines.flow.MutableStateFlow<org.qinyan.rimoat.hardware.learning.LearningState>(
+                    org.qinyan.rimoat.hardware.learning.LearningState.Idle
+                )
+                override suspend fun startLearning(timeoutSeconds: Int): Result<IrSignal.Raw> {
+                    captures++
+                    return Result.success(signal)
+                }
+                override fun cancel() = Unit
+            }
+            val learner = org.qinyan.rimoat.hardware.learning.IrLearnerManager(null, backgroundScope) { receiver }
+            val base = Catalog()
+            val template = base.getRemotesForBrand(1, 1).first()
+            val matches = (1..75).map { n ->
+                val model = template.copy(remoteId = "candidate-$n", modelId = n, brandIdx = if (n > 40) 2 else 1)
+                IrSignalMatchCandidate(model, 1f, "Power", 800)
+            }
+            var results = matches
+            val queries = mutableListOf<Triple<IrSignal.Raw, Int?, Int?>>()
+            val catalog = object : IrCatalog by base {
+                override suspend fun matchCapturedSignal(
+                    signal: IrSignal.Raw, categoryId: Int?, brandIdx: Int?, limit: Int
+                ): List<IrSignalMatchCandidate> {
+                    queries += Triple(signal, categoryId, brandIdx)
+                    if (queries.size == 1) {
+                        enteredSearch.complete(Unit)
+                        withContext(NonCancellable) { oldSearch.await() }
+                        return emptyList()
+                    }
+                    return (results + results.first()).take(limit)
+                }
+            }
+            val handle = SavedStateHandle()
+            fun createVm() = AddRemoteViewModel(catalog, repo, manager, handle, learnerManager = learner) { _, _ ->
+                error("Restoring capture results must never transmit")
+            }.also { store.put("capture", it) }
+            val vm = createVm()
+            awaitUiState(vm) { !it.isLoading && learner.isAvailable.value && learner.learnerType.value == receiver.type }
+            vm.startCaptureMatch()
+            enteredSearch.await()
+            vm.cancelCaptureMatch()
+            vm.startCaptureMatch()
+            awaitUiState(vm) { it.isCaptureMatchedSession && !it.isLoading }
+            oldSearch.complete(Unit)
+            runCurrent()
+            assertEquals(CaptureMatchState.Idle, vm.uiState.value.captureMatchState)
+            assertEquals(matches, vm.uiState.value.captureSession?.matches)
+            val target = matches.last().model
+            vm.selectModel(target.remoteId)
+            awaitUiState(vm) { it.currentRemote == target && !it.isLoading }
+            vm.updateCustomName("My TV")
+            vm.proceedToConfirm()
+            vm.onScreenStopped()
+            assertFalse(handle.get<String>("pairing_progress")!!.contains("candidate-30"))
+            results = matches.take(1) + matches.drop(1).reversed()
+            val restored = createVm()
+            awaitUiState(restored) { it.step == AddRemoteStep.CONFIRM && !it.isLoading }
+            assertEquals(results, restored.uiState.value.captureSession?.matches)
+            assertEquals(target, restored.uiState.value.currentRemote)
+            assertEquals("My TV", restored.uiState.value.customRemoteName)
+            assertEquals(2, captures)
+            assertEquals(List(3) { Triple(signal, null, null) }, queries)
+            assertTrue(restored.handleBack())
+            assertTrue(restored.handleBack())
+            assertEquals(AddRemoteStep.CATEGORY, restored.uiState.value.step)
+            assertNull(restored.uiState.value.captureSession)
+        } finally {
+            oldSearch.complete(Unit)
+            cleanupTestResources(store, manager, repo, dir)
+        }
+    }
+
     @Test fun singleKeyStageCyclesWithoutLoopingAndPromptsOnceWhenAllCandidatesUnresponsive() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val dir = Files.createTempDirectory("pairing_single_key_stage_").toFile()
