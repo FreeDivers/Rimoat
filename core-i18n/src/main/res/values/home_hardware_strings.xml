@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="home_empty_action_restore_backup">Restore backup</string>
+    <string name="home_empty_connect_transmitter">Connect an IR transmitter to control your devices.</string>
+    <string name="home_empty_allow_usb">Allow USB access to use the IR transmitter.</string>
     <string name="home_load_failed_title">Unable to load saved remotes</string>
     <string name="home_hardware_tx_label">IR transmit</string>
     <string name="home_hardware_rx_label">IR learning</string>

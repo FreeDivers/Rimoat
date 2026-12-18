@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="home_empty_action_restore_backup">バックアップを復元</string>
+    <string name="home_empty_connect_transmitter">赤外線送信機をつなぐと、家電を操作できます。</string>
+    <string name="home_empty_allow_usb">USB へのアクセスを許可すると、赤外線送信機を使えます。</string>
     <string name="home_load_failed_title">保存済みのリモコンを読み込めません</string>
     <string name="home_hardware_tx_label">赤外線送信</string>
     <string name="home_hardware_rx_label">赤外線学習</string>

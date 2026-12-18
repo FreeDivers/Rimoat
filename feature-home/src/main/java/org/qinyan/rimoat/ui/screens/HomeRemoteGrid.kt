@@ -215,49 +215,51 @@ internal fun HomeRemoteGrid(
                                     )
                                 }
                                 HomeEmptyOverlayMode.FilterEmpty -> {
+                                    val actionsActive = currentOverlayMode == mode && !snapEmptyTransition && !transferBusy
                                     EmptyStateView(
                                         isSearch = true,
                                         hasSearchQuery = false,
                                         showAddAction = true,
-                                        actionsEnabled = showEmptyState,
+                                        actionsEnabled = actionsActive,
                                         learningHardwareReady = hardwareState.receive.isLearningHardwareReady,
                                         onDisabledLearnTap = disabledLearningFeedback?.let { feedback ->
-                                            { if (showEmptyState) feedback.onDisabledTap() }
+                                            { if (actionsActive) feedback.onDisabledTap() }
                                         },
                                         onShowDisabledLearnReason = disabledLearningFeedback?.let { feedback ->
-                                            { showEmptyState && feedback.onShowReasonNow() }
+                                            { actionsActive && feedback.onShowReasonNow() }
                                         },
                                         onResetSearch = {
-                                            if (showEmptyState) {
+                                            if (actionsActive) {
                                                 viewModel.resetFilters()
                                             }
                                         },
-                                        onMatchRemote = { if (showEmptyState) navigation.onAddRemoteClick() },
+                                        onMatchRemote = { if (actionsActive) navigation.onAddRemoteClick() },
                                         onLearnRemote = {
-                                            if (showEmptyState && hardwareState.receive.isLearningHardwareReady) {
+                                            if (actionsActive && hardwareState.receive.isLearningHardwareReady) {
                                                 navigation.onLearnRemoteClick()
                                             }
                                         }
                                     )
                                 }
                                 HomeEmptyOverlayMode.FirstUse -> {
+                                    val actionsActive = currentOverlayMode == mode && !snapEmptyTransition
                                     HomeFirstUseEmptyState(
                                         hardwareState = hardwareState,
                                         wide = wide,
-                                        actionsEnabled = showEmptyState,
+                                        actionsEnabled = actionsActive,
                                         transferBusy = transferBusy,
-                                        onMatchRemote = { if (showEmptyState) navigation.onAddRemoteClick() },
+                                        onMatchRemote = { if (actionsActive) navigation.onAddRemoteClick() },
                                         onLearnRemote = {
-                                            if (showEmptyState && hardwareState.receive.isLearningHardwareReady) {
+                                            if (actionsActive && hardwareState.receive.isLearningHardwareReady) {
                                                 navigation.onLearnRemoteClick()
                                             }
                                         },
-                                        onRestoreBackup = { if (showEmptyState) onRestoreBackup() },
+                                        onRestoreBackup = { if (actionsActive) onRestoreBackup() },
                                         onDisabledLearnTap = disabledLearningFeedback?.let { feedback ->
-                                            { if (showEmptyState) feedback.onDisabledTap() }
+                                            { if (actionsActive) feedback.onDisabledTap() }
                                         },
                                         onShowDisabledLearnReason = disabledLearningFeedback?.let { feedback ->
-                                            { showEmptyState && feedback.onShowReasonNow() }
+                                            { actionsActive && feedback.onShowReasonNow() }
                                         }
                                     )
                                 }

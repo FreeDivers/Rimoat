@@ -611,21 +611,13 @@ class RemoteTouchpadRoborazziTest {
             }
             compose.waitForIdle()
 
-            // 1. Top bar learning toggle disabled -> 1st & 2nd taps quiet -> 3rd tap shows no-receiver Snackbar.
+            // The first tap on the disabled learning toggle explains the restriction.
             val topToggle = compose.onNodeWithTag("control_learning_toggle")
                 .assertIsDisplayed()
                 .assertIsNotEnabled()
                 .assert(hasReasonAction)
 
-            topToggle.performClick()
-            compose.waitForIdle()
-            compose.onAllNodesWithText(noReceiverMsg).assertCountEquals(0)
-
-            topToggle.performClick()
-            compose.waitForIdle()
-            compose.onAllNodesWithText(noReceiverMsg).assertCountEquals(0)
-
-            topToggle.performClick()
+            topToggle.performTouchInput { click() }
             compose.waitUntil(5_000) {
                 compose.onAllNodesWithText(noReceiverMsg).fetchSemanticsNodes().isNotEmpty()
             }
@@ -636,22 +628,31 @@ class RemoteTouchpadRoborazziTest {
             compose.onNodeWithContentDescription(app.getString(R.string.control_dismiss_message)).performClick()
             compose.waitForIdle()
 
-            // 2. Match Conclusions -> Key Action Dialog "Learn this key" is disabled & custom action shows Snackbar.
-            compose.onNodeWithContentDescription(app.getString(R.string.control_more_options)).performClick()
+            fun openMatchLearnButton(): SemanticsNodeInteraction {
+                compose.onNodeWithContentDescription(app.getString(R.string.control_more_options)).performClick()
+                compose.waitForIdle()
+                compose.onNodeWithText(app.getString(R.string.match_control_menu_status)).performClick()
+                compose.waitUntil(5_000) {
+                    compose.onAllNodesWithTag("match_row_home").fetchSemanticsNodes().isNotEmpty()
+                }
+                compose.onNodeWithTag("match_row_home").performClick()
+                compose.waitUntil(5_000) {
+                    compose.onAllNodesWithTag("match_key_learn_button").fetchSemanticsNodes().isNotEmpty()
+                }
+                return compose.onNodeWithTag("match_key_learn_button")
+                    .assertIsDisplayed().assertIsNotEnabled().assert(hasReasonAction)
+            }
+
+            openMatchLearnButton().performTouchInput { click() }
             compose.waitForIdle()
-            compose.onNodeWithText(app.getString(R.string.match_control_menu_status)).performClick()
-            compose.waitUntil(5_000) {
-                compose.onAllNodesWithTag("match_row_home").fetchSemanticsNodes().isNotEmpty()
-            }
-            compose.onNodeWithTag("match_row_home").performClick()
-            compose.waitUntil(5_000) {
-                compose.onAllNodesWithTag("match_key_learn_button").fetchSemanticsNodes().isNotEmpty()
-            }
-            val matchLearnNode = compose.onNodeWithTag("match_key_learn_button")
-                .assertIsDisplayed()
-                .assertIsNotEnabled()
-                .assert(hasReasonAction)
-                .fetchSemanticsNode()
+            compose.onNodeWithText(noReceiverMsg).assertIsDisplayed()
+            compose.onAllNodesWithTag("match_key_learn_button").assertCountEquals(0)
+            assertNull(vm.learningDialogButton.value)
+            capture("control_match_learn_no_receiver")
+            compose.onNodeWithContentDescription(app.getString(R.string.control_dismiss_message)).performClick()
+            compose.waitForIdle()
+
+            val matchLearnNode = openMatchLearnButton().fetchSemanticsNode()
             val matchReasonAction = matchLearnNode.config[SemanticsActions.CustomActions]
                 .first { it.label == reasonActionLabel }
             compose.runOnIdle { assertTrue(matchReasonAction.action()) }
@@ -662,7 +663,7 @@ class RemoteTouchpadRoborazziTest {
             compose.onNodeWithContentDescription(app.getString(R.string.control_dismiss_message)).performClick()
             compose.waitForIdle()
 
-            // 3. Layout Editor tile menu "Learn Key" is disabled & 3 taps show Snackbar.
+            // A single tap also explains the restriction in the layout editor.
             compose.onNodeWithContentDescription(app.getString(R.string.control_more_options)).performClick()
             compose.waitForIdle()
             compose.onNodeWithText(app.getString(R.string.control_edit_panel)).performClick()
@@ -675,14 +676,14 @@ class RemoteTouchpadRoborazziTest {
                 .assertIsDisplayed()
                 .assertIsNotEnabled()
                 .assert(hasReasonAction)
-            repeat(3) {
-                tileLearn.performClick()
-                compose.waitForIdle()
-            }
+            tileLearn.performTouchInput { click() }
             compose.waitUntil(5_000) {
                 compose.onAllNodesWithText(noReceiverMsg).fetchSemanticsNodes().isNotEmpty()
             }
             assertNull(vm.learningDialogButton.value)
+            compose.waitForIdle()
+            compose.onNodeWithText(noReceiverMsg).assertIsDisplayed()
+            capture("control_panel_learn_no_receiver")
             compose.onNodeWithContentDescription(app.getString(R.string.screen_back)).performClick()
             compose.waitUntil(5_000) {
                 compose.onAllNodesWithTag("control_learning_toggle").fetchSemanticsNodes().isNotEmpty()
@@ -715,8 +716,7 @@ class RemoteTouchpadRoborazziTest {
                 compose.onAllNodesWithText(usbPermMsg).fetchSemanticsNodes().isNotEmpty()
             }
             compose.onNodeWithText(usbPermMsg).assertIsDisplayed()
-            compose.onNodeWithContentDescription(app.getString(R.string.control_dismiss_message)).performClick()
-            compose.waitForIdle()
+            assertTrue(shadowUsb.requested.isEmpty())
 
             // 5. Receiver ready -> enter learning mode -> unplug mid-session -> toggle stays enabled to EXIT.
             shadowUsb.reset()
@@ -726,7 +726,9 @@ class RemoteTouchpadRoborazziTest {
                 vm.receiveCapability.value.isLearningHardwareReady
             }
             compose.waitForIdle()
-            compose.onNodeWithTag("control_learning_toggle").assertIsEnabled().performClick()
+            compose.onAllNodesWithText(usbPermMsg).assertCountEquals(0)
+            compose.runOnIdle { assertFalse(usbReasonAction.action()) }
+            compose.onNodeWithTag("control_learning_toggle").assertIsEnabled().performTouchInput { click() }
             compose.waitForIdle()
             assertTrue(vm.isLearningMode.value)
 

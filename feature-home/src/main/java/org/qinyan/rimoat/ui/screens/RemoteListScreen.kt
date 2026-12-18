@@ -184,16 +184,19 @@ fun RemoteListScreen(
         fabMenuExpanded = false
     }
     val snackbar = remember { SnackbarHostState() }
+    val transferBusy by backupViewModel.transferBusy.collectAsStateWithLifecycle()
+    val learningActionsActive = screenActive && !transferBusy && !isSearchDialogVisible &&
+        searchBarState.targetValue == SearchBarValue.Collapsed && !search.isSearchDialogDrawn &&
+        !dialogs.showTransmitterSheet && !dialogs.showReceiverDialog
     val disabledLearningFeedback = rememberHomeLearningUnavailableFeedback(
         receiveCapability = hardwareState.receive,
         snackbarHostState = snackbar,
-        active = screenActive
+        active = learningActionsActive
     )
     val rooms by viewModel.rooms.collectAsStateWithLifecycle()
     val selectedRoom by viewModel.selectedRoom.collectAsStateWithLifecycle()
     val recentFirst by viewModel.recentFirst.collectAsStateWithLifecycle()
     val searchPlaceholder = stringResource(R.string.screen_search_short)
-    val transferBusy by backupViewModel.transferBusy.collectAsStateWithLifecycle()
     val importBackupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) backupViewModel.readImport(uri)
     }
@@ -323,7 +326,9 @@ fun RemoteListScreen(
                             importBackupLauncher.launch(HomeBackupImportMimeTypes)
                         }
                     },
-                    disabledLearningFeedback = disabledLearningFeedback
+                    disabledLearningFeedback = disabledLearningFeedback.takeIf {
+                        learningActionsActive && !fabMenuExpanded && !anyToolbarMenuOpen
+                    }
                 )
             }
 
@@ -397,7 +402,9 @@ fun RemoteListScreen(
                 onAddRemoteClick = onAddRemoteClick,
                 onLearnRemoteClick = onLearnRemoteClick,
                 learningHardwareReady = learningHardwareReady,
-                disabledLearningFeedback = disabledLearningFeedback
+                disabledLearningFeedback = disabledLearningFeedback.takeIf {
+                    learningActionsActive && fabMenuExpanded && !trulyEmpty
+                }
             )
         }
         search.SearchOverlay(

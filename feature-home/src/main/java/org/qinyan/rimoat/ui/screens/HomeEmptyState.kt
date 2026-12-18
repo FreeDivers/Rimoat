@@ -43,10 +43,12 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.text.AnnotatedString
@@ -153,6 +155,7 @@ fun HomeFirstUseEmptyState(
     ) {
         HomeEmptyHeroHeader(
             badgeSize = badgeSize,
+            transmit = hardwareState.transmit,
             modifier = Modifier.semantics {
                 isTraversalGroup = true
                 traversalIndex = 0f
@@ -163,8 +166,7 @@ fun HomeFirstUseEmptyState(
             onMatchRemote = onMatchRemote,
             onLearnRemote = onLearnRemote,
             onRestoreBackup = onRestoreBackup,
-            actionsEnabled = actionsEnabled,
-            transferBusy = transferBusy,
+            actionsEnabled = actionsEnabled && !transferBusy,
             learningHardwareReady = learningHardwareReady,
             onDisabledLearnTap = onDisabledLearnTap,
             onShowDisabledLearnReason = onShowDisabledLearnReason,
@@ -240,6 +242,7 @@ internal fun HomeLoadErrorState(
 @Composable
 private fun HomeEmptyHeroHeader(
     badgeSize: Dp,
+    transmit: HomeTransmitCapability,
     modifier: Modifier = Modifier
 ) {
     val iconSize = if (badgeSize <= 72.dp) 34.dp else 40.dp
@@ -270,6 +273,19 @@ private fun HomeEmptyHeroHeader(
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.semantics { heading() }
         )
+        transmit.firstUseHintRes()?.let { hint ->
+            Spacer(Modifier.height(Spacing.small))
+            Text(
+                text = stringResource(hint),
+                style = MaterialTheme.typography.bodyMedium,
+                textAlign = TextAlign.Center,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .widthIn(max = HomeEmptyMaxContentWidth)
+                    .testTag("home_empty_transmit_hint")
+                    .semantics { liveRegion = LiveRegionMode.Polite }
+            )
+        }
     }
 }
 
@@ -279,7 +295,6 @@ private fun HomeFirstUseEntryActions(
     onLearnRemote: () -> Unit,
     onRestoreBackup: () -> Unit,
     actionsEnabled: Boolean,
-    transferBusy: Boolean,
     learningHardwareReady: Boolean,
     onDisabledLearnTap: (() -> Unit)? = null,
     onShowDisabledLearnReason: (() -> Boolean)? = null,
@@ -301,7 +316,7 @@ private fun HomeFirstUseEntryActions(
         )
         TextButton(
             onClick = onRestoreBackup,
-            enabled = actionsEnabled && !transferBusy,
+            enabled = actionsEnabled,
             modifier = Modifier
                 .heightIn(min = 48.dp)
                 .testTag("home_empty_restore_backup_button"),
