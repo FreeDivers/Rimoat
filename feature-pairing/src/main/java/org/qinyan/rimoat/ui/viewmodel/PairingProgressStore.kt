@@ -17,7 +17,8 @@ data class ProgressCheckpointKey(
     val observations: Map<String, PairingObservation>,
     val activeCandidateIds: Set<String>,
     val candidateStatus: PairingCandidateStatus,
-    val canUndoFeedback: Boolean
+    val canUndoFeedback: Boolean,
+    val captureQuery: CaptureQuery? = null
 )
 
 @androidx.annotation.VisibleForTesting
@@ -41,9 +42,7 @@ fun mergeModelPairingButtons(
     allPreviewButtons: List<RemoteButton>
 ): List<RemoteButton> {
     val preferred = listOfNotNull(primaryTestKey, secondaryTestKey).map { test ->
-        // Keep the original draft identity when the catalog only added display metadata.
-        val actual = allPreviewButtons.firstOrNull { it.id == test.id }
-        if (actual == null || test.copy(key = actual.key, catalogLabel = actual.catalogLabel) == actual) test else actual
+        allPreviewButtons.firstOrNull { it.id == test.id } ?: test
     }
     return (preferred + allPreviewButtons).distinctBy { it.id }
 }
@@ -65,7 +64,8 @@ class PairingProgressStore(private val savedStateHandle: SavedStateHandle) {
             categoryId = state.selectedCategory?.id,
             brandId = state.selectedBrand?.brandIdx,
             step = state.step,
-            query = state.brandSearchQuery
+            query = state.brandSearchQuery,
+            captureQuery = state.captureSession?.query
         )
         val category = state.selectedCategory
         val brand = state.selectedBrand
@@ -73,7 +73,7 @@ class PairingProgressStore(private val savedStateHandle: SavedStateHandle) {
         if (category != null && brand != null && model != null &&
             state.step in listOf(AddRemoteStep.WIZARD, AddRemoteStep.CONFIRM)
         ) {
-            val key = brandKey(category.id, brand.brandIdx)
+            val key = sessionKey(category.id, brand.brandIdx, state.isCaptureMatchedSession)
             updateBrandProgress(key) { previous ->
                 previous.copy(remoteId = model.remoteId, name = state.customRemoteName)
             }
@@ -155,6 +155,11 @@ class PairingProgressStore(private val savedStateHandle: SavedStateHandle) {
         return result
     }
 
+    // Older catalog trials were recorded before semantic keys were filled in for the preview.
+    private fun RemoteButton.matchesDraft(fingerprint: String): Boolean =
+        pairingFingerprint(this) == fingerprint ||
+            (key != null && sourceKeyType != null && pairingFingerprint(copy(key = null)) == fingerprint)
+
     private fun validFeedbackRecords(
         brandKey: String,
         brand: BrandProgress,
@@ -169,7 +174,7 @@ class PairingProgressStore(private val savedStateHandle: SavedStateHandle) {
             val actual = buttons[record.buttonId]
                 ?: sessionTestedButtons["$brandKey:${record.remoteId}"]?.get(record.buttonId)
                 ?: return@filter false
-            pairingFingerprint(actual) == record.fingerprint
+            actual.matchesDraft(record.fingerprint)
         }
     }
 
@@ -180,7 +185,8 @@ class PairingProgressStore(private val savedStateHandle: SavedStateHandle) {
         currentRemoteId: String,
         currentButtons: List<RemoteButton>,
         loadedButtonsByRemote: Map<String, List<RemoteButton>?> = emptyMap(),
-        signalGroupsByRemote: Map<String, Map<String, PairingSignalGroup>> = emptyMap()
+        signalGroupsByRemote: Map<String, Map<String, PairingSignalGroup>> = emptyMap(),
+        captured: Boolean = false
     ): PairingSessionEvaluation {
         val allCandidateIds = remotes.map { it.remoteId }
         val fallbackActive = allCandidateIds.toSet()
@@ -202,7 +208,7 @@ class PairingProgressStore(private val savedStateHandle: SavedStateHandle) {
             )
         }
 
-        val key = brandKey(categoryId, brandIdx)
+        val key = sessionKey(categoryId, brandIdx, captured)
         val brand = progress.brands[key] ?: BrandProgress()
         val buttonsByRemote = resolveButtonsMap(key, currentRemoteId, currentButtons, loadedButtonsByRemote)
         val validRecords = validFeedbackRecords(key, brand, buttonsByRemote)
@@ -213,7 +219,7 @@ class PairingProgressStore(private val savedStateHandle: SavedStateHandle) {
         val storedCurrent = brand.observations[currentRemoteId].orEmpty()
         for ((buttonId, button) in currentMap) {
             val stored = storedCurrent[buttonId] ?: continue
-            if (!stored.isConfirmed && stored.fingerprint == pairingFingerprint(button)) {
+            if (!stored.isConfirmed && button.matchesDraft(stored.fingerprint)) {
                 resolvedObservations[buttonId] = stored
             }
         }
@@ -223,7 +229,6 @@ class PairingProgressStore(private val savedStateHandle: SavedStateHandle) {
             if (record.remoteId == currentRemoteId) {
                 val button = currentMap[record.buttonId] ?: continue
                 val fp = pairingFingerprint(button)
-                if (fp != record.fingerprint) continue
                 resolvedObservations[record.buttonId] = PairingObservation(
                     fingerprint = fp,
                     result = record.result,
@@ -393,7 +398,8 @@ class PairingProgressStore(private val savedStateHandle: SavedStateHandle) {
         currentRemoteId = remoteId,
         currentButtons = buttons,
         loadedButtonsByRemote = loadedButtonsByRemote,
-        signalGroupsByRemote = signalGroupsByRemote
+        signalGroupsByRemote = signalGroupsByRemote,
+        captured = state.isCaptureMatchedSession
     ).observations
 
     fun verifiedFor(
@@ -410,14 +416,15 @@ class PairingProgressStore(private val savedStateHandle: SavedStateHandle) {
         currentRemoteId = remoteId,
         currentButtons = buttons,
         loadedButtonsByRemote = loadedButtonsByRemote,
-        signalGroupsByRemote = signalGroupsByRemote
+        signalGroupsByRemote = signalGroupsByRemote,
+        captured = state.isCaptureMatchedSession
     ).verifiedFunctions
 
     fun recordTransmission(state: AddRemoteUiState, button: RemoteButton, simulated: Boolean) {
         val categoryId = state.selectedCategory?.id ?: return
         val brandIdx = state.selectedBrand?.brandIdx ?: return
         val modelId = state.currentRemote?.remoteId ?: return
-        val key = brandKey(categoryId, brandIdx)
+        val key = sessionKey(categoryId, brandIdx, state.isCaptureMatchedSession)
         sessionTestedButtons.getOrPut("$key:$modelId") { LinkedHashMap() }[button.id] = button
         val transmitted = PairingObservation(
             fingerprint = pairingFingerprint(button),
@@ -451,7 +458,7 @@ class PairingProgressStore(private val savedStateHandle: SavedStateHandle) {
         val categoryId = state.selectedCategory?.id ?: return
         val brandIdx = state.selectedBrand?.brandIdx ?: return
         val modelId = state.currentRemote?.remoteId ?: return
-        val key = brandKey(categoryId, brandIdx)
+        val key = sessionKey(categoryId, brandIdx, state.isCaptureMatchedSession)
         sessionTestedButtons.getOrPut("$key:$modelId") { LinkedHashMap() }[button.id] = button
         val fp = pairingFingerprint(button)
         updateBrandProgress(key) { rawBrand ->
@@ -489,7 +496,7 @@ class PairingProgressStore(private val savedStateHandle: SavedStateHandle) {
         val categoryId = state.selectedCategory?.id ?: return null
         val brandIdx = state.selectedBrand?.brandIdx ?: return null
         val currentRemoteId = state.currentRemote?.remoteId ?: return null
-        val key = brandKey(categoryId, brandIdx)
+        val key = sessionKey(categoryId, brandIdx, state.isCaptureMatchedSession)
         val existingBrand = progress.brands[key] ?: return null
         val normalized = normalizeBrandHistory(existingBrand)
         val currentButtons = mergeModelPairingButtons(
@@ -519,7 +526,7 @@ class PairingProgressStore(private val savedStateHandle: SavedStateHandle) {
         val categoryId = state.selectedCategory?.id ?: return false
         val brandIdx = state.selectedBrand?.brandIdx ?: return false
         val currentRemoteId = state.currentRemote?.remoteId ?: return false
-        val key = brandKey(categoryId, brandIdx)
+        val key = sessionKey(categoryId, brandIdx, state.isCaptureMatchedSession)
         val existingBrand = progress.brands[key] ?: return false
         val normalized = normalizeBrandHistory(existingBrand)
         val currentButtons = mergeModelPairingButtons(
@@ -537,10 +544,16 @@ class PairingProgressStore(private val savedStateHandle: SavedStateHandle) {
         return true
     }
 
-    fun clearBrandSession(categoryId: Int, brandIdx: Int) {
-        val prefix = "${brandKey(categoryId, brandIdx)}:"
+    fun clearBrandSession(categoryId: Int, brandIdx: Int) = clearSession(brandKey(categoryId, brandIdx))
+
+    internal fun clearSession(key: String) {
+        val prefix = "$key:"
         sessionTestedButtons.keys.removeAll { it.startsWith(prefix) }
     }
+
+    // A single recording may match many brands. Keep its feedback together and separate from brand drafts.
+    internal fun sessionKey(category: Int, brand: Int, captured: Boolean) =
+        if (captured) CAPTURE_KEY else brandKey(category, brand)
 
     fun brandKey(category: Int, brand: Int) = "$category:$brand"
 
@@ -576,7 +589,8 @@ class PairingProgressStore(private val savedStateHandle: SavedStateHandle) {
         savedStateHandle.remove<String>("pairing_progress")
     }
 
-    private companion object {
+    companion object {
+        internal const val CAPTURE_KEY = "capture"
         private const val MAX_SAVED_BRANDS = 5
     }
 }

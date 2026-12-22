@@ -72,13 +72,13 @@
 ## 2. 模块与包结构规范
 11 模块分层（[settings.gradle.kts](settings.gradle.kts)），核心层单向依赖由 `ModuleBoundaryTest` 守卫，特性模块仅依赖核心层且彼此隔离：
 - **核心层**（自底向上）：`:core-model`（`Models`/`AcSettings`/`AcTimerSchedule`/`ApplianceType`/`IrSignal`、收藏频道宏定义及纯单测）→ `:core-i18n`（`core-i18n/src/main/res/values*/`、`AppLanguage`/`AppStrings`/`UiText`/`AtomicLocalFile` 与格式化映射）→ `:core-ir`（`IrTransmitter`/`IrTransmitterManager`/`IrProtocolEncoder`、内置/USB/串口短保活/音频发射及 `hardware/learning/`，含 `UsbSerialIrLearner` 支持 `USB IR Toy v2` 与 `YS-IRTM` 学习）→ `:core-data`（`RimoatDatabase`、迁移、`RemoteRepository`、`RemoteBackupCodec`、`RemoteCommandExecutor`、`RemoteCommandJournal`、`AcSignalStore`/纯 Kotlin 101 协议空调编码引擎 `ac/AcProtocolEngine`、`Protocol670AcEncoder`、`IrDatabaseRepository`（含繁体品牌名 `name_tw` 与本地化码库键名）、`StaticButtonSignalGrouping` 与偏好）→ `:core-ui`（`ui/theme/`、`ui/motion/`、`ui/components/`、备份与学习通用弹窗）。
-- **特性层**：`:feature-home`（首页、悬浮搜索、级联筛选与统一接收硬件门控）、`:feature-control`（遥控面板、验证结论、收藏频道宏与接收硬件门控）、`:feature-pairing`（码库匹配、反馈撤销、1.5 秒自动轮询与空调试按状态承接）、`:feature-learning`（学习向导与草稿）、`:feature-widget`（Glance 小组件、配置页与 `WidgetRuntime`）。
+- **特性层**：`:feature-home`（首页、悬浮搜索、级联筛选与统一接收硬件门控）、`:feature-control`（遥控面板、验证结论、收藏频道宏与接收硬件门控）、`:feature-pairing`（码库匹配、反馈撤销、按波形分组的 1.5 秒自动试按、暂停和返回上一组与空调试按状态承接）、`:feature-learning`（学习向导与草稿）、`:feature-widget`（Glance 小组件、配置页与 `WidgetRuntime`）。
 - **应用入口**：`:app`（`IrRemoteApplication`、`AppModules`、`MainActivity`、`UsbAttachActivity`、`RemoteQuickTileService`、`AppNavHost`、`SettingsScreen`、`RemoteShortcutManager`、`app/src/main/assets/` 与集成/Roborazzi 测试 `app/src/test/`）。
 
 ## 3. 核心硬件抽象层（统一接口）
 UI 与小组件层不得感知信号发送通道，所有发射统一经 `IrTransmitterManager`（或 `RemoteCommandExecutor`）路由：
 - **接口与信号**：以 `:core-model` 的 `hardware/IrSignal.kt`（`IrSignal.Raw` 微秒脉冲、`IrSignal.Nec` 地址与命令码）和 `:core-ir` 的 `hardware/IrTransmitter.kt`（`IrTransmitter`、`TransmitterType`）为准。
-- **编码转换、授权与接收门控**：`IrSignal.Nec` 发往仅支持脉冲的通道前经 `IrProtocolEncoder` 转为 38000Hz `IrSignal.Raw`；已连接并授权外置 USB/串口设备时优先路由外置（`UsbAttachActivity` 声明 `USB_DEVICE_ATTACHED` 支持持久授权，串口会话按短保活复用），否则回退内置红外或模拟模式。接收学习统一支持内置 OEM、USB 接收头与串口 `UsbSerialIrLearner`（`USB IR Toy v2`/`YS-IRTM`）；首页、搜索、控制页、布局编辑与验证结论共用接收硬件门控与连按原因提示。
+- **编码转换、授权与接收门控**：`IrSignal.Nec` 发往仅支持脉冲的通道前经 `IrProtocolEncoder` 转为 38000Hz `IrSignal.Raw`；已连接并授权外置 USB/串口设备时优先路由外置（`UsbAttachActivity` 声明 `USB_DEVICE_ATTACHED` 支持持久授权，串口会话按短保活复用），否则回退内置红外或模拟模式。接收学习统一支持内置 OEM、USB 接收头与串口 `UsbSerialIrLearner`（`USB IR Toy v2`/`YS-IRTM`）；首页、搜索、控制页、布局编辑与验证结论共用接收硬件门控。受限学习入口保留禁用外观，首次点击或使用无障碍操作即提示原因。普通受限遥控键保留连按提示。
 
 ## 4. 本地数据模型与持久化
 - **Room 权威库（`rimoat.db`，WAL，schema 导出至 `core-data/schemas/`）**：含 `remotes`（分块读取防 2 MiB `CursorWindow` 溢出）、`trash_remotes`、`rooms`、`storage_meta`（迁移与撤销导入事务标记）；按键、布局、空调状态与验证结论以 JSON 存于列内。旧 `filesDir/remotes/*.json`、`.trash`、`rooms.json` 及挂起日志由 `LegacyJsonToRoomMigrator` 原子迁入。

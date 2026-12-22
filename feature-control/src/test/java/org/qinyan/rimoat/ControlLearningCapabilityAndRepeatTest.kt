@@ -2,6 +2,10 @@ package org.qinyan.rimoat
 
 import android.app.Application
 import android.os.Looper
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.runComposeUiTest
 import androidx.lifecycle.ViewModelStore
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
@@ -35,9 +39,8 @@ import org.qinyan.rimoat.hardware.serial.SerialIrSettings
 import org.qinyan.rimoat.i18n.R
 import org.qinyan.rimoat.testing.AppStringsResourceRule
 import org.qinyan.rimoat.testing.attachTestReceiver
-import org.qinyan.rimoat.ui.screens.CONTROL_DISABLED_LEARN_TAP_THRESHOLD
-import org.qinyan.rimoat.ui.screens.CONTROL_DISABLED_LEARN_TAP_WINDOW_MS
-import org.qinyan.rimoat.ui.screens.ControlDisabledLearningTapDetector
+import org.qinyan.rimoat.ui.screens.ControlDisabledLearningFeedback
+import org.qinyan.rimoat.ui.screens.rememberControlLearningUnavailableFeedback
 import org.qinyan.rimoat.ui.screens.ControlReceiveCapability
 import org.qinyan.rimoat.ui.screens.isLearningHardwareReady
 import org.qinyan.rimoat.ui.screens.resolveControlReceiveCapability
@@ -225,32 +228,39 @@ class ControlLearningCapabilityAndRepeatTest {
     }
 
     @Test
-    fun disabledLearningTapDetectorTriggersOnRepeatedTapsWithinWindow() {
-        var nowMs = 500L
-        val detector = ControlDisabledLearningTapDetector(
-            windowMs = CONTROL_DISABLED_LEARN_TAP_WINDOW_MS,
-            threshold = CONTROL_DISABLED_LEARN_TAP_THRESHOLD,
-            clockMs = { nowMs }
-        )
-        assertFalse(detector.recordTap())
-        nowMs += 1_000L
-        assertFalse(detector.recordTap())
-        nowMs += 1_000L
-        assertTrue(detector.recordTap())
-
-        // Buffer cleared after triggering
-        nowMs += 500L
-        assertFalse(detector.recordTap())
-        nowMs += 500L
-        assertFalse(detector.recordTap())
-
-        // Advancing beyond 5s window expires earlier taps
-        nowMs += CONTROL_DISABLED_LEARN_TAP_WINDOW_MS + 1L
-        assertFalse(detector.recordTap())
-        detector.reset()
-        assertFalse(detector.recordTap())
-        assertFalse(detector.recordTap())
-        assertTrue(detector.recordTap())
+    @OptIn(ExperimentalTestApi::class)
+    fun firstLearningTapExplainsReasonOnceAndIgnoresInactiveOrReadyState() = runComposeUiTest {
+        val host = SnackbarHostState()
+        val active = mutableStateOf(false)
+        val receive = mutableStateOf<ControlReceiveCapability>(ControlReceiveCapability.DemoNoHardware)
+        lateinit var feedback: ControlDisabledLearningFeedback
+        setContent {
+            feedback = rememberControlLearningUnavailableFeedback(receive.value, host, active.value)
+        }
+        runOnIdle {
+            assertFalse(feedback.onDisabledTap())
+            assertFalse(feedback.onShowReasonNow())
+            active.value = true
+        }
+        runOnIdle {
+            assertNull(host.currentSnackbarData)
+            assertTrue(feedback.onDisabledTap())
+        }
+        val first = runOnIdle { checkNotNull(host.currentSnackbarData) }
+        assertEquals(app.getString(R.string.home_learn_unavailable_no_receiver), first.visuals.message)
+        runOnIdle {
+            assertTrue(feedback.onDisabledTap())
+            assertTrue(feedback.onShowReasonNow())
+        }
+        runOnIdle {
+            assertTrue(first === host.currentSnackbarData)
+            receive.value = ControlReceiveCapability.Ready(LearnerType.USB_TIQIAA)
+        }
+        runOnIdle {
+            assertNull(host.currentSnackbarData)
+            assertFalse(feedback.onDisabledTap())
+            assertFalse(feedback.onShowReasonNow())
+        }
     }
 
     @Test

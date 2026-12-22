@@ -28,6 +28,7 @@
     <string name="widget_button_unavailable">Button unavailable. Select another.</string>
     <string name="widget_sending">Sending</string>
     <string name="widget_no_modes">No modes available</string>
+    <string name="widget_action_busy">Still sending. This tap was skipped</string>
     <string name="widget_interrupted">Action interrupted</string>
     <string name="widget_send_failed">Unable to send. Try again.</string>
     <string name="widget_open_list">Open remote list</string>

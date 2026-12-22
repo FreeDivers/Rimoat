@@ -6,7 +6,7 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -19,11 +19,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.qinyan.rimoat.data.ApplianceType
-import org.qinyan.rimoat.data.ButtonMatchConclusion
-import org.qinyan.rimoat.data.DeviceCategory
-import org.qinyan.rimoat.data.LegacyRemoteMigration
-import org.qinyan.rimoat.data.MatchConclusionOutcome
-import org.qinyan.rimoat.data.MatchConclusionProvenance
 import org.qinyan.rimoat.data.RemoteButton
 import org.qinyan.rimoat.data.RemoteProfile
 import org.qinyan.rimoat.data.RemoteRepository
@@ -33,10 +28,6 @@ import org.qinyan.rimoat.data.db.IrCatalog
 import org.qinyan.rimoat.data.db.IrCategory
 import org.qinyan.rimoat.data.db.IrDatabaseRepository
 import org.qinyan.rimoat.data.db.IrRemoteModel
-import org.qinyan.rimoat.data.isDynamicAcButton
-import org.qinyan.rimoat.data.signalVersionFor
-import org.qinyan.rimoat.data.verifiedFunctionId
-import org.qinyan.rimoat.hardware.CaptureSource
 import org.qinyan.rimoat.hardware.IrSignal
 import org.qinyan.rimoat.hardware.IrTransmitterManager
 import org.qinyan.rimoat.hardware.TransmissionReceipt
@@ -84,6 +75,7 @@ class AddRemoteViewModel(
     private var loadJob: Job? = null
     private var loadEpoch = 0
     private var filterJob: Job? = null
+    private var captureEpoch = 0
     private var captureJob: Job? = null
     private var captureStateObserverJob: Job? = null
     private var activeCaptureLearner: IrLearnerManager? = null
@@ -94,6 +86,7 @@ class AddRemoteViewModel(
     private var saveEpoch = 0
     private var autoSweepJob: Job? = null
     private var autoSweepEpoch = 0
+    private var sweep: PairingSweepPlan? = null
     private var retryAction: (() -> Unit)? = null
     private val saving: Boolean get() = _uiState.value.isSaving
     private val selection: PairingModelSelection = PairingModelSelection(
@@ -195,7 +188,12 @@ class AddRemoteViewModel(
     fun dismissFeedback(log: org.qinyan.rimoat.hardware.TransmitLog): Unit = tests.dismissFeedback(log)
     fun clearFeedback(): Unit = tests.clearFeedback()
     fun dismissError(message: UiText) { _uiState.update { if (it.error == message) it.copy(error = null, errorAction = null) else it } }
-    fun retryLastAction() { retryAction?.invoke() }
+    fun retryLastAction() {
+        val state = _uiState.value
+        if (state.error != null && (state.errorAction == ErrorAction.Retry || state.errorAction == ErrorAction.Reload)) {
+            retryAction?.invoke()
+        }
+    }
 
     init {
         if (initialBrand != null && progress.categoryId == null && progress.step == AddRemoteStep.CATEGORY) {
@@ -231,7 +229,8 @@ class AddRemoteViewModel(
                         observations = state.observations,
                         activeCandidateIds = state.activeCandidateIds,
                         candidateStatus = state.candidateStatus,
-                        canUndoFeedback = state.canUndoFeedback
+                        canUndoFeedback = state.canUndoFeedback,
+                        captureQuery = state.captureSession?.query
                     )
                 }
                 .distinctUntilChanged()
@@ -247,10 +246,21 @@ class AddRemoteViewModel(
                 val categories = filterPopulatedCategories(irDbRepository.getCategories())
                 if (epoch != loadEpoch) return@launch
                 allCategories = categories
-                _uiState.update { it.copy(categories = categories, isLoading = false) }
                 val draft = progress
-                val category = categories.firstOrNull { it.id == draft.categoryId }
-                if (restoring && category != null && draft.step != AddRemoteStep.CATEGORY) {
+                _uiState.update { it.copy(categories = categories, isLoading = restoring && draft.captureQuery != null) }
+                val capture = draft.captureQuery?.takeIf {
+                    restoring && draft.step in listOf(AddRemoteStep.WIZARD, AddRemoteStep.CONFIRM)
+                }
+                val originId = if (capture == null) draft.categoryId else capture.categoryId
+                val category = categories.firstOrNull { it.id == originId }
+                if (capture != null && capture.returnStep == AddRemoteStep.CATEGORY) {
+                    val locked = initialBrand?.takeIf { it.brandIdx == capture.brandIdx }
+                    val supported = locked?.let { filterMatchableCategories(irDbRepository.getCategoriesForBrand(it.brandIdx)) }
+                    if (epoch != loadEpoch) return@launch
+                    _uiState.update {
+                        it.copy(lockedBrand = locked, selectedBrand = locked, categories = supported ?: categories)
+                    }
+                } else if (restoring && category != null && draft.step != AddRemoteStep.CATEGORY) {
                     _uiState.update {
                         it.copy(
                             selectedCategory = category,
@@ -279,23 +289,41 @@ class AddRemoteViewModel(
                             matchingModels = visibleModels,
                             brandGroupsCn = groupsCn,
                             brandGroupsEn = groupsEn,
-                            isLoading = false
+                            isLoading = draft.captureQuery != null
                         )
                     }
-                    val brand = brands.firstOrNull { it.brandIdx == draft.brandId }
-                        ?: if (draft.brandId != null && draft.query.isNotBlank() && draft.step in listOf(AddRemoteStep.WIZARD, AddRemoteStep.CONFIRM)) {
-                            irDbRepository.getBrandsForCategory(category.id, "").firstOrNull { it.brandIdx == draft.brandId }
-                        } else null
+                    if (capture == null && draft.step in listOf(AddRemoteStep.WIZARD, AddRemoteStep.CONFIRM)) {
+                        val brand = brands.firstOrNull { it.brandIdx == draft.brandId }
+                            ?: if (draft.brandId != null && draft.query.isNotBlank()) {
+                                irDbRepository.getBrandsForCategory(category.id, "").firstOrNull { it.brandIdx == draft.brandId }
+                            } else null
+                        if (epoch != loadEpoch) return@launch
+                        if (brand != null) selectBrand(brand, draft.step)
+                    }
+                }
+                if (capture != null) {
+                    val session = findCapturedSession(capture)
                     if (epoch != loadEpoch) return@launch
                     restoring = false
-                    if (brand != null && draft.step in listOf(AddRemoteStep.WIZARD, AddRemoteStep.CONFIRM)) {
-                        selectBrand(brand, draft.step)
+                    if (session.matches.isEmpty()) {
+                        _uiState.update { it.copy(isLoading = false, captureMatchState = CaptureMatchState.NoMatch) }
+                    } else {
+                        selection.selectCapturedCandidates(session, draft.step) {
+                            restoring = true
+                            loadCategories()
+                        }
                     }
-                } else restoring = false
+                } else if (epoch == loadEpoch) {
+                    restoring = false
+                    _uiState.update { it.copy(isLoading = false) }
+                }
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
                 if (epoch == loadEpoch) {
-                    retryAction = ::loadCategories
+                    retryAction = {
+                        restoring = progress.captureQuery != null
+                        loadCategories()
+                    }
                     val mapped = e.toAppError(R.string.control_unknown_error, ErrorAction.Retry)
                         .wrapped(R.string.msg_categories_load_failed, ErrorAction.Retry)
                     _uiState.update {
@@ -307,7 +335,7 @@ class AddRemoteViewModel(
                     }
                 }
             } finally {
-                restoring = false
+                if (epoch == loadEpoch) restoring = false
             }
         }
     }
@@ -323,7 +351,7 @@ class AddRemoteViewModel(
         restoring = false
         progressStore.clear()
         selection.reset()
-        tests.resetSession()
+        resetTestSession()
         saveEpoch++
         saveJob?.cancel()
         saveJob = null
@@ -380,12 +408,13 @@ class AddRemoteViewModel(
 
     fun startFromBrand(brand: IrBrand) {
         if (saving) return
+        cancelCaptureMatch()
         savedStateHandle.remove<String>("remote_room")
         flowCompleted = false
         restoring = false
         progressStore.clear()
         selection.reset()
-        tests.resetSession()
+        resetTestSession()
         saveEpoch++
         saveJob?.cancel()
         saveJob = null
@@ -455,6 +484,7 @@ class AddRemoteViewModel(
 
     fun selectCategory(category: IrCategory) {
         if (saving) return
+        cancelCaptureMatch()
         val locked = _uiState.value.lockedBrand
         if (locked != null) {
             flowCompleted = false
@@ -475,7 +505,7 @@ class AddRemoteViewModel(
         checkpoint()
         restoring = false
         selection.reset()
-        tests.resetSession()
+        resetTestSession()
         unfilteredBrands = emptyList()
         unfilteredMatchingModels = emptyList()
         val epoch = cancelLoad()
@@ -602,7 +632,7 @@ class AddRemoteViewModel(
         restoring = false
         checkpoint()
         onScreenStopped()
-        tests.resetSession()
+        resetTestSession()
         cancelLoad()
         selection.selectBrand(category, brand, restoredStep, preferredRemoteId = resolvedPreferredId) {
             selectBrand(brand, restoredStep, resolvedPreferredId)
@@ -622,26 +652,35 @@ class AddRemoteViewModel(
 
     fun testSignal(button: RemoteButton) {
         stopAutoSweep()
-        if (!selection.busy) tests.testSignal(button)
+        if (!selection.busy && _uiState.value.captureMatchState == CaptureMatchState.Idle) tests.testSignal(button)
     }
 
     fun confirmTest(responded: Boolean) {
         stopAutoSweep()
         tests.confirmTest(responded)
+        refreshSweep()
     }
 
     fun nextModel() {
-        stopAutoSweep()
+        if (_uiState.value.isSendingTest) return
+        resetSweep()
         selection.nextModel()
     }
 
     fun prevModel() {
-        stopAutoSweep()
+        if (_uiState.value.isSendingTest) return
+        resetSweep()
         selection.prevModel()
     }
 
+    fun selectModel(remoteId: String) {
+        val index = _uiState.value.remotes.indexOfFirst { it.remoteId == remoteId }
+        if (index >= 0) selectModel(index)
+    }
+
     fun selectModel(index: Int) {
-        stopAutoSweep()
+        if (_uiState.value.isSendingTest) return
+        resetSweep()
         selection.selectModel(index)
     }
 
@@ -658,12 +697,16 @@ class AddRemoteViewModel(
 
     fun undoLastFeedback(): Boolean {
         stopAutoSweep()
-        return selection.undoLastFeedback()
+        val undone = selection.undoLastFeedback()
+        if (undone) refreshSweep()
+        return undone
     }
 
     fun restoreAllCandidates(): Boolean {
         stopAutoSweep()
-        return selection.restoreAllCandidates()
+        val restored = selection.restoreAllCandidates()
+        if (restored) refreshSweep()
+        return restored
     }
 
     fun dismissAllNoResponseDialog(): Unit = selection.dismissAllNoResponseDialog()
@@ -681,32 +724,73 @@ class AddRemoteViewModel(
         autoSweepJob?.cancel()
         autoSweepJob = null
         if (_uiState.value.isAutoSweeping) {
-            _uiState.update { it.copy(isAutoSweeping = false) }
+            _uiState.update { it.copy(isAutoSweeping = false, nextSweepKey = null) }
         }
+    }
+
+    private fun resetTestSession() {
+        resetSweep()
+        tests.resetSession()
+    }
+
+    private fun resetSweep() {
+        stopAutoSweep()
+        sweep = null
+        refreshSweep()
+    }
+
+    private fun refreshSweep() {
+        val plan = sweep
+        _uiState.update { state ->
+            state.copy(
+                hasSweepHistory = plan?.hasSent == true,
+                canReturnToPreviousGroup = plan?.canReturn == true,
+                autoSweepComplete = plan?.complete(state) == true
+            )
+        }
+    }
+
+    fun previousSweepGroup() {
+        val state = _uiState.value
+        if (state.step != AddRemoteStep.WIZARD || state.isLoading || state.isSaving ||
+            state.isSendingTest || selection.busy || state.captureMatchState != CaptureMatchState.Idle
+        ) return
+        val group = sweep?.previous() ?: return
+        stopAutoSweep()
+        // Sent representatives are already prepared, so restoring them needs no asynchronous load.
+        selection.selectModel(state.remotes.indexOfFirst { it.remoteId == group.remoteId })
+        _uiState.update {
+            if (it.currentRemote?.remoteId != group.remoteId) return@update it
+            val pending = !group.simulated && !tests.activeChannelSimulatedSync() &&
+                it.observations[group.button.id]?.isConfirmed != true
+            it.copy(
+                focusedKeyId = group.button.id,
+                testedButton = group.button.takeIf { pending },
+                canConfirmTest = pending
+            )
+        }
+        refreshSweep()
+    }
+
+    private suspend fun sweepKeyFor(remoteId: String): RemoteButton? {
+        val (primary, secondary) = irDbRepository.getTestKeysForRemote(remoteId)
+        return primary?.takeIf { it.isAvailableForPairing() } ?: secondary?.takeIf { it.isAvailableForPairing() }
     }
 
     fun startAutoSweep() {
         val initial = _uiState.value
-        if (initial.isAutoSweeping ||
-            initial.step != AddRemoteStep.WIZARD ||
-            initial.isSaving ||
-            initial.isLoading ||
-            initial.isSendingTest ||
-            selection.busy ||
-            initial.remotes.size <= 1 ||
-            initial.showAllNoResponseDialog ||
-            initial.captureMatchState != CaptureMatchState.Idle
-        ) {
-            return
-        }
-        if (preferredAutoSweepKey(initial) == null) return
-        if (initial.canConfirmTest || initial.testedButton != null) {
-            tests.cancelPendingConfirmation()
-        }
+        if (initial.isAutoSweeping || initial.autoSweepComplete ||
+            initial.step != AddRemoteStep.WIZARD || initial.isSaving || initial.isLoading ||
+            initial.isSendingTest || selection.busy || initial.remotes.size <= 1 ||
+            initial.showAllNoResponseDialog || initial.captureMatchState != CaptureMatchState.Idle
+        ) return
+        val firstKey = preferredAutoSweepKey(initial) ?: return
+        val plan = sweep ?: PairingSweepPlan(initial).also { sweep = it }
         val epoch = ++autoSweepEpoch
         _uiState.update {
             it.copy(
                 isAutoSweeping = true,
+                nextSweepKey = firstKey.takeUnless { plan.hasSent },
                 pendingNoResponseButton = null,
                 autoAdvanceNotice = null,
                 error = null,
@@ -715,77 +799,53 @@ class AddRemoteViewModel(
         }
         autoSweepJob = viewModelScope.launch {
             try {
+                var waitForInterval = plan.hasSent
                 while (epoch == autoSweepEpoch) {
-                    uiState.first {
-                        !it.isAutoSweeping || (!it.isLoading && !selection.busy) || it.error != null
+                    val target = plan.next(_uiState.value, ::sweepKeyFor, tests::previewSweepSignal)
+                    if (target == null) {
+                        _uiState.update { it.copy(autoSweepComplete = true) }
+                        break
                     }
-                    if (epoch != autoSweepEpoch) break
+                    _uiState.update { it.copy(nextSweepKey = target.key) }
+                    val interval = if (waitForInterval) autoSweepIntervalMs else 0L
+                    if (!plan.awaitTurn(target, interval) { _uiState.value } || epoch != autoSweepEpoch) break
+                    selection.selectSweepCandidate(target.remoteId)
+                    ensureActive()
                     val current = _uiState.value
-                    if (!current.isAutoSweeping ||
-                        current.step != AddRemoteStep.WIZARD ||
-                        current.isSaving ||
-                        current.showAllNoResponseDialog ||
-                        current.captureMatchState != CaptureMatchState.Idle
-                    ) {
-                        break
-                    }
+                    val remoteId = current.currentRemote?.remoteId ?: break
+                    if (remoteId != target.remoteId || epoch != autoSweepEpoch) break
                     val key = preferredAutoSweepKey(current) ?: break
-                    _uiState.update { state ->
-                        if (state.isAutoSweeping) {
-                            state.copy(
-                                focusedKeyId = key.id,
-                                autoSweepEmitSeq = state.autoSweepEmitSeq + 1
-                            )
-                        } else {
-                            state
+                    _uiState.update { it.copy(focusedKeyId = key.id, nextSweepKey = key) }
+                    var sent = false
+                    var duplicate = false
+                    tests.sendTrial(
+                        key,
+                        beforeSend = { signal ->
+                            duplicate = plan.alreadySent(remoteId, key, signal)
+                            if (!duplicate && epoch == autoSweepEpoch) {
+                                _uiState.update { it.copy(autoSweepEmitSeq = it.autoSweepEmitSeq + 1) }
+                                true
+                            } else false
+                        },
+                        onSent = { signal, simulated ->
+                            sent = true
+                            plan.record(remoteId, key, signal, simulated)
+                            if (plan === sweep) refreshSweep()
                         }
-                    }
-                    val prevError = _uiState.value.error
-                    val prevLog = lastTransmitLog.value
-                    tests.testSignal(key)
+                    )
                     uiState.first { !it.isSendingTest }
-                    if (epoch != autoSweepEpoch) break
-                    val afterSend = _uiState.value
-                    val sendFailed = (afterSend.error != null && afterSend.error != prevError) ||
-                        (lastTransmitLog.value !== prevLog && lastTransmitLog.value?.isSuccess == false)
-                    if (!afterSend.isAutoSweeping ||
-                        afterSend.step != AddRemoteStep.WIZARD ||
-                        afterSend.isSaving ||
-                        sendFailed
-                    ) {
-                        break
-                    }
-                    if (afterSend.nextAutoSweepCandidateIndex() == null) {
-                        break
-                    }
-                    delay(autoSweepIntervalMs)
-                    if (epoch != autoSweepEpoch) break
-                    val beforeAdvance = _uiState.value
-                    if (!beforeAdvance.isAutoSweeping ||
-                        beforeAdvance.step != AddRemoteStep.WIZARD ||
-                        beforeAdvance.isSaving ||
-                        beforeAdvance.isSendingTest
-                    ) {
-                        break
-                    }
-                    if (beforeAdvance.canConfirmTest || beforeAdvance.testedButton != null) {
-                        tests.cancelPendingConfirmation()
-                    }
-                    val targetIdx = _uiState.value.nextAutoSweepCandidateIndex() ?: break
-                    selection.selectModel(targetIdx)
-                    uiState.first {
-                        !it.isAutoSweeping ||
-                            it.error != null ||
-                            (!it.isLoading && !selection.busy && it.currentRemoteIndex == targetIdx)
-                    }
-                    if (_uiState.value.error != null) break
+                    if (!sent && !duplicate) break
+                    waitForInterval = sent
                 }
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: Exception) {
+                ensureActive()
+                _uiState.update { it.copy(error = e.toAppError(R.string.control_unknown_error).message) }
             } finally {
                 if (epoch == autoSweepEpoch) {
                     autoSweepJob = null
-                    _uiState.update { if (it.isAutoSweeping) it.copy(isAutoSweeping = false) else it }
+                    _uiState.update { it.copy(isAutoSweeping = false, nextSweepKey = null) }
                 }
             }
         }
@@ -814,18 +874,77 @@ class AddRemoteViewModel(
         }
     }
 
-    fun startCaptureMatch(learner: IrLearnerManager? = learnerManager) {
+    private suspend fun findCapturedSession(query: CaptureQuery): CaptureSession {
+        val matches = irDbRepository.matchCapturedSignal(query.signal, query.categoryId, query.brandIdx)
+        kotlin.coroutines.coroutineContext.ensureActive()
+        val candidates = matches.distinctBy { it.model.remoteId }
+        val brands = if (irDbRepository is IrDatabaseRepository) {
+            irDbRepository.getBrandsById(candidates.mapTo(mutableSetOf()) { it.model.brandIdx })
+        } else {
+            (unfilteredBrands + listOfNotNull(_uiState.value.lockedBrand)).associateBy { it.brandIdx }
+        }
+        kotlin.coroutines.coroutineContext.ensureActive()
+        val initial = CaptureSession(query.copy(additionalKeys = emptyList(), skipped = false), candidates, brands)
+        var session = irDbRepository.suggestKeys(initial)
+        for (key in query.additionalKeys) {
+            session = irDbRepository.refine(session, key) ?: break
+        }
+        return session.copy(query = session.query.copy(skipped = query.skipped))
+    }
+
+    fun startCaptureMatch(learner: IrLearnerManager? = learnerManager) = beginCapture(learner, null)
+
+    fun captureAdditionalKey(keyType: Int, learner: IrLearnerManager? = learnerManager) {
+        val state = _uiState.value
+        if (!canEditCapture(state) || keyType !in state.captureSession?.suggestedKeyTypes.orEmpty()) return
+        beginCapture(learner, keyType)
+    }
+
+    fun retryCaptureMatch(learner: IrLearnerManager? = learnerManager) =
+        beginCapture(learner, _uiState.value.requestedCaptureKey)
+
+    private fun canEditCapture(state: AddRemoteUiState) = state.step == AddRemoteStep.WIZARD &&
+        !state.isSaving && !state.isLoading && !state.isSendingTest && !selection.busy &&
+        state.captureMatchState == CaptureMatchState.Idle
+
+    fun skipCaptureSuggestion() {
+        val state = _uiState.value
+        val session = state.captureSession ?: return
+        if (!canEditCapture(state)) return
+        _uiState.update { it.copy(captureSession = session.copy(query = session.query.copy(skipped = true))) }
+    }
+
+    fun undoCaptureKey() {
+        val state = _uiState.value
+        val session = state.captureSession ?: return
+        val previous = session.previous ?: return
+        if (!canEditCapture(state)) return
+        applyCaptureRefinement(previous, session.query.additionalKeys.last().previousRemoteId)
+    }
+
+    private fun applyCaptureRefinement(session: CaptureSession, preferredId: String?) {
+        checkpoint()
+        resetSweep()
+        clearFeedback()
+        selection.selectCapturedCandidates(session, AddRemoteStep.WIZARD, preferredId) {
+            applyCaptureRefinement(session, preferredId)
+        }
+    }
+
+    private fun beginCapture(learner: IrLearnerManager?, requestedKey: Int?) {
         stopAutoSweep()
         val state = _uiState.value
-        if (saving || state.isSendingTest || captureJob?.isActive == true) return
+        if (saving || state.isSendingTest || state.isLoading || selection.busy || captureJob?.isActive == true) return
         val manager = learner ?: learnerManager ?: return
+        cancelCaptureMatch()
+        _uiState.update { it.copy(requestedCaptureKey = requestedKey) }
         if (!isPhysicalReceiverReady(manager.learnerType.value, manager.isAvailable.value, manager.forceMockMode.value)) {
             _uiState.update {
                 it.copy(captureMatchState = CaptureMatchState.Error(UiText.Resource(R.string.pairing_capture_match_demo_blocked)))
             }
             return
         }
-        cancelCaptureMatch()
+        val epoch = captureEpoch
         activeCaptureLearner = manager
         val originStep = _uiState.value.step
         val scopeCategoryId = when (originStep) {
@@ -848,8 +967,18 @@ class AddRemoteViewModel(
             )
         }
         captureStateObserverJob = viewModelScope.launch {
-            manager.state.collect { learningState ->
-                if (learningState is LearningState.Listening) {
+            combine(manager.state, manager.isAvailable, manager.learnerType, manager.forceMockMode) {
+                learningState, available, type, mock -> learningState to isPhysicalReceiverReady(type, available, mock)
+            }.collect { (learningState, ready) ->
+                if (epoch != captureEpoch) return@collect
+                if (!ready) {
+                    cancelCaptureMatch()
+                    _uiState.update {
+                        it.copy(requestedCaptureKey = requestedKey, captureMatchState = CaptureMatchState.Error(
+                            UiText.Resource(R.string.pairing_capture_match_demo_blocked)
+                        ))
+                    }
+                } else if (learningState is LearningState.Listening) {
                     _uiState.update { current ->
                         if (current.captureMatchState is CaptureMatchState.Listening) {
                             current.copy(
@@ -868,6 +997,7 @@ class AddRemoteViewModel(
         captureJob = viewModelScope.launch {
             try {
                 val result = manager.startLearning(timeoutSeconds = CAPTURE_MATCH_TIMEOUT_SECONDS)
+                ensureActive()
                 captureStateObserverJob?.cancel()
                 captureStateObserverJob = null
                 val rawSignal = result.getOrElse { error ->
@@ -880,98 +1010,92 @@ class AddRemoteViewModel(
                     _uiState.update { it.copy(captureMatchState = nextState) }
                     return@launch
                 }
-                if (rawSignal.isDemo) {
+                if (rawSignal.isDemo || !isPhysicalReceiverReady(
+                        manager.learnerType.value, manager.isAvailable.value, manager.forceMockMode.value
+                    )
+                ) {
                     _uiState.update {
                         it.copy(captureMatchState = CaptureMatchState.Error(UiText.Resource(R.string.pairing_capture_match_demo_blocked)))
                     }
                     return@launch
                 }
                 _uiState.update { it.copy(captureMatchState = CaptureMatchState.Searching) }
-                val matches = irDbRepository.matchCapturedSignal(
-                    signal = rawSignal,
-                    categoryId = scopeCategoryId,
-                    brandIdx = scopeBrandIdx,
-                    limit = CAPTURE_MATCH_RESULT_LIMIT
-                )
-                if (matches.isEmpty()) {
-                    _uiState.update { it.copy(captureMatchState = CaptureMatchState.NoMatch) }
-                    return@launch
-                }
-                val matchedModels = matches.map { it.model }.distinctBy { it.remoteId }
-                val topModel = matchedModels.first()
-                val resolvedCategory = _uiState.value.selectedCategory?.takeIf { it.id == topModel.categoryId }
-                    ?: allCategories.firstOrNull { it.id == topModel.categoryId }
-                    ?: irDbRepository.getCategories().firstOrNull { it.id == topModel.categoryId }
-                    ?: IrCategory(
-                        id = topModel.categoryId,
-                        nameCn = topModel.categoryName,
-                        nameEn = topModel.categoryName,
-                        code = ApplianceType.fromSourceRemoteId(topModel.remoteId)?.catalogCode.orEmpty()
-                    )
-                val resolvedBrand = _uiState.value.selectedBrand?.takeIf { it.brandIdx == topModel.brandIdx }
-                    ?: unfilteredBrands.firstOrNull { it.brandIdx == topModel.brandIdx }
-                    ?: IrBrand(
-                        brandIdx = topModel.brandIdx,
-                        nameCn = topModel.brandCn,
-                        nameEn = topModel.brandEn,
-                        pinyin = "",
-                        remoteCount = matchedModels.count { it.brandIdx == topModel.brandIdx }
-                    )
                 val returnStep = when (originStep) {
                     AddRemoteStep.CATEGORY, AddRemoteStep.BRAND -> originStep
                     AddRemoteStep.WIZARD, AddRemoteStep.CONFIRM ->
                         _uiState.value.captureMatchReturnStep
                             ?: if (_uiState.value.lockedBrand != null) AddRemoteStep.CATEGORY else AddRemoteStep.BRAND
                 }
-                _uiState.update { it.copy(captureMatchState = CaptureMatchState.Idle) }
+                val origin = state.captureSession?.query
+                val session = if (requestedKey != null) {
+                    val key = CapturedKey(requestedKey, rawSignal, requireNotNull(state.currentRemote).remoteId)
+                    irDbRepository.refine(requireNotNull(state.captureSession), key)
+                } else {
+                    val query = origin?.copy(signal = rawSignal, additionalKeys = emptyList(), skipped = false)
+                        ?: CaptureQuery(rawSignal, scopeCategoryId, scopeBrandIdx, returnStep)
+                    findCapturedSession(query)
+                }
+                ensureActive()
+                if (epoch != captureEpoch) return@launch
+                if (session == null || session.matches.isEmpty()) {
+                    _uiState.update { it.copy(captureMatchState = CaptureMatchState.NoMatch) }
+                    return@launch
+                }
+                _uiState.update { it.copy(captureMatchState = CaptureMatchState.Idle, requestedCaptureKey = null) }
                 activeCaptureLearner = null
+                if (requestedKey != null) {
+                    applyCaptureRefinement(session, state.currentRemote?.remoteId)
+                    return@launch
+                }
                 restoring = false
                 tests.cancel()
-                tests.resetSession()
+                resetTestSession()
                 clearFeedback()
                 cancelLoad()
-                selection.selectCapturedCandidates(
-                    category = resolvedCategory,
-                    brand = resolvedBrand,
-                    remotes = matchedModels,
-                    returnStep = returnStep
-                ) { startCaptureMatch(manager) }
+                selection.selectCapturedCandidates(session) { startCaptureMatch(manager) }
             } catch (e: CancellationException) {
+                if (epoch == captureEpoch) {
+                    _uiState.update { it.copy(captureMatchState = CaptureMatchState.Idle, requestedCaptureKey = null) }
+                }
                 throw e
             } catch (e: Exception) {
+                ensureActive()
                 _uiState.update {
                     it.copy(captureMatchState = CaptureMatchState.Error(e.toAppError(R.string.control_unknown_error).message))
                 }
             } finally {
-                captureStateObserverJob?.cancel()
-                captureStateObserverJob = null
-                activeCaptureLearner = null
+                if (epoch == captureEpoch) {
+                    captureStateObserverJob?.cancel()
+                    captureStateObserverJob = null
+                    activeCaptureLearner = null
+                }
             }
         }
     }
 
     fun cancelCaptureMatch() {
+        captureEpoch++
         captureStateObserverJob?.cancel()
         captureStateObserverJob = null
         captureJob?.cancel()
         captureJob = null
         activeCaptureLearner?.cancel()
         activeCaptureLearner = null
-        if (_uiState.value.captureMatchState != CaptureMatchState.Idle) {
-            _uiState.update { it.copy(captureMatchState = CaptureMatchState.Idle) }
-        }
+        _uiState.update { it.copy(captureMatchState = CaptureMatchState.Idle, requestedCaptureKey = null) }
     }
 
     fun dismissCaptureMatch() = cancelCaptureMatch()
 
     fun proceedToConfirm() {
         stopAutoSweep()
-        if (_uiState.value.isSendingTest || _uiState.value.isLoading || selection.busy) return
+        if (_uiState.value.isSendingTest || _uiState.value.isLoading || selection.busy ||
+            _uiState.value.captureMatchState != CaptureMatchState.Idle
+        ) return
         _uiState.update { it.copy(step = AddRemoteStep.CONFIRM, error = null, errorAction = null) }
     }
 
     fun updateCustomName(name: String) {
-        _uiState.update { it.copy(customRemoteName = name.take(100), defaultRemoteName = null, error = null, errorAction = null) }
+        _uiState.update { it.copy(customRemoteName = name.take(100), error = null, errorAction = null) }
     }
 
     fun updateRoom(room: String) {
@@ -984,76 +1108,16 @@ class AddRemoteViewModel(
     fun saveRemote(displayedName: String? = null, onSaved: (RemoteProfile) -> Unit) {
         stopAutoSweep()
         val state = _uiState.value
-        val model = state.currentRemote ?: return
-        if (state.isSaving || state.isLoading || selection.busy) return
+        if (state.currentRemote == null) return
+        if (state.isSaving || state.isLoading || selection.busy || state.captureMatchState != CaptureMatchState.Idle) return
         val epoch = ++saveEpoch
         _uiState.update { it.copy(isLoading = true, isSaving = true, error = null, errorAction = null) }
         saveJob = viewModelScope.launch {
             try {
-                val built = LegacyRemoteMigration.normalizeKeys(irDbRepository.buildRemoteProfile(model, if (state.defaultRemoteName != null) displayedName else state.customRemoteName))
-                val pairingButtonsById = mergeModelPairingButtons(
-                    state.primaryTestKey,
-                    state.secondaryTestKey,
-                    state.allPreviewButtons
-                ).associateBy { it.id }
-                val buttonsWithConclusions = built.buttons.map { button ->
-                    val observation = state.observations[button.id]
-                    if (observation == null || !observation.isConfirmed) return@map button
-                    if (button.captureSource == CaptureSource.DEMO) return@map button
-                    if (!button.hasSignal && !built.isDynamicAcButton(button)) return@map button
-                    val buttonSignalVersion = built.signalVersionFor(button)
-                    val pairingSourceButton = pairingButtonsById[button.id]
-                    val signalMatches = when {
-                        pairingSourceButton != null ->
-                            built.signalVersionFor(pairingSourceButton) == buttonSignalVersion
-                        observation.signalVersion.isNotBlank() ->
-                            observation.signalVersion == button.signalVersion()
-                        else ->
-                            observation.fingerprint == pairingFingerprint(button)
-                    }
-                    if (!signalMatches) return@map button
-                    val outcome = when (observation.result) {
-                        PairingResult.VALID -> MatchConclusionOutcome.VALID
-                        PairingResult.INVALID -> MatchConclusionOutcome.INVALID
-                        PairingResult.UNTESTED -> return@map button
-                    }
-                    val provenance = if (observation.isDirectConfirmation) {
-                        MatchConclusionProvenance.USER_CONFIRMED
-                    } else {
-                        MatchConclusionProvenance.ALGORITHM_INFERRED
-                    }
-                    button.copy(
-                        matchConclusion = ButtonMatchConclusion(
-                            functionId = button.verifiedFunctionId,
-                            signalVersion = buttonSignalVersion,
-                            outcome = outcome,
-                            provenance = provenance
-                        )
-                    )
-                }
-                val verifiedFunctions = buttonsWithConclusions
-                    .filter { button ->
-                        val conclusion = button.matchConclusion
-                        conclusion != null &&
-                            conclusion.outcome == MatchConclusionOutcome.VALID &&
-                            conclusion.provenance == MatchConclusionProvenance.USER_CONFIRMED
-                    }
-                    .map { it.verifiedFunctionId }
-                    .distinct()
-                val carriedAcSettings = state.acTrialState
-                    ?.takeIf { trial ->
-                        built.category == DeviceCategory.AC &&
-                            !built.useStaticAcButtons &&
-                            !trial.simulated &&
-                            trial.hasRealTestedState
-                    }
-                    ?.settings
-                val profile = built.copy(
-                    room = org.qinyan.rimoat.data.resolveRoomName(state.room, rooms.value),
-                    buttons = buttonsWithConclusions,
-                    verifiedFunctions = verifiedFunctions,
-                    acSettings = carriedAcSettings ?: built.acSettings
+                val profile = state.buildPairedProfile(irDbRepository, displayedName).copy(
+                    room = org.qinyan.rimoat.data.resolveRoomName(state.room, rooms.value)
                 )
+                ensureActive()
                 if (epoch != saveEpoch) return@launch
                 remoteRepository.saveRemote(profile)
                 if (epoch != saveEpoch) return@launch
@@ -1061,14 +1125,18 @@ class AddRemoteViewModel(
                 progressStore.clear()
                 selection.reset()
                 savedStateHandle.remove<String>("remote_room")
-                tests.resetSession()
+                resetTestSession()
                 clearFeedback()
                 _uiState.update { it.copy(isLoading = false, isSaving = false, acTrialState = null) }
                 onSaved(profile)
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
                 if (epoch != saveEpoch) return@launch
-                retryAction = { saveRemote(displayedName, onSaved) }
+                retryAction = {
+                    if (epoch == saveEpoch && state.currentRemoteId == _uiState.value.currentRemoteId) {
+                        saveRemote(displayedName, onSaved)
+                    }
+                }
                 val mapped = e.toAppError(R.string.control_unknown_error, ErrorAction.Retry)
                     .wrapped(R.string.msg_remote_save_failed, ErrorAction.Retry)
                 _uiState.update {
@@ -1092,13 +1160,15 @@ class AddRemoteViewModel(
         val category = state.selectedCategory ?: return
         val brand = state.selectedBrand ?: return
         if (saving || state.isSendingTest) return
-        val capturedRemotes = state.remotes.takeIf { state.isCaptureMatchedSession && it.isNotEmpty() }
-        val captureReturn = state.captureMatchReturnStep
-        progressStore.clearBrandSession(category.id, brand.brandIdx)
-        progress = progress.copy(brands = progress.brands - progressStore.brandKey(category.id, brand.brandIdx))
+        val session = state.captureSession
+        if (session == null) {
+            progressStore.clearBrandSession(category.id, brand.brandIdx)
+            progress = progress.copy(brands = progress.brands - progressStore.brandKey(category.id, brand.brandIdx))
+        }
         _uiState.update {
             it.copy(
                 remotes = emptyList(),
+                currentRemoteId = null,
                 verifiedFunctions = emptySet(),
                 observations = emptyMap(),
                 pendingNoResponseButton = null,
@@ -1111,14 +1181,9 @@ class AddRemoteViewModel(
                 customRemoteName = ""
             )
         }
-        tests.resetSession()
-        if (capturedRemotes != null) {
-            selection.selectCapturedCandidates(
-                category = category,
-                brand = brand,
-                remotes = capturedRemotes,
-                returnStep = captureReturn ?: AddRemoteStep.CATEGORY
-            ) { restartMatching() }
+        resetTestSession()
+        if (session != null) {
+            selection.selectCapturedCandidates(session) { restartMatching() }
         } else {
             selectBrand(brand)
         }
@@ -1131,7 +1196,7 @@ class AddRemoteViewModel(
         restoring = false
         progressStore.clear()
         selection.reset()
-        tests.resetSession()
+        resetTestSession()
         cancelCaptureMatch()
         unfilteredBrands = emptyList()
         unfilteredMatchingModels = emptyList()
@@ -1203,34 +1268,29 @@ class AddRemoteViewModel(
             AddRemoteStep.WIZARD -> {
                 onScreenStopped()
                 selection.reset()
-                tests.resetSession()
+                resetTestSession()
                 val state = _uiState.value
                 val captureReturn = state.captureMatchReturnStep.takeIf { state.isCaptureMatchedSession }
                 when {
-                    captureReturn == AddRemoteStep.CATEGORY -> {
+                    captureReturn != null -> {
+                        val origin = state.captureSession?.query
                         _uiState.update {
-                            it.copy(
-                                step = AddRemoteStep.CATEGORY,
-                                selectedCategory = null,
-                                selectedBrand = state.lockedBrand,
-                                testedButton = null,
-                                acTrialState = null,
-                                autoAdvanceNotice = null,
-                                isCaptureMatchedSession = false,
-                                captureMatchReturnStep = null
-                            )
-                        }
-                        true
-                    }
-                    captureReturn == AddRemoteStep.BRAND -> {
-                        _uiState.update {
-                            it.copy(
-                                step = AddRemoteStep.BRAND,
-                                testedButton = null,
-                                acTrialState = null,
-                                autoAdvanceNotice = null,
-                                isCaptureMatchedSession = false,
-                                captureMatchReturnStep = null
+                            AddRemoteUiState(
+                                step = captureReturn,
+                                categories = it.categories,
+                                selectedCategory = if (captureReturn == AddRemoteStep.BRAND) {
+                                    it.categories.firstOrNull { category -> category.id == origin?.categoryId }
+                                } else null,
+                                selectedBrand = it.lockedBrand,
+                                lockedBrand = it.lockedBrand,
+                                brands = it.brands,
+                                brandGroupsCn = it.brandGroupsCn,
+                                brandGroupsEn = it.brandGroupsEn,
+                                brandSearchQuery = it.brandSearchQuery,
+                                brandKindFilter = it.brandKindFilter,
+                                matchingModels = it.matchingModels,
+                                room = it.room,
+                                sessionRevision = it.sessionRevision
                             )
                         }
                         true
@@ -1284,7 +1344,6 @@ class AddRemoteViewModel(
     private companion object {
         private const val DEFAULT_AUTO_SWEEP_INTERVAL_MS = 1_500L
         private const val CAPTURE_MATCH_TIMEOUT_SECONDS = 15
-        private const val CAPTURE_MATCH_RESULT_LIMIT = 20
         private val KNOWN_BUNDLED_CATALOG_CODES = setOf(
             "tv", "air", "fan", "pjt", "stb", "dvd", "cam", "light", "amp", "ipt", "box"
         )

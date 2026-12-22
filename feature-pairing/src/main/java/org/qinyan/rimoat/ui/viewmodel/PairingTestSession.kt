@@ -16,6 +16,8 @@ import org.qinyan.rimoat.hardware.IrSignal
 import org.qinyan.rimoat.hardware.TransmissionReceipt
 import org.qinyan.rimoat.hardware.TransmitterType
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -99,6 +101,7 @@ class PairingTestSession(
         val sessionId = acTrialSessionId
         if (model.remoteId in initialAcSettingsByRemote) return
         val fromCatalog = irDbRepository.initialAcTrialSettings(model)
+        currentCoroutineContext().ensureActive()
         if (sessionId != acTrialSessionId) return
         initialAcSettingsByRemote[model.remoteId] = fromCatalog ?: if (buttons.any { it.acAction != null }) {
             AcSettings()
@@ -184,6 +187,7 @@ class PairingTestSession(
         acTrialEntries[AcTrialKey(model.remoteId, simulated)]?.let { return it.settings }
         if (model.remoteId !in initialAcSettingsByRemote) {
             val fromCatalog = irDbRepository.initialAcTrialSettings(model)
+            currentCoroutineContext().ensureActive()
             if (sessionId == acTrialSessionId) {
                 initialAcSettingsByRemote[model.remoteId] = fromCatalog ?: AcSettings()
             }
@@ -192,7 +196,23 @@ class PairingTestSession(
         return initialAcSettingsByRemote[model.remoteId] ?: AcSettings()
     }
 
-    fun testSignal(button: RemoteButton) {
+    internal suspend fun previewSweepSignal(model: IrRemoteModel, button: RemoteButton): SweepSignal? {
+        val route = transmitterManager.currentTransmitterTypeAfterCheck()
+        currentCoroutineContext().ensureActive()
+        if (button.acAction == null) return sweepSignal(button, testPressCounts["$route:${button.id}"] ?: 0)
+        val simulated = if (usesDefaultTransmitter) route == TransmitterType.MOCK else transmitterManager.forceMockMode.value
+        val base = resolveAcTrialBase(model, simulated, acTrialSessionId)
+        val step = irDbRepository.prepareAcTrialStep(model, button, base) as? AcTrialStepResult.Ready ?: return null
+        return sweepFrames(step.signals)
+    }
+
+    fun testSignal(button: RemoteButton) = sendTrial(button)
+
+    internal fun sendTrial(
+        button: RemoteButton,
+        beforeSend: ((SweepSignal?) -> Boolean)? = null,
+        onSent: ((SweepSignal?, Boolean) -> Unit)? = null
+    ) {
         val snapshot = uiState.value
         if (snapshot.isSendingTest || snapshot.isLoading || snapshot.step != AddRemoteStep.WIZARD) return
         val currentModel = snapshot.currentRemote ?: return
@@ -289,10 +309,20 @@ class PairingTestSession(
                     return@launch
                 }
 
+                val sweepKey = if (beforeSend == null) null else if (acStep == null) {
+                    sweepSignal(button, index)
+                } else {
+                    sweepFrames(signals)
+                }
+                if (beforeSend?.invoke(sweepKey) == false) {
+                    uiState.update { it.copy(testedButton = null, canConfirmTest = false) }
+                    return@launch
+                }
                 val receipt = (transmitOnRoute?.invoke(signals, feedbackOwner, selectedRoute)
                     ?: transmitSignals(signals, feedbackOwner)).getOrThrow()
 
                 if (epoch == testEpoch && sessionId == acTrialSessionId && uiState.value.currentRemote?.remoteId == modelId) {
+                    onSent?.invoke(sweepKey, receipt.simulated)
                     testPressCounts[countKey] = (index + 1) and 1
                     if (acStep != null) {
                         val entryKey = AcTrialKey(modelId, receipt.simulated)
@@ -399,7 +429,8 @@ class PairingTestSession(
         progress.recordConfirmedFeedback(state, button, result, matchesInitialAcGroup = matchesInitialAcGroup)
         val confirmedSeq = state.selectedCategory?.id?.let { catId ->
             state.selectedBrand?.brandIdx?.let { brandIdx ->
-                progress.progress.brands[progress.brandKey(catId, brandIdx)]?.feedbackHistory?.lastOrNull()?.sequence
+                val key = progress.sessionKey(catId, brandIdx, state.isCaptureMatchedSession)
+                progress.progress.brands[key]?.feedbackHistory?.lastOrNull()?.sequence
             }
         }
         if (button.acAction != null && modelId != null) {

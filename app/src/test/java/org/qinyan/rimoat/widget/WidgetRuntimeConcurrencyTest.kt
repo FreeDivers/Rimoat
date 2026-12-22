@@ -373,7 +373,7 @@ class WidgetRuntimeConcurrencyTest {
             assertEquals("Static SINGLE/PANEL taps must trigger zero RemoteViews IPC", emptyList<Int>(), updatedWidgets.toList())
             assertEquals("Static taps must never trigger updateAll", 0, fullUpdatesDuringPerform.get())
 
-            // 2) Concurrent burst on widget 21 stays bounded (active + 1 follow-up = 2) with zero global busy lockout on widget 22.
+            // Fill the four waiting positions. Overflow and other widgets receive distinct local feedback.
             val firstEntered = CompletableDeferred<Unit>()
             val releaseFirst = CompletableDeferred<Unit>()
             app.widgets.beforeCommandExecution = { widgetId, _ ->
@@ -390,26 +390,46 @@ class WidgetRuntimeConcurrencyTest {
                 assertTrue("No pre-transmit widget IPC before IR dispatch", updatedWidgets.isEmpty())
                 assertEquals(0, fullUpdatesDuringPerform.get())
 
-                // Burst 4 overlapping taps on widget 21 + 1 overlapping tap on unrelated widget 22.
-                repeat(4) { app.widgets.perform(21, volShortcut) }
+                repeat(4) {
+                    app.widgets.perform(21, volShortcut)
+                    assertNull(app.widgets.feedback.value[21])
+                }
+                assertTrue(updatedWidgets.isEmpty())
+                repeat(3) { app.widgets.perform(21, volShortcut) }
                 app.widgets.perform(22, volShortcut)
-                assertNull("Overlapping tap on widget 22 must not write error or busy feedback", app.widgets.feedback.value[22])
-                assertTrue("Overlapping taps must not push busy IPC refreshes", updatedWidgets.isEmpty())
+                for (id in listOf(21, 22)) {
+                    val rejected = requireNotNull(app.widgets.feedback.value[id])
+                    assertEquals(volShortcut, rejected.shortcut)
+                    assertEquals(UiText.Resource(R.string.widget_action_busy), rejected.text)
+                    assertTrue(rejected.error)
+                    assertFalse(rejected.busy)
+                }
+                assertEquals(setOf(21, 22), updatedWidgets.toSet())
+                assertEquals(3, irHardware.transmitCount)
 
                 releaseFirst.complete(Unit)
                 first.await()
             }
             app.widgets.beforeCommandExecution = null
             delay(120)
-            assertEquals("Active + 1 bounded follow-up slot = 2 sends for burst (total 5)", 5, irHardware.transmitCount)
-            assertEquals(emptyList<Int>(), updatedWidgets.toList())
+            assertEquals(8, irHardware.transmitCount)
+            assertEquals(setOf(21, 22), updatedWidgets.toSet())
+            assertEquals(volShortcut, app.widgets.feedback.value[21]?.shortcut)
+            assertEquals(volShortcut, app.widgets.feedback.value[22]?.shortcut)
             assertEquals(0, fullUpdatesDuringPerform.get())
 
             // 3) Unrelated widget 22 and AC widget 23 succeed immediately without lockout after burst drains.
+            updatedWidgets.clear()
             app.widgets.perform(22, volShortcut)
+            assertNull(app.widgets.feedback.value[22])
+            assertEquals(volShortcut, app.widgets.feedback.value[21]?.shortcut)
+            app.widgets.perform(21, volShortcut)
+            assertNull(app.widgets.feedback.value[21])
+            assertEquals(setOf(21, 22), updatedWidgets.toSet())
+            updatedWidgets.clear()
             app.widgets.perform(23, tempUpShortcut)
             app.widgets.perform(23, tempUpShortcut)
-            assertEquals(8, irHardware.transmitCount)
+            assertEquals(12, irHardware.transmitCount)
             assertEquals(26, app.repository.getRemote(acProfile.id)!!.acSettings.temperature)
             assertFalse(app.widgets.state.value.sending)
             assertEquals("Only AC widget 23 should refresh on AC temperature changes", setOf(23), updatedWidgets.toSet())
@@ -417,6 +437,128 @@ class WidgetRuntimeConcurrencyTest {
         } finally {
             app.widgets.beforeCommandExecution = null
             irHardware.resetTransmissions()
+            app.transmitterManager.release()
+            app.learnerManager.unregisterReceiver()
+            app.applicationScope.coroutineContext[Job]!!.cancelAndJoin()
+        }
+    }
+
+    @Test
+    @Config(shadows = [PickerMetadataShadow::class, FakeConsumerIrManager::class])
+    fun orderedBurstsRejectStaleBindingsAndExpiredOrInterruptedSteps(): Unit = runBlocking {
+        val app = RuntimeEnvironment.getApplication() as IrRemoteApplication
+        val consumerIr = requireNotNull(app.getSystemService(ConsumerIrManager::class.java))
+        val hardware = Shadow.extract<FakeConsumerIrManager>(consumerIr).apply {
+            resetTransmissions()
+            hasEmitter = true
+        }
+        val runtime = app.widgets
+        try {
+            app.transmitterManager.refreshHardware()
+            app.transmitterManager.selectTransmitterType(TransmitterType.BUILT_IN)
+            app.repository.awaitLoaded()
+            val tv = RemoteProfile(
+                id = "tv_order", name = "TV", category = DeviceCategory.TV,
+                buttons = listOf(
+                    RemoteButton("up", "Volume +", rawPattern = listOf(9000, 4500, 560)),
+                    RemoteButton("down", "Volume -", rawPattern = listOf(9000, 4500, 640)),
+                    RemoteButton("toggle", "Power", key = org.qinyan.rimoat.data.ButtonKey.POWER,
+                        rawPattern = listOf(9000, 4500, 720))
+                )
+            )
+            app.repository.saveRemote(tv)
+            val (up, down, power) = tv.buttons.map { WidgetShortcut(tv.id, it.id) }
+            val panel = WidgetConfiguration(WidgetKind.PANEL, tv.id, listOf(up, down, power))
+            runtime.awaitReady()
+            runtime.updateWidgetById = {}
+            runtime.updateAllWidgets = {}
+            runtime.save(24, panel)
+            var elapsed = 100L
+            runtime.elapsedMillis = { elapsed }
+            val presses = AtomicInteger()
+            runtime.performKeyPressHaptic = { presses.incrementAndGet() }
+            val steps = CopyOnWriteArrayList<WidgetShortcut>()
+            suspend fun burst(first: WidgetShortcut, during: suspend () -> Unit) {
+                val entered = CompletableDeferred<Unit>()
+                val release = CompletableDeferred<Unit>()
+                runtime.beforeCommandExecution = { _, key ->
+                    steps += key
+                    entered.complete(Unit)
+                    release.await()
+                }
+                withTimeout(5_000) {
+                    val active = async(Dispatchers.Default) { runtime.perform(24, first) }
+                    entered.await()
+                    during()
+                    release.complete(Unit)
+                    active.await()
+                }
+                runtime.beforeCommandExecution = null
+            }
+
+            val ordered = listOf(up, down, up, down, up)
+            burst(up) {
+                ordered.drop(1).forEach { runtime.perform(24, it) }
+                assertNull(runtime.feedback.value[24])
+                runtime.perform(24, down)
+                assertEquals(down, runtime.feedback.value[24]?.shortcut)
+                assertEquals(0, presses.get())
+            }
+            assertEquals(ordered, steps.toList())
+            // The built-in transmitter adds a trailing space after the final mark.
+            val expectedFrames = listOf(560, 640, 560, 640, 560).map { mark ->
+                listOf(9000, 4500, mark, 40_000)
+            }
+            assertEquals(expectedFrames, hardware.transmittedPatterns.map { it.toList() })
+            assertEquals(5, presses.get())
+            assertEquals(down, runtime.feedback.value[24]?.shortcut)
+            assertEquals(UiText.Resource(R.string.widget_action_busy), runtime.feedback.value[24]?.text)
+            runtime.perform(24, down)
+            assertNull(runtime.feedback.value[24])
+            burst(power) { runtime.perform(24, power) }
+            assertEquals(7, hardware.transmitCount)
+            assertEquals(1, steps.count { it == power })
+            assertEquals(power, runtime.feedback.value[24]?.shortcut)
+            assertEquals(UiText.Resource(R.string.widget_action_busy), runtime.feedback.value[24]?.text)
+
+            burst(up) {
+                runtime.perform(24, down)
+                elapsed += 1_500
+            }
+            assertEquals(8, hardware.transmitCount)
+            assertEquals(down, runtime.feedback.value[24]?.shortcut)
+            assertEquals(UiText.Resource(R.string.widget_interrupted), runtime.feedback.value[24]?.text)
+            assertEquals(8, presses.get())
+
+            burst(up) {
+                runtime.perform(24, down)
+                runtime.save(24, panel.copy(shortcuts = listOf(power)))
+            }
+            assertEquals(8, hardware.transmitCount)
+            assertEquals(UiText.Resource(R.string.widget_shortcut_changed), runtime.feedback.value[24]?.text)
+            runtime.save(24, panel)
+            burst(up) {
+                runtime.perform(24, down)
+                runtime.store.remove(24)
+            }
+            assertEquals(8, hardware.transmitCount)
+            assertEquals(UiText.Resource(R.string.widget_select_remote_first), runtime.feedback.value[24]?.text)
+            runtime.save(24, panel)
+            burst(up) {
+                runtime.perform(24, down)
+                app.transmitterManager.setForceMockMode(true)
+            }
+            assertEquals(8, hardware.transmitCount)
+            assertTrue(runtime.feedback.value[24]?.error == true)
+            assertEquals(UiText.Resource(R.string.msg_transmitter_changed), runtime.feedback.value[24]?.text)
+            app.transmitterManager.setForceMockMode(false)
+            runtime.perform(24, down)
+            assertEquals(9, hardware.transmitCount)
+            assertEquals(9, presses.get())
+            assertNull(runtime.feedback.value[24])
+        } finally {
+            runtime.beforeCommandExecution = null
+            hardware.resetTransmissions()
             app.transmitterManager.release()
             app.learnerManager.unregisterReceiver()
             app.applicationScope.coroutineContext[Job]!!.cancelAndJoin()

@@ -4,6 +4,25 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.qinyan.rimoat.data.RemoteButton
+import org.qinyan.rimoat.hardware.IrSignal
+
+/** Replay the local lookup on restoration without capturing again or saving thousands of models. */
+@Serializable
+data class CaptureQuery(
+    val signal: IrSignal.Raw,
+    val categoryId: Int?,
+    val brandIdx: Int?,
+    val returnStep: AddRemoteStep,
+    val additionalKeys: List<CapturedKey> = emptyList(),
+    val skipped: Boolean = false
+)
+
+@Serializable
+data class CapturedKey(
+    val keyType: Int,
+    val signal: IrSignal.Raw,
+    val previousRemoteId: String
+)
 
 /** Preserve navigation and completed test observations, never a pending transmission or confirmation action. */
 @Serializable
@@ -14,7 +33,8 @@ data class PairingProgress(
     val step: AddRemoteStep = AddRemoteStep.CATEGORY,
     val query: String = "",
     val brands: Map<String, BrandProgress> = emptyMap(),
-    val version: Int = 2
+    val version: Int = 2,
+    val captureQuery: CaptureQuery? = null
 )
 
 @Serializable

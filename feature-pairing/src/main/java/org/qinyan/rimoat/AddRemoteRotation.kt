@@ -13,7 +13,10 @@ import org.qinyan.rimoat.ui.viewmodel.AddRemoteUiState
 @androidx.annotation.VisibleForTesting
 data class AddRemoteRotationState(val step: AddRemoteStep, val brandIdx: Int?)
 
-private fun AddRemoteUiState.rotationState() = AddRemoteRotationState(step, selectedBrand?.brandIdx)
+private fun AddRemoteUiState.rotationState() = AddRemoteRotationState(
+    step,
+    if (isCaptureMatchedSession) captureSession?.query?.brandIdx else selectedBrand?.brandIdx
+)
 
 @androidx.annotation.VisibleForTesting
 fun Flow<AddRemoteUiState>.rotationStates(): Flow<AddRemoteRotationState> =

@@ -18,7 +18,6 @@ import org.qinyan.rimoat.data.AcUnavailableReason
 import org.qinyan.rimoat.data.ApplianceType
 import org.qinyan.rimoat.data.DeviceCategory
 import org.qinyan.rimoat.data.IrSignalEnvelopeMatcher
-import org.qinyan.rimoat.data.NormalizedPulseEnvelope
 import org.qinyan.rimoat.data.RemoteButton
 import org.qinyan.rimoat.data.RemoteProfile
 import org.qinyan.rimoat.data.SignalType
@@ -30,6 +29,8 @@ import org.qinyan.rimoat.data.matchesAnyQuery
 import org.qinyan.rimoat.data.matchingJapaneseBrandIds
 import org.qinyan.rimoat.hardware.IrSignal
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -181,11 +182,30 @@ interface IrCatalog {
     ): List<IrRemoteModel> = emptyList()
     suspend fun getPopularBrands(limit: Int = 20): List<IrBrand> = emptyList()
     suspend fun getCategoriesForBrand(brandIdx: Int): List<IrCategory> = emptyList()
+    /** Static signal ids by remote and function, including both phases of alternating keys. */
+    suspend fun captureKeySignals(remoteIds: Set<String>): Map<String, Map<Int, Set<String>>> = emptyMap()
+
+    suspend fun matchCaptureKey(
+        signal: IrSignal.Raw,
+        keyType: Int,
+        candidates: List<IrSignalMatchCandidate>,
+        categoryId: Int?,
+        brandIdx: Int?
+    ): List<IrSignalMatchCandidate> {
+        if (signal.isDemo || keyType < 0) return emptyList()
+        val ids = candidates.filter { it.acProtocolId == null && it.model.categoryId != 2 }
+            .mapTo(hashSetOf()) { it.model.remoteId }
+        return matchCapturedSignal(signal, categoryId, brandIdx).filter {
+            it.model.remoteId in ids && it.matchedKeyType == keyType
+        }
+    }
+
+    /** Pairing needs every matching remote. Display limits apply after resolving signal references. */
     suspend fun matchCapturedSignal(
         signal: IrSignal.Raw,
         categoryId: Int? = null,
         brandIdx: Int? = null,
-        limit: Int = 20
+        limit: Int = Int.MAX_VALUE
     ): List<IrSignalMatchCandidate> = emptyList()
 }
 
@@ -193,7 +213,7 @@ suspend fun IrCatalog.matchCapturedSignal(
     signal: IrSignal.Raw,
     applianceType: ApplianceType?,
     brandIdx: Int? = null,
-    limit: Int = 20
+    limit: Int = Int.MAX_VALUE
 ): List<IrSignalMatchCandidate> {
     val categoryId = applianceType
         ?.takeUnless { it == ApplianceType.CUSTOM }
@@ -220,11 +240,6 @@ class IrDatabaseRepository(
     private val acSignals: org.qinyan.rimoat.data.AcSignalEncoder? = null
 ) : IrCatalog {
 
-    private class IndexedCatalogSignal(
-        val signalId: String,
-        val envelope: NormalizedPulseEnvelope
-    )
-
     private data class RemoteKeyRef(
         val model: IrRemoteModel,
         val keyName: String,
@@ -236,7 +251,7 @@ class IrDatabaseRepository(
     @Volatile private var cachedCategories: List<IrCategory>? = null
     @Volatile private var remotesHasModelName: Boolean? = null
     @Volatile private var brandsHasNameTw: Boolean? = null
-    @Volatile private var signalIndexRef: SoftReference<Map<Int, List<IndexedCatalogSignal>>>? = null
+    @Volatile private var signalIndexRef: SoftReference<CatalogSignalIndex>? = null
     private val signalIndexMutex = Mutex()
     private val mutex = Mutex()
 
@@ -849,25 +864,18 @@ class IrDatabaseRepository(
     private fun inflateUtf8(bytes: ByteArray): String =
         InflaterInputStream(ByteArrayInputStream(bytes)).bufferedReader().use { it.readText() }
 
-    private suspend fun getOrBuildSignalIndex(db: SQLiteDatabase): Map<Int, List<IndexedCatalogSignal>> {
+    private suspend fun getOrBuildSignalIndex(db: SQLiteDatabase): CatalogSignalIndex {
         signalIndexRef?.get()?.let { return it }
         return signalIndexMutex.withLock {
             signalIndexRef?.get()?.let { return@withLock it }
-            val buckets = HashMap<Int, MutableList<IndexedCatalogSignal>>()
-            db.rawQuery("SELECT signal_id, frequency, pulses FROM signals", null).use { cursor ->
-                while (cursor.moveToNext()) {
-                    val signalId = cursor.getString(0) ?: continue
-                    val frequency = cursor.getInt(1)
-                    val csv = runCatching { inflateUtf8(cursor.getBlob(2)) }.getOrNull() ?: continue
-                    val envelope = IrSignalEnvelopeMatcher.parseCatalogCsv(csv, frequency) ?: continue
-                    buckets.getOrPut(envelope.size) { mutableListOf() }.add(IndexedCatalogSignal(signalId, envelope))
-                }
-            }
-            buckets.also { signalIndexRef = SoftReference(it) }
+            val index = CatalogSignalIndex.build(db)
+            currentCoroutineContext().ensureActive()
+            signalIndexRef = SoftReference(index)
+            index
         }
     }
 
-    private fun loadRemoteModelsByIds(
+    private suspend fun loadRemoteModelsByIds(
         db: SQLiteDatabase,
         remoteIds: Collection<String>,
         categoryId: Int?,
@@ -876,6 +884,7 @@ class IrDatabaseRepository(
         if (remoteIds.isEmpty()) return emptyList()
         val result = mutableListOf<IrRemoteModel>()
         for (batch in remoteIds.distinct().chunked(400)) {
+            currentCoroutineContext().ensureActive()
             val placeholders = batch.joinToString(",") { "?" }
             val whereClauses = mutableListOf("remote_id IN ($placeholders)")
             val args = ArrayList<String>(batch.size + 2)
@@ -912,13 +921,89 @@ class IrDatabaseRepository(
         return result
     }
 
+    override suspend fun captureKeySignals(remoteIds: Set<String>): Map<String, Map<Int, Set<String>>> =
+        withContext(Dispatchers.IO) {
+            val db = getDb()
+            signalIndexRef?.get()?.let { return@withContext it.captureKeySignals(remoteIds) }
+            val result = mutableMapOf<String, Map<Int, Set<String>>>()
+            for (batch in remoteIds.chunked(400)) {
+                val placeholders = batch.joinToString(",") { "?" }
+                db.rawQuery(
+                    "SELECT remote_id, data FROM key_sets WHERE legacy = 0 AND remote_id IN ($placeholders)",
+                    batch.toTypedArray()
+                ).use { cursor ->
+                    while (cursor.moveToNext()) {
+                        currentCoroutineContext().ensureActive()
+                        val rows = runCatching {
+                            Json.parseToJsonElement(inflateUtf8(cursor.getBlob(1))).jsonArray
+                        }.getOrNull() ?: continue
+                        val signals = mutableMapOf<Int, MutableSet<String>>()
+                        for (row in rows) {
+                            val key = row.jsonArray
+                            val type = key.firstOrNull()?.jsonPrimitive?.intOrNull ?: continue
+                            if (type < 0) continue
+                            for (index in 2..4 step 2) {
+                                val id = key.getOrNull(index)?.jsonPrimitive?.contentOrNull ?: continue
+                                if (id.isNotBlank()) signals.getOrPut(type) { mutableSetOf() }.add(id)
+                            }
+                        }
+                        result[cursor.getString(0)] = signals
+                    }
+                }
+            }
+            result
+        }
+
+    override suspend fun matchCaptureKey(
+        signal: IrSignal.Raw,
+        keyType: Int,
+        candidates: List<IrSignalMatchCandidate>,
+        categoryId: Int?,
+        brandIdx: Int?
+    ): List<IrSignalMatchCandidate> = withContext(Dispatchers.IO) {
+        if (signal.isDemo || keyType < 0) return@withContext emptyList()
+        val queries = IrSignalEnvelopeMatcher.extractQueryEnvelopes(signal)
+        if (queries.isEmpty()) return@withContext emptyList()
+        val eligible = candidates.filter {
+            it.acProtocolId == null && it.model.categoryId != 2 &&
+                (categoryId == null || it.model.categoryId == categoryId) &&
+                (brandIdx == null || it.model.brandIdx == brandIdx)
+        }
+        if (eligible.isEmpty()) return@withContext emptyList()
+        signalIndexRef?.get()?.let { return@withContext it.matchKey(queries, keyType, eligible) }
+        val keys = captureKeySignals(eligible.mapTo(hashSetOf()) { it.model.remoteId })
+        val ids = keys.values.flatMapTo(hashSetOf()) { it[keyType].orEmpty() }
+        val scores = mutableMapOf<String, Float>()
+        val db = getDb()
+        for (batch in ids.chunked(400)) {
+            val placeholders = batch.joinToString(",") { "?" }
+            db.rawQuery(
+                "SELECT signal_id, frequency, pulses FROM signals WHERE signal_id IN ($placeholders)",
+                batch.toTypedArray()
+            ).use { cursor ->
+                while (cursor.moveToNext()) {
+                    currentCoroutineContext().ensureActive()
+                    val csv = runCatching { inflateUtf8(cursor.getBlob(2)) }.getOrNull() ?: continue
+                    val envelope = IrSignalEnvelopeMatcher.parseCatalogCsv(csv, cursor.getInt(1)) ?: continue
+                    val score = IrSignalEnvelopeMatcher.bestScore(queries, envelope)
+                    if (score > 0f) scores[cursor.getString(0)] = score
+                }
+            }
+        }
+        eligible.mapNotNull { candidate ->
+            val score = keys[candidate.model.remoteId]?.get(keyType)?.mapNotNull(scores::get)?.maxOrNull()
+                ?: return@mapNotNull null
+            IrSignalMatchCandidate(candidate.model, score, "", keyType)
+        }
+    }
+
     override suspend fun matchCapturedSignal(
         signal: IrSignal.Raw,
         categoryId: Int?,
         brandIdx: Int?,
         limit: Int
     ): List<IrSignalMatchCandidate> = withContext(Dispatchers.IO) {
-        if (limit <= 0) return@withContext emptyList()
+        if (limit <= 0 || signal.isDemo) return@withContext emptyList()
         val queries = IrSignalEnvelopeMatcher.extractQueryEnvelopes(signal)
         if (queries.isEmpty()) return@withContext emptyList()
 
@@ -961,6 +1046,7 @@ class IrDatabaseRepository(
             val refsBySignalId = HashMap<String, MutableList<RemoteKeyRef>>()
             db.rawQuery(sql, args.toTypedArray()).use { cursor ->
                 while (cursor.moveToNext()) {
+                    currentCoroutineContext().ensureActive()
                     val model = IrRemoteModel(
                         remoteId = cursor.getString(0),
                         categoryId = cursor.getInt(1),
@@ -994,90 +1080,35 @@ class IrDatabaseRepository(
                 }
             }
             val validLengths = queries.flatMapTo(HashSet()) { q -> listOf(q.size - 1, q.size, q.size + 1) }
-            for (batch in refsBySignalId.keys.chunked(400)) {
-                val placeholders = batch.joinToString(",") { "?" }
-                db.rawQuery(
-                    "SELECT signal_id, frequency, pulses FROM signals WHERE signal_id IN ($placeholders)",
-                    batch.toTypedArray()
-                ).use { cursor ->
-                    while (cursor.moveToNext()) {
-                        val signalId = cursor.getString(0) ?: continue
-                        val frequency = cursor.getInt(1)
-                        val csv = runCatching { inflateUtf8(cursor.getBlob(2)) }.getOrNull() ?: continue
-                        val envelope = IrSignalEnvelopeMatcher.parseCatalogCsv(csv, frequency) ?: continue
-                        if (envelope.size !in validLengths) continue
-                        val score = IrSignalEnvelopeMatcher.bestScore(queries, envelope)
-                        if (score <= 0f) continue
-                        for (ref in refsBySignalId[signalId].orEmpty()) {
-                            recordCandidate(ref.model, score, ref.keyName, ref.keyType)
+            CatalogInflater().use { decoder ->
+                for (batch in refsBySignalId.keys.chunked(400)) {
+                    val placeholders = batch.joinToString(",") { "?" }
+                    db.rawQuery(
+                        "SELECT signal_id, frequency, pulses FROM signals WHERE signal_id IN ($placeholders)",
+                        batch.toTypedArray()
+                    ).use { cursor ->
+                        while (cursor.moveToNext()) {
+                            currentCoroutineContext().ensureActive()
+                            val signalId = cursor.getString(0) ?: continue
+                            val frequency = cursor.getInt(1)
+                            val csv = decoder.decode(cursor.getBlob(2)) ?: continue
+                            val envelope = IrSignalEnvelopeMatcher.parseCatalogCsv(csv, frequency) ?: continue
+                            if (envelope.size !in validLengths) continue
+                            val score = IrSignalEnvelopeMatcher.bestScore(queries, envelope)
+                            if (score <= 0f) continue
+                            for (ref in refsBySignalId[signalId].orEmpty()) {
+                                recordCandidate(ref.model, score, ref.keyName, ref.keyType)
+                            }
                         }
                     }
                 }
             }
         } else {
-            // Unscoped query: match against length-bucketed cached signal index first, then resolve referencing remotes.
-            val index = getOrBuildSignalIndex(db)
-            val checkedLengths = queries.flatMapTo(HashSet()) { q -> listOf(q.size - 1, q.size, q.size + 1) }
-            val matchedSignalScores = HashMap<String, Float>()
-            for (length in checkedLengths) {
-                val bucket = index[length] ?: continue
-                for (entry in bucket) {
-                    val score = IrSignalEnvelopeMatcher.bestScore(queries, entry.envelope)
-                    if (score > 0f) {
-                        val prev = matchedSignalScores[entry.signalId]
-                        if (prev == null || score > prev) {
-                            matchedSignalScores[entry.signalId] = score
-                        }
-                    }
-                }
-            }
-            if (matchedSignalScores.isNotEmpty()) {
-                val topMatchedSignals = matchedSignalScores.entries
-                    .sortedByDescending { it.value }
-                    .take(64)
-                    .associate { it.key to it.value }
-                val sql = """
-                    SELECT r.remote_id, r.category_id, r.category_name, r.brand_idx, r.brand_cn, r.brand_en,
-                           r.model_id, r.model_name, r.key_count, k.data
-                    FROM remotes r
-                    INNER JOIN key_sets k ON k.remote_id = r.remote_id
-                    WHERE k.legacy = 0
-                """.trimIndent()
-                db.rawQuery(sql, null).use { cursor ->
-                    while (cursor.moveToNext()) {
-                        val jsonText = runCatching { inflateUtf8(cursor.getBlob(9)) }.getOrNull() ?: continue
-                        var bestScore = 0f
-                        var bestKeyName = ""
-                        var bestKeyType = 0
-                        val rows = runCatching { Json.parseToJsonElement(jsonText).jsonArray }.getOrNull() ?: continue
-                        for (entry in rows) {
-                            val arr = entry.jsonArray
-                            if (arr.size < 3) continue
-                            val primaryScore = arr[2].jsonPrimitive.contentOrNull?.let(topMatchedSignals::get) ?: 0f
-                            val altScore = arr.getOrNull(4)?.jsonPrimitive?.contentOrNull?.let(topMatchedSignals::get) ?: 0f
-                            val rowScore = maxOf(primaryScore, altScore)
-                            if (rowScore > bestScore) {
-                                bestScore = rowScore
-                                bestKeyType = arr[0].jsonPrimitive.intOrNull ?: 0
-                                bestKeyName = arr[1].jsonPrimitive.contentOrNull ?: ""
-                            }
-                        }
-                        if (bestScore > 0f) {
-                            val model = IrRemoteModel(
-                                remoteId = cursor.getString(0),
-                                categoryId = cursor.getInt(1),
-                                categoryName = cursor.getString(2) ?: "",
-                                brandIdx = cursor.getInt(3),
-                                brandCn = cursor.getString(4) ?: "",
-                                brandEn = cursor.getString(5) ?: "",
-                                modelId = cursor.getInt(6),
-                                modelName = cursor.getString(7) ?: "",
-                                keyCount = cursor.getInt(8)
-                            )
-                            recordCandidate(model, bestScore, bestKeyName, bestKeyType)
-                        }
-                    }
-                }
+            val hits = getOrBuildSignalIndex(db).match(queries)
+            for (model in loadRemoteModelsByIds(db, hits.keys, categoryId = null, brandIdx = null)) {
+                currentCoroutineContext().ensureActive()
+                val hit = hits.getValue(model.remoteId)
+                recordCandidate(model, hit.score, hit.name, hit.type)
             }
         }
 
@@ -1086,8 +1117,11 @@ class IrDatabaseRepository(
         val hasHighConfidenceAcHit = bestByRemote.values.any { it.model.categoryId == 2 && it.score >= 0.92f }
         if (acStore != null && (categoryId == null || categoryId == 2) && !hasHighConfidenceAcHit) {
             val matchedProtocols = runCatching {
-                acStore.matchProtocolsByRawSignal(signal, maxProtocols = 5)
-            }.getOrDefault(emptyList())
+                acStore.matchProtocolsByRawSignal(signal, maxProtocols = Int.MAX_VALUE)
+            }.getOrElse {
+                currentCoroutineContext().ensureActive()
+                emptyList()
+            }
             for ((protocolId, protoScore) in matchedProtocols) {
                 val remoteIds = acStore.remoteIdsForProtocol(protocolId)
                 val models = loadRemoteModelsByIds(db, remoteIds, categoryId = 2, brandIdx = brandIdx)
@@ -1109,6 +1143,7 @@ class IrDatabaseRepository(
                     .thenByDescending { it.model.keyCount }
                     .thenBy { it.model.brandIdx }
                     .thenBy { it.model.modelId }
+                    .thenBy { it.model.remoteId }
             )
             .take(limit)
     }

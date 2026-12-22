@@ -3,6 +3,7 @@ package org.qinyan.rimoat
 import android.app.Application
 import androidx.lifecycle.SavedStateHandle
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
@@ -45,6 +46,7 @@ import org.robolectric.annotation.Config
 import java.security.MessageDigest
 import java.util.Locale
 import kotlin.math.ceil
+import kotlin.time.Duration.Companion.minutes
 
 /**
  * Repeatable offline evaluation of Rimoat's static-key pairing recommendation against
@@ -60,6 +62,16 @@ class PairingMatchQualityEvaluationTest {
     @get:Rule val strings = AppStringsResourceRule()
 
     private val appContext get() = RuntimeEnvironment.getApplication()
+
+    @Test
+    fun replayStaticTvCaptureAndAutomaticTrials() = runTest(timeout = 5.minutes) {
+        PairingQualityReplay(appContext, this).evaluate(TV_CATEGORY_ID)
+    }
+
+    @Test
+    fun replayStatefulAcCaptureAndAutomaticTrials() = runTest(timeout = 5.minutes) {
+        PairingQualityReplay(appContext, this).evaluate(AC_CATEGORY_ID)
+    }
 
     private data class StaticFunctionKey(
         val key: ButtonKey? = null,
@@ -1393,6 +1405,9 @@ class PairingMatchQualityEvaluationTest {
                 injected = true
                 val wrongResult = if (mistakenPositive) PairingResult.VALID else PairingResult.INVALID
                 store.recordTransmission(uiState, button, simulated = false)
+                val beforeError = evaluateAt(store, pool, currentIndex)
+                val brandKey = store.brandKey(pool.category.id, pool.brand.brandIdx)
+                val priorFeedback = store.progress.brands[brandKey]?.feedbackHistory.orEmpty()
                 store.recordConfirmedFeedback(uiState, button, wrongResult)
 
                 val afterWrong = evaluateAt(store, pool, currentIndex)
@@ -1402,6 +1417,8 @@ class PairingMatchQualityEvaluationTest {
                 val undone = store.undoLastFeedback(uiState, pool.loadedButtons)
                 assertNotNull("undoLastFeedback must pop the mistaken record", undone)
                 val afterUndo = evaluateAt(store, pool, currentIndex)
+                assertEquals(targetRemoteId, priorFeedback, store.progress.brands[brandKey]?.feedbackHistory)
+                assertEquals(targetRemoteId, beforeError, afterUndo)
                 restoredImmediately = targetRemoteId in afterUndo.activeCandidateIds &&
                     (afterUndo.candidateMismatchCounts[targetRemoteId] ?: -1) == 0
 
@@ -1582,7 +1599,7 @@ class PairingMatchQualityEvaluationTest {
             selectedCategory = pool.category,
             selectedBrand = pool.brand,
             remotes = pool.remotes,
-            currentRemoteIndex = index,
+            currentRemoteId = remote.remoteId,
             primaryTestKey = prepared.primaryTestKey,
             secondaryTestKey = prepared.secondaryTestKey,
             allPreviewButtons = prepared.allPreviewButtons

@@ -19,6 +19,7 @@ data class PreparedModelData(
     val allPreviewButtons: List<RemoteButton>,
     val signalGroups: Map<String, PairingSignalGroup>
 ) {
+    val pairingButtons = mergeModelPairingButtons(primaryTestKey, secondaryTestKey, allPreviewButtons)
     val distinguishingKeys = rankPairingKeys(allPreviewButtons, signalGroups)
 }
 
@@ -56,7 +57,11 @@ class PairingModelCache(private val irDbRepository: IrCatalog) {
             remotes.size > EAGER_INDEX_THRESHOLD &&
             remotes.any { it.remoteId !in profileButtonsCache }
 
-    suspend fun prepare(model: IrRemoteModel, remotes: List<IrRemoteModel>): PreparedModelData {
+    suspend fun prepare(
+        model: IrRemoteModel,
+        remotes: List<IrRemoteModel>,
+        eagerIndex: Boolean = true
+    ): PreparedModelData {
         preparedModels[model.remoteId]?.let { return it }
         val startGen = generation
         val (primary, secondary) = irDbRepository.getTestKeysForRemote(model.remoteId)
@@ -69,7 +74,7 @@ class PairingModelCache(private val irDbRepository: IrCatalog) {
             try {
                 irDbRepository.buildRemoteProfile(model).buttons
             } finally {
-                inFlightRemoteIds -= model.remoteId
+                if (startGen == generation) inFlightRemoteIds -= model.remoteId
             }
         }
         currentCoroutineContext().ensureActive()
@@ -87,7 +92,7 @@ class PairingModelCache(private val irDbRepository: IrCatalog) {
             hasIndexableSignals = true
         }
 
-        if (remotes.size in 2..EAGER_INDEX_THRESHOLD && (signalGroups.isEmpty() || cached == null) && hasIndexableKeys) {
+        if (eagerIndex && remotes.size in 2..EAGER_INDEX_THRESHOLD && (signalGroups.isEmpty() || cached == null) && hasIndexableKeys) {
             indexCandidates(
                 remotes = remotes,
                 batch = remotes,

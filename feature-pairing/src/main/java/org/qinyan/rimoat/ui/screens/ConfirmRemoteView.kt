@@ -131,7 +131,8 @@ fun ConfirmRemoteView(
     val model = state.currentRemote
     val icon = getCategoryIcon(state.selectedCategory?.code.orEmpty())
     val committedName = (state.defaultRemoteName?.asString()?.take(100) ?: state.customRemoteName).take(100)
-    val brandLabel = (model?.brandDisplayName(context) ?: state.selectedBrand?.displayName(context))
+    val brandLabel = (state.selectedBrand?.takeIf { model == null || it.brandIdx == model.brandIdx }?.displayName(context)
+        ?: model?.brandDisplayName(context))
         ?.takeIf(String::isNotBlank)
 
     var isEditingName by rememberSaveable(state.sessionRevision, state.currentRemote?.remoteId) {

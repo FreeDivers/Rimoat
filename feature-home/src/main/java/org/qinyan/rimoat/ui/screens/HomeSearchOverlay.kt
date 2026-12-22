@@ -339,7 +339,7 @@ internal fun HomeSearchSession.SearchOverlay(
                 val activeRoomRemotes by viewModel.activeRoomRemotes.collectAsStateWithLifecycle()
                 val hardwareState by viewModel.homeHardwareState.collectAsStateWithLifecycle()
                 val searchOverlayActive = screenActive &&
-                    !isExitingSearchForNavigation &&
+                    !isExitingSearchForNavigation && !isCollapsingSearchWithIme && !isHoldingDialogForIme &&
                     searchBarState.targetValue == SearchBarValue.Expanded
                 val searchSnackbar = remember { SnackbarHostState() }
                 LaunchedEffect(searchOverlayActive) {

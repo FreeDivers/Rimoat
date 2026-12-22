@@ -10,7 +10,7 @@ internal class NormalizedPulseEnvelope(
     val pulses: IntArray,
     val frequencyHz: Int,
     val totalDurationUs: Long,
-    val normalized: FloatArray,
+    val mean: Double,
     val leaderRatio: Float
 ) {
     val size: Int get() = pulses.size
@@ -25,13 +25,12 @@ internal class NormalizedPulseEnvelope(
             }
             if (sum <= 0L) return null
             val mean = sum.toDouble() / pulses.size
-            val norm = FloatArray(pulses.size) { index -> (pulses[index] / mean).toFloat() }
             val leaderRatio = pulses[0].toFloat() / pulses[1].toFloat()
             return NormalizedPulseEnvelope(
                 pulses = pulses,
                 frequencyHz = frequencyHz,
                 totalDurationUs = sum,
-                normalized = norm,
+                mean = mean,
                 leaderRatio = leaderRatio
             )
         }
@@ -147,15 +146,16 @@ internal object IrSignalEnvelopeMatcher {
         val maxLeaderRatio = max(query.leaderRatio, candidate.leaderRatio)
         if (maxLeaderRatio <= 0f || minLeaderRatio / maxLeaderRatio < MIN_LEADER_PAIR_RATIO) return 0f
 
-        val qNorm = query.normalized
-        val cNorm = candidate.normalized
+        // Keep the division and Float rounding identical while avoiding a second array per catalog signal.
+        val qMean = query.mean
+        val cMean = candidate.mean
         val maxMismatches = min(MAX_MISMATCH_CAP, (commonLen * MAX_MISMATCH_FRACTION).toInt())
         var mismatches = 0
         var sumNormRatio = 0.0
 
         for (i in 0 until commonLen) {
-            val a = qNorm[i]
-            val b = cNorm[i]
+            val a = (qPulses[i] / qMean).toFloat()
+            val b = (cPulses[i] / cMean).toFloat()
             val maxNorm = max(a, b)
             val normRatio = if (maxNorm > 0f) min(a, b) / maxNorm else 0f
             val rawDiff = abs(qPulses[i] - cPulses[i])

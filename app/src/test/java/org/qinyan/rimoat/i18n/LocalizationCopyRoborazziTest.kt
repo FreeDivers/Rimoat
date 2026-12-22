@@ -104,16 +104,11 @@ class LocalizationCopyRoborazziTest {
         AppStrings.initialize(app)
         val tvCategory = IrCategory(1, "电视", "TV", "tv")
         val model = IrRemoteModel("code_2", 1, "电视", 1, "示例", "Example", 1, "", 2)
-        val defaultName = UiText.resource(
-            R.string.screen_default_remote_name,
-            UiText.CatalogBrand("示例", "Example"),
-            tvCategory.displayText
-        )
         val confirmState = AddRemoteUiState(
             selectedCategory = tvCategory,
             remotes = listOf(model, model.copy(remoteId = "code_2_alt")),
-            currentRemoteIndex = 1,
-            defaultRemoteName = defaultName
+            selectedBrand = model.toCatalogBrand(),
+            currentRemoteId = "code_2_alt"
         )
         val signalWhole = IrSignal.Raw(38000, intArrayOf(9000, 4500, 560, 560, 560))
         val signalFractional = IrSignal.Raw(36700, intArrayOf(9000, 4500, 560, 1690))
@@ -226,12 +221,8 @@ class LocalizationCopyRoborazziTest {
         val confirmState = AddRemoteUiState(
             selectedCategory = tvCategory,
             remotes = listOf(model, model.copy(remoteId = "code_2_alt")),
-            currentRemoteIndex = 1,
-            defaultRemoteName = UiText.resource(
-                R.string.screen_default_remote_name,
-                UiText.CatalogBrand("示例", "Example"),
-                tvCategory.displayText
-            )
+            selectedBrand = model.toCatalogBrand(),
+            currentRemoteId = "code_2_alt"
         )
         compose.setContent {
             IrRemoteTheme(darkTheme = true, pureBlackBackground = true, dynamicColor = false) {
@@ -257,12 +248,8 @@ class LocalizationCopyRoborazziTest {
         val state = AddRemoteUiState(
             selectedCategory = tvCategory,
             remotes = listOf(model),
-            currentRemoteIndex = 0,
-            defaultRemoteName = UiText.resource(
-                R.string.screen_default_remote_name,
-                UiText.CatalogBrand("示例", "Example"),
-                tvCategory.displayText
-            )
+            selectedBrand = model.toCatalogBrand(),
+            currentRemoteId = model.remoteId
         )
         val japaneseContext = app.createConfigurationContext(Configuration(app.resources.configuration).apply {
             setLocales(LocaleList.forLanguageTags("ja"))

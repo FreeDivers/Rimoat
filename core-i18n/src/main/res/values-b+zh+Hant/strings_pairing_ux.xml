@@ -27,7 +27,16 @@
     <string name="pairing_all_unresponsive_title">試了一圈都沒反應？</string>
     <string name="pairing_all_unresponsive_message">把發射口對準電器再靠近一點，換別的按鍵繼續試，或者清空紀錄從頭來過。</string>
     <string name="pairing_action_continue_trying">繼續手動試</string>
-    <string name="pairing_action_auto_sweep">自動輪播</string>
-    <string name="pairing_action_stop_auto_sweep">停止輪播</string>
-    <string name="pairing_auto_sweep_hint">正在輪流送出「%1$s」，有反應就點停止或「有反應」</string>
+    <string name="pairing_action_auto_sweep">自動試按</string>
+    <string name="pairing_action_stop_auto_sweep">暫停</string>
+    <string name="pairing_action_resume_sweep">繼續試按</string>
+    <string name="pairing_action_previous_group">上一組</string>
+    <string name="pairing_sweep_complete">已試完</string>
+    <string name="pairing_auto_sweep_hint">接下來試「%1$s」，有反應就暫停。</string>
+    <string name="pairing_capture_add">再辨識「%1$s」</string>
+    <string name="pairing_capture_change">換個鍵</string>
+    <string name="pairing_capture_skip">略過</string>
+    <string name="pairing_capture_undo">復原上次補錄</string>
+    <string name="pairing_capture_press">將原遙控器對準接收器，按一下「%1$s」。</string>
+    <string name="pairing_capture_mismatch">「%1$s」沒配對成功，可以再按一次，或回上一步選擇方案。</string>
 </resources>

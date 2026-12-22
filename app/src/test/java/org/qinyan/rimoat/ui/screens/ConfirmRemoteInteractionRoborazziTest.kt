@@ -83,8 +83,6 @@ import org.qinyan.rimoat.data.db.IrRemoteModel
 import org.qinyan.rimoat.hardware.IrTransmitterManager
 import org.qinyan.rimoat.hardware.TransmissionReceipt
 import org.qinyan.rimoat.i18n.AppStrings
-import org.qinyan.rimoat.i18n.UiText
-import org.qinyan.rimoat.i18n.displayText
 import org.qinyan.rimoat.i18n.localizedButtonLabel
 import org.qinyan.rimoat.testing.collectScreenshotDifference
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
@@ -145,11 +143,7 @@ class ConfirmRemoteInteractionRoborazziTest {
             step = AddRemoteStep.CONFIRM,
             selectedCategory = tvCategory,
             remotes = listOf(model),
-            defaultRemoteName = UiText.resource(
-                R.string.screen_default_remote_name,
-                UiText.CatalogBrand("索尼", "Sony"),
-                tvCategory.displayText
-            ),
+            selectedBrand = model.toCatalogBrand(),
             room = "客厅"
         )
         compose.setContent {
@@ -625,7 +619,7 @@ class ConfirmRemoteInteractionRoborazziTest {
             compose.onAllNodesWithTag("pairing_auto_advance_hint").assertCountEquals(0)
             compose.onAllNodesWithTag("pairing_undo_feedback_button").assertCountEquals(0)
 
-            // 3. Enable Auto-sweep -> shows active sweep hint and Stop label; tapping again stops immediately.
+            // Pause preserves the pending response and offers to resume with the next signal.
             compose.onNodeWithTag("pairing_auto_sweep_toggle").performClick()
             compose.waitUntil(5_000) {
                 Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
@@ -640,7 +634,8 @@ class ConfirmRemoteInteractionRoborazziTest {
             compose.waitForIdle()
             assertFalse(vm.uiState.value.isAutoSweeping)
             compose.onAllNodesWithTag("pairing_auto_sweep_hint").assertCountEquals(0)
-            compose.onNodeWithText(app.getString(R.string.pairing_action_auto_sweep)).assertIsDisplayed()
+            compose.onNodeWithText(app.getString(R.string.pairing_action_resume_sweep)).assertIsDisplayed()
+            assertTrue(vm.uiState.value.canConfirmTest)
         } finally {
             compose.runOnIdle { store.clear() }
             transmitter.release()
