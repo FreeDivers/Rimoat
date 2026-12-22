@@ -19,6 +19,7 @@ data class PreparedModelData(
     val allPreviewButtons: List<RemoteButton>,
     val signalGroups: Map<String, PairingSignalGroup>
 ) {
+    val pairingButtons = mergeModelPairingButtons(primaryTestKey, secondaryTestKey, allPreviewButtons)
     val distinguishingKeys = rankPairingKeys(allPreviewButtons, signalGroups)
 }
 
@@ -73,7 +74,7 @@ class PairingModelCache(private val irDbRepository: IrCatalog) {
             try {
                 irDbRepository.buildRemoteProfile(model).buttons
             } finally {
-                inFlightRemoteIds -= model.remoteId
+                if (startGen == generation) inFlightRemoteIds -= model.remoteId
             }
         }
         currentCoroutineContext().ensureActive()

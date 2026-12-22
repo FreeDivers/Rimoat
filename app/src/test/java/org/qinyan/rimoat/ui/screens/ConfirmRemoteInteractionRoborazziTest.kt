@@ -83,8 +83,6 @@ import org.qinyan.rimoat.data.db.IrRemoteModel
 import org.qinyan.rimoat.hardware.IrTransmitterManager
 import org.qinyan.rimoat.hardware.TransmissionReceipt
 import org.qinyan.rimoat.i18n.AppStrings
-import org.qinyan.rimoat.i18n.UiText
-import org.qinyan.rimoat.i18n.displayText
 import org.qinyan.rimoat.i18n.localizedButtonLabel
 import org.qinyan.rimoat.testing.collectScreenshotDifference
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
@@ -145,11 +143,7 @@ class ConfirmRemoteInteractionRoborazziTest {
             step = AddRemoteStep.CONFIRM,
             selectedCategory = tvCategory,
             remotes = listOf(model),
-            defaultRemoteName = UiText.resource(
-                R.string.screen_default_remote_name,
-                UiText.CatalogBrand("索尼", "Sony"),
-                tvCategory.displayText
-            ),
+            selectedBrand = model.toCatalogBrand(),
             room = "客厅"
         )
         compose.setContent {

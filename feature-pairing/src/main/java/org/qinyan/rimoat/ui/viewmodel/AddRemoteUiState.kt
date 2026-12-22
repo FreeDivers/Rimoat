@@ -1,7 +1,9 @@
 package org.qinyan.rimoat.ui.viewmodel
 
 import org.qinyan.rimoat.i18n.ErrorAction
+import org.qinyan.rimoat.i18n.R
 import org.qinyan.rimoat.i18n.UiText
+import org.qinyan.rimoat.i18n.displayText
 import org.qinyan.rimoat.data.AcAction
 import org.qinyan.rimoat.data.AcSettings
 import org.qinyan.rimoat.data.ApplianceType
@@ -136,14 +138,13 @@ data class AddRemoteUiState(
     val brandSearchQuery: String = "",
     val matchingModels: List<IrRemoteModel> = emptyList(),
     val remotes: List<IrRemoteModel> = emptyList(),
-    val currentRemoteIndex: Int = 0,
+    val currentRemoteId: String? = remotes.firstOrNull()?.remoteId,
     val primaryTestKey: RemoteButton? = null,
     val secondaryTestKey: RemoteButton? = null,
     val allPreviewButtons: List<RemoteButton> = emptyList(),
     val isSendingTest: Boolean = false,
     val customRemoteName: String = "",
     val room: String = "",
-    val defaultRemoteName: UiText? = null,
     val isLoading: Boolean = false,
     val isSaving: Boolean = false,
     val error: UiText? = null,
@@ -182,8 +183,31 @@ data class AddRemoteUiState(
     val verifiedCount: Int
         get() = observations.values.count { it.result == PairingResult.VALID }
 
-    val currentRemote: IrRemoteModel?
-        get() = remotes.getOrNull(currentRemoteIndex)
+    // A reordered list may move the selection. Never reinterpret a missing ID as another candidate.
+    val currentRemoteIndex: Int = if (remotes.isEmpty()) 0 else remotes.indexOfFirst { it.remoteId == currentRemoteId }
+    val currentRemote: IrRemoteModel? = remotes.getOrNull(currentRemoteIndex)
+
+    val defaultRemoteName: UiText?
+        get() {
+            if (customRemoteName.isNotBlank()) return null
+            val model = currentRemote ?: return null
+            val brand = selectedBrand ?: return null
+            val suffix = model.realModelName?.let { UiText.Dynamic(it) } ?: selectedCategory?.displayText ?: return null
+            return UiText.resource(R.string.screen_default_remote_name, brand.displayText, suffix)
+        }
+
+    internal fun withEvaluation(eval: PairingSessionEvaluation) = copy(
+        verifiedFunctions = eval.verifiedFunctions,
+        observations = eval.observations,
+        distinguishingKeys = eval.distinguishingKeys.toSet(),
+        recommendedKeyId = eval.recommendedKeyId,
+        activeCandidateIds = eval.activeCandidateIds,
+        candidateMatchCounts = eval.candidateMatchCounts,
+        candidateMismatchCounts = eval.candidateMismatchCounts,
+        candidateStatus = eval.candidateStatus,
+        canUndoFeedback = eval.canUndoFeedback,
+        canRestoreCandidates = eval.canRestoreCandidates
+    )
 
     fun activeCandidateIndices(): List<Int> {
         if (remotes.isEmpty()) return emptyList()

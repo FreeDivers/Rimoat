@@ -6,7 +6,6 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -20,11 +19,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.qinyan.rimoat.data.ApplianceType
-import org.qinyan.rimoat.data.ButtonMatchConclusion
-import org.qinyan.rimoat.data.DeviceCategory
-import org.qinyan.rimoat.data.LegacyRemoteMigration
-import org.qinyan.rimoat.data.MatchConclusionOutcome
-import org.qinyan.rimoat.data.MatchConclusionProvenance
 import org.qinyan.rimoat.data.RemoteButton
 import org.qinyan.rimoat.data.RemoteProfile
 import org.qinyan.rimoat.data.RemoteRepository
@@ -34,10 +28,6 @@ import org.qinyan.rimoat.data.db.IrCatalog
 import org.qinyan.rimoat.data.db.IrCategory
 import org.qinyan.rimoat.data.db.IrDatabaseRepository
 import org.qinyan.rimoat.data.db.IrRemoteModel
-import org.qinyan.rimoat.data.isDynamicAcButton
-import org.qinyan.rimoat.data.signalVersionFor
-import org.qinyan.rimoat.data.verifiedFunctionId
-import org.qinyan.rimoat.hardware.CaptureSource
 import org.qinyan.rimoat.hardware.IrSignal
 import org.qinyan.rimoat.hardware.IrTransmitterManager
 import org.qinyan.rimoat.hardware.TransmissionReceipt
@@ -198,7 +188,12 @@ class AddRemoteViewModel(
     fun dismissFeedback(log: org.qinyan.rimoat.hardware.TransmitLog): Unit = tests.dismissFeedback(log)
     fun clearFeedback(): Unit = tests.clearFeedback()
     fun dismissError(message: UiText) { _uiState.update { if (it.error == message) it.copy(error = null, errorAction = null) else it } }
-    fun retryLastAction() { retryAction?.invoke() }
+    fun retryLastAction() {
+        val state = _uiState.value
+        if (state.error != null && (state.errorAction == ErrorAction.Retry || state.errorAction == ErrorAction.Reload)) {
+            retryAction?.invoke()
+        }
+    }
 
     init {
         if (initialBrand != null && progress.categoryId == null && progress.step == AddRemoteStep.CATEGORY) {
@@ -750,7 +745,7 @@ class AddRemoteViewModel(
             state.copy(
                 hasSweepHistory = plan?.hasSent == true,
                 canReturnToPreviousGroup = plan?.canReturn == true,
-                autoSweepComplete = plan != null && plan.remaining(state).isEmpty()
+                autoSweepComplete = plan?.complete(state) == true
             )
         }
     }
@@ -777,22 +772,9 @@ class AddRemoteViewModel(
         refreshSweep()
     }
 
-    private suspend fun nextSweepTarget(plan: PairingSweepPlan): Pair<Int, RemoteButton>? {
-        val state = _uiState.value
-        for (index in plan.remaining(state)) {
-            kotlin.coroutines.coroutineContext.ensureActive()
-            val model = state.remotes[index]
-            val key = if (index == state.currentRemoteIndex) {
-                preferredAutoSweepKey(state)
-            } else {
-                val (primary, secondary) = irDbRepository.getTestKeysForRemote(model.remoteId)
-                primary?.takeIf { it.isAvailableForPairing() } ?: secondary?.takeIf { it.isAvailableForPairing() }
-            } ?: continue
-            val signal = tests.previewSweepSignal(model, key)
-            kotlin.coroutines.coroutineContext.ensureActive()
-            if (!plan.alreadySent(model.remoteId, key, signal)) return index to key
-        }
-        return null
+    private suspend fun sweepKeyFor(remoteId: String): RemoteButton? {
+        val (primary, secondary) = irDbRepository.getTestKeysForRemote(remoteId)
+        return primary?.takeIf { it.isAvailableForPairing() } ?: secondary?.takeIf { it.isAvailableForPairing() }
     }
 
     fun startAutoSweep() {
@@ -803,7 +785,7 @@ class AddRemoteViewModel(
             initial.showAllNoResponseDialog || initial.captureMatchState != CaptureMatchState.Idle
         ) return
         val firstKey = preferredAutoSweepKey(initial) ?: return
-        val plan = sweep ?: PairingSweepPlan(initial.currentRemoteIndex).also { sweep = it }
+        val plan = sweep ?: PairingSweepPlan(initial).also { sweep = it }
         val epoch = ++autoSweepEpoch
         _uiState.update {
             it.copy(
@@ -819,18 +801,19 @@ class AddRemoteViewModel(
             try {
                 var waitForInterval = plan.hasSent
                 while (epoch == autoSweepEpoch) {
-                    val target = nextSweepTarget(plan)
+                    val target = plan.next(_uiState.value, ::sweepKeyFor, tests::previewSweepSignal)
                     if (target == null) {
                         _uiState.update { it.copy(autoSweepComplete = true) }
                         break
                     }
-                    val (index, preview) = target
-                    _uiState.update { it.copy(nextSweepKey = preview) }
-                    if (waitForInterval) delay(autoSweepIntervalMs)
-                    if (epoch != autoSweepEpoch || index !in _uiState.value.activeCandidateIndices()) break
-                    selection.selectSweepCandidate(index)
+                    _uiState.update { it.copy(nextSweepKey = target.key) }
+                    val interval = if (waitForInterval) autoSweepIntervalMs else 0L
+                    if (!plan.awaitTurn(target, interval) { _uiState.value } || epoch != autoSweepEpoch) break
+                    selection.selectSweepCandidate(target.remoteId)
+                    ensureActive()
                     val current = _uiState.value
                     val remoteId = current.currentRemote?.remoteId ?: break
+                    if (remoteId != target.remoteId || epoch != autoSweepEpoch) break
                     val key = preferredAutoSweepKey(current) ?: break
                     _uiState.update { it.copy(focusedKeyId = key.id, nextSweepKey = key) }
                     var sent = false
@@ -1112,7 +1095,7 @@ class AddRemoteViewModel(
     }
 
     fun updateCustomName(name: String) {
-        _uiState.update { it.copy(customRemoteName = name.take(100), defaultRemoteName = null, error = null, errorAction = null) }
+        _uiState.update { it.copy(customRemoteName = name.take(100), error = null, errorAction = null) }
     }
 
     fun updateRoom(room: String) {
@@ -1125,76 +1108,16 @@ class AddRemoteViewModel(
     fun saveRemote(displayedName: String? = null, onSaved: (RemoteProfile) -> Unit) {
         stopAutoSweep()
         val state = _uiState.value
-        val model = state.currentRemote ?: return
+        if (state.currentRemote == null) return
         if (state.isSaving || state.isLoading || selection.busy || state.captureMatchState != CaptureMatchState.Idle) return
         val epoch = ++saveEpoch
         _uiState.update { it.copy(isLoading = true, isSaving = true, error = null, errorAction = null) }
         saveJob = viewModelScope.launch {
             try {
-                val built = LegacyRemoteMigration.normalizeKeys(irDbRepository.buildRemoteProfile(model, if (state.defaultRemoteName != null) displayedName else state.customRemoteName))
-                val pairingButtonsById = mergeModelPairingButtons(
-                    state.primaryTestKey,
-                    state.secondaryTestKey,
-                    state.allPreviewButtons
-                ).associateBy { it.id }
-                val buttonsWithConclusions = built.buttons.map { button ->
-                    val observation = state.observations[button.id]
-                    if (observation == null || !observation.isConfirmed) return@map button
-                    if (button.captureSource == CaptureSource.DEMO) return@map button
-                    if (!button.hasSignal && !built.isDynamicAcButton(button)) return@map button
-                    val buttonSignalVersion = built.signalVersionFor(button)
-                    val pairingSourceButton = pairingButtonsById[button.id]
-                    val signalMatches = when {
-                        pairingSourceButton != null ->
-                            built.signalVersionFor(pairingSourceButton) == buttonSignalVersion
-                        observation.signalVersion.isNotBlank() ->
-                            observation.signalVersion == button.signalVersion()
-                        else ->
-                            observation.fingerprint == pairingFingerprint(button)
-                    }
-                    if (!signalMatches) return@map button
-                    val outcome = when (observation.result) {
-                        PairingResult.VALID -> MatchConclusionOutcome.VALID
-                        PairingResult.INVALID -> MatchConclusionOutcome.INVALID
-                        PairingResult.UNTESTED -> return@map button
-                    }
-                    val provenance = if (observation.isDirectConfirmation) {
-                        MatchConclusionProvenance.USER_CONFIRMED
-                    } else {
-                        MatchConclusionProvenance.ALGORITHM_INFERRED
-                    }
-                    button.copy(
-                        matchConclusion = ButtonMatchConclusion(
-                            functionId = button.verifiedFunctionId,
-                            signalVersion = buttonSignalVersion,
-                            outcome = outcome,
-                            provenance = provenance
-                        )
-                    )
-                }
-                val verifiedFunctions = buttonsWithConclusions
-                    .filter { button ->
-                        val conclusion = button.matchConclusion
-                        conclusion != null &&
-                            conclusion.outcome == MatchConclusionOutcome.VALID &&
-                            conclusion.provenance == MatchConclusionProvenance.USER_CONFIRMED
-                    }
-                    .map { it.verifiedFunctionId }
-                    .distinct()
-                val carriedAcSettings = state.acTrialState
-                    ?.takeIf { trial ->
-                        built.category == DeviceCategory.AC &&
-                            !built.useStaticAcButtons &&
-                            !trial.simulated &&
-                            trial.hasRealTestedState
-                    }
-                    ?.settings
-                val profile = built.copy(
-                    room = org.qinyan.rimoat.data.resolveRoomName(state.room, rooms.value),
-                    buttons = buttonsWithConclusions,
-                    verifiedFunctions = verifiedFunctions,
-                    acSettings = carriedAcSettings ?: built.acSettings
+                val profile = state.buildPairedProfile(irDbRepository, displayedName).copy(
+                    room = org.qinyan.rimoat.data.resolveRoomName(state.room, rooms.value)
                 )
+                ensureActive()
                 if (epoch != saveEpoch) return@launch
                 remoteRepository.saveRemote(profile)
                 if (epoch != saveEpoch) return@launch
@@ -1209,7 +1132,11 @@ class AddRemoteViewModel(
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
                 if (epoch != saveEpoch) return@launch
-                retryAction = { saveRemote(displayedName, onSaved) }
+                retryAction = {
+                    if (epoch == saveEpoch && state.currentRemoteId == _uiState.value.currentRemoteId) {
+                        saveRemote(displayedName, onSaved)
+                    }
+                }
                 val mapped = e.toAppError(R.string.control_unknown_error, ErrorAction.Retry)
                     .wrapped(R.string.msg_remote_save_failed, ErrorAction.Retry)
                 _uiState.update {
@@ -1241,6 +1168,7 @@ class AddRemoteViewModel(
         _uiState.update {
             it.copy(
                 remotes = emptyList(),
+                currentRemoteId = null,
                 verifiedFunctions = emptySet(),
                 observations = emptyMap(),
                 pendingNoResponseButton = null,

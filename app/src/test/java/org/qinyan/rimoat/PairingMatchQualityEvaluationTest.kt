@@ -1599,7 +1599,7 @@ class PairingMatchQualityEvaluationTest {
             selectedCategory = pool.category,
             selectedBrand = pool.brand,
             remotes = pool.remotes,
-            currentRemoteIndex = index,
+            currentRemoteId = remote.remoteId,
             primaryTestKey = prepared.primaryTestKey,
             secondaryTestKey = prepared.secondaryTestKey,
             allPreviewButtons = prepared.allPreviewButtons
