@@ -16,6 +16,8 @@ import org.qinyan.rimoat.hardware.IrSignal
 import org.qinyan.rimoat.hardware.TransmissionReceipt
 import org.qinyan.rimoat.hardware.TransmitterType
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -99,6 +101,7 @@ class PairingTestSession(
         val sessionId = acTrialSessionId
         if (model.remoteId in initialAcSettingsByRemote) return
         val fromCatalog = irDbRepository.initialAcTrialSettings(model)
+        currentCoroutineContext().ensureActive()
         if (sessionId != acTrialSessionId) return
         initialAcSettingsByRemote[model.remoteId] = fromCatalog ?: if (buttons.any { it.acAction != null }) {
             AcSettings()
@@ -184,6 +187,7 @@ class PairingTestSession(
         acTrialEntries[AcTrialKey(model.remoteId, simulated)]?.let { return it.settings }
         if (model.remoteId !in initialAcSettingsByRemote) {
             val fromCatalog = irDbRepository.initialAcTrialSettings(model)
+            currentCoroutineContext().ensureActive()
             if (sessionId == acTrialSessionId) {
                 initialAcSettingsByRemote[model.remoteId] = fromCatalog ?: AcSettings()
             }
@@ -194,6 +198,7 @@ class PairingTestSession(
 
     internal suspend fun previewSweepSignal(model: IrRemoteModel, button: RemoteButton): SweepSignal? {
         val route = transmitterManager.currentTransmitterTypeAfterCheck()
+        currentCoroutineContext().ensureActive()
         if (button.acAction == null) return sweepSignal(button, testPressCounts["$route:${button.id}"] ?: 0)
         val simulated = if (usesDefaultTransmitter) route == TransmitterType.MOCK else transmitterManager.forceMockMode.value
         val base = resolveAcTrialBase(model, simulated, acTrialSessionId)

@@ -21,7 +21,7 @@ internal class WidgetAction(
     }
 }
 
-/** One callback owns the drain. All operations run under the runtime's admission lock. */
+/** One callback owns the drain. All operations run under the scheduler's admission lock. */
 internal class WidgetActionQueue {
     enum class Admission { START, WAIT, REJECT }
 

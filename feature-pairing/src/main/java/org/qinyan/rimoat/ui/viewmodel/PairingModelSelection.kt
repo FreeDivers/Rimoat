@@ -34,7 +34,7 @@ class PairingModelSelection(
     private val onFeedbackUndone: (remoteId: String, sequence: Long) -> Unit = { _, _ -> }
 ) {
     private val modelCache = PairingModelCache(irDbRepository)
-    private var pendingModelIndex: Int? = null
+    private var pendingModelId: String? = null
     private var pendingBrandKey: String? = null
     private var loadingIndicatorJob: Job? = null
     private var allNoResponsePrompted = false
@@ -43,7 +43,7 @@ class PairingModelSelection(
     private var loadEpoch = 0
     private var backgroundIndexJob: Job? = null
     private var backgroundIndexGeneration = 0
-    private val isSwitchingModel: Boolean get() = pendingModelIndex != null
+    private val isSwitchingModel: Boolean get() = pendingModelId != null
     private val isSelectingBrand: Boolean get() = pendingBrandKey != null
     val busy: Boolean get() = isSwitchingModel || isSelectingBrand
 
@@ -85,7 +85,7 @@ class PairingModelSelection(
     private fun finishLoading() {
         loadingIndicatorJob?.cancel()
         loadingIndicatorJob = null
-        pendingModelIndex = null
+        pendingModelId = null
         pendingBrandKey = null
     }
 
@@ -130,6 +130,18 @@ class PairingModelSelection(
         }
     }
 
+    private fun AddRemoteUiState.evaluate(model: IrRemoteModel, buttons: List<RemoteButton>) =
+        progressStore.evaluateSession(
+            categoryId = selectedCategory?.id,
+            brandIdx = selectedBrand?.brandIdx,
+            captured = isCaptureMatchedSession,
+            remotes = remotes,
+            currentRemoteId = model.remoteId,
+            currentButtons = buttons,
+            loadedButtonsByRemote = modelCache.loadedButtons,
+            signalGroupsByRemote = modelCache.allSignalGroups
+        )
+
     private fun refreshSessionAfterProgressiveIndex(categoryId: Int, brandIdx: Int) {
         uiState.update { state ->
             if (state.selectedCategory?.id != categoryId ||
@@ -144,15 +156,7 @@ class PairingModelSelection(
                 state.secondaryTestKey,
                 state.allPreviewButtons
             )
-            val eval = progressStore.evaluateSession(
-                categoryId = categoryId,
-                brandIdx = brandIdx,
-                remotes = state.remotes,
-                currentRemoteId = currentModel.remoteId,
-                currentButtons = allKeys,
-                loadedButtonsByRemote = modelCache.loadedButtons,
-                signalGroupsByRemote = modelCache.allSignalGroups
-            )
+            val eval = state.evaluate(currentModel, allKeys)
             // Keep the button currently on stage steady while the user hasn't interacted yet.
             val stabilizedFocus = state.focusedKeyId ?: if (
                 !state.isSendingTest && !state.canConfirmTest && state.observations.isEmpty()
@@ -161,25 +165,14 @@ class PairingModelSelection(
             } else {
                 null
             }
-            state.copy(
-                verifiedFunctions = eval.verifiedFunctions,
-                observations = eval.observations,
-                distinguishingKeys = eval.distinguishingKeys.toSet(),
-                recommendedKeyId = eval.recommendedKeyId,
-                activeCandidateIds = eval.activeCandidateIds,
-                candidateMatchCounts = eval.candidateMatchCounts,
-                candidateMismatchCounts = eval.candidateMismatchCounts,
-                candidateStatus = eval.candidateStatus,
-                canUndoFeedback = eval.canUndoFeedback,
-                canRestoreCandidates = eval.canRestoreCandidates,
-                focusedKeyId = stabilizedFocus
-            )
+            state.withEvaluation(eval).copy(focusedKeyId = stabilizedFocus)
         }
     }
 
     private fun loadFailed(error: Exception, retry: () -> Unit) {
         finishLoading()
-        onRetry(retry)
+        val failedEpoch = loadEpoch
+        onRetry { if (failedEpoch == loadEpoch) retry() }
         val mapped = error.toAppError(R.string.control_unknown_error, ErrorAction.Retry)
             .wrapped(R.string.msg_codes_load_failed, ErrorAction.Retry)
         uiState.update { it.copy(isLoading = false, error = mapped.message, errorAction = mapped.action) }
@@ -216,16 +209,7 @@ class PairingModelSelection(
                 state.secondaryTestKey,
                 state.allPreviewButtons
             )
-            val eval = progressStore.evaluateSession(
-                categoryId = state.selectedCategory?.id,
-                brandIdx = state.selectedBrand?.brandIdx,
-                captured = state.isCaptureMatchedSession,
-                remotes = state.remotes,
-                currentRemoteId = currentModel.remoteId,
-                currentButtons = allKeys,
-                loadedButtonsByRemote = modelCache.loadedButtons,
-                signalGroupsByRemote = modelCache.allSignalGroups
-            )
+            val eval = state.evaluate(currentModel, allKeys)
             val shouldPromptExhausted = if (
                 autoAdvanceIfExcluded &&
                 pendingNoResponseButton != null &&
@@ -283,19 +267,9 @@ class PairingModelSelection(
                     eval.observations[btn.id]?.result == PairingResult.INVALID
                 }
             }
-            state.copy(
-                verifiedFunctions = eval.verifiedFunctions,
-                observations = eval.observations,
-                distinguishingKeys = eval.distinguishingKeys.toSet(),
-                recommendedKeyId = eval.recommendedKeyId,
-                activeCandidateIds = eval.activeCandidateIds,
-                candidateMatchCounts = eval.candidateMatchCounts,
-                candidateMismatchCounts = eval.candidateMismatchCounts,
-                candidateStatus = eval.candidateStatus,
+            state.withEvaluation(eval).copy(
                 pendingNoResponseButton = validPending,
                 autoAdvanceNotice = targetAndNotice?.second,
-                canUndoFeedback = eval.canUndoFeedback,
-                canRestoreCandidates = eval.canRestoreCandidates,
                 focusedKeyId = null,
                 showAllNoResponseDialog = state.showAllNoResponseDialog || shouldPromptExhausted
             )
@@ -309,13 +283,16 @@ class PairingModelSelection(
         }
     }
 
-    private fun defaultRemoteNameFor(
-        brand: IrBrand,
-        category: IrCategory,
-        model: IrRemoteModel
-    ): UiText {
-        val suffix = model.realModelName?.let { UiText.Dynamic(it) } ?: category.displayText
-        return UiText.resource(R.string.screen_default_remote_name, brand.displayText, suffix)
+    private suspend fun prepareCandidate(
+        model: IrRemoteModel,
+        remotes: List<IrRemoteModel>,
+        captured: Boolean
+    ): PreparedModelData {
+        val prepared = modelCache.prepare(model, remotes, eagerIndex = !captured)
+        kotlin.coroutines.coroutineContext.ensureActive()
+        prepareAcTrial(model, prepared.pairingButtons)
+        kotlin.coroutines.coroutineContext.ensureActive()
+        return prepared
     }
 
     fun selectBrand(
@@ -347,69 +324,21 @@ class PairingModelSelection(
                     return@launch
                 }
 
-                val preferredIdx = preferredRemoteId?.let { targetId ->
-                    remotes.indexOfFirst { it.remoteId == targetId }
-                } ?: -1
-                val savedIdx = saved?.remoteId?.let { targetId ->
-                    remotes.indexOfFirst { it.remoteId == targetId }
-                } ?: -1
-                val restoredIndex = when {
-                    preferredIdx >= 0 -> preferredIdx
-                    savedIdx >= 0 -> savedIdx
-                    else -> 0
-                }
-                val firstRemote = remotes[restoredIndex]
-                val prepared = modelCache.prepare(firstRemote, remotes)
-                val (primaryKey, secondaryKey, previewKeys) = prepared
-
-                val defaultName = defaultRemoteNameFor(brand, category, firstRemote)
-                val allKeys = mergeModelPairingButtons(primaryKey, secondaryKey, previewKeys)
-                prepareAcTrial(firstRemote, allKeys)
+                val firstRemote = remotes.firstOrNull { it.remoteId == preferredRemoteId }
+                    ?: remotes.firstOrNull { it.remoteId == saved?.remoteId }
+                    ?: remotes.first()
+                val prepared = prepareCandidate(firstRemote, remotes, captured = false)
                 if (epoch != loadEpoch) return@launch
-                val eval = progressStore.evaluateSession(
-                    categoryId = category.id,
-                    brandIdx = brand.brandIdx,
-                    remotes = remotes,
-                    currentRemoteId = firstRemote.remoteId,
-                    currentButtons = allKeys,
-                    loadedButtonsByRemote = modelCache.loadedButtons,
-                    signalGroupsByRemote = modelCache.allSignalGroups
-                )
-                val acTrial = currentAcTrialState(firstRemote, allKeys)
                 finishLoading()
-                uiState.update {
-                    it.copy(
+                uiState.update { state ->
+                    state.copy(
                         step = restoredStep,
+                        selectedCategory = category,
                         selectedBrand = brand,
                         remotes = remotes,
-                        currentRemoteIndex = restoredIndex,
-                        primaryTestKey = primaryKey,
-                        secondaryTestKey = secondaryKey,
-                        allPreviewButtons = previewKeys,
-                        customRemoteName = saved?.name.orEmpty(),
-                        defaultRemoteName = defaultName.takeIf { saved?.name.isNullOrBlank() },
-                        verifiedFunctions = eval.verifiedFunctions,
-                        observations = eval.observations,
-                        distinguishingKeys = eval.distinguishingKeys.toSet(),
-                        recommendedKeyId = eval.recommendedKeyId,
-                        activeCandidateIds = eval.activeCandidateIds,
-                        candidateMatchCounts = eval.candidateMatchCounts,
-                        candidateMismatchCounts = eval.candidateMismatchCounts,
-                        candidateStatus = eval.candidateStatus,
-                        pendingNoResponseButton = null,
-                        autoAdvanceNotice = null,
-                        canUndoFeedback = eval.canUndoFeedback,
-                        canRestoreCandidates = eval.canRestoreCandidates,
-                        acTrialState = acTrial,
                         captureSession = null,
-                        focusedKeyId = null,
-                        showAllNoResponseDialog = false,
-                        testedButton = null,
-                        canConfirmTest = false,
-                        isLoading = false,
-                        error = null,
-                        errorAction = null
-                    )
+                        customRemoteName = saved?.name.orEmpty()
+                    ).selectPrepared(firstRemote, prepared)
                 }
                 startProgressiveIndexing(category.id, brand.brandIdx, remotes)
             } catch (e: CancellationException) {
@@ -436,68 +365,22 @@ class PairingModelSelection(
         pendingBrandKey = targetKey
         loadJob = scope.launch {
             try {
-                val savedIndex = remotes.indexOfFirst { it.remoteId == (preferredRemoteId ?: saved?.remoteId) }
-                val selectedIndex = savedIndex.coerceAtLeast(0)
-                val firstRemote = remotes[selectedIndex]
-                val brand = session.brandFor(firstRemote)
-                val category = session.categoryFor(firstRemote, uiState.value.categories)
-                // One power signal can match thousands of remotes. Load their profiles on selection.
-                val prepared = modelCache.prepare(firstRemote, remotes, eagerIndex = false)
-                val (primaryKey, secondaryKey, previewKeys) = prepared
-                val defaultName = defaultRemoteNameFor(brand, category, firstRemote)
-                val allKeys = mergeModelPairingButtons(primaryKey, secondaryKey, previewKeys)
-                prepareAcTrial(firstRemote, allKeys)
+                val restored = remotes.firstOrNull { it.remoteId == (preferredRemoteId ?: saved?.remoteId) }
+                val firstRemote = restored ?: remotes.first()
+                val prepared = prepareCandidate(firstRemote, remotes, captured = true)
                 if (epoch != loadEpoch) return@launch
                 if (restoreStep == null) {
                     progressStore.clearSession(targetKey)
                     progressStore.progress = progressStore.progress.copy(brands = progressStore.progress.brands - targetKey)
                 }
-                val eval = progressStore.evaluateSession(
-                    categoryId = category.id,
-                    brandIdx = brand.brandIdx,
-                    captured = true,
-                    remotes = remotes,
-                    currentRemoteId = firstRemote.remoteId,
-                    currentButtons = allKeys,
-                    loadedButtonsByRemote = modelCache.loadedButtons,
-                    signalGroupsByRemote = modelCache.allSignalGroups
-                )
-                val acTrial = currentAcTrialState(firstRemote, allKeys)
                 finishLoading()
-                uiState.update {
-                    it.copy(
-                        step = restoreStep?.takeIf { savedIndex >= 0 } ?: AddRemoteStep.WIZARD,
-                        selectedCategory = category,
-                        selectedBrand = brand,
-                        remotes = remotes,
-                        currentRemoteIndex = selectedIndex,
-                        primaryTestKey = primaryKey,
-                        secondaryTestKey = secondaryKey,
-                        allPreviewButtons = previewKeys,
-                        customRemoteName = saved?.name.orEmpty(),
-                        defaultRemoteName = defaultName.takeIf { saved?.name.isNullOrBlank() },
-                        verifiedFunctions = eval.verifiedFunctions,
-                        observations = eval.observations,
-                        distinguishingKeys = eval.distinguishingKeys.toSet(),
-                        recommendedKeyId = eval.recommendedKeyId,
-                        activeCandidateIds = eval.activeCandidateIds,
-                        candidateMatchCounts = eval.candidateMatchCounts,
-                        candidateMismatchCounts = eval.candidateMismatchCounts,
-                        candidateStatus = eval.candidateStatus,
-                        pendingNoResponseButton = null,
-                        autoAdvanceNotice = null,
-                        canUndoFeedback = eval.canUndoFeedback,
-                        canRestoreCandidates = eval.canRestoreCandidates,
-                        acTrialState = acTrial,
+                uiState.update { state ->
+                    state.copy(
+                        step = restoreStep?.takeIf { restored != null } ?: AddRemoteStep.WIZARD,
+                        remotes = session.models,
                         captureSession = session,
-                        focusedKeyId = null,
-                        showAllNoResponseDialog = false,
-                        testedButton = null,
-                        canConfirmTest = false,
-                        isLoading = false,
-                        error = null,
-                        errorAction = null
-                    )
+                        customRemoteName = saved?.name.orEmpty()
+                    ).selectPrepared(firstRemote, prepared)
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -507,17 +390,20 @@ class PairingModelSelection(
         }
     }
 
+    private fun AddRemoteUiState.navigationIndex(): Int {
+        val pending = pendingModelId ?: return currentRemoteIndex
+        return remotes.indexOfFirst { it.remoteId == pending }.takeIf { it >= 0 } ?: currentRemoteIndex
+    }
+
     fun nextModel() {
         val state = uiState.value
-        val baseIndex = pendingModelIndex ?: state.currentRemoteIndex
-        val targetIndex = state.nextActiveCandidateIndex(baseIndex) ?: return
+        val targetIndex = state.nextActiveCandidateIndex(state.navigationIndex()) ?: return
         updateModelIndex(targetIndex)
     }
 
     fun prevModel() {
         val state = uiState.value
-        val baseIndex = pendingModelIndex ?: state.currentRemoteIndex
-        val targetIndex = state.prevActiveCandidateIndex(baseIndex) ?: return
+        val targetIndex = state.prevActiveCandidateIndex(state.navigationIndex()) ?: return
         updateModelIndex(targetIndex)
     }
 
@@ -529,16 +415,16 @@ class PairingModelSelection(
     }
 
     /** Prepare in the sweep coroutine so pausing also cancels any pending model change. */
-    internal suspend fun selectSweepCandidate(index: Int) {
+    internal suspend fun selectSweepCandidate(remoteId: String) {
         val state = uiState.value
-        if (state.currentRemoteIndex == index) return
-        val model = state.remotes[index]
-        val data = modelCache.prepare(model, state.remotes, eagerIndex = !state.isCaptureMatchedSession)
-        prepareAcTrial(model, mergeModelPairingButtons(data.primaryTestKey, data.secondaryTestKey, data.allPreviewButtons))
-        kotlin.coroutines.coroutineContext.ensureActive()
+        if (state.currentRemoteId == remoteId) return
+        val model = state.remotes.firstOrNull { it.remoteId == remoteId } ?: return
+        val epoch = loadEpoch
+        val data = prepareCandidate(model, state.remotes, state.isCaptureMatchedSession)
+        if (epoch != loadEpoch) return
         checkpoint()
         clearFeedback()
-        applyPreparedModel(index, model, data)
+        uiState.update { it.selectPrepared(model, data) }
     }
 
     fun skipNoResponse() {
@@ -613,67 +499,35 @@ class PairingModelSelection(
         return true
     }
 
-    private fun applyPreparedModel(
-        newIndex: Int,
+    /** All entry points publish the selected model, its feedback and trial keys atomically. */
+    private fun AddRemoteUiState.selectPrepared(
         model: IrRemoteModel,
         data: PreparedModelData,
-        autoAdvanceNotice: PairingAutoAdvanceNotice? = null,
-        showAllNoResponseDialog: Boolean = false
-    ) {
-        val allKeys = mergeModelPairingButtons(
-            data.primaryTestKey,
-            data.secondaryTestKey,
-            data.allPreviewButtons
+        notice: PairingAutoAdvanceNotice? = null,
+        showDialog: Boolean = false
+    ): AddRemoteUiState {
+        val category = captureSession?.categoryFor(model, categories) ?: selectedCategory
+        val brand = captureSession?.brandFor(model) ?: selectedBrand
+        val buttons = data.pairingButtons
+        val selected = copy(
+            currentRemoteId = model.remoteId,
+            selectedCategory = category,
+            selectedBrand = brand,
+            primaryTestKey = data.primaryTestKey,
+            secondaryTestKey = data.secondaryTestKey,
+            allPreviewButtons = data.allPreviewButtons,
+            acTrialState = currentAcTrialState(model, buttons),
+            pendingNoResponseButton = null,
+            autoAdvanceNotice = notice,
+            focusedKeyId = null,
+            showAllNoResponseDialog = showDialog,
+            testedButton = null,
+            canConfirmTest = false,
+            isLoading = false,
+            error = null,
+            errorAction = null
         )
-        val acTrial = currentAcTrialState(model, allKeys)
-        uiState.update { state ->
-            val eval = progressStore.evaluateSession(
-                categoryId = state.selectedCategory?.id,
-                brandIdx = state.selectedBrand?.brandIdx,
-                captured = state.isCaptureMatchedSession,
-                remotes = state.remotes,
-                currentRemoteId = model.remoteId,
-                currentButtons = allKeys,
-                loadedButtonsByRemote = modelCache.loadedButtons,
-                signalGroupsByRemote = modelCache.allSignalGroups
-            )
-            val brand = state.captureSession?.brandFor(model) ?: state.selectedBrand
-            val category = state.captureSession?.categoryFor(model, state.categories) ?: state.selectedCategory
-            val updatedDefaultName = if (state.defaultRemoteName != null && brand != null && category != null) {
-                defaultRemoteNameFor(brand, category, model)
-            } else {
-                state.defaultRemoteName
-            }
-            state.copy(
-                selectedBrand = brand,
-                selectedCategory = category,
-                currentRemoteIndex = newIndex,
-                defaultRemoteName = updatedDefaultName,
-                verifiedFunctions = eval.verifiedFunctions,
-                observations = eval.observations,
-                distinguishingKeys = eval.distinguishingKeys.toSet(),
-                recommendedKeyId = eval.recommendedKeyId,
-                activeCandidateIds = eval.activeCandidateIds,
-                candidateMatchCounts = eval.candidateMatchCounts,
-                candidateMismatchCounts = eval.candidateMismatchCounts,
-                candidateStatus = eval.candidateStatus,
-                pendingNoResponseButton = null,
-                autoAdvanceNotice = autoAdvanceNotice,
-                canUndoFeedback = eval.canUndoFeedback,
-                canRestoreCandidates = eval.canRestoreCandidates,
-                acTrialState = acTrial,
-                focusedKeyId = null,
-                showAllNoResponseDialog = showAllNoResponseDialog,
-                testedButton = null,
-                canConfirmTest = false,
-                primaryTestKey = data.primaryTestKey,
-                secondaryTestKey = data.secondaryTestKey,
-                allPreviewButtons = data.allPreviewButtons,
-                isLoading = false,
-                error = null,
-                errorAction = null
-            )
-        }
+        return selected.withEvaluation(selected.evaluate(model, buttons))
     }
 
     private fun updateModelIndex(
@@ -705,42 +559,27 @@ class PairingModelSelection(
         clearFeedback()
         modelCache[model.remoteId]?.let { cached ->
             cancelForegroundLoad()
-            applyPreparedModel(
-                newIndex,
-                model,
-                cached,
-                autoAdvanceNotice = preserveAutoAdvanceNotice,
-                showAllNoResponseDialog = preserveAllNoResponseDialog
-            )
+            uiState.update { it.selectPrepared(model, cached, preserveAutoAdvanceNotice, preserveAllNoResponseDialog) }
             return
         }
 
         val epoch = beginLoading(cancelBackground = false)
-        pendingModelIndex = newIndex
+        pendingModelId = model.remoteId
         loadJob = scope.launch {
             try {
-                val prepared = modelCache.prepare(model, remotes, eagerIndex = !state.isCaptureMatchedSession)
-                val allKeys = mergeModelPairingButtons(
-                    prepared.primaryTestKey,
-                    prepared.secondaryTestKey,
-                    prepared.allPreviewButtons
-                )
-                prepareAcTrial(model, allKeys)
+                val prepared = prepareCandidate(model, remotes, state.isCaptureMatchedSession)
                 if (epoch != loadEpoch) return@launch
                 finishLoading()
-                applyPreparedModel(
-                    newIndex,
-                    model,
-                    prepared,
-                    autoAdvanceNotice = preserveAutoAdvanceNotice,
-                    showAllNoResponseDialog = preserveAllNoResponseDialog
-                )
+                uiState.update {
+                    it.selectPrepared(model, prepared, preserveAutoAdvanceNotice, preserveAllNoResponseDialog)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 if (epoch == loadEpoch) {
                     loadFailed(e) {
-                        updateModelIndex(newIndex, preserveAutoAdvanceNotice, preserveAllNoResponseDialog)
+                        val index = uiState.value.remotes.indexOfFirst { it.remoteId == model.remoteId }
+                        updateModelIndex(index, preserveAutoAdvanceNotice, preserveAllNoResponseDialog)
                     }
                 }
             }
