@@ -267,8 +267,6 @@
     <string name="control_serial_parameters">参数配置</string>
     <string name="control_fav_channels_title">常用频道</string>
     <string name="control_fav_channels_add">添加频道</string>
-    <string name="control_fav_channels_manage">管理</string>
-    <string name="control_fav_channels_empty">把常看的频道号存下来，点一下就能连发切台。</string>
     <string name="control_fav_channel_sending">正在切换 %1$s（%2$s），第 %3$d/%4$d 位</string>
     <string name="control_fav_channel_stop">停止</string>
     <string name="control_fav_channel_dialog_add_title">添加常用频道</string>

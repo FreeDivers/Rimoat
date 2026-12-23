@@ -6,19 +6,24 @@
 
 package org.qinyan.rimoat.ui.screens
 
+import android.content.res.Configuration
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -27,10 +32,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -40,6 +44,7 @@ import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,26 +65,32 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import org.qinyan.rimoat.data.FavoriteChannelMacro
 import org.qinyan.rimoat.i18n.R
 import org.qinyan.rimoat.ui.HapticHelper
 import org.qinyan.rimoat.ui.components.ActionIconButton
-import org.qinyan.rimoat.ui.components.ExpressiveButtonLoadingIndicator
 import org.qinyan.rimoat.ui.components.ExpressiveShapeTokens
 import org.qinyan.rimoat.ui.components.ExpressiveTextField
 import org.qinyan.rimoat.ui.components.SectionHeader
 import org.qinyan.rimoat.ui.components.expressiveDestructiveButtonColors
 import org.qinyan.rimoat.ui.components.expressiveToggleButtonColors
 import org.qinyan.rimoat.ui.components.rememberExpressiveShape
-import org.qinyan.rimoat.ui.motion.ExpandSection
+import org.qinyan.rimoat.ui.motion.AppMotion
+import org.qinyan.rimoat.ui.motion.FadeVisibility
 import org.qinyan.rimoat.ui.motion.InlineNotice
 import org.qinyan.rimoat.ui.motion.MotionAlertDialog
+import org.qinyan.rimoat.ui.motion.animateLayoutChange
 import org.qinyan.rimoat.ui.theme.EnsureSilentInteraction
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
+import org.qinyan.rimoat.ui.theme.IrRemoteTheme
+import org.qinyan.rimoat.ui.theme.ProvideExpressiveCanvas
 import org.qinyan.rimoat.ui.theme.SilenceWindowClickSounds
 import org.qinyan.rimoat.ui.theme.Spacing
 import org.qinyan.rimoat.ui.viewmodel.ActiveChannelMacroState
@@ -106,10 +117,6 @@ internal fun FavoriteChannelsCard(
     if (state.availableDigits.isEmpty()) return
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
-    var manageMode by rememberSaveable { mutableStateOf(false) }
-    if (state.channels.isEmpty() && manageMode) {
-        manageMode = false
-    }
     val canAddMore = state.channels.size < FavoriteChannelMacro.MAX_MACROS_PER_REMOTE
 
     EnsureSilentInteraction {
@@ -123,6 +130,7 @@ internal fun FavoriteChannelsCard(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .animateLayoutChange()
                     .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -135,31 +143,10 @@ internal fun FavoriteChannelsCard(
                         text = stringResource(R.string.control_fav_channels_title),
                         modifier = Modifier.weight(1f)
                     )
-                    if (state.channels.isNotEmpty()) {
-                        TextButton(
-                            onClick = {
-                                HapticHelper.performSelection(haptic, context)
-                                manageMode = !manageMode
-                            },
-                            shapes = ButtonDefaults.shapes(),
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .testTag("fav_channel_manage_button")
-                        ) {
-                            Text(
-                                text = stringResource(
-                                    if (manageMode) R.string.control_done else R.string.control_fav_channels_manage
-                                )
-                            )
-                        }
-                    }
-                    if (state.channels.isNotEmpty() && canAddMore) {
+                    if (canAddMore) {
                         ActionIconButton(
                             label = stringResource(R.string.control_fav_channels_add),
-                            onClick = {
-                                manageMode = false
-                                state.onAddChannel()
-                            },
+                            onClick = state.onAddChannel,
                             modifier = Modifier.testTag("fav_channel_add_button")
                         ) {
                             Icon(
@@ -171,117 +158,33 @@ internal fun FavoriteChannelsCard(
                     }
                 }
 
-                ExpandSection(visible = state.activeMacro != null, compact = true) {
-                    state.activeMacro?.let { active ->
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("fav_channel_active_banner")
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 6.dp)
-                                    .semantics { liveRegion = LiveRegionMode.Polite },
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                ExpressiveButtonLoadingIndicator(size = 18.dp)
-                                Text(
-                                    text = stringResource(
-                                        R.string.control_fav_channel_sending,
-                                        active.name,
-                                        active.digits,
-                                        active.currentDigitIndex + 1,
-                                        active.totalDigits
-                                    ),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    fontWeight = FontWeight.Medium,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                TextButton(
-                                    onClick = {
-                                        HapticHelper.performSelection(haptic, context)
-                                        state.onCancelMacro()
-                                    },
-                                    shapes = ButtonDefaults.shapes(),
-                                    colors = ButtonDefaults.textButtonColors(
-                                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                                    ),
-                                    modifier = Modifier
-                                        .heightIn(min = 48.dp)
-                                        .testTag("fav_channel_stop_button")
-                                ) {
-                                    Text(stringResource(R.string.control_fav_channel_stop))
-                                }
-                            }
-                        }
-                    }
-                }
-
-                if (state.channels.isEmpty()) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Text(
-                            text = stringResource(R.string.control_fav_channels_empty),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        FilledTonalButton(
-                            onClick = state.onAddChannel,
-                            shapes = ButtonDefaults.shapes(),
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .testTag("fav_channel_empty_add_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Add,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = stringResource(R.string.control_fav_channels_add),
-                                style = MaterialTheme.typography.labelLarge
-                            )
-                        }
-                    }
-                } else {
+                if (state.channels.isNotEmpty()) {
                     FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         state.channels.forEach { macro ->
-                            val isActive = state.activeMacro?.macroId == macro.id
-                            FavoriteChannelChip(
-                                macro = macro,
-                                isActive = isActive,
-                                manageMode = manageMode,
-                                onClick = {
-                                    if (manageMode) {
-                                        HapticHelper.performSelection(haptic, context)
-                                        state.onEditChannel(macro)
-                                    } else {
-                                        if (isActive) {
+                            key(macro.id) {
+                                val active = state.activeMacro?.takeIf { it.macroId == macro.id }
+                                FavoriteChannelChip(
+                                    macro = macro,
+                                    active = active,
+                                    onClick = {
+                                        if (active != null) {
                                             HapticHelper.performSelection(haptic, context)
+                                            state.onCancelMacro()
                                         } else {
                                             HapticHelper.performRemoteClick(haptic, context)
+                                            state.onTriggerMacro(macro)
                                         }
-                                        state.onTriggerMacro(macro)
+                                    },
+                                    onEdit = {
+                                        HapticHelper.performSelection(haptic, context)
+                                        state.onEditChannel(macro)
                                     }
-                                },
-                                onEdit = {
-                                    HapticHelper.performSelection(haptic, context)
-                                    state.onEditChannel(macro)
-                                }
-                            )
+                                )
+                            }
                         }
                     }
                 }
@@ -293,8 +196,7 @@ internal fun FavoriteChannelsCard(
 @Composable
 private fun FavoriteChannelChip(
     macro: FavoriteChannelMacro,
-    isActive: Boolean,
-    manageMode: Boolean,
+    active: ActiveChannelMacroState?,
     onClick: () -> Unit,
     onEdit: () -> Unit
 ) {
@@ -304,23 +206,14 @@ private fun FavoriteChannelChip(
         restingShape = RoundedCornerShape(16.dp),
         pressedShape = RoundedCornerShape(22.dp)
     )
-    val containerColor = when {
-        isActive -> MaterialTheme.colorScheme.primaryContainer
-        manageMode -> MaterialTheme.colorScheme.secondaryContainer
-        else -> MaterialTheme.colorScheme.surfaceContainerHigh
-    }
-    val contentColor = when {
-        isActive -> MaterialTheme.colorScheme.onPrimaryContainer
-        manageMode -> MaterialTheme.colorScheme.onSecondaryContainer
-        else -> MaterialTheme.colorScheme.onSurface
-    }
-    val badgeContainer = when {
-        isActive -> MaterialTheme.colorScheme.primary
-        else -> MaterialTheme.colorScheme.surfaceContainerHighest
-    }
-    val badgeContent = when {
-        isActive -> MaterialTheme.colorScheme.onPrimary
-        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    val colors = MaterialTheme.colorScheme
+    val containerColor by animateColorAsState(
+        targetValue = if (active != null) colors.primaryContainer else colors.surfaceContainerHigh,
+        animationSpec = AppMotion.current.fastEffectsSpec(),
+        label = "FavoriteChannelColor"
+    )
+    val progress = active?.let {
+        stringResource(R.string.control_fav_channel_sending, it.name, it.digits, it.currentDigitIndex + 1, it.totalDigits)
     }
     val chipDescription = stringResource(R.string.control_fav_channel_chip_cd, macro.name, macro.digits)
     val editActionLabel = stringResource(R.string.control_fav_channel_edit_action, macro.name)
@@ -328,7 +221,7 @@ private fun FavoriteChannelChip(
     Surface(
         shape = shape,
         color = containerColor,
-        contentColor = contentColor,
+        contentColor = if (active != null) colors.onPrimaryContainer else colors.onSurface,
         modifier = Modifier
             .heightIn(min = 48.dp)
             .clip(shape)
@@ -336,6 +229,7 @@ private fun FavoriteChannelChip(
                 interactionSource = interactionSource,
                 indication = ripple(),
                 role = Role.Button,
+                onClickLabel = if (active != null) stringResource(R.string.control_fav_channel_stop) else null,
                 onClick = onClick,
                 onLongClick = onEdit
             )
@@ -343,6 +237,10 @@ private fun FavoriteChannelChip(
             .semantics {
                 role = Role.Button
                 contentDescription = chipDescription
+                if (progress != null) {
+                    stateDescription = progress
+                    liveRegion = LiveRegionMode.Polite
+                }
                 customActions = listOf(
                     CustomAccessibilityAction(editActionLabel) {
                         onEdit()
@@ -356,33 +254,62 @@ private fun FavoriteChannelChip(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            if (isActive) {
-                ExpressiveButtonLoadingIndicator(size = 16.dp)
-            } else if (manageMode) {
-                Icon(
-                    imageVector = Icons.Rounded.Edit,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp)
-                )
-            }
             Text(
                 text = macro.name,
                 style = MaterialTheme.typography.labelLarge,
-                fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Medium,
+                fontWeight = FontWeight.Medium,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
             )
-            Surface(
-                shape = CircleShape,
-                color = badgeContainer,
-                contentColor = badgeContent
-            ) {
+            // Keep the number as the size anchor so tuning never reflows the channel row.
+            Box(Modifier.clip(CircleShape).background(colors.surfaceContainerHighest)) {
                 Text(
                     text = macro.digits,
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
+                    color = colors.onSurfaceVariant,
                     maxLines = 1,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                )
+                FadeVisibility(
+                    visible = active != null,
+                    modifier = Modifier.matchParentSize(),
+                    enterSpec = AppMotion.current.fastEffectsSpec()
+                ) {
+                    Box(Modifier.fillMaxSize().background(colors.primary), contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.Stop,
+                            contentDescription = null,
+                            tint = colors.onPrimary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Preview(widthDp = 320, locale = "zh")
+@Preview(widthDp = 600, uiMode = Configuration.UI_MODE_NIGHT_YES, fontScale = 2f)
+@Composable
+private fun FavoriteChannelsPreview() {
+    IrRemoteTheme {
+        ProvideExpressiveCanvas {
+            val empty = FavoriteChannelPanelState(availableDigits = (0..9).toSet())
+            val news = FavoriteChannelMacro("news", stringResource(R.string.catalog_key_news), "101")
+            val music = FavoriteChannelMacro("music", stringResource(R.string.catalog_key_music), "8")
+            Column(
+                modifier = Modifier.background(ExpressiveSurface.canvas).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                FavoriteChannelsCard(empty)
+                FavoriteChannelsCard(
+                    empty.copy(
+                        channels = listOf(news, music),
+                        activeMacro = ActiveChannelMacroState(news.id, news.name, news.digits)
+                    )
                 )
             }
         }
@@ -439,6 +366,8 @@ internal fun FavoriteChannelEditorDialog(
 
     MotionAlertDialog(
         onDismissRequest = onDismiss,
+        modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth(0.9f),
+        properties = DialogProperties(usePlatformDefaultWidth = false),
         title = {
             Text(
                 stringResource(

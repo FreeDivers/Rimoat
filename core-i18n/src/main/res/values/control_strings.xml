@@ -269,8 +269,6 @@
     <string name="control_serial_parameters">Parameters</string>
     <string name="control_fav_channels_title">Favorite channels</string>
     <string name="control_fav_channels_add">Add channel</string>
-    <string name="control_fav_channels_manage">Manage</string>
-    <string name="control_fav_channels_empty">Save multi-digit channels for one-tap tuning.</string>
     <string name="control_fav_channel_sending">Tuning %1$s (%2$s), digit %3$d of %4$d</string>
     <string name="control_fav_channel_stop">Stop</string>
     <string name="control_fav_channel_dialog_add_title">Add favorite channel</string>

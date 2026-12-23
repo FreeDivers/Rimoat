@@ -2,11 +2,23 @@ package org.qinyan.rimoat.ui.screens
 
 import android.app.Application
 import android.content.ContextWrapper
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasScrollAction
-import androidx.compose.ui.test.isPopup
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -14,7 +26,11 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToKey
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelStore
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.LosslessWebPImageIoFormat
@@ -23,6 +39,7 @@ import com.github.takahirom.roborazzi.captureRoboImage
 import java.io.File
 import java.nio.file.Files
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -199,6 +216,9 @@ class FavoriteChannelRoborazziTest {
             composeRule.onNode(hasScrollAction()).performScrollToKey("tv_favorite_channels")
             composeRule.waitForIdle()
             composeRule.onNodeWithTag("favorite_channels_card").assertIsDisplayed()
+            composeRule.onNodeWithTag("fav_channel_manage_button").assertDoesNotExist()
+            composeRule.onNodeWithContentDescription(app.getString(R.string.control_fav_channels_add))
+                .assertIsDisplayed().assertIsEnabled()
             composeRule.onNodeWithTag("fav_channel_chip_ch_cctv1").assertIsDisplayed()
             composeRule.onNodeWithTag("fav_channel_chip_ch_cctv5").assertIsDisplayed()
             composeRule.onRoot().captureScreenshot(
@@ -215,6 +235,77 @@ class FavoriteChannelRoborazziTest {
             runBlocking { scope.coroutineContext[Job]?.cancelAndJoin() }
             repo?.close()
             dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "zh-rCN-w336dp-h760dp-mdpi")
+    fun tuningSwitchingAndStoppingKeepTheChannelRowAndNumberPadInPlace() {
+        val app = RuntimeEnvironment.getApplication()
+        AppStrings.initialize(app)
+        val stb = sampleRemotes().third
+        val store = ViewModelStore()
+        val sent = CopyOnWriteArrayList<Int>()
+        val resumeDigits = CompletableDeferred<Unit>()
+        val vm = RemoteControlViewModel(
+            remoteId = stb.id,
+            initialProfile = stb,
+            onTransmitSignal = { sent += (it as IrSignal.Raw).patternMicros[3] }
+        ).also {
+            it.macroStepDelayForTesting = { resumeDigits.await() }
+            store.put("vm", it)
+        }
+
+        try {
+            composeRule.setContent {
+                IrRemoteTheme(darkTheme = true, dynamicColor = false) {
+                    RemoteControlScreen(viewModel = vm, onBack = {})
+                }
+            }
+            composeRule.onNode(hasScrollAction()).performScrollToKey("tv_favorite_channels")
+            val card = composeRule.onNodeWithTag("favorite_channels_card")
+            val first = composeRule.onNodeWithTag("fav_channel_chip_ch_cctv1")
+            val second = composeRule.onNodeWithTag("fav_channel_chip_ch_cctv5")
+            val keypad = composeRule.onNodeWithContentDescription(app.getString(R.string.screen_expand_numbers))
+            fun bounds() = listOf(card, first, second, keypad).map { it.fetchSemanticsNode().boundsInRoot }
+            val idle = bounds()
+            assertEquals(idle[1].top, idle[2].top, 0f)
+            card.captureScreenshot("src/test/screenshots/fav_channel_idle_dark.webp", options)
+
+            composeRule.mainClock.autoAdvance = false
+            first.performClick()
+            repeat(4) {
+                composeRule.mainClock.advanceTimeByFrame()
+                assertEquals(idle, bounds())
+            }
+            composeRule.mainClock.autoAdvance = true
+            composeRule.waitUntil(5_000) { sent.size == 1 }
+            val progress = app.getString(R.string.control_fav_channel_sending, "CCTV-1", "101", 1, 3)
+            first.assertIsEnabled().assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, progress))
+            assertEquals(
+                app.getString(R.string.control_fav_channel_stop),
+                first.fetchSemanticsNode().config[SemanticsActions.OnClick].label
+            )
+            composeRule.onNodeWithText(progress).assertDoesNotExist()
+            composeRule.onNodeWithTag("fav_channel_active_banner").assertDoesNotExist()
+            assertEquals(idle, bounds())
+            card.captureScreenshot("src/test/screenshots/fav_channel_tuning_dark.webp", options)
+
+            second.assertIsEnabled().performClick()
+            composeRule.waitUntil(5_000) { sent.size == 2 }
+            first.assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
+            second.assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.StateDescription))
+            assertEquals(idle, bounds())
+            second.performClick()
+            composeRule.waitUntil(5_000) { vm.activeChannelMacro.value == null }
+            resumeDigits.complete(Unit)
+            second.assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
+            assertEquals(listOf(3010, 3050), sent.toList())
+            assertEquals(idle, bounds())
+            card.captureScreenshot("src/test/screenshots/fav_channel_stopped_dark.webp", options)
+        } finally {
+            composeRule.mainClock.autoAdvance = true
+            composeRule.runOnIdle { store.clear() }
         }
     }
 
@@ -273,6 +364,40 @@ class FavoriteChannelRoborazziTest {
     }
 
     @Test
+    @Config(qualifiers = "en-w320dp-h640dp-mdpi")
+    fun longPressOpensScrollableEditorAndCancelKeepsChannelAtDoubleFontScale() {
+        val app = RuntimeEnvironment.getApplication()
+        val originalFontScale = app.resources.configuration.fontScale
+        val store = ViewModelStore()
+        try {
+            RuntimeEnvironment.setFontScale(2f)
+            AppStrings.initialize(app)
+            val stb = sampleRemotes().third
+            val vm = RemoteControlViewModel(remoteId = stb.id, initialProfile = stb)
+                .also { store.put("vm", it) }
+            composeRule.setContent {
+                IrRemoteTheme(darkTheme = true, dynamicColor = false) {
+                    RemoteControlScreen(viewModel = vm, onBack = {})
+                }
+            }
+            composeRule.onNode(hasScrollAction()).performScrollToKey("tv_favorite_channels")
+            val first = composeRule.onNodeWithTag("fav_channel_chip_ch_cctv1")
+            first.assertIsDisplayed().performTouchInput { longClick() }
+            assertDialogFontScale(R.string.control_fav_channel_dialog_edit_title, 2f)
+            composeRule.onNodeWithTag("fav_channel_delete_button").performScrollTo().assertIsDisplayed()
+            composeRule.onNodeWithTag("fav_channel_save_button").assertIsDisplayed()
+            composeRule.onNode(isDialog()).captureScreenshot("src/test/screenshots/fav_channel_edit_narrow_dark.webp", options)
+            composeRule.onNodeWithTag("fav_channel_cancel_button").assertIsDisplayed().performClick()
+            composeRule.onNode(isDialog()).assertDoesNotExist()
+            first.assertIsDisplayed()
+            assertEquals(stb.favoriteChannels, vm.remoteProfile.value?.favoriteChannels)
+        } finally {
+            composeRule.runOnUiThread { store.clear() }
+            RuntimeEnvironment.setFontScale(originalFontScale)
+        }
+    }
+
+    @Test
     @Config(qualifiers = "zh-rCN-w360dp-h800dp-mdpi")
     fun addFavoriteChannelDialogValidatesSavesAndRendersCleanlyAtLargeFontScale() {
         val originalFontScale = RuntimeEnvironment.getApplication().resources.configuration.fontScale
@@ -311,14 +436,25 @@ class FavoriteChannelRoborazziTest {
 
             composeRule.onNode(hasScrollAction()).performScrollToKey("tv_favorite_channels")
             composeRule.waitForIdle()
-            composeRule.onNodeWithTag("fav_channel_empty_add_button").performClick()
-            composeRule.waitUntil(5_000) {
-                composeRule.onAllNodes(isDialog()).fetchSemanticsNodes().isNotEmpty()
-            }
+            val card = composeRule.onNodeWithTag("favorite_channels_card")
+            val add = composeRule.onNodeWithContentDescription(app.getString(R.string.control_fav_channels_add))
+            val title = composeRule.onNodeWithText(app.getString(R.string.control_fav_channels_title))
+            composeRule.onAllNodes(
+                hasAnyAncestor(hasTestTag("favorite_channels_card")) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Text),
+                useUnmergedTree = true
+            ).assertCountEquals(1)
+            val addBounds = add.assertIsDisplayed().assertIsEnabled()
+                .assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp).fetchSemanticsNode().boundsInRoot
+            val titleBounds = title.assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            assertTrue(addBounds.left >= titleBounds.right)
+            assertEquals(titleBounds.center.y, addBounds.center.y, 1f)
+            card.captureScreenshot("src/test/screenshots/fav_channel_empty_large_font.webp", options)
+            add.performClick()
+            assertDialogFontScale(R.string.control_fav_channel_dialog_add_title, 1.5f)
 
-            composeRule.onNodeWithTag("fav_channel_name_input").performTextInput("CCTV-6")
-            composeRule.onNodeWithTag("fav_channel_digits_input").performTextInput("606")
-            composeRule.onNodeWithTag("fav_channel_delay_slow").performScrollTo().performClick()
+            composeRule.onNodeWithTag("fav_channel_name_input").performScrollTo().performTextInput("CCTV-6")
+            composeRule.onNodeWithTag("fav_channel_digits_input").performScrollTo().performTextInput("606")
+            composeRule.onNodeWithTag("fav_channel_delay_slow").performScrollTo().performClick().assertIsOn()
             composeRule.waitForIdle()
 
             composeRule.onNode(isDialog()).captureScreenshot(
@@ -331,15 +467,38 @@ class FavoriteChannelRoborazziTest {
                 runBlocking { repo.getRemote(emptyMacroStb.id)?.favoriteChannels?.size == 1 }
             }
             composeRule.waitForIdle()
-            composeRule.onNodeWithText("CCTV-6").assertIsDisplayed()
-            assertTrue(runBlocking { repo.getRemote(emptyMacroStb.id)!!.favoriteChannels.single().digits == "606" })
+            val saved = runBlocking { repo.getRemote(emptyMacroStb.id)!!.favoriteChannels.single() }
+            assertEquals("606", saved.digits)
+            assertEquals(FavoriteChannelMacro.SLOW_STEP_DELAY_MS, saved.stepDelayMs)
+            assertEquals(addBounds.left, add.assertIsDisplayed().fetchSemanticsNode().boundsInRoot.left, 0f)
+            composeRule.onNodeWithTag("fav_channel_manage_button").assertDoesNotExist()
+            card.captureScreenshot("src/test/screenshots/fav_channel_saved_large_font.webp", options)
+
+            composeRule.onNodeWithText("CCTV-6").assertIsDisplayed().performTouchInput { longClick() }
+            assertDialogFontScale(R.string.control_fav_channel_dialog_edit_title, 1.5f)
+            val delete = composeRule.onNodeWithTag("fav_channel_delete_button").performScrollTo().assertIsDisplayed()
+            composeRule.onNode(isDialog()).captureScreenshot("src/test/screenshots/fav_channel_edit_large_font.webp", options)
+            delete.performClick()
+            composeRule.waitUntil(5_000) {
+                runBlocking { repo.getRemote(emptyMacroStb.id)?.favoriteChannels?.isEmpty() == true }
+            }
+            composeRule.onNodeWithText("CCTV-6").assertDoesNotExist()
+            add.assertIsDisplayed().assertIsEnabled()
         } finally {
-            composeRule.runOnIdle { store.clear() }
+            composeRule.runOnUiThread { store.clear() }
             runBlocking { scope.coroutineContext[Job]?.cancelAndJoin() }
             repo?.close()
             dir.deleteRecursively()
             RuntimeEnvironment.setFontScale(originalFontScale)
         }
+    }
+
+    private fun assertDialogFontScale(titleRes: Int, expected: Float) {
+        val layouts = mutableListOf<TextLayoutResult>()
+        val title = RuntimeEnvironment.getApplication().getString(titleRes)
+        composeRule.onNodeWithText(title, useUnmergedTree = true).assertIsDisplayed()
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        assertEquals(expected, layouts.single().layoutInput.density.fontScale, 0.001f)
     }
 
     private fun androidx.compose.ui.test.SemanticsNodeInteraction.captureScreenshot(
