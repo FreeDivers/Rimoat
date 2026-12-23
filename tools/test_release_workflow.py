@@ -298,39 +298,83 @@ class WorkflowSecurityAndGatingTest(unittest.TestCase):
             parse_workflow_yaml("name: dup\nname: dup2\n")
 
     def test_ci_workflow_uses_read_only_permissions_and_shared_selector_without_secrets_or_roborazzi(self):
+        expected_ignored_paths = [
+            "docs/**",
+            "AGENTS.md",
+            "DESIGN.md",
+            "README.md",
+            "RELEASE_NOTES.md",
+        ]
         self.assertNotIn("push", self.ci["on"])
-        self.assertIn("pull_request", self.ci["on"])
+        self.assertEqual(expected_ignored_paths, self.ci["on"]["pull_request"]["paths-ignore"])
         self.assertIn("workflow_dispatch", self.ci["on"])
         self.assertIn("workflow_call", self.ci["on"])
+        for trigger in ("workflow_dispatch", "workflow_call"):
+            build_input = self.ci["on"][trigger]["inputs"]["build_unsigned_release"]
+            self.assertEqual("boolean", build_input["type"])
+            self.assertFalse(build_input["required"])
+            self.assertTrue(build_input["default"])
         self.assertEqual({"contents": "read"}, self.ci["permissions"])
         self.assertEqual(
-            "${{ github.event_name == 'pull_request' }}",
+            "${{ !startsWith(github.ref, 'refs/tags/') }}",
             self.ci["concurrency"]["cancel-in-progress"],
         )
 
         jobs = self.ci["jobs"]
-        self.assertEqual(["core-regression"], list(jobs.keys()))
-        job = jobs["core-regression"]
-        self.assertEqual("ubuntu-latest", job["runs-on"])
-        self.assertEqual({"contents": "read"}, job["permissions"])
-
-        steps = {step["name"]: step for step in job["steps"]}
-        self.assertEqual("actions/checkout@v4", steps["Checkout repository"]["uses"])
-        self.assertTrue(steps["Checkout repository"]["with"]["lfs"])
-        self.assertEqual("actions/setup-java@v4", steps["Set up JDK 21"]["uses"])
-        self.assertEqual("temurin", steps["Set up JDK 21"]["with"]["distribution"])
-        self.assertEqual("21", steps["Set up JDK 21"]["with"]["java-version"])
-        self.assertIn("sdkmanager", steps["Accept Android SDK licenses"]["run"])
-        self.assertEqual("gradle/actions/setup-gradle@v4", steps["Set up Gradle"]["uses"])
         self.assertEqual(
-            "python3 -B tools/core_regression_suite.py",
-            steps["Run core regression suite"]["run"],
+            ["static-checks", "unit-tests", "release-lint", "unsigned-release-build"],
+            list(jobs.keys()),
         )
+        for job_name, job in jobs.items():
+            with self.subTest(job=job_name):
+                self.assertEqual("ubuntu-latest", job["runs-on"])
+                self.assertEqual({"contents": "read"}, job["permissions"])
+
+        static_steps = {step["name"]: step for step in jobs["static-checks"]["steps"]}
+        self.assertEqual("actions/checkout@v4", static_steps["Checkout repository"]["uses"])
+        self.assertTrue(static_steps["Checkout repository"]["with"]["lfs"])
+        self.assertEqual(
+            "python3 -B tools/core_regression_suite.py --static-only",
+            static_steps["Run static audits"]["run"],
+        )
+
+        unit_job = jobs["unit-tests"]
+        self.assertEqual(["static-checks"], unit_job["needs"])
+        self.assertFalse(unit_job["strategy"]["fail-fast"])
+        self.assertEqual(["core", "features", "app"], unit_job["strategy"]["matrix"]["group"])
+        unit_steps = {step["name"]: step for step in unit_job["steps"]}
+        self.assertEqual("actions/setup-java@v4", unit_steps["Set up JDK 21"]["uses"])
+        self.assertEqual("temurin", unit_steps["Set up JDK 21"]["with"]["distribution"])
+        self.assertEqual("21", unit_steps["Set up JDK 21"]["with"]["java-version"])
+        self.assertIn("sdkmanager", unit_steps["Accept Android SDK licenses"]["run"])
+        self.assertEqual("gradle/actions/setup-gradle@v4", unit_steps["Set up Gradle"]["uses"])
+        self.assertEqual(
+            "python3 -B tools/core_regression_suite.py --skip-static --group ${{ matrix.group }}",
+            unit_steps["Run core regression suite"]["run"],
+        )
+
+        lint_job = jobs["release-lint"]
+        self.assertEqual(["static-checks"], lint_job["needs"])
+        lint_steps = {step["name"]: step for step in lint_job["steps"]}
+        self.assertEqual("gradle/actions/setup-gradle@v4", lint_steps["Set up Gradle"]["uses"])
+        self.assertEqual(
+            "./gradlew :app:lintRelease --console=plain -q",
+            lint_steps["Run release lint"]["run"],
+        )
+
+        unsigned_job = jobs["unsigned-release-build"]
+        self.assertEqual(["static-checks"], unsigned_job["needs"])
+        self.assertEqual(
+            "${{ (github.event_name != 'workflow_call' && github.event_name != 'workflow_dispatch') || inputs.build_unsigned_release }}",
+            unsigned_job["if"],
+        )
+        unsigned_steps = {step["name"]: step for step in unsigned_job["steps"]}
+        self.assertEqual("gradle/actions/setup-gradle@v4", unsigned_steps["Set up Gradle"]["uses"])
         self.assertEqual(
             "./gradlew :app:assembleRelease --console=plain -q",
-            steps["Build unsigned release APK"]["run"],
+            unsigned_steps["Build unsigned release APK"]["run"],
         )
-        elf_step = steps["Verify 16KB ELF page alignment"]["run"]
+        elf_step = unsigned_steps["Verify 16KB ELF page alignment"]["run"]
         self.assertIn("tools/verify_elf_page_size.py", elf_step)
         self.assertIn("app/build/outputs/apk/release/app-release-unsigned.apk", elf_step)
         self.assertIn("--forbid-lib librimoat_encoder.so", elf_step)
@@ -352,6 +396,7 @@ class WorkflowSecurityAndGatingTest(unittest.TestCase):
 
         regression_job = jobs["core-regression"]
         self.assertEqual("./.github/workflows/ci.yml", regression_job["uses"])
+        self.assertEqual({"build_unsigned_release": False}, regression_job["with"])
         self.assertEqual({"contents": "read"}, regression_job["permissions"])
         self.assertNotIn("secrets", regression_job)
         referenced_path = ROOT / regression_job["uses"].removeprefix("./")
@@ -495,6 +540,53 @@ class CoreRegressionSuiteTest(unittest.TestCase):
             win_cmd = suite.build_gradle_command(mod_suite, ROOT, is_windows=True)
             self.assertTrue(win_cmd[0].endswith("gradlew.bat"))
             self.assertEqual(posix_cmd[1:], win_cmd[1:])
+
+    def test_suite_groups_partition_module_suites_completely(self):
+        grouped_modules = [module for modules in suite.SUITE_GROUPS.values() for module in modules]
+        self.assertEqual(len(grouped_modules), len(set(grouped_modules)))
+        self.assertEqual(
+            {mod_suite.module for mod_suite in suite.MODULE_SUITES},
+            set(grouped_modules),
+        )
+        for group_name, modules in suite.SUITE_GROUPS.items():
+            selected = suite.select_module_suites(group_name)
+            self.assertEqual(set(modules), {mod_suite.module for mod_suite in selected})
+        with self.assertRaises(ValueError):
+            suite.select_module_suites("unknown-group")
+
+    def test_batched_gradle_command_builder_batches_tasks_and_filters(self):
+        core_suites = suite.select_module_suites("core")
+        posix_cmd = suite.build_batched_gradle_command(core_suites, ROOT, is_windows=False)
+        self.assertEqual("./gradlew", posix_cmd[0])
+        self.assertEqual(["--continue", "--console=plain", "-q"], posix_cmd[-3:])
+        for mod_suite in core_suites:
+            task_idx = posix_cmd.index(mod_suite.task)
+            for selector in mod_suite.tests:
+                self.assertGreater(posix_cmd.index(selector.class_name), task_idx)
+
+        win_cmd = suite.build_batched_gradle_command(core_suites, ROOT, is_windows=True)
+        self.assertTrue(win_cmd[0].endswith("gradlew.bat"))
+        self.assertEqual(posix_cmd[1:], win_cmd[1:])
+
+    def test_verify_junit_reports_supports_group_subset(self):
+        core_suites = suite.select_module_suites("core")
+        expected_classes = sum(len(mod_suite.tests) for mod_suite in core_suites)
+        with tempfile.TemporaryDirectory(prefix="junit-group-") as tmp:
+            tmp_root = Path(tmp)
+            self._write_passing_reports(tmp_root)
+            for app_suite in suite.select_module_suites("app"):
+                shutil.rmtree(tmp_root / app_suite.report_dir)
+            result = suite.verify_junit_reports(tmp_root, suites=core_suites)
+            self.assertEqual("PASS", result["status"])
+            self.assertEqual(expected_classes, result["total_classes"])
+            proc = subprocess.run(
+                [sys.executable, "-B", str(TOOLS_DIR / "core_regression_suite.py"),
+                 "--verify-reports-only", "--group", "core", "--repo-root", str(tmp_root)],
+                capture_output=True,
+                text=True,
+                timeout=15,
+            )
+            self.assertEqual(0, proc.returncode, proc.stderr)
 
     def test_clear_stale_junit_reports_removes_only_previous_test_xmls(self):
         with tempfile.TemporaryDirectory(prefix="stale-xml-") as tmp:

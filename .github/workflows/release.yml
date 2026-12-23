@@ -11,6 +11,8 @@ permissions:
 jobs:
   core-regression:
     uses: ./.github/workflows/ci.yml
+    with:
+      build_unsigned_release: false
     permissions:
       contents: read
 

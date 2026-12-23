@@ -285,19 +285,59 @@ MODULE_SUITES: tuple[ModuleSuite, ...] = (
 )
 
 
+SUITE_GROUPS: dict[str, tuple[str, ...]] = {
+    "core": ("core-model", "core-i18n", "core-ir", "core-data", "core-ui"),
+    "features": ("feature-home", "feature-control", "feature-pairing", "feature-learning", "feature-widget"),
+    "app": ("app",),
+}
+
+
+def select_module_suites(
+    group: str = "all",
+    suites: Sequence[ModuleSuite] = MODULE_SUITES,
+) -> tuple[ModuleSuite, ...]:
+    """Return the subset of module suites belonging to the requested group."""
+    if group == "all":
+        return tuple(suites)
+    if group not in SUITE_GROUPS:
+        raise ValueError(f"Unknown test group {group!r}; expected 'all' or one of {sorted(SUITE_GROUPS)}.")
+    allowed = set(SUITE_GROUPS[group])
+    return tuple(suite for suite in suites if suite.module in allowed)
+
+
 def build_gradle_command(
     suite: ModuleSuite,
     repo_root: Path = ROOT,
     *,
     is_windows: bool | None = None,
 ) -> list[str]:
-    """Return the exact Gradle command for a module regression suite."""
+    """Return the exact Gradle command for a single module regression suite."""
     windows = (os.name == "nt") if is_windows is None else is_windows
     wrapper = str(repo_root / "gradlew.bat") if windows else "./gradlew"
     command = [wrapper, suite.task]
     for selector in suite.tests:
         command.extend(["--tests", selector.class_name])
     command.extend(["--console=plain", "-q"])
+    return command
+
+
+def build_batched_gradle_command(
+    suites: Sequence[ModuleSuite],
+    repo_root: Path = ROOT,
+    *,
+    is_windows: bool | None = None,
+) -> list[str]:
+    """Batch multiple module regression suites into one Gradle invocation."""
+    if not suites:
+        raise ValueError("At least one module suite is required to build a batched Gradle command.")
+    windows = (os.name == "nt") if is_windows is None else is_windows
+    wrapper = str(repo_root / "gradlew.bat") if windows else "./gradlew"
+    command = [wrapper]
+    for suite in suites:
+        command.append(suite.task)
+        for selector in suite.tests:
+            command.extend(["--tests", selector.class_name])
+    command.extend(["--continue", "--console=plain", "-q"])
     return command
 
 
@@ -602,14 +642,22 @@ def verify_junit_reports(
     }
 
 
-def plan_summary(repo_root: Path = ROOT, suites: Sequence[ModuleSuite] = MODULE_SUITES) -> dict:
+def plan_summary(
+    repo_root: Path = ROOT,
+    suites: Sequence[ModuleSuite] = MODULE_SUITES,
+    *,
+    group: str = "all",
+) -> dict:
     """Build a JSON-serializable execution plan without running commands."""
+    selected = select_module_suites(group, suites)
     return {
+        "group": group,
         "static_audits": [
             {"name": name, "script": script}
             for name, script in STATIC_AUDITS
         ],
         "required_domains": list(REQUIRED_DOMAINS),
+        "batched_command": build_batched_gradle_command(selected, repo_root) if selected else [],
         "modules": [
             {
                 "module": suite.module,
@@ -621,7 +669,7 @@ def plan_summary(repo_root: Path = ROOT, suites: Sequence[ModuleSuite] = MODULE_
                     for item in suite.tests
                 ],
             }
-            for suite in suites
+            for suite in selected
         ],
     }
 
@@ -634,13 +682,16 @@ def _tail_lines(text: str, limit: int = 25) -> str:
 def run_suite(
     repo_root: Path = ROOT,
     *,
+    group: str = "all",
     run_static: bool = True,
     run_gradle: bool = True,
     verify_reports: bool = True,
 ) -> tuple[int, dict]:
     """Execute the configured checks and return (exit_code, structured_report)."""
+    selected_suites = select_module_suites(group)
     report: dict = {
         "status": "PASS",
+        "group": group,
         "definition_errors": [],
         "lfs_errors": [],
         "static_audits": [],
@@ -685,34 +736,34 @@ def run_suite(
             report["static_audits"].append(entry)
 
     if run_gradle and not failed:
-        for suite in MODULE_SUITES:
-            cleared = clear_stale_junit_reports(repo_root / suite.report_dir)
-            command = build_gradle_command(suite, repo_root)
-            started = time.monotonic()
-            proc = subprocess.run(
-                command,
-                cwd=repo_root,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-            )
-            elapsed = round(time.monotonic() - started, 2)
-            entry = {
-                "module": suite.module,
-                "task": suite.task,
-                "cleared_stale_reports": cleared,
-                "exit_code": proc.returncode,
-                "duration_sec": elapsed,
-            }
-            if proc.returncode != 0:
-                entry["stderr_tail"] = _tail_lines(proc.stderr)
-                entry["stdout_tail"] = _tail_lines(proc.stdout)
-                failed = True
-            report["gradle_runs"].append(entry)
+        cleared = sum(clear_stale_junit_reports(repo_root / suite.report_dir) for suite in selected_suites)
+        command = build_batched_gradle_command(selected_suites, repo_root)
+        started = time.monotonic()
+        proc = subprocess.run(
+            command,
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+        elapsed = round(time.monotonic() - started, 2)
+        entry = {
+            "group": group,
+            "modules": [suite.module for suite in selected_suites],
+            "tasks": [suite.task for suite in selected_suites],
+            "cleared_stale_reports": cleared,
+            "exit_code": proc.returncode,
+            "duration_sec": elapsed,
+        }
+        if proc.returncode != 0:
+            entry["stderr_tail"] = _tail_lines(proc.stderr)
+            entry["stdout_tail"] = _tail_lines(proc.stdout)
+            failed = True
+        report["gradle_runs"].append(entry)
 
     if verify_reports and (not run_gradle or report["gradle_runs"]):
-        verification = verify_junit_reports(repo_root)
+        verification = verify_junit_reports(repo_root, suites=selected_suites)
         report["junit_verification"] = verification
         if verification["status"] != "PASS":
             failed = True
@@ -730,23 +781,31 @@ def main(argv: Sequence[str] | None = None) -> int:
     mode.add_argument("--static-only", action="store_true", help="Validate suite definition, LFS assets, and static audits only.")
     mode.add_argument("--skip-static", action="store_true", help="Run Gradle regression tests and JUnit XML verification only.")
     mode.add_argument("--verify-reports-only", action="store_true", help="Verify existing JUnit XML reports without running Gradle.")
+    parser.add_argument(
+        "--group",
+        choices=("all", *SUITE_GROUPS.keys()),
+        default="all",
+        help="Run or verify only the specified module group.",
+    )
     parser.add_argument("--repo-root", type=Path, default=ROOT, help="Repository root directory.")
     args = parser.parse_args(argv)
 
     repo_root = args.repo_root.resolve()
+    selected_suites = select_module_suites(args.group)
 
     if args.print_plan:
-        print(json.dumps(plan_summary(repo_root), ensure_ascii=False, indent=2))
+        print(json.dumps(plan_summary(repo_root, group=args.group), ensure_ascii=False, indent=2))
         return 0
 
     if args.verify_reports_only:
-        verification = verify_junit_reports(repo_root)
+        verification = verify_junit_reports(repo_root, suites=selected_suites)
         print(json.dumps(verification, ensure_ascii=False, indent=2))
         return 0 if verification["status"] == "PASS" else 1
 
     if args.static_only:
         exit_code, report = run_suite(
             repo_root,
+            group=args.group,
             run_static=True,
             run_gradle=False,
             verify_reports=False,
@@ -756,6 +815,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     exit_code, report = run_suite(
         repo_root,
+        group=args.group,
         run_static=not args.skip_static,
         run_gradle=True,
         verify_reports=True,
