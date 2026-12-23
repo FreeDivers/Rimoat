@@ -298,8 +298,9 @@ class WorkflowSecurityAndGatingTest(unittest.TestCase):
             parse_workflow_yaml("name: dup\nname: dup2\n")
 
     def test_ci_workflow_uses_read_only_permissions_and_shared_selector_without_secrets_or_roborazzi(self):
-        self.assertEqual({"branches": ["main"]}, self.ci["on"]["push"])
+        self.assertNotIn("push", self.ci["on"])
         self.assertIn("pull_request", self.ci["on"])
+        self.assertIn("workflow_dispatch", self.ci["on"])
         self.assertIn("workflow_call", self.ci["on"])
         self.assertEqual({"contents": "read"}, self.ci["permissions"])
         self.assertEqual(
