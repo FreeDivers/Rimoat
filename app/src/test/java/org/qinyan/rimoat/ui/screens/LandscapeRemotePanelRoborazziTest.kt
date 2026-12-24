@@ -17,8 +17,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.unit.LayoutDirection
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.LosslessWebPImageIoFormat
 import com.github.takahirom.roborazzi.RoborazziOptions
@@ -75,24 +77,32 @@ class LandscapeRemotePanelRoborazziTest {
         RuntimeEnvironment.setFontScale(1f)
     }
 
-    private fun show(profile: RemoteProfile, dark: Boolean = false, fontScale: Float = 1f, learning: Boolean = false) {
+    private fun show(
+        profile: RemoteProfile,
+        dark: Boolean = false,
+        fontScale: Float = 1f,
+        learning: Boolean = false,
+        layoutDirection: LayoutDirection = LayoutDirection.Ltr
+    ) {
         RuntimeEnvironment.setFontScale(fontScale)
         AppStrings.initialize(RuntimeEnvironment.getApplication())
         composeRule.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
         var actualFontScale = 0f
         composeRule.setContent {
             actualFontScale = LocalDensity.current.fontScale
-            IrRemoteTheme(darkTheme = dark, dynamicColor = false) {
-                var page by rememberSaveable { mutableStateOf(0) }
-                var numbers by rememberSaveable { mutableStateOf(false) }
-                var ac by rememberSaveable { mutableStateOf(26) }
-                Surface(Modifier.fillMaxSize()) {
-                    LandscapeRemotePanel(profile, AcSettings(temperature = ac), false, AcAction.entries.toSet(), emptyMap(),
-                        learning, false, page, { page = it }, numbers, { numbers = it },
-                        onSendButton = { sent += it.id }, onLearnButton = { learned += it.id }, onRepeatButton = { repeated += it.id },
-                        onUnavailable = { _, _ -> }, onTogglePower = {}, onTempUp = { ac++ }, onTempDown = { ac-- },
-                        onCycleMode = {}, onCycleWind = {}, onAction = { _, _ -> }, onLoadChoices = { emptyList() },
-                        onSelectChoice = {}, onResend = {}, onPreset = {}, transmitterType = TransmitterType.MOCK)
+            CompositionLocalProvider(LocalLayoutDirection provides layoutDirection) {
+                IrRemoteTheme(darkTheme = dark, dynamicColor = false) {
+                    var page by rememberSaveable { mutableStateOf(0) }
+                    var numbers by rememberSaveable { mutableStateOf(false) }
+                    var ac by rememberSaveable { mutableStateOf(26) }
+                    Surface(Modifier.fillMaxSize()) {
+                        LandscapeRemotePanel(profile, AcSettings(temperature = ac), false, AcAction.entries.toSet(), emptyMap(),
+                            learning, false, page, { page = it }, numbers, { numbers = it },
+                            onSendButton = { sent += it.id }, onLearnButton = { learned += it.id }, onRepeatButton = { repeated += it.id },
+                            onUnavailable = { _, _ -> }, onTogglePower = {}, onTempUp = { ac++ }, onTempDown = { ac-- },
+                            onCycleMode = {}, onCycleWind = {}, onAction = { _, _ -> }, onLoadChoices = { emptyList() },
+                            onSelectChoice = {}, onResend = {}, onPreset = {}, transmitterType = TransmitterType.MOCK)
+                    }
                 }
             }
         }
@@ -153,6 +163,20 @@ class LandscapeRemotePanelRoborazziTest {
         expandNumbers.assertIsOff()
         composeRule.onNodeWithContentDescription("9").assertDoesNotExist()
         capture("landscape_tv_narrow_numbers_closed")
+    }
+
+    @Test
+    fun rtlTvPanelFlipsPanesWhileKeepingPhysicalDpadDirections() {
+        show(tv(), layoutDirection = LayoutDirection.Rtl)
+        val primary = composeRule.onNodeWithTag("two_pane_primary").fetchSemanticsNode().boundsInRoot
+        val secondary = composeRule.onNodeWithTag("two_pane_secondary").fetchSemanticsNode().boundsInRoot
+        assertTrue("Primary pane moves to the right side in RTL", primary.left >= secondary.right - 1f)
+        val leftKey = composeRule.onNodeWithContentDescription("左").fetchSemanticsNode().boundsInRoot
+        val rightKey = composeRule.onNodeWithContentDescription("右").fetchSemanticsNode().boundsInRoot
+        assertTrue("Physical left D-pad key stays left of right key in RTL", leftKey.center.x < rightKey.center.x)
+        composeRule.onNodeWithContentDescription("电源").performClick()
+        assertEquals(listOf("power"), sent)
+        capture("landscape_tv_rtl")
     }
 
     @Test

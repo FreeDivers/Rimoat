@@ -12,6 +12,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.*
 import org.junit.rules.ErrorCollector
@@ -667,6 +669,40 @@ class SettingsTransmitterRoborazziTest {
         } finally {
             manager.release()
             runBlocking { scope.coroutineContext[Job]!!.cancelAndJoin() }
+        }
+    }
+
+    @Test
+    fun settingsScreenRendersCleanlyInRtlLayout() {
+        val app = RuntimeEnvironment.getApplication()
+        AppStrings.initialize(app)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val repository = RemoteRepository(app, scope)
+        runBlocking { repository.awaitLoaded() }
+        val manager = IrTransmitterManager(app, scope)
+        manager.setChannelChoice(ChannelChoice.Auto)
+        val vm = PageViewModelFixture(repository, manager, ThemePreferences(app), BackupFileStore(app))
+        try {
+            composeRule.setContent {
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                    IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                        SettingsScreen(vm.settings, {}, backupViewModel = vm.backup)
+                    }
+                }
+            }
+            composeRule.waitForIdle()
+            val rootBounds = composeRule.onRoot().fetchSemanticsNode().boundsInRoot
+            val backBounds = composeRule.onNodeWithContentDescription(app.getString(R.string.screen_back))
+                .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            assertTrue("Back button moves to the right side in RTL", backBounds.center.x > rootBounds.center.x)
+            val channelTitle = app.getString(R.string.control_ir_channel)
+            composeRule.onNode(hasScrollAction()).performScrollToNode(hasText(channelTitle))
+            composeRule.onNodeWithText(channelTitle).assertIsDisplayed()
+            capture("settings_transmitter_rtl")
+        } finally {
+            manager.release()
+            runBlocking { scope.coroutineContext[Job]!!.cancelAndJoin() }
+            repository.close()
         }
     }
 }

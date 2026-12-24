@@ -8,10 +8,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.unit.LayoutDirection
 import com.github.takahirom.roborazzi.*
 import org.junit.After
 import org.junit.Assert.*
@@ -61,14 +63,20 @@ class AddLearningLandscapeRoborazziTest {
         RuntimeEnvironment.setFontScale(1f)
     }
 
-    private fun show(fontScale: Float = 1f, content: @Composable () -> Unit) {
+    private fun show(
+        fontScale: Float = 1f,
+        layoutDirection: LayoutDirection = LayoutDirection.Ltr,
+        content: @Composable () -> Unit
+    ) {
         RuntimeEnvironment.setFontScale(fontScale)
         AppStrings.initialize(app)
         var actualFontScale = 0f
         compose.setContent {
             actualFontScale = LocalDensity.current.fontScale
-            IrRemoteTheme(darkTheme = false, dynamicColor = false) {
-                Surface(Modifier.fillMaxSize()) { content() }
+            CompositionLocalProvider(LocalLayoutDirection provides layoutDirection) {
+                IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                    Surface(Modifier.fillMaxSize()) { content() }
+                }
             }
         }
         assertEquals(fontScale, app.resources.configuration.fontScale, 0.01f)
@@ -298,6 +306,69 @@ class AddLearningLandscapeRoborazziTest {
         compose.onNodeWithText(app.getString(R.string.screen_use_code)).performScrollTo().performClick()
         assertEquals(1, sends); assertEquals(1, confirms); assertEquals(1, saves)
         capture("pairing_after")
+    }
+
+    @Test fun pairingRendersInRtlLayoutWithMirroredPanes() {
+        var sends = 0
+        var confirms = 0
+        var state by mutableStateOf(
+            AddRemoteUiState(
+                remotes = listOf(model),
+                primaryTestKey = power,
+                allPreviewButtons = listOf(power)
+            )
+        )
+        show(layoutDirection = LayoutDirection.Rtl) {
+            CodeMatchingWizardView(
+                state,
+                onTestKey = {
+                    sends++
+                    state = state.copy(testedButton = it, canConfirmTest = true)
+                },
+                onNextModel = {},
+                onPrevModel = {},
+                onMatched = {},
+                onConfirmTest = {
+                    confirms++
+                    state = state.copy(
+                        testedButton = null,
+                        canConfirmTest = false,
+                        verifiedFunctions = setOf(power.id),
+                        observations = mapOf(
+                            power.id to PairingObservation(
+                                pairingFingerprint(power), PairingResult.VALID, sent = true
+                            )
+                        )
+                    )
+                }
+            )
+        }
+        val primary = compose.onNodeWithTag("two_pane_primary").fetchSemanticsNode().boundsInRoot
+        val secondary = compose.onNodeWithTag("two_pane_secondary").fetchSemanticsNode().boundsInRoot
+        assertTrue("Primary pane moves to the right side in RTL", primary.left >= secondary.right - 1f)
+        compose.onNodeWithContentDescription("Power").performClick()
+        val question = compose.onNodeWithText(app.getString(R.string.screen_response_question, "Power"))
+        question.assertIsDisplayed()
+        val questionLayouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+        question.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(questionLayouts) }
+        assertEquals(
+            "LTR English prompt keeps trailing question mark at the end in RTL layouts",
+            androidx.compose.ui.text.style.ResolvedTextDirection.Ltr,
+            questionLayouts.single().getParagraphDirection(0)
+        )
+        assertTrue(
+            "Feedback prompt appears on the left side in RTL",
+            question.fetchSemanticsNode().boundsInRoot.left < compose.onRoot().fetchSemanticsNode().boundsInRoot.width / 2f
+        )
+        capture("pairing_rtl")
+        val response = app.getString(R.string.screen_responded)
+        if (compose.onAllNodesWithText(response).fetchSemanticsNodes().isEmpty()) {
+            compose.onNodeWithTag("pairing_answers_overflow").performScrollTo().performClick()
+        }
+        compose.onNodeWithText(response).performScrollTo().performClick()
+        compose.waitForIdle()
+        assertEquals(1, sends)
+        assertEquals(1, confirms)
     }
 
     @Test fun pairingBadgesReflectValidInvalidAndUntestedAccessibilityStates() {
