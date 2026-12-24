@@ -744,9 +744,15 @@ class CustomRemoteWizardViewModel(
         if (key.capturedSignal == null || key.status !in setOf(KeyLearnStatus.CAPTURED, KeyLearnStatus.LEARNED)) return
         signals.cancelTest()
         cancelCurrentKeyLearning()
-        var shouldStartListeningNext = false
-        _uiState.update { current ->
-            val activeKey = current.currentKey ?: return@update current
+        if (advanceAfterConfirm(autoStartNext)) {
+            startLearningCurrentKey()
+        }
+    }
+
+    private fun advanceAfterConfirm(autoStartNext: Boolean): Boolean {
+        while (true) {
+            val current = _uiState.value
+            val activeKey = current.currentKey ?: return false
             val updatedKey = activeKey.copy(status = KeyLearnStatus.LEARNED)
             val newQueue = current.keyQueue.toMutableList()
             if (current.currentIndex in newQueue.indices) {
@@ -766,18 +772,19 @@ class CustomRemoteWizardViewModel(
                     .firstOrNull { newQueue[it].status == KeyLearnStatus.PENDING }
                     ?: newQueue.size
             }
-            if (nextIndex >= newQueue.size) {
+
+            val nextState = if (nextIndex >= newQueue.size) {
                 current.copy(keyQueue = newQueue, step = WizardStep.REVIEW)
             } else {
-                shouldStartListeningNext = autoStartNext &&
+                current.copy(keyQueue = newQueue, currentIndex = nextIndex)
+            }
+            if (_uiState.compareAndSet(current, nextState)) {
+                return nextIndex < newQueue.size &&
+                    autoStartNext &&
                     newQueue[nextIndex].status == KeyLearnStatus.PENDING &&
                     isHardwareAvailable.value &&
                     learnerType.value != LearnerType.NONE
-                current.copy(keyQueue = newQueue, currentIndex = nextIndex)
             }
-        }
-        if (shouldStartListeningNext) {
-            startLearningCurrentKey()
         }
     }
 
