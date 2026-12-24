@@ -50,7 +50,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -235,15 +237,17 @@ class HomeShareAndApplianceTypeRoborazziTest {
         compose.mainClock.autoAdvance = false
         try {
             action()
-            val deadline = System.nanoTime() + 15_000_000_000L
-            while (!done()) {
-                assertTrue("Timed out waiting for async transfer operation", System.nanoTime() < deadline)
-                Shadows.shadowOf(Looper.getMainLooper()).idle()
-                Thread.sleep(10)
-            }
-            repeat(5) {
-                Thread.sleep(10)
-                Shadows.shadowOf(Looper.getMainLooper()).idle()
+            runBlocking {
+                withTimeout(15_000) {
+                    while (!done()) {
+                        Shadows.shadowOf(Looper.getMainLooper()).idle()
+                        delay(10)
+                    }
+                    repeat(5) {
+                        delay(10)
+                        Shadows.shadowOf(Looper.getMainLooper()).idle()
+                    }
+                }
             }
             repeat(12) {
                 compose.mainClock.advanceTimeBy(100)

@@ -58,9 +58,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -761,20 +763,29 @@ class HomeHardwareOnboardingRoborazziTest {
                 Shadows.shadowOf(Looper.getMainLooper()).idle()
                 compose.onAllNodesWithText(app.getString(R.string.migration_import_confirm)).fetchSemanticsNodes().isNotEmpty()
             }
+            val importFinishedText = app.resources.getQuantityString(R.plurals.msg_import_finished, 1, 1)
             compose.mainClock.autoAdvance = false
             try {
                 compose.onNodeWithText(app.getString(R.string.migration_import_confirm)).performClick()
-                val deadline = System.nanoTime() + 15_000_000_000L
-                while (entry.repository.remotes.value.size != 1 || "客厅" !in entry.repository.rooms.value) {
-                    assertTrue("Timed out waiting for backup import commit", System.nanoTime() < deadline)
-                    Shadows.shadowOf(Looper.getMainLooper()).idle()
-                    Thread.sleep(10)
-                }
-                // Let BackupViewModel finish posting pendingImport = null & transferBusy = false on Main,
-                // then advance Compose clock so MigrationImportDialog (and LinearWavyProgressIndicator) unmounts.
-                repeat(5) {
-                    Thread.sleep(10)
-                    Shadows.shadowOf(Looper.getMainLooper()).idle()
+                runBlocking {
+                    withTimeout(15_000) {
+                        while (entry.repository.remotes.value.size != 1 || "客厅" !in entry.repository.rooms.value) {
+                            Shadows.shadowOf(Looper.getMainLooper()).idle()
+                            delay(10)
+                        }
+                        // Wait for BackupViewModel to finish closing the dialog and emitting completion
+                        // while advancing Compose frames manually so LinearWavyProgressIndicator never hangs.
+                        while (
+                            compose.onAllNodesWithText(app.getString(R.string.migration_import_confirm))
+                                .fetchSemanticsNodes().isNotEmpty() ||
+                            compose.onAllNodesWithText(importFinishedText, substring = true)
+                                .fetchSemanticsNodes().isEmpty()
+                        ) {
+                            compose.mainClock.advanceTimeBy(100)
+                            Shadows.shadowOf(Looper.getMainLooper()).idle()
+                            delay(10)
+                        }
+                    }
                 }
                 repeat(12) {
                     compose.mainClock.advanceTimeBy(100)
@@ -784,7 +795,6 @@ class HomeHardwareOnboardingRoborazziTest {
                 compose.mainClock.autoAdvance = true
             }
             compose.waitForIdle()
-            val importFinishedText = app.resources.getQuantityString(R.plurals.msg_import_finished, 1, 1)
             compose.onNodeWithText(importFinishedText, substring = true).assertIsDisplayed()
             assertTrue(
                 "Expected imported remote card after backup restore",

@@ -27,7 +27,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -136,12 +138,14 @@ class HomeLastRemoteTransitionRoborazziTest {
     }
 
     private fun waitConditionManual(condition: () -> Boolean) {
-        val deadline = System.nanoTime() + 5_000_000_000L
-        while (!condition()) {
-            assertTrue("Timed out waiting for state update", System.nanoTime() < deadline)
-            compose.mainClock.advanceTimeByFrame()
-            Shadows.shadowOf(Looper.getMainLooper()).idle()
-            Thread.sleep(10)
+        runBlocking {
+            withTimeout(5_000) {
+                while (!condition()) {
+                    compose.mainClock.advanceTimeByFrame()
+                    Shadows.shadowOf(Looper.getMainLooper()).idle()
+                    delay(10)
+                }
+            }
         }
     }
 

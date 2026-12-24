@@ -28,12 +28,14 @@ import com.github.takahirom.roborazzi.LosslessWebPImageIoFormat
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.captureRoboImage
 import java.nio.file.Files
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.withTimeout
@@ -122,6 +124,7 @@ class ColdStartLastRemoteRoborazziTest {
 
     @After
     fun tearDown() {
+        app.repository.clockForTest = null
         RuntimeEnvironment.setFontScale(1f)
     }
 
@@ -336,6 +339,8 @@ class ColdStartLastRemoteRoborazziTest {
             app.repository.saveRemote(unusedFan)
         }
 
+        val clock = AtomicLong(100_000L)
+        app.repository.clockForTest = { clock.getAndAdd(1_000L) }
         // Baseline (setting OFF): 2 clicks to operate the recently used remote.
         var clicksBefore = 0
         ActivityScenario.launch<MainActivity>(normalLauncherIntent()).use {
@@ -381,7 +386,6 @@ class ColdStartLastRemoteRoborazziTest {
             // Back returns to Home without looping; switch to favTv to update lastUsedAt.
             scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
             awaitTag("home_remote_card_${favTv.id}")
-            Thread.sleep(5)
             compose.onNodeWithTag("home_remote_card_${favTv.id}").performClick()
             awaitPowerButton()
             compose.onNodeWithText(favTv.name).assertIsDisplayed()
@@ -587,7 +591,7 @@ class ColdStartLastRemoteRoborazziTest {
                 while (!seedJob.isCompleted) {
                     seedDispatcher.scheduler.advanceUntilIdle()
                     yield()
-                    Thread.sleep(5)
+                    delay(5)
                 }
             }
             seedJob.await()
@@ -611,7 +615,7 @@ class ColdStartLastRemoteRoborazziTest {
                     while (!openJob1.isCompleted) {
                         dispatcher1.scheduler.advanceUntilIdle()
                         yield()
-                        Thread.sleep(5)
+                        delay(5)
                     }
                 }
                 assertTrue(openJob1.await())
@@ -636,7 +640,7 @@ class ColdStartLastRemoteRoborazziTest {
                     while (!openJob2.isCompleted) {
                         dispatcher2.scheduler.advanceUntilIdle()
                         yield()
-                        Thread.sleep(5)
+                        delay(5)
                     }
                 }
                 assertFalse(openJob2.await())
@@ -664,7 +668,7 @@ class ColdStartLastRemoteRoborazziTest {
                     while (!openJob3.isCompleted) {
                         dispatcher3.scheduler.advanceUntilIdle()
                         yield()
-                        Thread.sleep(5)
+                        delay(5)
                     }
                 }
                 assertFalse(openJob3.await())

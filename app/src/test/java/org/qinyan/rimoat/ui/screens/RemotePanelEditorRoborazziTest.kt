@@ -75,6 +75,7 @@ import org.robolectric.annotation.LooperMode
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
+import java.util.concurrent.atomic.AtomicLong
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "zh-rCN-w411dp-h891dp-mdpi", application = Application::class)
@@ -200,7 +201,11 @@ class RemotePanelEditorRoborazziTest {
         val store = ViewModelStore()
         var repository: RemoteRepository? = null
         try {
-            val repo = RemoteRepository(context, scope).also { repository = it }
+            val clock = AtomicLong(1_000_000L)
+            val repo = RemoteRepository(context, scope).also {
+                it.clockForTest = { clock.getAndAdd(1_000L) }
+                repository = it
+            }
             runBlocking {
                 repo.awaitLoaded()
                 repo.saveRemote(profile)
@@ -217,7 +222,6 @@ class RemotePanelEditorRoborazziTest {
                 runBlocking { repo.getRemote(profile.id)?.lastUsedAt ?: 0L } > 0L
             }
             val firstUsedAt = runBlocking { repo.getRemote(profile.id)!!.lastUsedAt }
-            Thread.sleep(20)
 
             repo.beforeWriteForTest = { throw IOException("Simulated storage error") }
 
@@ -253,6 +257,7 @@ class RemotePanelEditorRoborazziTest {
             composeRule.onNode(hasText(expectedErrorPrefix, substring = true)).assertIsDisplayed()
         } finally {
             repository?.beforeWriteForTest = null
+            repository?.clockForTest = null
             composeRule.runOnIdle { store.clear() }
             runBlocking { scope.coroutineContext[Job]?.cancelAndJoin() }
             repository?.close()

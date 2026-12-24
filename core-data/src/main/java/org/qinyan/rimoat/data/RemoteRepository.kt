@@ -618,7 +618,7 @@ class RemoteRepository(
         mutex.withLock {
             ensureMigratedLocked()
             val current = _remotes.value.find { it.id == id } ?: return@withLock
-            val ts = System.currentTimeMillis()
+            val ts = clockForTest?.invoke() ?: System.currentTimeMillis()
             val count = requireDatabase().remoteDao().updateLastUsedAt(id, ts)
             if (count > 0) {
                 val updated = current.copy(lastUsedAt = ts)
