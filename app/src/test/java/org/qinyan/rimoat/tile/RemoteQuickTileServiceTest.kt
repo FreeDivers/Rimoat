@@ -542,4 +542,45 @@ class RemoteQuickTileServiceTest {
             shutdownApp(app)
         }
     }
+
+    @Test
+    @Config(sdk = [34])
+    fun api34TileReactsToLoadErrorChangesWithoutRemotesEmission() {
+        val app = RuntimeEnvironment.getApplication() as IrRemoteApplication
+        val controller = Robolectric.buildService(RemoteQuickTileService::class.java).create()
+        val service = controller.get()
+        try {
+            val remote = sampleRemote(id = "tv_err", name = "Living Room TV", lastUsedAt = 500L)
+            runBlocking {
+                app.repository.awaitLoaded()
+                app.repository.saveRemote(remote)
+            }
+            service.onStartListening()
+            shadowOf(Looper.getMainLooper()).idle()
+            val tile = requireNotNull(service.qsTile)
+            assertEquals(Tile.STATE_ACTIVE, tile.state)
+            assertEquals("Living Room TV", tile.subtitle?.toString())
+
+            val loadErrorField = app.repository.javaClass.getDeclaredField("_loadError").apply { isAccessible = true }
+            @Suppress("UNCHECKED_CAST")
+            val loadErrorFlow = loadErrorField.get(app.repository) as kotlinx.coroutines.flow.MutableStateFlow<org.qinyan.rimoat.i18n.AppError?>
+
+            // Flip loadError -> non-null without emitting on remotes.
+            loadErrorFlow.value = org.qinyan.rimoat.i18n.AppError.Resource(
+                org.qinyan.rimoat.i18n.UiText.Resource(R.string.msg_storage_unavailable)
+            )
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(Tile.STATE_INACTIVE, tile.state)
+            assertEquals(app.getString(R.string.quick_tile_add_remote_subtitle), tile.subtitle?.toString())
+
+            // Clear loadError -> null without emitting on remotes.
+            loadErrorFlow.value = null
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(Tile.STATE_ACTIVE, tile.state)
+            assertEquals("Living Room TV", tile.subtitle?.toString())
+        } finally {
+            service.onStopListening()
+            shutdownApp(app)
+        }
+    }
 }

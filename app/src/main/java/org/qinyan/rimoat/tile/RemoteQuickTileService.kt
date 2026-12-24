@@ -12,7 +12,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import org.qinyan.rimoat.IrRemoteApplication
@@ -47,34 +48,41 @@ class RemoteQuickTileService : TileService() {
             return
         }
         if (repository.isLoaded.value) {
-            applyTileState(
-                selectQuickTileRemote(
-                    remotes = repository.remotes.value,
-                    hasLoadError = repository.loadError.value != null
-                )
+            val initialTarget = selectQuickTileRemote(
+                remotes = repository.remotes.value,
+                hasLoadError = repository.loadError.value != null
             )
+            applyTileState(initialTarget)
             listeningJob = serviceScope.launch {
-                repository.remotes.drop(1).collect { remotes ->
-                    applyTileState(
-                        selectQuickTileRemote(
-                            remotes = remotes,
-                            hasLoadError = repository.loadError.value != null
-                        )
+                var lastApplied = initialTarget
+                combine(repository.remotes, repository.loadError) { remotes, loadError ->
+                    selectQuickTileRemote(
+                        remotes = remotes,
+                        hasLoadError = loadError != null
                     )
                 }
+                    .distinctUntilChanged()
+                    .collect { target ->
+                        if (target != lastApplied) {
+                            lastApplied = target
+                            applyTileState(target)
+                        }
+                    }
             }
         } else {
             applyTileState(target = null)
             listeningJob = serviceScope.launch {
                 repository.awaitLoaded()
-                repository.remotes.collect { remotes ->
-                    applyTileState(
-                        selectQuickTileRemote(
-                            remotes = remotes,
-                            hasLoadError = repository.loadError.value != null
-                        )
+                combine(repository.remotes, repository.loadError) { remotes, loadError ->
+                    selectQuickTileRemote(
+                        remotes = remotes,
+                        hasLoadError = loadError != null
                     )
                 }
+                    .distinctUntilChanged()
+                    .collect { target ->
+                        applyTileState(target)
+                    }
             }
         }
     }
