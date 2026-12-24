@@ -41,7 +41,12 @@ import org.junit.Test
 import org.junit.rules.ErrorCollector
 import org.junit.runner.RunWith
 import org.qinyan.rimoat.testing.collectScreenshotDifference
+import org.qinyan.rimoat.ObservePortableBackupRestore
+import org.qinyan.rimoat.data.AcSignalStore
 import org.qinyan.rimoat.data.BackupFileStore
+import org.qinyan.rimoat.data.BackupImportUndoConflictKind
+import org.qinyan.rimoat.data.BackupImportUndoPreview
+import org.qinyan.rimoat.data.BackupImportUndoStatus
 import org.qinyan.rimoat.data.DeviceCategory
 import org.qinyan.rimoat.data.FlipperIrImporter
 import org.qinyan.rimoat.data.HomeCardSubtitleMode
@@ -51,9 +56,16 @@ import org.qinyan.rimoat.data.PortablePreferences
 import org.qinyan.rimoat.data.RemoteBackup
 import org.qinyan.rimoat.data.RemoteBackupCodec
 import org.qinyan.rimoat.data.RemoteButton
+import org.qinyan.rimoat.data.RemoteCommandExecutor
 import org.qinyan.rimoat.data.RemoteProfile
 import org.qinyan.rimoat.data.RemoteRepository
+import org.qinyan.rimoat.data.RemoteTouchpadPreferences
 import org.qinyan.rimoat.data.ThemePreferences
+import org.qinyan.rimoat.data.UndoPreferenceField
+import org.qinyan.rimoat.data.WidgetBindingSnapshot
+import org.qinyan.rimoat.data.WidgetShortcutSnapshot
+import org.qinyan.rimoat.widget.WidgetKind
+import org.qinyan.rimoat.widget.WidgetRuntime
 import org.qinyan.rimoat.hardware.IrTransmitterManager
 import org.qinyan.rimoat.i18n.AppStrings
 import org.qinyan.rimoat.i18n.UiText
@@ -1683,6 +1695,196 @@ class SettingsBackupRoborazziTest {
             composeRule.waitForIdle()
             assertEquals(listOf(currentRemote.id), repo.remotes.value.map { it.id })
             assertEquals(0, fixture.settings.transmitterManager.mockTransmitter.transmitCount.value)
+        }
+    }
+
+    @Test
+    fun uiImportWithTouchpadAndWidgetBindingsEntersUndoSnapshotAndAvoidsDuplicateWrites() = withFixedUndoTimeZone {
+        val app = RuntimeEnvironment.getApplication()
+        AppStrings.initialize(app)
+        val rootDir = Files.createTempDirectory("rimoat-ui-touchpad-undo-").toFile()
+        val filesDir = File(rootDir, "files").apply { mkdirs() }
+        val isolatedContext = object : ContextWrapper(app) {
+            override fun getFilesDir() = filesDir
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val repo = RemoteRepository(isolatedContext, scope)
+        val transmitterManager = IrTransmitterManager(app, scope)
+        val themePrefs = ThemePreferences(app)
+        val acSignals = AcSignalStore(isolatedContext)
+        val commands = RemoteCommandExecutor.create(
+            repository = repo,
+            encoder = acSignals,
+            transmitterManager = transmitterManager,
+            invalidationScope = scope
+        )
+        val widgets = WidgetRuntime(
+            app = isolatedContext,
+            applicationScope = scope,
+            repository = repo,
+            commands = commands,
+            themePreferences = themePrefs,
+            transmitterManager = transmitterManager,
+            acSignals = acSignals
+        )
+        widgets.updateDebounceMs = 0L
+        widgets.updateAllWidgets = {}
+        val touchpad = RemoteTouchpadPreferences.get(app)
+        touchpad.replaceAll(emptySet())
+        val picker = TestDocumentPicker()
+        try {
+            repo.clockForTest = { FIXED_UNDO_TIMESTAMP_MS }
+            runBlocking { repo.awaitLoaded() }
+            val existingTv = RemoteProfile(
+                id = "ui_keep_tv",
+                name = "原客厅电视",
+                category = DeviceCategory.TV,
+                room = "客厅",
+                buttons = listOf(RemoteButton("pwr", "电源", rawPattern = listOf(9000, 4500, 560)))
+            )
+            runBlocking { repo.saveRemote(existingTv) }
+            val fixture = PageViewModelFixture(
+                repository = repo,
+                transmitterManager = transmitterManager,
+                themePreferences = themePrefs,
+                backupFiles = BackupFileStore(app)
+            )
+            composeRule.setContent {
+                IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                    CompositionLocalProvider(LocalActivityResultRegistryOwner provides picker) {
+                        ObservePortableBackupRestore(fixture.backup, repo, widgets)
+                        SettingsScreen(
+                            viewModel = fixture.settings,
+                            onBack = {},
+                            backupViewModel = fixture.backup
+                        )
+                    }
+                }
+            }
+
+            // 1. KEEP conflict on existingTv with touchpad enabled -> must NOT pollute existingTv outside transaction.
+            val keepBackup = RemoteBackup(
+                remotes = listOf(existingTv.copy(name = "导入覆盖电视")),
+                preferences = PortablePreferences(touchpadEnabledRemoteIds = setOf(existingTv.id))
+            )
+            openImport(fixture, picker, RemoteBackupCodec.encode(keepBackup))
+            composeRule.onNodeWithText(app.getString(R.string.migration_import_confirm)).performClick()
+            awaitTransfer(fixture)
+            composeRule.waitForIdle()
+            assertEquals(emptySet<String>(), touchpad.enabledRemoteIds.value)
+            assertEquals(BackupImportUndoStatus.None, repo.undoImportStatus.value)
+
+            // 1b. COPY conflict on existingTv -> binds touchpad to the new copy UUID, never original existingTv.
+            openImport(fixture, picker, RemoteBackupCodec.encode(keepBackup))
+            selectConflict("导入覆盖电视", R.string.migration_copy)
+            composeRule.onNodeWithText(app.getString(R.string.migration_import_confirm)).performClick()
+            awaitTransfer(fixture)
+            composeRule.waitForIdle()
+            val copiedUiId = repo.remotes.value.single { it.id != existingTv.id }.id
+            assertEquals(setOf(copiedUiId), touchpad.enabledRemoteIds.value)
+            assertFalse(existingTv.id in touchpad.enabledRemoteIds.value)
+            runBlocking { repo.undoLastImport() }
+            assertEquals(emptySet<String>(), touchpad.enabledRemoteIds.value)
+            assertEquals(listOf(existingTv.id), repo.remotes.value.map { it.id })
+
+            // 2. Import new remote + touchpad + widgetBindings through real UI & ObservePortableBackupRestore.
+            val importedTv = RemoteProfile(
+                id = "ui_tp_tv",
+                name = "卧室电视",
+                category = DeviceCategory.TV,
+                room = "卧室",
+                buttons = listOf(RemoteButton("pwr", "电源", rawPattern = listOf(9000, 4500, 560)))
+            )
+            val fullBackup = RemoteBackup(
+                remotes = listOf(importedTv),
+                rooms = listOf("卧室"),
+                preferences = PortablePreferences(touchpadEnabledRemoteIds = setOf(importedTv.id)),
+                widgetBindings = listOf(
+                    WidgetBindingSnapshot(
+                        kind = "SINGLE",
+                        remoteId = importedTv.id,
+                        shortcuts = listOf(WidgetShortcutSnapshot(importedTv.id, "pwr")),
+                        arrangement = "GRID"
+                    )
+                )
+            )
+            openImport(fixture, picker, RemoteBackupCodec.encode(fullBackup))
+            composeRule.onNodeWithText(app.getString(R.string.migration_import_confirm)).performClick()
+            awaitTransfer(fixture)
+            composeRule.waitForIdle()
+
+            // Both touchpad state and widget binding are restored; touchpad entered the undo snapshot.
+            assertEquals(setOf(importedTv.id), touchpad.enabledRemoteIds.value)
+            val undoPreview = runBlocking { repo.prepareUndoLastImport() } as BackupImportUndoPreview.Ready
+            assertTrue(undoPreview.canCommit)
+            assertEquals(listOf(UndoPreferenceField.TOUCHPAD_ENABLED_REMOTE_IDS), undoPreview.restoredPreferenceFields)
+            assertEquals(PortablePreferences(touchpadEnabledRemoteIds = emptySet()), undoPreview.preferencesToRestore)
+            composeRule.waitUntil(timeoutMillis = 10_000) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                runBlocking {
+                    widgets.store.suggestedInitialConfiguration(WidgetKind.SINGLE, setOf(existingTv.id, importedTv.id))
+                }?.remoteId == importedTv.id
+            }
+
+            val undoAction = app.getString(R.string.backup_undo_action_title)
+            composeRule.onNode(hasScrollAction()).performScrollToNode(hasText(undoAction))
+            composeRule.onNodeWithText(undoAction).performScrollTo().performClick()
+            awaitTransfer(fixture)
+            val expectedPrefLine = app.getString(
+                R.string.backup_undo_restore_preferences_detail,
+                app.getString(R.string.backup_undo_pref_touchpad_enabled)
+            )
+            composeRule.onNode(hasScrollAction() and hasAnyAncestor(isDialog()))
+                .performScrollToNode(hasText(expectedPrefLine))
+            composeRule.onNodeWithText(expectedPrefLine).assertIsDisplayed()
+            captureUndoDialog("touchpad_preview")
+
+            composeRule.onNodeWithText(app.getString(R.string.backup_undo_confirm)).performClick()
+            awaitTransfer(fixture)
+            composeRule.onNode(isDialog()).assertDoesNotExist()
+            assertNull(runBlocking { repo.getRemote(importedTv.id) })
+            assertEquals(emptySet<String>(), touchpad.enabledRemoteIds.value)
+            assertEquals(emptySet<String>(), repo.portablePreferences().touchpadEnabledRemoteIds)
+            assertEquals(BackupImportUndoStatus.None, repo.undoImportStatus.value)
+
+            // 3. Touchpad-only backup enables Import button, enters undo snapshot, and handles manual conflict visually.
+            val touchpadOnlyBackup = RemoteBackup(
+                remotes = emptyList(),
+                preferences = PortablePreferences(touchpadEnabledRemoteIds = setOf(existingTv.id))
+            )
+            openImport(fixture, picker, RemoteBackupCodec.encode(touchpadOnlyBackup))
+            composeRule.onNodeWithText(app.getString(R.string.migration_import_confirm)).assertIsEnabled().performClick()
+            awaitTransfer(fixture)
+            composeRule.waitForIdle()
+            assertEquals(setOf(existingTv.id), touchpad.enabledRemoteIds.value)
+            assertTrue(repo.undoImportStatus.value is BackupImportUndoStatus.Available)
+
+            composeRule.onNode(hasScrollAction()).performScrollToNode(hasText(undoAction))
+            composeRule.onNodeWithText(undoAction).performScrollTo().performClick()
+            awaitTransfer(fixture)
+            composeRule.onNodeWithText(expectedPrefLine).assertIsDisplayed()
+            composeRule.onNodeWithText(app.getString(R.string.backup_undo_confirm)).assertIsEnabled()
+            captureUndoDialog("touchpad_only")
+
+            // Dismiss, manually disable touchpad, re-open undo dialog -> conflict reported and confirm disabled.
+            composeRule.onNodeWithText(app.getString(R.string.cancel)).performClick()
+            composeRule.waitForIdle()
+            touchpad.replaceAll(emptySet())
+            composeRule.onNodeWithText(undoAction).performScrollTo().performClick()
+            awaitTransfer(fixture)
+            val conflictText = app.getString(
+                R.string.backup_undo_conflict_preference_changed,
+                app.getString(R.string.backup_undo_pref_touchpad_enabled)
+            )
+            composeRule.onNodeWithText(conflictText).assertIsDisplayed()
+            composeRule.onNodeWithText(app.getString(R.string.backup_undo_confirm)).assertDoesNotExist()
+            captureUndoDialog("touchpad_conflict")
+        } finally {
+            touchpad.replaceAll(emptySet())
+            transmitterManager.release()
+            runBlocking { scope.coroutineContext[Job]!!.cancelAndJoin() }
+            repo.close()
+            rootDir.deleteRecursively()
         }
     }
 

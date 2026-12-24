@@ -13,6 +13,7 @@ import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.result.ActivityResultRegistry
 import androidx.activity.result.ActivityResultRegistryOwner
 import androidx.activity.result.contract.ActivityResultContract
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalSoundEffect
@@ -60,21 +61,33 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.qinyan.rimoat.ObservePortableBackupRestore
 import org.qinyan.rimoat.PageViewModelFixture
 import org.qinyan.rimoat.data.AcAction
+import org.qinyan.rimoat.data.AcSignalStore
 import org.qinyan.rimoat.data.ApplianceType
 import org.qinyan.rimoat.data.BackupFileStore
+import org.qinyan.rimoat.data.BackupImportUndoPreview
+import org.qinyan.rimoat.data.BackupImportUndoStatus
 import org.qinyan.rimoat.data.DeviceCategory
 import org.qinyan.rimoat.data.FlipperIrImporter
 import org.qinyan.rimoat.data.ImportDocument
 import org.qinyan.rimoat.data.IrFileImporter
+import org.qinyan.rimoat.data.PortablePreferences
 import org.qinyan.rimoat.data.RemoteBackup
 import org.qinyan.rimoat.data.RemoteBackupCodec
 import org.qinyan.rimoat.data.RemoteButton
+import org.qinyan.rimoat.data.RemoteCommandExecutor
 import org.qinyan.rimoat.data.RemoteProfile
 import org.qinyan.rimoat.data.RemoteRepository
+import org.qinyan.rimoat.data.RemoteTouchpadPreferences
 import org.qinyan.rimoat.data.SignalType
 import org.qinyan.rimoat.data.ThemePreferences
+import org.qinyan.rimoat.data.UndoPreferenceField
+import org.qinyan.rimoat.data.WidgetBindingSnapshot
+import org.qinyan.rimoat.data.WidgetShortcutSnapshot
+import org.qinyan.rimoat.widget.WidgetKind
+import org.qinyan.rimoat.widget.WidgetRuntime
 import org.qinyan.rimoat.data.update.ShadowFileProvider
 import org.qinyan.rimoat.hardware.ControllerTestUsbManagerShadow
 import org.qinyan.rimoat.hardware.FakeConsumerIrManager
@@ -937,6 +950,205 @@ class HomeShareAndApplianceTypeRoborazziTest {
         )
         assertTrue(hybridAc.hasExportableFlipperIrSignals())
         assertFalse(hybridAc.isDynamicCatalogAcWithoutStaticSignals())
+    }
+
+    @Test
+    fun homeEmptyStateImportWithTouchpadAndWidgetBindingsUsesUndoTransaction() {
+        val touchpad = RemoteTouchpadPreferences.get(app)
+        touchpad.replaceAll(emptySet())
+        val vm = createFixture(emptyList())
+        val repo = vm.homeBackup.allRemotes
+        val repository = repositories.single()
+        val tx = managers.single()
+        val themePrefs = ThemePreferences(app)
+        val acSignals = AcSignalStore(app)
+        val commands = RemoteCommandExecutor.create(
+            repository = repository,
+            encoder = acSignals,
+            transmitterManager = tx,
+            invalidationScope = scope
+        )
+        val widgets = WidgetRuntime(
+            app = app,
+            applicationScope = scope,
+            repository = repository,
+            commands = commands,
+            themePreferences = themePrefs,
+            transmitterManager = tx,
+            acSignals = acSignals
+        )
+        widgets.updateDebounceMs = 0L
+        widgets.updateAllWidgets = {}
+        val picker = DispatchingDocumentPicker()
+        val tempDir = File(app.cacheDir, "home-touchpad-import-test").apply {
+            deleteRecursively()
+            mkdirs()
+        }
+        try {
+            compose.setContent {
+                IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                    CompositionLocalProvider(LocalActivityResultRegistryOwner provides picker) {
+                        ObservePortableBackupRestore(vm.homeBackup, repository, widgets)
+                        RemoteListScreen(
+                            viewModel = vm.home,
+                            onRemoteClick = {},
+                            onAddRemoteClick = {},
+                            backupViewModel = vm.homeBackup
+                        )
+                    }
+                }
+            }
+            compose.waitForIdle()
+
+            // 1. Trigger import directly from Home empty state button -> MigrationImportDialog -> ObservePortableBackupRestore.
+            val importedTv = RemoteProfile(
+                id = "home_tp_tv",
+                name = "首页客厅电视",
+                category = DeviceCategory.TV,
+                room = "客厅",
+                buttons = listOf(RemoteButton("pwr", "电源", rawPattern = listOf(9000, 4500, 560)))
+            )
+            val fullBackup = RemoteBackup(
+                remotes = listOf(importedTv),
+                rooms = listOf("客厅"),
+                preferences = PortablePreferences(touchpadEnabledRemoteIds = setOf(importedTv.id)),
+                widgetBindings = listOf(
+                    WidgetBindingSnapshot(
+                        kind = "SINGLE",
+                        remoteId = importedTv.id,
+                        shortcuts = listOf(WidgetShortcutSnapshot(importedTv.id, "pwr")),
+                        arrangement = "GRID"
+                    )
+                )
+            )
+            val fullFile = File(tempDir, "home-full.json").apply {
+                writeText(RemoteBackupCodec.encode(fullBackup))
+            }
+            val fullUri = Uri.Builder()
+                .scheme("content")
+                .authority("org.qinyan.rimoat.test.home.backups")
+                .appendPath(fullFile.name)
+                .build()
+            Shadows.shadowOf(app.contentResolver).registerInputStreamSupplier(fullUri) { fullFile.inputStream() }
+
+            compose.onNodeWithText(app.getString(R.string.home_empty_action_restore_backup)).performClick()
+            compose.waitForIdle()
+            assertTrue(picker.launchedContract is ActivityResultContracts.OpenDocument)
+            performAsyncAndWait(
+                action = { picker.select(fullUri) },
+                done = { !vm.homeBackup.transferBusy.value && vm.homeBackup.pendingImport.value != null }
+            )
+            compose.onNodeWithText(app.getString(R.string.migration_import_title)).assertIsDisplayed()
+            captureDialog("home_tp_import_dialog")
+
+            performAsyncAndWait(
+                action = { compose.onNodeWithText(app.getString(R.string.migration_import_confirm)).performClick() },
+                done = { !vm.homeBackup.transferBusy.value && vm.homeBackup.pendingImport.value == null }
+            )
+            compose.waitForIdle()
+
+            assertEquals(listOf(importedTv.id), repo.value.map { it.id })
+            assertEquals(setOf(importedTv.id), touchpad.enabledRemoteIds.value)
+            val preview = runBlocking { repository.prepareUndoLastImport() } as BackupImportUndoPreview.Ready
+            assertTrue(preview.canCommit)
+            assertEquals(
+                listOf(UndoPreferenceField.TOUCHPAD_ENABLED_REMOTE_IDS),
+                preview.restoredPreferenceFields
+            )
+            assertEquals(PortablePreferences(touchpadEnabledRemoteIds = emptySet()), preview.preferencesToRestore)
+            compose.waitUntil(timeoutMillis = 10_000) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                runBlocking {
+                    widgets.store.suggestedInitialConfiguration(WidgetKind.SINGLE, setOf(importedTv.id))
+                }?.remoteId == importedTv.id
+            }
+            compose.onNodeWithText(importedTv.name).assertIsDisplayed()
+            captureRoot("home_tp_import_after")
+
+            // Undo restores both the empty library and the empty touchpad set.
+            runBlocking { repository.undoLastImport(expectedPreview = preview) }
+            compose.waitForIdle()
+            assertTrue(repo.value.isEmpty())
+            assertEquals(emptySet<String>(), touchpad.enabledRemoteIds.value)
+            assertEquals(BackupImportUndoStatus.None, repository.undoImportStatus.value)
+
+            // 2. KEEP conflict on Home keeps local touchpad OFF (no outside-transaction write).
+            val localTv = importedTv.copy(id = "home_keep_tv", name = "首页保留电视")
+            runBlocking { repository.saveRemote(localTv) }
+            val conflictFile = File(tempDir, "home-conflict.json").apply {
+                writeText(
+                    RemoteBackupCodec.encode(
+                        RemoteBackup(
+                            remotes = listOf(localTv.copy(name = "导入冲突电视")),
+                            preferences = PortablePreferences(touchpadEnabledRemoteIds = setOf(localTv.id))
+                        )
+                    )
+                )
+            }
+            val conflictUri = Uri.Builder()
+                .scheme("content")
+                .authority("org.qinyan.rimoat.test.home.backups")
+                .appendPath(conflictFile.name)
+                .build()
+            Shadows.shadowOf(app.contentResolver).registerInputStreamSupplier(conflictUri) { conflictFile.inputStream() }
+
+            performAsyncAndWait(
+                action = { vm.homeBackup.readImport(conflictUri) },
+                done = { !vm.homeBackup.transferBusy.value && vm.homeBackup.pendingImport.value != null }
+            )
+            performAsyncAndWait(
+                action = { compose.onNodeWithText(app.getString(R.string.migration_import_confirm)).performClick() },
+                done = { !vm.homeBackup.transferBusy.value && vm.homeBackup.pendingImport.value == null }
+            )
+            assertEquals(emptySet<String>(), touchpad.enabledRemoteIds.value)
+            assertEquals(BackupImportUndoStatus.None, repository.undoImportStatus.value)
+
+            // 3. COPY conflict on Home binds touchpad to the new copy UUID without polluting localTv.
+            performAsyncAndWait(
+                action = { vm.homeBackup.readImport(conflictUri) },
+                done = { !vm.homeBackup.transferBusy.value && vm.homeBackup.pendingImport.value != null }
+            )
+            compose.onNodeWithText(app.getString(R.string.migration_keep)).performClick()
+            compose.onNodeWithText(app.getString(R.string.migration_copy)).performClick()
+            performAsyncAndWait(
+                action = { compose.onNodeWithText(app.getString(R.string.migration_import_confirm)).performClick() },
+                done = { !vm.homeBackup.transferBusy.value && vm.homeBackup.pendingImport.value == null }
+            )
+            val copiedId = repository.remotes.value.single { it.id != localTv.id }.id
+            assertEquals(setOf(copiedId), touchpad.enabledRemoteIds.value)
+            assertFalse(localTv.id in touchpad.enabledRemoteIds.value)
+            runBlocking { repository.undoLastImport() }
+            assertEquals(emptySet<String>(), touchpad.enabledRemoteIds.value)
+            assertEquals(listOf(localTv.id), repository.remotes.value.map { it.id })
+        } finally {
+            touchpad.replaceAll(emptySet())
+            tempDir.deleteRecursively()
+        }
+    }
+
+    private class DispatchingDocumentPicker : ActivityResultRegistryOwner {
+        var launchedContract: ActivityResultContract<*, *>? = null
+            private set
+        private var pendingRequestCode: Int? = null
+
+        override val activityResultRegistry = object : ActivityResultRegistry() {
+            override fun <I, O> onLaunch(
+                requestCode: Int,
+                contract: ActivityResultContract<I, O>,
+                input: I,
+                options: ActivityOptionsCompat?
+            ) {
+                launchedContract = contract
+                pendingRequestCode = requestCode
+            }
+        }
+
+        fun select(uri: Uri) {
+            assertTrue(
+                "ActivityResultRegistry failed to dispatch result",
+                activityResultRegistry.dispatchResult(checkNotNull(pendingRequestCode), uri)
+            )
+        }
     }
 
     private class UnusedDocumentPicker : ActivityResultRegistryOwner {
