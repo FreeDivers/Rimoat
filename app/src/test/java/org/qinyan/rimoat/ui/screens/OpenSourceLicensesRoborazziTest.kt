@@ -2,7 +2,9 @@ package org.qinyan.rimoat.ui.screens
 
 import org.qinyan.rimoat.i18n.R
 import android.app.Application
+import android.content.ClipData
 import androidx.compose.runtime.*
+import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.test.*
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -226,5 +228,26 @@ class OpenSourceLicensesRoborazziTest {
         composeRule.onNodeWithText(PROJECT_LICENSE_ID).assertIsDisplayed()
         composeRule.onNode(hasText("GNU GENERAL PUBLIC LICENSE", substring = true)).assertIsDisplayed()
         capture("project_gpl3_detail")
+    }
+
+    @Test
+    fun sanitizeZeroWidthSpacesStripsBreakCharsFromCopiedCoordinates() {
+        val raw = ClipEntry(ClipData.newPlainText("coord", licenseCoordinateDisplay("org.example:library:1.2.3")))
+        val sanitized = sanitizeZeroWidthSpaces(raw)
+        assertEquals("org.example:library:1.2.3", sanitized.clipData.getItemAt(0).text.toString())
+
+        val htmlRaw = ClipEntry(
+            ClipData.newHtmlText(
+                "coord",
+                "org.example:\u200Blibrary:\u200B1.2.3",
+                "<span>org.example:\u200Blibrary:\u200B1.2.3</span>"
+            )
+        )
+        val htmlSanitized = sanitizeZeroWidthSpaces(htmlRaw)
+        assertEquals("org.example:library:1.2.3", htmlSanitized.clipData.getItemAt(0).text.toString())
+        assertEquals("<span>org.example:library:1.2.3</span>", htmlSanitized.clipData.getItemAt(0).htmlText)
+
+        val clean = ClipEntry(ClipData.newPlainText("coord", "org.example:library:1.2.3"))
+        assertTrue(sanitizeZeroWidthSpaces(clean) === clean)
     }
 }

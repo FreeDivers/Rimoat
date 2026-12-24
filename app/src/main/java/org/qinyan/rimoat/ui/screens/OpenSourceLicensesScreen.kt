@@ -4,6 +4,7 @@ package org.qinyan.rimoat.ui.screens
 
 import org.qinyan.rimoat.i18n.R
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import android.content.ClipData
 import android.content.pm.ApplicationInfo
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -24,6 +25,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.Clipboard
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -284,13 +288,25 @@ private fun OpenSourceLicensesContent(
                                                 ) {
                                                     Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                                         Text(shownLibrary.name, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
-                                                        SelectionContainer {
-                                                            Text(
-                                                                licenseCoordinateDisplay(shownLibrary.id),
-                                                                modifier = Modifier.clearAndSetSemantics { text = AnnotatedString(shownLibrary.id) },
-                                                                style = MaterialTheme.typography.bodyMedium,
-                                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                            )
+                                                        val clipboard = LocalClipboard.current
+                                                        val sanitizingClipboard = remember(clipboard) {
+                                                            object : Clipboard {
+                                                                override suspend fun getClipEntry(): ClipEntry? = clipboard.getClipEntry()
+                                                                override suspend fun setClipEntry(clipEntry: ClipEntry?) {
+                                                                    clipboard.setClipEntry(clipEntry?.let(::sanitizeZeroWidthSpaces))
+                                                                }
+                                                                override val nativeClipboard = clipboard.nativeClipboard
+                                                            }
+                                                        }
+                                                        CompositionLocalProvider(LocalClipboard provides sanitizingClipboard) {
+                                                            SelectionContainer {
+                                                                Text(
+                                                                    licenseCoordinateDisplay(shownLibrary.id),
+                                                                    modifier = Modifier.clearAndSetSemantics { text = AnnotatedString(shownLibrary.id) },
+                                                                    style = MaterialTheme.typography.bodyMedium,
+                                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                                )
+                                                            }
                                                         }
                                                         Surface(
                                                             shape = RoundedCornerShape(100),
@@ -354,6 +370,39 @@ private fun OpenSourceLicensesContent(
 }
 
 internal fun licenseCoordinateDisplay(coordinate: String): String = coordinate.replace(":", ":\u200B")
+
+internal fun sanitizeZeroWidthSpaces(entry: ClipEntry): ClipEntry {
+    val clipData = entry.clipData
+    var changed = false
+    val sanitizedItems = ArrayList<ClipData.Item>(clipData.itemCount)
+    for (index in 0 until clipData.itemCount) {
+        val item = clipData.getItemAt(index)
+        val rawText = item.text
+        val rawHtml = item.htmlText
+        val cleanText = rawText?.toString()?.replace("\u200B", "")
+        val cleanHtml = rawHtml?.replace("\u200B", "")
+        val itemChanged = (rawText != null && cleanText != rawText.toString()) ||
+            (rawHtml != null && cleanHtml != rawHtml)
+        if (itemChanged) {
+            changed = true
+            sanitizedItems.add(
+                when {
+                    cleanHtml != null -> ClipData.Item(cleanText, cleanHtml, item.intent, item.uri)
+                    item.intent != null || item.uri != null -> ClipData.Item(cleanText, item.intent, item.uri)
+                    else -> ClipData.Item(cleanText)
+                }
+            )
+        } else {
+            sanitizedItems.add(item)
+        }
+    }
+    if (!changed) return entry
+    val sanitized = ClipData(clipData.description, sanitizedItems.first())
+    for (index in 1 until sanitizedItems.size) {
+        sanitized.addItem(sanitizedItems[index])
+    }
+    return ClipEntry(sanitized)
+}
 
 @Preview(widthDp = 640, heightDp = 360, showBackground = true)
 @Preview(widthDp = 480, heightDp = 320, fontScale = 2f, uiMode = android.content.res.Configuration.UI_MODE_NIGHT_YES)
