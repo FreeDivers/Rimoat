@@ -456,6 +456,7 @@ private fun undoPreferenceFieldLabel(field: UndoPreferenceField): String = when 
     UndoPreferenceField.PURE_BLACK -> stringResource(R.string.backup_undo_pref_pure_black)
     UndoPreferenceField.VOLUME_KEY_MAPPING -> stringResource(R.string.backup_undo_pref_volume_key_mapping)
     UndoPreferenceField.HOME_CARD_SUBTITLE_MODE -> stringResource(R.string.backup_undo_pref_home_card_subtitle)
+    UndoPreferenceField.TOUCHPAD_ENABLED_REMOTE_IDS -> stringResource(R.string.backup_undo_pref_touchpad_enabled)
 }
 
 @Composable

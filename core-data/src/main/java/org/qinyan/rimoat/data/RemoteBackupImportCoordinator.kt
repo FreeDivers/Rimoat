@@ -68,10 +68,13 @@ internal class RemoteBackupImportCoordinator(
             checkUiText(preview.canCommit, R.string.backup_undo_nothing_safe)
             preview.remotesToRestore.forEach(RemoteBackupCodec::validate)
 
-            val currentPreferences = repository.portablePreferences()
             repository.beforeWriteForTest?.invoke()
 
-            val removedRooms = db.commitBackupImportUndo(repository.context, preview, currentPreferences)
+            val removedRooms = db.commitBackupImportUndo(
+                context = repository.context,
+                plan = preview,
+                afterPreferencesWriteForTest = repository.afterUndoPreferencesWriteForTest
+            )
             repository.afterUndoDbCommitForTest?.invoke()
 
             runCatching { repository.recoverySnapshot.delete() }
@@ -104,7 +107,8 @@ internal class RemoteBackupImportCoordinator(
                 addedRemotesRemoved = preview.addedToRemoveCount,
                 copiedRemotesRemoved = preview.copiedToRemoveCount,
                 roomsRemoved = removedRooms.size,
-                preferencesRestored = preview.preferencesToRestore?.hasAny() == true,
+                preferencesRestored = preview.restoredPreferenceFields.isNotEmpty() ||
+                    preview.preferencesToRestore?.hasAny() == true,
                 restoredPreferenceFields = preview.restoredPreferenceFields,
                 skippedConflicts = preview.conflicts
             )
@@ -144,9 +148,14 @@ internal class RemoteBackupImportCoordinator(
             val hasDbRoomInserts = candidateRooms.any { it !in existingDbRooms }
 
             val currentPreferences = repository.portablePreferences()
-            val selectedPreferences = preferences?.takeIf { it.hasAny() }
-            val (previousPrefs, effectivePrefs) = diffPortablePreferences(currentPreferences, selectedPreferences)
-            val preferencesApplied = effectivePrefs != null
+            val resolvedPreferences = resolveIncomingPreferences(
+                selected = preferences,
+                existingIds = existing,
+                plan = plan,
+                materialized = materialized
+            )
+            val prefDiff = diffPortablePreferences(currentPreferences, resolvedPreferences)
+            val preferencesApplied = prefDiff != null
 
             // Zero-change imports must not overwrite or discard an existing undo snapshot.
             if (planned.isEmpty() && !hasDbRoomInserts && !preferencesApplied) {
@@ -201,9 +210,10 @@ internal class RemoteBackupImportCoordinator(
                 overwrittenRemotes = overwrittenEntries,
                 addedRemotes = addedEntries,
                 addedRooms = expectedAddedRooms,
-                previousPreferences = previousPrefs,
-                appliedPreferences = effectivePrefs,
-                keptCount = plan.summary.kept
+                previousPreferences = prefDiff?.previous,
+                appliedPreferences = prefDiff?.applied,
+                keptCount = plan.summary.kept,
+                touchpadPreferencesChanged = prefDiff?.touchpadChanged == true
             )
             val hasScopedChanges = undoRecord.hasRecordedChanges()
             val snapshotDoc = RecoverySnapshotDocument(
@@ -227,9 +237,9 @@ internal class RemoteBackupImportCoordinator(
                     planned = planned,
                     existingIds = existing,
                     rooms = backup.rooms,
-                    preferences = selectedPreferences.takeIf { preferencesApplied },
-                    currentPreferences = currentPreferences,
-                    transactionId = txId.takeIf { hasScopedChanges }
+                    preferencePatch = prefDiff?.appliedPatch,
+                    transactionId = txId.takeIf { hasScopedChanges },
+                    afterPreferencesWriteForTest = repository.afterImportPreferencesWriteForTest
                 )
             } catch (e: Exception) {
                 if (hasScopedChanges) repository.stagedRecoverySnapshot.delete()
@@ -309,7 +319,7 @@ internal class RemoteBackupImportCoordinator(
                 addedCount = record.addedRemotes.count { !it.wasCopy },
                 copiedCount = record.addedRemotes.count { it.wasCopy },
                 addedRoomCount = record.addedRooms.size,
-                preferencesChanged = record.appliedPreferences?.hasAny() == true
+                preferencesChanged = record.hasPreferenceChanges()
             )
             else -> BackupImportUndoStatus.UncommittedOrMismatched
         }
@@ -527,6 +537,7 @@ internal class RemoteBackupImportCoordinator(
         var restorePureBlack: Boolean? = null
         var restoreVolume: Boolean? = null
         var restoreSubtitle: HomeCardSubtitleMode? = null
+        var restoreTouchpad: Set<String>? = null
 
         if (prevPrefs != null && appliedPrefs != null) {
             if (appliedPrefs.dynamicColors != null && prevPrefs.dynamicColors != null) {
@@ -573,13 +584,25 @@ internal class RemoteBackupImportCoordinator(
                     )
                 }
             }
+            if (record.includesTouchpadPreferences()) {
+                if (currentPrefs.touchpadEnabledRemoteIds == appliedPrefs.touchpadEnabledRemoteIds) {
+                    restoreTouchpad = prevPrefs.touchpadEnabledRemoteIds
+                    restoredFields += UndoPreferenceField.TOUCHPAD_ENABLED_REMOTE_IDS
+                } else {
+                    conflicts += BackupImportUndoConflict(
+                        kind = BackupImportUndoConflictKind.PREFERENCE_CHANGED,
+                        preferenceField = UndoPreferenceField.TOUCHPAD_ENABLED_REMOTE_IDS
+                    )
+                }
+            }
         }
         val prefsToRestore = PortablePreferences(
             dynamicColors = restoreDynamic,
             pureBlack = restorePureBlack,
             volumeKeyMapping = restoreVolume,
-            homeCardSubtitleMode = restoreSubtitle
-        ).takeIf { it.hasAny() }
+            homeCardSubtitleMode = restoreSubtitle,
+            touchpadEnabledRemoteIds = restoreTouchpad ?: emptySet()
+        ).takeIf { restoredFields.isNotEmpty() }
 
         repository._undoImportStatus.value = BackupImportUndoStatus.Available(
             transactionId = record.transactionId,
@@ -588,7 +611,7 @@ internal class RemoteBackupImportCoordinator(
             addedCount = record.addedRemotes.count { !it.wasCopy },
             copiedCount = record.addedRemotes.count { it.wasCopy },
             addedRoomCount = record.addedRooms.size,
-            preferencesChanged = record.appliedPreferences?.hasAny() == true
+            preferencesChanged = record.hasPreferenceChanges()
         )
 
         return BackupImportUndoPreview.Ready(
@@ -602,5 +625,31 @@ internal class RemoteBackupImportCoordinator(
             conflicts = conflicts,
             expectedCommittedFingerprints = expectedFingerprints
         )
+    }
+
+    private fun resolveIncomingPreferences(
+        selected: PortablePreferences?,
+        existingIds: Set<String>,
+        plan: BackupImportPlan,
+        materialized: List<MaterializedImportItem>
+    ): PortablePreferences? {
+        if (selected == null || !selected.hasAny()) return null
+        if (selected.touchpadEnabledRemoteIds.isEmpty()) return selected
+        val keptSourceIds = plan.keptSourceIds()
+        val copiedTargetsBySourceId = materialized
+            .filter { it.action == PlannedImportAction.COPY }
+            .associate { it.sourceId to it.profile.id }
+        val validPostImportIds = existingIds + materialized.mapTo(HashSet()) { it.profile.id }
+        val resolvedTouchpadIds = linkedSetOf<String>()
+        for (rawId in selected.touchpadEnabledRemoteIds) {
+            if (!RemoteBackupCodec.isValidRemoteId(rawId)) continue
+            val copiedTargetId = copiedTargetsBySourceId[rawId]
+            when {
+                copiedTargetId != null -> resolvedTouchpadIds += copiedTargetId
+                rawId in keptSourceIds -> Unit
+                rawId in validPostImportIds -> resolvedTouchpadIds += rawId
+            }
+        }
+        return selected.copy(touchpadEnabledRemoteIds = resolvedTouchpadIds).takeIf { it.hasAny() }
     }
 }

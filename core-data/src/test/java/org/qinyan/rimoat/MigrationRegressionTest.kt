@@ -198,39 +198,109 @@ class MigrationRegressionTest {
 
     private class MemoryPreferences {
         val values = mutableMapOf<String, Any?>()
+        val touchpadValues = mutableMapOf<String, Any?>()
         var failNextCommit = false
-        val preferences: SharedPreferences = Proxy.newProxyInstance(
-            SharedPreferences::class.java.classLoader,
-            arrayOf(SharedPreferences::class.java)
-        ) { _, method, args ->
-            when (method.name) {
-                "getBoolean" -> values[args!![0] as String] as? Boolean ?: args[1]
-                "getString" -> values[args!![0] as String] as? String ?: args[1]
-                "edit" -> {
-                    val writes = mutableMapOf<String, Any?>()
-                    lateinit var editor: SharedPreferences.Editor
-                    editor = Proxy.newProxyInstance(
-                        SharedPreferences.Editor::class.java.classLoader,
-                        arrayOf(SharedPreferences.Editor::class.java)
-                    ) { _, editMethod, editArgs ->
-                        when (editMethod.name) {
-                            "putBoolean" -> { writes[editArgs!![0] as String] = editArgs[1] as Boolean; editor }
-                            "putString" -> { writes[editArgs!![0] as String] = editArgs[1] as String?; editor }
-                            "commit" -> if (failNextCommit) { failNextCommit = false; false } else { values.putAll(writes); true }
-                            else -> error(editMethod.name)
-                        }
-                    } as SharedPreferences.Editor
-                    editor
+        private val failNextCommits = mutableMapOf<String, Boolean>()
+        private val throwNextCommits = mutableMapOf<String, Exception>()
+
+        fun failNextCommitFor(storeName: String) {
+            failNextCommits[storeName] = true
+        }
+
+        fun throwOnNextCommitFor(storeName: String, error: Exception) {
+            throwNextCommits[storeName] = error
+        }
+
+        fun touchpadIds(): Set<String> =
+            @Suppress("UNCHECKED_CAST")
+            (touchpadValues["touchpad_enabled_remote_ids"] as? Set<String>)
+                ?.filterTo(linkedSetOf()) { it.isNotBlank() }
+                ?.toSet()
+                ?: emptySet()
+
+        fun setTouchpadIds(ids: Set<String>) {
+            touchpadValues["touchpad_enabled_remote_ids"] = LinkedHashSet(ids)
+        }
+
+        fun storeFor(name: String): SharedPreferences =
+            if (name == "rimoat_touchpad_prefs") createProxy(name, touchpadValues)
+            else createProxy(name, values)
+
+        private fun createProxy(storeName: String, map: MutableMap<String, Any?>): SharedPreferences =
+            Proxy.newProxyInstance(
+                SharedPreferences::class.java.classLoader,
+                arrayOf(SharedPreferences::class.java)
+            ) { _, method, args ->
+                when (method.name) {
+                    "contains" -> map.containsKey(args!![0] as String)
+                    "getBoolean" -> map[args!![0] as String] as? Boolean ?: args[1]
+                    "getString" -> map[args!![0] as String] as? String ?: args[1]
+                    "getStringSet" -> {
+                        @Suppress("UNCHECKED_CAST")
+                        val stored = map[args!![0] as String] as? Set<String>
+                        stored?.let { LinkedHashSet(it) } ?: args[1]
+                    }
+                    "edit" -> {
+                        val writes = mutableMapOf<String, Any?>()
+                        val removals = mutableSetOf<String>()
+                        lateinit var editor: SharedPreferences.Editor
+                        editor = Proxy.newProxyInstance(
+                            SharedPreferences.Editor::class.java.classLoader,
+                            arrayOf(SharedPreferences.Editor::class.java)
+                        ) { _, editMethod, editArgs ->
+                            when (editMethod.name) {
+                                "putBoolean" -> {
+                                    val key = editArgs!![0] as String
+                                    removals.remove(key)
+                                    writes[key] = editArgs[1] as Boolean
+                                    editor
+                                }
+                                "putString" -> {
+                                    val key = editArgs!![0] as String
+                                    removals.remove(key)
+                                    writes[key] = editArgs[1] as String?
+                                    editor
+                                }
+                                "putStringSet" -> {
+                                    @Suppress("UNCHECKED_CAST")
+                                    val key = editArgs!![0] as String
+                                    removals.remove(key)
+                                    writes[key] = (editArgs[1] as? Set<String>)?.let { LinkedHashSet(it) }
+                                    editor
+                                }
+                                "remove" -> {
+                                    val key = editArgs!![0] as String
+                                    writes.remove(key)
+                                    removals.add(key)
+                                    editor
+                                }
+                                "commit" -> {
+                                    throwNextCommits.remove(storeName)?.let { throw it }
+                                    if (failNextCommits.remove(storeName) == true) {
+                                        false
+                                    } else if (storeName != "rimoat_touchpad_prefs" && failNextCommit) {
+                                        failNextCommit = false
+                                        false
+                                    } else {
+                                        removals.forEach(map::remove)
+                                        map.putAll(writes)
+                                        true
+                                    }
+                                }
+                                else -> error(editMethod.name)
+                            }
+                        } as SharedPreferences.Editor
+                        editor
+                    }
+                    else -> error(method.name)
                 }
-                else -> error(method.name)
-            }
-        } as SharedPreferences
+            } as SharedPreferences
     }
 
     private fun testContext(dir: File, prefs: MemoryPreferences) =
         object : ContextWrapper(RuntimeEnvironment.getApplication()) {
             override fun getFilesDir() = dir
-            override fun getSharedPreferences(name: String, mode: Int) = prefs.preferences
+            override fun getSharedPreferences(name: String, mode: Int) = prefs.storeFor(name)
         }
 
     private fun storage(block: suspend (RemoteRepository, File, MemoryPreferences) -> Unit) = runBlocking {
@@ -590,7 +660,7 @@ class MigrationRegressionTest {
         prefs.values["home_card_subtitle_mode"] = HomeCardSubtitleMode.ROOM_ONLY.name
         repo.importBackup(decoded, emptyMap(), decoded.preferences)
         assertEquals(true, prefs.values["use_dynamic_color"])
-        assertEquals(false, prefs.values["pure_black_background"])
+        assertEquals(false, repo.portablePreferences().pureBlack)
         assertEquals(true, prefs.values["volume_key_mapping"])
         assertEquals(HomeCardSubtitleMode.ROOM_ONLY.name, prefs.values["home_card_subtitle_mode"])
         assertEquals(PortablePreferences(true, false, true, HomeCardSubtitleMode.ROOM_ONLY), repo.portablePreferences())
@@ -940,5 +1010,549 @@ class MigrationRegressionTest {
         )
         assertEquals(baselineRows, snapshotRemoteRows(repo))
         assertEquals(baselineRooms, snapshotRoomRows(repo))
+    }
+
+    @Test fun touchpadOnlyImportFromEmptyCanUndoBackToEmptyAndPreservesStateFlow() = storage { repo, dir, prefs ->
+        val app = RuntimeEnvironment.getApplication()
+        val touchpadState = RemoteTouchpadPreferences.get(app)
+        touchpadState.syncEnabledRemoteIds(emptySet())
+        repo.saveRemote(remote)
+        prefs.values["use_dynamic_color"] = false
+        prefs.setTouchpadIds(emptySet())
+
+        val result = repo.importBackupWithResult(
+            backup = RemoteBackup(remotes = emptyList()),
+            choices = emptyMap(),
+            preferences = PortablePreferences(touchpadEnabledRemoteIds = setOf(remote.id))
+        )
+        assertTrue(result.preferencesApplied)
+        assertEquals(setOf(remote.id), prefs.touchpadIds())
+        assertEquals(setOf(remote.id), touchpadState.enabledRemoteIds.value)
+        val status = repo.undoImportStatus.value as BackupImportUndoStatus.Available
+        assertTrue(status.preferencesChanged)
+
+        // Survives process recreation with undo still able to restore empty set.
+        val coldScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val cold = RemoteRepository(testContext(dir, prefs), coldScope)
+        try {
+            cold.awaitLoaded()
+            assertTrue(cold.undoImportStatus.value is BackupImportUndoStatus.Available)
+            val preview = cold.prepareUndoLastImport() as BackupImportUndoPreview.Ready
+            assertTrue(preview.canCommit)
+            assertEquals(listOf(UndoPreferenceField.TOUCHPAD_ENABLED_REMOTE_IDS), preview.restoredPreferenceFields)
+            assertEquals(PortablePreferences(touchpadEnabledRemoteIds = emptySet()), preview.preferencesToRestore)
+
+            val undoResult = cold.undoLastImport(expectedPreview = preview)
+            assertTrue(undoResult.preferencesRestored)
+            assertEquals(listOf(UndoPreferenceField.TOUCHPAD_ENABLED_REMOTE_IDS), undoResult.restoredPreferenceFields)
+            assertEquals(1, undoResult.totalChangesApplied)
+            assertEquals(emptySet<String>(), prefs.touchpadIds())
+            assertEquals(emptySet<String>(), touchpadState.enabledRemoteIds.value)
+            assertEquals(BackupImportUndoStatus.None, cold.undoImportStatus.value)
+            assertFalse(File(dir, "migration/before-import.json").exists())
+        } finally {
+            coldScope.coroutineContext[Job]!!.cancelAndJoin()
+            cold.close()
+        }
+    }
+
+    @Test fun touchpadMergeNoOpThemeOnlyLegacyAndEmptyBackupPreserveExpectedSets() = storage { repo, dir, prefs ->
+        val app = RuntimeEnvironment.getApplication()
+        val touchpadState = RemoteTouchpadPreferences.get(app)
+        val remoteA = remote.copy(id = "remote_a", name = "Remote A")
+        val remoteB = remote.copy(id = "remote_b", name = "Remote B")
+        repo.saveRemote(remoteA)
+        repo.saveRemote(remoteB)
+        prefs.setTouchpadIds(setOf(remoteA.id))
+        touchpadState.syncEnabledRemoteIds(setOf(remoteA.id))
+
+        // Importing {B} merges with {A} -> {A, B}, and undo restores {A}.
+        val mergeResult = repo.importBackupWithResult(
+            backup = RemoteBackup(remotes = emptyList()),
+            choices = emptyMap(),
+            preferences = PortablePreferences(touchpadEnabledRemoteIds = setOf(remoteB.id))
+        )
+        assertTrue(mergeResult.preferencesApplied)
+        assertEquals(setOf(remoteA.id, remoteB.id), prefs.touchpadIds())
+        assertEquals(setOf(remoteA.id, remoteB.id), touchpadState.enabledRemoteIds.value)
+        val mergeStatus = repo.undoImportStatus.value as BackupImportUndoStatus.Available
+        val snapshotAfterMerge = File(dir, "migration/before-import.json").readBytes()
+
+        // Importing {A} again is a no-op and must not overwrite the existing undo snapshot.
+        val noOpResult = repo.importBackupWithResult(
+            backup = RemoteBackup(remotes = emptyList()),
+            choices = emptyMap(),
+            preferences = PortablePreferences(touchpadEnabledRemoteIds = setOf(remoteA.id))
+        )
+        assertFalse(noOpResult.preferencesApplied)
+        assertEquals(mergeStatus, repo.undoImportStatus.value)
+        assertArrayEquals(snapshotAfterMerge, File(dir, "migration/before-import.json").readBytes())
+
+        // Importing an explicit empty touchpad set must not clear local IDs.
+        val emptyTouchpadResult = repo.importBackupWithResult(
+            backup = RemoteBackup(remotes = emptyList()),
+            choices = emptyMap(),
+            preferences = PortablePreferences(touchpadEnabledRemoteIds = emptySet())
+        )
+        assertFalse(emptyTouchpadResult.preferencesApplied)
+        assertEquals(setOf(remoteA.id, remoteB.id), prefs.touchpadIds())
+        assertEquals(mergeStatus, repo.undoImportStatus.value)
+
+        // Undo restores {A}.
+        val undoMerge = repo.undoLastImport()
+        assertTrue(undoMerge.preferencesRestored)
+        assertEquals(setOf(remoteA.id), prefs.touchpadIds())
+        assertEquals(setOf(remoteA.id), touchpadState.enabledRemoteIds.value)
+
+        // Importing only theme preference keeps local touchpad set {A} unchanged.
+        val themeOnly = repo.importBackupWithResult(
+            backup = RemoteBackup(remotes = emptyList()),
+            choices = emptyMap(),
+            preferences = PortablePreferences(dynamicColors = true)
+        )
+        assertTrue(themeOnly.preferencesApplied)
+        assertEquals(true, prefs.values["use_dynamic_color"])
+        assertEquals(setOf(remoteA.id), prefs.touchpadIds())
+        assertEquals(setOf(remoteA.id), touchpadState.enabledRemoteIds.value)
+
+        // Undo theme-only import restores theme while leaving touchpad {A} untouched.
+        val undoTheme = repo.undoLastImport()
+        assertEquals(listOf(UndoPreferenceField.DYNAMIC_COLORS), undoTheme.restoredPreferenceFields)
+        assertEquals(false, prefs.values["use_dynamic_color"])
+        assertEquals(setOf(remoteA.id), prefs.touchpadIds())
+
+        // Explicit applyPatch(emptySet) clears both persistence and StateFlow, while write(emptySet) preserves.
+        PortablePreferenceStore.write(testContext(dir, prefs), PortablePreferences(pureBlack = true))
+        assertEquals(setOf(remoteA.id), prefs.touchpadIds())
+        assertEquals(setOf(remoteA.id), touchpadState.enabledRemoteIds.value)
+        PortablePreferenceStore.applyPatch(
+            testContext(dir, prefs),
+            PortablePreferencePatch(touchpadEnabledRemoteIds = emptySet())
+        )
+        assertEquals(emptySet<String>(), prefs.touchpadIds())
+        assertEquals(emptySet<String>(), touchpadState.enabledRemoteIds.value)
+
+        // Restore non-empty set and verify legacy backup omitting touchpadEnabledRemoteIds keeps local {A}.
+        prefs.values["pure_black_background"] = false
+        prefs.setTouchpadIds(setOf(remoteA.id))
+        touchpadState.syncEnabledRemoteIds(setOf(remoteA.id))
+        val legacyJson = """
+            {"format":"rimoat.backup","version":2,"remotes":[],"preferences":{"pureBlack":true}}
+        """.trimIndent()
+        val legacyBackup = RemoteBackupCodec.decodeBackup(legacyJson)
+        val legacyResult = repo.importBackupWithResult(legacyBackup, emptyMap(), legacyBackup.preferences)
+        assertTrue(legacyResult.preferencesApplied)
+        assertEquals(true, prefs.values["pure_black_background"])
+        assertEquals(setOf(remoteA.id), prefs.touchpadIds())
+        assertEquals(setOf(remoteA.id), touchpadState.enabledRemoteIds.value)
+    }
+
+    @Test fun touchpadUndoProtectsManualEditsBlocksStalePreviewAndSupportsPartialUndo() = storage { repo, _, prefs ->
+        val app = RuntimeEnvironment.getApplication()
+        val touchpadState = RemoteTouchpadPreferences.get(app)
+        val base = remote.copy(id = "tp_base", name = "Base")
+        val remoteC = remote.copy(id = "tp_c", name = "Remote C")
+        val added = remote.copy(id = "tp_added", name = "Added")
+        repo.saveRemote(base)
+        repo.saveRemote(remoteC)
+        prefs.setTouchpadIds(setOf(base.id))
+        touchpadState.syncEnabledRemoteIds(setOf(base.id))
+
+        repo.importBackupWithResult(
+            backup = RemoteBackup(remotes = listOf(added)),
+            choices = emptyMap(),
+            preferences = PortablePreferences(
+                dynamicColors = true,
+                touchpadEnabledRemoteIds = setOf(added.id)
+            )
+        )
+        assertEquals(setOf(base.id, added.id), prefs.touchpadIds())
+
+        // Preview generated while touchpad is untouched.
+        val stalePreview = repo.prepareUndoLastImport() as BackupImportUndoPreview.Ready
+        assertEquals(
+            setOf(UndoPreferenceField.DYNAMIC_COLORS, UndoPreferenceField.TOUCHPAD_ENABLED_REMOTE_IDS),
+            stalePreview.restoredPreferenceFields.toSet()
+        )
+
+        // User manually changes touchpad before confirming undo -> stale preview must be rejected.
+        val manualSet = setOf(base.id, remoteC.id)
+        prefs.setTouchpadIds(manualSet)
+        touchpadState.syncEnabledRemoteIds(manualSet)
+        val staleError = runCatching { repo.undoLastImport(expectedPreview = stalePreview) }.exceptionOrNull()
+        assertTrue(staleError is UiTextException)
+        assertEquals(UiText.Resource(R.string.backup_undo_state_changed), (staleError as UiTextException).uiText)
+        assertEquals(manualSet, prefs.touchpadIds())
+        assertEquals(manualSet, touchpadState.enabledRemoteIds.value)
+        assertNotNull(repo.getRemote(added.id))
+
+        // Fresh preview protects manual touchpad change, reports PREFERENCE_CHANGED, and still undoes remote & theme.
+        val freshPreview = repo.prepareUndoLastImport() as BackupImportUndoPreview.Ready
+        assertTrue(freshPreview.canCommit)
+        assertEquals(listOf(UndoPreferenceField.DYNAMIC_COLORS), freshPreview.restoredPreferenceFields)
+        assertTrue(
+            freshPreview.conflicts.any {
+                it.kind == BackupImportUndoConflictKind.PREFERENCE_CHANGED &&
+                    it.preferenceField == UndoPreferenceField.TOUCHPAD_ENABLED_REMOTE_IDS
+            }
+        )
+        val undoResult = repo.undoLastImport(expectedPreview = freshPreview)
+        assertEquals(1, undoResult.addedRemotesRemoved)
+        assertEquals(listOf(UndoPreferenceField.DYNAMIC_COLORS), undoResult.restoredPreferenceFields)
+        assertNull(repo.getRemote(added.id))
+        assertEquals(false, prefs.values["use_dynamic_color"])
+        assertEquals(manualSet, prefs.touchpadIds())
+        assertEquals(manualSet, touchpadState.enabledRemoteIds.value)
+    }
+
+    @Test fun touchpadImportHandlesConflictPoliciesCopyOwnershipAndInvalidIds() = storage { repo, dir, prefs ->
+        val app = RuntimeEnvironment.getApplication()
+        val touchpadState = RemoteTouchpadPreferences.get(app)
+        val localOff = remote.copy(id = "local_off", name = "Local Off")
+        val localOn = remote.copy(id = "local_on", name = "Local On")
+        repo.saveRemote(localOff)
+        repo.saveRemote(localOn)
+        prefs.setTouchpadIds(setOf(localOn.id))
+        touchpadState.syncEnabledRemoteIds(setOf(localOn.id))
+
+        // Invalid/blank/nonexistent IDs produce zero changes and do not create an undo snapshot.
+        val invalidResult = repo.importBackupWithResult(
+            backup = RemoteBackup(remotes = emptyList()),
+            choices = emptyMap(),
+            preferences = PortablePreferences(touchpadEnabledRemoteIds = setOf("", "../bad", "does_not_exist"))
+        )
+        assertFalse(invalidResult.preferencesApplied)
+        assertEquals(setOf(localOn.id), prefs.touchpadIds())
+        assertEquals(BackupImportUndoStatus.None, repo.undoImportStatus.value)
+
+        // KEEP leaves local_off untouched (including touchpad OFF).
+        val keepBackup = RemoteBackup(remotes = listOf(localOff.copy(name = "Incoming Off")))
+        val keepResult = repo.importBackupWithResult(
+            backup = keepBackup,
+            choices = mapOf(localOff.id to ConflictChoice.KEEP),
+            preferences = PortablePreferences(touchpadEnabledRemoteIds = setOf(localOff.id))
+        )
+        assertEquals(0, keepResult.summary.written)
+        assertFalse(keepResult.preferencesApplied)
+        assertEquals(setOf(localOn.id), prefs.touchpadIds())
+        assertEquals(BackupImportUndoStatus.None, repo.undoImportStatus.value)
+        assertFalse(File(dir, "migration/before-import.json").exists())
+
+        // OVERWRITE enables touchpad on local_off; undo restores previous name and {local_on}.
+        repo.importBackupWithResult(
+            backup = keepBackup,
+            choices = mapOf(localOff.id to ConflictChoice.OVERWRITE),
+            preferences = PortablePreferences(touchpadEnabledRemoteIds = setOf(localOff.id))
+        )
+        assertEquals(setOf(localOn.id, localOff.id), prefs.touchpadIds())
+        repo.undoLastImport()
+        assertEquals("Local Off", repo.getRemote(localOff.id)?.name)
+        assertEquals(setOf(localOn.id), prefs.touchpadIds())
+        assertEquals(setOf(localOn.id), touchpadState.enabledRemoteIds.value)
+
+        // COPY assigns touchpad to the newly allocated copy UUID without polluting local_off.
+        repo.importBackupWithResult(
+            backup = keepBackup,
+            choices = mapOf(localOff.id to ConflictChoice.COPY),
+            preferences = PortablePreferences(touchpadEnabledRemoteIds = setOf(localOff.id))
+        )
+        val copiedId = repo.remotes.value.single { it.id !in setOf(localOff.id, localOn.id) }.id
+        assertEquals(setOf(localOn.id, copiedId), prefs.touchpadIds())
+        assertEquals(setOf(localOn.id, copiedId), touchpadState.enabledRemoteIds.value)
+        assertFalse(localOff.id in prefs.touchpadIds())
+        repo.undoLastImport()
+        assertNull(repo.getRemote(copiedId))
+        assertEquals(setOf(localOn.id), prefs.touchpadIds())
+
+        // copyAll assigns touchpad to the new copy UUID while preserving local_on.
+        repo.importBackupWithResult(
+            backup = RemoteBackup(remotes = listOf(localOff.copy(name = "CopyAll Off"), localOn.copy(name = "CopyAll On"))),
+            choices = emptyMap(),
+            preferences = PortablePreferences(touchpadEnabledRemoteIds = setOf(localOff.id, localOn.id)),
+            copyAll = true
+        )
+        val copyAllIds = repo.remotes.value.map { it.id }.toSet() - setOf(localOff.id, localOn.id)
+        assertEquals(2, copyAllIds.size)
+        assertEquals(setOf(localOn.id) + copyAllIds, prefs.touchpadIds())
+        assertFalse(localOff.id in prefs.touchpadIds())
+        repo.undoLastImport()
+        assertEquals(setOf(localOff.id, localOn.id), repo.remotes.value.map { it.id }.toSet())
+        assertEquals(setOf(localOn.id), prefs.touchpadIds())
+        assertEquals(setOf(localOn.id), touchpadState.enabledRemoteIds.value)
+    }
+
+    @Test fun touchpadFailureRollbackHandlesDbAbortPartialStoreFailureSuppressedErrorsAndUndoRetry() = storage { repo, dir, prefs ->
+        val app = RuntimeEnvironment.getApplication()
+        val touchpadState = RemoteTouchpadPreferences.get(app)
+        val firstRemote = remote.copy(id = "first_ok", name = "First OK")
+        val secondRemote = remote.copy(id = "second_target", name = "Second Target")
+        repo.saveRemote(firstRemote)
+        repo.saveRemote(secondRemote)
+        prefs.values.clear()
+        prefs.setTouchpadIds(emptySet())
+        touchpadState.syncEnabledRemoteIds(emptySet())
+
+        // Establish a valid first undo snapshot before injecting failures.
+        repo.importBackupWithResult(
+            backup = RemoteBackup(remotes = listOf(remote.copy(id = "first_added", name = "First Added"))),
+            choices = emptyMap(),
+            preferences = PortablePreferences(pureBlack = true)
+        )
+        val firstStatus = repo.undoImportStatus.value as BackupImportUndoStatus.Available
+        val snapshotAfterFirst = File(dir, "migration/before-import.json").readBytes()
+
+        // 1. Both theme and touchpad write succeed, then DB transaction fails -> restores empty touchpad set and theme.
+        repo.afterImportPreferencesWriteForTest = { throw IllegalStateException("Simulated DB commit failure") }
+        val dbAbortError = runCatching {
+            repo.importBackupWithResult(
+                backup = RemoteBackup(remotes = listOf(remote.copy(id = "fail_db_remote", name = "Fail DB"))),
+                choices = emptyMap(),
+                preferences = PortablePreferences(
+                    dynamicColors = true,
+                    touchpadEnabledRemoteIds = setOf(firstRemote.id)
+                )
+            )
+        }.exceptionOrNull()
+        repo.afterImportPreferencesWriteForTest = null
+        assertNotNull(dbAbortError)
+        assertNull(repo.getRemote("fail_db_remote"))
+        assertFalse(prefs.values.containsKey("use_dynamic_color"))
+        assertEquals(true, prefs.values["pure_black_background"])
+        assertEquals(emptySet<String>(), prefs.touchpadIds())
+        assertEquals(emptySet<String>(), touchpadState.enabledRemoteIds.value)
+        assertEquals(firstStatus, repo.undoImportStatus.value)
+        assertArrayEquals(snapshotAfterFirst, File(dir, "migration/before-import.json").readBytes())
+
+        // 2. Theme commits, touchpad commit returns false -> theme rolls back (absent key stays absent).
+        prefs.failNextCommitFor("rimoat_touchpad_prefs")
+        assertTrue(
+            runCatching {
+                repo.importBackupWithResult(
+                    backup = RemoteBackup(remotes = listOf(remote.copy(id = "fail_tp_commit", name = "Fail TP"))),
+                    choices = emptyMap(),
+                    preferences = PortablePreferences(
+                        dynamicColors = true,
+                        pureBlack = false,
+                        touchpadEnabledRemoteIds = setOf(firstRemote.id)
+                    )
+                )
+            }.isFailure
+        )
+        assertNull(repo.getRemote("fail_tp_commit"))
+        assertFalse(prefs.values.containsKey("use_dynamic_color"))
+        assertEquals(true, prefs.values["pure_black_background"])
+        assertEquals(emptySet<String>(), prefs.touchpadIds())
+        assertEquals(emptySet<String>(), touchpadState.enabledRemoteIds.value)
+        assertEquals(firstStatus, repo.undoImportStatus.value)
+        assertArrayEquals(snapshotAfterFirst, File(dir, "migration/before-import.json").readBytes())
+
+        // 3. Undo write fails on touchpad store (and after preferences write), keeping state intact and allowing retry.
+        repo.importBackupWithResult(
+            backup = RemoteBackup(remotes = listOf(remote.copy(id = "undo_tp_added", name = "Undo TP Added"))),
+            choices = emptyMap(),
+            preferences = PortablePreferences(
+                dynamicColors = true,
+                touchpadEnabledRemoteIds = setOf(secondRemote.id)
+            )
+        )
+        val rowsBeforeUndo = snapshotRemoteRows(repo)
+        val metaBeforeUndo = snapshotMetaRows(repo)
+        val snapshotBeforeUndo = File(dir, "migration/before-import.json").readBytes()
+
+        prefs.failNextCommitFor("rimoat_touchpad_prefs")
+        assertTrue(runCatching { repo.undoLastImport() }.isFailure)
+        assertEquals(rowsBeforeUndo, snapshotRemoteRows(repo))
+        assertEquals(metaBeforeUndo, snapshotMetaRows(repo))
+        assertArrayEquals(snapshotBeforeUndo, File(dir, "migration/before-import.json").readBytes())
+        assertEquals(true, prefs.values["use_dynamic_color"])
+        assertEquals(setOf(secondRemote.id), prefs.touchpadIds())
+        assertEquals(setOf(secondRemote.id), touchpadState.enabledRemoteIds.value)
+        assertTrue(repo.undoImportStatus.value is BackupImportUndoStatus.Available)
+
+        repo.afterUndoPreferencesWriteForTest = { throw IllegalStateException("Simulated undo DB commit failure") }
+        assertTrue(runCatching { repo.undoLastImport() }.isFailure)
+        repo.afterUndoPreferencesWriteForTest = null
+        assertEquals(rowsBeforeUndo, snapshotRemoteRows(repo))
+        assertEquals(metaBeforeUndo, snapshotMetaRows(repo))
+        assertEquals(true, prefs.values["use_dynamic_color"])
+        assertEquals(setOf(secondRemote.id), prefs.touchpadIds())
+        assertEquals(setOf(secondRemote.id), touchpadState.enabledRemoteIds.value)
+        assertTrue(repo.undoImportStatus.value is BackupImportUndoStatus.Available)
+
+        // Retry succeeds and restores empty touchpad set and theme.
+        val retryResult = repo.undoLastImport()
+        assertEquals(1, retryResult.addedRemotesRemoved)
+        assertTrue(retryResult.preferencesRestored)
+        assertEquals(
+            setOf(UndoPreferenceField.DYNAMIC_COLORS, UndoPreferenceField.TOUCHPAD_ENABLED_REMOTE_IDS),
+            retryResult.restoredPreferenceFields.toSet()
+        )
+        assertEquals(false, prefs.values["use_dynamic_color"])
+        assertEquals(emptySet<String>(), prefs.touchpadIds())
+        assertEquals(emptySet<String>(), touchpadState.enabledRemoteIds.value)
+        assertEquals(BackupImportUndoStatus.None, repo.undoImportStatus.value)
+    }
+
+    @Test fun legacyUndoSnapshotsWithoutTouchpadFlagRemainReadableAndCorruptOnesAreBlocked() = storage { repo, dir, prefs ->
+        val app = RuntimeEnvironment.getApplication()
+        val touchpadState = RemoteTouchpadPreferences.get(app)
+        repo.saveRemote(remote)
+        val saved = checkNotNull(repo.getRemote(remote.id))
+        val snapshotFile = File(dir, "migration/before-import.json").apply { parentFile!!.mkdirs() }
+        val db = repo.openDatabaseForTest()
+
+        // 1. Old snapshot omitting touchpadPreferencesChanged, with theme-only changes.
+        val legacyThemeTxId = "legacy-theme-only-tx"
+        val legacyThemeJson = """
+            {
+              "format": "rimoat.backup",
+              "version": 2,
+              "exportedAt": 1700000000000,
+              "remotes": [],
+              "rooms": [],
+              "undoRecord": {
+                "schemaVersion": 1,
+                "transactionId": "$legacyThemeTxId",
+                "committedAt": 1700000000000,
+                "previousPreferences": {"dynamicColors": false},
+                "appliedPreferences": {"dynamicColors": true}
+              }
+            }
+        """.trimIndent()
+        prefs.values["use_dynamic_color"] = true
+        prefs.setTouchpadIds(setOf(saved.id))
+        touchpadState.syncEnabledRemoteIds(setOf(saved.id))
+        snapshotFile.writeText(legacyThemeJson)
+        db.storageMetaDao().put(org.qinyan.rimoat.data.db.StorageMetaEntity(LAST_IMPORT_UNDO_META_KEY, legacyThemeTxId))
+        val themePreview = repo.prepareUndoLastImport() as BackupImportUndoPreview.Ready
+        assertTrue(themePreview.canCommit)
+        assertEquals(listOf(UndoPreferenceField.DYNAMIC_COLORS), themePreview.restoredPreferenceFields)
+        repo.undoLastImport(themePreview)
+        assertEquals(false, prefs.values["use_dynamic_color"])
+        assertEquals(setOf(saved.id), prefs.touchpadIds())
+
+        // 2. Old snapshot omitting touchpadPreferencesChanged, where appliedPreferences recorded non-empty touchpad IDs.
+        val legacyTouchpadTxId = "legacy-touchpad-tx"
+        val legacyTouchpadJson = """
+            {
+              "format": "rimoat.backup",
+              "version": 2,
+              "exportedAt": 1700000000001,
+              "remotes": [],
+              "rooms": [],
+              "undoRecord": {
+                "schemaVersion": 1,
+                "transactionId": "$legacyTouchpadTxId",
+                "committedAt": 1700000000001,
+                "previousPreferences": {"touchpadEnabledRemoteIds": []},
+                "appliedPreferences": {"touchpadEnabledRemoteIds": ["${saved.id}"]}
+              }
+            }
+        """.trimIndent()
+        snapshotFile.writeText(legacyTouchpadJson)
+        db.storageMetaDao().put(org.qinyan.rimoat.data.db.StorageMetaEntity(LAST_IMPORT_UNDO_META_KEY, legacyTouchpadTxId))
+        val tpPreview = repo.prepareUndoLastImport() as BackupImportUndoPreview.Ready
+        assertTrue(tpPreview.canCommit)
+        assertEquals(listOf(UndoPreferenceField.TOUCHPAD_ENABLED_REMOTE_IDS), tpPreview.restoredPreferenceFields)
+        repo.undoLastImport(tpPreview)
+        assertEquals(emptySet<String>(), prefs.touchpadIds())
+        assertEquals(emptySet<String>(), touchpadState.enabledRemoteIds.value)
+
+        // 3. Corrupted snapshot where touchpadPreferencesChanged=true but prev == applied is rejected.
+        val corruptJson = """
+            {
+              "format": "rimoat.backup",
+              "version": 2,
+              "exportedAt": 1700000000002,
+              "remotes": [],
+              "rooms": [],
+              "undoRecord": {
+                "schemaVersion": 1,
+                "transactionId": "corrupt-tp-tx",
+                "committedAt": 1700000000002,
+                "previousPreferences": {"touchpadEnabledRemoteIds": ["${saved.id}"]},
+                "appliedPreferences": {"touchpadEnabledRemoteIds": ["${saved.id}"]},
+                "touchpadPreferencesChanged": true
+              }
+            }
+        """.trimIndent()
+        snapshotFile.writeText(corruptJson)
+        assertTrue(repo.prepareUndoLastImport() is BackupImportUndoPreview.Corrupted)
+    }
+
+    @Test fun touchpadPartialWriteWithFailingThemeRollbackPreservesPrimaryAndSuppressedExceptions() = runBlocking {
+        val dir = Files.createTempDirectory("rimoat-tp-suppressed-").toFile()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val prefs = MemoryPreferences()
+        val app = RuntimeEnvironment.getApplication()
+        val touchpadState = RemoteTouchpadPreferences.get(app)
+        touchpadState.syncEnabledRemoteIds(emptySet())
+        prefs.values["pure_black_background"] = true
+        prefs.setTouchpadIds(emptySet())
+
+        val primaryError = IllegalStateException("Touchpad store I/O error")
+        val rollbackError = IllegalStateException("Theme rollback I/O error")
+        prefs.throwOnNextCommitFor("rimoat_touchpad_prefs", primaryError)
+        var themeCommits = 0
+        val faultContext = object : ContextWrapper(app) {
+            override fun getFilesDir() = dir
+            override fun getSharedPreferences(name: String, mode: Int): SharedPreferences {
+                val base = prefs.storeFor(name)
+                if (name != "rimoat_theme_prefs") return base
+                return Proxy.newProxyInstance(
+                    SharedPreferences::class.java.classLoader,
+                    arrayOf(SharedPreferences::class.java)
+                ) { _, method, args ->
+                    if (method.name == "edit") {
+                        val realEditor = base.edit()
+                        Proxy.newProxyInstance(
+                            SharedPreferences.Editor::class.java.classLoader,
+                            arrayOf(SharedPreferences.Editor::class.java)
+                        ) { _, editMethod, editArgs ->
+                            if (editMethod.name == "commit") {
+                                themeCommits++
+                                if (themeCommits == 2) throw rollbackError
+                                realEditor.commit()
+                            } else {
+                                editMethod.invoke(realEditor, *(editArgs ?: emptyArray()))
+                            }
+                        }
+                    } else {
+                        method.invoke(base, *(args ?: emptyArray()))
+                    }
+                } as SharedPreferences
+            }
+        }
+        val faultRepo = RemoteRepository(faultContext, scope)
+        try {
+            faultRepo.awaitLoaded()
+            val target = remote.copy(id = "suppressed_target", name = "Suppressed Target")
+            val thrown = runCatching {
+                faultRepo.importBackupWithResult(
+                    backup = RemoteBackup(remotes = listOf(target)),
+                    choices = emptyMap(),
+                    preferences = PortablePreferences(
+                        pureBlack = false,
+                        touchpadEnabledRemoteIds = setOf(target.id)
+                    )
+                )
+            }.exceptionOrNull()
+            assertNotNull(thrown)
+            val rootError = if (thrown === primaryError) thrown else thrown?.cause ?: thrown
+            assertSame(primaryError, rootError)
+            val allSuppressed = thrown!!.suppressed.toList() + rootError!!.suppressed.toList()
+            assertTrue(
+                "thrown=$thrown cause=${thrown.cause} thrownSup=${thrown.suppressed.toList()} rootSup=${rootError.suppressed.toList()} themeCommits=$themeCommits",
+                allSuppressed.any { it === rollbackError }
+            )
+            assertEquals(2, themeCommits)
+            assertNull(faultRepo.getRemote(target.id))
+            assertEquals(emptySet<String>(), prefs.touchpadIds())
+            assertEquals(emptySet<String>(), touchpadState.enabledRemoteIds.value)
+        } finally {
+            scope.coroutineContext[Job]!!.cancelAndJoin()
+            faultRepo.close()
+            dir.deleteRecursively()
+        }
     }
 }

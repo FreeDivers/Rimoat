@@ -36,6 +36,7 @@
     <string name="backup_undo_pref_pure_black">純黑背景</string>
     <string name="backup_undo_pref_volume_key_mapping">音量鍵對應</string>
     <string name="backup_undo_pref_home_card_subtitle">首頁卡片副標題</string>
+    <string name="backup_undo_pref_touchpad_enabled">手勢觸控板</string>
     <string name="backup_undo_nothing_safe">上次匯入的內容後來都改過或刪掉了，沒有需要撤回的項目。</string>
     <string name="backup_undo_legacy_unscoped_title">舊復原紀錄不支援自動撤回</string>
     <string name="backup_undo_legacy_unscoped_body">這份舊復原紀錄沒記下當時具體匯入了哪些項（共含 %1$d 個遙控器、%2$d 個房間），為防誤刪後來添的遙控器，已停下自動撤回。</string>

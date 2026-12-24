@@ -488,19 +488,52 @@ class RemoteBackupRegressionTest {
             arrayOf(SharedPreferences::class.java)
         ) { _, method, args ->
             when (method.name) {
+                "contains" -> values.containsKey(args!![0] as String)
                 "getBoolean" -> values[args!![0] as String] as? Boolean ?: args[1]
                 "getString" -> values[args!![0] as String] as? String ?: args[1]
+                "getStringSet" -> {
+                    @Suppress("UNCHECKED_CAST")
+                    (values[args!![0] as String] as? Set<String>)?.let { LinkedHashSet(it) } ?: args[1]
+                }
                 "edit" -> {
                     val writes = mutableMapOf<String, Any?>()
+                    val removals = mutableSetOf<String>()
                     lateinit var editor: SharedPreferences.Editor
                     editor = Proxy.newProxyInstance(
                         SharedPreferences.Editor::class.java.classLoader,
                         arrayOf(SharedPreferences.Editor::class.java)
                     ) { _, editMethod, editArgs ->
                         when (editMethod.name) {
-                            "putBoolean" -> { writes[editArgs!![0] as String] = editArgs[1] as Boolean; editor }
-                            "putString" -> { writes[editArgs!![0] as String] = editArgs[1] as String?; editor }
-                            "commit" -> { values.putAll(writes); true }
+                            "putBoolean" -> {
+                                val key = editArgs!![0] as String
+                                removals.remove(key)
+                                writes[key] = editArgs[1] as Boolean
+                                editor
+                            }
+                            "putString" -> {
+                                val key = editArgs!![0] as String
+                                removals.remove(key)
+                                writes[key] = editArgs[1] as String?
+                                editor
+                            }
+                            "putStringSet" -> {
+                                @Suppress("UNCHECKED_CAST")
+                                val key = editArgs!![0] as String
+                                removals.remove(key)
+                                writes[key] = (editArgs[1] as? Set<String>)?.let { LinkedHashSet(it) }
+                                editor
+                            }
+                            "remove" -> {
+                                val key = editArgs!![0] as String
+                                writes.remove(key)
+                                removals.add(key)
+                                editor
+                            }
+                            "commit" -> {
+                                removals.forEach(values::remove)
+                                values.putAll(writes)
+                                true
+                            }
                             else -> error(editMethod.name)
                         }
                     } as SharedPreferences.Editor

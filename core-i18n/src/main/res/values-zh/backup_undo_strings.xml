@@ -36,6 +36,7 @@
     <string name="backup_undo_pref_pure_black">纯黑背景</string>
     <string name="backup_undo_pref_volume_key_mapping">音量键映射</string>
     <string name="backup_undo_pref_home_card_subtitle">首页卡片副标题</string>
+    <string name="backup_undo_pref_touchpad_enabled">手势触控板</string>
     <string name="backup_undo_nothing_safe">上次导入的内容后来都改过或删掉了，没有需要撤回的项目。</string>
     <string name="backup_undo_legacy_unscoped_title">旧恢复记录不支持自动撤销</string>
     <string name="backup_undo_legacy_unscoped_body">这份旧恢复记录没记下当时具体导入了哪些项（共含 %1$d 个遥控器、%2$d 个房间），为防误删后来添的遥控器，已停下自动撤销。</string>

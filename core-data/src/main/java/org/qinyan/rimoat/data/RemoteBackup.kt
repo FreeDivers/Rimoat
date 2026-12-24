@@ -107,7 +107,8 @@ internal enum class PlannedImportAction { ADD, COPY, OVERWRITE }
 
 internal data class MaterializedImportItem(
     val profile: RemoteProfile,
-    val action: PlannedImportAction
+    val action: PlannedImportAction,
+    val sourceId: String = profile.id
 )
 
 /** Preview and persistence share decisions. Only a write allocates IDs or localizes copy names. */
@@ -140,11 +141,14 @@ internal class BackupImportPlan(
         copied = steps.count { it.second == Action.COPY }
     )
 
+    fun keptSourceIds(): Set<String> =
+        steps.filter { it.second == Action.KEEP }.mapTo(HashSet()) { it.first.id }
+
     fun materializeDetailed(): List<MaterializedImportItem> = steps.mapNotNull { (profile, action) ->
         when (action) {
             Action.KEEP -> null
-            Action.ADD -> MaterializedImportItem(profile, PlannedImportAction.ADD)
-            Action.OVERWRITE -> MaterializedImportItem(profile, PlannedImportAction.OVERWRITE)
+            Action.ADD -> MaterializedImportItem(profile, PlannedImportAction.ADD, sourceId = profile.id)
+            Action.OVERWRITE -> MaterializedImportItem(profile, PlannedImportAction.OVERWRITE, sourceId = profile.id)
             Action.COPY -> {
                 val suffix = AppStrings.get(R.string.msg_copy_suffix)
                 val limit = if (copyAll) minOf(95, 100 - suffix.length) else 100 - suffix.length
@@ -153,7 +157,7 @@ internal class BackupImportPlan(
                     name = profile.name.take(limit) + suffix,
                     lastUsedAt = 0
                 )
-                MaterializedImportItem(copied, PlannedImportAction.COPY)
+                MaterializedImportItem(copied, PlannedImportAction.COPY, sourceId = profile.id)
             }
         }
     }
@@ -161,24 +165,36 @@ internal class BackupImportPlan(
     fun materialize(): List<RemoteProfile> = materializeDetailed().map { it.profile }
 }
 
+internal data class PortablePreferenceDiff(
+    val previous: PortablePreferences,
+    val applied: PortablePreferences,
+    val appliedPatch: PortablePreferencePatch,
+    val touchpadChanged: Boolean
+)
+
 /**
- * Computes only the preference fields that actually differ from [current], returning
- * `(previousValues, appliedValues)` with matching non-null fields, or `null to null` if unchanged.
+ * Computes only the preference fields that actually differ from [current].
+ * Incoming non-empty touchpad IDs are merged with [current] rather than replacing local bindings.
  */
 internal fun diffPortablePreferences(
     current: PortablePreferences,
     selected: PortablePreferences?
-): Pair<PortablePreferences?, PortablePreferences?> {
-    if (selected == null || !selected.hasAny()) return null to null
+): PortablePreferenceDiff? {
+    if (selected == null || !selected.hasAny()) return null
     val dynamicChanged = selected.dynamicColors != null && selected.dynamicColors != current.dynamicColors
     val pureBlackChanged = selected.pureBlack != null && selected.pureBlack != current.pureBlack
     val volumeChanged = selected.volumeKeyMapping != null && selected.volumeKeyMapping != current.volumeKeyMapping
     val subtitleChanged = selected.homeCardSubtitleMode != null &&
         selected.homeCardSubtitleMode != current.homeCardSubtitleMode
+    val mergedTouchpad = if (selected.touchpadEnabledRemoteIds.isNotEmpty()) {
+        (current.touchpadEnabledRemoteIds + selected.touchpadEnabledRemoteIds).toSet()
+    } else {
+        current.touchpadEnabledRemoteIds
+    }
     val touchpadChanged = selected.touchpadEnabledRemoteIds.isNotEmpty() &&
-        selected.touchpadEnabledRemoteIds != current.touchpadEnabledRemoteIds
+        mergedTouchpad != current.touchpadEnabledRemoteIds
     if (!dynamicChanged && !pureBlackChanged && !volumeChanged && !subtitleChanged && !touchpadChanged) {
-        return null to null
+        return null
     }
     val previous = PortablePreferences(
         dynamicColors = if (dynamicChanged) current.dynamicColors else null,
@@ -192,9 +208,21 @@ internal fun diffPortablePreferences(
         pureBlack = if (pureBlackChanged) selected.pureBlack else null,
         volumeKeyMapping = if (volumeChanged) selected.volumeKeyMapping else null,
         homeCardSubtitleMode = if (subtitleChanged) selected.homeCardSubtitleMode else null,
-        touchpadEnabledRemoteIds = if (touchpadChanged) selected.touchpadEnabledRemoteIds else emptySet()
+        touchpadEnabledRemoteIds = if (touchpadChanged) mergedTouchpad else emptySet()
     )
-    return previous to applied
+    val appliedPatch = PortablePreferencePatch(
+        dynamicColors = if (dynamicChanged) selected.dynamicColors else null,
+        pureBlack = if (pureBlackChanged) selected.pureBlack else null,
+        volumeKeyMapping = if (volumeChanged) selected.volumeKeyMapping else null,
+        homeCardSubtitleMode = if (subtitleChanged) selected.homeCardSubtitleMode else null,
+        touchpadEnabledRemoteIds = if (touchpadChanged) mergedTouchpad else null
+    )
+    return PortablePreferenceDiff(
+        previous = previous,
+        applied = applied,
+        appliedPatch = appliedPatch,
+        touchpadChanged = touchpadChanged
+    )
 }
 
 @Serializable
@@ -228,13 +256,20 @@ data class BackupImportUndoRecord(
     val addedRooms: List<String> = emptyList(),
     val previousPreferences: PortablePreferences? = null,
     val appliedPreferences: PortablePreferences? = null,
-    val keptCount: Int = 0
+    val keptCount: Int = 0,
+    val touchpadPreferencesChanged: Boolean = false
 ) {
+    fun includesTouchpadPreferences(): Boolean =
+        touchpadPreferencesChanged || appliedPreferences?.touchpadEnabledRemoteIds?.isNotEmpty() == true
+
+    fun hasPreferenceChanges(): Boolean =
+        touchpadPreferencesChanged || appliedPreferences?.hasAny() == true
+
     fun hasRecordedChanges(): Boolean =
         overwrittenRemotes.isNotEmpty() ||
             addedRemotes.isNotEmpty() ||
             addedRooms.isNotEmpty() ||
-            appliedPreferences?.hasAny() == true
+            hasPreferenceChanges()
 
     companion object {
         const val CURRENT_SCHEMA_VERSION = 1
@@ -267,7 +302,8 @@ enum class UndoPreferenceField {
     DYNAMIC_COLORS,
     PURE_BLACK,
     VOLUME_KEY_MAPPING,
-    HOME_CARD_SUBTITLE_MODE
+    HOME_CARD_SUBTITLE_MODE,
+    TOUCHPAD_ENABLED_REMOTE_IDS
 }
 
 enum class BackupImportUndoConflictKind {
@@ -341,6 +377,7 @@ sealed interface BackupImportUndoPreview {
             get() = remotesToRestore.isNotEmpty() ||
                 remotesToRemove.isNotEmpty() ||
                 roomsToRemove.isNotEmpty() ||
+                restoredPreferenceFields.isNotEmpty() ||
                 preferencesToRestore?.hasAny() == true
 
         fun matchesActionScope(other: Ready): Boolean =
@@ -349,7 +386,20 @@ sealed interface BackupImportUndoPreview {
                 remotesToRemove.map { it.id }.toSet() == other.remotesToRemove.map { it.id }.toSet() &&
                 roomsToRemove.toSet() == other.roomsToRemove.toSet() &&
                 preferencesToRestore == other.preferencesToRestore &&
+                restoredPreferenceFields.toSet() == other.restoredPreferenceFields.toSet() &&
                 expectedCommittedFingerprints == other.expectedCommittedFingerprints
+
+        internal fun toRestorePreferencePatch(): PortablePreferencePatch? {
+            val prefs = preferencesToRestore ?: return null
+            val includeTouchpad = UndoPreferenceField.TOUCHPAD_ENABLED_REMOTE_IDS in restoredPreferenceFields
+            return PortablePreferencePatch(
+                dynamicColors = prefs.dynamicColors,
+                pureBlack = prefs.pureBlack,
+                volumeKeyMapping = prefs.volumeKeyMapping,
+                homeCardSubtitleMode = prefs.homeCardSubtitleMode,
+                touchpadEnabledRemoteIds = if (includeTouchpad) prefs.touchpadEnabledRemoteIds else null
+            ).takeIf { it.hasAny() }
+        }
     }
 }
 
@@ -489,6 +539,7 @@ object RemoteBackupCodec {
     const val MAX_WIDGET_BINDINGS = 200
     private const val MAX_WIDGET_SHORTCUTS = 12
     private val REMOTE_ID_PATTERN = Regex("[A-Za-z0-9_-]{1,128}")
+    internal fun isValidRemoteId(id: String): Boolean = id.matches(REMOTE_ID_PATTERN)
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; prettyPrint = true }
     private val snapshotJson = Json(json) { prettyPrint = false }
     fun encode(profiles: List<RemoteProfile>): String = encode(RemoteBackup(remotes = profiles))
@@ -619,9 +670,10 @@ object RemoteBackupCodec {
 
         val prevPrefs = record.previousPreferences
         val appliedPrefs = record.appliedPreferences
-        if (prevPrefs != null || appliedPrefs != null) {
+        val includesTouchpad = record.includesTouchpadPreferences()
+        if (prevPrefs != null || appliedPrefs != null || record.touchpadPreferencesChanged) {
             requireUiText(
-                prevPrefs != null && appliedPrefs != null && appliedPrefs.hasAny(),
+                prevPrefs != null && appliedPrefs != null && record.hasPreferenceChanges(),
                 R.string.backup_undo_snapshot_corrupted
             )
             val prev = checkNotNull(prevPrefs)
@@ -634,7 +686,14 @@ object RemoteBackupCodec {
                     (prev.volumeKeyMapping != null) == (applied.volumeKeyMapping != null) &&
                     (prev.volumeKeyMapping == null || prev.volumeKeyMapping != applied.volumeKeyMapping) &&
                     (prev.homeCardSubtitleMode != null) == (applied.homeCardSubtitleMode != null) &&
-                    (prev.homeCardSubtitleMode == null || prev.homeCardSubtitleMode != applied.homeCardSubtitleMode),
+                    (prev.homeCardSubtitleMode == null || prev.homeCardSubtitleMode != applied.homeCardSubtitleMode) &&
+                    if (includesTouchpad) {
+                        prev.touchpadEnabledRemoteIds != applied.touchpadEnabledRemoteIds &&
+                            prev.touchpadEnabledRemoteIds.all(::isValidRemoteId) &&
+                            applied.touchpadEnabledRemoteIds.all(::isValidRemoteId)
+                    } else {
+                        prev.touchpadEnabledRemoteIds.isEmpty() && applied.touchpadEnabledRemoteIds.isEmpty()
+                    },
                 R.string.backup_undo_snapshot_corrupted
             )
         }

@@ -1,12 +1,67 @@
 package org.qinyan.rimoat.data
 
 import android.content.Context
+import android.content.SharedPreferences
+import org.qinyan.rimoat.i18n.AppStrings
+import org.qinyan.rimoat.i18n.R
+
+/** Explicit three-state internal update: null leaves a field untouched, emptySet clears touchpad IDs. */
+internal data class PortablePreferencePatch(
+    val dynamicColors: Boolean? = null,
+    val pureBlack: Boolean? = null,
+    val volumeKeyMapping: Boolean? = null,
+    val homeCardSubtitleMode: HomeCardSubtitleMode? = null,
+    val touchpadEnabledRemoteIds: Set<String>? = null
+) {
+    val hasThemeWrites: Boolean
+        get() = dynamicColors != null ||
+            pureBlack != null ||
+            volumeKeyMapping != null ||
+            homeCardSubtitleMode != null
+
+    val hasTouchpadWrite: Boolean
+        get() = touchpadEnabledRemoteIds != null
+
+    fun hasAny(): Boolean = hasThemeWrites || hasTouchpadWrite
+}
+
+internal data class ThemePreferenceSnapshot(
+    val trackDynamicColors: Boolean = false,
+    val hasDynamicColors: Boolean = false,
+    val dynamicColors: Boolean = false,
+    val trackPureBlack: Boolean = false,
+    val hasPureBlack: Boolean = false,
+    val pureBlack: Boolean = false,
+    val trackVolumeKeyMapping: Boolean = false,
+    val hasVolumeKeyMapping: Boolean = false,
+    val volumeKeyMapping: Boolean = false,
+    val trackHomeCardSubtitleMode: Boolean = false,
+    val hasHomeCardSubtitleMode: Boolean = false,
+    val homeCardSubtitleMode: String? = null
+)
+
+internal data class TouchpadPreferenceSnapshot(
+    val existed: Boolean,
+    val remoteIds: Set<String>
+)
+
+internal class AppliedPreferenceUndo {
+    var themeCommitted: Boolean = false
+    var themeSnapshot: ThemePreferenceSnapshot? = null
+    var touchpadCommitted: Boolean = false
+    var touchpadSnapshot: TouchpadPreferenceSnapshot? = null
+    var rollbackAttempted: Boolean = false
+}
 
 /** Explicit allow-list. Never enumerate or copy Android or hardware preferences. */
 @androidx.annotation.VisibleForTesting
 object PortablePreferenceStore {
     private const val THEME_PREFS_NAME = "rimoat_theme_prefs"
     private const val TOUCHPAD_PREFS_NAME = "rimoat_touchpad_prefs"
+    private const val KEY_DYNAMIC_COLOR = "use_dynamic_color"
+    private const val KEY_PURE_BLACK = "pure_black_background"
+    private const val KEY_VOLUME_KEY_MAPPING = "volume_key_mapping"
+    private const val KEY_HOME_CARD_SUBTITLE = "home_card_subtitle_mode"
     private const val KEY_TOUCHPAD_ENABLED_IDS = "touchpad_enabled_remote_ids"
 
     private fun prefs(context: Context) = context.getSharedPreferences(THEME_PREFS_NAME, Context.MODE_PRIVATE)
@@ -22,33 +77,175 @@ object PortablePreferenceStore {
                 ?: emptySet()
         }.getOrDefault(emptySet())
         return PortablePreferences(
-            dynamicColors = theme.getBoolean("use_dynamic_color", false),
-            pureBlack = theme.getBoolean("pure_black_background", false),
-            volumeKeyMapping = theme.getBoolean("volume_key_mapping", false),
-            homeCardSubtitleMode = HomeCardSubtitleMode.fromPreference(theme.getString("home_card_subtitle_mode", null)),
+            dynamicColors = theme.getBoolean(KEY_DYNAMIC_COLOR, false),
+            pureBlack = theme.getBoolean(KEY_PURE_BLACK, false),
+            volumeKeyMapping = theme.getBoolean(KEY_VOLUME_KEY_MAPPING, false),
+            homeCardSubtitleMode = HomeCardSubtitleMode.fromPreference(theme.getString(KEY_HOME_CARD_SUBTITLE, null)),
             touchpadEnabledRemoteIds = touchpadIds
         )
     }
 
+    /**
+     * Writes portable preferences while treating an empty [PortablePreferences.touchpadEnabledRemoteIds]
+     * as untouched so callers updating theme fields never wipe existing touchpad bindings.
+     * Use [applyPatch] when an explicit clear or rollback to an empty set is required.
+     */
     fun write(context: Context, values: PortablePreferences) {
-        val hasThemeWrites = values.dynamicColors != null ||
-            values.pureBlack != null ||
-            values.volumeKeyMapping != null ||
-            values.homeCardSubtitleMode != null
-        if (hasThemeWrites) {
-            val editor = prefs(context).edit()
-            values.dynamicColors?.let { editor.putBoolean("use_dynamic_color", it) }
-            values.pureBlack?.let { editor.putBoolean("pure_black_background", it) }
-            values.volumeKeyMapping?.let { editor.putBoolean("volume_key_mapping", it) }
-            values.homeCardSubtitleMode?.let { editor.putString("home_card_subtitle_mode", it.name) }
-            check(editor.commit()) { org.qinyan.rimoat.i18n.AppStrings.get(org.qinyan.rimoat.i18n.R.string.migration_preferences_failed) }
+        val patch = PortablePreferencePatch(
+            dynamicColors = values.dynamicColors,
+            pureBlack = values.pureBlack,
+            volumeKeyMapping = values.volumeKeyMapping,
+            homeCardSubtitleMode = values.homeCardSubtitleMode,
+            touchpadEnabledRemoteIds = values.touchpadEnabledRemoteIds.takeIf { it.isNotEmpty() }
+        )
+        applyPatch(context, patch)
+    }
+
+    internal fun applyPatch(
+        context: Context,
+        patch: PortablePreferencePatch,
+        undo: AppliedPreferenceUndo = AppliedPreferenceUndo()
+    ) {
+        if (!patch.hasAny()) return
+        try {
+            if (patch.hasThemeWrites) {
+                val theme = prefs(context)
+                undo.themeSnapshot = snapshotTheme(theme, patch)
+                val editor = theme.edit()
+                patch.dynamicColors?.let { editor.putBoolean(KEY_DYNAMIC_COLOR, it) }
+                patch.pureBlack?.let { editor.putBoolean(KEY_PURE_BLACK, it) }
+                patch.volumeKeyMapping?.let { editor.putBoolean(KEY_VOLUME_KEY_MAPPING, it) }
+                patch.homeCardSubtitleMode?.let { editor.putString(KEY_HOME_CARD_SUBTITLE, it.name) }
+                check(editor.commit()) { AppStrings.get(R.string.migration_preferences_failed) }
+                undo.themeCommitted = true
+            }
+            if (patch.hasTouchpadWrite) {
+                val touchpad = touchpadPrefs(context)
+                undo.touchpadSnapshot = snapshotTouchpad(touchpad)
+                val cleaned = checkNotNull(patch.touchpadEnabledRemoteIds)
+                    .filterTo(linkedSetOf()) { it.isNotBlank() }
+                val editor = touchpad.edit()
+                editor.putStringSet(KEY_TOUCHPAD_ENABLED_IDS, LinkedHashSet(cleaned))
+                check(editor.commit()) { AppStrings.get(R.string.migration_preferences_failed) }
+                undo.touchpadCommitted = true
+                RemoteTouchpadPreferences.get(context).syncEnabledRemoteIds(cleaned)
+            }
+        } catch (e: Exception) {
+            rollbackBestEffort(context, undo, e)
+            throw e
         }
-        if (values.touchpadEnabledRemoteIds.isNotEmpty()) {
-            val cleaned = values.touchpadEnabledRemoteIds.filterTo(linkedSetOf()) { it.isNotBlank() }
-            val editor = touchpadPrefs(context).edit()
-            editor.putStringSet(KEY_TOUCHPAD_ENABLED_IDS, cleaned)
-            check(editor.commit()) { org.qinyan.rimoat.i18n.AppStrings.get(org.qinyan.rimoat.i18n.R.string.migration_preferences_failed) }
-            runCatching { RemoteTouchpadPreferences.get(context).replaceAll(cleaned) }
+    }
+
+    /**
+     * Best-effort rollback of every store committed under [undo], preserving [primaryError]
+     * and attaching any rollback failure as a suppressed exception.
+     */
+    internal fun rollbackBestEffort(
+        context: Context,
+        undo: AppliedPreferenceUndo,
+        primaryError: Throwable
+    ) {
+        if (undo.rollbackAttempted) return
+        if (!undo.touchpadCommitted && !undo.themeCommitted) return
+        undo.rollbackAttempted = true
+        val rootCause = generateSequence(primaryError) { it.cause }.last()
+        fun recordRollbackFailure(rollback: Exception) {
+            if (rollback !== primaryError) primaryError.addSuppressed(rollback)
+            if (rootCause !== primaryError && rollback !== rootCause) rootCause.addSuppressed(rollback)
+        }
+        if (undo.touchpadCommitted) {
+            val snapshot = undo.touchpadSnapshot
+            if (snapshot != null) {
+                try {
+                    val editor = touchpadPrefs(context).edit()
+                    if (snapshot.existed) {
+                        editor.putStringSet(KEY_TOUCHPAD_ENABLED_IDS, LinkedHashSet(snapshot.remoteIds))
+                    } else {
+                        editor.remove(KEY_TOUCHPAD_ENABLED_IDS)
+                    }
+                    check(editor.commit()) { AppStrings.get(R.string.migration_preferences_failed) }
+                    undo.touchpadCommitted = false
+                    RemoteTouchpadPreferences.get(context).syncEnabledRemoteIds(snapshot.remoteIds)
+                } catch (rollback: Exception) {
+                    recordRollbackFailure(rollback)
+                }
+            }
+        }
+        if (undo.themeCommitted) {
+            val snapshot = undo.themeSnapshot
+            if (snapshot != null) {
+                try {
+                    val editor = prefs(context).edit()
+                    if (snapshot.trackDynamicColors) {
+                        restoreThemeKey(editor, KEY_DYNAMIC_COLOR, snapshot.hasDynamicColors, snapshot.dynamicColors)
+                    }
+                    if (snapshot.trackPureBlack) {
+                        restoreThemeKey(editor, KEY_PURE_BLACK, snapshot.hasPureBlack, snapshot.pureBlack)
+                    }
+                    if (snapshot.trackVolumeKeyMapping) {
+                        restoreThemeKey(editor, KEY_VOLUME_KEY_MAPPING, snapshot.hasVolumeKeyMapping, snapshot.volumeKeyMapping)
+                    }
+                    if (snapshot.trackHomeCardSubtitleMode) {
+                        if (snapshot.hasHomeCardSubtitleMode) {
+                            editor.putString(KEY_HOME_CARD_SUBTITLE, snapshot.homeCardSubtitleMode)
+                        } else {
+                            editor.remove(KEY_HOME_CARD_SUBTITLE)
+                        }
+                    }
+                    check(editor.commit()) { AppStrings.get(R.string.migration_preferences_failed) }
+                    undo.themeCommitted = false
+                } catch (rollback: Exception) {
+                    recordRollbackFailure(rollback)
+                }
+            }
+        }
+    }
+
+    private fun snapshotTheme(theme: SharedPreferences, patch: PortablePreferencePatch): ThemePreferenceSnapshot {
+        val trackDynamic = patch.dynamicColors != null
+        val trackPureBlack = patch.pureBlack != null
+        val trackVolume = patch.volumeKeyMapping != null
+        val trackSubtitle = patch.homeCardSubtitleMode != null
+        val subtitleExists = trackSubtitle && theme.contains(KEY_HOME_CARD_SUBTITLE)
+        return ThemePreferenceSnapshot(
+            trackDynamicColors = trackDynamic,
+            hasDynamicColors = trackDynamic && theme.contains(KEY_DYNAMIC_COLOR),
+            dynamicColors = if (trackDynamic) theme.getBoolean(KEY_DYNAMIC_COLOR, false) else false,
+            trackPureBlack = trackPureBlack,
+            hasPureBlack = trackPureBlack && theme.contains(KEY_PURE_BLACK),
+            pureBlack = if (trackPureBlack) theme.getBoolean(KEY_PURE_BLACK, false) else false,
+            trackVolumeKeyMapping = trackVolume,
+            hasVolumeKeyMapping = trackVolume && theme.contains(KEY_VOLUME_KEY_MAPPING),
+            volumeKeyMapping = if (trackVolume) theme.getBoolean(KEY_VOLUME_KEY_MAPPING, false) else false,
+            trackHomeCardSubtitleMode = trackSubtitle,
+            hasHomeCardSubtitleMode = subtitleExists,
+            homeCardSubtitleMode = if (subtitleExists) theme.getString(KEY_HOME_CARD_SUBTITLE, null) else null
+        )
+    }
+
+    private fun snapshotTouchpad(touchpad: SharedPreferences): TouchpadPreferenceSnapshot {
+        val existed = touchpad.contains(KEY_TOUCHPAD_ENABLED_IDS)
+        val ids = if (existed) {
+            touchpad.getStringSet(KEY_TOUCHPAD_ENABLED_IDS, null)
+                ?.filterTo(linkedSetOf()) { it.isNotBlank() }
+                ?.toSet()
+                ?: emptySet()
+        } else {
+            emptySet()
+        }
+        return TouchpadPreferenceSnapshot(existed = existed, remoteIds = ids)
+    }
+
+    private fun restoreThemeKey(
+        editor: SharedPreferences.Editor,
+        key: String,
+        existed: Boolean,
+        previousValue: Boolean
+    ) {
+        if (existed) {
+            editor.putBoolean(key, previousValue)
+        } else {
+            editor.remove(key)
         }
     }
 }

@@ -65,7 +65,11 @@ class RemoteRepository(
     @VisibleForTesting
     var afterImportDbCommitForTest: (() -> Unit)? = null
     @VisibleForTesting
+    var afterImportPreferencesWriteForTest: (() -> Unit)? = null
+    @VisibleForTesting
     var afterUndoDbCommitForTest: (() -> Unit)? = null
+    @VisibleForTesting
+    var afterUndoPreferencesWriteForTest: (() -> Unit)? = null
     @VisibleForTesting
     var clockForTest: (() -> Long)? = null
 

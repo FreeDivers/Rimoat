@@ -48,6 +48,11 @@ class RemoteTouchpadPreferences private constructor(context: Context) {
         _enabledRemoteIds.value = updated
     }
 
+    /** Updates the in-memory StateFlow after an external synchronous commit or rollback. */
+    internal fun syncEnabledRemoteIds(remoteIds: Set<String>) {
+        _enabledRemoteIds.value = remoteIds.filterTo(linkedSetOf()) { it.isNotBlank() }.toSet()
+    }
+
     private fun readIds(): Set<String> =
         prefs.getStringSet(KEY_ENABLED_IDS, null)?.filterTo(linkedSetOf()) { it.isNotBlank() }?.toSet() ?: emptySet()
 

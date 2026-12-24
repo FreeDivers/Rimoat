@@ -36,6 +36,7 @@
     <string name="backup_undo_pref_pure_black">純黒の背景</string>
     <string name="backup_undo_pref_volume_key_mapping">音量キー割り当て</string>
     <string name="backup_undo_pref_home_card_subtitle">ホームカードのサブタイトル</string>
+    <string name="backup_undo_pref_touchpad_enabled">ジェスチャータッチパッド</string>
     <string name="backup_undo_nothing_safe">前回インポートした項目はすべて後から編集または削除されているため、取り消す項目はありません。</string>
     <string name="backup_undo_legacy_unscoped_title">旧形式の復元記録は自動取り消しできません</string>
     <string name="backup_undo_legacy_unscoped_body">この旧形式の復元記録には前回どの項目をインポートしたか記録されていないため（記録：リモコン %1$d 件、部屋 %2$d 件）、あとから追加したリモコンを誤って消さないよう自動取り消しを止めました。</string>

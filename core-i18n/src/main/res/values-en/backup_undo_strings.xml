@@ -41,6 +41,7 @@
     <string name="backup_undo_pref_pure_black">Pure black background</string>
     <string name="backup_undo_pref_volume_key_mapping">Volume key mapping</string>
     <string name="backup_undo_pref_home_card_subtitle">Home card subtitle</string>
+    <string name="backup_undo_pref_touchpad_enabled">Gesture touchpad</string>
     <string name="backup_undo_nothing_safe">Everything from the last import was later edited or removed, so there\'s nothing left to undo.</string>
     <string name="backup_undo_legacy_unscoped_title">Older recovery record can\'t undo automatically</string>
     <string name="backup_undo_legacy_unscoped_body">This older recovery record didn\'t note which exact items were imported (%1$d remotes, %2$d rooms recorded), so automatic undo was stopped to avoid removing remotes you added later.</string>

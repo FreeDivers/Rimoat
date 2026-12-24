@@ -23,14 +23,14 @@ internal suspend fun RimoatDatabase.commitBackupImport(
     planned: List<RemoteProfile>,
     existingIds: Set<String>,
     rooms: List<String>,
-    preferences: PortablePreferences?,
-    currentPreferences: PortablePreferences,
-    transactionId: String? = null
+    preferencePatch: PortablePreferencePatch?,
+    transactionId: String? = null,
+    afterPreferencesWriteForTest: (() -> Unit)? = null
 ): CommittedBackupImport {
     val roomsToInsert = (rooms + planned.map { it.room })
         .filter { it.isNotBlank() }
         .distinct()
-    var preferencesWritten = false
+    val appliedPrefsUndo = AppliedPreferenceUndo()
     try {
         return withTransaction {
             if (planned.isNotEmpty()) {
@@ -43,7 +43,7 @@ internal suspend fun RimoatDatabase.commitBackupImport(
                 upsertAllRemotesWithButtons(planned)
             }
             val addedRooms = roomDao().insertNewRoomsIfAbsent(roomsToInsert)
-            if (transactionId != null && (planned.isNotEmpty() || addedRooms.isNotEmpty() || preferences != null)) {
+            if (transactionId != null && (planned.isNotEmpty() || addedRooms.isNotEmpty() || preferencePatch != null)) {
                 storageMetaDao().put(
                     StorageMetaEntity(
                         key = LAST_IMPORT_UNDO_META_KEY,
@@ -52,20 +52,14 @@ internal suspend fun RimoatDatabase.commitBackupImport(
                 )
             }
             // Commit preferences as the final step so failure rolls back the Room transaction.
-            preferences?.let {
-                PortablePreferenceStore.write(context, it)
-                preferencesWritten = true
+            preferencePatch?.let {
+                PortablePreferenceStore.applyPatch(context, it, appliedPrefsUndo)
+                afterPreferencesWriteForTest?.invoke()
             }
             CommittedBackupImport(addedRooms = addedRooms)
         }
     } catch (e: Exception) {
-        if (preferencesWritten && preferences != null) {
-            try {
-                PortablePreferenceStore.write(context, currentPreferences)
-            } catch (rollback: Exception) {
-                e.addSuppressed(rollback)
-            }
-        }
+        PortablePreferenceStore.rollbackBestEffort(context, appliedPrefsUndo, e)
         throw e
     }
 }
@@ -77,14 +71,14 @@ internal suspend fun RimoatDatabase.commitBackupImport(
 internal suspend fun RimoatDatabase.commitBackupImportUndo(
     context: Context,
     plan: BackupImportUndoPreview.Ready,
-    currentPreferences: PortablePreferences
+    afterPreferencesWriteForTest: (() -> Unit)? = null
 ): List<String> {
     val restoredRooms = plan.remotesToRestore
         .map { it.room }
         .filter { it.isNotBlank() }
         .distinct()
-    val prefsToRestore = plan.preferencesToRestore?.takeIf { it.hasAny() }
-    var preferencesWritten = false
+    val preferencePatch = plan.toRestorePreferencePatch()
+    val appliedPrefsUndo = AppliedPreferenceUndo()
     try {
         return withTransaction {
             val storedTxId = storageMetaDao().getValue(LAST_IMPORT_UNDO_META_KEY)
@@ -144,20 +138,14 @@ internal suspend fun RimoatDatabase.commitBackupImportUndo(
             )
 
             // Restore preferences as the final step so any failure rolls back Room atomically.
-            if (prefsToRestore != null) {
-                PortablePreferenceStore.write(context, prefsToRestore)
-                preferencesWritten = true
+            preferencePatch?.let {
+                PortablePreferenceStore.applyPatch(context, it, appliedPrefsUndo)
+                afterPreferencesWriteForTest?.invoke()
             }
             removedRooms
         }
     } catch (e: Exception) {
-        if (preferencesWritten && prefsToRestore != null) {
-            try {
-                PortablePreferenceStore.write(context, currentPreferences)
-            } catch (rollback: Exception) {
-                e.addSuppressed(rollback)
-            }
-        }
+        PortablePreferenceStore.rollbackBestEffort(context, appliedPrefsUndo, e)
         throw e
     }
 }

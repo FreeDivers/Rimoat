@@ -1040,6 +1040,11 @@ class CoreDataFoundationTest {
         assertEquals(setOf(remote.id), RemoteTouchpadPreferences.get(app).enabledRemoteIds.value)
         assertEquals(true, readBack.dynamicColors)
 
+        // PortablePreferenceStore.write with empty touchpad set preserves existing touchpad bindings.
+        PortablePreferenceStore.write(app, PortablePreferences(pureBlack = true))
+        assertEquals(setOf(remote.id), PortablePreferenceStore.read(app).touchpadEnabledRemoteIds)
+        assertEquals(setOf(remote.id), RemoteTouchpadPreferences.get(app).enabledRemoteIds.value)
+
         // RemoteRepository.exportBackup carries both touchpad IDs and caller-supplied widget bindings.
         val repo = newRepository()
         repo.awaitLoaded()
