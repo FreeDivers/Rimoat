@@ -5,7 +5,7 @@ import androidx.compose.ui.unit.dp
 /** Shared geometry for circular keys, their labels, and the function grid budget. */
 object RemoteControlSizes {
     val RegularDiameter = 64.dp
-    val PowerDiameter = 72.dp
+    val PowerDiameter = RegularDiameter
     val LabelMinHeight = 0.dp
     val ColumnGap = 8.dp
     val RowGap = 12.dp

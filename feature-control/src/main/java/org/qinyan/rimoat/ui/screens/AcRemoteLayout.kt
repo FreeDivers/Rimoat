@@ -82,6 +82,7 @@ import org.qinyan.rimoat.ui.components.ExpressiveSelectableMenuItem
 import org.qinyan.rimoat.ui.components.LocalTimerNowMillis
 import org.qinyan.rimoat.ui.components.RemoteButtonVariant
 import org.qinyan.rimoat.ui.components.RemoteButtonView
+import org.qinyan.rimoat.ui.components.RemoteControlSizes
 import org.qinyan.rimoat.ui.components.RemoteFunctionGroups
 import org.qinyan.rimoat.ui.components.RemoteKeyCard
 import org.qinyan.rimoat.ui.components.SectionHeader
@@ -358,7 +359,7 @@ fun AcRemoteLayout(
                                 showSelectionEntry = false,
                                 isLearningMode = isLearningMode,
                                 variant = RemoteButtonVariant.POWER,
-                                diameter = 72.dp
+                                diameter = RemoteControlSizes.PowerDiameter
                             )
                         }
                     }
@@ -777,7 +778,7 @@ private fun StaticAcSceneHeroCard(
                         onUnavailable = onUnavailable,
                         onInspectInvalidButton = onInspectInvalidButton,
                         variant = RemoteButtonVariant.POWER,
-                        diameter = 72.dp
+                        diameter = RemoteControlSizes.PowerDiameter
                     )
                 }
             }

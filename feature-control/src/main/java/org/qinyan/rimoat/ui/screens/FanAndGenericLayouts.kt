@@ -37,6 +37,7 @@ import org.qinyan.rimoat.data.RemoteProfile
 import org.qinyan.rimoat.ui.components.DpadController
 import org.qinyan.rimoat.ui.components.RemoteButtonVariant
 import org.qinyan.rimoat.ui.components.RemoteButtonView
+import org.qinyan.rimoat.ui.components.RemoteControlSizes
 
 /**
  * Fan Appliance Layout: delegates to functional grouped layout while preserving compatibility signature.
@@ -134,7 +135,7 @@ fun LazyListScope.genericRemoteItems(
                         onInspectInvalidButton = onInspectInvalidButton,
                         isLearningMode = isLearningMode,
                         variant = RemoteButtonVariant.POWER,
-                        diameter = 72.dp
+                        diameter = RemoteControlSizes.PowerDiameter
                     )
                 }
             }

@@ -111,7 +111,7 @@ fun AcTemperatureCard(
         val innerWidth = (maxWidth - horizontalPadding * 2).coerceAtLeast(0.dp)
         Column(Modifier.fillMaxWidth().padding(horizontal = horizontalPadding, vertical = 20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             run {
-                val iconTitle = titleWidth + 72.dp + 8.dp > innerWidth
+                val iconTitle = titleWidth + RemoteControlSizes.PowerDiameter + 8.dp > innerWidth
                 val title: @Composable () -> Unit = {
                     Surface(
                         modifier = Modifier.clearAndSetSemantics { contentDescription = settingLabel },
@@ -142,7 +142,7 @@ fun AcTemperatureCard(
                     checked = powerOn,
                     interactionSource = powerInteraction,
                     shape = powerShape,
-                    modifier = Modifier.then(powerHaptic.modifier).size(72.dp).clearAndSetSemantics {
+                    modifier = Modifier.then(powerHaptic.modifier).size(RemoteControlSizes.PowerDiameter).clearAndSetSemantics {
                         contentDescription = powerLabel
                         if (canTogglePower) onClick { powerHaptic(); onTogglePower(); true } else disabled()
                         if (!isLearningMode) {

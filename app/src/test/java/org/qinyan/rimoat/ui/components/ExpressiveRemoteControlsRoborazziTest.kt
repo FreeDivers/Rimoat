@@ -210,7 +210,7 @@ class ExpressiveRemoteControlsRoborazziTest {
                     Surface(Modifier.fillMaxSize()) {
                         Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
                             RemoteButtonView(label, iconName = "power", onClick = { sends++ },
-                                variant = RemoteButtonVariant.POWER, diameter = 72.dp)
+                                variant = RemoteButtonVariant.POWER, diameter = RemoteControlSizes.PowerDiameter)
                             TextButton(onClick = {}, modifier = Modifier.testTag("ordinary_action")) {
                                 Text(AppStrings.get(R.string.control_done))
                             }
@@ -870,7 +870,9 @@ class ExpressiveRemoteControlsRoborazziTest {
         }
         val increase = compose.onNodeWithContentDescription(app.getString(R.string.control_temp_up))
         compose.onNodeWithContentDescription(app.getString(R.string.control_power_on))
-            .assertIsEnabled().assertIsOff().assertWidthIsEqualTo(72.dp).assertHeightIsEqualTo(72.dp)
+            .assertIsEnabled().assertIsOff()
+            .assertWidthIsEqualTo(RemoteControlSizes.RegularDiameter)
+            .assertHeightIsEqualTo(RemoteControlSizes.RegularDiameter)
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, app.getString(R.string.control_set_off)))
         increase.assertIsNotEnabled()
         capture("ac_power_${name}_off")
@@ -957,8 +959,12 @@ class ExpressiveRemoteControlsRoborazziTest {
 
     private fun exercisePowerPanels(name: String, dark: Boolean = false, pureBlack: Boolean = false, dynamic: Boolean = false) {
         val television = RemoteProfile("tv", "Television", category = DeviceCategory.TV,
-            buttons = listOf(RemoteButton("tv_power", "TV power", key = ButtonKey.POWER,
-                rawPattern = listOf(9000, 4500, 560))))
+            buttons = listOf(
+                RemoteButton("tv_power", "TV power", key = ButtonKey.POWER,
+                    rawPattern = listOf(9000, 4500, 560)),
+                RemoteButton("tv_mute", "Mute", key = ButtonKey.MUTE,
+                    rawPattern = listOf(9000, 4500, 560))
+            ))
         val fan = RemoteProfile("fan", "Fan", category = DeviceCategory.FAN,
             buttons = listOf(RemoteButton("fan_power", "Fan power", key = ButtonKey.POWER,
                 rawPattern = listOf(9000, 4500, 560))))
@@ -966,6 +972,7 @@ class ExpressiveRemoteControlsRoborazziTest {
             buttons = listOf(RemoteButton("custom_power", "Remote power", key = ButtonKey.POWER,
                 rawPattern = listOf(9000, 4500, 560))))
         val profiles = listOf(television, fan, generic)
+        val primaryPowerButtons = profiles.map { profile -> profile.buttons.first { it.isPowerKey() } }
         var sentIds by mutableStateOf(emptyList<String>())
         fun availableProfile(profile: RemoteProfile) = profile.copy(buttons = profile.buttons.map {
             if (it.id in sentIds) it.copy(rawPattern = emptyList()) else it
@@ -989,22 +996,25 @@ class ExpressiveRemoteControlsRoborazziTest {
             }
         }
         compose.waitForIdle()
-        profiles.forEach { profile ->
-            val key = compose.onNodeWithContentDescription(profile.buttons.single().label)
+        val muteBounds = compose.onNodeWithContentDescription("Mute").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertEquals("Regular controls keep the 64dp target", 64f, muteBounds.width, 0.1f)
+        assertEquals(64f, muteBounds.height, 0.1f)
+        primaryPowerButtons.forEach { button ->
+            val key = compose.onNodeWithContentDescription(button.label)
             key.assertIsDisplayed()
             val bounds = key.fetchSemanticsNode().boundsInRoot
-            assertEquals("Power controls keep the same 72dp target", 72f, bounds.width, 0.1f)
-            assertEquals(72f, bounds.height, 0.1f)
+            assertEquals("Power controls match regular 64dp controls", muteBounds.width, bounds.width, 0.1f)
+            assertEquals(muteBounds.height, bounds.height, 0.1f)
         }
         capture("remote_power_${name}_before")
-        profiles.forEach { profile ->
-            val key = compose.onNodeWithContentDescription(profile.buttons.single().label)
+        primaryPowerButtons.forEach { button ->
+            val key = compose.onNodeWithContentDescription(button.label)
             key.performTouchInput { click() }
             compose.waitForIdle()
             key.assertIsNotEnabled()
             key.performTouchInput { click() }
         }
-        compose.runOnIdle { assertEquals(profiles.map { it.buttons.single().id }, sentIds) }
+        compose.runOnIdle { assertEquals(primaryPowerButtons.map { it.id }, sentIds) }
         capture("remote_power_${name}_after")
     }
 

@@ -313,7 +313,7 @@ fun LandscapeRemotePanel(
                             onRepeatButton = onRepeatButton,
                             onUnavailable = explain,
                             onInspectInvalidButton = onInspectInvalidButton,
-                            diameter = 72.dp,
+                            diameter = RemoteControlSizes.PowerDiameter,
                             variant = if (button.isPowerKey()) RemoteButtonVariant.POWER else RemoteButtonVariant.STANDARD
                         )
                     }
