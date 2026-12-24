@@ -3,6 +3,8 @@
     <string name="about_version">バージョン %1$s</string>
     <string name="about_repository">プロジェクトリポジトリ</string>
     <string name="about_repository_unavailable">ブラウザを開けません</string>
+    <string name="about_repository_copied">リポジトリの URL をコピーしました</string>
+    <string name="about_repository_copy_failed">URL をコピーできませんでした。もう一度お試しください</string>
     <string name="about_license">オープンソースライセンス</string>
     <string name="licenses_search">オープンソースライブラリを検索</string>
     <string name="licenses_title">オープンソースライセンス</string>

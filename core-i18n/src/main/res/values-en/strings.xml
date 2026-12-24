@@ -3,6 +3,8 @@
     <string name="about_version">Version %1$s</string>
     <string name="about_repository">Project repository</string>
     <string name="about_repository_unavailable">Unable to open browser</string>
+    <string name="about_repository_copied">Repository URL copied</string>
+    <string name="about_repository_copy_failed">Couldn\'t copy repository URL</string>
     <string name="about_license">Open source licenses</string>
     <string name="licenses_search">Search open source libraries</string>
     <string name="licenses_title">Open source licenses</string>

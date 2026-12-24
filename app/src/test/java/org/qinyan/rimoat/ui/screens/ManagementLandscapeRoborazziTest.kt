@@ -3,9 +3,12 @@ package org.qinyan.rimoat.ui.screens
 import org.qinyan.rimoat.i18n.R
 import android.app.Application
 import android.content.ClipboardManager
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.res.Configuration
 import android.os.Looper
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Surface
@@ -434,6 +437,52 @@ class ManagementLandscapeRoborazziTest {
         composeRule.onNodeWithText(app.getString(R.string.about_license)).performScrollTo().performClick()
         assertEquals(1, opened)
         capture("about_narrow_${name}_after")
+    }
+
+    @Test
+    @Config(sdk = [32], qualifiers = "zh-rCN-w411dp-h891dp-port-mdpi")
+    fun aboutCopyShowsSnackbarOnApi32() {
+        AppStrings.initialize(app)
+        composeRule.setContent {
+            IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                AboutScreen(onBack = {}, onLicensesClick = {})
+            }
+        }
+        val repository = composeRule.onNodeWithContentDescription(app.getString(R.string.about_repository_url))
+        repository.performScrollTo().performTouchInput { longClick() }
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithText(app.getString(R.string.about_repository_copied)).fetchSemanticsNodes().isNotEmpty()
+        }
+        assertEquals(
+            app.getString(R.string.about_repository_url),
+            app.getSystemService(ClipboardManager::class.java).primaryClip!!.getItemAt(0).text.toString()
+        )
+        composeRule.onNodeWithText(app.getString(R.string.about_repository_copied)).assertIsDisplayed()
+        capture("about_copy_api32_snackbar")
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = "zh-rCN-w411dp-h891dp-port-mdpi")
+    fun aboutCopyHandlesMissingClipboardWithFeedback() {
+        AppStrings.initialize(app)
+        val noClipboardContext = object : ContextWrapper(app) {
+            override fun getSystemService(name: String): Any? =
+                if (name == Context.CLIPBOARD_SERVICE) null else super.getSystemService(name)
+        }
+        composeRule.setContent {
+            CompositionLocalProvider(LocalContext provides noClipboardContext) {
+                IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                    AboutScreen(onBack = {}, onLicensesClick = {})
+                }
+            }
+        }
+        val repository = composeRule.onNodeWithContentDescription(app.getString(R.string.about_repository_url))
+        repository.performScrollTo().performTouchInput { longClick() }
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithText(app.getString(R.string.about_repository_copy_failed)).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText(app.getString(R.string.about_repository_copy_failed)).assertIsDisplayed()
+        capture("about_copy_failed_snackbar")
     }
 
     @Test @Config(qualifiers = "en-w320dp-h640dp-port-mdpi")

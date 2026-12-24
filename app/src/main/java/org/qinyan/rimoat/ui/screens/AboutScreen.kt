@@ -8,6 +8,7 @@ import android.content.Intent
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.res.Configuration
+import android.os.Build
 import androidx.core.net.toUri
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
@@ -83,6 +84,8 @@ private fun AboutContent(versionName: String, onBack: () -> Unit, onLicensesClic
     val repositoryUrl = stringResource(R.string.about_repository_url)
     val repositoryLabel = stringResource(R.string.about_repository)
     val copyLabel = stringResource(android.R.string.copy)
+    val copiedMessage = stringResource(R.string.about_repository_copied)
+    val copyFailedMessage = stringResource(R.string.about_repository_copy_failed)
     val unavailableMessage = stringResource(R.string.about_repository_unavailable)
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -178,8 +181,22 @@ private fun AboutContent(versionName: String, onBack: () -> Unit, onLicensesClic
                     count = 3,
                     onLongClickLabel = copyLabel,
                     onLongClick = {
-                        context.getSystemService(ClipboardManager::class.java)
-                            .setPrimaryClip(ClipData.newPlainText(repositoryLabel, repositoryUrl))
+                        val copied = try {
+                            val clipboard = context.getSystemService(ClipboardManager::class.java)
+                            if (clipboard == null) {
+                                false
+                            } else {
+                                clipboard.setPrimaryClip(ClipData.newPlainText(repositoryLabel, repositoryUrl))
+                                true
+                            }
+                        } catch (_: RuntimeException) {
+                            false
+                        }
+                        if (!copied) {
+                            scope.launch { snackbar.showSnackbar(copyFailedMessage, duration = SnackbarDuration.Short) }
+                        } else if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.S_V2) {
+                            scope.launch { snackbar.showSnackbar(copiedMessage, duration = SnackbarDuration.Short) }
+                        }
                     },
                     onClick = {
                         try {

@@ -3,6 +3,8 @@
     <string name="about_version">版本 %1$s</string>
     <string name="about_repository">專案倉庫地址</string>
     <string name="about_repository_unavailable">無法開啟瀏覽器</string>
+    <string name="about_repository_copied">已複製倉庫地址</string>
+    <string name="about_repository_copy_failed">複製失敗，再試一次</string>
     <string name="about_license">開放原始碼授權</string>
     <string name="licenses_search">搜尋開源程式庫</string>
     <string name="licenses_title">開源授權</string>
