@@ -197,11 +197,11 @@ class BuiltInIrTransmitter(
         val manager = irManager
             ?: return@withContext Result.failure(IllegalStateException(AppStrings.get(R.string.msg_builtin_manager_missing)))
 
-        if (!manager.hasIrEmitter()) {
-            return@withContext Result.failure(IllegalStateException(AppStrings.get(R.string.msg_builtin_emitter_missing)))
-        }
-
         try {
+            if (!manager.hasIrEmitter()) {
+                return@withContext Result.failure(IllegalStateException(AppStrings.get(R.string.msg_builtin_emitter_missing)))
+            }
+
             val rawSignal = when (signal) {
                 is IrSignal.Raw -> signal
                 is IrSignal.Nec -> IrProtocolEncoder.encodeNec(signal)

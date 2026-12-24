@@ -144,4 +144,16 @@ class BuiltInIrCarrierRangeTest {
             result.exceptionOrNull()?.message
         )
     }
+
+    @Test
+    fun returnsFailureWhenHasIrEmitterThrows() = runBlocking {
+        val failure = SecurityException("IR permission denied")
+        hardware.hasEmitterFailure = failure
+        val transmitter = BuiltInIrTransmitter(app)
+
+        val result = transmitter.transmit(sampleSignal(38_000))
+        assertTrue(result.isFailure)
+        assertEquals(failure, result.exceptionOrNull())
+        assertEquals(0, hardware.transmitCount)
+    }
 }
