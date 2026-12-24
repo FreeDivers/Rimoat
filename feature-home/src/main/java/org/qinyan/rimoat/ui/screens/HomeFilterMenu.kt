@@ -41,6 +41,7 @@ import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -295,15 +296,21 @@ internal fun HomeFilterCascadingMenuButton(
             selectedApplianceType = effectiveSelectedType
         )
     }
-    var latchedIsFiltered by remember { mutableStateOf(isFiltered) }
-    var latchedHasRooms by remember { mutableStateOf(hasRooms) }
-    var displayedSubmenu by remember { mutableStateOf(activeSubmenu) }
-    var latchedCategoryOptions by remember { mutableStateOf(liveCategoryOptions) }
-    if (expanded) {
-        latchedIsFiltered = isFiltered
-        latchedHasRooms = hasRooms
-        displayedSubmenu = activeSubmenu
-        latchedCategoryOptions = liveCategoryOptions
+    val latchedIsFilteredRef = remember { LatchedValue(isFiltered) }
+    val latchedHasRoomsRef = remember { LatchedValue(hasRooms) }
+    val displayedSubmenuRef = remember { LatchedValue(activeSubmenu) }
+    val latchedCategoryOptionsRef = remember { LatchedValue(liveCategoryOptions) }
+    val latchedIsFiltered = if (expanded) isFiltered else latchedIsFilteredRef.value
+    val latchedHasRooms = if (expanded) hasRooms else latchedHasRoomsRef.value
+    val displayedSubmenu = if (expanded) activeSubmenu else displayedSubmenuRef.value
+    val latchedCategoryOptions = if (expanded) liveCategoryOptions else latchedCategoryOptionsRef.value
+    SideEffect {
+        if (expanded) {
+            latchedIsFilteredRef.value = isFiltered
+            latchedHasRoomsRef.value = hasRooms
+            displayedSubmenuRef.value = activeSubmenu
+            latchedCategoryOptionsRef.value = liveCategoryOptions
+        }
     }
 
     val submenuContent: @Composable (HomeFilterSubmenu) -> Unit = { submenu ->

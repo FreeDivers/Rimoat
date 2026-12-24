@@ -37,6 +37,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -88,6 +89,21 @@ private val HomeFabToToolbarGap = 12.dp
 private val HomeDefaultFabSize = 56.dp
 private val HomeBackupImportMimeTypes = arrayOf("application/json", "text/plain", "application/octet-stream")
 
+internal class SnapTransitionTracker(initialValue: Boolean) {
+    private var lastValue: Boolean = initialValue
+    private var snapKey: Int = 0
+
+    fun nextKey(currentValue: Boolean, snapOnChange: Boolean): Int =
+        if (lastValue != currentValue && snapOnChange) snapKey + 1 else snapKey
+
+    fun commit(currentValue: Boolean, key: Int) {
+        lastValue = currentValue
+        snapKey = key
+    }
+}
+
+internal class LatchedValue<T>(var value: T)
+
 internal class HomeNavigation(
     val onRemoteClick: (String) -> Unit,
     val onAddRemoteClick: () -> Unit,
@@ -131,13 +147,10 @@ fun RemoteListScreen(
     val allRemotes by viewModel.visibleAllRemotes.collectAsStateWithLifecycle()
     val trulyEmpty = allRemotes.isEmpty()
     val snapEmptyTransition = !screenActive
-    var lastObservedTrulyEmpty by remember { mutableStateOf(trulyEmpty) }
-    var emptyStateSnapKey by remember { mutableIntStateOf(0) }
-    if (lastObservedTrulyEmpty != trulyEmpty) {
-        lastObservedTrulyEmpty = trulyEmpty
-        if (snapEmptyTransition) {
-            emptyStateSnapKey++
-        }
+    val emptyTransitionTracker = remember { SnapTransitionTracker(trulyEmpty) }
+    val emptyStateSnapKey = emptyTransitionTracker.nextKey(trulyEmpty, snapEmptyTransition)
+    SideEffect {
+        emptyTransitionTracker.commit(trulyEmpty, emptyStateSnapKey)
     }
     val selectedCategory by viewModel.selectedCategory.collectAsStateWithLifecycle()
     val selectedApplianceType by viewModel.selectedApplianceType.collectAsStateWithLifecycle()

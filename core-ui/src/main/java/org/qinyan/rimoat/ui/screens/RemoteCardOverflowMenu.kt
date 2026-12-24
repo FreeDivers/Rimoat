@@ -45,6 +45,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -169,7 +170,7 @@ internal fun RemoteCardOverflowMenuButton(
 
     var actionAfterDismiss by remember { mutableStateOf<(() -> Unit)?>(null) }
     var editSubmenuOpen by remember { mutableStateOf(false) }
-    var displayedSubmenuOpen by remember { mutableStateOf(false) }
+    val displayedSubmenuOpenRef = remember { booleanArrayOf(false) }
     var anchorBoundsInWindow by remember { mutableStateOf<IntRect?>(null) }
 
     LaunchedEffect(popupExpanded) {
@@ -177,8 +178,11 @@ internal fun RemoteCardOverflowMenuButton(
             editSubmenuOpen = false
         }
     }
-    if (popupExpanded) {
-        displayedSubmenuOpen = editSubmenuOpen
+    val displayedSubmenuOpen = if (popupExpanded) editSubmenuOpen else displayedSubmenuOpenRef[0]
+    SideEffect {
+        if (popupExpanded) {
+            displayedSubmenuOpenRef[0] = editSubmenuOpen
+        }
     }
 
     val closeWithAction: (() -> Unit) -> Unit = { action ->

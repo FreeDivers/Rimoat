@@ -192,9 +192,12 @@ fun BrandSelectionView(
                     if (scrolling) indexedLetter = null
                 }
             }
-            var lastNonBlankSearchQuery by remember { mutableStateOf("") }
-            if (searchQuery.isNotBlank()) {
-                lastNonBlankSearchQuery = searchQuery
+            val lastNonBlankSearchQueryRef = remember { arrayOf("") }
+            val lastNonBlankSearchQuery = if (searchQuery.isNotBlank()) searchQuery else lastNonBlankSearchQueryRef[0]
+            SideEffect {
+                if (searchQuery.isNotBlank()) {
+                    lastNonBlankSearchQueryRef[0] = searchQuery
+                }
             }
             Box(Modifier.fillMaxWidth().weight(1f)) {
                 val listStateKind = when {

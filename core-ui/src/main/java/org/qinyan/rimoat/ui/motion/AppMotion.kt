@@ -14,6 +14,7 @@ import androidx.compose.material3.MotionScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -207,13 +208,15 @@ fun <T : Any> MotionPopup(
 ) {
     val motion = AppMotion.current
     val inspectionMode = LocalInspectionMode.current
-    var lastValue by remember { mutableStateOf(value) }
-    if (value != null) {
-        lastValue = value
+    val lastValueRef = remember { PopupValueRef(value) }
+    val activeValue = value ?: lastValueRef.value
+    SideEffect {
+        if (value != null) {
+            lastValueRef.value = value
+        }
     }
     val visibleState = remember { MutableTransitionState(inspectionMode && value != null) }
     visibleState.targetState = value != null
-    val activeValue = lastValue
     if (activeValue != null && (visibleState.currentState || visibleState.targetState || !visibleState.isIdle)) {
         Popup(
             alignment = alignment,
@@ -246,6 +249,8 @@ fun <T : Any> MotionPopup(
         }
     }
 }
+
+private class PopupValueRef<T>(var value: T)
 
 fun Modifier.animateLayoutChange(): Modifier =
     animateContentSize(AppMotion.layoutSizeSpatialSpec())

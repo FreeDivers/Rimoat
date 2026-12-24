@@ -16,12 +16,10 @@ import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
@@ -103,19 +101,19 @@ internal fun HomeRemoteGrid(
         else -> HomeEmptyOverlayMode.FirstUse
     }
     val showEmptyState = currentOverlayMode != null
-    var lastObservedShowEmptyState by remember { mutableStateOf(showEmptyState) }
-    var emptyOverlaySnapKey by remember { mutableIntStateOf(0) }
-    if (lastObservedShowEmptyState != showEmptyState) {
-        lastObservedShowEmptyState = showEmptyState
-        if (snapEmptyTransition) {
-            emptyOverlaySnapKey++
+    val emptyOverlayTracker = remember { SnapTransitionTracker(showEmptyState) }
+    val emptyOverlaySnapKey = emptyOverlayTracker.nextKey(showEmptyState, snapEmptyTransition)
+    SideEffect {
+        emptyOverlayTracker.commit(showEmptyState, emptyOverlaySnapKey)
+    }
+    val lastOverlayMode = remember {
+        LatchedValue(currentOverlayMode ?: HomeEmptyOverlayMode.FirstUse)
+    }
+    val displayedOverlayMode = currentOverlayMode ?: lastOverlayMode.value
+    SideEffect {
+        if (currentOverlayMode != null) {
+            lastOverlayMode.value = currentOverlayMode
         }
-    }
-    var displayedOverlayMode by remember {
-        mutableStateOf(currentOverlayMode ?: HomeEmptyOverlayMode.FirstUse)
-    }
-    if (currentOverlayMode != null) {
-        displayedOverlayMode = currentOverlayMode
     }
 
     Column(

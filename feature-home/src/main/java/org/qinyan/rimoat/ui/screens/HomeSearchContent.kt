@@ -46,6 +46,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -809,9 +810,12 @@ private fun HomeSearchRoomSubView(
     val startInset = topInsetPadding.calculateStartPadding(layoutDirection)
     val endInset = topInsetPadding.calculateEndPadding(layoutDirection)
     val topInset = topInsetPadding.calculateTopPadding()
-    var displayedRemotes by remember(roomName) { mutableStateOf(remotes) }
-    if (isCurrentRoom) {
-        displayedRemotes = remotes
+    val lastDisplayedRemotes = remember(roomName) { LatchedValue(remotes) }
+    val displayedRemotes = if (isCurrentRoom) remotes else lastDisplayedRemotes.value
+    SideEffect {
+        if (isCurrentRoom) {
+            lastDisplayedRemotes.value = remotes
+        }
     }
     Column(Modifier.fillMaxSize()) {
         Row(

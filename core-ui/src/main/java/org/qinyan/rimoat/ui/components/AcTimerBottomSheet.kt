@@ -187,11 +187,13 @@ fun AcTimerBottomSheet(
         Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            var lastVisibleRecord by remember {
-                mutableStateOf(recordState.takeIf { it != null && it !is AcTimerRecordState.None })
-            }
-            if (recordState != null && recordState !is AcTimerRecordState.None) {
-                lastVisibleRecord = recordState
+            val activeRecord = recordState.takeIf { it != null && it !is AcTimerRecordState.None }
+            val lastVisibleRecordRef = remember { mutableListOf(activeRecord) }
+            val lastVisibleRecord = activeRecord ?: lastVisibleRecordRef[0]
+            SideEffect {
+                if (activeRecord != null) {
+                    lastVisibleRecordRef[0] = activeRecord
+                }
             }
             ExpandSection(visible = hasCommittedRecord) {
                 lastVisibleRecord?.let { visibleRecord ->
