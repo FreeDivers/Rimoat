@@ -6,7 +6,6 @@
 
 package org.qinyan.rimoat.ui.screens
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,7 +32,6 @@ import androidx.compose.material.icons.rounded.Cancel
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Circle
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Sensors
@@ -114,26 +112,6 @@ import org.qinyan.rimoat.ui.theme.SilenceWindowClickSounds
 import org.qinyan.rimoat.ui.theme.Spacing
 import org.qinyan.rimoat.ui.viewmodel.MatchReverifyPhase
 import org.qinyan.rimoat.ui.viewmodel.MatchReverifyUiState
-
-@Composable
-internal fun ControlPanelInvalidKeyBadge(modifier: Modifier = Modifier) {
-    Box(
-        modifier = modifier
-            .size(20.dp)
-            .clearAndSetSemantics { }
-            .background(ExpressiveSurface.card, CircleShape)
-            .padding(2.dp)
-            .background(MaterialTheme.colorScheme.error, CircleShape),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(
-            imageVector = Icons.Rounded.Close,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onError,
-            modifier = Modifier.size(12.dp)
-        )
-    }
-}
 
 internal data class SemanticColorKeyVisual(
     val containerColor: Color,
@@ -245,7 +223,6 @@ internal fun RowScope.ControlPanelGridButton(
         buttonKey = button.key,
         containerColor = effectiveContainerColor,
         contentColor = effectiveContentColor,
-        badge = if (isInvalid) ({ ControlPanelInvalidKeyBadge(Modifier.align(Alignment.TopEnd)) }) else null,
         extraAccessibilityActions = extraActions
     )
 }
@@ -320,7 +297,6 @@ internal fun ControlPanelStandaloneButton(
         buttonKey = button.key,
         containerColor = effectiveContainerColor,
         contentColor = effectiveContentColor,
-        badge = if (isInvalid) ({ ControlPanelInvalidKeyBadge(Modifier.align(Alignment.TopEnd)) }) else null,
         extraAccessibilityActions = extraActions
     )
 }

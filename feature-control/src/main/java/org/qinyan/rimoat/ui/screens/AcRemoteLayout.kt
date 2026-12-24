@@ -566,7 +566,6 @@ fun AcRemoteLayout(
                         }
                     )
                 }) else null,
-                badge = if (isInvalid) ({ ControlPanelInvalidKeyBadge(Modifier.align(Alignment.TopEnd)) }) else null,
                 extraAccessibilityActions = extraActions
             )
             ExpressiveDropdownMenu(
@@ -629,7 +628,6 @@ fun AcRemoteLayout(
                 buttonId = button.id, builtinLabel = button.builtinLabel, buttonKey = button.key,
                 containerColor = if (isUnlearnedCustom) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f) else null,
                 contentColor = if (isUnlearnedCustom) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f) else null,
-                badge = if (isInvalid) ({ ControlPanelInvalidKeyBadge(Modifier.align(Alignment.TopEnd)) }) else null,
                 extraAccessibilityActions = extraActions,
                 throttleRepeat = isTransmitting
             )
