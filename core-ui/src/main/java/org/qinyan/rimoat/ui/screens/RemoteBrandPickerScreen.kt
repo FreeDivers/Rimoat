@@ -18,7 +18,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material3.Button
@@ -239,7 +239,7 @@ fun RemoteBrandPickerContent(
                             )
                         },
                         leadingContent = { Icon(Icons.Rounded.Edit, contentDescription = null) },
-                        trailingContent = { Icon(Icons.Rounded.ChevronRight, contentDescription = null) }
+                        trailingContent = { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null) }
                     )
                 } else {
                     val rowCount = if (canClear) 2 else 1
@@ -255,7 +255,7 @@ fun RemoteBrandPickerContent(
                         },
                         headlineContent = { Text(stringResource(R.string.screen_custom_brand)) },
                         leadingContent = { Icon(Icons.Rounded.Edit, contentDescription = null) },
-                        trailingContent = { Icon(Icons.Rounded.ChevronRight, contentDescription = null) }
+                        trailingContent = { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null) }
                     )
                     if (canClear) {
                         ExpressiveSegmentedListItem(
