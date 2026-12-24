@@ -169,12 +169,15 @@ internal fun planRemoteShortcuts(
 /** Publishes panel navigation only. Call with a fully loaded, committed repository snapshot. */
 class RemoteShortcutManager(context: Context) {
     private val appContext = context.applicationContext
+    internal var iconBuilder: (Context, String) -> Icon = ::buildShortcutIcon
+
+    private fun resolveMaxPerActivity(platform: ShortcutManager): Int =
+        platform.maxShortcutCountPerActivity.takeIf { it > 0 } ?: DEFAULT_MAX_SHORTCUT_COUNT
 
     fun maxRemoteShortcutCount(): Int {
         if (Build.VERSION.SDK_INT < 25) return DEFAULT_MAX_SHORTCUT_COUNT
         val platform = appContext.getSystemService(ShortcutManager::class.java) ?: return DEFAULT_MAX_SHORTCUT_COUNT
-        val maxPerActivity = platform.maxShortcutCountPerActivity
-        if (maxPerActivity <= 0) return DEFAULT_MAX_SHORTCUT_COUNT
+        val maxPerActivity = resolveMaxPerActivity(platform)
         val unrelatedDynamic = platform.dynamicShortcuts.count { !it.id.startsWith(REMOTE_SHORTCUT_PREFIX) }
         return (maxPerActivity - platform.manifestShortcuts.size - unrelatedDynamic).coerceAtLeast(0)
     }
@@ -186,8 +189,9 @@ class RemoteShortcutManager(context: Context) {
         val dynamic = platform.dynamicShortcuts
         val pinned = platform.pinnedShortcuts
         val existing = (dynamic + pinned).associateBy { it.id }
+        val maxPerActivity = resolveMaxPerActivity(platform)
         val unrelatedDynamic = dynamic.count { !it.id.startsWith(REMOTE_SHORTCUT_PREFIX) }
-        val capacity = platform.maxShortcutCountPerActivity - platform.manifestShortcuts.size - unrelatedDynamic
+        val capacity = (maxPerActivity - platform.manifestShortcuts.size - unrelatedDynamic).coerceAtLeast(0)
         val plan = planRemoteShortcuts(profiles, existing.values.map {
             RemoteShortcutState(it.id, it.isDynamic, it.isPinned, it.isEnabled)
         }, capacity, manualRemoteIds)
@@ -198,29 +202,46 @@ class RemoteShortcutManager(context: Context) {
             AppLanguage.wrap(appContext).getString(R.string.shortcut_remote_unavailable))
         if (plan.enable.isNotEmpty()) platform.enableShortcuts(plan.enable)
 
-        fun shortcut(profile: RemoteProfile, rank: Int): ShortcutInfo {
-            val name = profile.name.ifBlank { appContext.getString(R.string.app_name) }
-            val iconKey = shortcutIconKey(profile)
+        fun shortcutChanged(profile: RemoteProfile, rank: Int, name: String, iconKey: String): Boolean {
+            val previous = existing[REMOTE_SHORTCUT_PREFIX + profile.id] ?: return true
+            return previous.shortLabel != name || previous.longLabel != name ||
+                previous.rank != rank ||
+                previous.extras?.getString(EXTRA_SHORTCUT_ICON_KEY) != "v1:$iconKey" ||
+                remoteIdFromIntent(previous.intent) != profile.id
+        }
+        fun buildShortcut(profile: RemoteProfile, rank: Int, name: String, iconKey: String): ShortcutInfo {
             val extras = PersistableBundle().apply { putString(EXTRA_SHORTCUT_ICON_KEY, "v1:$iconKey") }
             return ShortcutInfo.Builder(appContext, REMOTE_SHORTCUT_PREFIX + profile.id)
                 .setShortLabel(name).setLongLabel(name).setRank(rank)
-                .setIcon(buildShortcutIcon(appContext, iconKey))
+                .setIcon(iconBuilder(appContext, iconKey))
                 .setExtras(extras)
                 .setIntent(openRemoteIntent(appContext, profile.id)).build()
         }
-        fun changed(info: ShortcutInfo): Boolean {
-            val previous = existing[info.id] ?: return true
-            return previous.shortLabel != info.shortLabel || previous.longLabel != info.longLabel ||
-                previous.rank != info.rank ||
-                previous.extras?.getString(EXTRA_SHORTCUT_ICON_KEY) != info.extras?.getString(EXTRA_SHORTCUT_ICON_KEY) ||
-                remoteIdFromIntent(previous.intent) != remoteIdFromIntent(info.intent)
+        val appName by lazy(LazyThreadSafetyMode.NONE) { appContext.getString(R.string.app_name) }
+        val additions = plan.dynamic.mapIndexedNotNull { rank, profile ->
+            val id = REMOTE_SHORTCUT_PREFIX + profile.id
+            val name = profile.name.ifBlank { appName }
+            val iconKey = shortcutIconKey(profile)
+            if (shortcutChanged(profile, rank, name, iconKey) || existing[id]?.isDynamic != true) {
+                buildShortcut(profile, rank, name, iconKey)
+            } else {
+                null
+            }
         }
-        val desiredDynamic = plan.dynamic.mapIndexed { rank, profile -> shortcut(profile, rank) }
-        val additions = desiredDynamic.filter { changed(it) || existing[it.id]?.isDynamic != true }
         if (additions.isNotEmpty()) check(platform.addDynamicShortcuts(additions)) { "Shortcut publication rate limited" }
-        val desiredIds = desiredDynamic.mapTo(mutableSetOf()) { it.id }
-        val pinUpdates = plan.pinned.filter { REMOTE_SHORTCUT_PREFIX + it.id !in desiredIds }
-            .map { shortcut(it, existing[REMOTE_SHORTCUT_PREFIX + it.id]?.rank ?: 0) }.filter(::changed)
+        val desiredIds = plan.dynamic.mapTo(mutableSetOf()) { REMOTE_SHORTCUT_PREFIX + it.id }
+        val pinUpdates = plan.pinned.mapNotNull { profile ->
+            val id = REMOTE_SHORTCUT_PREFIX + profile.id
+            if (id in desiredIds) return@mapNotNull null
+            val rank = existing[id]?.rank ?: 0
+            val name = profile.name.ifBlank { appName }
+            val iconKey = shortcutIconKey(profile)
+            if (shortcutChanged(profile, rank, name, iconKey)) {
+                buildShortcut(profile, rank, name, iconKey)
+            } else {
+                null
+            }
+        }
         if (pinUpdates.isNotEmpty()) check(platform.updateShortcuts(pinUpdates)) { "Pinned shortcut update rate limited" }
     }
 
