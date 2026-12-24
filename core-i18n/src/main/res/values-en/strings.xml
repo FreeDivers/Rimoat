@@ -35,5 +35,4 @@
     <string name="home_card_subtitle_brand_only">Brand only</string>
     <string name="home_card_subtitle_none">None</string>
     <string name="language_system">Follow system</string>
-    <string name="settings_language_traditional_chinese" translatable="false">繁體中文</string>
 </resources>

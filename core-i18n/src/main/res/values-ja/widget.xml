@@ -1,0 +1,10 @@
+<resources>
+    <string name="widget_single_name">ワンボタンリモコン</string>
+    <string name="widget_panel_name">リモコンパネル</string>
+    <string name="widget_status_name">機器の設定</string>
+    <string name="widget_single_description">よく使うボタンでホーム画面から操作</string>
+    <string name="widget_panel_description">複数のリモコンのボタンをひとつに</string>
+    <string name="widget_status_description">機器の設定を確認してすばやく操作</string>
+    <string name="widget_error_title">表示できません</string>
+    <string name="widget_error_action">タップして再設定</string>
+</resources>
