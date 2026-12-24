@@ -969,7 +969,7 @@ class ExpressiveRemoteControlsRoborazziTest {
             buttons = listOf(RemoteButton("fan_power", "Fan power", key = ButtonKey.POWER,
                 rawPattern = listOf(9000, 4500, 560))))
         val generic = RemoteProfile("remote", "Universal remote", category = DeviceCategory.CUSTOM,
-            buttons = listOf(RemoteButton("custom_power", "Remote power", key = ButtonKey.POWER,
+            buttons = listOf(RemoteButton("generic_power", "Remote power", key = ButtonKey.POWER,
                 rawPattern = listOf(9000, 4500, 560))))
         val profiles = listOf(television, fan, generic)
         val primaryPowerButtons = profiles.map { profile -> profile.buttons.first { it.isPowerKey() } }
