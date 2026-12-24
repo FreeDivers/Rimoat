@@ -629,13 +629,13 @@ class RemoteTouchpadRoborazziTest {
             compose.waitForIdle()
 
             fun openMatchLearnButton(): SemanticsNodeInteraction {
-                compose.onNodeWithContentDescription(app.getString(R.string.control_more_options)).performClick()
-                compose.waitForIdle()
-                compose.onNodeWithText(app.getString(R.string.match_control_menu_status)).performClick()
-                compose.waitUntil(5_000) {
-                    compose.onAllNodesWithTag("match_row_home").fetchSemanticsNodes().isNotEmpty()
-                }
-                compose.onNodeWithTag("match_row_home").performClick()
+                val inspectLabel = app.getString(R.string.match_action_inspect_key)
+                val homeNode = compose.onNodeWithContentDescription(app.getString(R.string.control_home))
+                    .assertIsDisplayed()
+                    .fetchSemanticsNode()
+                val inspectAction = homeNode.config[SemanticsActions.CustomActions]
+                    .first { it.label == inspectLabel }
+                compose.runOnIdle { assertTrue(inspectAction.action()) }
                 compose.waitUntil(5_000) {
                     compose.onAllNodesWithTag("match_key_learn_button").fetchSemanticsNodes().isNotEmpty()
                 }

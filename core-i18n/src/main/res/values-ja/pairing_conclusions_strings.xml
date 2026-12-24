@@ -12,17 +12,6 @@
     <string name="match_summary_all_verified">すべてのボタンが検証済みです。</string>
     <string name="match_list_separator">、</string>
     <string name="match_list_more_suffix">ほか%1$d件</string>
-    <string name="match_control_menu_status">ボタンの検証状態</string>
-    <string name="match_sheet_title">ボタンの検証状態</string>
-    <string name="match_filter_all">すべて (%1$d)</string>
-    <string name="match_filter_invalid">反応なし (%1$d)</string>
-    <string name="match_filter_untested">未テスト (%1$d)</string>
-    <string name="match_filter_verified">有効 (%1$d)</string>
-    <string name="match_filter_inferred">推定 (%1$d)</string>
-    <string name="match_section_invalid">要確認のボタン</string>
-    <string name="match_section_untested">未テストのボタン</string>
-    <string name="match_section_inferred">推定有効</string>
-    <string name="match_section_verified">確認済みのボタン</string>
     <string name="match_state_user_verified">動作確認済み</string>
     <string name="match_state_user_invalid">反応なしを確認済み</string>
     <string name="match_state_inferred_valid">同一信号から有効と推定</string>
@@ -37,5 +26,4 @@
     <string name="match_reverify_demo_blocked">デモモードでは確認結果を記録できません。先に赤外線送信機へ切り替えてください。</string>
     <string name="match_reverify_failed">テスト信号を送信できませんでした。赤外線送信機を確認してもう一度お試しください。</string>
     <string name="match_reverify_no_signal">このボタンにはまだ信号がありません。先に学習してください。</string>
-    <string name="match_sheet_empty_filter">この分類のボタンはありません。</string>
 </resources>

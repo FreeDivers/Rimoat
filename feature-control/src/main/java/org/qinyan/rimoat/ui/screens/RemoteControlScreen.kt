@@ -48,7 +48,6 @@ import org.qinyan.rimoat.data.AcAction
 import org.qinyan.rimoat.data.AcUnavailableReason
 import org.qinyan.rimoat.data.RemoteButton
 import org.qinyan.rimoat.data.RemoteTouchpadPreferences
-import org.qinyan.rimoat.data.hasMatchInspectionContext
 import org.qinyan.rimoat.i18n.AppError
 import org.qinyan.rimoat.i18n.ErrorAction
 import org.qinyan.rimoat.i18n.R
@@ -223,7 +222,6 @@ private fun RemoteControlContent(
     )
     val feedbackScope = rememberCoroutineScope()
     var showTransmitterSheet by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-    var showMatchSummarySheet by androidx.compose.runtime.saveable.rememberSaveable(viewModel.remoteId) { mutableStateOf(false) }
     var showAddChannelDialog by androidx.compose.runtime.saveable.rememberSaveable(viewModel.remoteId) { mutableStateOf(false) }
     var editingChannelMacroId by androidx.compose.runtime.saveable.rememberSaveable(viewModel.remoteId) { mutableStateOf<String?>(null) }
     var inspectedMatchButtonId by androidx.compose.runtime.saveable.rememberSaveable(viewModel.remoteId) { mutableStateOf<String?>(null) }
@@ -277,7 +275,6 @@ private fun RemoteControlContent(
     val hasActiveOverlay = externalOverlayActive ||
         learningDialogButton != null ||
         showTransmitterSheet ||
-        showMatchSummarySheet ||
         showAddChannelDialog ||
         editingChannelMacroId != null ||
         inspectedMatchButtonId != null ||
@@ -412,7 +409,6 @@ private fun RemoteControlContent(
                 }
             },
             topBar = {
-                val hasMatchInspection = remote?.hasMatchInspectionContext() == true
                 RemoteControlTopBar(
                     remote = remote,
                     onBack = onBack,
@@ -430,12 +426,6 @@ private fun RemoteControlContent(
                     },
                     menuExpanded = menuExpanded && screenActive,
                     onMenuChange = { menuExpanded = it },
-                    onInspectMatchResults = if (hasMatchInspection) {
-                        {
-                            viewModel.setLearningMode(false)
-                            showMatchSummarySheet = true
-                        }
-                    } else null,
                     learningHardwareReady = learningHardwareReady,
                     disabledLearningFeedback = disabledLearningFeedback.takeUnless { hasActiveOverlay }
                 ) {
@@ -552,19 +542,6 @@ private fun RemoteControlContent(
             transmitterManager = viewModel.transmitterManager,
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             onDismissRequest = { showTransmitterSheet = false }
-        )
-    }
-
-    if (screenActive && showMatchSummarySheet && remote != null) {
-        MatchConclusionsBottomSheet(
-            profile = remote!!,
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            onDismiss = { showMatchSummarySheet = false },
-            onSelectButton = { button ->
-                showMatchSummarySheet = false
-                viewModel.clearReverifyState()
-                inspectedMatchButtonId = button.id
-            }
         )
     }
 

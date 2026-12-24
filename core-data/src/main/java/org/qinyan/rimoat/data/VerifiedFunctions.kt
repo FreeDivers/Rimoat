@@ -78,13 +78,6 @@ fun RemoteProfile.isDynamicAcButton(button: RemoteButton): Boolean =
 fun RemoteProfile.signalVersionFor(button: RemoteButton): String =
     button.signalVersion(acProtocolId = acProtocolId, useStaticAcButtons = useStaticAcButtons)
 
-fun RemoteProfile.hasMatchInspectionContext(): Boolean =
-    buttons.isNotEmpty() && (
-        sourceRemoteId != null ||
-            verifiedFunctions.isNotEmpty() ||
-            buttons.any { it.matchConclusion != null }
-        )
-
 private fun RemoteProfile.isExplicitValidUserConclusion(button: RemoteButton): Boolean {
     val conclusion = button.matchConclusion ?: return false
     if (button.captureSource == CaptureSource.DEMO) return false

@@ -12,17 +12,6 @@
     <string name="match_summary_all_verified">All keys verified.</string>
     <string name="match_list_separator">", "</string>
     <string name="match_list_more_suffix">+%1$d</string>
-    <string name="match_control_menu_status">Key verification status</string>
-    <string name="match_sheet_title">Key verification status</string>
-    <string name="match_filter_all">All (%1$d)</string>
-    <string name="match_filter_invalid">No response (%1$d)</string>
-    <string name="match_filter_untested">Untested (%1$d)</string>
-    <string name="match_filter_verified">Verified (%1$d)</string>
-    <string name="match_filter_inferred">Inferred (%1$d)</string>
-    <string name="match_section_invalid">Needs attention</string>
-    <string name="match_section_untested">Untested keys</string>
-    <string name="match_section_inferred">Inferred working</string>
-    <string name="match_section_verified">Verified keys</string>
     <string name="match_state_user_verified">Confirmed working by you</string>
     <string name="match_state_user_invalid">Confirmed no response by you</string>
     <string name="match_state_inferred_valid">Inferred working from matching signal</string>
@@ -37,5 +26,4 @@
     <string name="match_reverify_demo_blocked">Can\'t record verification results in demo mode—switch to an IR transmitter first.</string>
     <string name="match_reverify_failed">Couldn\'t send the test signal—check your IR transmitter and try again.</string>
     <string name="match_reverify_no_signal">This button doesn\'t have a signal yet—learn it first.</string>
-    <string name="match_sheet_empty_filter">No keys in this category.</string>
 </resources>

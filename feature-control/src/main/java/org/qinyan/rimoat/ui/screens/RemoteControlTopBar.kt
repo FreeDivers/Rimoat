@@ -30,7 +30,6 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Done
 import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.FactCheck
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -57,7 +56,6 @@ internal fun RemoteControlTopBar(
     onLearningChange: (Boolean) -> Unit,
     menuExpanded: Boolean,
     onMenuChange: (Boolean) -> Unit,
-    onInspectMatchResults: (() -> Unit)? = null,
     learningHardwareReady: Boolean = true,
     disabledLearningFeedback: ControlDisabledLearningFeedback? = null,
     hardwareStatus: @Composable () -> Unit
@@ -180,28 +178,17 @@ internal fun RemoteControlTopBar(
                 }
                 ExpressiveDropdownMenu(expanded = menuExpanded,
                     onDismissRequest = { onMenuChange(false) }) {
-                    val itemCount = if (onInspectMatchResults != null) 3 else 2
-                    var itemIndex = 0
                     ExpressiveMenuItem(
                         onClick = { onMenuChange(false); onEdit() },
                         text = { Text(stringResource(R.string.control_edit_panel)) },
                         leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
-                        index = itemIndex++,
-                        count = itemCount
+                        index = 0,
+                        count = 2
                     )
-                    if (onInspectMatchResults != null) {
-                        ExpressiveMenuItem(
-                            onClick = { onMenuChange(false); onInspectMatchResults() },
-                            text = { Text(stringResource(R.string.match_control_menu_status)) },
-                            leadingIcon = { Icon(Icons.Rounded.FactCheck, contentDescription = null) },
-                            index = itemIndex++,
-                            count = itemCount
-                        )
-                    }
                     ScreenRotationMenuItem(
                         onDismiss = { onMenuChange(false) },
-                        index = itemIndex,
-                        count = itemCount
+                        index = 1,
+                        count = 2
                     )
                 }
             }

@@ -6,14 +6,16 @@ import android.content.ContextWrapper
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalSoundEffect
 import androidx.compose.ui.platform.SoundEffect
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -23,7 +25,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performScrollToNode
 import androidx.lifecycle.ViewModelStore
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.LosslessWebPImageIoFormat
@@ -88,15 +89,33 @@ class ControlMatchConclusionsRoborazziTest {
         RuntimeEnvironment.setFontScale(1f)
     }
 
-    private fun capture(name: String, dialog: Boolean = false) {
+    private fun capture(name: String, dialog: Boolean = false, popup: Boolean = false) {
         compose.waitForIdle()
         screenshotDifferences.collectScreenshotDifference {
-            val target = if (dialog) compose.onNode(isDialog()) else compose.onRoot()
+            val target = when {
+                dialog -> compose.onNode(isDialog())
+                popup -> compose.onNode(isPopup())
+                else -> compose.onRoot()
+            }
             target.captureRoboImage(
                 "src/test/screenshots/control_match_$name.webp",
                 roborazziOptions = options
             )
         }
+    }
+
+    private fun openInvalidKeyDialogByAction(contentDescription: String) {
+        val actionLabel = app.getString(R.string.match_action_inspect_key)
+        val node = compose.onNodeWithContentDescription(contentDescription)
+            .assertIsDisplayed()
+            .fetchSemanticsNode()
+        val customActions = node.config.getOrElseNullable(SemanticsActions.CustomActions) { null }.orEmpty()
+        val inspectAction = customActions.first { it.label == actionLabel }
+        compose.runOnIdle { assertTrue(inspectAction.action()) }
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithTag("match_key_reverify_send").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.waitForIdle()
     }
 
     private fun createIsolatedContext(dir: File): Context =
@@ -240,41 +259,13 @@ class ControlMatchConclusionsRoborazziTest {
                 .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
             capture("tv_panel_light")
 
-            // 1. Open top-bar overflow menu -> Key verification status sheet.
-            compose.onNodeWithContentDescription(app.getString(R.string.control_more_options)).performClick()
-            compose.waitForIdle()
-            compose.onNodeWithText(app.getString(R.string.match_control_menu_status)).assertIsDisplayed().performClick()
-            compose.waitUntil(5_000) {
-                compose.onAllNodesWithTag("match_conclusions_list").fetchSemanticsNodes().isNotEmpty()
-            }
-            compose.waitForIdle()
-            compose.onNodeWithText(app.getString(R.string.match_section_invalid)).assertIsDisplayed()
-            compose.onNodeWithText(app.getString(R.string.match_section_untested)).assertIsDisplayed()
-            compose.onNodeWithTag("match_row_tv_source").assertIsDisplayed()
-            compose.onNodeWithTag("match_row_tv_up").assertIsDisplayed()
-            capture("summary_sheet_all", dialog = true)
-
-            // 2. Filter to Untested -> confirms D-pad keys are listed while invalid/verified are filtered out.
-            compose.onNodeWithTag("match_filter_untested").performClick()
-            compose.waitForIdle()
-            compose.onNodeWithTag("match_row_tv_up").assertIsDisplayed()
-            compose.onNodeWithTag("match_row_tv_source").assertDoesNotExist()
-            compose.onNodeWithTag("match_row_tv_power").assertDoesNotExist()
-            capture("summary_sheet_untested", dialog = true)
-
-            // 3. Switch to Invalid filter and select SOURCE to open the re-verify / learn dialog.
-            compose.onNodeWithTag("match_filter_invalid").performClick()
-            compose.waitForIdle()
-            compose.onNodeWithTag("match_row_tv_source").assertIsDisplayed().performClick()
-            compose.waitUntil(5_000) {
-                compose.onAllNodesWithTag("match_key_reverify_send").fetchSemanticsNodes().isNotEmpty()
-            }
-            compose.waitForIdle()
+            // 1. Open the re-verify / learn dialog via SOURCE's accessibility custom action.
+            openInvalidKeyDialogByAction(app.getString(R.string.control_source))
             compose.onNode(hasText(app.getString(R.string.match_state_user_invalid)) and hasAnyAncestor(isDialog())).assertIsDisplayed()
             compose.onNodeWithTag("match_key_learn_button").assertIsDisplayed()
             capture("invalid_dialog_light", dialog = true)
 
-            // 4. Demo mode send blocks confirmation with inline notice.
+            // 2. Demo mode send blocks confirmation with inline notice.
             transmitSimulated = true
             compose.onNodeWithTag("match_key_reverify_send").performClick()
             compose.waitUntil(5_000) {
@@ -286,7 +277,7 @@ class ControlMatchConclusionsRoborazziTest {
                 assertTrue(it.isEmpty())
             }
 
-            // 5. Real send reveals Responded / No response and persists USER_VERIFIED.
+            // 3. Real send reveals Responded / No response and persists USER_VERIFIED.
             transmitSimulated = false
             compose.onNodeWithTag("match_key_reverify_send").performClick()
             compose.waitUntil(5_000) {
@@ -303,6 +294,16 @@ class ControlMatchConclusionsRoborazziTest {
                 compose.onAllNodesWithTag("match_key_reverify_send").fetchSemanticsNodes().isEmpty()
             }
             compose.waitForIdle()
+
+            // 4. Overflow menu no longer shows the removed key verification status entry.
+            compose.onNodeWithContentDescription(app.getString(R.string.control_more_options)).performClick()
+            compose.waitForIdle()
+            compose.onNodeWithText(app.getString(R.string.control_edit_panel)).assertIsDisplayed()
+            compose.onNodeWithText(
+                app.getString(R.string.control_rotation_state, app.getString(R.string.control_auto))
+            ).assertIsDisplayed()
+            compose.onAllNodesWithText("按键验证状态").assertCountEquals(0)
+            capture("tv_overflow_menu_light", popup = true)
             assertEquals(0, clickSounds)
         } finally {
             compose.runOnIdle { store.clear() }
@@ -342,14 +343,12 @@ class ControlMatchConclusionsRoborazziTest {
 
             compose.onNodeWithContentDescription(app.getString(R.string.control_more_options)).performClick()
             compose.waitForIdle()
-            compose.onNodeWithText(app.getString(R.string.match_control_menu_status)).performClick()
-            compose.waitUntil(5_000) {
-                compose.onAllNodesWithTag("match_conclusions_list").fetchSemanticsNodes().isNotEmpty()
-            }
-            compose.waitForIdle()
-            compose.onNodeWithText(app.getString(R.string.match_section_invalid)).assertIsDisplayed()
-            compose.onNodeWithText(app.getString(R.string.match_section_untested)).assertIsDisplayed()
-            capture("summary_sheet_dark_en", dialog = true)
+            compose.onNodeWithText(app.getString(R.string.control_edit_panel)).assertIsDisplayed()
+            compose.onNodeWithText(
+                app.getString(R.string.control_rotation_state, app.getString(R.string.control_auto))
+            ).assertIsDisplayed()
+            compose.onAllNodesWithText("Key verification status").assertCountEquals(0)
+            capture("tv_overflow_menu_dark_en", popup = true)
         } finally {
             compose.runOnIdle { store.clear() }
         }
@@ -370,19 +369,7 @@ class ControlMatchConclusionsRoborazziTest {
                 }
             }
             compose.waitForIdle()
-            compose.onNodeWithContentDescription(app.getString(R.string.control_more_options)).performClick()
-            compose.waitForIdle()
-            compose.onNodeWithText(app.getString(R.string.match_control_menu_status)).performClick()
-            compose.waitUntil(5_000) {
-                compose.onAllNodesWithTag("match_conclusions_list").fetchSemanticsNodes().isNotEmpty()
-            }
-            compose.waitForIdle()
-            compose.onNodeWithTag("match_conclusions_list").performScrollToNode(hasTestTag("match_row_tv_source"))
-            compose.onNodeWithTag("match_row_tv_source").performClick()
-            compose.waitUntil(5_000) {
-                compose.onAllNodesWithTag("match_key_reverify_send").fetchSemanticsNodes().isNotEmpty()
-            }
-            compose.waitForIdle()
+            openInvalidKeyDialogByAction(app.getString(R.string.control_source))
             compose.onNodeWithTag("match_key_reverify_send").performScrollTo().assertIsDisplayed()
             compose.onNodeWithTag("match_key_learn_button").assertIsDisplayed()
             capture("invalid_dialog_narrow_large", dialog = true)

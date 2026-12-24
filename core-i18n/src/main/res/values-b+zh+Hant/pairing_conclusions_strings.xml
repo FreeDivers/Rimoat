@@ -12,17 +12,6 @@
     <string name="match_summary_all_verified">全部按鍵皆已驗證。</string>
     <string name="match_list_separator">、</string>
     <string name="match_list_more_suffix">等 %1$d 個</string>
-    <string name="match_control_menu_status">按鍵驗證狀態</string>
-    <string name="match_sheet_title">按鍵驗證狀態</string>
-    <string name="match_filter_all">全部 (%1$d)</string>
-    <string name="match_filter_invalid">無效 (%1$d)</string>
-    <string name="match_filter_untested">未測試 (%1$d)</string>
-    <string name="match_filter_verified">有效 (%1$d)</string>
-    <string name="match_filter_inferred">推斷 (%1$d)</string>
-    <string name="match_section_invalid">待處理無效鍵</string>
-    <string name="match_section_untested">未測試按鍵</string>
-    <string name="match_section_inferred">推斷有效</string>
-    <string name="match_section_verified">已確認有效</string>
     <string name="match_state_user_verified">已親自確認有效</string>
     <string name="match_state_user_invalid">已親自確認無效</string>
     <string name="match_state_inferred_valid">由相同訊號推斷有效</string>
@@ -37,5 +26,4 @@
     <string name="match_reverify_demo_blocked">示範模式下沒法記錄驗證結果，先切到紅外線發射器吧。</string>
     <string name="match_reverify_failed">測試訊號沒發出去，檢查下紅外線發射器再試。</string>
     <string name="match_reverify_no_signal">這個按鍵還沒有訊號，先錄一下吧。</string>
-    <string name="match_sheet_empty_filter">目前分類暫無按鍵。</string>
 </resources>
