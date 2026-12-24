@@ -31,6 +31,7 @@ import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -181,7 +182,8 @@ fun RemoteButtonView(
         if (!textKey && label.isNotEmpty()) {
             val compact = LocalCompactRemoteButtons.current
             val labelTopPadding = labelTopSpacing ?: RemoteControlSizes.labelTopPadding(compact)
-            val resolvedLabelStyle = labelStyle ?: MaterialTheme.typography.labelLarge
+            val resolvedLabelStyle = (labelStyle ?: MaterialTheme.typography.labelLarge)
+                .copy(textDirection = TextDirection.ContentOrLtr)
             if (showSelectionEntry && onSelectState != null && enabled && !isLearningMode) {
                 val selectionLabel = stringResource(R.string.control_select_current, label, accessibilityLabel)
                 Box(

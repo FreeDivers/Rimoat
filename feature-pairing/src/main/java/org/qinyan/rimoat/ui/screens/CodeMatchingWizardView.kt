@@ -82,6 +82,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.qinyan.rimoat.data.AcUnavailableReason
@@ -944,7 +945,9 @@ fun CodeMatchingActions(
                 ) {
                     Text(
                         text = stringResource(R.string.screen_response_question, question),
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            textDirection = TextDirection.ContentOrLtr
+                        ),
                         fontWeight = FontWeight.Medium,
                         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
                     )

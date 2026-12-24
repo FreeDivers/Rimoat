@@ -12,6 +12,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.Dp
@@ -32,9 +33,14 @@ fun RemoteKeyGlyph(label: String, icon: ImageVector?, diameter: Dp = 64.dp, modi
         }
     } else if (label.length == 1 || label == "OK") {
         val textStyle = if (isHeroKey) {
-            MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold)
+            MaterialTheme.typography.headlineSmall.copy(
+                fontWeight = FontWeight.SemiBold,
+                textDirection = TextDirection.ContentOrLtr
+            )
         } else {
-            MaterialTheme.typography.titleMedium
+            MaterialTheme.typography.titleMedium.copy(
+                textDirection = TextDirection.ContentOrLtr
+            )
         }
         Text(
             label,
@@ -46,10 +52,14 @@ fun RemoteKeyGlyph(label: String, icon: ImageVector?, diameter: Dp = 64.dp, modi
         val baseStyle = if (isHeroKey) {
             MaterialTheme.typography.titleLarge.copy(
                 fontWeight = FontWeight.SemiBold,
-                lineHeight = TextUnit.Unspecified
+                lineHeight = TextUnit.Unspecified,
+                textDirection = TextDirection.ContentOrLtr
             )
         } else {
-            MaterialTheme.typography.titleMedium.copy(lineHeight = TextUnit.Unspecified)
+            MaterialTheme.typography.titleMedium.copy(
+                lineHeight = TextUnit.Unspecified,
+                textDirection = TextDirection.ContentOrLtr
+            )
         }
         val maxFont = (diameter.value / 4f).coerceIn(16f, if (isHeroKey) 22f else 18f).sp
         Text(
