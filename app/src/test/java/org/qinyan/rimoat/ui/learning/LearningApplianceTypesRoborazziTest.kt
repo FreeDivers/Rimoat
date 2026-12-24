@@ -2,11 +2,9 @@ package org.qinyan.rimoat.ui.learning
 
 import org.qinyan.rimoat.i18n.R
 import android.app.Application
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelStore
 import com.github.takahirom.roborazzi.*
@@ -73,16 +71,19 @@ class LearningApplianceTypesRoborazziTest {
     }
 
     private fun show(dark: Boolean = false, fontScale: Float = 1f): CustomRemoteWizardViewModel {
+        RuntimeEnvironment.setFontScale(fontScale)
         AppStrings.initialize(app)
         val vm = CustomRemoteWizardViewModel().also { store.put("wizard", it) }
+        var actualFontScale = 0f
         compose.setContent {
-            val density = LocalDensity.current
-            CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale)) {
-                IrRemoteTheme(darkTheme = dark, dynamicColor = false) {
-                    CustomRemoteWizardScreen(vm, {}, {})
-                }
+            actualFontScale = LocalDensity.current.fontScale
+            IrRemoteTheme(darkTheme = dark, dynamicColor = false) {
+                CustomRemoteWizardScreen(vm, {}, {})
             }
         }
+        assertEquals(fontScale, app.resources.configuration.fontScale, 0.01f)
+        compose.waitForIdle()
+        assertEquals(fontScale, actualFontScale, 0.01f)
         return vm
     }
 

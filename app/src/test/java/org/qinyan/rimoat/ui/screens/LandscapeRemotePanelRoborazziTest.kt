@@ -19,11 +19,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.unit.Density
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.LosslessWebPImageIoFormat
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.captureRoboImage
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -71,28 +71,34 @@ class LandscapeRemotePanelRoborazziTest {
         key("vol_down", "音量-", buttonKey = ButtonKey.VOLUME_DOWN)
     ) + (0..9).map { key("tv_num_$it", "$it") } + (1..8).map { key("extra_$it", "扩展功能$it") })
 
+    @After fun resetFontScale() {
+        RuntimeEnvironment.setFontScale(1f)
+    }
+
     private fun show(profile: RemoteProfile, dark: Boolean = false, fontScale: Float = 1f, learning: Boolean = false) {
+        RuntimeEnvironment.setFontScale(fontScale)
         AppStrings.initialize(RuntimeEnvironment.getApplication())
         composeRule.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+        var actualFontScale = 0f
         composeRule.setContent {
-            val density = LocalDensity.current
-            CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale)) {
-                IrRemoteTheme(darkTheme = dark, dynamicColor = false) {
-                    var page by rememberSaveable { mutableStateOf(0) }
-                    var numbers by rememberSaveable { mutableStateOf(false) }
-                    var ac by rememberSaveable { mutableStateOf(26) }
-                    Surface(Modifier.fillMaxSize()) {
-                        LandscapeRemotePanel(profile, AcSettings(temperature = ac), false, AcAction.entries.toSet(), emptyMap(),
-                            learning, false, page, { page = it }, numbers, { numbers = it },
-                            onSendButton = { sent += it.id }, onLearnButton = { learned += it.id }, onRepeatButton = { repeated += it.id },
-                            onUnavailable = { _, _ -> }, onTogglePower = {}, onTempUp = { ac++ }, onTempDown = { ac-- },
-                            onCycleMode = {}, onCycleWind = {}, onAction = { _, _ -> }, onLoadChoices = { emptyList() },
-                            onSelectChoice = {}, onResend = {}, onPreset = {}, transmitterType = TransmitterType.MOCK)
-                    }
+            actualFontScale = LocalDensity.current.fontScale
+            IrRemoteTheme(darkTheme = dark, dynamicColor = false) {
+                var page by rememberSaveable { mutableStateOf(0) }
+                var numbers by rememberSaveable { mutableStateOf(false) }
+                var ac by rememberSaveable { mutableStateOf(26) }
+                Surface(Modifier.fillMaxSize()) {
+                    LandscapeRemotePanel(profile, AcSettings(temperature = ac), false, AcAction.entries.toSet(), emptyMap(),
+                        learning, false, page, { page = it }, numbers, { numbers = it },
+                        onSendButton = { sent += it.id }, onLearnButton = { learned += it.id }, onRepeatButton = { repeated += it.id },
+                        onUnavailable = { _, _ -> }, onTogglePower = {}, onTempUp = { ac++ }, onTempDown = { ac-- },
+                        onCycleMode = {}, onCycleWind = {}, onAction = { _, _ -> }, onLoadChoices = { emptyList() },
+                        onSelectChoice = {}, onResend = {}, onPreset = {}, transmitterType = TransmitterType.MOCK)
                 }
             }
         }
+        assertEquals(fontScale, RuntimeEnvironment.getApplication().resources.configuration.fontScale, 0.01f)
         composeRule.waitForIdle()
+        assertEquals(fontScale, actualFontScale, 0.01f)
     }
 
     private fun capture(name: String) {

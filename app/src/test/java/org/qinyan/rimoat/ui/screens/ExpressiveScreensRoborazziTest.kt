@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Surface
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -22,13 +21,13 @@ import androidx.compose.ui.test.*
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.LosslessWebPImageIoFormat
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.captureRoboImage
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -68,6 +67,10 @@ class ExpressiveScreensRoborazziTest {
     private val options = RoborazziOptions(
         recordOptions = RoborazziOptions.RecordOptions(imageIoFormat = LosslessWebPImageIoFormat())
     )
+
+    @After fun resetFontScale() {
+        RuntimeEnvironment.setFontScale(1f)
+    }
 
     private fun capture(name: String) = screenshotDifferences.collectScreenshotDifference {
         compose.onRoot().captureRoboImage("src/test/screenshots/expressive_$name.webp", roborazziOptions = options)
@@ -202,22 +205,25 @@ class ExpressiveScreensRoborazziTest {
     @Test
     @Config(qualifiers = "en-w320dp-h568dp-mdpi")
     fun pairingToolbarKeepsLargeTextActionReachableAndHonorsBusyState() {
+        RuntimeEnvironment.setFontScale(2f)
         AppStrings.initialize(app)
         val model = IrRemoteModel("expressive_code", 1, "TV", 1, "Example", "Example", 1, "", 1)
         var page by mutableStateOf(AddRemoteUiState(remotes = listOf(model)))
         var saves = 0
+        var actualFontScale = 0f
         compose.setContent {
-            val density = LocalDensity.current
-            CompositionLocalProvider(LocalDensity provides Density(density.density, 2f)) {
-                IrRemoteTheme(darkTheme = true, dynamicColor = false) {
-                    Surface(Modifier.fillMaxSize()) {
-                        Column(Modifier.verticalScroll(rememberScrollState())) {
-                            CodeMatchingActions(page, onMatched = { saves++ }, onConfirmTest = {})
-                        }
+            actualFontScale = LocalDensity.current.fontScale
+            IrRemoteTheme(darkTheme = true, dynamicColor = false) {
+                Surface(Modifier.fillMaxSize()) {
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        CodeMatchingActions(page, onMatched = { saves++ }, onConfirmTest = {})
                     }
                 }
             }
         }
+        assertEquals(2f, app.resources.configuration.fontScale, 0.01f)
+        compose.waitForIdle()
+        assertEquals(2f, actualFontScale, 0.01f)
         val save = compose.onNodeWithText(app.getString(R.string.screen_use_code))
         save.performScrollTo().assertIsDisplayed().performClick()
         assertEquals(1, saves)

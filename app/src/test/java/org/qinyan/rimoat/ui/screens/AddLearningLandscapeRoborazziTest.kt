@@ -12,8 +12,8 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.unit.Density
 import com.github.takahirom.roborazzi.*
+import org.junit.After
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -57,16 +57,23 @@ class AddLearningLandscapeRoborazziTest {
     private val power = RemoteButton("power", "Power", key = ButtonKey.POWER,
         iconName = "power", rawPattern = listOf(9000, 4500, 560))
 
+    @After fun resetFontScale() {
+        RuntimeEnvironment.setFontScale(1f)
+    }
+
     private fun show(fontScale: Float = 1f, content: @Composable () -> Unit) {
+        RuntimeEnvironment.setFontScale(fontScale)
         AppStrings.initialize(app)
+        var actualFontScale = 0f
         compose.setContent {
-            val density = LocalDensity.current
-            CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale)) {
-                IrRemoteTheme(darkTheme = false, dynamicColor = false) {
-                    Surface(Modifier.fillMaxSize()) { content() }
-                }
+            actualFontScale = LocalDensity.current.fontScale
+            IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                Surface(Modifier.fillMaxSize()) { content() }
             }
         }
+        assertEquals(fontScale, app.resources.configuration.fontScale, 0.01f)
+        compose.waitForIdle()
+        assertEquals(fontScale, actualFontScale, 0.01f)
     }
     private fun capture(name: String) {
         val root = compose.onRoot()
