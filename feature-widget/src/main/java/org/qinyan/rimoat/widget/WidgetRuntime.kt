@@ -657,14 +657,19 @@ class WidgetRuntime(
 
     suspend fun restorePortableBackup(
         backup: RemoteBackup,
-        validRemoteIds: Set<String>? = null
+        validRemoteIds: Set<String>? = null,
+        restoreTouchpadPreferences: Boolean = true
     ): PortableBackupRestoreResult {
         repository.awaitLoaded()
         store.load()
         val activeIds = validRemoteIds ?: repository.remotes.value.mapTo(HashSet()) { it.id }
-        val validTouchpadIds = backup.preferences?.touchpadEnabledRemoteIds
-            .orEmpty()
-            .filterTo(linkedSetOf()) { it in activeIds }
+        val validTouchpadIds = if (restoreTouchpadPreferences) {
+            backup.preferences?.touchpadEnabledRemoteIds
+                .orEmpty()
+                .filterTo(linkedSetOf()) { it in activeIds }
+        } else {
+            emptySet()
+        }
         if (validTouchpadIds.isNotEmpty()) {
             RemoteTouchpadPreferences.get(app).mergeEnabled(validTouchpadIds)
         }

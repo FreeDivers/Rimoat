@@ -853,6 +853,19 @@ class WidgetConvergenceTest {
             val legacyResult = app.widgets.restorePortableBackup(RemoteBackup(remotes = listOf(tv)))
             assertEquals(emptySet<String>(), legacyResult.touchpadRemoteIdsRestored)
             assertEquals(0, legacyResult.widgetBindingsRestored)
+
+            // UI import opts out of touchpad writes so repository transaction owns touchpad & undo state.
+            touchpad.replaceAll(emptySet())
+            val bindingsOnly = app.widgets.restorePortableBackup(
+                backup = backupWithStale,
+                validRemoteIds = validIds,
+                restoreTouchpadPreferences = false
+            )
+            assertEquals(emptySet<String>(), bindingsOnly.touchpadRemoteIdsRestored)
+            assertEquals(2, bindingsOnly.widgetBindingsRestored)
+            assertEquals(emptySet<String>(), touchpad.enabledRemoteIds.value)
+            assertEquals(statusConfig, app.widgets.store.suggestedInitialConfiguration(WidgetKind.STATUS, validIds))
+            assertEquals(panelConfig, app.widgets.store.suggestedInitialConfiguration(WidgetKind.PANEL, validIds))
         } finally {
             shutdownApp(app)
         }

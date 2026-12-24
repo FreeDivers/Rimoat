@@ -257,7 +257,7 @@ internal fun appDestinations(
 }
 
 @Composable
-private fun ObservePortableBackupRestore(
+internal fun ObservePortableBackupRestore(
     backupViewModel: BackupViewModel,
     repository: RemoteRepository,
     widgets: WidgetRuntime
@@ -277,13 +277,14 @@ private fun ObservePortableBackupRestore(
         val candidate = pendingBackup ?: return@LaunchedEffect
         if (pendingImport == null && !transferBusy) {
             pendingBackup = null
-            if (transferMessage != null) {
-                val hasPortableExtras = candidate.widgetBindings.isNotEmpty() ||
-                    candidate.preferences?.touchpadEnabledRemoteIds?.isNotEmpty() == true
-                if (hasPortableExtras) {
-                    val activeIds = repository.remotes.value.mapTo(HashSet()) { it.id }
-                    widgets.restorePortableBackup(candidate, activeIds)
-                }
+            if (transferMessage != null && candidate.widgetBindings.isNotEmpty()) {
+                val activeIds = repository.remotes.value.mapTo(HashSet()) { it.id }
+                // Touchpad preferences are imported and undo-tracked inside RemoteRepository.
+                widgets.restorePortableBackup(
+                    backup = candidate,
+                    validRemoteIds = activeIds,
+                    restoreTouchpadPreferences = false
+                )
             }
         }
     }

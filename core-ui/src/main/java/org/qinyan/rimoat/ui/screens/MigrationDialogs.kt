@@ -107,6 +107,7 @@ fun MigrationImportDialog(document: ImportDocument, existingIds: Set<String>, bu
     val showBlack = document.backup.preferences?.pureBlack != null
     val showVolumeKeyMapping = document.backup.preferences?.volumeKeyMapping != null
     val showHomeCardSubtitle = document.backup.preferences?.homeCardSubtitleMode != null
+    val hasTouchpadPreferences = document.backup.preferences?.touchpadEnabledRemoteIds?.isNotEmpty() == true
 
     val colors = MaterialTheme.colorScheme
     val mutedContainer = if (ExpressiveSurface.isDark) colors.surfaceContainer else colors.surfaceContainerLow
@@ -432,6 +433,7 @@ fun MigrationImportDialog(document: ImportDocument, existingIds: Set<String>, bu
                             enabled = !busy && (
                                 document.backup.remotes.isNotEmpty() ||
                                     document.backup.rooms.isNotEmpty() ||
+                                    hasTouchpadPreferences ||
                                     (showDynamic && dynamic) ||
                                     (showBlack && black) ||
                                     (showVolumeKeyMapping && volumeKeyMapping) ||
@@ -444,7 +446,8 @@ fun MigrationImportDialog(document: ImportDocument, existingIds: Set<String>, bu
                                         dynamicColors = it.dynamicColors.takeIf { showDynamic && dynamic },
                                         pureBlack = it.pureBlack.takeIf { showBlack && black },
                                         volumeKeyMapping = it.volumeKeyMapping.takeIf { showVolumeKeyMapping && volumeKeyMapping },
-                                        homeCardSubtitleMode = it.homeCardSubtitleMode.takeIf { showHomeCardSubtitle && homeCardSubtitle }
+                                        homeCardSubtitleMode = it.homeCardSubtitleMode.takeIf { showHomeCardSubtitle && homeCardSubtitle },
+                                        touchpadEnabledRemoteIds = it.touchpadEnabledRemoteIds
                                     )
                                 }?.takeIf { it.hasAny() }
                                 onImport(choices, prefs, selectedApplianceType)
