@@ -33,11 +33,11 @@ class AppUpdateViewModelTest {
         override fun setProxyConsentRemembered(remembered: Boolean) { this.remembered = remembered }
         var latest: suspend (UpdateRoute) -> AppRelease = { error("Missing fixture") }
         var fetch: suspend (UpdateRoute, (Long, Long) -> Unit) -> File = { _, _ -> error("Missing fixture") }
-        var verifyCached: (File, String) -> UpdateFailure? = { file, _ ->
+        var verifyCached: suspend (File, String) -> UpdateFailure? = { file, _ ->
             if (file.isFile) null else UpdateFailure.INVALID_APK
         }
         val verifiedCachedCalls = mutableListOf<Pair<File, String>>()
-        override fun verifyCachedApk(file: File, expectedTag: String): UpdateFailure? {
+        override suspend fun verifyCachedApk(file: File, expectedTag: String): UpdateFailure? {
             verifiedCachedCalls += file to expectedTag
             return verifyCached(file, expectedTag)
         }
@@ -97,7 +97,7 @@ class AppUpdateViewModelTest {
         assertEquals(UpdatePhase.CLOSED, vm.state.value.phase)
     }
 
-    @Test fun downloadFailureCanRetryAndPermissionReturnPreservesCompletedApk() {
+    @Test fun downloadFailureCanRetryAndPermissionReturnPreservesCompletedApk() = runTest(dispatcher) {
         val file = File.createTempFile("update-test", ".apk").also { files += it }
         val repository = FakeRepository().apply { latest = { release }; fetch = { _, _ -> throw UpdateException(UpdateFailure.DOWNLOAD) } }
         val handle = SavedStateHandle()
@@ -116,16 +116,23 @@ class AppUpdateViewModelTest {
         assertTrue(file.exists())
         vm.awaitingPermission()
         val restored = model(repository, handle)
+        assertEquals(UpdatePhase.CLOSED, restored.state.value.phase)
+        dispatcher.scheduler.runCurrent()
         assertEquals(UpdatePhase.WAITING_PERMISSION, restored.state.value.phase)
         restored.permissionResult(true)
+        dispatcher.scheduler.runCurrent()
         assertEquals(UpdatePhase.READY, restored.state.value.phase)
-        restored.installing(); restored.installerReturned()
+        assertTrue(restored.installing())
+        assertEquals(UpdatePhase.INSTALLING, restored.state.value.phase)
+        restored.installerReturned()
         assertEquals(UpdatePhase.DOWNLOADED, restored.state.value.phase)
         restored.installationFailed()
+        dispatcher.scheduler.runCurrent()
         assertEquals(UpdatePhase.DOWNLOADED, restored.state.value.phase)
         assertEquals(UpdateFailure.INSTALLER, restored.state.value.failure)
         assertEquals(UpdateErrorStage.INSTALL, restored.state.value.errorStage)
         restored.installAgain()
+        dispatcher.scheduler.runCurrent()
         assertEquals(UpdatePhase.READY, restored.state.value.phase)
         assertNull(restored.state.value.errorStage)
         restored.cancel()
@@ -168,6 +175,7 @@ class AppUpdateViewModelTest {
         assertEquals(UpdatePhase.READY, vm.state.value.phase)
         assertTrue(vm.state.value.minimized)
         vm.resume()
+        dispatcher.scheduler.runCurrent()
         assertFalse(vm.state.value.minimized)
         vm.cancel()
         assertFalse(file.exists())
@@ -274,6 +282,9 @@ class AppUpdateViewModelTest {
             verifyCached = { _, _ -> UpdateFailure.SIGNATURE }
         }
         val vm = model(repository, handle)
+        assertTrue("restore must not verify APK synchronously in constructor", repository.verifiedCachedCalls.isEmpty())
+        assertEquals(UpdatePhase.CLOSED, vm.state.value.phase)
+        dispatcher.scheduler.runCurrent()
         assertEquals(listOf(tamperedFile to "v1.10.0"), repository.verifiedCachedCalls)
         assertEquals(UpdatePhase.CLOSED, vm.state.value.phase)
         assertNull(vm.state.value.apk)
@@ -293,13 +304,33 @@ class AppUpdateViewModelTest {
             verifyCached = { _, _ -> UpdateFailure.INVALID_APK }
         }
         val vm2 = model(repository2, handle2)
+        assertTrue(repository2.verifiedCachedCalls.isEmpty())
+        dispatcher.scheduler.runCurrent()
         assertEquals(UpdatePhase.CLOSED, vm2.state.value.phase)
         assertFalse(invalidVersionFile.exists())
         assertNull(handle2.get<String>("update_apk"))
         assertNull(handle2.get<String>("update_tag"))
+
+        // Permission result arriving while async restore verification is in flight is applied after verification succeeds.
+        val waitingFile = File.createTempFile("update-restore-grant", ".apk").also { files += it }
+        val waitingHandle = SavedStateHandle(
+            mapOf(
+                "update_apk" to waitingFile.absolutePath,
+                "update_tag" to "v1.10.0",
+                "update_waiting" to true,
+            )
+        )
+        val restoreRepo = FakeRepository()
+        val waitingVm = model(restoreRepo, waitingHandle)
+        waitingVm.permissionResult(true)
+        dispatcher.scheduler.runCurrent()
+        assertEquals(UpdatePhase.READY, waitingVm.state.value.phase)
+        assertEquals(false, waitingHandle.get<Boolean>("update_waiting"))
+        waitingVm.cancel()
+        assertFalse(waitingFile.exists())
     }
 
-    @Test fun cachedApkIsReVerifiedBeforeInstallAfterPermissionGrantInstallAgainResumeAndInstalling() {
+    @Test fun cachedApkIsReVerifiedBeforeInstallAfterPermissionGrantInstallAgainResumeAndInstalling() = runTest(dispatcher) {
         // 1. Tampered while user was in system unknown-sources permission settings.
         val permissionFile = File.createTempFile("update-perm-tamper", ".apk").also { files += it }
         val permissionHandle = SavedStateHandle(
@@ -314,10 +345,12 @@ class AppUpdateViewModelTest {
             verifyCached = { file, _ -> if (!file.isFile) UpdateFailure.INVALID_APK else permissionVerification }
         }
         val permissionVm = model(permissionRepo, permissionHandle)
+        dispatcher.scheduler.runCurrent()
         assertEquals(UpdatePhase.WAITING_PERMISSION, permissionVm.state.value.phase)
 
         permissionVerification = UpdateFailure.SIGNATURE
         permissionVm.permissionResult(true)
+        dispatcher.scheduler.runCurrent()
         assertEquals(UpdatePhase.ERROR, permissionVm.state.value.phase)
         assertEquals(UpdateFailure.SIGNATURE, permissionVm.state.value.failure)
         assertEquals(UpdateErrorStage.VERIFY, permissionVm.state.value.errorStage)
@@ -337,10 +370,12 @@ class AppUpdateViewModelTest {
         )
         val againRepo = FakeRepository()
         val againVm = model(againRepo, againHandle)
+        dispatcher.scheduler.runCurrent()
         assertEquals(UpdatePhase.DOWNLOADED, againVm.state.value.phase)
 
         assertTrue(againFile.delete())
         againVm.installAgain()
+        dispatcher.scheduler.runCurrent()
         assertEquals(UpdatePhase.ERROR, againVm.state.value.phase)
         assertEquals(UpdateFailure.INVALID_APK, againVm.state.value.failure)
         assertEquals(UpdateErrorStage.VERIFY, againVm.state.value.errorStage)
@@ -371,6 +406,7 @@ class AppUpdateViewModelTest {
 
         minimizedVerification = UpdateFailure.SIGNATURE
         minimizedVm.resume()
+        dispatcher.scheduler.runCurrent()
         assertEquals(UpdatePhase.ERROR, minimizedVm.state.value.phase)
         assertEquals(UpdateFailure.SIGNATURE, minimizedVm.state.value.failure)
         assertEquals(UpdateErrorStage.VERIFY, minimizedVm.state.value.errorStage)
@@ -379,7 +415,7 @@ class AppUpdateViewModelTest {
         assertFalse(minimizedFile.exists())
         assertNull(minimizedHandle.get<String>("update_apk"))
 
-        // 4. Tampered right before installing() aborts launch and preserves verification error on installationFailed().
+        // 4. Tampered right before installing() returns false without throwing and clears state to ERROR/VERIFY.
         val directFile = File.createTempFile("update-direct-tamper", ".apk").also { files += it }
         val directHandle = SavedStateHandle()
         var directVerification: UpdateFailure? = null
@@ -394,19 +430,41 @@ class AppUpdateViewModelTest {
         assertEquals(UpdatePhase.READY, directVm.state.value.phase)
 
         directVerification = UpdateFailure.SIGNATURE
-        try {
-            directVm.installing()
-            fail("Expected verification failure before launching installer")
-        } catch (error: UpdateException) {
-            assertEquals(UpdateFailure.SIGNATURE, error.failure)
-        }
-        // Host catch block invokes installationFailed(), which must preserve the cleared verify error state.
-        directVm.installationFailed()
+        assertFalse(directVm.installing())
         assertEquals(UpdatePhase.ERROR, directVm.state.value.phase)
         assertEquals(UpdateFailure.SIGNATURE, directVm.state.value.failure)
         assertEquals(UpdateErrorStage.VERIFY, directVm.state.value.errorStage)
         assertNull(directVm.state.value.apk)
         assertFalse(directFile.exists())
         assertNull(directHandle.get<String>("update_apk"))
+        // Calling installationFailed() afterward must still preserve the cleared verify error state.
+        directVm.installationFailed()
+        dispatcher.scheduler.runCurrent()
+        assertEquals(UpdatePhase.ERROR, directVm.state.value.phase)
+        assertEquals(UpdateFailure.SIGNATURE, directVm.state.value.failure)
+        assertEquals(UpdateErrorStage.VERIFY, directVm.state.value.errorStage)
+        // Calling installing() outside READY returns false without touching state.
+        assertFalse(directVm.installing())
+        assertEquals(UpdatePhase.ERROR, directVm.state.value.phase)
+
+        // 5. Cancelling while installing() awaits async verification keeps state CLOSED.
+        val raceFile = File.createTempFile("update-cancel-race", ".apk").also { files += it }
+        val verifyGate = CompletableDeferred<UpdateFailure?>()
+        val raceRepo = FakeRepository().apply {
+            latest = { release }
+            fetch = { _, progress -> progress(100, 100); raceFile }
+            verifyCached = { _, _ -> verifyGate.await() }
+        }
+        val raceVm = model(raceRepo)
+        raceVm.check(); dispatcher.scheduler.runCurrent()
+        raceVm.download(); dispatcher.scheduler.runCurrent()
+        assertEquals(UpdatePhase.READY, raceVm.state.value.phase)
+        val installingResult = async { raceVm.installing() }
+        dispatcher.scheduler.runCurrent()
+        raceVm.cancel()
+        verifyGate.complete(null)
+        assertFalse(installingResult.await())
+        assertEquals(UpdatePhase.CLOSED, raceVm.state.value.phase)
+        assertFalse(raceFile.exists())
     }
 }

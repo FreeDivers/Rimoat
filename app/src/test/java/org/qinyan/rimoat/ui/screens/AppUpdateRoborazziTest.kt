@@ -133,6 +133,13 @@ class AppUpdateRoborazziTest {
             compose.onNodeWithText(text(R.string.update_check)).performClick(); settle()
             compose.onNodeWithTag("app_update_dialog").assertIsDisplayed()
             compose.onNodeWithText(text(R.string.cancel)).performClick(); settle()
+            compose.onNodeWithTag("app_update_cancel_confirm_dialog").assertIsDisplayed()
+            assertEquals(UpdatePhase.DOWNLOADING, update.state.value.phase)
+            compose.onNodeWithText(text(R.string.update_continue)).performClick(); settle()
+            compose.onNodeWithTag("app_update_cancel_confirm_dialog").assertDoesNotExist()
+            assertEquals(UpdatePhase.DOWNLOADING, update.state.value.phase)
+            compose.onNodeWithText(text(R.string.cancel)).performClick(); settle()
+            compose.onNodeWithText(text(R.string.update_cancel_confirm_action)).performClick(); settle()
             compose.onNode(isDialog()).assertDoesNotExist()
             assertEquals(UpdatePhase.CLOSED, update.state.value.phase)
         } finally {
@@ -412,7 +419,16 @@ class AppUpdateRoborazziTest {
             compose.onNodeWithTag("app_update_cancel_confirm_dialog").assertDoesNotExist()
             assertEquals(UpdatePhase.DOWNLOADING, vm.state.value.phase)
 
-            compose.runOnIdle { downloadingDialog.onBackPressed() }
+            compose.onNodeWithText(text(R.string.cancel)).performClick()
+            settle()
+            assertEquals(UpdatePhase.DOWNLOADING, vm.state.value.phase)
+            compose.onNodeWithTag("app_update_cancel_confirm_dialog").assertIsDisplayed()
+            compose.onNodeWithText(text(R.string.update_continue)).performClick()
+            settle()
+            compose.onNodeWithTag("app_update_cancel_confirm_dialog").assertDoesNotExist()
+            assertEquals(UpdatePhase.DOWNLOADING, vm.state.value.phase)
+
+            compose.onNodeWithText(text(R.string.cancel)).performClick()
             settle()
             compose.onNodeWithText(text(R.string.update_cancel_confirm_action)).performClick()
             settle()
@@ -424,9 +440,23 @@ class AppUpdateRoborazziTest {
                 SavedStateHandle(mapOf("update_apk" to file.absolutePath, "update_tag" to "v1.2.0")),
             ).also { stores.put("update_downloaded_guard", it) }
             compose.runOnIdle { activeVm.value = downloadedVm }
+            compose.waitUntil(5_000) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                downloadedVm.state.value.phase == UpdatePhase.DOWNLOADED
+            }
             settle()
             assertEquals(UpdatePhase.DOWNLOADED, downloadedVm.state.value.phase)
             val downloadedDialog = checkNotNull(ShadowDialog.getLatestDialog())
+            compose.onNodeWithText(text(R.string.cancel)).performClick()
+            settle()
+            assertEquals(UpdatePhase.DOWNLOADED, downloadedVm.state.value.phase)
+            assertTrue(file.exists())
+            compose.onNodeWithTag("app_update_cancel_confirm_dialog").assertIsDisplayed()
+            compose.onNodeWithText(text(R.string.update_continue)).performClick()
+            settle()
+            compose.onNodeWithTag("app_update_cancel_confirm_dialog").assertDoesNotExist()
+            assertEquals(UpdatePhase.DOWNLOADED, downloadedVm.state.value.phase)
+            assertTrue(file.exists())
             compose.runOnIdle { downloadedDialog.onBackPressed() }
             settle()
             assertEquals(UpdatePhase.DOWNLOADED, downloadedVm.state.value.phase)
@@ -638,12 +668,25 @@ class AppUpdateRoborazziTest {
                     CompositionLocalProvider(LocalActivityResultRegistryOwner provides registry) { AppUpdateHost(vm) }
                 }
             }
+            compose.waitUntil(5_000) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                vm.state.value.phase != UpdatePhase.CLOSED
+            }
             settle()
             compose.onNodeWithText(text(R.string.update_open_settings)).performClick(); settle()
             assertEquals(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, registry.intents.single().action)
             compose.runOnIdle {
                 pm.setCanRequestPackageInstalls(true)
                 registry.complete()
+            }
+            compose.waitUntil(5_000) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                vm.state.value.phase == UpdatePhase.READY || vm.state.value.phase == UpdatePhase.INSTALLING
+            }
+            settle()
+            compose.waitUntil(5_000) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                registry.intents.size == 2
             }
             settle()
             assertEquals(2, registry.intents.size)

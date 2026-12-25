@@ -81,12 +81,18 @@ internal fun AppUpdateHost(viewModel: AppUpdateViewModel, modifier: Modifier = M
     }
     LaunchedEffect(state.phase, state.minimized) {
         if (state.phase == UpdatePhase.READY && !state.minimized) {
-            if (!UpdateInstaller.allowed(context)) viewModel.requirePermission()
-            else try {
-                val intent = UpdateInstaller.installIntent(context, checkNotNull(state.apk))
-                viewModel.installing()
-                installer.launch(intent)
-            } catch (_: Exception) { viewModel.installationFailed() }
+            if (!UpdateInstaller.allowed(context)) {
+                viewModel.requirePermission()
+            } else {
+                val apk = state.apk
+                if (apk == null || !viewModel.installing()) return@LaunchedEffect
+                try {
+                    val intent = UpdateInstaller.installIntent(context, apk)
+                    installer.launch(intent)
+                } catch (_: Exception) {
+                    viewModel.installationFailed()
+                }
+            }
         }
     }
     AppUpdateDialog(state, viewModel.installedVersion,
@@ -167,9 +173,10 @@ internal fun AppUpdateDialog(
         else -> null
     }
     val latestAction by rememberUpdatedState(action)
+    val requestCancel = { if (guardedPhase) confirmCancel = true else onCancel() }
     val fastFadeSpec = AppMotion.current.fastEffectsSpec<Float>()
     MotionAlertDialog(
-        onDismissRequest = { if (guardedPhase) confirmCancel = true else onCancel() },
+        onDismissRequest = requestCancel,
         modifier = modifier.testTag("app_update_dialog"),
         properties = DialogProperties(dismissOnClickOutside = !guardedPhase),
         title = { Text(stringResource(title)) },
@@ -207,7 +214,7 @@ internal fun AppUpdateDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onCancel, modifier = Modifier.heightIn(min = 48.dp), shapes = ButtonDefaults.shapes()) {
+            TextButton(onClick = requestCancel, modifier = Modifier.heightIn(min = 48.dp), shapes = ButtonDefaults.shapes()) {
                 Text(stringResource(R.string.cancel))
             }
         },

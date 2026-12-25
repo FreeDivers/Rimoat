@@ -54,10 +54,17 @@ internal class AppUpdateViewModel(
     private val savedState: SavedStateHandle = SavedStateHandle(),
 ) : ViewModel() {
     val installedVersion = repository.installedVersion
-    private val mutableState = MutableStateFlow(restore())
+    private val mutableState = MutableStateFlow(AppUpdateState())
     val state = mutableState.asStateFlow()
     private var operation: Job? = null
+    private var restoreJob: Job? = null
+    private var verifyJob: Job? = null
+    private var pendingPermissionResult: Boolean? = null
     private var generation = 0
+
+    init {
+        startRestore()
+    }
 
     private fun clearSavedUpdate(file: File? = null) {
         file?.delete()
@@ -75,7 +82,7 @@ internal class AppUpdateViewModel(
         )
     }
 
-    private fun verifyCurrentCachedApk(current: AppUpdateState = state.value): UpdateFailure? {
+    private suspend fun verifyCurrentCachedApk(current: AppUpdateState = state.value): UpdateFailure? {
         val file = current.apk ?: return UpdateFailure.INVALID_APK
         val tag = current.release?.tag ?: return UpdateFailure.INVALID_APK
         val latest = ReleaseVersion.parse(tag) ?: return UpdateFailure.INVALID_APK
@@ -84,29 +91,55 @@ internal class AppUpdateViewModel(
         return repository.verifyCachedApk(file, tag)
     }
 
-    private fun restore(): AppUpdateState {
+    private fun startRestore() {
         val path = savedState.get<String>("update_apk")
         val tag = savedState.get<String>("update_tag")
+        val waiting = savedState.get<Boolean>("update_waiting") == true
         if (path == null || tag == null) {
             if (path != null || tag != null || savedState.get<Boolean>("update_waiting") != null) {
                 clearSavedUpdate(path?.let(::File))
             }
-            return AppUpdateState()
+            return
         }
         val file = File(path)
         val latest = ReleaseVersion.parse(tag)
         val installed = ReleaseVersion.parse(installedVersion)
-        if (latest == null || installed == null || latest <= installed ||
-            repository.verifyCachedApk(file, tag) != null
-        ) {
+        if (latest == null || installed == null || latest <= installed) {
             clearSavedUpdate(file)
-            return AppUpdateState()
+            return
         }
-        return AppUpdateState(
-            phase = if (savedState.get<Boolean>("update_waiting") == true) UpdatePhase.WAITING_PERMISSION else UpdatePhase.DOWNLOADED,
-            release = AppRelease(tag, "", null),
-            apk = file,
-        )
+        val request = generation
+        restoreJob = viewModelScope.launch {
+            try {
+                val verificationFailure = repository.verifyCachedApk(file, tag)
+                if (request != generation) return@launch
+                if (verificationFailure != null) {
+                    clearSavedUpdate(file)
+                    pendingPermissionResult = null
+                    return@launch
+                }
+                val pendingPermission = pendingPermissionResult
+                pendingPermissionResult = null
+                if (waiting && pendingPermission != null) {
+                    savedState["update_waiting"] = false
+                    mutableState.value = AppUpdateState(
+                        phase = if (pendingPermission) UpdatePhase.READY else UpdatePhase.PERMISSION,
+                        release = AppRelease(tag, "", null),
+                        apk = file,
+                        failure = if (pendingPermission) null else UpdateFailure.PERMISSION,
+                        errorStage = if (pendingPermission) null else UpdateErrorStage.INSTALL,
+                    )
+                } else {
+                    mutableState.value = AppUpdateState(
+                        phase = if (waiting) UpdatePhase.WAITING_PERMISSION else UpdatePhase.DOWNLOADED,
+                        release = AppRelease(tag, "", null),
+                        apk = file,
+                    )
+                }
+            } finally {
+                if (request == generation) restoreJob = null
+            }
+        }
     }
 
     fun check() {
@@ -160,6 +193,11 @@ internal class AppUpdateViewModel(
         val current = state.value
         val request = ++generation
         operation?.cancel()
+        restoreJob?.cancel()
+        restoreJob = null
+        verifyJob?.cancel()
+        verifyJob = null
+        pendingPermissionResult = null
         mutableState.value = current.copy(
             phase = UpdatePhase.DOWNLOADING,
             release = release,
@@ -213,64 +251,119 @@ internal class AppUpdateViewModel(
         }
     }
 
-    fun requirePermission() { mutableState.value = state.value.copy(phase = UpdatePhase.PERMISSION) }
+    fun requirePermission() {
+        verifyJob?.cancel()
+        verifyJob = null
+        mutableState.value = state.value.copy(phase = UpdatePhase.PERMISSION)
+    }
     fun awaitingPermission() {
+        verifyJob?.cancel()
+        verifyJob = null
         savedState["update_waiting"] = true
         mutableState.value = state.value.copy(phase = UpdatePhase.WAITING_PERMISSION, failure = null, errorStage = null)
     }
     fun permissionResult(granted: Boolean) {
+        if (restoreJob?.isActive == true) {
+            pendingPermissionResult = granted
+            return
+        }
         val current = state.value
         if (current.phase != UpdatePhase.WAITING_PERMISSION) return
         savedState["update_waiting"] = false
-        if (granted) {
+        verifyJob?.cancel()
+        verifyJob = null
+        if (!granted) {
+            mutableState.value = current.copy(
+                phase = UpdatePhase.PERMISSION,
+                failure = UpdateFailure.PERMISSION,
+                errorStage = UpdateErrorStage.INSTALL,
+            )
+            return
+        }
+        val request = generation
+        verifyJob = viewModelScope.launch {
             val verificationFailure = verifyCurrentCachedApk(current)
+            val latest = state.value
+            if (request != generation || latest.phase != UpdatePhase.WAITING_PERMISSION || latest.apk != current.apk) {
+                return@launch
+            }
             if (verificationFailure != null) {
                 clearStaleCachedUpdate(current.apk, verificationFailure)
-                return
+            } else {
+                mutableState.value = latest.copy(
+                    phase = UpdatePhase.READY,
+                    failure = null,
+                    errorStage = null,
+                )
             }
         }
-        mutableState.value = current.copy(
-            phase = if (granted) UpdatePhase.READY else UpdatePhase.PERMISSION,
-            failure = if (granted) null else UpdateFailure.PERMISSION,
-            errorStage = if (granted) null else UpdateErrorStage.INSTALL,
-        )
     }
-    fun installing() {
+    suspend fun installing(): Boolean {
         val current = state.value
+        if (current.phase != UpdatePhase.READY || current.minimized) return false
+        val request = generation
+        verifyJob?.cancel()
+        verifyJob = null
         val verificationFailure = verifyCurrentCachedApk(current)
+        val latest = state.value
+        if (request != generation || latest.phase != UpdatePhase.READY || latest.minimized || latest.apk != current.apk) {
+            return false
+        }
         if (verificationFailure != null) {
             clearStaleCachedUpdate(current.apk, verificationFailure)
-            throw UpdateException(verificationFailure)
+            return false
         }
-        mutableState.value = current.copy(phase = UpdatePhase.INSTALLING, failure = null, errorStage = null)
+        mutableState.value = latest.copy(phase = UpdatePhase.INSTALLING, failure = null, errorStage = null)
+        return true
     }
     fun installerReturned() {
+        verifyJob?.cancel()
+        verifyJob = null
         if (state.value.phase == UpdatePhase.INSTALLING) mutableState.value = state.value.copy(phase = UpdatePhase.DOWNLOADED)
     }
     fun installAgain() {
         val current = state.value
-        val verificationFailure = verifyCurrentCachedApk(current)
-        if (verificationFailure != null) {
-            clearStaleCachedUpdate(current.apk, verificationFailure)
-            return
+        if (current.phase != UpdatePhase.DOWNLOADED) return
+        val request = generation
+        verifyJob?.cancel()
+        verifyJob = viewModelScope.launch {
+            val verificationFailure = verifyCurrentCachedApk(current)
+            val latest = state.value
+            if (request != generation || latest.phase != UpdatePhase.DOWNLOADED || latest.apk != current.apk) {
+                return@launch
+            }
+            if (verificationFailure != null) {
+                clearStaleCachedUpdate(current.apk, verificationFailure)
+            } else {
+                mutableState.value = latest.copy(phase = UpdatePhase.READY, failure = null, errorStage = null)
+            }
         }
-        mutableState.value = current.copy(phase = UpdatePhase.READY, failure = null, errorStage = null)
     }
     fun installationFailed() {
         val current = state.value
         if (current.phase == UpdatePhase.CLOSED || current.phase == UpdatePhase.ERROR) return
-        val verificationFailure = verifyCurrentCachedApk(current)
-        if (verificationFailure != null) {
-            clearStaleCachedUpdate(current.apk, verificationFailure)
-            return
+        val request = generation
+        verifyJob?.cancel()
+        verifyJob = viewModelScope.launch {
+            val verificationFailure = verifyCurrentCachedApk(current)
+            val latest = state.value
+            if (request != generation || latest.phase == UpdatePhase.CLOSED || latest.phase == UpdatePhase.ERROR || latest.apk != current.apk) {
+                return@launch
+            }
+            if (verificationFailure != null) {
+                clearStaleCachedUpdate(current.apk, verificationFailure)
+            } else {
+                mutableState.value = latest.copy(
+                    phase = UpdatePhase.DOWNLOADED,
+                    failure = UpdateFailure.INSTALLER,
+                    errorStage = UpdateErrorStage.INSTALL,
+                )
+            }
         }
-        mutableState.value = current.copy(
-            phase = UpdatePhase.DOWNLOADED,
-            failure = UpdateFailure.INSTALLER,
-            errorStage = UpdateErrorStage.INSTALL,
-        )
     }
     fun permissionUnavailable() {
+        verifyJob?.cancel()
+        verifyJob = null
         savedState["update_waiting"] = false
         mutableState.value = state.value.copy(
             phase = UpdatePhase.PERMISSION,
@@ -289,11 +382,21 @@ internal class AppUpdateViewModel(
         val current = state.value
         if (current.phase == UpdatePhase.CLOSED) return
         if (current.phase == UpdatePhase.READY) {
-            val verificationFailure = verifyCurrentCachedApk(current)
-            if (verificationFailure != null) {
-                clearStaleCachedUpdate(current.apk, verificationFailure)
-                return
+            val request = generation
+            verifyJob?.cancel()
+            verifyJob = viewModelScope.launch {
+                val verificationFailure = verifyCurrentCachedApk(current)
+                val latest = state.value
+                if (request != generation || latest.phase != UpdatePhase.READY || latest.apk != current.apk) {
+                    return@launch
+                }
+                if (verificationFailure != null) {
+                    clearStaleCachedUpdate(current.apk, verificationFailure)
+                } else {
+                    mutableState.value = latest.copy(minimized = false)
+                }
             }
+            return
         }
         mutableState.value = current.copy(minimized = false)
     }
@@ -302,9 +405,16 @@ internal class AppUpdateViewModel(
         generation++
         operation?.cancel()
         operation = null
+        restoreJob?.cancel()
+        restoreJob = null
+        verifyJob?.cancel()
+        verifyJob = null
+        pendingPermissionResult = null
         val current = state.value
         // The installer may still be reading its content URI while our Activity is stopped.
-        if (current.phase != UpdatePhase.INSTALLING) current.apk?.delete()
+        if (current.phase != UpdatePhase.INSTALLING) {
+            (current.apk ?: savedState.get<String>("update_apk")?.let(::File))?.delete()
+        }
         savedState.remove<String>("update_apk")
         savedState.remove<String>("update_tag")
         savedState.remove<Boolean>("update_waiting")
