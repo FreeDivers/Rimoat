@@ -108,7 +108,7 @@ fun MigrationImportDialog(document: ImportDocument, existingIds: Set<String>, bu
     var black by rememberSaveable(document) { mutableStateOf(false) }
     var volumeKeyMapping by rememberSaveable(document) { mutableStateOf(false) }
     var homeCardSubtitle by rememberSaveable(document) { mutableStateOf(false) }
-    var touchpadPreferences by rememberSaveable(document) { mutableStateOf(false) }
+    var touchpadPreferences by rememberSaveable(document) { mutableStateOf(true) }
     val summary = importSummary(document.backup, existingIds, choices)
     val showDynamic = document.backup.preferences?.dynamicColors != null && dynamicColorSupported
     val showBlack = document.backup.preferences?.pureBlack != null

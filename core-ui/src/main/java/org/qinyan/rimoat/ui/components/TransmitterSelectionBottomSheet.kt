@@ -306,18 +306,6 @@ fun TransmitterSelectionBottomSheet(
 @Composable
 private fun AudioAccessoryDialog(valid: Boolean, onConfirm: suspend () -> Boolean, onDismiss: () -> Unit) {
     var confirming by remember { mutableStateOf(false) }
-    val requestUsbPermission: (String) -> Unit = remember(transmitterManager, haptic, context) {
-        { deviceName ->
-            org.qinyan.rimoat.ui.HapticHelper.performSelection(haptic, context)
-            transmitterManager.requestUsbPermission(deviceName)
-        }
-    }
-    val openSerialSettings: () -> Unit = remember(haptic, context) {
-        {
-            org.qinyan.rimoat.ui.HapticHelper.performSelection(haptic, context)
-            showSerialSettings = true
-        }
-    }
     val scope = rememberCoroutineScope()
     MotionAlertDialog(
         onDismissRequest = { if (!confirming) onDismiss() },

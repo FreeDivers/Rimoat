@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.*
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.rules.ErrorCollector
@@ -480,7 +481,9 @@ class SerialIrSettingsRoborazziTest {
         assertEquals(fontScale, ShadowDialog.getLatestDialog().context.resources.configuration.fontScale, 0f)
         composeRule.onNodeWithText(app.getString(R.string.control_select_serial)).performScrollTo().performClick()
         composeRule.onNodeWithText(device.label).performClick()
-        composeRule.onNodeWithText(device.label).performScrollTo().assertIsSelected()
+        composeRule.onNodeWithText(device.label).performScrollTo()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.DropdownList))
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, device.label))
         capture("serial_selector_${name}_selected")
         field(R.string.control_module_address).performScrollTo().performTextReplacement("FA")
         composeRule.onNodeWithText(app.getString(R.string.control_save)).assertIsDisplayed().performClick()

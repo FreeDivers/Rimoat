@@ -134,7 +134,7 @@ class AppUpdateRepositoryTest {
         }
         try {
             repo.download(
-                release.copy(asset = release.asset.copy(digest = "sha256:invalid")),
+                release.copy(asset = release.asset.copy(digest = "sha256:" + "0".repeat(64))),
                 route = UpdateRoute.PROXY_ONLY,
             ) { _, _ -> }
             fail("Expected digest rejection")
@@ -391,7 +391,12 @@ class AppUpdateRepositoryTest {
         installed.versionName = "1.1.0"
         installed.versionCode = 2
         installed.signatures = arrayOf(Signature("0102"))
-        val official = release.asset!!.browser_download_url
+        val payload = byteArrayOf(1, 2, 3, 4)
+        val digest = "sha256:" + java.security.MessageDigest.getInstance("SHA-256")
+            .digest(payload)
+            .joinToString("") { "%02x".format(it) }
+        val proxyRelease = release.copy(asset = release.asset!!.copy(digest = digest))
+        val official = proxyRelease.asset!!.browser_download_url
         val requested = mutableListOf<String>()
         val repo = AppUpdateRepository(app) { url ->
             requested += url
@@ -405,13 +410,13 @@ class AppUpdateRepositoryTest {
                         signatures = arrayOf(Signature("0102"))
                     }
                     pm.setPackageArchiveInfo(directory.listFiles()!!.single().absolutePath, archive)
-                    ByteArrayInputStream(byteArrayOf(1, 2, 3, 4))
+                    ByteArrayInputStream(payload)
                 }
                 else -> error("Unexpected url $url")
             }
         }
         val progress = mutableListOf<Long>()
-        val file = repo.download(release, route = UpdateRoute.PROXY_ONLY) { bytes, _ -> progress.add(bytes) }
+        val file = repo.download(proxyRelease, route = UpdateRoute.PROXY_ONLY) { bytes, _ -> progress.add(bytes) }
         assertTrue(file.isFile)
         assertEquals(4L, file.length())
         assertEquals(
