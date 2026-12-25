@@ -7,6 +7,9 @@ import android.appwidget.AppWidgetHostView
 import android.appwidget.AppWidgetProviderInfo
 import android.content.ComponentName
 import android.content.pm.ActivityInfo
+import android.database.DataSetObserver
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Rect
 import android.os.Looper
 import android.os.SystemClock
@@ -15,6 +18,8 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.AdapterView
+import android.widget.BaseAdapter
+import android.widget.FrameLayout
 import android.widget.ListView
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
@@ -89,7 +94,8 @@ class WidgetPreviewHostTest {
                 applicationInfo = activity.applicationInfo
             })
             val pending = ArrayDeque<Runnable>()
-            val host = createConfigurationPreviewHost(activity, 7, info, pending::addLast)
+            val sanitizedRoots = mutableListOf<View>()
+            val host = createConfigurationPreviewHost(activity, 7, info, pending::addLast, sanitizedRoots::add)
             assertEquals(7, host.appWidgetId)
             assertSame(info, host.appWidgetInfo)
             assertNotNull(LayoutInflater.from(activity).factory2)
@@ -115,11 +121,43 @@ class WidgetPreviewHostTest {
                 else -> emptyList()
             }
             assertTrue(texts(host).contains(profile.name))
+            assertEquals("Initial async inflation sanitizes the applied subtree once", 1, sanitizedRoots.size)
+            assertPreviewActionsAreInert(host, activity)
             if (android.os.Build.VERSION.SDK_INT == 31) {
                 host.captureRoboImage("src/test/screenshots/widget_preview_host_api31.webp",
                     roborazziOptions = RoborazziOptions(recordOptions =
                         RoborazziOptions.RecordOptions(imageIoFormat = LosslessWebPImageIoFormat())))
             }
+
+            // Repeated pre-draw, scroll, draw, touch, and identical layout passes on a stable
+            // preview must not re-scan the subtree.
+            val scansBeforeStableFrames = sanitizedRoots.size
+            triggerStableFrames(host, 250, 160)
+            assertEquals("Stable frames do not re-scan the preview", scansBeforeStableFrames, sanitizedRoots.size)
+
+            // Updating with the same layout triggers RemoteViews in-place reapply, which skips
+            // prepareView() and onViewAdded() and must still sanitize once on completion.
+            val updatedProfile = profile.copy(name = "Updated TV", updatedAt = 2L)
+            val updatedSnapshot = snapshot.copy(
+                profiles = listOf(updatedProfile),
+                commands = mapOf(updatedProfile.id to WidgetCommands.choices(updatedProfile))
+            )
+            val updatedViews = composeConfigurationPreview(WidgetPreviewComposer.previewContext(activity),
+                configuration, updatedSnapshot, DpSize(250.dp, 160.dp))
+            host.updateAppWidget(updatedViews)
+            assertFalse("Content update also applies asynchronously", pending.isEmpty())
+            while (pending.isNotEmpty()) pending.removeFirst().run()
+            shadowOf(Looper.getMainLooper()).idle()
+            host.measure(View.MeasureSpec.makeMeasureSpec(250, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(160, View.MeasureSpec.EXACTLY))
+            host.layout(0, 0, 250, 160)
+            assertTrue("Updated Glance content is rendered", texts(host).contains(updatedProfile.name))
+            assertEquals("In-place reapply sanitizes the host once", scansBeforeStableFrames + 1, sanitizedRoots.size)
+            assertPreviewActionsAreInert(host, activity)
+
+            val scansAfterUpdate = sanitizedRoots.size
+            triggerStableFrames(host, 250, 160)
+            assertEquals("Stable frames after update do not re-scan", scansAfterUpdate, sanitizedRoots.size)
         } finally { controller.pause().stop().destroy() }
     }
 
@@ -140,7 +178,8 @@ class WidgetPreviewHostTest {
                 applicationInfo = activity.applicationInfo
             })
             val pending = ArrayDeque<Runnable>()
-            val host = createConfigurationPreviewHost(activity, 8, info, pending::addLast)
+            var scanCount = 0
+            val host = createConfigurationPreviewHost(activity, 8, info, pending::addLast) { scanCount++ }
             activity.setContentView(host)
             val profiles = (1..6).map { index ->
                 RemoteProfile("remote_$index", "Remote $index", buttons = listOf(
@@ -160,11 +199,15 @@ class WidgetPreviewHostTest {
                 View.MeasureSpec.makeMeasureSpec(240, View.MeasureSpec.EXACTLY))
             host.layout(0, 0, 280, 240)
             val list = descendants(host).filterIsInstance<ListView>().single()
+            val adapterBeforeUpdate = list.adapter
             assertEquals("All configured rows remain in the preview adapter", profiles.size, list.count)
             assertTrue("The preview retains native list scrolling", list.canScrollVertically(1))
             assertEquals(0, list.firstVisiblePosition)
             assertFalse("The last row starts outside the viewport", visibleTexts(host).contains(profiles.last().name))
             assertPreviewActionsAreInert(host, activity)
+            val scansBeforeStableFrames = scanCount
+            triggerStableFrames(host, 280, 240)
+            assertEquals("Stable list frames do not re-scan the preview", scansBeforeStableFrames, scanCount)
             val imageOptions = RoborazziOptions(recordOptions =
                 RoborazziOptions.RecordOptions(imageIoFormat = LosslessWebPImageIoFormat()))
             host.captureRoboImage("src/test/screenshots/widget_preview_scroll_before_api${android.os.Build.VERSION.SDK_INT}.webp",
@@ -176,6 +219,7 @@ class WidgetPreviewHostTest {
             assertEquals("The final configured row can be reached", profiles.lastIndex, list.lastVisiblePosition)
             assertTrue("The final row name is visible", visibleTexts(host).contains(profiles.last().name))
             assertFalse("The preview reached the end of the list", list.canScrollVertically(1))
+            assertTrue("Scrolling in new rows triggers targeted cleanup", scanCount > scansBeforeStableFrames)
             val lastName = descendants(host).filterIsInstance<TextView>().single { it.text.toString() == profiles.last().name }
             val visible = Rect()
             assertTrue(lastName.getGlobalVisibleRect(visible))
@@ -201,15 +245,326 @@ class WidgetPreviewHostTest {
             assertEquals("Preview touch never broadcasts a command", broadcastsBefore, application.broadcastIntents.size)
 
             // Exercise newly rebound rows again without relying on touch to clear their actions.
+            val scansBeforeRebind = scanCount
             list.scrollListBy(-list.height * 2)
             list.scrollListBy(list.height * 2)
             shadowOf(Looper.getMainLooper()).idle()
+            assertTrue("Scrolling back re-sanitizes rebound rows", scanCount > scansBeforeRebind)
             assertTrue("The last row remains reachable after rebinding", visibleTexts(host).contains(profiles.last().name))
-            host.viewTreeObserver.dispatchOnPreDraw()
+            val scansBeforePreDraw = scanCount
+            triggerStableFrames(host, 280, 240)
+            assertEquals("Stable frames after scrolling do not re-scan", scansBeforePreDraw, scanCount)
             host.captureRoboImage("src/test/screenshots/widget_preview_scroll_after_api${android.os.Build.VERSION.SDK_INT}.webp",
                 roborazziOptions = imageOptions)
             assertPreviewActionsAreInert(host, activity)
+
+            // Updating the collection through in-place reapply triggers RemoteCollectionItemsAdapter
+            // setData()/notifyDataSetChanged() and rebinds visible rows on the next layout pass.
+            val updatedProfiles = profiles.mapIndexed { index, profile ->
+                profile.copy(name = "Updated ${index + 1}", updatedAt = 2L)
+            }
+            val updatedSnapshot = snapshot.copy(
+                profiles = updatedProfiles,
+                commands = updatedProfiles.associate { it.id to WidgetCommands.choices(it) }
+            )
+            val updatedViews = composeConfigurationPreview(WidgetPreviewComposer.previewContext(activity),
+                configuration, updatedSnapshot, DpSize(280.dp, 240.dp))
+            val scansBeforeUpdate = scanCount
+            host.updateAppWidget(updatedViews)
+            assertFalse("List update applies asynchronously", pending.isEmpty())
+            while (pending.isNotEmpty()) pending.removeFirst().run()
+            shadowOf(Looper.getMainLooper()).idle()
+            host.measure(View.MeasureSpec.makeMeasureSpec(280, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(240, View.MeasureSpec.EXACTLY))
+            host.layout(0, 0, 280, 240)
+            shadowOf(Looper.getMainLooper()).idle()
+            val updatedList = descendants(host).filterIsInstance<ListView>().single()
+            assertSame("In-place reapply preserves the ListView instance", list, updatedList)
+            assertSame("In-place reapply updates the existing RemoteCollectionItemsAdapter", adapterBeforeUpdate, updatedList.adapter)
+            assertTrue("Updated list triggers cleanup after reapply and row rebind", scanCount > scansBeforeUpdate)
+            assertTrue("Updated content is visible after row rebind", visibleTexts(host).contains(updatedProfiles.first().name))
+            assertPreviewActionsAreInert(host, activity)
+            updatedList.scrollListBy(updatedList.height * 2)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals("The updated final row can be reached", updatedProfiles.lastIndex, updatedList.lastVisiblePosition)
+            assertTrue("The updated final row name is visible", visibleTexts(host).contains(updatedProfiles.last().name))
+            assertPreviewActionsAreInert(host, activity)
+            val scansAfterUpdate = scanCount
+            triggerStableFrames(host, 280, 240)
+            assertEquals("Stable frames after list update do not re-scan", scansAfterUpdate, scanCount)
         } finally { controller.pause().stop().destroy() }
+    }
+
+    @Test
+    @Config(sdk = [35])
+    fun replacingPreviewHostStopsCallbacksAndScansOnOldHost() = runBlocking {
+        val controller = Robolectric.buildActivity(AppCompatActivity::class.java)
+        controller.get().setTheme(org.qinyan.rimoat.R.style.Theme_IrRemote)
+        controller.setup()
+        try {
+            val activity = controller.get()
+            val container = FrameLayout(activity)
+            activity.setContentView(container)
+            val provider = ComponentName(activity, RemotePanelWidgetReceiver::class.java)
+            val info = AppWidgetProviderInfo().apply { this.provider = provider }
+            ReflectionHelpers.setField(info, "providerInfo", ActivityInfo().apply {
+                packageName = activity.packageName
+                name = provider.className
+                applicationInfo = activity.applicationInfo
+            })
+            val profile = RemoteProfile("remote", "Preview TV", buttons = listOf(
+                RemoteButton("power", "Power", iconName = "power", key = ButtonKey.POWER, rawPattern = listOf(9000, 4500, 560))))
+            val configuration = WidgetConfiguration(WidgetKind.PANEL, shortcuts = listOf(WidgetShortcut(profile.id, "power")))
+            val snapshot = WidgetSnapshot(loaded = true, localeTags = "en", profiles = listOf(profile),
+                commands = mapOf(profile.id to WidgetCommands.choices(profile)))
+            val views = composeConfigurationPreview(WidgetPreviewComposer.previewContext(activity),
+                configuration, snapshot, DpSize(250.dp, 160.dp))
+
+            val oldPending = ArrayDeque<Runnable>()
+            var oldScans = 0
+            val oldHost = createConfigurationPreviewHost(activity, 9, info, oldPending::addLast) { oldScans++ }
+            container.addView(oldHost, ViewGroup.LayoutParams(250, 160))
+            oldHost.updateAppWidget(views)
+            while (oldPending.isNotEmpty()) oldPending.removeFirst().run()
+            shadowOf(Looper.getMainLooper()).idle()
+            oldHost.measure(View.MeasureSpec.makeMeasureSpec(250, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(160, View.MeasureSpec.EXACTLY))
+            oldHost.layout(0, 0, 250, 160)
+            assertTrue(oldScans > 0)
+            assertPreviewActionsAreInert(oldHost, activity)
+
+            // Re-arm a probe inside the detached host; any leaked window listener would clear it.
+            val probe = View(activity).apply {
+                setOnClickListener { }
+                isClickable = true
+                isLongClickable = true
+                isSoundEffectsEnabled = true
+            }
+            oldHost.addView(probe)
+            val oldScansBeforeReplace = oldScans
+            container.removeView(oldHost)
+            probe.setOnClickListener { }
+            probe.isClickable = true
+            probe.isLongClickable = true
+            probe.isSoundEffectsEnabled = true
+
+            val newPending = ArrayDeque<Runnable>()
+            var newScans = 0
+            val newHost = createConfigurationPreviewHost(activity, 9, info, newPending::addLast) { newScans++ }
+            container.addView(newHost, ViewGroup.LayoutParams(250, 160))
+            newHost.updateAppWidget(views)
+            while (newPending.isNotEmpty()) newPending.removeFirst().run()
+            shadowOf(Looper.getMainLooper()).idle()
+            newHost.measure(View.MeasureSpec.makeMeasureSpec(250, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(160, View.MeasureSpec.EXACTLY))
+            newHost.layout(0, 0, 250, 160)
+            val newScansAfterLayout = newScans
+
+            var windowPreDraws = 0
+            var windowScrolls = 0
+            val controlPreDraw = android.view.ViewTreeObserver.OnPreDrawListener {
+                windowPreDraws++
+                true
+            }
+            val controlScroll = android.view.ViewTreeObserver.OnScrollChangedListener {
+                windowScrolls++
+            }
+            container.viewTreeObserver.addOnPreDrawListener(controlPreDraw)
+            container.viewTreeObserver.addOnScrollChangedListener(controlScroll)
+            try {
+                repeat(5) {
+                    container.viewTreeObserver.dispatchOnPreDraw()
+                    dispatchScrollChanged(container.viewTreeObserver)
+                }
+            } finally {
+                container.viewTreeObserver.removeOnPreDrawListener(controlPreDraw)
+                container.viewTreeObserver.removeOnScrollChangedListener(controlScroll)
+            }
+            assertEquals("Control pre-draw listener ran", 5, windowPreDraws)
+            assertEquals("Control scroll listener ran", 5, windowScrolls)
+            triggerStableFrames(newHost, 250, 160)
+
+            assertEquals("Detached old host is never scanned again", oldScansBeforeReplace, oldScans)
+            assertTrue("No leaked window callback clears click listener on old host", probe.hasOnClickListeners())
+            assertTrue("No leaked window callback clears clickable on old host", probe.isClickable)
+            assertTrue("No leaked window callback clears long-clickable on old host", probe.isLongClickable)
+            assertTrue("No leaked window callback clears sound effects on old host", probe.isSoundEffectsEnabled)
+            assertEquals("Current host does not re-scan on stable window callbacks", newScansAfterLayout, newScans)
+            assertPreviewActionsAreInert(newHost, activity)
+
+            // Re-attaching the same host must not duplicate window callbacks or trigger frame scans.
+            container.removeView(newHost)
+            container.addView(newHost, ViewGroup.LayoutParams(250, 160))
+            newHost.measure(View.MeasureSpec.makeMeasureSpec(250, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(160, View.MeasureSpec.EXACTLY))
+            newHost.layout(0, 0, 250, 160)
+            val scansAfterReattach = newScans
+            repeat(5) {
+                container.viewTreeObserver.dispatchOnPreDraw()
+                dispatchScrollChanged(container.viewTreeObserver)
+            }
+            triggerStableFrames(newHost, 250, 160)
+            assertEquals("Re-attached host does not scan on stable frames", scansAfterReattach, newScans)
+            assertPreviewActionsAreInert(newHost, activity)
+        } finally { controller.pause().stop().destroy() }
+    }
+
+    @Test
+    @Config(sdk = [35])
+    fun reusedListRowRebindClearsRestoredActionsAndKeepsSingleObserverOnReattach() {
+        val controller = Robolectric.buildActivity(AppCompatActivity::class.java)
+        controller.get().setTheme(org.qinyan.rimoat.R.style.Theme_IrRemote)
+        controller.setup()
+        try {
+            val activity = controller.get()
+            val container = FrameLayout(activity)
+            activity.setContentView(container)
+            val provider = ComponentName(activity, RemotePanelWidgetReceiver::class.java)
+            val info = AppWidgetProviderInfo().apply { this.provider = provider }
+            ReflectionHelpers.setField(info, "providerInfo", ActivityInfo().apply {
+                packageName = activity.packageName
+                name = provider.className
+                applicationInfo = activity.applicationInfo
+            })
+            var scans = 0
+            val host = createConfigurationPreviewHost(activity, 10, info) { scans++ }
+            container.addView(host, ViewGroup.LayoutParams(240, 200))
+
+            var activeObservers = 0
+            var totalUnregistrations = 0
+            var previewRegistrations = 0
+            val previewObservers = mutableSetOf<DataSetObserver>()
+            var labelPrefix = "Row"
+            var clickInvocations = 0
+            var longClickInvocations = 0
+            var reusedConvertViews = 0
+            val adapter = object : BaseAdapter() {
+                override fun getCount(): Int = 12
+                override fun getItem(position: Int): String = "$labelPrefix $position"
+                override fun getItemId(position: Int): Long = position.toLong()
+                override fun registerDataSetObserver(observer: DataSetObserver) {
+                    super.registerDataSetObserver(observer)
+                    activeObservers++
+                    if (!observer.javaClass.name.startsWith("android.widget.")) {
+                        previewObservers.add(observer)
+                        previewRegistrations++
+                    }
+                }
+                override fun unregisterDataSetObserver(observer: DataSetObserver) {
+                    super.unregisterDataSetObserver(observer)
+                    activeObservers--
+                    totalUnregistrations++
+                    previewObservers.remove(observer)
+                }
+                override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                    if (convertView != null) reusedConvertViews++
+                    val row = (convertView as? TextView) ?: TextView(parent.context).apply {
+                        layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 60)
+                    }
+                    row.text = getItem(position)
+                    // Simulate RemoteViews re-installing listeners and sound effects on every rebind.
+                    row.setOnClickListener { clickInvocations++ }
+                    row.setOnLongClickListener {
+                        longClickInvocations++
+                        true
+                    }
+                    row.isClickable = true
+                    row.isLongClickable = true
+                    row.isSoundEffectsEnabled = true
+                    return row
+                }
+            }
+            val list = ListView(activity).apply {
+                onItemClickListener = AdapterView.OnItemClickListener { _, _, _, _ -> clickInvocations++ }
+                onItemLongClickListener = AdapterView.OnItemLongClickListener { _, _, _, _ ->
+                    longClickInvocations++
+                    true
+                }
+                this.adapter = adapter
+            }
+            val observersBeforeHost = activeObservers
+            host.addView(list, ViewGroup.LayoutParams(240, 200))
+            assertEquals("Host adds exactly one observer alongside ListView", observersBeforeHost + 1, activeObservers)
+            assertEquals("Exactly one preview observer registration initially", 1, previewRegistrations)
+            assertEquals("Exactly one preview observer is registered", 1, previewObservers.size)
+
+            host.measure(View.MeasureSpec.makeMeasureSpec(240, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(200, View.MeasureSpec.EXACTLY))
+            host.layout(0, 0, 240, 200)
+            assertPreviewActionsAreInert(host, activity)
+            val scansAfterLayout = scans
+            triggerStableFrames(host, 240, 200)
+            assertEquals("Stable list frames do not re-scan", scansAfterLayout, scans)
+
+            // Scroll far enough to recycle rows and re-install actions on reused convertViews.
+            list.scrollListBy(400)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertTrue("List scrolled to later rows", list.firstVisiblePosition > 0)
+            assertTrue("Scrolling reused convertView rows", reusedConvertViews > 0)
+            assertTrue("Scrolling triggered targeted cleanup", scans > scansAfterLayout)
+            assertPreviewActionsAreInert(host, activity)
+
+            // Trigger an in-place notifyDataSetChanged() rebind without changing scroll position.
+            labelPrefix = "Rebound"
+            adapter.notifyDataSetChanged()
+            host.measure(View.MeasureSpec.makeMeasureSpec(240, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(200, View.MeasureSpec.EXACTLY))
+            host.layout(0, 0, 240, 200)
+            assertTrue("Visible row reflects updated data", visibleTexts(host).any { it.startsWith("Rebound ") })
+            assertPreviewActionsAreInert(host, activity)
+
+            // Detaching and re-attaching the same host must cleanly unregister and re-register once.
+            val unregistrationsBeforeDetach = totalUnregistrations
+            val previewRegistrationsBeforeReattach = previewRegistrations
+            container.removeView(host)
+            assertEquals("Preview observer is unregistered when detached", 0, previewObservers.size)
+            assertTrue("Detach unregistered the observer", totalUnregistrations > unregistrationsBeforeDetach)
+            container.addView(host, ViewGroup.LayoutParams(240, 200))
+            assertEquals("Exactly one preview observer is active after re-attach", 1, previewObservers.size)
+            assertEquals("Re-attach registers exactly one preview observer", previewRegistrationsBeforeReattach + 1, previewRegistrations)
+
+            labelPrefix = "AfterReattach"
+            adapter.notifyDataSetChanged()
+            host.measure(View.MeasureSpec.makeMeasureSpec(240, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(200, View.MeasureSpec.EXACTLY))
+            host.layout(0, 0, 240, 200)
+            assertTrue(visibleTexts(host).any { it.startsWith("AfterReattach ") })
+            assertPreviewActionsAreInert(host, activity)
+            assertEquals("No click action ever fired", 0, clickInvocations)
+            assertEquals("No long-click action ever fired", 0, longClickInvocations)
+        } finally { controller.pause().stop().destroy() }
+    }
+
+    private fun dispatchScrollChanged(observer: android.view.ViewTreeObserver) {
+        ReflectionHelpers.callInstanceMethod<Unit>(observer, "dispatchOnScrollChanged")
+    }
+
+    private fun triggerStableFrames(host: ViewGroup, width: Int, height: Int) {
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        try {
+            repeat(5) {
+                host.viewTreeObserver.dispatchOnPreDraw()
+                dispatchScrollChanged(host.viewTreeObserver)
+                host.draw(canvas)
+                val now = SystemClock.uptimeMillis()
+                val down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, width / 2f, height / 2f, 0)
+                val move = MotionEvent.obtain(now, now + 10, MotionEvent.ACTION_MOVE, width / 2f, height / 2f, 0)
+                val up = MotionEvent.obtain(now, now + 20, MotionEvent.ACTION_UP, width / 2f, height / 2f, 0)
+                try {
+                    host.dispatchTouchEvent(down)
+                    host.dispatchTouchEvent(move)
+                    host.dispatchTouchEvent(up)
+                } finally {
+                    down.recycle()
+                    move.recycle()
+                    up.recycle()
+                }
+                host.layout(0, 0, width, height)
+            }
+        } finally {
+            bitmap.recycle()
+        }
     }
 
     private fun assertPreviewActionsAreInert(host: ViewGroup, activity: AppCompatActivity) {
