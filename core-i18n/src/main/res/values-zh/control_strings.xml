@@ -254,7 +254,7 @@
     <string name="control_reason_encoder">当前遥控器方案不支持此功能。</string>
     <string name="control_reason_state">此功能受当前模式或设定限制。</string>
     <string name="control_reason_hardware">当前选择的红外发射器不可用。</string>
-    <string name="control_reason_unknown">无法确认此功能是否可用。</string>
+    <string name="control_reason_unknown">暂时确认不了这个功能是否可用。</string>
     <string name="control_learned_button_name">已学习：%1$s</string>
     <string name="control_demo_heading">演示</string>
     <string name="control_auto_demo_fallback">未检测到红外硬件</string>

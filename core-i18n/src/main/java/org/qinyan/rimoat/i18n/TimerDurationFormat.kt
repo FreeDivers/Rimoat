@@ -31,7 +31,12 @@ fun localizedTimerDurationLabel(minutes: Int, context: Context? = null): String 
         when {
             hours == 0 -> quantity(R.plurals.control_minutes, remainder)
             remainder == 0 -> quantity(R.plurals.control_hours, hours)
-            else -> "${quantity(R.plurals.control_hours, hours)} ${quantity(R.plurals.control_minutes, remainder)}"
+            else -> {
+                val hoursLabel = quantity(R.plurals.control_hours, hours)
+                val minutesLabel = quantity(R.plurals.control_minutes, remainder)
+                resolved?.getString(R.string.timer_duration_hours_minutes, hoursLabel, minutesLabel)
+                    ?: AppStrings.get(R.string.timer_duration_hours_minutes, hoursLabel, minutesLabel)
+            }
         }
     }
 }

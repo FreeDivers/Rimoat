@@ -19,6 +19,7 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.GregorianCalendar
+import java.util.Locale
 import java.util.TimeZone
 
 /** A per-display formatter: application locale, system clock preference, and explicit local zone. */
@@ -28,7 +29,8 @@ fun localizedDateTimeFormatter(
     use24HourClock: Boolean = DateFormat.is24HourFormat(context),
     timeZone: TimeZone = TimeZone.getDefault()
 ): java.text.DateFormat {
-    val locale = context.resources.configuration.locales[0]
+    val locales = context.resources.configuration.locales
+    val locale = if (locales.isEmpty) Locale.getDefault() else locales[0]
     val skeleton = (if (includeDate) "yMMMd" else "") + if (use24HourClock) "Hm" else "hm"
     return SimpleDateFormat(DateFormat.getBestDateTimePattern(locale, skeleton), locale).apply {
         this.timeZone = timeZone

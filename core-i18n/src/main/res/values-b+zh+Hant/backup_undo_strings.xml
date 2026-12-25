@@ -48,7 +48,7 @@
     <string name="backup_undo_uncommitted_body">這份復原紀錄和上次匯入對不上，為防誤刪現有遙控器，已停下自動撤回。</string>
     <string name="backup_undo_snapshot_uncommitted">復原紀錄和上次匯入對不上，沒法自動撤回。</string>
     <string name="backup_undo_unavailable">暫時沒有可撤回的匯入紀錄。</string>
-    <string name="backup_undo_already_applied_or_changed">上次匯入已經撤回過了，或者已被新的匯入覆蓋。</string>
+    <string name="backup_undo_already_applied_or_changed">上次匯入已經撤回過了，或者有新的匯入覆蓋了它。</string>
     <string name="backup_undo_state_changed">剛剛清單資料有變動，重新核對一下變更內容再試吧。</string>
     <string name="backup_undo_failed">沒能撤回上次匯入，稍後再試一次。</string>
     <string name="backup_undo_confirm">確認復原</string>

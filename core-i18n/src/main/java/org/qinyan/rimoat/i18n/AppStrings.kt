@@ -74,6 +74,7 @@ object AppStrings {
             *text.arguments.map { if (it is UiText) resolve(it) else it }.toTypedArray()
         )
         is UiText.Dynamic -> text.value
-        else -> resourceContextOrNull()?.let(text::resolve) ?: text.toString()
+        is UiText.CatalogBrand -> text.resolve(resourceContext())
+        is UiText.ButtonLabel -> localizedButtonLabel(text.button, resourceContextOrNull())
     }
 }

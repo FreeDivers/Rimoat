@@ -48,7 +48,7 @@
     <string name="backup_undo_uncommitted_body">这份恢复记录和上次导入对不上，为防误删现有遥控器，已停下自动撤销。</string>
     <string name="backup_undo_snapshot_uncommitted">恢复记录和上次导入对不上，没法自动撤销。</string>
     <string name="backup_undo_unavailable">暂时没有可撤销的导入记录。</string>
-    <string name="backup_undo_already_applied_or_changed">上次导入已经撤回过了，或者已被新的导入覆盖。</string>
+    <string name="backup_undo_already_applied_or_changed">上次导入已经撤回过了，或者有新的导入覆盖了它。</string>
     <string name="backup_undo_state_changed">刚刚列表数据有变动，重新核对一下变更内容再试吧。</string>
     <string name="backup_undo_failed">没能撤回上次导入，稍后再试一次。</string>
     <string name="backup_undo_confirm">确认撤销</string>

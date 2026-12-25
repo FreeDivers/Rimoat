@@ -254,7 +254,7 @@
     <string name="control_reason_encoder">目前遙控器方案不支援此功能。</string>
     <string name="control_reason_state">此功能受目前模式或設定限制。</string>
     <string name="control_reason_hardware">目前選取的紅外線發射器無法使用。</string>
-    <string name="control_reason_unknown">無法確認此功能是否可用。</string>
+    <string name="control_reason_unknown">暫時確認不了這個功能是否可用。</string>
     <string name="control_learned_button_name">已學習：%1$s</string>
     <string name="control_demo_heading">示範</string>
     <string name="control_auto_demo_fallback">未偵測到紅外線硬體</string>
