@@ -269,9 +269,10 @@ internal fun RemoteCardOverflowMenuButton(
         (availableVisualWidth * 0.56f).coerceAtLeast(124.dp)
     }
 
+    val verticalArrowSign = if (layoutDirection == LayoutDirection.Ltr) 1f else -1f
     val targetOpenArrowAngle = when {
-        stackSubmenuVertically && openAbove -> -90f
-        stackSubmenuVertically -> 90f
+        stackSubmenuVertically && openAbove -> -90f * verticalArrowSign
+        stackSubmenuVertically -> 90f * verticalArrowSign
         submenuOnEnd -> 0f
         else -> 180f
     }

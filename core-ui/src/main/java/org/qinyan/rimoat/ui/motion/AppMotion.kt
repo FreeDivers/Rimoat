@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
+import org.qinyan.rimoat.ui.theme.SilenceWindowClickSounds
 
 /** Read the local motion scheme in composition, then use its springs in interaction callbacks. */
 object AppMotion {
@@ -224,6 +225,7 @@ fun <T : Any> MotionPopup(
             onDismissRequest = onDismissRequest,
             properties = properties
         ) {
+            SilenceWindowClickSounds()
             val transition = rememberTransition(visibleState, label = "MotionPopup")
             val scale by transition.animateFloat(
                 transitionSpec = {

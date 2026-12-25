@@ -39,6 +39,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import org.qinyan.rimoat.design.R
 import org.qinyan.rimoat.ui.theme.LocalExpressiveDialogSurface
+import org.qinyan.rimoat.ui.theme.SilenceWindowClickSounds
 
 @Composable
 fun defaultDialogWindowHeight(): Dp =
@@ -156,6 +157,7 @@ fun MotionAlertDialog(
         onDismissRequest = onDismissRequest,
         confirmButton = {
             DialogWindowMotion()
+            SilenceWindowClickSounds()
             SoundEffectOnInteraction(enabled = false, content = confirmButton)
         },
         modifier = modifier
@@ -221,6 +223,7 @@ fun MotionBasicAlertDialog(
         properties = properties
     ) {
         DialogWindowMotion()
+        SilenceWindowClickSounds()
         CompositionLocalProvider(LocalExpressiveDialogSurface provides true) {
             SoundEffectOnInteraction(enabled = false, content = content)
         }
