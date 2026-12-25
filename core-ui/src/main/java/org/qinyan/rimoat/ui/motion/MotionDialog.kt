@@ -35,6 +35,7 @@ import androidx.compose.ui.platform.SoundEffectOnInteraction
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import org.qinyan.rimoat.design.R
@@ -227,5 +228,23 @@ fun MotionBasicAlertDialog(
         CompositionLocalProvider(LocalExpressiveDialogSurface provides true) {
             SoundEffectOnInteraction(enabled = false, content = content)
         }
+    }
+}
+
+@Composable
+fun MotionFullScreenDialog(
+    onDismissRequest: () -> Unit,
+    properties: DialogProperties = DialogProperties(
+        usePlatformDefaultWidth = false,
+        decorFitsSystemWindows = false
+    ),
+    content: @Composable () -> Unit
+) {
+    Dialog(
+        onDismissRequest = onDismissRequest,
+        properties = properties
+    ) {
+        SilenceWindowClickSounds()
+        SoundEffectOnInteraction(enabled = false, content = content)
     }
 }

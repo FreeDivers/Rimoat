@@ -52,7 +52,6 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.SoftwareKeyboardController
-import androidx.compose.ui.platform.SoundEffectOnInteraction
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
@@ -61,13 +60,12 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.fastFirst
 import androidx.compose.ui.util.fastFirstOrNull
 import androidx.compose.ui.util.lerp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
 import kotlin.math.roundToInt
+import org.qinyan.rimoat.ui.motion.MotionFullScreenDialog
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
-import org.qinyan.rimoat.ui.theme.SilenceWindowClickSounds
 
 private class ExpandedInputHeightState(
     var heightPx: Int = 0,
@@ -135,9 +133,9 @@ internal fun BottomExpandedFullScreenSearchBar(
         }
     }
 
-    Dialog(
+    MotionFullScreenDialog(
         onDismissRequest = {
-            val view = hostHolder.view ?: return@Dialog
+            val view = hostHolder.view ?: return@MotionFullScreenDialog
             onBackDismiss(hostHolder.keyboard, view, hostHolder.isImeOpen)
         },
         properties = DialogProperties(
@@ -164,7 +162,6 @@ internal fun BottomExpandedFullScreenSearchBar(
         hostHolder.view = dialogView
         hostHolder.isImeOpen = isImeOpen
 
-        SilenceWindowClickSounds()
         SideEffect {
             dialogWindow?.let { window ->
                 configureBottomSearchDialogWindow(window, dialogView, isDark)
@@ -203,32 +200,30 @@ internal fun BottomExpandedFullScreenSearchBar(
             }
         }
 
-        SoundEffectOnInteraction(enabled = false) {
-            val expandedInputHeightState = remember { ExpandedInputHeightState() }
-            BottomSearchBarLayout(
-                state = state,
-                collapsedBoundsProvider = collapsedBoundsProvider,
-                hostView = hostView,
-                dialogView = dialogView,
-                containerColor = containerColor,
-                contentAlphaProvider = contentAlphaProvider,
-                isExiting = isExiting,
-                expandedInputHeightState = expandedInputHeightState,
-                modifier = modifier,
-                inlineAccessory = inlineAccessory,
-                onInputFocusChanged = onInputFocusChanged,
-                inputField = {
-                    inputField(
-                        isImeOpen,
-                        { expandedInputHeightState.heightPx },
-                        { expandedInputHeightState.exactCurrentHeightPx }
-                    )
-                },
-                content = { topInsetPadding, isInlineAccessoryDocked ->
-                    content(topInsetPadding, isInlineAccessoryDocked, isImeOpen)
-                }
-            )
-        }
+        val expandedInputHeightState = remember { ExpandedInputHeightState() }
+        BottomSearchBarLayout(
+            state = state,
+            collapsedBoundsProvider = collapsedBoundsProvider,
+            hostView = hostView,
+            dialogView = dialogView,
+            containerColor = containerColor,
+            contentAlphaProvider = contentAlphaProvider,
+            isExiting = isExiting,
+            expandedInputHeightState = expandedInputHeightState,
+            modifier = modifier,
+            inlineAccessory = inlineAccessory,
+            onInputFocusChanged = onInputFocusChanged,
+            inputField = {
+                inputField(
+                    isImeOpen,
+                    { expandedInputHeightState.heightPx },
+                    { expandedInputHeightState.exactCurrentHeightPx }
+                )
+            },
+            content = { topInsetPadding, isInlineAccessoryDocked ->
+                content(topInsetPadding, isInlineAccessoryDocked, isImeOpen)
+            }
+        )
     }
 }
 
