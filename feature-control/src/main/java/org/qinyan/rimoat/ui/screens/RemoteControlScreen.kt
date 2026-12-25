@@ -18,9 +18,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.School
+import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -55,6 +57,7 @@ import org.qinyan.rimoat.data.AcAction
 import org.qinyan.rimoat.data.AcUnavailableReason
 import org.qinyan.rimoat.data.RemoteButton
 import org.qinyan.rimoat.data.RemoteTouchpadPreferences
+import org.qinyan.rimoat.hardware.TransmitterType
 import org.qinyan.rimoat.i18n.AppError
 import org.qinyan.rimoat.i18n.ErrorAction
 import org.qinyan.rimoat.i18n.R
@@ -415,7 +418,10 @@ private fun RemoteControlContent(
             snackbarHost = {
                 val lastTransmitLog by viewModel.lastTransmitLog.collectAsStateWithLifecycle()
                 Column {
-                    TransmitFeedbackBanner(log = lastTransmitLog?.takeUnless { it.isSuccess }, onDismissed = viewModel::dismissFeedback)
+                    TransmitFeedbackBanner(
+                        log = lastTransmitLog?.takeUnless { it.isSuccess && it.transmitterType != TransmitterType.MOCK },
+                        onDismissed = viewModel::dismissFeedback
+                    )
                     org.qinyan.rimoat.ui.components.AppSnackbarHost(snackbarHostState)
                 }
             },
@@ -447,7 +453,11 @@ private fun RemoteControlContent(
                         forceMock = isForceMock,
                         onClick = { showTransmitterSheet = true },
                         transmitFeedback = transmitFeedback?.takeIf { it.isSuccess && screenActive },
-                        onFeedbackFinished = viewModel::dismissFeedback
+                        onFeedbackFinished = { log ->
+                            if (log.transmitterType != TransmitterType.MOCK) {
+                                viewModel.dismissFeedback(log)
+                            }
+                        }
                     )
                 }
             }
@@ -457,6 +467,42 @@ private fun RemoteControlContent(
                     .fillMaxSize()
                     .padding(padding)
             ) {
+                // Keep non-AC panels explicit when commands are simulated instead of physically sent.
+                ExpandSection(visible = isDemonstrating && !isLearningMode && profile != null && !profile.hasAcControlPanel()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 4.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.tertiaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                            shape = CircleShape
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                                    .semantics(mergeDescendants = true) {
+                                        liveRegion = LiveRegionMode.Polite
+                                    },
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Science,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(Spacing.compact))
+                                Text(
+                                    text = stringResource(R.string.control_simulation_mode),
+                                    style = MaterialTheme.typography.labelMedium
+                                )
+                            }
+                        }
+                    }
+                }
+
                 // Learning Mode Persistent Indicator Banner
                 ExpandSection(visible = isLearningMode) {
                     Surface(

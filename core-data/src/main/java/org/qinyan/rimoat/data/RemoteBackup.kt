@@ -538,6 +538,11 @@ object RemoteBackupCodec {
     const val MAX_ROOMS = 500
     const val MAX_WIDGET_BINDINGS = 200
     private const val MAX_WIDGET_SHORTCUTS = 12
+    private const val MAX_PANEL_LAYOUT_KEYS = 512
+    private const val MAX_VERIFIED_FUNCTIONS = 512
+    private const val MAX_SOURCE_REMOTE_ID_LENGTH = 128
+    private const val MAX_BRAND_LENGTH = 100
+    private const val MAX_JSON_NESTING_DEPTH = 64
     private val REMOTE_ID_PATTERN = Regex("[A-Za-z0-9_-]{1,128}")
     internal fun isValidRemoteId(id: String): Boolean = id.matches(REMOTE_ID_PATTERN)
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; prettyPrint = true }
@@ -590,8 +595,45 @@ object RemoteBackupCodec {
     internal fun encodeRecoverySnapshotDocument(document: RecoverySnapshotDocument): String =
         snapshotJson.encodeToString(RecoverySnapshotDocument.serializer(), document)
 
+    internal fun validateRecoverySnapshotDocument(document: RecoverySnapshotDocument) {
+        validateContents(document.toRemoteBackup())
+        document.undoRecord?.let { validateUndoRecord(document, it) }
+    }
+
+    private fun ensureJsonNestingWithinLimit(
+        text: String,
+        failureRes: Int = R.string.msg_backup_format_unsupported,
+        maxDepth: Int = MAX_JSON_NESTING_DEPTH
+    ) {
+        var depth = 0
+        var inString = false
+        var escaped = false
+        for (i in 0 until text.length) {
+            val ch = text[i]
+            if (inString) {
+                if (escaped) {
+                    escaped = false
+                } else if (ch == '\\') {
+                    escaped = true
+                } else if (ch == '"') {
+                    inString = false
+                }
+                continue
+            }
+            when (ch) {
+                '"' -> inString = true
+                '{', '[' -> {
+                    depth++
+                    requireUiText(depth <= maxDepth, failureRes)
+                }
+                '}', ']' -> if (depth > 0) depth--
+            }
+        }
+    }
+
     internal fun decodeRecoverySnapshotDocument(text: String): RecoverySnapshotDocument {
         val document = try {
+            ensureJsonNestingWithinLimit(text, failureRes = R.string.backup_undo_snapshot_corrupted)
             snapshotJson.decodeFromString(RecoverySnapshotDocument.serializer(), text)
         } catch (e: UiTextArgumentException) {
             throw e
@@ -600,8 +642,7 @@ object RemoteBackupCodec {
         } catch (e: IllegalArgumentException) {
             throw UiTextArgumentException(UiText.Resource(R.string.backup_undo_snapshot_corrupted), e)
         }
-        validateContents(document.toRemoteBackup())
-        document.undoRecord?.let { validateUndoRecord(document, it) }
+        validateRecoverySnapshotDocument(document)
         return document
     }
 
@@ -702,8 +743,10 @@ object RemoteBackupCodec {
     fun decode(text: String): List<RemoteProfile> = decodeBackup(text).remotes
     fun decodeBackup(text: String): RemoteBackup {
         requireUiText(text.toByteArray(Charsets.UTF_8).size <= MAX_BYTES, R.string.msg_backup_too_large)
+        val payload = text.removePrefix("\uFEFF")
+        ensureJsonNestingWithinLimit(payload)
         val root = try {
-            val parsed = json.parseToJsonElement(text.removePrefix("\uFEFF"))
+            val parsed = json.parseToJsonElement(payload)
             requireUiText(parsed is JsonObject, R.string.msg_backup_format_unsupported)
             parsed as JsonObject
         } catch (e: UiTextArgumentException) {
@@ -779,6 +822,13 @@ object RemoteBackupCodec {
     }
 
     internal fun validatePanelLayout(layout: RemotePanelLayout) {
+        requireUiText(
+            layout.order.size <= MAX_PANEL_LAYOUT_KEYS &&
+                layout.order.all { it.isNotBlank() && it.length <= 256 } &&
+                layout.hidden.size <= MAX_PANEL_LAYOUT_KEYS &&
+                layout.hidden.all { it.isNotBlank() && it.length <= 256 },
+            R.string.msg_backup_format_unsupported
+        )
         val channels = layout.favoriteChannels
         requireUiText(
             channels.size <= FavoriteChannelMacro.MAX_MACROS_PER_REMOTE &&
@@ -799,6 +849,15 @@ object RemoteBackupCodec {
     fun validate(profile: RemoteProfile) {
         requireUiText(profile.id.matches(Regex("[A-Za-z0-9_-]{1,128}")), R.string.msg_remote_id_invalid)
         requireUiText(profile.name.isNotBlank() && profile.name.length <= 100 && profile.room.length <= 60, R.string.msg_name_room_invalid)
+        requireUiText(profile.brand.length <= MAX_BRAND_LENGTH, R.string.msg_enter_valid_brand)
+        profile.sourceRemoteId?.let { sourceId ->
+            requireUiText(sourceId.length <= MAX_SOURCE_REMOTE_ID_LENGTH, R.string.msg_remote_id_invalid)
+        }
+        requireUiText(
+            profile.verifiedFunctions.size <= MAX_VERIFIED_FUNCTIONS &&
+                profile.verifiedFunctions.all { it.length <= 200 },
+            R.string.msg_buttons_invalid
+        )
         requireUiText(profile.buttons.size <= 256 && profile.buttons.map { it.id }.distinct().size == profile.buttons.size, R.string.msg_buttons_invalid)
         validateAcSettings(profile.acSettings)
         validatePanelLayout(profile.panelLayout)

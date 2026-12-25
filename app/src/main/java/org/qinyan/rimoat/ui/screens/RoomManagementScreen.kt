@@ -4,7 +4,6 @@ package org.qinyan.rimoat.ui.screens
 
 import org.qinyan.rimoat.i18n.R
 import androidx.compose.ui.res.stringResource
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.fillMaxHeight
 import org.qinyan.rimoat.ui.components.contentWidth
 import org.qinyan.rimoat.ui.components.rememberContentTopAppBarScrollBehavior
@@ -182,7 +181,6 @@ fun RoomManagementScreen(viewModel: RoomViewModel, onBack: () -> Unit) {
                         }
                     }
                     itemsIndexed(allRooms, key = { _, item -> "room_$item" }) { index, item ->
-                        val interactionSource = remember { MutableInteractionSource() }
                         val count = remotesByRoom[item]?.size ?: 0
                         val isSelected = wide && item == room
                         val color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else ExpressiveSurface.card
@@ -269,11 +267,14 @@ fun RoomManagementScreen(viewModel: RoomViewModel, onBack: () -> Unit) {
                             },
                             trailingContent = {
                                 var expanded by remember { mutableStateOf(false) }
+                                LaunchedEffect(active) {
+                                    if (!active) expanded = false
+                                }
                                 Box {
                                     ActionIconButton(stringResource(R.string.screen_manage_name, remote.name), { expanded = true }) {
                                         Icon(Icons.Rounded.MoreVert, null)
                                     }
-                                    ExpressiveDropdownMenu(expanded, { expanded = false }) {
+                                    ExpressiveDropdownMenu(active && expanded, { expanded = false }) {
                                         ExpressiveMenuItem(
                                             onClick = { expanded = false; movingRemote = remote.id },
                                             text = { Text(stringResource(R.string.room_action_move)) }, index = 0, count = 2
@@ -373,17 +374,17 @@ fun RoomManagementScreen(viewModel: RoomViewModel, onBack: () -> Unit) {
         }
     }
     }
-    if (active && edit) MotionAlertDialog(onDismissRequest = { edit = false }, title = { Text(if (oldName == null) stringResource(R.string.screen_add_room) else stringResource(R.string.screen_rename_room)) },
+    if (active && edit) MotionAlertDialog(onDismissRequest = { if (!editingBusy) edit = false }, title = { Text(if (oldName == null) stringResource(R.string.screen_add_room) else stringResource(R.string.screen_rename_room)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                ExpressiveTextField(name, { name = it.take(60); editingError = null }, label = { Text(stringResource(R.string.screen_room_name)) }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                ExpressiveTextField(name, { name = it.take(60); editingError = null }, label = { Text(stringResource(R.string.screen_room_name)) }, enabled = !editingBusy, modifier = Modifier.fillMaxWidth(), singleLine = true)
                 InlineNotice(editingError) {
                     Text(it.asString(), Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 }
             }
         },
         confirmButton = { Button(onClick = { editingBusy = true; editingError = null; viewModel.editRoom(oldName, name, onError = { editingError = it; editingBusy = false }) { if (selected == oldName && oldName != null) selected = name.trim(); edit = false } }, enabled = !editingBusy && name.isNotBlank(), modifier = Modifier.heightIn(min = 48.dp), shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.screen_save)) } },
-        dismissButton = { TextButton(onClick = { edit = false }, modifier = Modifier.heightIn(min = 48.dp), shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.screen_cancel)) } })
+        dismissButton = { TextButton(onClick = { edit = false }, enabled = !editingBusy, modifier = Modifier.heightIn(min = 48.dp), shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.screen_cancel)) } })
     if (active) removing?.let { room ->
         val hasAssignedRemotes = remotesByRoom[room].orEmpty().isNotEmpty()
         MotionAlertDialog(

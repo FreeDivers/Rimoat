@@ -37,6 +37,7 @@ internal enum class UpdateRoute {
 
 internal interface UpdateRepository {
     val installedVersion: String
+    val updatesDirectory: File? get() = null
     val proxyHosts: List<String> get() = AppUpdateRepository.PROXY_HOSTS
     val isProxyConsentRemembered: Boolean get() = false
     fun setProxyConsentRemembered(remembered: Boolean) = Unit
@@ -66,6 +67,8 @@ internal class AppUpdateRepository(
     private val installedWithSignatures: PackageInfo
         get() = installedWithSignaturesLazy.value
     override val installedVersion = packageInfo(flags = 0).versionName.orEmpty()
+    override val updatesDirectory: File
+        get() = File(app.cacheDir, "updates")
     override val proxyHosts: List<String> = PROXY_HOSTS
     override val isProxyConsentRemembered: Boolean
         get() = preferences.getBoolean(KEY_ALLOW_PROXY_MIRROR, false)
@@ -114,6 +117,7 @@ internal class AppUpdateRepository(
         progress: (Long, Long) -> Unit,
     ): File {
         val asset = release.asset ?: throw UpdateException(UpdateFailure.NO_APK)
+        if (asset.size !in 1L..MAX_APK_BYTES) throw UpdateException(UpdateFailure.INVALID_APK)
         return withRoute(
             asset.browser_download_url,
             route = route,
@@ -121,11 +125,19 @@ internal class AppUpdateRepository(
             connectTimeoutMs = 10_000,
             readTimeoutMs = 30_000,
             onRetry = { progress(0L, asset.size) },
+            beforeAttempt = { isProxy ->
+                if (isProxy && !isValidSha256Digest(asset.digest)) {
+                    throw UpdateException(UpdateFailure.INVALID_APK)
+                }
+            },
         ) { connection, active ->
             checkResponse(connection, downloading = true)
-            val directory = File(app.cacheDir, "updates")
+            val directory = updatesDirectory
             if (!directory.isDirectory && !directory.mkdirs()) throw UpdateException(UpdateFailure.STORAGE)
-            if (directory.usableSpace < asset.size + 1024 * 1024) throw UpdateException(UpdateFailure.STORAGE)
+            val usableSpace = directory.usableSpace
+            if (usableSpace < MIN_FREE_SPACE_BUFFER_BYTES || usableSpace - MIN_FREE_SPACE_BUFFER_BYTES < asset.size) {
+                throw UpdateException(UpdateFailure.STORAGE)
+            }
             // A unique staging file prevents a cancelled request from removing a newer download.
             val file = File.createTempFile("release-", ".apk", directory)
             var completed = false
@@ -150,7 +162,9 @@ internal class AppUpdateRepository(
                 if (received != asset.size) throw UpdateException(UpdateFailure.DOWNLOAD)
                 asset.digest?.let { expected ->
                     val actual = "sha256:" + digest.digest().joinToString("") { "%02x".format(it) }
-                    if (!expected.equals(actual, ignoreCase = true)) throw UpdateException(UpdateFailure.INVALID_APK)
+                    if (!isValidSha256Digest(expected) || !expected.equals(actual, ignoreCase = true)) {
+                        throw UpdateException(UpdateFailure.INVALID_APK)
+                    }
                 }
                 validateApk(file, release.tag)
                 if (!active()) throw CancellationException()
@@ -243,7 +257,7 @@ internal class AppUpdateRepository(
 
     private fun removeExpiredDownloads() {
         val cutoff = System.currentTimeMillis() - TimeUnit.DAYS.toMillis(1)
-        File(app.cacheDir, "updates").listFiles()?.filter {
+        updatesDirectory.listFiles()?.filter {
             it.name.startsWith("release-") && it.extension == "apk" && it.lastModified() < cutoff
         }?.forEach { it.delete() }
     }
@@ -265,6 +279,7 @@ internal class AppUpdateRepository(
         connectTimeoutMs: Int,
         readTimeoutMs: Int,
         onRetry: () -> Unit = {},
+        beforeAttempt: (isProxy: Boolean) -> Unit = {},
         block: (HttpURLConnection, () -> Boolean) -> T,
     ): T {
         val candidates = when (route) {
@@ -276,6 +291,7 @@ internal class AppUpdateRepository(
         var allTimedOut = true
         for ((index, candidate) in candidates.withIndex()) {
             val (url, isProxy) = candidate
+            beforeAttempt(isProxy)
             if (index > 0) onRetry()
             try {
                 return request(url, isApi, connectTimeoutMs, readTimeoutMs, block)
@@ -361,7 +377,12 @@ internal class AppUpdateRepository(
         internal const val MAX_DISCONNECT_THREADS = 2
         internal const val MAX_DISCONNECT_QUEUE = 32
         private const val WORKER_KEEP_ALIVE_SECONDS = 30L
+        private const val MIN_FREE_SPACE_BUFFER_BYTES = 1024L * 1024L
+        private val SHA256_DIGEST_REGEX = Regex("^sha256:[0-9a-fA-F]{64}$")
         private const val LATEST_RELEASE = "https://api.github.com/repos/FreeDivers/Rimoat/releases/latest"
+
+        private fun isValidSha256Digest(digest: String?): Boolean =
+            digest != null && SHA256_DIGEST_REGEX.matches(digest)
         internal val MIRROR_PREFIXES = listOf("https://gh-proxy.com/", "https://gh-proxy.org/")
         internal val PROXY_HOSTS = MIRROR_PREFIXES.map { URL(it).host }
         private val DIRECT_RETRYABLE_FAILURES = setOf(

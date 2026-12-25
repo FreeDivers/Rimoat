@@ -95,6 +95,14 @@ class IrLearnerManager internal constructor(
         val deviceName: String
     )
 
+    private data class DedicatedLearnerBindingKey(
+        val deviceName: String,
+        val deviceId: Int,
+        val vendorId: Int,
+        val productId: Int,
+        val type: LearnerType
+    )
+
     private data class SerialLearnerBindingKey(
         val deviceName: String,
         val deviceId: Int,
@@ -159,6 +167,7 @@ class IrLearnerManager internal constructor(
 
     private val _usbLearner = MutableStateFlow<IrLearner?>(null)
     private val _pendingUsbPermission = MutableStateFlow<PendingUsbPermission?>(null)
+    private var lastDedicatedBindingKey: DedicatedLearnerBindingKey? = null
     private var lastSerialBindingKey: SerialLearnerBindingKey? = null
     private val _forceMockMode = MutableStateFlow(false)
     val forceMockMode: StateFlow<Boolean> = _forceMockMode.asStateFlow()
@@ -244,6 +253,7 @@ class IrLearnerManager internal constructor(
         }
         val oldLearner = synchronized(this) {
             closed.set(true)
+            lastDedicatedBindingKey = null
             lastSerialBindingKey = null
             _pendingUsbPermission.value = null
             _usbLearner.value.also {
@@ -280,6 +290,7 @@ class IrLearnerManager internal constructor(
         try {
             val devices = manager.deviceList.values
             var matchedLearner: IrLearner? = null
+            var matchedDedicatedBinding: DedicatedLearnerBindingKey? = null
             var matchedSerialBinding: SerialLearnerBindingKey? = null
             var awaitingPermission: PendingUsbPermission? = null
 
@@ -296,8 +307,19 @@ class IrLearnerManager internal constructor(
                     }
                     continue
                 }
+                val bindingKey = DedicatedLearnerBindingKey(
+                    deviceName = dev.deviceName,
+                    deviceId = dev.deviceId,
+                    vendorId = dev.vendorId,
+                    productId = dev.productId,
+                    type = learnerType
+                )
                 val existing = _usbLearner.value as? LazyUsbLearner
-                matchedLearner = if (existing?.deviceName == dev.deviceName && existing.type == learnerType) {
+                matchedLearner = if (
+                    existing?.deviceName == dev.deviceName &&
+                    existing.type == learnerType &&
+                    lastDedicatedBindingKey == bindingKey
+                ) {
                     existing
                 } else {
                     LazyUsbLearner(dev.deviceName, learnerType) {
@@ -305,6 +327,7 @@ class IrLearnerManager internal constructor(
                         else ElkSmartUsbLearner.open(manager, dev)
                     }
                 }
+                matchedDedicatedBinding = bindingKey
                 break
             }
 
@@ -370,6 +393,7 @@ class IrLearnerManager internal constructor(
                 }
             }
 
+            lastDedicatedBindingKey = matchedDedicatedBinding
             lastSerialBindingKey = matchedSerialBinding
             _pendingUsbPermission.value = if (matchedLearner == null) awaitingPermission else null
 

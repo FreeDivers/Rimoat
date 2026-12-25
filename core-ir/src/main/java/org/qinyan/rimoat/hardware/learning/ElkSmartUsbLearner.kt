@@ -54,6 +54,8 @@ class ElkSmartUsbLearner internal constructor(
     companion object {
         private const val TAG = "ElkSmartUsbLearner"
         private const val AUTHORIZE_RETRY_COUNT = 3
+        private const val HEADER_IDLE_RETRY_LIMIT = 5
+        private const val PAYLOAD_IDLE_RETRY_LIMIT = 5
         private val MONOTONIC_ORIGIN_NANOS = System.nanoTime()
 
         private fun monotonicMillis(): Long = (System.nanoTime() - MONOTONIC_ORIGIN_NANOS) / 1_000_000L
@@ -171,6 +173,9 @@ class ElkSmartUsbLearner internal constructor(
 
             var lastRemaining = totalSec
             val buf = ByteArray(4096)
+            val header = ByteArray(6)
+            var headerLen = 0
+            var headerIdleTimeouts = 0
 
             while (!cancelled.get() && !closed.get()) {
                 val nowMs = clockMs()
@@ -185,15 +190,37 @@ class ElkSmartUsbLearner internal constructor(
 
                 val readRc = connection.bulkTransfer(inEndpoint, buf, buf.size, 100)
                 if (readRc > 0) {
-                    val packet = buf.copyOf(readRc)
-                    if (ElkSmartProtocol.isLearnResponse(packet)) {
-                        val signal = assembleAndDecodePayload(packet, deadline)
-                        if (signal != null) {
-                            _state.value = LearningState.Captured(signal)
-                            return@withContext Result.success(signal)
+                    headerIdleTimeouts = 0
+                    var i = 0
+                    while (i < readRc) {
+                        val b = buf[i++]
+                        if (headerLen < 4) {
+                            if (b == 0xFE.toByte()) {
+                                header[headerLen++] = b
+                            } else {
+                                headerLen = 0
+                            }
+                        } else {
+                            header[headerLen++] = b
+                        }
+                        if (headerLen == header.size) {
+                            val isLearn = ElkSmartProtocol.isLearnResponse(header)
+                            headerLen = 0
+                            if (isLearn) {
+                                val signal = assembleAndDecodePayload(header, buf, i, readRc, deadline)
+                                if (signal != null) {
+                                    _state.value = LearningState.Captured(signal)
+                                    return@withContext Result.success(signal)
+                                }
+                                break
+                            }
                         }
                     }
                 } else {
+                    if (headerLen > 0 && ++headerIdleTimeouts >= HEADER_IDLE_RETRY_LIMIT) {
+                        headerLen = 0
+                        headerIdleTimeouts = 0
+                    }
                     delay(10)
                 }
                 yield()
@@ -282,26 +309,37 @@ class ElkSmartUsbLearner internal constructor(
         return rc == bytes.size
     }
 
-    private suspend fun assembleAndDecodePayload(firstPacket: ByteArray, deadline: Long): IrSignal.Raw? {
-        val expected = ElkSmartProtocol.getExpectedPayloadLength(firstPacket)
+    private suspend fun assembleAndDecodePayload(
+        header: ByteArray,
+        initialChunk: ByteArray,
+        initialOffset: Int,
+        initialEnd: Int,
+        deadline: Long
+    ): IrSignal.Raw? {
+        val expected = ElkSmartProtocol.getExpectedPayloadLength(header)
         if (expected <= 0) return null
 
-        val payload = ArrayList<Byte>(expected)
-        for (i in 6 until minOf(firstPacket.size, 6 + expected)) {
-            payload.add(firstPacket[i])
+        val payload = ArrayList<Byte>(minOf(expected, 4096))
+        var initialIndex = initialOffset
+        while (initialIndex < initialEnd && payload.size < expected) {
+            payload.add(initialChunk[initialIndex++])
         }
 
         val buf = ByteArray(4096)
+        var idleTimeouts = 0
         while (payload.size < expected && !cancelled.get() && !closed.get() && (deadline - clockMs()) > 0L) {
             currentCoroutineContext().ensureActive()
             val rc = connection.bulkTransfer(inEndpoint, buf, buf.size, 200)
             if (rc > 0) {
+                idleTimeouts = 0
                 for (i in 0 until rc) {
                     payload.add(buf[i])
                     if (payload.size == expected) break
                 }
-            } else {
+            } else if (++idleTimeouts >= PAYLOAD_IDLE_RETRY_LIMIT) {
                 break
+            } else {
+                delay(10)
             }
         }
 

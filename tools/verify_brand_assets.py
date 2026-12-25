@@ -17,21 +17,36 @@ def vector_paths(path):
 def path_points(data):
     tokens = TOKEN.findall(data)
     points, i, command = [], 0, None
+    cx = cy = sx = sy = 0.0
     arity = {'M': 2, 'L': 2, 'C': 6, 'Q': 4}
     while i < len(tokens):
         if tokens[i].isalpha():
-            command = tokens[i].upper()
+            command = tokens[i]
             i += 1
-            if command == 'Z':
+            if command in ('Z', 'z'):
+                cx, cy = sx, sy
                 continue
-            if command not in arity:
+            if command.upper() not in arity:
                 raise ValueError(f'Unsupported path command {command}: {data}')
-        count = arity[command]
+        elif command is None:
+            raise ValueError(f'Path data must start with a command: {data}')
+        upper = command.upper()
+        is_rel = command.islower()
+        count = arity[upper]
         end = i + count
         if end > len(tokens) or any(token.isalpha() for token in tokens[i:end]):
             raise ValueError(f'Incomplete path command {command}: {data}')
         values = [float(token) for token in tokens[i:end]]
-        points.extend(zip(values[::2], values[1::2]))
+        pairs = list(zip(values[::2], values[1::2]))
+        if is_rel:
+            abs_pairs = [(cx + dx, cy + dy) for dx, dy in pairs]
+        else:
+            abs_pairs = pairs
+        points.extend(abs_pairs)
+        cx, cy = abs_pairs[-1]
+        if upper == 'M':
+            sx, sy = cx, cy
+            command = 'l' if is_rel else 'L'
         i = end
     return points
 

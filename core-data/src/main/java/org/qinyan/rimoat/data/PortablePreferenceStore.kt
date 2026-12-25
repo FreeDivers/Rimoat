@@ -68,19 +68,31 @@ object PortablePreferenceStore {
     private fun touchpadPrefs(context: Context) = context.getSharedPreferences(TOUCHPAD_PREFS_NAME, Context.MODE_PRIVATE)
 
     fun read(context: Context): PortablePreferences {
-        val theme = prefs(context)
-        val touchpadIds = runCatching {
-            touchpadPrefs(context)
-                .getStringSet(KEY_TOUCHPAD_ENABLED_IDS, null)
-                ?.filterTo(linkedSetOf()) { it.isNotBlank() }
-                ?.toSet()
-                ?: emptySet()
-        }.getOrDefault(emptySet())
+        val dynamicColors: Boolean
+        val pureBlack: Boolean
+        val volumeKeyMapping: Boolean
+        val homeCardSubtitleMode: HomeCardSubtitleMode
+        synchronized(ThemePreferences.writeLock) {
+            val theme = prefs(context)
+            dynamicColors = theme.getBoolean(KEY_DYNAMIC_COLOR, false)
+            pureBlack = theme.getBoolean(KEY_PURE_BLACK, false)
+            volumeKeyMapping = theme.getBoolean(KEY_VOLUME_KEY_MAPPING, false)
+            homeCardSubtitleMode = HomeCardSubtitleMode.fromPreference(theme.getString(KEY_HOME_CARD_SUBTITLE, null))
+        }
+        val touchpadIds = synchronized(RemoteTouchpadPreferences.writeLock) {
+            runCatching {
+                touchpadPrefs(context)
+                    .getStringSet(KEY_TOUCHPAD_ENABLED_IDS, null)
+                    ?.filterTo(linkedSetOf()) { it.isNotBlank() }
+                    ?.toSet()
+                    ?: emptySet()
+            }.getOrDefault(emptySet())
+        }
         return PortablePreferences(
-            dynamicColors = theme.getBoolean(KEY_DYNAMIC_COLOR, false),
-            pureBlack = theme.getBoolean(KEY_PURE_BLACK, false),
-            volumeKeyMapping = theme.getBoolean(KEY_VOLUME_KEY_MAPPING, false),
-            homeCardSubtitleMode = HomeCardSubtitleMode.fromPreference(theme.getString(KEY_HOME_CARD_SUBTITLE, null)),
+            dynamicColors = dynamicColors,
+            pureBlack = pureBlack,
+            volumeKeyMapping = volumeKeyMapping,
+            homeCardSubtitleMode = homeCardSubtitleMode,
             touchpadEnabledRemoteIds = touchpadIds
         )
     }
@@ -109,26 +121,30 @@ object PortablePreferenceStore {
         if (!patch.hasAny()) return
         try {
             if (patch.hasThemeWrites) {
-                val theme = prefs(context)
-                undo.themeSnapshot = snapshotTheme(theme, patch)
-                val editor = theme.edit()
-                patch.dynamicColors?.let { editor.putBoolean(KEY_DYNAMIC_COLOR, it) }
-                patch.pureBlack?.let { editor.putBoolean(KEY_PURE_BLACK, it) }
-                patch.volumeKeyMapping?.let { editor.putBoolean(KEY_VOLUME_KEY_MAPPING, it) }
-                patch.homeCardSubtitleMode?.let { editor.putString(KEY_HOME_CARD_SUBTITLE, it.name) }
-                check(editor.commit()) { AppStrings.get(R.string.migration_preferences_failed) }
-                undo.themeCommitted = true
+                synchronized(ThemePreferences.writeLock) {
+                    val theme = prefs(context)
+                    undo.themeSnapshot = snapshotTheme(theme, patch)
+                    val editor = theme.edit()
+                    patch.dynamicColors?.let { editor.putBoolean(KEY_DYNAMIC_COLOR, it) }
+                    patch.pureBlack?.let { editor.putBoolean(KEY_PURE_BLACK, it) }
+                    patch.volumeKeyMapping?.let { editor.putBoolean(KEY_VOLUME_KEY_MAPPING, it) }
+                    patch.homeCardSubtitleMode?.let { editor.putString(KEY_HOME_CARD_SUBTITLE, it.name) }
+                    check(editor.commit()) { AppStrings.get(R.string.migration_preferences_failed) }
+                    undo.themeCommitted = true
+                }
             }
             if (patch.hasTouchpadWrite) {
-                val touchpad = touchpadPrefs(context)
-                undo.touchpadSnapshot = snapshotTouchpad(touchpad)
                 val cleaned = checkNotNull(patch.touchpadEnabledRemoteIds)
                     .filterTo(linkedSetOf()) { it.isNotBlank() }
-                val editor = touchpad.edit()
-                editor.putStringSet(KEY_TOUCHPAD_ENABLED_IDS, LinkedHashSet(cleaned))
-                check(editor.commit()) { AppStrings.get(R.string.migration_preferences_failed) }
-                undo.touchpadCommitted = true
-                RemoteTouchpadPreferences.get(context).syncEnabledRemoteIds(cleaned)
+                synchronized(RemoteTouchpadPreferences.writeLock) {
+                    val touchpad = touchpadPrefs(context)
+                    undo.touchpadSnapshot = snapshotTouchpad(touchpad)
+                    val editor = touchpad.edit()
+                    editor.putStringSet(KEY_TOUCHPAD_ENABLED_IDS, LinkedHashSet(cleaned))
+                    check(editor.commit()) { AppStrings.get(R.string.migration_preferences_failed) }
+                    undo.touchpadCommitted = true
+                    RemoteTouchpadPreferences.get(context).syncEnabledRemoteIds(cleaned)
+                }
             }
         } catch (e: Exception) {
             rollbackBestEffort(context, undo, e)
@@ -157,15 +173,17 @@ object PortablePreferenceStore {
             val snapshot = undo.touchpadSnapshot
             if (snapshot != null) {
                 try {
-                    val editor = touchpadPrefs(context).edit()
-                    if (snapshot.existed) {
-                        editor.putStringSet(KEY_TOUCHPAD_ENABLED_IDS, LinkedHashSet(snapshot.remoteIds))
-                    } else {
-                        editor.remove(KEY_TOUCHPAD_ENABLED_IDS)
+                    synchronized(RemoteTouchpadPreferences.writeLock) {
+                        val editor = touchpadPrefs(context).edit()
+                        if (snapshot.existed) {
+                            editor.putStringSet(KEY_TOUCHPAD_ENABLED_IDS, LinkedHashSet(snapshot.remoteIds))
+                        } else {
+                            editor.remove(KEY_TOUCHPAD_ENABLED_IDS)
+                        }
+                        check(editor.commit()) { AppStrings.get(R.string.migration_preferences_failed) }
+                        undo.touchpadCommitted = false
+                        RemoteTouchpadPreferences.get(context).syncEnabledRemoteIds(snapshot.remoteIds)
                     }
-                    check(editor.commit()) { AppStrings.get(R.string.migration_preferences_failed) }
-                    undo.touchpadCommitted = false
-                    RemoteTouchpadPreferences.get(context).syncEnabledRemoteIds(snapshot.remoteIds)
                 } catch (rollback: Exception) {
                     recordRollbackFailure(rollback)
                 }
@@ -175,25 +193,27 @@ object PortablePreferenceStore {
             val snapshot = undo.themeSnapshot
             if (snapshot != null) {
                 try {
-                    val editor = prefs(context).edit()
-                    if (snapshot.trackDynamicColors) {
-                        restoreThemeKey(editor, KEY_DYNAMIC_COLOR, snapshot.hasDynamicColors, snapshot.dynamicColors)
-                    }
-                    if (snapshot.trackPureBlack) {
-                        restoreThemeKey(editor, KEY_PURE_BLACK, snapshot.hasPureBlack, snapshot.pureBlack)
-                    }
-                    if (snapshot.trackVolumeKeyMapping) {
-                        restoreThemeKey(editor, KEY_VOLUME_KEY_MAPPING, snapshot.hasVolumeKeyMapping, snapshot.volumeKeyMapping)
-                    }
-                    if (snapshot.trackHomeCardSubtitleMode) {
-                        if (snapshot.hasHomeCardSubtitleMode) {
-                            editor.putString(KEY_HOME_CARD_SUBTITLE, snapshot.homeCardSubtitleMode)
-                        } else {
-                            editor.remove(KEY_HOME_CARD_SUBTITLE)
+                    synchronized(ThemePreferences.writeLock) {
+                        val editor = prefs(context).edit()
+                        if (snapshot.trackDynamicColors) {
+                            restoreThemeKey(editor, KEY_DYNAMIC_COLOR, snapshot.hasDynamicColors, snapshot.dynamicColors)
                         }
+                        if (snapshot.trackPureBlack) {
+                            restoreThemeKey(editor, KEY_PURE_BLACK, snapshot.hasPureBlack, snapshot.pureBlack)
+                        }
+                        if (snapshot.trackVolumeKeyMapping) {
+                            restoreThemeKey(editor, KEY_VOLUME_KEY_MAPPING, snapshot.hasVolumeKeyMapping, snapshot.volumeKeyMapping)
+                        }
+                        if (snapshot.trackHomeCardSubtitleMode) {
+                            if (snapshot.hasHomeCardSubtitleMode) {
+                                editor.putString(KEY_HOME_CARD_SUBTITLE, snapshot.homeCardSubtitleMode)
+                            } else {
+                                editor.remove(KEY_HOME_CARD_SUBTITLE)
+                            }
+                        }
+                        check(editor.commit()) { AppStrings.get(R.string.migration_preferences_failed) }
+                        undo.themeCommitted = false
                     }
-                    check(editor.commit()) { AppStrings.get(R.string.migration_preferences_failed) }
-                    undo.themeCommitted = false
                 } catch (rollback: Exception) {
                     recordRollbackFailure(rollback)
                 }

@@ -30,6 +30,11 @@ class SerialIrSession internal constructor(
         ysPostAckDelayMs = 120L
     )
 
+    private companion object {
+        const val CLEANUP_WRITE_TIMEOUT_MS = 200
+        const val CLEANUP_SETTLE_DELAY_MS = 50L
+    }
+
     // FTDI includes a two-byte USB status header; tiny reads fail there and may also
     // truncate coalesced CDC replies. Read whole packets, retain unused protocol bytes.
     private val pendingInput = ArrayDeque<Byte>()
@@ -181,15 +186,23 @@ class SerialIrSession internal constructor(
             }
         } catch (failure: Exception) {
             irToyInitialized = false
-            // Never replay a partially sent command. Best-effort terminator and reset only,
-            // including cancellation; the driver is closed by the caller afterwards.
+            // Never replay a partially sent command. Best-effort terminator and reset only
+            // under a bounded short budget (<= 450ms), including cancellation; the caller closes the driver.
             withContext(NonCancellable) {
                 try {
+                    var sentTerminator = true
                     if (streaming) {
-                        port.write(byteArrayOf(0xFF.toByte(), 0xFF.toByte()), 200)
-                        delay(signal.patternMicros.sumOf { kotlin.math.abs(it.toLong()) } / 1000 + 100)
+                        try {
+                            port.write(byteArrayOf(0xFF.toByte(), 0xFF.toByte()), CLEANUP_WRITE_TIMEOUT_MS)
+                            delay(CLEANUP_SETTLE_DELAY_MS)
+                        } catch (cleanup: Exception) {
+                            sentTerminator = false
+                            failure.addSuppressed(cleanup)
+                        }
                     }
-                    samplingMode()
+                    if (sentTerminator) {
+                        port.write(IrToyProtocol.RESET_COMMAND, CLEANUP_WRITE_TIMEOUT_MS)
+                    }
                 } catch (cleanup: Exception) { failure.addSuppressed(cleanup) }
             }
             throw failure

@@ -14,9 +14,8 @@ object ProntoHexImporter {
     private const val PRONTO_TIME_BASE_US = 0.241246
     private const val MAX_ENTRIES = 4096
     private const val MAX_PULSES = 20_000
+    private const val MAX_WORDS = 4 + MAX_PULSES
     private const val MAX_TOTAL_DURATION_US = 2_000_000L
-    private val HEX_WORD_REGEX = Regex("^[0-9a-fA-F]{4}$")
-    private val WHITESPACE_REGEX = Regex("\\s+")
 
     private data class RawEntry(val label: String?, val words: MutableList<Int>)
 
@@ -44,10 +43,25 @@ object ProntoHexImporter {
             return entry.words.size >= expected
         }
 
-        fun parseHexTokens(segment: String): List<Int>? {
-            val tokens = segment.trim().split(WHITESPACE_REGEX).filter { it.isNotEmpty() }
-            if (tokens.isEmpty() || tokens.any { !HEX_WORD_REGEX.matches(it) }) return null
-            return tokens.map { it.toInt(16) }
+        fun parseHexTokens(segment: String, maxWords: Int = MAX_WORDS): List<Int>? {
+            val len = segment.length
+            var i = 0
+            val result = ArrayList<Int>()
+            while (i < len) {
+                while (i < len && segment[i].isWhitespace()) i++
+                if (i >= len) break
+                val start = i
+                while (i < len && !segment[i].isWhitespace()) i++
+                if (i - start != 4 || result.size >= maxWords) return null
+                var value = 0
+                for (pos in start until i) {
+                    val digit = hexValue(segment[pos])
+                    if (digit < 0) return null
+                    value = (value shl 4) or digit
+                }
+                result.add(value)
+            }
+            return result.takeIf { it.isNotEmpty() }
         }
 
         fun startEntry(label: String?, words: List<Int>) {
@@ -95,11 +109,13 @@ object ProntoHexImporter {
                 continue
             }
 
-            val words = parseHexTokens(line) ?: invalid()
             val active = current
             if (active != null && !isComplete(active)) {
+                val remaining = (MAX_WORDS - active.words.size).coerceAtLeast(0)
+                val words = parseHexTokens(line, maxWords = remaining) ?: invalid()
                 active.words.addAll(words)
             } else {
+                val words = parseHexTokens(line, maxWords = MAX_WORDS) ?: invalid()
                 val label = pendingLabel
                 pendingLabel = null
                 startEntry(label, words)
@@ -185,12 +201,29 @@ object ProntoHexImporter {
             if (line.isEmpty() || line.startsWith('#')) continue
             val candidate = if (':' in line) line.substringAfter(':').trim() else line
             if (candidate.isEmpty()) continue
-            val tokens = candidate.split(WHITESPACE_REGEX)
-            if (tokens.size >= 4 && tokens[0] == "0000" && tokens.take(4).all { HEX_WORD_REGEX.matches(it) }) {
-                return true
+            var i = 0
+            var count = 0
+            while (i < candidate.length && count < 4) {
+                while (i < candidate.length && candidate[i].isWhitespace()) i++
+                if (i >= candidate.length) break
+                val start = i
+                while (i < candidate.length && !candidate[i].isWhitespace()) i++
+                if (i - start != 4) return false
+                for (pos in start until i) {
+                    if (hexValue(candidate[pos]) < 0) return false
+                }
+                if (count == 0 && !candidate.regionMatches(start, "0000", 0, 4)) return false
+                count++
             }
-            return false
+            return count == 4
         }
         return false
+    }
+
+    private fun hexValue(c: Char): Int = when (c) {
+        in '0'..'9' -> c - '0'
+        in 'a'..'f' -> c - 'a' + 10
+        in 'A'..'F' -> c - 'A' + 10
+        else -> -1
     }
 }

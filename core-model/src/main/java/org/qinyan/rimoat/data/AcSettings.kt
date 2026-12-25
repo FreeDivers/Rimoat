@@ -139,24 +139,6 @@ data class AcSettings(
         }
     }
 
-    fun actionLabel(action: AcAction): String {
-        val enabled = when (action) {
-            AcAction.SWING -> isSwingOn; AcAction.HORIZONTAL_SWING -> horizontalSwingOn
-            AcAction.LIGHT -> lightOn; AcAction.TURBO -> turboOn; AcAction.SLEEP -> sleepOn
-            AcAction.VENTILATION -> ventilationOn; AcAction.AUXILIARY_HEAT -> auxiliaryHeatOn
-            AcAction.DRY -> dryOn; AcAction.ION -> ionOn; AcAction.ECO -> ecoOn
-            AcAction.COMFORT -> comfortOn; AcAction.QUIET -> quietOn
-            else -> null
-        }
-        val value = when (action) {
-            AcAction.WIND_DIRECTION -> windDirection.labelCn
-            AcAction.TEMPERATURE_DISPLAY -> temperatureDisplay.labelCn
-            AcAction.TIMER -> if (timerMinutes > 0) "${timerMinutes}分钟" else "关"
-            else -> enabled?.let { if (it) "开" else "关" }
-        }
-        return action.label + (value?.let { " · $it" } ?: "")
-    }
-
     // Matches the offline AC state index layout; native encoders use the counter's toggle bit.
     fun stateKey(action: AcAction, sequenceCounter: Int = counter): Int {
         require(temperature in AC_TEMP_RANGE)

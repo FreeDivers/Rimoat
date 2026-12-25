@@ -58,13 +58,19 @@ class UsbPermissionController internal constructor(
     private val uptimeMillis: () -> Long = { SystemClock.uptimeMillis() },
     private val pendingTimeoutMs: Long = PENDING_TIMEOUT_MS,
     private val resumePendingTimeoutMs: Long = RESUME_PENDING_TIMEOUT_MS,
+    refreshImmediately: Boolean = true,
     private val onChanged: () -> Unit
 ) {
-    constructor(context: Context, onChanged: () -> Unit) : this(
+    constructor(
+        context: Context,
+        refreshImmediately: Boolean = true,
+        onChanged: () -> Unit
+    ) : this(
         context = context,
         uptimeMillis = { SystemClock.uptimeMillis() },
         pendingTimeoutMs = PENDING_TIMEOUT_MS,
         resumePendingTimeoutMs = RESUME_PENDING_TIMEOUT_MS,
+        refreshImmediately = refreshImmediately,
         onChanged = onChanged
     )
     companion object {
@@ -103,7 +109,7 @@ class UsbPermissionController internal constructor(
             addAction(UsbManager.ACTION_USB_DEVICE_DETACHED)
         }, ContextCompat.RECEIVER_NOT_EXPORTED)
         UsbDeviceReceiver.addListener(deviceEventListener)
-        refresh()
+        if (refreshImmediately) refresh()
     }
 
     @Synchronized

@@ -25,9 +25,10 @@ internal fun CodeMatchingPortraitPreview() {
         iconName = "power", rawPattern = listOf(9000, 4500, 560))
     val volUp = RemoteButton("vol_up", stringResource(R.string.control_volume_up), key = ButtonKey.VOLUME_UP,
         iconName = "volume_up", rawPattern = listOf(9000, 4500, 570))
+    val tvCategory = stringResource(R.string.screen_category_tv)
     val models = listOf(
-        IrRemoteModel("preview_1", 1, "电视", 1, "创维", "Skyworth", 1, "", 2),
-        IrRemoteModel("preview_2", 1, "电视", 1, "创维", "Skyworth", 2, "", 2)
+        IrRemoteModel("preview_1", 1, tvCategory, 1, "Skyworth", "Skyworth", 1, "", 2),
+        IrRemoteModel("preview_2", 1, tvCategory, 1, "Skyworth", "Skyworth", 2, "", 2)
     )
     IrRemoteTheme(dynamicColor = false) {
         ProvideExpressiveCanvas {

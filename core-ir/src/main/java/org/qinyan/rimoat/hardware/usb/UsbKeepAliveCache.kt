@@ -87,6 +87,8 @@ internal class UsbKeepAliveCache<S : ManagedUsbSession>(
     private var idleSession: S? = null
     private var idleLastUsedNanos: Long = 0L
     private var generation: Long = 0L
+    private var invalidationVersion: Long = 0L
+    private var lastAuthorizedKey: UsbDeviceKey? = null
     private var activeSession: S? = null
     private var invalidateActive: Boolean = false
     private var cancelTimer: (() -> Unit)? = null
@@ -121,11 +123,15 @@ internal class UsbKeepAliveCache<S : ManagedUsbSession>(
         return reused
     }
 
+    /** Returns a monotonic version incremented whenever invalidation occurs. */
+    fun invalidationVersion(): Long = synchronized(lock) { invalidationVersion }
+
     /** Marks a newly opened session as currently executing a transfer. */
-    fun markActive(session: S) {
+    fun markActive(session: S, expectedInvalidationVersion: Long? = null) {
         synchronized(lock) {
             activeSession = session
-            invalidateActive = false
+            invalidateActive = expectedInvalidationVersion != null &&
+                invalidationVersion != expectedInvalidationVersion
         }
     }
 
@@ -165,6 +171,10 @@ internal class UsbKeepAliveCache<S : ManagedUsbSession>(
      */
     fun invalidate(deviceName: String? = null) {
         val toClose: S? = synchronized(lock) {
+            invalidationVersion++
+            if (deviceName == null) {
+                lastAuthorizedKey = null
+            }
             val active = activeSession
             if (active != null && (deviceName == null || active.deviceKey.deviceName == deviceName)) {
                 invalidateActive = true
@@ -186,6 +196,10 @@ internal class UsbKeepAliveCache<S : ManagedUsbSession>(
     /** Invalidates the cached session unless [currentDeviceKey] still matches it. */
     fun invalidateIfDeviceChanged(currentDeviceKey: UsbDeviceKey?) {
         val toClose: S? = synchronized(lock) {
+            if (currentDeviceKey != lastAuthorizedKey) {
+                lastAuthorizedKey = currentDeviceKey
+                invalidationVersion++
+            }
             val active = activeSession
             if (active != null && active.deviceKey != currentDeviceKey) {
                 invalidateActive = true

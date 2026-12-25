@@ -90,18 +90,37 @@ class UsbSerialTransmitter internal constructor(
         UsbSessionAccess.registerKeepAliveHolder(this)
         scope.launch(Dispatchers.IO) {
             mutex.withLock {
-                if (!initialized) {
-                    try { _settings.value = store.read() }
-                    catch (_: Exception) { loadFailed = true }
-                    initialized = true
-                    _loaded.value = true
-                }
+                loadSettingsLocked()
                 refreshLocked()
             }
         }
     }
 
-    fun refreshState() { scope.launch(Dispatchers.IO) { mutex.withLock { refreshLocked() } } }
+    private fun loadSettingsLocked() {
+        if (!initialized) {
+            try { _settings.value = store.read() }
+            catch (_: Exception) { loadFailed = true }
+            initialized = true
+            _loaded.value = true
+        }
+    }
+
+    fun refreshState() {
+        scope.launch(Dispatchers.IO) {
+            mutex.withLock {
+                loadSettingsLocked()
+                refreshLocked()
+            }
+        }
+    }
+
+    /** Waits until serial settings have been read from disk and hardware state refreshed once. */
+    suspend fun awaitRefresh() = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            loadSettingsLocked()
+            refreshLocked()
+        }
+    }
 
     fun onDeviceDetached(deviceName: String?) {
         connections.detached(deviceName)
@@ -255,6 +274,7 @@ class UsbSerialTransmitter internal constructor(
                 val deviceKey = UsbDeviceKey.from(device)
                 val configKey = SerialSessionConfigKey(config.module, config.portIndex, config.baudRate)
                 SerialPortCoordinator.withTransmitLock {
+                    val versionBeforeOpen = sessionCache.invalidationVersion()
                     val borrowed = sessionCache.borrow(deviceKey)
                     val session = if (borrowed != null && borrowed.configKey == configKey) {
                         borrowed
@@ -263,7 +283,7 @@ class UsbSerialTransmitter internal constructor(
                             sessionCache.release(borrowed, keepAlive = false)
                         }
                         openManagedSession(usb, device, config, deviceKey, configKey).also {
-                            sessionCache.markActive(it)
+                            sessionCache.markActive(it, versionBeforeOpen)
                         }
                     }
                     var succeeded = false

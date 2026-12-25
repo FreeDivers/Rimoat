@@ -655,8 +655,9 @@ internal fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, on
         }
     }
 
+    AppUpdateHost(updateViewModel, showDialog = screenActive)
+
     if (screenActive) {
-        AppUpdateHost(updateViewModel)
         pendingImport?.let { document ->
             MigrationImportDialog(document, allRemotes.map { it.id }.toSet(), transferBusy,
                 onDismiss = backupViewModel::cancelImport, onImport = backupViewModel::commitImport,

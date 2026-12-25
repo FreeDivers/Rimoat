@@ -28,6 +28,7 @@ import org.qinyan.rimoat.data.expandSearchQueries
 import org.qinyan.rimoat.data.matchesAnyQuery
 import org.qinyan.rimoat.data.matchingJapaneseBrandIds
 import org.qinyan.rimoat.hardware.IrSignal
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -1178,7 +1179,13 @@ class IrDatabaseRepository(
     override suspend fun initialAcTrialSettings(model: IrRemoteModel): AcSettings? {
         val encoder = acSignals ?: return null
         val protocol = encoder.protocolFor(model.remoteId) ?: return null
-        val modes = runCatching { encoder.supportedModes(protocol) }.getOrDefault(emptyList())
+        val modes = try {
+            encoder.supportedModes(protocol)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            emptyList()
+        }
         val initialMode = if (AcMode.COOL in modes || modes.isEmpty()) AcMode.COOL else modes.first()
         return AcSettings(mode = initialMode)
     }
@@ -1256,7 +1263,7 @@ class IrDatabaseRepository(
             rawPattern = pulses,
             sourceKeyType = detail.keyType,
             sourceSlot = detail.sourceSlot,
-            alternateRawPattern = detail.alternatePulses.split(',').mapNotNull { it.toIntOrNull()?.let(::abs) },
+            alternateRawPattern = detail.alternatePulses.split(',').mapNotNull { it.trim().toIntOrNull()?.let(::abs) },
             alternateFrequencyHz = detail.alternateFrequency
         ))
     }

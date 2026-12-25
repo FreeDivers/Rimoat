@@ -1,6 +1,7 @@
 package org.qinyan.rimoat.data
 
 import androidx.annotation.StringRes
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
@@ -41,7 +42,7 @@ class RemoteCommandExecutor(
     suspend fun invalidateRemotes(ids: Set<String>) {
         if (ids.isEmpty()) return
         locked(rejectIfBusy = false) {
-            runCatching {
+            try {
                 journal.load()
                 for (id in ids) {
                     val existing = journal.records.value[id] ?: continue
@@ -58,6 +59,10 @@ class RemoteCommandExecutor(
                         }
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Non-fatal demo cache cleanup.
             }
         }
     }

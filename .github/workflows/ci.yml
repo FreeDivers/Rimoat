@@ -7,6 +7,7 @@ on:
       - "AGENTS.md"
       - "DESIGN.md"
       - "README.md"
+      - "README.en.md"
       - "RELEASE_NOTES.md"
   workflow_dispatch:
     inputs:

@@ -217,7 +217,7 @@ class RemoteShortcutManager(context: Context) {
                 .setExtras(extras)
                 .setIntent(openRemoteIntent(appContext, profile.id)).build()
         }
-        val appName by lazy(LazyThreadSafetyMode.NONE) { appContext.getString(R.string.app_name) }
+        val appName by lazy(LazyThreadSafetyMode.NONE) { AppLanguage.wrap(appContext).getString(R.string.app_name) }
         val additions = plan.dynamic.mapIndexedNotNull { rank, profile ->
             val id = REMOTE_SHORTCUT_PREFIX + profile.id
             val name = profile.name.ifBlank { appName }

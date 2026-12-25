@@ -26,7 +26,10 @@ internal class CatalogInflater : Closeable {
         var size = 0
         try {
             while (!inflater.finished()) {
-                if (size == buffer.size) buffer = buffer.copyOf(size * 2)
+                if (size >= buffer.size) {
+                    if (buffer.size >= MAX_DECOMPRESSED_BYTES) return null
+                    buffer = buffer.copyOf((buffer.size * 2).coerceAtMost(MAX_DECOMPRESSED_BYTES))
+                }
                 val count = inflater.inflate(buffer, size, buffer.size - size)
                 if (count == 0 && !inflater.finished()) return null
                 size += count
@@ -38,6 +41,10 @@ internal class CatalogInflater : Closeable {
     }
 
     override fun close() = inflater.end()
+
+    private companion object {
+        const val MAX_DECOMPRESSED_BYTES = 4 * 1024 * 1024
+    }
 }
 
 /** Immutable after construction. References use remote ordinals, never numeric assumptions about catalog IDs. */

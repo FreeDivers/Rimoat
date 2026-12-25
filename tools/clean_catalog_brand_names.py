@@ -13,6 +13,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 from pathlib import Path
 import re
@@ -21,7 +22,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_DB = ROOT / "app/src/main/assets/catalog_v1.db"
-TARGET_CATALOG_VERSION = "7"
+TARGET_CATALOG_VERSION = "9"
 
 HAN_RE = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff]")
 FULLWIDTH_PUNCT_MAP = str.maketrans({
@@ -205,7 +206,7 @@ def clean_database(db_path: Path, check_only: bool) -> dict:
         raise FileNotFoundError(f"Catalog database not found: {db_path}")
 
     uri = db_path.as_uri() + ("?mode=ro" if check_only else "")
-    with sqlite3.connect(uri, uri=True) as conn:
+    with contextlib.closing(sqlite3.connect(uri, uri=True)) as conn:
         user_version = conn.execute("PRAGMA user_version").fetchone()[0]
         if user_version != 1:
             raise RuntimeError(f"Unexpected catalog PRAGMA user_version={user_version}, expected 1")
@@ -246,17 +247,28 @@ def clean_database(db_path: Path, check_only: bool) -> dict:
             if brand_en and HAN_RE.search(brand_en)
         )
 
+        meta_row = conn.execute(
+            "SELECT value FROM catalog_metadata WHERE key='version'"
+        ).fetchone()
+        current_version = meta_row[0] if meta_row else None
+        if not check_only and current_version is not None:
+            if (
+                current_version.isdigit()
+                and TARGET_CATALOG_VERSION.isdigit()
+                and int(current_version) > int(TARGET_CATALOG_VERSION)
+            ):
+                raise RuntimeError(
+                    f"Refusing to downgrade catalog_metadata.version from {current_version!r} to {TARGET_CATALOG_VERSION!r}"
+                )
+
         if check_only:
             quick_check = conn.execute("PRAGMA quick_check").fetchone()[0]
-            meta_version = conn.execute(
-                "SELECT value FROM catalog_metadata WHERE key='version'"
-            ).fetchone()
             return {
                 "mode": "check",
                 "db": str(db_path),
                 "brands_needing_clean": len(targets),
                 "remotes_needing_clean": remotes_with_han_before,
-                "catalog_metadata_version": meta_version[0] if meta_version else None,
+                "catalog_metadata_version": current_version,
                 "user_version": user_version,
                 "quick_check": quick_check,
                 "samples": samples,

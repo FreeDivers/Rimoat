@@ -533,8 +533,9 @@ object IrSignalSanitizer {
     }
 
     private fun pulsesApproximatelyEqual(a: Int, b: Int): Boolean {
-        val tolerance = maxOf(250, (maxOf(a, b) * 28) / 100)
-        return abs(a - b) <= tolerance
+        val diff = abs(a.toLong() - b.toLong())
+        val tolerance = maxOf(250L, (maxOf(a.toLong(), b.toLong()) * 28L) / 100L)
+        return diff <= tolerance
     }
 
     private fun decodeToggleSlice(pulses: List<Int>, slice: FrameSlice): DecodedToggleSignal? {

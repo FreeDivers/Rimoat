@@ -29,8 +29,28 @@ GITIGNORE = ROOT / ".gitignore"
 KEY_LINE = re.compile(r"^([A-Za-z0-9_.-]+):(?:\s+(.*))?$")
 
 
+def _strip_inline_comment(raw: str) -> str:
+    """Strip an unquoted YAML inline comment (` #...`) while keeping quoted strings intact."""
+    in_single = False
+    in_double = False
+    i = 0
+    while i < len(raw):
+        ch = raw[i]
+        if ch == "\\" and in_double:
+            i += 2
+            continue
+        if ch == "'" and not in_double:
+            in_single = not in_single
+        elif ch == '"' and not in_single:
+            in_double = not in_double
+        elif ch == "#" and not in_single and not in_double and (i == 0 or raw[i - 1].isspace()):
+            return raw[:i].rstrip()
+        i += 1
+    return raw.rstrip()
+
+
 def _parse_scalar(raw: str):
-    value = raw.strip()
+    value = _strip_inline_comment(raw).strip()
     if not value:
         return None
     if value.startswith("[") and value.endswith("]"):
@@ -67,7 +87,7 @@ def parse_workflow_yaml(text: str) -> dict:
             index += 1
         return total
 
-    def parse_block_scalar(start_index: int, parent_indent: int) -> tuple[str, int]:
+    def parse_block_scalar(start_index: int, parent_indent: int, style: str) -> tuple[str, int]:
         collected: list[str] = []
         index = start_index
         block_indent: int | None = None
@@ -84,9 +104,19 @@ def parse_workflow_yaml(text: str) -> dict:
                 block_indent = indent
             collected.append(line[block_indent:] if indent >= block_indent else line.lstrip(" "))
             index += 1
-        while collected and collected[-1] == "":
-            collected.pop()
-        return "\n".join(collected) + ("\n" if collected else ""), index
+        chomp = style[1:] if len(style) > 1 else ""
+        if chomp != "+":
+            while collected and collected[-1] == "":
+                collected.pop()
+        if style.startswith(">"):
+            body = " ".join(part.strip() for part in collected if part != "")
+        else:
+            body = "\n".join(collected)
+        if not body and not collected:
+            return "", index
+        if chomp == "-":
+            return body, index
+        return body + "\n", index
 
     def parse_block(index: int, min_indent: int):
         index = next_significant(index)
@@ -125,8 +155,8 @@ def parse_workflow_yaml(text: str) -> dict:
                 index += 1
                 if rest is None or rest == "":
                     value, index = parse_block(index, item_indent + 1)
-                elif rest == "|":
-                    value, index = parse_block_scalar(index, item_indent)
+                elif rest in ("|", "|-", "|+", ">", ">-", ">+"):
+                    value, index = parse_block_scalar(index, item_indent, rest)
                 else:
                     value = _parse_scalar(rest)
                 item[key] = value
@@ -164,8 +194,8 @@ def parse_workflow_yaml(text: str) -> dict:
             index += 1
             if rest is None or rest == "":
                 value, index = parse_block(index, map_indent + 1)
-            elif rest == "|":
-                value, index = parse_block_scalar(index, map_indent)
+            elif rest in ("|", "|-", "|+", ">", ">-", ">+"):
+                value, index = parse_block_scalar(index, map_indent, rest)
             else:
                 value = _parse_scalar(rest)
             mapping[key] = value
@@ -199,7 +229,7 @@ class ReleaseWorkflowTest(unittest.TestCase):
     def setUp(self):
         self.workflow = WORKFLOW.read_text(encoding="utf-8")
         match = re.search(
-            r"      - name: Prepare release artifact\n        run: \|\n(.*?)(?=\n      - name:)",
+            r"      - name: Prepare release artifact\n        run: \|\n(.*?)(?=\n      - name:|\Z)",
             self.workflow,
             re.DOTALL,
         )
@@ -283,6 +313,98 @@ class ReleaseWorkflowTest(unittest.TestCase):
         self.assertLess(self.workflow.index("- name: Prepare release artifact"),
                         self.workflow.index("- name: Create GitHub Release"))
 
+    def test_configure_release_signing_escapes_java_properties_without_echoing_secrets(self):
+        workflow_doc = parse_workflow_yaml(self.workflow)
+        steps = {step["name"]: step for step in workflow_doc["jobs"]["build-and-release"]["steps"]}
+        signing_script = steps["Configure release signing"]["run"]
+        # Provide a working python3 shim when missing or shadowed by the Windows Store alias.
+        signing_env = dict(
+            self.environment,
+            KEYSTORE_BASE64="YWJj",
+            STORE_PASSWORD="  a\\b=c:d#e!f\tg\nh\r\u4e2d\U0001f511  ",
+            KEY_ALIAS=" #!:=\\alias\t\u00e9",
+            KEY_PASSWORD="line1\n  line2\\end=!: #",
+        )
+        python3_works = False
+        if shutil.which("python3") is not None:
+            probe = subprocess.run(["python3", "-c", ""], capture_output=True, timeout=5)
+            python3_works = probe.returncode == 0
+        if not python3_works:
+            shim_dir = self.root / "bin"
+            shim_dir.mkdir()
+            shim = shim_dir / "python3"
+            shim.write_text(f'#!/usr/bin/env bash\nexec "{Path(sys.executable).as_posix()}" "$@"\n', encoding="utf-8")
+            shim.chmod(0o755)
+            signing_env["PATH"] = shim_dir.as_posix() + os.pathsep + signing_env.get("PATH", "")
+        script_file = self.root / "configure_release_signing.sh"
+        script_file.write_text(signing_script, encoding="utf-8", newline="\n")
+        result = subprocess.run(
+            [self.bash, "--noprofile", "--norc", "-e", "-o", "pipefail", str(script_file)],
+            cwd=self.root,
+            env=signing_env,
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+        self.assertEqual(0, result.returncode, result.stderr)
+        # Never echo plaintext secrets.
+        for key in ("STORE_PASSWORD", "KEY_ALIAS", "KEY_PASSWORD"):
+            self.assertNotIn(signing_env[key], result.stdout + result.stderr)
+        self.assertEqual(b"abc", (self.root / "release.jks").read_bytes())
+
+        parsed = _parse_java_properties((self.root / "keystore.properties").read_text(encoding="utf-8"))
+        self.assertEqual("release.jks", parsed["storeFile"])
+        self.assertEqual(signing_env["STORE_PASSWORD"], parsed["storePassword"])
+        self.assertEqual(signing_env["KEY_ALIAS"], parsed["keyAlias"])
+        self.assertEqual(signing_env["KEY_PASSWORD"], parsed["keyPassword"])
+
+
+def _parse_java_properties(text: str) -> dict[str, str]:
+    """Decode Java .properties key=value lines including backslash and UTF-16 \\uXXXX escapes."""
+    result: dict[str, str] = {}
+    for line in text.splitlines():
+        if not line.strip() or line.lstrip().startswith(("#", "!")):
+            continue
+        key, raw_val = line.split("=", 1)
+        out: list[str] = []
+        i = 0
+        # Skip unescaped leading whitespace per java.util.Properties.load().
+        while i < len(raw_val) and raw_val[i] in (" ", "\t", "\f"):
+            i += 1
+        while i < len(raw_val):
+            ch = raw_val[i]
+            if ch == "\\" and i + 1 < len(raw_val):
+                nxt = raw_val[i + 1]
+                if nxt == "t":
+                    out.append("\t")
+                    i += 2
+                elif nxt == "n":
+                    out.append("\n")
+                    i += 2
+                elif nxt == "r":
+                    out.append("\r")
+                    i += 2
+                elif nxt == "f":
+                    out.append("\f")
+                    i += 2
+                elif nxt == "u" and i + 5 < len(raw_val):
+                    code = int(raw_val[i + 2:i + 6], 16)
+                    if 0xD800 <= code <= 0xDBFF and raw_val[i + 6:i + 8] == "\\u":
+                        low = int(raw_val[i + 8:i + 12], 16)
+                        out.append(chr(0x10000 + ((code - 0xD800) << 10) + (low - 0xDC00)))
+                        i += 12
+                    else:
+                        out.append(chr(code))
+                        i += 6
+                else:
+                    out.append(nxt)
+                    i += 2
+            else:
+                out.append(ch)
+                i += 1
+        result[key.strip()] = "".join(out)
+    return result
+
 
 class WorkflowSecurityAndGatingTest(unittest.TestCase):
     def setUp(self):
@@ -297,12 +419,28 @@ class WorkflowSecurityAndGatingTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             parse_workflow_yaml("name: dup\nname: dup2\n")
 
+    def test_yaml_parser_supports_inline_comments_and_folded_or_chomped_scalars(self):
+        doc = parse_workflow_yaml(
+            "name: Test # workflow name\n"
+            "flag: true # enabled\n"
+            "folded: >-\n"
+            "  first line\n"
+            "  second line\n"
+            "literal: |-\n"
+            "  echo \"#not a comment\"\n"
+        )
+        self.assertEqual("Test", doc["name"])
+        self.assertTrue(doc["flag"])
+        self.assertEqual("first line second line", doc["folded"])
+        self.assertEqual('echo "#not a comment"', doc["literal"])
+
     def test_ci_workflow_uses_read_only_permissions_and_shared_selector_without_secrets_or_roborazzi(self):
         expected_ignored_paths = [
             "docs/**",
             "AGENTS.md",
             "DESIGN.md",
             "README.md",
+            "README.en.md",
             "RELEASE_NOTES.md",
         ]
         self.assertNotIn("push", self.ci["on"])
@@ -711,6 +849,20 @@ def _synthetic_elf(is_64bit: bool, segments: list[tuple[int, int, int]]) -> byte
     return bytes(header) + ph_table
 
 
+def _write_aligned_zip_entry(zf: zipfile.ZipFile, name: str, data: bytes, align: int = 0x4000) -> None:
+    """Write a ZIP_STORED entry whose payload starts at a byte offset divisible by `align`."""
+    info = zipfile.ZipInfo(name)
+    info.compress_type = zipfile.ZIP_STORED
+    current_offset = zf.fp.tell()
+    data_start_without_extra = current_offset + 30 + len(name.encode("utf-8"))
+    pad = (-data_start_without_extra) % align
+    if pad:
+        if pad < 4:
+            pad += align
+        info.extra = struct.pack("<HH", 0xD935, pad - 4) + (b"\x00" * (pad - 4))
+    zf.writestr(info, data)
+
+
 class ElfPageAlignmentVerifierTest(unittest.TestCase):
     def test_repository_removes_native_ac_binaries_cmake_bridge_and_ac_states_db(self):
         self.assertFalse((ROOT / "app/src/main/cpp").exists())
@@ -722,7 +874,7 @@ class ElfPageAlignmentVerifierTest(unittest.TestCase):
         good_64 = _synthetic_elf(True, [(0x0, 0x0, 0x4000)])
         with tempfile.TemporaryDirectory(prefix="elf-forbid-") as tmp:
             clean_apk = Path(tmp) / "clean.apk"
-            with zipfile.ZipFile(clean_apk, "w") as zf:
+            with zipfile.ZipFile(clean_apk, "w", compression=zipfile.ZIP_DEFLATED) as zf:
                 zf.writestr("lib/arm64-v8a/libandroidx.graphics.path.so", good_64)
             clean_report = elf_verifier.verify_apk(
                 clean_apk,
@@ -731,7 +883,7 @@ class ElfPageAlignmentVerifierTest(unittest.TestCase):
             self.assertEqual("PASS", clean_report["status"], clean_report)
 
             forbidden_apk = Path(tmp) / "forbidden.apk"
-            with zipfile.ZipFile(forbidden_apk, "w") as zf:
+            with zipfile.ZipFile(forbidden_apk, "w", compression=zipfile.ZIP_DEFLATED) as zf:
                 zf.writestr("lib/arm64-v8a/libandroidx.graphics.path.so", good_64)
                 zf.writestr("lib/arm64-v8a/liblocalirdb.so", good_64)
             forbidden_report = elf_verifier.verify_apk(
@@ -751,6 +903,10 @@ class ElfPageAlignmentVerifierTest(unittest.TestCase):
             res_4k = elf_verifier.inspect_elf_bytes(bad_4k, "librimoat_encoder.so", require_exact_16k=True)
             self.assertEqual(["invalid_pt_load_alignment"], [e["kind"] for e in res_4k["errors"]])
 
+            bad_non_pow2 = _synthetic_elf(is_64, [(0x0, 0x0, 0xC000)])
+            res_non_pow2 = elf_verifier.inspect_elf_bytes(bad_non_pow2, "libother.so", require_exact_16k=False)
+            self.assertEqual(["invalid_pt_load_alignment"], [e["kind"] for e in res_non_pow2["errors"]])
+
             bad_mod = _synthetic_elf(is_64, [(0x1000, 0x2000, 0x4000)])
             res_mod = elf_verifier.inspect_elf_bytes(bad_mod, "librimoat_encoder.so", require_exact_16k=True)
             self.assertEqual(["misaligned_vaddr_offset"], [e["kind"] for e in res_mod["errors"]])
@@ -762,6 +918,21 @@ class ElfPageAlignmentVerifierTest(unittest.TestCase):
             [e["kind"] for e in elf_verifier.inspect_elf_bytes(elf_64k, "librimoat_encoder.so", require_exact_16k=True)["errors"]],
         )
 
+    def test_verify_apk_checks_zip_stored_16k_data_offset(self):
+        good_64 = _synthetic_elf(True, [(0x0, 0x0, 0x4000)])
+        with tempfile.TemporaryDirectory(prefix="elf-zip-align-") as tmp:
+            aligned_apk = Path(tmp) / "aligned.apk"
+            with zipfile.ZipFile(aligned_apk, "w") as zf:
+                _write_aligned_zip_entry(zf, "lib/arm64-v8a/libaligned.so", good_64)
+            self.assertEqual("PASS", elf_verifier.verify_apk(aligned_apk)["status"])
+
+            misaligned_apk = Path(tmp) / "misaligned.apk"
+            with zipfile.ZipFile(misaligned_apk, "w") as zf:
+                zf.writestr("lib/arm64-v8a/libmisaligned.so", good_64)
+            report = elf_verifier.verify_apk(misaligned_apk)
+            self.assertEqual("FAIL", report["status"])
+            self.assertIn("misaligned_zip_entry", {e["kind"] for e in report["errors"]})
+
     def test_verify_apk_enforces_required_abis_and_libraries(self):
         good_64 = _synthetic_elf(True, [(0x0, 0x0, 0x4000)])
         good_32 = _synthetic_elf(False, [(0x0, 0x0, 0x4000)])
@@ -769,10 +940,10 @@ class ElfPageAlignmentVerifierTest(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="elf-apk-") as tmp:
             apk = Path(tmp) / "test.apk"
             with zipfile.ZipFile(apk, "w") as zf:
-                zf.writestr("lib/arm64-v8a/librimoat_encoder.so", good_64)
-                zf.writestr("lib/armeabi-v7a/librimoat_encoder.so", good_32)
-                zf.writestr("lib/x86_64/librimoat_encoder.so", good_64)
-                zf.writestr("lib/x86/librimoat_encoder.so", good_32)
+                _write_aligned_zip_entry(zf, "lib/arm64-v8a/librimoat_encoder.so", good_64)
+                _write_aligned_zip_entry(zf, "lib/armeabi-v7a/librimoat_encoder.so", good_32)
+                _write_aligned_zip_entry(zf, "lib/x86_64/librimoat_encoder.so", good_64)
+                _write_aligned_zip_entry(zf, "lib/x86/librimoat_encoder.so", good_32)
             passed = elf_verifier.verify_apk(
                 apk,
                 require_libs=("librimoat_encoder.so",),
@@ -782,7 +953,7 @@ class ElfPageAlignmentVerifierTest(unittest.TestCase):
 
             bad_apk = Path(tmp) / "bad.apk"
             with zipfile.ZipFile(bad_apk, "w") as zf:
-                zf.writestr("lib/arm64-v8a/librimoat_encoder.so", bad_64)
+                _write_aligned_zip_entry(zf, "lib/arm64-v8a/librimoat_encoder.so", bad_64)
             failed = elf_verifier.verify_apk(
                 bad_apk,
                 require_libs=("librimoat_encoder.so",),
@@ -796,10 +967,23 @@ class ElfPageAlignmentVerifierTest(unittest.TestCase):
 
 class OpenSourceLicenseSyncAndWhitelistTest(unittest.TestCase):
     def test_repository_license_catalog_and_root_gpl3_pass_integrity_check(self):
+        declared = license_sync._extract_declared_runtime_dependencies(ROOT)
+        self.assertGreater(len(declared), 0)
         report = license_sync.check_catalog(ROOT)
         self.assertEqual("PASS", report["status"], report)
         self.assertEqual("GPL-3.0-or-later", report["project_license"])
         self.assertEqual([], report["errors"])
+
+        with tempfile.TemporaryDirectory(prefix="empty-deps-") as tmp:
+            empty_root = Path(tmp)
+            catalog_copy = empty_root / "open_source_licenses.json"
+            catalog_copy.write_text(
+                (ROOT / "app/src/main/assets/open_source_licenses.json").read_text(encoding="utf-8"),
+                encoding="utf-8",
+            )
+            empty_report = license_sync.check_catalog(empty_root, catalog_copy)
+            self.assertEqual("FAIL", empty_report["status"])
+            self.assertIn("no_declared_dependencies_extracted", {e["kind"] for e in empty_report["errors"]})
 
         root_license = (ROOT / "LICENSE").read_text(encoding="utf-8").replace("\r\n", "\n")
         self.assertEqual(674, len(root_license.splitlines()))

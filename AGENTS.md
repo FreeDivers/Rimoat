@@ -67,7 +67,7 @@
 - **语言与构建**：Kotlin `2.2.10`（AGP 内置）、KSP `2.3.6`、AGP `9.5.2`、Gradle `9.6.0`、JDK 21、`compileSdk 37.1`（`minSdk 24`/`targetSdk 35`，纯 Kotlin/JVM 构建，无 NDK/CMake 依赖）。全部插件与库版本集中维护在 [gradle/libs.versions.toml](gradle/libs.versions.toml)，各模块自持 `consumer-rules.pro` 混淆规则（`app/proguard-rules.pro` 仅留应用级规则）；本机 JDK 路径仅在当前进程配置，不写入受跟踪文件。
 - **UI、导航与 DI**：Compose BOM `2026.11.01`、MD3E、Navigation 3 `1.2.2`、AppCompat `1.7.1`、Lifecycle `2.11.1`、Koin `4.1.1`（`AppModules.kt` 前台与小组件共享进程图）；`MainActivity` 与 `WidgetConfigurationActivity` 均继承 `AppCompatActivity`。
 - **测试与小组件**：Robolectric `4.14.1` + Roborazzi `1.79.0`（原生图形 + 无损 WebP，见第 0 节）；Glance `1.2.0` + WorkManager `2.11.2`（不受 Compose BOM 管理，见第 8 节）。
-- **持久化与硬件**：Room `2.8.5`（SQLite WAL `rimoat.db`）+ `kotlinx.serialization-json` `1.7.3` + `SharedPreferences`（纯离线）；内置 `ConsumerIrManager`、USB/串口（`usb-serial-for-android` `3.9.0`）、音频发射与外置接收学习。
+- **持久化与硬件**：Room `2.8.5`（SQLite WAL `rimoat.db`）+ `kotlinx.serialization-json` `1.7.3` + `SharedPreferences`（业务离线；应用内更新声明 `INTERNET`/`REQUEST_INSTALL_PACKAGES`，仅经用户触发直连 GitHub Releases，或经同意走 `gh-proxy.com`/`gh-proxy.org` 代理）；内置 `ConsumerIrManager`、USB/串口（`usb-serial-for-android` `3.9.0`）、音频发射与外置接收学习。
 
 ## 2. 模块与包结构规范
 11 模块分层（[settings.gradle.kts](settings.gradle.kts)），核心层单向依赖由 `ModuleBoundaryTest` 守卫，特性模块仅依赖核心层且彼此隔离：
@@ -83,7 +83,7 @@ UI 与小组件层不得感知信号发送通道，所有发射统一经 `IrTran
 ## 4. 本地数据模型与持久化
 - **Room 权威库（`rimoat.db`，WAL，schema 导出至 `core-data/schemas/`）**：含 `remotes`（分块读取防 2 MiB `CursorWindow` 溢出）、`trash_remotes`、`rooms`、`storage_meta`（迁移与撤销导入事务标记）；按键、布局、空调状态与验证结论以 JSON 存于列内。旧 `filesDir/remotes/*.json`、`.trash`、`rooms.json` 及挂起日志由 `LegacyJsonToRoomMigrator` 原子迁入。
 - **JSON 文件职责**：外部备份走 `RemoteBackupCodec`（v2 导出复用导入上限 ≤500 遥控器/房间、≤8 MiB UTF-8；另支持 Flipper `.ir`/Pronto/LIRC）；`migration/before-import.json`（两阶段提交，独立容量策略）存导入撤销快照；`remote-commands.json` + `.log`（`RemoteCommandJournal` 非阻塞页缓存快速路径追加 NDJSON 增量并定期压缩）存命令日志；`widgets.json`（`WidgetStore`）、`serial_ir.json`、`wizard-drafts/` 存小组件、串口与学习草稿。
-- **轻量偏好（`SharedPreferences`）**：`rimoat_theme_prefs`、`rimoat_launch_prefs`、`rimoat_touchpad_prefs`、`rimoat_transmitter`、`rimoat_language`（Android ≤12）及 `ir_db_meta`/`ac_signal_store_meta`。
+- **轻量偏好（`SharedPreferences`）**：`rimoat_theme_prefs`、`rimoat_launch_prefs`、`rimoat_touchpad_prefs`、`rimoat_transmitter`、`rimoat_update_prefs`、`rimoat_language`（Android ≤12）及 `ir_db_meta`/`ac_signal_store_meta`。
 - **兼容性**：演进 `@Serializable` 模型须给新增字段默认值，不破坏 `AcSettings.isLegacyState()`/`nativeState()`/`stateKey()` 及旧库/备份反序列化；改 Room 结构须导出 schema 并补迁移测试。
 
 ## 5. 严格编码规范

@@ -393,15 +393,10 @@ fun LearningKeyWorkspace(
                                         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
                                     )
                                     key.capturedSignal?.let { signal ->
-                                        val toggleProtocol = remember(key.detectedToggleProtocol, key.alternateSignal, signal) {
+                                        val toggleProtocol = remember(key.detectedToggleProtocol, signal) {
                                             key.detectedToggleProtocol
-                                                ?: if (key.alternateSignal != null) {
-                                                    IrSignalSanitizer.detectToggleProtocol(signal.patternMicros)
-                                                        ?.protocol?.let(::toggleProtocolShortName)
-                                                } else {
-                                                    IrSignalSanitizer.detectToggleProtocol(signal.patternMicros)
-                                                        ?.protocol?.let(::toggleProtocolShortName)
-                                                }
+                                                ?: IrSignalSanitizer.detectToggleProtocol(signal.patternMicros)
+                                                    ?.protocol?.let(::toggleProtocolShortName)
                                         }
                                         val toggleBadge = toggleProtocol?.let {
                                             stringResource(R.string.learning_toggle_pair_badge, it)

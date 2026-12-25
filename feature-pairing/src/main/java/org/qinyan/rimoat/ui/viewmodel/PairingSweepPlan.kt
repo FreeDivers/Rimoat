@@ -95,5 +95,7 @@ internal class PairingSweepPlan(initial: AddRemoteUiState) {
         cursor = groups.lastIndex
     }
 
+    fun peekPrevious(): Group? = if (canReturn) groups[cursor - 1] else null
+
     fun previous(): Group? = if (canReturn) groups[--cursor] else null
 }

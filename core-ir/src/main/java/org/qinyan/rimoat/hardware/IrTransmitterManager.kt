@@ -141,7 +141,14 @@ class IrTransmitterManager private constructor(
         usbSerialTransmitter.saveSettings(settings, connectionId)
 
     private val usbPermissionsLazy = lazy {
-        UsbPermissionController(appContext) { scope.launch(Dispatchers.IO) { refreshHardware() } }
+        val controller = UsbPermissionController(
+            context = appContext,
+            refreshImmediately = !deferInitialHardwareCheck
+        ) { scope.launch(Dispatchers.IO) { refreshHardware() } }
+        if (deferInitialHardwareCheck) {
+            scope.launch(Dispatchers.IO) { controller.refresh() }
+        }
+        controller
     }
     private val usbPermissions get() = usbPermissionsLazy.value
     val usbDevices get() = usbPermissions.devices
@@ -227,7 +234,7 @@ class IrTransmitterManager private constructor(
         }
     }
 
-    private fun refreshHardwareLocked(fromForegroundResume: Boolean = false) {
+    private suspend fun refreshHardwareLocked(fromForegroundResume: Boolean = false) {
         val sharedUsbDevices = try {
             (appContext.getSystemService(Context.USB_SERVICE) as? UsbManager)?.deviceList?.values
         } catch (_: Throwable) {
@@ -235,7 +242,11 @@ class IrTransmitterManager private constructor(
         }
         try { tiqiaaTransmitter.refreshState(sharedUsbDevices) } catch (_: Throwable) {}
         try { elkSmartTransmitter.refreshState(sharedUsbDevices) } catch (_: Throwable) {}
-        try { usbSerialTransmitter.refreshState() } catch (_: Throwable) {}
+        try {
+            usbSerialTransmitter.awaitRefresh()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {}
         try {
             if (usbPermissionsLazy.isInitialized()) {
                 usbPermissionsLazy.value.refresh(fromForegroundResume = fromForegroundResume)

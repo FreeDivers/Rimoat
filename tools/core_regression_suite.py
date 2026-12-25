@@ -25,6 +25,7 @@ ROOT = Path(__file__).resolve().parents[1]
 STATIC_AUDITS: tuple[tuple[str, str], ...] = (
     ("i18n", "tools/audit_i18n.py"),
     ("public_files", "tools/audit_public_files.py"),
+    ("brand_assets", "tools/verify_brand_assets.py"),
     ("open_source_licenses", "tools/sync_open_source_licenses.py"),
     ("open_irdb_catalog", "tools/merge_open_irdb.py"),
     ("release_workflow", "tools/test_release_workflow.py"),
@@ -103,6 +104,7 @@ MODULE_SUITES: tuple[ModuleSuite, ...] = (
             TestSelector("org.qinyan.rimoat.MockIrTransmitterTest", ("demo_isolation",)),
             TestSelector("org.qinyan.rimoat.hardware.BuiltInIrCarrierRangeTest", ("hardware_protocols",)),
             TestSelector("org.qinyan.rimoat.hardware.HardwareStateRegressionTest", ("demo_isolation", "hardware_protocols")),
+            TestSelector("org.qinyan.rimoat.hardware.IrRobustnessFixesTest", ("hardware_protocols",)),
             TestSelector("org.qinyan.rimoat.hardware.UsbPermissionControllerTest", ("hardware_protocols",)),
             TestSelector("org.qinyan.rimoat.hardware.audio.AudioPcmBuilderTest", ("audio_routing", "hardware_protocols")),
             TestSelector("org.qinyan.rimoat.hardware.learning.UsbLearnerLifecycleTest", ("hardware_protocols",)),
@@ -138,6 +140,7 @@ MODULE_SUITES: tuple[ModuleSuite, ...] = (
             TestSelector("org.qinyan.rimoat.FlipperIrImporterTest", ("backup",)),
             TestSelector("org.qinyan.rimoat.IrFormatMigrationTest", ("backup",)),
             TestSelector("org.qinyan.rimoat.MigrationRegressionTest", ("backup",)),
+            TestSelector("org.qinyan.rimoat.ModelConsistencyTest", ("control_state", "backup")),
             TestSelector("org.qinyan.rimoat.RemoteBackupFavoriteChannelsTest", ("backup", "control_state")),
             TestSelector("org.qinyan.rimoat.RemoteProfileSerializationTest", ("backup",)),
             TestSelector("org.qinyan.rimoat.RemoteStorageRegressionTest", ("backup",)),
@@ -145,7 +148,9 @@ MODULE_SUITES: tuple[ModuleSuite, ...] = (
             TestSelector("org.qinyan.rimoat.data.AcProtocolEngineRegressionTest", ("pairing", "timer")),
             TestSelector("org.qinyan.rimoat.data.AppColorModeTest", ("ui_conventions",)),
             TestSelector("org.qinyan.rimoat.data.OpenIrdbCatalogTest", ("pairing",)),
+            TestSelector("org.qinyan.rimoat.data.PerfAndDeterminismTest", ("control_state",)),
             TestSelector("org.qinyan.rimoat.data.RemoteCommandJournalBenchmarkTest", ("control_state",)),
+            TestSelector("org.qinyan.rimoat.data.RemoteCommandJournalDurabilityTest", ("control_state",)),
             TestSelector("org.qinyan.rimoat.data.SkyworthTimer670Test", ("timer",)),
             TestSelector("org.qinyan.rimoat.i18n.AppErrorMappingTest", ("ui_conventions",)),
             TestSelector("org.qinyan.rimoat.learning.AdversarialIrLearnerTest", ("hardware_protocols",)),
@@ -206,6 +211,7 @@ MODULE_SUITES: tuple[ModuleSuite, ...] = (
         tests=(
             TestSelector("org.qinyan.rimoat.PairingModelCacheTest", ("pairing",)),
             TestSelector("org.qinyan.rimoat.PairingProgressTest", ("pairing",)),
+            TestSelector("org.qinyan.rimoat.PairingSelectionTest", ("pairing",)),
         ),
     ),
     ModuleSuite(
@@ -227,6 +233,7 @@ MODULE_SUITES: tuple[ModuleSuite, ...] = (
         source_dir="feature-widget/src/test/java",
         tests=(
             TestSelector("org.qinyan.rimoat.WidgetCommandsTest", ("widget_concurrency",)),
+            TestSelector("org.qinyan.rimoat.widget.WidgetActionSchedulerTest", ("widget_concurrency",)),
             TestSelector("org.qinyan.rimoat.widget.WidgetPreviewSizingTest", ("widget_concurrency",)),
         ),
     ),
@@ -244,6 +251,7 @@ MODULE_SUITES: tuple[ModuleSuite, ...] = (
             # Localization, shortcuts, and quick settings tile
             TestSelector("org.qinyan.rimoat.LocalizedButtonMetadataTest", ("ui_conventions",)),
             TestSelector("org.qinyan.rimoat.i18n.AppLanguageResourcesTest", ("ui_conventions",)),
+            TestSelector("org.qinyan.rimoat.data.RemoteShortcutManagerSyncTest", ("ui_conventions",)),
             TestSelector("org.qinyan.rimoat.data.RemoteShortcutManagerTest", ("ui_conventions",)),
             TestSelector("org.qinyan.rimoat.tile.RemoteQuickTileServiceTest", ("quick_tile",)),
             # Audio IR routing, channel selection, and external USB permission
@@ -253,6 +261,7 @@ MODULE_SUITES: tuple[ModuleSuite, ...] = (
             # Backup round-trip, migration, and rollback
             TestSelector("org.qinyan.rimoat.ButtonKeyMigrationTest", ("backup",)),
             TestSelector("org.qinyan.rimoat.DirectionIdMigrationTest", ("backup",)),
+            TestSelector("org.qinyan.rimoat.PortableBackupRestoreLifecycleTest", ("backup",)),
             TestSelector("org.qinyan.rimoat.RemoteBackupRegressionTest", ("backup",)),
             TestSelector("org.qinyan.rimoat.data.CoreDataFoundationTest", ("backup",)),
             # Pairing, search, AC protocols, and saved match conclusions
@@ -262,6 +271,10 @@ MODULE_SUITES: tuple[ModuleSuite, ...] = (
             TestSelector("org.qinyan.rimoat.SavedMatchConclusionsTest", ("pairing",)),
             TestSelector("org.qinyan.rimoat.data.AcProtocolStandardSamplesTest", ("pairing",)),
             TestSelector("org.qinyan.rimoat.data.AcSignalStoreTest", ("pairing", "timer")),
+            TestSelector("org.qinyan.rimoat.data.CapturedCatalogRecallTest", ("pairing",)),
+            TestSelector("org.qinyan.rimoat.data.CatalogAutoSweepTest", ("pairing",)),
+            TestSelector("org.qinyan.rimoat.data.CatalogMultiKeyCaptureTest", ("pairing",)),
+            TestSelector("org.qinyan.rimoat.data.CatalogSignalIndexTest", ("pairing",)),
             TestSelector("org.qinyan.rimoat.data.Protocol670PilotEncoderTest", ("timer",)),
             # Remote control state, recovery, reliability, and learning workflows
             TestSelector("org.qinyan.rimoat.ButtonParityTest", ("control_state",)),
@@ -270,7 +283,9 @@ MODULE_SUITES: tuple[ModuleSuite, ...] = (
             TestSelector("org.qinyan.rimoat.StateRecoveryRegressionTest", ("control_state",)),
             TestSelector("org.qinyan.rimoat.ui.learning.AdversarialPersistenceAndHapticTest", ("demo_isolation",)),
             TestSelector("org.qinyan.rimoat.ui.learning.AdversarialUiWorkflowTest", ("demo_isolation",)),
+            TestSelector("org.qinyan.rimoat.ui.viewmodel.TrashViewModelEmptyTrashTest", ("control_state", "backup")),
             # Widget runtime concurrency and convergence
+            TestSelector("org.qinyan.rimoat.widget.WidgetAppWidgetManagerSafetyTest", ("widget_concurrency",)),
             TestSelector("org.qinyan.rimoat.widget.WidgetConvergenceTest", ("widget_concurrency",)),
             TestSelector("org.qinyan.rimoat.widget.WidgetPickerLanguageTest", ("widget_concurrency", "ui_conventions")),
             TestSelector("org.qinyan.rimoat.widget.WidgetRuntimeConcurrencyTest", ("widget_concurrency",)),
@@ -446,6 +461,35 @@ def validate_suite_definition(
     missing_domains = [domain for domain in REQUIRED_DOMAINS if domain not in covered_domains]
     if missing_domains:
         errors.append({"kind": "missing_required_domains", "domains": missing_domains})
+
+    for suite in suites:
+        source_root = repo_root / suite.source_dir
+        if not source_root.is_dir():
+            continue
+        for kt_file in sorted(source_root.rglob("*.kt")):
+            source_text = kt_file.read_text(encoding="utf-8-sig")
+            if any(token in source_text for token in FORBIDDEN_VISUAL_TOKENS):
+                continue
+            if not re.search(r"@Test\b", source_text):
+                continue
+            simple_name = kt_file.stem
+            class_pattern = re.compile(
+                rf"^\s*(?:(?:public|internal)\s+)?class\s+{re.escape(simple_name)}\b",
+                re.MULTILINE,
+            )
+            if not class_pattern.search(source_text):
+                continue
+            package_match = re.search(r"^\s*package\s+([\w.]+)", source_text, re.MULTILINE)
+            if not package_match:
+                continue
+            fqcn = f"{package_match.group(1)}.{simple_name}"
+            if fqcn not in seen_classes:
+                errors.append({
+                    "kind": "unregistered_non_visual_test",
+                    "module": suite.module,
+                    "class_name": fqcn,
+                    "path": kt_file.relative_to(repo_root).as_posix(),
+                })
 
     return errors
 

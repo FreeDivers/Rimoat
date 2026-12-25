@@ -66,9 +66,14 @@ internal fun appUpdateViewModel(): AppUpdateViewModel {
 }
 
 @Composable
-internal fun AppUpdateHost(viewModel: AppUpdateViewModel, modifier: Modifier = Modifier) {
+internal fun AppUpdateHost(
+    viewModel: AppUpdateViewModel,
+    modifier: Modifier = Modifier,
+    showDialog: Boolean = true,
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val latestPhase by rememberUpdatedState(state.phase)
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         viewModel.permissionResult(UpdateInstaller.allowed(context))
     }
@@ -77,10 +82,14 @@ internal fun AppUpdateHost(viewModel: AppUpdateViewModel, modifier: Modifier = M
     }
     LifecycleResumeEffect(Unit) {
         viewModel.permissionResult(UpdateInstaller.allowed(context))
+        if (latestPhase == UpdatePhase.INSTALLING) {
+            // Fall back cleanly if the system installer callback was dropped while paused.
+            viewModel.installerReturned()
+        }
         onPauseOrDispose { }
     }
-    LaunchedEffect(state.phase, state.minimized) {
-        if (state.phase == UpdatePhase.READY && !state.minimized) {
+    LaunchedEffect(state.phase, state.minimized, showDialog) {
+        if (showDialog && state.phase == UpdatePhase.READY && !state.minimized) {
             if (!UpdateInstaller.allowed(context)) {
                 viewModel.requirePermission()
             } else {
@@ -95,20 +104,22 @@ internal fun AppUpdateHost(viewModel: AppUpdateViewModel, modifier: Modifier = M
             }
         }
     }
-    AppUpdateDialog(state, viewModel.installedVersion,
-        onCancel = viewModel::cancel,
-        onCheck = viewModel::check,
-        onDownload = viewModel::download,
-        onInstall = viewModel::installAgain,
-        onPermission = {
-            try {
-                viewModel.awaitingPermission()
-                permission.launch(UpdateInstaller.permissionIntent(context))
-            } catch (_: Exception) { viewModel.permissionUnavailable() }
-        },
-        onMinimize = viewModel::minimize,
-        onRetryWithProxy = viewModel::retryWithProxy,
-        modifier = modifier)
+    if (showDialog) {
+        AppUpdateDialog(state, viewModel.installedVersion,
+            onCancel = viewModel::cancel,
+            onCheck = viewModel::check,
+            onDownload = viewModel::download,
+            onInstall = viewModel::installAgain,
+            onPermission = {
+                try {
+                    viewModel.awaitingPermission()
+                    permission.launch(UpdateInstaller.permissionIntent(context))
+                } catch (_: Exception) { viewModel.permissionUnavailable() }
+            },
+            onMinimize = viewModel::minimize,
+            onRetryWithProxy = viewModel::retryWithProxy,
+            modifier = modifier)
+    }
 }
 
 @Composable

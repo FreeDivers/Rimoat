@@ -39,6 +39,8 @@ internal data class ReleaseVersion(val numbers: List<BigInteger>, val prerelease
     }
 }
 
+internal const val MAX_APK_BYTES = 512L * 1024L * 1024L
+
 @Serializable
 internal data class ReleaseAsset(
     val name: String,
@@ -84,7 +86,7 @@ internal fun parseRelease(json: String): AppRelease {
         throw UpdateException(UpdateFailure.INVALID_RELEASE)
     }
     val apks = response.assets.filter {
-        it.name.endsWith(".apk", ignoreCase = true) && it.size > 0 &&
+        it.name.endsWith(".apk", ignoreCase = true) && it.size in 1L..MAX_APK_BYTES &&
             it.browser_download_url.startsWith("https://github.com/FreeDivers/Rimoat/releases/download/")
     }
     val asset = apks.firstOrNull { it.name.equals("Rimoat-${response.tag_name}.apk", ignoreCase = true) }

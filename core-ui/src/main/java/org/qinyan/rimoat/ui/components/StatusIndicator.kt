@@ -130,9 +130,14 @@ fun HardwareStatusButton(
     val activeFeedbackDescription = stringResource(R.string.control_status_feedback, label, feedbackStateText)
     val contentColor = MaterialTheme.colorScheme.onSurfaceVariant
 
-    val successColor = MaterialTheme.colorScheme.primary
+    val isSimulated = type == TransmitterType.MOCK || transmitFeedback?.transmitterType == TransmitterType.MOCK
+    val feedbackColor = if (isSimulated) {
+        MaterialTheme.colorScheme.tertiary
+    } else {
+        MaterialTheme.colorScheme.primary
+    }
     val iconColor by animateColorAsState(
-        targetValue = if (feedbackActive) successColor else contentColor,
+        targetValue = if (feedbackActive) feedbackColor else contentColor,
         animationSpec = if (feedbackActive) motion.fastEffectsSpec() else motion.defaultEffectsSpec(),
         label = "TransmitIconColor"
     )
@@ -155,7 +160,7 @@ fun HardwareStatusButton(
                             val radius = (9f + 21f * easedWave).dp.toPx()
                             val strokeWidth = (if (ring == 0) 2.8f - 1.5f * easedWave else 2.0f - 1.0f * easedWave).dp.toPx()
                             drawCircle(
-                                color = successColor.copy(alpha = alpha),
+                                color = feedbackColor.copy(alpha = alpha),
                                 radius = radius,
                                 style = Stroke(width = strokeWidth)
                             )

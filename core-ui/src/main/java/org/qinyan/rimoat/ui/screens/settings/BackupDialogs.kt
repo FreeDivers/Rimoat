@@ -45,6 +45,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -146,6 +147,7 @@ fun RemoteExportFormatDialog(
                     )
                 }
                 ExportScrollBoundaryDivider(visible = { scrollState.canScrollForward })
+                val busyLabel = stringResource(R.string.home_share_direct_busy)
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -156,7 +158,10 @@ fun RemoteExportFormatDialog(
                             modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            LoadingIndicator(Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                            LoadingIndicator(Modifier.semantics {
+                                contentDescription = busyLabel
+                                liveRegion = LiveRegionMode.Polite
+                            })
                         }
                     }
                     FlowRow(
@@ -198,11 +203,7 @@ fun RemoteExportFormatDialog(
                                 )
                                 Spacer(Modifier.width(ButtonDefaults.IconSpacing))
                                 Text(
-                                    text = stringResource(
-                                        if (busy) R.string.home_share_direct_busy
-                                        else R.string.home_share_direct
-                                    ),
-                                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                                    text = if (busy) busyLabel else stringResource(R.string.home_share_direct)
                                 )
                             }
                         } else {
@@ -246,6 +247,7 @@ fun BackupExportActionDialog(
                         modifier = Modifier.semantics { heading() }
                     )
                 }
+                val busyLabel = stringResource(R.string.home_share_direct_busy)
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -256,7 +258,10 @@ fun BackupExportActionDialog(
                             modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            LoadingIndicator(Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                            LoadingIndicator(Modifier.semantics {
+                                contentDescription = busyLabel
+                                liveRegion = LiveRegionMode.Polite
+                            })
                         }
                     }
                     FlowRow(
@@ -297,11 +302,7 @@ fun BackupExportActionDialog(
                             )
                             Spacer(Modifier.width(ButtonDefaults.IconSpacing))
                             Text(
-                                text = stringResource(
-                                    if (busy) R.string.home_share_direct_busy
-                                    else R.string.home_share_direct
-                                ),
-                                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                                text = if (busy) busyLabel else stringResource(R.string.home_share_direct)
                             )
                         }
                     }
@@ -333,7 +334,7 @@ fun BackupSavedDialog(
                         val intent = Intent(Intent.ACTION_SEND).apply {
                             type = mimeType
                             putExtra(Intent.EXTRA_STREAM, uri)
-                            clipData = ClipData.newRawUri("Rimoat export", uri)
+                            clipData = ClipData.newRawUri(context.getString(R.string.backup_export_clip_label), uri)
                             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                         }
                         context.startActivity(Intent.createChooser(intent, shareTitle))

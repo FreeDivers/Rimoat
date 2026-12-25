@@ -18,39 +18,41 @@ class RemoteTouchpadPreferences private constructor(context: Context) {
 
     fun setEnabled(remoteId: String, enabled: Boolean) {
         if (remoteId.isBlank()) return
-        val updated = if (enabled) _enabledRemoteIds.value + remoteId else _enabledRemoteIds.value - remoteId
-        if (updated == _enabledRemoteIds.value) return
-        prefs.edit().putStringSet(KEY_ENABLED_IDS, LinkedHashSet(updated)).apply()
-        _enabledRemoteIds.value = updated
+        mutate { current -> if (enabled) current + remoteId else current - remoteId }
     }
 
     fun removeAll(remoteIds: Set<String>) {
         if (remoteIds.isEmpty()) return
-        val updated = _enabledRemoteIds.value - remoteIds
-        if (updated == _enabledRemoteIds.value) return
-        prefs.edit().putStringSet(KEY_ENABLED_IDS, LinkedHashSet(updated)).apply()
-        _enabledRemoteIds.value = updated
+        mutate { current -> current - remoteIds }
     }
 
     fun mergeEnabled(remoteIds: Set<String>) {
         val cleaned = remoteIds.filterTo(linkedSetOf()) { it.isNotBlank() }
         if (cleaned.isEmpty()) return
-        val updated = _enabledRemoteIds.value + cleaned
-        if (updated == _enabledRemoteIds.value) return
-        prefs.edit().putStringSet(KEY_ENABLED_IDS, LinkedHashSet(updated)).apply()
-        _enabledRemoteIds.value = updated
+        mutate { current -> current + cleaned }
     }
 
     fun replaceAll(remoteIds: Set<String>) {
         val updated = remoteIds.filterTo(linkedSetOf()) { it.isNotBlank() }.toSet()
-        if (updated == _enabledRemoteIds.value) return
-        prefs.edit().putStringSet(KEY_ENABLED_IDS, LinkedHashSet(updated)).apply()
-        _enabledRemoteIds.value = updated
+        mutate { updated }
     }
 
     /** Updates the in-memory StateFlow after an external synchronous commit or rollback. */
     internal fun syncEnabledRemoteIds(remoteIds: Set<String>) {
-        _enabledRemoteIds.value = remoteIds.filterTo(linkedSetOf()) { it.isNotBlank() }.toSet()
+        val cleaned = remoteIds.filterTo(linkedSetOf()) { it.isNotBlank() }.toSet()
+        synchronized(writeLock) {
+            _enabledRemoteIds.value = cleaned
+        }
+    }
+
+    private inline fun mutate(transform: (Set<String>) -> Set<String>) {
+        synchronized(writeLock) {
+            val current = _enabledRemoteIds.value
+            val updated = transform(current)
+            if (updated == current) return
+            prefs.edit().putStringSet(KEY_ENABLED_IDS, LinkedHashSet(updated)).apply()
+            _enabledRemoteIds.value = updated
+        }
     }
 
     private fun readIds(): Set<String> =
@@ -59,6 +61,7 @@ class RemoteTouchpadPreferences private constructor(context: Context) {
     companion object {
         private const val PREFS_NAME = "rimoat_touchpad_prefs"
         private const val KEY_ENABLED_IDS = "touchpad_enabled_remote_ids"
+        internal val writeLock = Any()
 
         @Volatile private var cached: Pair<Context, RemoteTouchpadPreferences>? = null
 

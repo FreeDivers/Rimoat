@@ -61,7 +61,7 @@ sealed interface LearningState {
     data class Captured(
         val signal: IrSignal.Raw,
         val pulseCount: Int = signal.patternMicros.size,
-        val durationMicros: Long = signal.patternMicros.fold(0L) { acc, v -> acc + v }
+        val durationMicros: Long = signal.patternMicros.fold(0L) { acc, v -> acc + kotlin.math.abs(v.toLong()) }
     ) : LearningState
 
     /** Learning timed out without detecting a valid signal */

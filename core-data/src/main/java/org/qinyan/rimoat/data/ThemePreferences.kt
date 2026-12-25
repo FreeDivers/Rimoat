@@ -85,46 +85,71 @@ class ThemePreferences(context: Context) {
     val manualShortcutIds: StateFlow<Set<String>> = _manualShortcutIds.asStateFlow()
 
     private val preferenceListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-        when (key) {
-            KEY_USE_DYNAMIC_COLOR -> _useDynamicColor.value = prefs.getBoolean(KEY_USE_DYNAMIC_COLOR, false)
-            KEY_COLOR_MODE -> _colorMode.value = AppColorMode.fromPreference(prefs.getString(KEY_COLOR_MODE, null))
-            KEY_PURE_BLACK_BACKGROUND -> _pureBlackBackground.value = prefs.getBoolean(KEY_PURE_BLACK_BACKGROUND, false)
-            KEY_HOME_CARD_SUBTITLE_MODE -> _homeCardSubtitleMode.value =
-                HomeCardSubtitleMode.fromPreference(prefs.getString(KEY_HOME_CARD_SUBTITLE_MODE, null))
-            KEY_ROTATION_DIRECTION -> _rotationDirection.value =
-                ScreenRotationDirection.fromPreference(prefs.getString(KEY_ROTATION_DIRECTION, null))
-            KEY_AUTO_ROTATE_SCREEN -> _autoRotateScreen.value = prefs.getBoolean(KEY_AUTO_ROTATE_SCREEN, false)
-            KEY_ROTATION_CONDITION -> _rotationCondition.value =
-                ScreenRotationCondition.fromPreference(prefs.getString(KEY_ROTATION_CONDITION, null))
-            KEY_ROTATION_SCOPE -> _rotationScope.value =
-                ScreenRotationScope.fromPreference(prefs.getString(KEY_ROTATION_SCOPE, null))
-            KEY_SUPPRESS_ROTATION_PROMPT -> _suppressRotationPrompt.value =
-                prefs.getBoolean(KEY_SUPPRESS_ROTATION_PROMPT, false)
-            KEY_AUTO_REQUEST_USB_PERMISSION, KEY_SUPPRESS_USB_PERMISSION_PROMPT ->
-                _externalUsbPermissionMode.value = readExternalUsbPermissionMode()
-            KEY_VOLUME_KEY_MAPPING -> _volumeKeyMapping.value = prefs.getBoolean(KEY_VOLUME_KEY_MAPPING, false)
-            KEY_SHORTCUT_MODE -> _shortcutMode.value =
-                ShortcutSelectionMode.fromPreference(prefs.getString(KEY_SHORTCUT_MODE, null))
-            KEY_SHORTCUT_MANUAL_CONFIGURED -> _hasManualShortcutSelection.value =
-                prefs.getBoolean(KEY_SHORTCUT_MANUAL_CONFIGURED, false)
-            KEY_SHORTCUT_MANUAL_IDS -> _manualShortcutIds.value = readManualShortcutIds()
+        synchronized(writeLock) {
+            when (key) {
+                null -> reloadAllFromPrefs()
+                KEY_USE_DYNAMIC_COLOR -> _useDynamicColor.value = prefs.getBoolean(KEY_USE_DYNAMIC_COLOR, false)
+                KEY_COLOR_MODE -> _colorMode.value = AppColorMode.fromPreference(prefs.getString(KEY_COLOR_MODE, null))
+                KEY_PURE_BLACK_BACKGROUND -> _pureBlackBackground.value = prefs.getBoolean(KEY_PURE_BLACK_BACKGROUND, false)
+                KEY_HOME_CARD_SUBTITLE_MODE -> _homeCardSubtitleMode.value =
+                    HomeCardSubtitleMode.fromPreference(prefs.getString(KEY_HOME_CARD_SUBTITLE_MODE, null))
+                KEY_ROTATION_DIRECTION -> _rotationDirection.value =
+                    ScreenRotationDirection.fromPreference(prefs.getString(KEY_ROTATION_DIRECTION, null))
+                KEY_AUTO_ROTATE_SCREEN -> _autoRotateScreen.value = prefs.getBoolean(KEY_AUTO_ROTATE_SCREEN, false)
+                KEY_ROTATION_CONDITION -> _rotationCondition.value =
+                    ScreenRotationCondition.fromPreference(prefs.getString(KEY_ROTATION_CONDITION, null))
+                KEY_ROTATION_SCOPE -> _rotationScope.value =
+                    ScreenRotationScope.fromPreference(prefs.getString(KEY_ROTATION_SCOPE, null))
+                KEY_SUPPRESS_ROTATION_PROMPT -> _suppressRotationPrompt.value =
+                    prefs.getBoolean(KEY_SUPPRESS_ROTATION_PROMPT, false)
+                KEY_AUTO_REQUEST_USB_PERMISSION, KEY_SUPPRESS_USB_PERMISSION_PROMPT ->
+                    _externalUsbPermissionMode.value = readExternalUsbPermissionMode()
+                KEY_VOLUME_KEY_MAPPING -> _volumeKeyMapping.value = prefs.getBoolean(KEY_VOLUME_KEY_MAPPING, false)
+                KEY_SHORTCUT_MODE -> _shortcutMode.value =
+                    ShortcutSelectionMode.fromPreference(prefs.getString(KEY_SHORTCUT_MODE, null))
+                KEY_SHORTCUT_MANUAL_CONFIGURED -> _hasManualShortcutSelection.value =
+                    prefs.getBoolean(KEY_SHORTCUT_MANUAL_CONFIGURED, false)
+                KEY_SHORTCUT_MANUAL_IDS -> _manualShortcutIds.value = readManualShortcutIds()
+            }
         }
+    }
+
+    private fun reloadAllFromPrefs() {
+        _useDynamicColor.value = prefs.getBoolean(KEY_USE_DYNAMIC_COLOR, false)
+        _colorMode.value = AppColorMode.fromPreference(prefs.getString(KEY_COLOR_MODE, null))
+        _pureBlackBackground.value = prefs.getBoolean(KEY_PURE_BLACK_BACKGROUND, false)
+        _homeCardSubtitleMode.value = HomeCardSubtitleMode.fromPreference(prefs.getString(KEY_HOME_CARD_SUBTITLE_MODE, null))
+        _rotationDirection.value = ScreenRotationDirection.fromPreference(prefs.getString(KEY_ROTATION_DIRECTION, null))
+        _autoRotateScreen.value = prefs.getBoolean(KEY_AUTO_ROTATE_SCREEN, false)
+        _rotationCondition.value = ScreenRotationCondition.fromPreference(prefs.getString(KEY_ROTATION_CONDITION, null))
+        _rotationScope.value = ScreenRotationScope.fromPreference(prefs.getString(KEY_ROTATION_SCOPE, null))
+        _suppressRotationPrompt.value = prefs.getBoolean(KEY_SUPPRESS_ROTATION_PROMPT, false)
+        _externalUsbPermissionMode.value = readExternalUsbPermissionMode()
+        _volumeKeyMapping.value = prefs.getBoolean(KEY_VOLUME_KEY_MAPPING, false)
+        _shortcutMode.value = ShortcutSelectionMode.fromPreference(prefs.getString(KEY_SHORTCUT_MODE, null))
+        _hasManualShortcutSelection.value = prefs.getBoolean(KEY_SHORTCUT_MANUAL_CONFIGURED, false)
+        _manualShortcutIds.value = readManualShortcutIds()
     }
     init { prefs.registerOnSharedPreferenceChangeListener(preferenceListener) }
 
     val isDynamicColorSupported: Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
     fun setUseDynamicColor(useDynamic: Boolean) {
-        prefs.edit().putBoolean(KEY_USE_DYNAMIC_COLOR, useDynamic).apply()
-        _useDynamicColor.value = useDynamic
+        synchronized(writeLock) {
+            prefs.edit().putBoolean(KEY_USE_DYNAMIC_COLOR, useDynamic).apply()
+            _useDynamicColor.value = useDynamic
+        }
     }
 
     fun setColorMode(mode: AppColorMode) {
-        prefs.edit().putString(KEY_COLOR_MODE, mode.name).apply()
-        _colorMode.value = mode
+        synchronized(writeLock) {
+            prefs.edit().putString(KEY_COLOR_MODE, mode.name).apply()
+            _colorMode.value = mode
+        }
     }
 
     companion object {
+        internal val writeLock = Any()
         private const val KEY_USE_DYNAMIC_COLOR = "use_dynamic_color"
         private const val KEY_COLOR_MODE = "app_color_mode"
         private const val KEY_PURE_BLACK_BACKGROUND = "pure_black_background"
@@ -143,78 +168,117 @@ class ThemePreferences(context: Context) {
     }
 
     fun setPureBlackBackground(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_PURE_BLACK_BACKGROUND, enabled).apply()
-        _pureBlackBackground.value = enabled
+        synchronized(writeLock) {
+            prefs.edit().putBoolean(KEY_PURE_BLACK_BACKGROUND, enabled).apply()
+            _pureBlackBackground.value = enabled
+        }
     }
 
     fun setHomeCardSubtitleMode(mode: HomeCardSubtitleMode) {
-        prefs.edit().putString(KEY_HOME_CARD_SUBTITLE_MODE, mode.name).apply()
-        _homeCardSubtitleMode.value = mode
+        synchronized(writeLock) {
+            prefs.edit().putString(KEY_HOME_CARD_SUBTITLE_MODE, mode.name).apply()
+            _homeCardSubtitleMode.value = mode
+        }
     }
 
     fun setRotationDirection(direction: ScreenRotationDirection) {
-        prefs.edit().putString(KEY_ROTATION_DIRECTION, direction.name).apply()
-        _rotationDirection.value = direction
+        synchronized(writeLock) {
+            prefs.edit().putString(KEY_ROTATION_DIRECTION, direction.name).apply()
+            _rotationDirection.value = direction
+        }
     }
 
     fun setAutoRotateScreen(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_AUTO_ROTATE_SCREEN, enabled).apply()
-        _autoRotateScreen.value = enabled
+        synchronized(writeLock) {
+            prefs.edit().putBoolean(KEY_AUTO_ROTATE_SCREEN, enabled).apply()
+            _autoRotateScreen.value = enabled
+        }
     }
 
     fun setRotationCondition(condition: ScreenRotationCondition) {
-        prefs.edit().putString(KEY_ROTATION_CONDITION, condition.name).apply()
-        _rotationCondition.value = condition
+        synchronized(writeLock) {
+            prefs.edit().putString(KEY_ROTATION_CONDITION, condition.name).apply()
+            _rotationCondition.value = condition
+        }
     }
 
     fun setRotationScope(scope: ScreenRotationScope) {
-        prefs.edit().putString(KEY_ROTATION_SCOPE, scope.name).apply()
-        _rotationScope.value = scope
+        synchronized(writeLock) {
+            prefs.edit().putString(KEY_ROTATION_SCOPE, scope.name).apply()
+            _rotationScope.value = scope
+        }
     }
 
     fun setSuppressRotationPrompt(suppressed: Boolean) {
-        prefs.edit().putBoolean(KEY_SUPPRESS_ROTATION_PROMPT, suppressed).apply()
-        _suppressRotationPrompt.value = suppressed
+        synchronized(writeLock) {
+            prefs.edit().putBoolean(KEY_SUPPRESS_ROTATION_PROMPT, suppressed).apply()
+            _suppressRotationPrompt.value = suppressed
+        }
     }
 
     fun setExternalUsbPermissionMode(mode: ExternalUsbPermissionMode) {
-        prefs.edit()
-            .putBoolean(KEY_AUTO_REQUEST_USB_PERMISSION, mode == ExternalUsbPermissionMode.AUTO_REQUEST)
-            .putBoolean(KEY_SUPPRESS_USB_PERMISSION_PROMPT, mode == ExternalUsbPermissionMode.NEVER_ASK)
-            .apply()
-        _externalUsbPermissionMode.value = readExternalUsbPermissionMode()
+        synchronized(writeLock) {
+            prefs.edit()
+                .putBoolean(KEY_AUTO_REQUEST_USB_PERMISSION, mode == ExternalUsbPermissionMode.AUTO_REQUEST)
+                .putBoolean(KEY_SUPPRESS_USB_PERMISSION_PROMPT, mode == ExternalUsbPermissionMode.NEVER_ASK)
+                .apply()
+            _externalUsbPermissionMode.value = readExternalUsbPermissionMode()
+        }
     }
 
     fun setVolumeKeyMapping(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_VOLUME_KEY_MAPPING, enabled).apply()
-        _volumeKeyMapping.value = enabled
+        synchronized(writeLock) {
+            prefs.edit().putBoolean(KEY_VOLUME_KEY_MAPPING, enabled).apply()
+            _volumeKeyMapping.value = enabled
+        }
     }
 
     fun setShortcutMode(mode: ShortcutSelectionMode) {
-        prefs.edit().putString(KEY_SHORTCUT_MODE, mode.name).apply()
-        _shortcutMode.value = mode
+        synchronized(writeLock) {
+            prefs.edit().putString(KEY_SHORTCUT_MODE, mode.name).apply()
+            _shortcutMode.value = mode
+        }
     }
 
     fun setManualShortcutIds(ids: Set<String>) {
-        val cleaned = ids.filterTo(linkedSetOf()) { it.isNotBlank() }
-        prefs.edit()
-            .putBoolean(KEY_SHORTCUT_MANUAL_CONFIGURED, true)
-            .putStringSet(KEY_SHORTCUT_MANUAL_IDS, LinkedHashSet(cleaned))
-            .apply()
-        _hasManualShortcutSelection.value = true
-        _manualShortcutIds.value = cleaned.toSet()
+        val cleaned = ids.filterTo(linkedSetOf()) { it.isNotBlank() }.toSet()
+        synchronized(writeLock) {
+            prefs.edit()
+                .putBoolean(KEY_SHORTCUT_MANUAL_CONFIGURED, true)
+                .putStringSet(KEY_SHORTCUT_MANUAL_IDS, LinkedHashSet(cleaned))
+                .apply()
+            _hasManualShortcutSelection.value = true
+            _manualShortcutIds.value = cleaned
+        }
+    }
+
+    fun removeManualShortcutIds(ids: Set<String>) {
+        if (ids.isEmpty()) return
+        synchronized(writeLock) {
+            val current = _manualShortcutIds.value
+            val remaining = current - ids
+            if (remaining == current) return
+            prefs.edit()
+                .putBoolean(KEY_SHORTCUT_MANUAL_CONFIGURED, true)
+                .putStringSet(KEY_SHORTCUT_MANUAL_IDS, LinkedHashSet(remaining))
+                .apply()
+            _hasManualShortcutSelection.value = true
+            _manualShortcutIds.value = remaining
+        }
     }
 
     fun enableManualShortcuts(initialIds: Set<String>) {
-        val cleaned = initialIds.filterTo(linkedSetOf()) { it.isNotBlank() }
-        prefs.edit()
-            .putString(KEY_SHORTCUT_MODE, ShortcutSelectionMode.MANUAL.name)
-            .putBoolean(KEY_SHORTCUT_MANUAL_CONFIGURED, true)
-            .putStringSet(KEY_SHORTCUT_MANUAL_IDS, LinkedHashSet(cleaned))
-            .apply()
-        _hasManualShortcutSelection.value = true
-        _manualShortcutIds.value = cleaned.toSet()
-        _shortcutMode.value = ShortcutSelectionMode.MANUAL
+        val cleaned = initialIds.filterTo(linkedSetOf()) { it.isNotBlank() }.toSet()
+        synchronized(writeLock) {
+            prefs.edit()
+                .putString(KEY_SHORTCUT_MODE, ShortcutSelectionMode.MANUAL.name)
+                .putBoolean(KEY_SHORTCUT_MANUAL_CONFIGURED, true)
+                .putStringSet(KEY_SHORTCUT_MANUAL_IDS, LinkedHashSet(cleaned))
+                .apply()
+            _hasManualShortcutSelection.value = true
+            _manualShortcutIds.value = cleaned
+            _shortcutMode.value = ShortcutSelectionMode.MANUAL
+        }
     }
 
     private fun readManualShortcutIds(): Set<String> =

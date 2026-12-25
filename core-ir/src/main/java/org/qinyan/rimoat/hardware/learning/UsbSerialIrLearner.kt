@@ -220,12 +220,15 @@ class UsbSerialIrLearner internal constructor(
                     return finishCaptured(decoded)
                 }
 
+                val droppedOddBeforeRead = discardStrayOddByteOnIdle(lastPulseByteAtMs)
                 if (shouldFinalizeIrToyOnIdle(pulses, lastPulseByteAtMs)) {
                     val captured = finalizeIrToyPulses(pulses)
                     if (captured != null) {
                         return finishCaptured(captured)
                     }
                     pulses.clear()
+                    lastPulseByteAtMs = null
+                } else if (droppedOddBeforeRead && pulses.isEmpty()) {
                     lastPulseByteAtMs = null
                 }
 
@@ -240,12 +243,15 @@ class UsbSerialIrLearner internal constructor(
                     }
                     lastPulseByteAtMs = clockMs()
                 } else {
+                    val droppedOddAfterIdle = discardStrayOddByteOnIdle(lastPulseByteAtMs)
                     if (shouldFinalizeIrToyOnIdle(pulses, lastPulseByteAtMs)) {
                         val captured = finalizeIrToyPulses(pulses)
                         if (captured != null) {
                             return finishCaptured(captured)
                         }
                         pulses.clear()
+                        lastPulseByteAtMs = null
+                    } else if (droppedOddAfterIdle && pulses.isEmpty()) {
                         lastPulseByteAtMs = null
                     }
                     if (pollDelayMs > 0L) delay(pollDelayMs)
@@ -297,13 +303,8 @@ class UsbSerialIrLearner internal constructor(
                 updateLastPulseByteAtMs(null)
                 continue
             }
-            if (ticks == 0) {
-                if (pulses.isNotEmpty()) {
-                    pulses.clear()
-                    updateLastPulseByteAtMs(null)
-                }
-                continue
-            }
+            // Skip zero-tick words consistently with IrToyProtocol.decodeSamplingBytes().
+            if (ticks == 0) continue
             if (pulses.size >= MAX_IR_TOY_PULSES) {
                 val captured = finalizeIrToyPulses(pulses)
                 if (captured != null) return captured
@@ -314,6 +315,18 @@ class UsbSerialIrLearner internal constructor(
             updateLastPulseByteAtMs(clockMs())
         }
         return null
+    }
+
+    private fun discardStrayOddByteOnIdle(lastPulseByteAtMs: Long?): Boolean {
+        if (pendingInput.size == 1 &&
+            lastPulseByteAtMs != null &&
+            (clockMs() - lastPulseByteAtMs) >= irToyIdleGapMs
+        ) {
+            logW(TAG, "Discarding stray odd IR Toy byte after idle gap")
+            pendingInput.clear()
+            return true
+        }
+        return false
     }
 
     private fun shouldFinalizeIrToyOnIdle(pulses: List<Int>, lastPulseByteAtMs: Long?): Boolean =

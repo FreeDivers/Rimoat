@@ -1,8 +1,9 @@
 """Verify 16KB ELF PT_LOAD page alignment for Android shared libraries (.so) and APKs.
 
 Checks that every PT_LOAD segment in every inspected ELF binary satisfies:
-- p_align >= 0x4000 and p_align % 0x4000 == 0 (exact 0x4000 for strict libraries)
+- p_align >= 0x4000 and is a power of two (exact 0x4000 for strict libraries)
 - (p_vaddr - p_offset) % 0x4000 == 0
+- For ZIP_STORED .so entries inside an APK, the ZIP data offset is aligned to 0x4000
 
 Usage:
     python -B tools/verify_elf_page_size.py --apk app/build/outputs/apk/release/app-release-unsigned.apk
@@ -127,8 +128,9 @@ def inspect_elf_bytes(
         }
         segments.append(seg_info)
 
+        is_power_of_two = p_align > 0 and (p_align & (p_align - 1)) == 0
         align_ok = (p_align == PAGE_SIZE_16K) if require_exact_16k else (
-            p_align >= PAGE_SIZE_16K and (p_align % PAGE_SIZE_16K == 0)
+            p_align >= PAGE_SIZE_16K and is_power_of_two
         )
         if not align_ok:
             errors.append({
@@ -136,7 +138,7 @@ def inspect_elf_bytes(
                 "path": label,
                 "segment_index": idx,
                 "p_align": hex(p_align),
-                "expected": "0x4000" if require_exact_16k else ">= 0x4000 (multiple of 0x4000)",
+                "expected": "0x4000" if require_exact_16k else ">= 0x4000 (power of 2)",
             })
         if vaddr_offset_mod != 0:
             errors.append({
@@ -164,6 +166,16 @@ def _basename(label: str) -> str:
     return label.rsplit("/", 1)[-1].rsplit("\\", 1)[-1]
 
 
+def _zip_entry_data_offset(apk_file, info: zipfile.ZipInfo) -> int:
+    """Compute the exact byte offset of an entry's payload from its ZIP local file header."""
+    apk_file.seek(info.header_offset)
+    header = apk_file.read(30)
+    if len(header) != 30 or header[:4] != b"PK\x03\x04":
+        raise ValueError(f"Invalid ZIP local file header for {info.filename!r}")
+    name_len, extra_len = struct.unpack_from("<HH", header, 26)
+    return info.header_offset + 30 + name_len + extra_len
+
+
 def verify_apk(
     apk_path: Path,
     *,
@@ -187,19 +199,41 @@ def verify_apk(
 
     found_by_abi: dict[str, set[str]] = {}
     try:
-        with zipfile.ZipFile(apk_path, "r") as archive:
-            so_entries = sorted(
-                name for name in archive.namelist()
-                if name.startswith("lib/") and name.endswith(".so")
+        with apk_path.open("rb") as raw_apk, zipfile.ZipFile(raw_apk, "r") as archive:
+            so_infos = sorted(
+                (info for info in archive.infolist()
+                 if info.filename.startswith("lib/") and info.filename.endswith(".so")),
+                key=lambda item: item.filename,
             )
-            for entry in so_entries:
+            for info in so_infos:
+                entry = info.filename
                 parts = entry.split("/")
                 abi = parts[1] if len(parts) >= 3 else "unknown"
                 lib_name = parts[-1]
                 found_by_abi.setdefault(abi, set()).add(lib_name)
-                data = archive.read(entry)
+                data = archive.read(info)
                 result = inspect_elf_bytes(data, entry, require_exact_16k=(lib_name in exact_set))
                 result["abi"] = abi
+                result["zip_compress_type"] = info.compress_type
+                if info.compress_type == zipfile.ZIP_STORED:
+                    try:
+                        data_offset = _zip_entry_data_offset(raw_apk, info)
+                    except ValueError as exc:
+                        result["errors"].append({
+                            "kind": "invalid_zip_local_header",
+                            "path": entry,
+                            "detail": str(exc),
+                        })
+                    else:
+                        result["zip_data_offset"] = hex(data_offset)
+                        remainder = data_offset % PAGE_SIZE_16K
+                        if remainder != 0:
+                            result["errors"].append({
+                                "kind": "misaligned_zip_entry",
+                                "path": entry,
+                                "data_offset": hex(data_offset),
+                                "remainder": remainder,
+                            })
                 libraries.append(result)
                 errors.extend(result["errors"])
     except zipfile.BadZipFile as exc:

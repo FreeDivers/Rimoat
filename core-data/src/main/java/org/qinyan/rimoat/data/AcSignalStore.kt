@@ -41,7 +41,7 @@ class AcSignalStore(
         val action: AcAction
     )
 
-    private val parsedIndex: ParsedIndex by lazy {
+    private val parsedIndexLazy = lazy {
         val assetText = try {
             context.assets.open("ac_index.json").bufferedReader().use { it.readText() }
         } catch (_: FileNotFoundException) {
@@ -82,7 +82,10 @@ class AcSignalStore(
         }
     }
 
-    private val featureKeysByProtocol: Map<Int, Set<Int>> by lazy {
+    private val parsedIndex: ParsedIndex
+        get() = parsedIndexLazy.value
+
+    private val featureKeysByProtocolLazy = lazy {
         val assetText = try {
             context.assets.open("ac_features.json").bufferedReader().use { it.readText() }
         } catch (_: FileNotFoundException) {
@@ -108,6 +111,14 @@ class AcSignalStore(
         }
     }
 
+    private suspend fun loadIndex(): ParsedIndex =
+        if (parsedIndexLazy.isInitialized()) parsedIndexLazy.value
+        else withContext(Dispatchers.IO) { parsedIndexLazy.value }
+
+    private suspend fun loadFeatureKeysByProtocol(): Map<Int, Set<Int>> =
+        if (featureKeysByProtocolLazy.isInitialized()) featureKeysByProtocolLazy.value
+        else withContext(Dispatchers.IO) { featureKeysByProtocolLazy.value }
+
     private fun <K, V> lruMap(maxEntries: Int): MutableMap<K, V> =
         object : LinkedHashMap<K, V>(maxEntries, 0.75f, true) {
             override fun removeEldestEntry(eldest: MutableMap.MutableEntry<K, V>?): Boolean = size > maxEntries
@@ -119,22 +130,22 @@ class AcSignalStore(
 
     private fun cloneFrames(frames: List<IrSignal.Raw>): List<IrSignal.Raw> = frames.toList()
 
-    private fun availableActionsSync(protocol: Int): Set<AcAction> {
+    override suspend fun availableActions(protocol: Int): Set<AcAction> {
         synchronized(availableActionsCache) {
             availableActionsCache[protocol]?.let { return it }
         }
-        val keys = featureKeysByProtocol[protocol] ?: return emptySet()
-        val computed = AcProtocolEngine.availableActions(protocol, declaredKeysOverride = keys)
-        synchronized(availableActionsCache) {
-            availableActionsCache[protocol] = computed
+        val keys = loadFeatureKeysByProtocol()[protocol] ?: return emptySet()
+        return withContext(Dispatchers.Default) {
+            val computed = AcProtocolEngine.availableActions(protocol, declaredKeysOverride = keys)
+            synchronized(availableActionsCache) {
+                availableActionsCache[protocol] = computed
+            }
+            computed
         }
-        return computed
     }
 
-    override suspend fun availableActions(protocol: Int): Set<AcAction> = availableActionsSync(protocol)
-
     override suspend fun unavailableReason(protocol: Int, settings: AcSettings, action: AcAction): AcUnavailableReason? {
-        val keys = featureKeysByProtocol[protocol] ?: return AcUnavailableReason.CAPABILITY_UNAVAILABLE
+        val keys = loadFeatureKeysByProtocol()[protocol] ?: return AcUnavailableReason.CAPABILITY_UNAVAILABLE
         if (action.keyType !in keys) return AcUnavailableReason.MISSING_SIGNAL
         if (action == AcAction.TIMER && AcTimerOptions.forProtocol(protocol, settings.powerOn).isEmpty()) {
             return AcUnavailableReason.STATE_RESTRICTED
@@ -156,7 +167,7 @@ class AcSignalStore(
     }
 
     override suspend fun protocolFor(sourceRemoteId: String): Int? =
-        parsedIndex.remotes[sourceRemoteId]
+        loadIndex().remotes[sourceRemoteId]
 
     internal fun remoteIdsForProtocol(protocolId: Int): List<String> =
         parsedIndex.remotesByProtocol[protocolId].orEmpty()
@@ -173,7 +184,7 @@ class AcSignalStore(
     }
 
     override suspend fun supportedModes(protocol: Int): List<AcMode> =
-        checkNotNull(parsedIndex.modes[protocol]) {
+        checkNotNull(loadIndex().modes[protocol]) {
             AppStrings.get(R.string.msg_ac_protocol_missing)
         }
 
@@ -208,27 +219,31 @@ class AcSignalStore(
         synchronized(temperatureInvariantCache) {
             temperatureInvariantCache[cacheKey]?.let { return it }
         }
-        val invariant = AcProtocolEngine.isTemperatureInvariant(protocol, normalized, action)
-        synchronized(temperatureInvariantCache) {
-            temperatureInvariantCache[cacheKey] = invariant
+        return withContext(Dispatchers.Default) {
+            val invariant = AcProtocolEngine.isTemperatureInvariant(protocol, normalized, action)
+            synchronized(temperatureInvariantCache) {
+                temperatureInvariantCache[cacheKey] = invariant
+            }
+            invariant
         }
-        return invariant
     }
 
     override suspend fun supportsAction(protocol: Int, settings: AcSettings, action: AcAction): Boolean {
         AcProtocolEngine.validateSettingsBounds(settings)
-        val available = availableActionsSync(protocol)
+        val available = availableActions(protocol)
         if (action !in available) return false
-        return AcProtocolEngine.supportsAction(
-            protocolId = protocol,
-            settings = settings,
-            action = action,
-            availableActionsOverride = available
-        )
+        return withContext(Dispatchers.Default) {
+            AcProtocolEngine.supportsAction(
+                protocolId = protocol,
+                settings = settings,
+                action = action,
+                availableActionsOverride = available
+            )
+        }
     }
 
     override suspend fun encode(protocol: Int, settings: AcSettings, action: AcAction): List<IrSignal.Raw> {
-        check(action in availableActionsSync(protocol)) { AppStrings.get(R.string.msg_ac_function_missing) }
+        check(action in availableActions(protocol)) { AppStrings.get(R.string.msg_ac_function_missing) }
         AcProtocolEngine.validateSettingsBounds(settings)
         require(action != AcAction.TIMER || AcTimerOptions.supports(protocol, settings)) {
             AppStrings.get(R.string.msg_timer_unsupported)

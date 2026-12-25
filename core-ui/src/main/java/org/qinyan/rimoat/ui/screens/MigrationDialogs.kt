@@ -31,10 +31,16 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -102,12 +108,13 @@ fun MigrationImportDialog(document: ImportDocument, existingIds: Set<String>, bu
     var black by rememberSaveable(document) { mutableStateOf(false) }
     var volumeKeyMapping by rememberSaveable(document) { mutableStateOf(false) }
     var homeCardSubtitle by rememberSaveable(document) { mutableStateOf(false) }
+    var touchpadPreferences by rememberSaveable(document) { mutableStateOf(false) }
     val summary = importSummary(document.backup, existingIds, choices)
     val showDynamic = document.backup.preferences?.dynamicColors != null && dynamicColorSupported
     val showBlack = document.backup.preferences?.pureBlack != null
     val showVolumeKeyMapping = document.backup.preferences?.volumeKeyMapping != null
     val showHomeCardSubtitle = document.backup.preferences?.homeCardSubtitleMode != null
-    val hasTouchpadPreferences = document.backup.preferences?.touchpadEnabledRemoteIds?.isNotEmpty() == true
+    val showTouchpadPreferences = document.backup.preferences?.touchpadEnabledRemoteIds?.isNotEmpty() == true
 
     val colors = MaterialTheme.colorScheme
     val mutedContainer = if (ExpressiveSurface.isDark) colors.surfaceContainer else colors.surfaceContainerLow
@@ -237,6 +244,17 @@ fun MigrationImportDialog(document: ImportDocument, existingIds: Set<String>, bu
                     valueText = valueText,
                     checked = homeCardSubtitle,
                     onChange = { homeCardSubtitle = it }
+                )
+            )
+        }
+        if (showTouchpadPreferences) {
+            add(
+                ImportPreferenceOption(
+                    key = "pref_touchpad_preferences",
+                    label = stringResource(R.string.migration_option_touchpad_preferences),
+                    valueText = "",
+                    checked = touchpadPreferences,
+                    onChange = { touchpadPreferences = it }
                 )
             )
         }
@@ -413,9 +431,13 @@ fun MigrationImportDialog(document: ImportDocument, existingIds: Set<String>, bu
                             modifier = Modifier.padding(bottom = 8.dp).semantics { liveRegion = LiveRegionMode.Polite }
                         )
                     }
+                    val importBusyLabel = stringResource(R.string.migration_import_busy)
                     ExpandSection(visible = busy) {
                         Box(Modifier.fillMaxWidth().padding(bottom = 12.dp), contentAlignment = Alignment.Center) {
-                            LoadingIndicator(Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                            LoadingIndicator(Modifier.semantics {
+                                contentDescription = importBusyLabel
+                                liveRegion = LiveRegionMode.Polite
+                            })
                         }
                     }
                     FlowRow(
@@ -433,7 +455,7 @@ fun MigrationImportDialog(document: ImportDocument, existingIds: Set<String>, bu
                             enabled = !busy && (
                                 document.backup.remotes.isNotEmpty() ||
                                     document.backup.rooms.isNotEmpty() ||
-                                    hasTouchpadPreferences ||
+                                    (showTouchpadPreferences && touchpadPreferences) ||
                                     (showDynamic && dynamic) ||
                                     (showBlack && black) ||
                                     (showVolumeKeyMapping && volumeKeyMapping) ||
@@ -447,17 +469,18 @@ fun MigrationImportDialog(document: ImportDocument, existingIds: Set<String>, bu
                                         pureBlack = it.pureBlack.takeIf { showBlack && black },
                                         volumeKeyMapping = it.volumeKeyMapping.takeIf { showVolumeKeyMapping && volumeKeyMapping },
                                         homeCardSubtitleMode = it.homeCardSubtitleMode.takeIf { showHomeCardSubtitle && homeCardSubtitle },
-                                        touchpadEnabledRemoteIds = it.touchpadEnabledRemoteIds
+                                        touchpadEnabledRemoteIds = if (showTouchpadPreferences && touchpadPreferences) {
+                                            it.touchpadEnabledRemoteIds
+                                        } else {
+                                            emptySet()
+                                        }
                                     )
                                 }?.takeIf { it.hasAny() }
                                 onImport(choices, prefs, selectedApplianceType)
                             },
                             shapes = ButtonDefaults.shapes()
                         ) {
-                            Text(
-                                stringResource(if (busy) R.string.migration_import_busy else R.string.migration_import_confirm),
-                                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
-                            )
+                            Text(if (busy) importBusyLabel else stringResource(R.string.migration_import_confirm))
                         }
                     }
                 }
@@ -512,7 +535,7 @@ private fun ImportApplianceTypeCard(
     val colors = MaterialTheme.colorScheme
     var expanded by remember { mutableStateOf(false) }
     val selectedLabel = selectedType.label()
-    val description = stringResource(R.string.home_import_appliance_type_selector_desc, selectedLabel)
+    val headerLabel = stringResource(R.string.home_import_appliance_type_header)
     val arrowRotation by animateFloatAsState(
         targetValue = if (expanded) 180f else 0f,
         animationSpec = AppMotion.compactLayoutSpatialSpec(),
@@ -539,7 +562,7 @@ private fun ImportApplianceTypeCard(
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
                         .testTag("import_appliance_type_selector")
-                        .semantics { contentDescription = description },
+                        .semantics { stateDescription = headerLabel },
                     colors = ButtonDefaults.filledTonalButtonColors(
                         containerColor = colors.surfaceContainer,
                         contentColor = colors.onSurface
@@ -756,7 +779,18 @@ private fun ImportConflictRemoteCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
-                        .semantics { contentDescription = description },
+                        .clearAndSetSemantics {
+                            role = Role.Button
+                            contentDescription = description
+                            if (!enabled) {
+                                disabled()
+                            } else {
+                                onClick {
+                                    expanded = true
+                                    true
+                                }
+                            }
+                        },
                     colors = ButtonDefaults.filledTonalButtonColors(
                         containerColor = colors.surfaceContainer,
                         contentColor = colors.onSurface

@@ -182,12 +182,15 @@ class ElkSmartUsbTransmitter internal constructor(
                         IrProtocolEncoder.encodeNec(signal)
                     }
                 }
-                // Validate before opening the device, without assuming its firmware subtype.
+                // Pre-validate frequency, pulse positivity, total duration, and D552 dictionary size
+                // before opening USB. D226 adds Huffman metadata overhead and can only be bounded after
+                // session.identify() reports Subtype.D226 (rejecting here would falsely block valid D552 frames).
                 ElkSmartProtocolFormatter.buildPayload(raw.frequencyHz, raw.patternMicros)
 
                 val deviceKey = UsbDeviceKey.from(device)
+                val versionBeforeOpen = sessionCache.invalidationVersion()
                 val session = sessionCache.borrow(deviceKey) ?: openAndIdentifySession(usb, device, deviceKey).also {
-                    sessionCache.markActive(it)
+                    sessionCache.markActive(it, versionBeforeOpen)
                 }
                 var succeeded = false
                 try {
