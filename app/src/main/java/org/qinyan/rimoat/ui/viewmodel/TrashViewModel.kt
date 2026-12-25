@@ -30,7 +30,13 @@ class TrashViewModel(private val repository: RemoteRepository) : OperationViewMo
                 onDeleted()
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
-                _trash.value = repository.deletedEntries()
+                try {
+                    _trash.value = repository.deletedEntries()
+                } catch (refreshError: CancellationException) {
+                    throw refreshError
+                } catch (refreshError: Exception) {
+                    if (refreshError !== e) e.addSuppressed(refreshError)
+                }
                 setOperationError(e.toAppError(R.string.msg_storage_unavailable).wrapped(R.string.msg_permanent_delete_failed))
             }
             finally { _trashBusy.value = false }
