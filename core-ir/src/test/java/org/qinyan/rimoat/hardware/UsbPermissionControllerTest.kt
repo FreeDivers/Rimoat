@@ -126,7 +126,11 @@ class UsbPermissionControllerTest {
 
             // Broadcast arrives 100ms after onResume with permission still false -> marked denied.
             now.addAndGet(100L)
-            app.sendBroadcast(Intent(UsbPermissionController.ACTION).setPackage(app.packageName))
+            app.sendBroadcast(
+                Intent(UsbPermissionController.ACTION)
+                    .setPackage(app.packageName)
+                    .putExtra(UsbManager.EXTRA_DEVICE, device)
+            )
             Shadows.shadowOf(Looper.getMainLooper()).idle()
 
             val state = controller.devices.value.single()
@@ -233,7 +237,10 @@ class UsbPermissionControllerTest {
                         val receiverField = UsbPermissionController::class.java.getDeclaredField("receiver")
                         receiverField.isAccessible = true
                         val receiver = receiverField.get(controller) as android.content.BroadcastReceiver
-                        receiver.onReceive(app, Intent(UsbPermissionController.ACTION))
+                        receiver.onReceive(
+                            app,
+                            Intent(UsbPermissionController.ACTION).putExtra(UsbManager.EXTRA_DEVICE, devices[i % devices.size])
+                        )
                     }
                 } catch (t: Throwable) {
                     failure.compareAndSet(null, t)
@@ -366,7 +373,11 @@ class UsbPermissionControllerTest {
         try {
             // Initial request denied via permission broadcast.
             controller.request(device.deviceName)
-            app.sendBroadcast(Intent(UsbPermissionController.ACTION).setPackage(app.packageName))
+            app.sendBroadcast(
+                Intent(UsbPermissionController.ACTION)
+                    .setPackage(app.packageName)
+                    .putExtra(UsbManager.EXTRA_DEVICE, device)
+            )
             Shadows.shadowOf(Looper.getMainLooper()).idle()
             val deniedState = controller.devices.value.single()
             assertTrue(deniedState.denied)
@@ -396,5 +407,90 @@ class UsbPermissionControllerTest {
         val afterCloseChanges = changes.get()
         UsbDeviceReceiver.notifyDeviceEvent()
         assertEquals(afterCloseChanges, changes.get())
+    }
+
+    @Test
+    fun mismatchedNullOrIdlePermissionBroadcastsAreIgnored() {
+        val now = AtomicLong(1_000L)
+        val changes = AtomicInteger(0)
+        val deviceA = fakeTiqiaaDevice("/dev/bus/usb/001/001", "Tiqiaa A")
+        val deviceB = fakeTiqiaaDevice("/dev/bus/usb/001/002", "Tiqiaa B")
+        val nullNameDevice = Shadow.newInstanceOf(UsbDevice::class.java).also { dev ->
+            ReflectionHelpers.setField(dev, "mName", null)
+            ReflectionHelpers.setField(dev, "mVendorId", UsbDeviceFilter.TIQIAA_VID_SILABS)
+            ReflectionHelpers.setField(dev, "mProductId", UsbDeviceFilter.TIQIAA_PID)
+        }
+        val emptyNameDevice = fakeTiqiaaDevice("", "Empty")
+        shadowUsb.devices[deviceA.deviceName] = deviceA
+        shadowUsb.devices[deviceB.deviceName] = deviceB
+        shadowUsb.permissions[deviceA.deviceName] = false
+        shadowUsb.permissions[deviceB.deviceName] = false
+
+        val controller = UsbPermissionController(
+            context = app,
+            onChanged = { changes.incrementAndGet() },
+            uptimeMillis = { now.get() }
+        )
+        try {
+            // No active pending request: broadcast for deviceA must be ignored.
+            val beforeIdle = changes.get()
+            app.sendBroadcast(
+                Intent(UsbPermissionController.ACTION)
+                    .setPackage(app.packageName)
+                    .putExtra(UsbManager.EXTRA_DEVICE, deviceA)
+            )
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(beforeIdle, changes.get())
+            assertTrue(controller.devices.value.none { it.denied })
+
+            // Request permission for deviceA.
+            controller.request(deviceA.deviceName)
+            val afterRequest = changes.get()
+            assertTrue(controller.devices.value.first { it.deviceName == deviceA.deviceName }.pending)
+
+            // Missing EXTRA_DEVICE, null/empty deviceName, and unrelated deviceB must all be ignored.
+            app.sendBroadcast(Intent(UsbPermissionController.ACTION).setPackage(app.packageName))
+            app.sendBroadcast(
+                Intent(UsbPermissionController.ACTION)
+                    .setPackage(app.packageName)
+                    .putExtra(UsbManager.EXTRA_DEVICE, nullNameDevice)
+            )
+            app.sendBroadcast(
+                Intent(UsbPermissionController.ACTION)
+                    .setPackage(app.packageName)
+                    .putExtra(UsbManager.EXTRA_DEVICE, emptyNameDevice)
+            )
+            app.sendBroadcast(
+                Intent(UsbPermissionController.ACTION)
+                    .setPackage(app.packageName)
+                    .putExtra(UsbManager.EXTRA_DEVICE, deviceB)
+            )
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+
+            assertEquals(afterRequest, changes.get())
+            val stateA = controller.devices.value.first { it.deviceName == deviceA.deviceName }
+            val stateB = controller.devices.value.first { it.deviceName == deviceB.deviceName }
+            assertTrue(stateA.pending)
+            assertFalse(stateA.denied)
+            assertFalse(stateB.pending)
+            assertFalse(stateB.denied)
+
+            // Matching broadcast for deviceA settles only deviceA.
+            app.sendBroadcast(
+                Intent(UsbPermissionController.ACTION)
+                    .setPackage(app.packageName)
+                    .putExtra(UsbManager.EXTRA_DEVICE, deviceA)
+            )
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+
+            assertEquals(afterRequest + 1, changes.get())
+            val settledA = controller.devices.value.first { it.deviceName == deviceA.deviceName }
+            val settledB = controller.devices.value.first { it.deviceName == deviceB.deviceName }
+            assertFalse(settledA.pending)
+            assertTrue(settledA.denied)
+            assertFalse(settledB.denied)
+        } finally {
+            controller.close()
+        }
     }
 }

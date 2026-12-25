@@ -20,10 +20,12 @@ import org.qinyan.rimoat.hardware.serial.UsbUartProtocol
 import org.qinyan.rimoat.hardware.serial.selectSerialDevice
 import org.qinyan.rimoat.hardware.serial.serialPermissionCandidates
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -67,18 +69,20 @@ class IrLearnerManager internal constructor(
     private val scope: CoroutineScope,
     private val builtInLearnerProvider: ((Context?) -> IrLearner?)?,
     private val serialSettingsProvider: (() -> SerialIrSettings)?,
-    private val serialLearnerFactory: (suspend (UsbManager, UsbDevice, SerialIrSettings) -> IrLearner?)?
+    private val serialLearnerFactory: (suspend (UsbManager, UsbDevice, SerialIrSettings) -> IrLearner?)?,
+    private val ownsScope: Boolean = false
 ) {
     constructor(
         context: Context? = null,
-        scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+        scope: CoroutineScope? = null,
         builtInLearnerProvider: ((Context?) -> IrLearner?)? = null
     ) : this(
         context = context,
-        scope = scope,
+        scope = scope ?: CoroutineScope(SupervisorJob() + Dispatchers.Default),
         builtInLearnerProvider = builtInLearnerProvider,
         serialSettingsProvider = null,
-        serialLearnerFactory = null
+        serialLearnerFactory = null,
+        ownsScope = scope == null
     )
 
     private data class ResolvedLearnerSnapshot(
@@ -103,6 +107,16 @@ class IrLearnerManager internal constructor(
     companion object {
         private const val TAG = "IrLearnerManager"
         const val ACTION_USB_PERMISSION = "org.qinyan.rimoat.USB_PERMISSION"
+        private val usbCloseScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+        private fun dispatchUsbClose(block: () -> Unit) {
+            usbCloseScope.launch {
+                try {
+                    block()
+                } catch (_: Throwable) {
+                }
+            }
+        }
 
         private fun logI(tag: String, msg: String) {
             try { Log.i(tag, msg) } catch (_: Throwable) {}
@@ -149,6 +163,7 @@ class IrLearnerManager internal constructor(
     private val _forceMockMode = MutableStateFlow(false)
     val forceMockMode: StateFlow<Boolean> = _forceMockMode.asStateFlow()
 
+    private val closed = AtomicBoolean(false)
     private val learningMutex = Mutex()
     @Volatile private var learningJob: kotlinx.coroutines.Job? = null
     private val _runningLearner = MutableStateFlow<IrLearner?>(null)
@@ -208,12 +223,37 @@ class IrLearnerManager internal constructor(
         }
     }
 
+    private fun closeLearner(learner: IrLearner?) {
+        when (learner) {
+            is LazyUsbLearner -> learner.markDisconnected()
+            is AutoCloseable -> dispatchUsbClose {
+                try {
+                    learner.close()
+                } catch (_: Throwable) {
+                }
+            }
+        }
+    }
+
     fun unregisterReceiver() {
         UsbDeviceReceiver.removeListener(usbDeviceEventListener)
         SerialPortCoordinator.removeSettingsListener(serialSettingsListener)
         try {
             appContext?.unregisterReceiver(usbReceiver)
         } catch (_: Throwable) {
+        }
+        val oldLearner = synchronized(this) {
+            closed.set(true)
+            lastSerialBindingKey = null
+            _pendingUsbPermission.value = null
+            _usbLearner.value.also {
+                _usbLearner.value = null
+            }
+        }
+        closeLearner(oldLearner)
+        cancel()
+        if (ownsScope) {
+            scope.cancel()
         }
     }
 
@@ -229,6 +269,7 @@ class IrLearnerManager internal constructor(
      */
     @Synchronized
     fun scanUsbDevices() {
+        if (closed.get()) return
         val manager = usbManager
         if (manager == null) {
             _pendingUsbPermission.value = null
@@ -274,9 +315,12 @@ class IrLearnerManager internal constructor(
                         val driver = UsbUartProtocol.probe(dev) ?: return@mapNotNull null
                         val granted = manager.hasPermission(dev)
                         val serial = if (granted) runCatching { dev.serialNumber }.getOrNull() else null
+                        val productName = runCatching {
+                            dev.productName?.trim()?.takeIf { it.isNotEmpty() }
+                        }.getOrNull()
                         SerialDeviceOption(
                             deviceName = dev.deviceName,
-                            label = dev.productName ?: driver.javaClass.simpleName,
+                            label = productName ?: driver.javaClass.simpleName,
                             vendorId = dev.vendorId,
                             productId = dev.productId,
                             portCount = driver.ports.size,
@@ -331,13 +375,7 @@ class IrLearnerManager internal constructor(
 
             val oldLearner = _usbLearner.value
             if (oldLearner != matchedLearner) {
-                when (oldLearner) {
-                    is LazyUsbLearner -> oldLearner.markDisconnected()
-                    is AutoCloseable -> try {
-                        oldLearner.close()
-                    } catch (_: Throwable) {
-                    }
-                }
+                closeLearner(oldLearner)
                 _receiveConfirmed.value = false
                 _usbLearner.value = matchedLearner
             }

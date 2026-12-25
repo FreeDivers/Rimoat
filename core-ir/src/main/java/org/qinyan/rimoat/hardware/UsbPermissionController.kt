@@ -91,7 +91,6 @@ class UsbPermissionController internal constructor(
             val active = synchronized(this@UsbPermissionController) {
                 if (closed) return@synchronized false
                 onPermissionResult(intent)
-                true
             }
             if (active) onChanged()
         }
@@ -153,31 +152,36 @@ class UsbPermissionController internal constructor(
         if (active) onChanged()
     }
 
-    private fun Intent.usbDeviceName(): String? {
+    private fun Intent.usbDeviceName(): String? = try {
         val device = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             getParcelableExtra(UsbManager.EXTRA_DEVICE, UsbDevice::class.java)
         } else {
             @Suppress("DEPRECATION")
             getParcelableExtra(UsbManager.EXTRA_DEVICE)
         }
-        return device?.deviceName
+        device?.deviceName?.takeIf { it.isNotEmpty() }
+    } catch (_: Throwable) {
+        null
     }
 
     @Synchronized
-    private fun onPermissionResult(intent: Intent?) {
+    private fun onPermissionResult(intent: Intent?): Boolean {
         if (intent?.action == ACTION) {
-            val targetName = pendingName ?: intent.usbDeviceName()
-            targetName?.let { name ->
-                val device = manager?.deviceList?.get(name)
-                if (device != null && manager?.hasPermission(device) != true) {
-                    deniedNames.add(name)
-                } else {
-                    deniedNames.remove(name)
-                }
+            val activePending = pendingName ?: return false
+            val broadcastDeviceName = intent.usbDeviceName() ?: return false
+            if (broadcastDeviceName != activePending) return false
+            val device = manager?.deviceList?.get(activePending)
+            if (device != null && manager?.hasPermission(device) != true) {
+                deniedNames.add(activePending)
+            } else {
+                deniedNames.remove(activePending)
             }
             clearPendingLocked()
+            refresh()
+            return true
         }
         refresh()
+        return true
     }
 
     @Synchronized

@@ -7,7 +7,9 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
+import android.os.Build
 import android.util.Log
 import androidx.core.content.ContextCompat
 import org.qinyan.rimoat.hardware.audio.AudioConnection
@@ -31,7 +33,9 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -81,11 +85,35 @@ sealed interface ChannelChoice {
  * Ensures the UI layer remains decoupled from hardware details.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
-class IrTransmitterManager(
+class IrTransmitterManager private constructor(
     private val context: Context,
-    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
-    private val onTransmissionConfirmed: (Context) -> Unit = {}
+    private val scope: CoroutineScope,
+    private val ownsScope: Boolean,
+    private val onTransmissionConfirmed: (Context) -> Unit
 ) {
+    constructor(
+        context: Context,
+        scope: CoroutineScope? = null,
+        onTransmissionConfirmed: (Context) -> Unit = {}
+    ) : this(
+        context = context,
+        scope = scope ?: CoroutineScope(SupervisorJob() + Dispatchers.Default),
+        ownsScope = scope == null,
+        onTransmissionConfirmed = onTransmissionConfirmed
+    )
+
+    companion object {
+        private val usbCloseScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+        private fun dispatchUsbClose(block: () -> Unit) {
+            usbCloseScope.launch {
+                try {
+                    block()
+                } catch (_: Throwable) {
+                }
+            }
+        }
+    }
     private val appContext: Context = try { context.applicationContext ?: context } catch (_: Throwable) { context }
     private val deferInitialHardwareCheck: Boolean = try {
         val main = android.os.Looper.getMainLooper()
@@ -159,15 +187,16 @@ class IrTransmitterManager(
             }
             val uReceiver = object : BroadcastReceiver() {
                 override fun onReceive(ctx: Context?, intent: Intent?) {
-                    if (intent?.action == UsbManager.ACTION_USB_DEVICE_DETACHED) {
-                        @Suppress("DEPRECATION")
-                        val device = intent.getParcelableExtra<android.hardware.usb.UsbDevice>(UsbManager.EXTRA_DEVICE)
-                        val deviceName = device?.deviceName
-                        usbSerialTransmitter.onDeviceDetached(deviceName)
-                        tiqiaaTransmitter.onDeviceDetached(deviceName)
-                        elkSmartTransmitter.onDeviceDetached(deviceName)
+                    val isDetached = intent?.action == UsbManager.ACTION_USB_DEVICE_DETACHED
+                    val deviceName = if (isDetached) intent.usbDeviceName() else null
+                    if (isDetached && !scope.isActive) {
+                        dispatchUsbClose { closeDetachedSessions(deviceName) }
+                        return
                     }
-                    scope.launch(Dispatchers.IO) { refreshHardware() }
+                    scope.launch(Dispatchers.IO) {
+                        if (isDetached) closeDetachedSessions(deviceName)
+                        refreshHardware()
+                    }
                 }
             }
             ContextCompat.registerReceiver(appContext, uReceiver, usbFilter, ContextCompat.RECEIVER_NOT_EXPORTED)
@@ -471,21 +500,50 @@ class IrTransmitterManager(
         return result
     }
 
+    private fun Intent.usbDeviceName(): String? = try {
+        val device = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            getParcelableExtra(UsbManager.EXTRA_DEVICE, UsbDevice::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            getParcelableExtra(UsbManager.EXTRA_DEVICE)
+        }
+        device?.deviceName
+    } catch (_: Throwable) {
+        null
+    }
+
+    private fun closeDetachedSessions(deviceName: String?) {
+        try { usbSerialTransmitter.onDeviceDetached(deviceName) } catch (_: Throwable) {}
+        try { tiqiaaTransmitter.onDeviceDetached(deviceName) } catch (_: Throwable) {}
+        try { elkSmartTransmitter.onDeviceDetached(deviceName) } catch (_: Throwable) {}
+    }
+
     fun release() {
-        tiqiaaTransmitter.closeCachedSession()
-        elkSmartTransmitter.closeCachedSession()
-        usbSerialTransmitter.closeCachedSession()
-        audioTransmitter.release()
+        val uReceiver: BroadcastReceiver?
+        val aReceiver: BroadcastReceiver?
+        synchronized(this) {
+            uReceiver = usbReceiver
+            aReceiver = audioReceiver
+            usbReceiver = null
+            audioReceiver = null
+        }
+        try {
+            uReceiver?.let { appContext.unregisterReceiver(it) }
+        } catch (_: Throwable) {}
+        try {
+            aReceiver?.let { appContext.unregisterReceiver(it) }
+        } catch (_: Throwable) {}
         if (usbPermissionsLazy.isInitialized()) {
             try { usbPermissionsLazy.value.close() } catch (_: Exception) {}
         }
-        try {
-            usbReceiver?.let { appContext.unregisterReceiver(it) }
-        } catch (_: Throwable) {}
-        try {
-            audioReceiver?.let { appContext.unregisterReceiver(it) }
-        } catch (_: Throwable) {}
-        usbReceiver = null
-        audioReceiver = null
+        audioTransmitter.release()
+        dispatchUsbClose {
+            try { tiqiaaTransmitter.closeCachedSession() } catch (_: Throwable) {}
+            try { elkSmartTransmitter.closeCachedSession() } catch (_: Throwable) {}
+            try { usbSerialTransmitter.closeCachedSession() } catch (_: Throwable) {}
+        }
+        if (ownsScope) {
+            scope.cancel()
+        }
     }
 }

@@ -205,4 +205,24 @@ class HuaweiIrLearnerTest {
         assertTrue(oem.stopLearningCalled)
     }
 
+    @Test
+    fun timeoutUsesMonotonicClockWithNegativeOriginAndWraparound() = runTest {
+        for (startMs in listOf(-5_000L, Long.MAX_VALUE - 500L)) {
+            var nowMs = startMs
+            val oem = SimulatedHuaweiOemManager().apply {
+                statusSequence = Collections.synchronizedList(mutableListOf(false, false, false))
+            }
+            val learner = HuaweiIrLearner(oem, SimulatedHuaweiOemManager::class.java) {
+                val current = nowMs
+                nowMs += 600L
+                current
+            }
+            val result = learner.startLearning(timeoutSeconds = 1)
+            assertTrue(result.isFailure)
+            assertTrue(result.exceptionOrNull() is org.qinyan.rimoat.hardware.learning.LearningTimeoutException)
+            assertEquals(LearningState.Timeout, learner.state.value)
+            assertTrue(oem.stopLearningCalled)
+        }
+    }
+
 }
