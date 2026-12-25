@@ -124,7 +124,7 @@ data class AcSettings(
                 mode = if (action == AcAction.QUICK_COOL) AcMode.COOL else AcMode.HEAT,
                 windDirection = AcWindDirection.MIDDLE, temperatureDisplay = AcTemperatureDisplay.INDOOR)
             AcAction.QUIET -> copy(quietOn = !quietOn)
-            AcAction.CLEAN -> this
+            AcAction.CLEAN -> return this
         }
         return if (action == AcAction.TIMER) {
             next.copy(powerOn = powerOn)

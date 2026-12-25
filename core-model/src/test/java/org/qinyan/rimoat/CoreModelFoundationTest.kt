@@ -220,4 +220,27 @@ class CoreModelFoundationTest {
             assertThrows(IllegalArgumentException::class.java) { invalid.stateKey(AcAction.TEMP_UP) }
         }
     }
+
+    @Test
+    fun acCleanPreservesPowerAndTimerMetadata() {
+        val offWithTimer = AcSettings(
+            powerOn = false,
+            temperature = 25,
+            timerMinutes = 90,
+            timerSentAtEpochMs = sentAt2200Utc,
+            timerTargetPowerOn = true,
+            timerStateUncertain = false
+        )
+        assertEquals(offWithTimer, offWithTimer.apply(AcAction.CLEAN))
+
+        val onUncertain = AcSettings(
+            powerOn = true,
+            temperature = 24,
+            timerMinutes = 0,
+            timerSentAtEpochMs = 0L,
+            timerTargetPowerOn = false,
+            timerStateUncertain = true
+        )
+        assertEquals(onUncertain, onUncertain.apply(AcAction.CLEAN))
+    }
 }
