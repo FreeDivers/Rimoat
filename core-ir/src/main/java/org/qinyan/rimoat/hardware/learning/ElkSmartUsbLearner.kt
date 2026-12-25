@@ -27,17 +27,36 @@ import java.util.concurrent.atomic.AtomicBoolean
 /**
  * USB Infrared Receiver and Learner backend for ElkSmart USB IR dongles (VID 0x045C).
  */
-class ElkSmartUsbLearner private constructor(
+class ElkSmartUsbLearner internal constructor(
     val device: UsbDevice,
     private val connection: UsbDeviceConnection,
     private val claimedInterface: UsbInterface,
     private val outEndpoint: UsbEndpoint,
-    private val inEndpoint: UsbEndpoint
+    private val inEndpoint: UsbEndpoint,
+    private val clockMs: () -> Long
 ) : IrLearner, AutoCloseable {
+
+    private constructor(
+        device: UsbDevice,
+        connection: UsbDeviceConnection,
+        claimedInterface: UsbInterface,
+        outEndpoint: UsbEndpoint,
+        inEndpoint: UsbEndpoint
+    ) : this(
+        device = device,
+        connection = connection,
+        claimedInterface = claimedInterface,
+        outEndpoint = outEndpoint,
+        inEndpoint = inEndpoint,
+        clockMs = ::monotonicMillis
+    )
 
     companion object {
         private const val TAG = "ElkSmartUsbLearner"
         private const val AUTHORIZE_RETRY_COUNT = 3
+        private val MONOTONIC_ORIGIN_NANOS = System.nanoTime()
+
+        private fun monotonicMillis(): Long = (System.nanoTime() - MONOTONIC_ORIGIN_NANOS) / 1_000_000L
 
         /** Called on Dispatchers.IO while the learning session owns USB access. */
         suspend fun open(usb: UsbManager, device: UsbDevice): ElkSmartUsbLearner? {
@@ -64,7 +83,7 @@ class ElkSmartUsbLearner private constructor(
                                 learner.flushInput(250)
                                 // Learning uses the FC response prefix, independent of transmit encoding subtype.
                                 if (!learner.sendControl(ElkSmartProtocol.AUTHORIZE) ||
-                                    !learner.awaitAuthorizationResponse(System.currentTimeMillis() + 500L)
+                                    !learner.awaitAuthorizationResponse(learner.clockMs() + 500L)
                                 ) continue
                             } catch (_: IOException) {
                                 continue
@@ -109,7 +128,7 @@ class ElkSmartUsbLearner private constructor(
         val totalSec = timeoutSeconds.coerceAtLeast(1)
         _state.value = LearningState.Listening(remainingSeconds = totalSec, totalSeconds = totalSec)
 
-        val deadline = System.currentTimeMillis() + totalSec * 1000L
+        val deadline = clockMs() + totalSec * 1000L
 
         try {
             // Complete the opening FC exchange with FA once; later learning attempts need a fresh exchange.
@@ -153,9 +172,12 @@ class ElkSmartUsbLearner private constructor(
             var lastRemaining = totalSec
             val buf = ByteArray(4096)
 
-            while (!cancelled.get() && !closed.get() && System.currentTimeMillis() < deadline) {
+            while (!cancelled.get() && !closed.get()) {
+                val nowMs = clockMs()
+                val remainingMs = deadline - nowMs
+                if (remainingMs <= 0L) break
                 currentCoroutineContext().ensureActive()
-                val currentRemaining = ((deadline - System.currentTimeMillis() + 999) / 1000).toInt().coerceAtLeast(0)
+                val currentRemaining = ((remainingMs + 999L) / 1000L).toInt().coerceAtLeast(0)
                 if (currentRemaining != lastRemaining) {
                     lastRemaining = currentRemaining
                     _state.value = LearningState.Listening(remainingSeconds = currentRemaining, totalSeconds = totalSec)
@@ -203,7 +225,7 @@ class ElkSmartUsbLearner private constructor(
 
     private suspend fun authorize(sessionDeadline: Long): Boolean {
         repeat(AUTHORIZE_RETRY_COUNT) { attempt ->
-            if (cancelled.get() || closed.get() || System.currentTimeMillis() >= sessionDeadline) return false
+            if (cancelled.get() || closed.get() || (sessionDeadline - clockMs()) <= 0L) return false
             if (!sendControl(ElkSmartProtocol.AUTHORIZE)) return false
             if (awaitAuthorizationResponse(sessionDeadline)) {
                 Log.i(TAG, "ElkSmart authorized on attempt ${attempt + 1}")
@@ -219,8 +241,10 @@ class ElkSmartUsbLearner private constructor(
         // Accumulate the complete response header across reads; discard USB packet padding.
         val response = ByteArray(6)
         var received = 0
-        val attemptDeadline = minOf(sessionDeadline, System.currentTimeMillis() + 500L)
-        while (!cancelled.get() && !closed.get() && System.currentTimeMillis() < attemptDeadline) {
+        val startMs = clockMs()
+        val remainingSessionMs = (sessionDeadline - startMs).coerceAtLeast(0L)
+        val attemptDeadline = startMs + minOf(remainingSessionMs, 500L)
+        while (!cancelled.get() && !closed.get() && (attemptDeadline - clockMs()) > 0L) {
             currentCoroutineContext().ensureActive()
             val rc = connection.bulkTransfer(inEndpoint, buf, buf.size, 100)
             yield()
@@ -239,8 +263,8 @@ class ElkSmartUsbLearner private constructor(
 
     private suspend fun flushInput(timeoutMs: Long) {
         val buf = ByteArray(maxOf(inEndpoint.maxPacketSize, 64))
-        val deadline = System.currentTimeMillis() + timeoutMs
-        while (!cancelled.get() && !closed.get() && System.currentTimeMillis() < deadline) {
+        val deadline = clockMs() + timeoutMs
+        while (!cancelled.get() && !closed.get() && (deadline - clockMs()) > 0L) {
             currentCoroutineContext().ensureActive()
             val rc = connection.bulkTransfer(inEndpoint, buf, buf.size, 20)
             if (rc <= 0) break
@@ -268,7 +292,7 @@ class ElkSmartUsbLearner private constructor(
         }
 
         val buf = ByteArray(4096)
-        while (payload.size < expected && !cancelled.get() && !closed.get() && System.currentTimeMillis() < deadline) {
+        while (payload.size < expected && !cancelled.get() && !closed.get() && (deadline - clockMs()) > 0L) {
             currentCoroutineContext().ensureActive()
             val rc = connection.bulkTransfer(inEndpoint, buf, buf.size, 200)
             if (rc > 0) {

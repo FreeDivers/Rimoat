@@ -249,4 +249,53 @@ class IrLearnerManagerTest {
         // Must complete without throwing exceptions
         println("[Empirical] HardwareEnvironment.isEmulator() in test: $isEmu")
     }
+
+    @Test
+    fun unregisterReceiverCancelsSelfOwnedScopeAndClosesUsbLearnerOffCallerThread() = runBlocking {
+        val manager = IrLearnerManager()
+        val scope = IrLearnerManager::class.java.getDeclaredField("scope").run {
+            isAccessible = true
+            get(manager) as CoroutineScope
+        }
+        val closedLatch = java.util.concurrent.CountDownLatch(1)
+        val closeThread = java.util.concurrent.atomic.AtomicReference<Thread?>()
+        val closeableLearner = object : IrLearner, AutoCloseable {
+            override val type = LearnerType.USB_TIQIAA
+            override val isAvailable: StateFlow<Boolean> = MutableStateFlow(true)
+            override val state: StateFlow<LearningState> = MutableStateFlow(LearningState.Idle)
+            override suspend fun startLearning(timeoutSeconds: Int) =
+                Result.failure<IrSignal.Raw>(UnsupportedOperationException("unused"))
+            override fun cancel() {}
+            override fun close() {
+                closeThread.set(Thread.currentThread())
+                closedLatch.countDown()
+            }
+        }
+        @Suppress("UNCHECKED_CAST")
+        val usbFlow = IrLearnerManager::class.java.getDeclaredField("_usbLearner").run {
+            isAccessible = true
+            get(manager) as MutableStateFlow<IrLearner?>
+        }
+        usbFlow.value = closeableLearner
+
+        val callerThread = Thread.currentThread()
+        manager.unregisterReceiver()
+
+        assertFalse("Self-owned scope must be cancelled on unregisterReceiver", scope.isActive)
+        assertEquals(null, usbFlow.value)
+        assertTrue("USB learner must be closed asynchronously", closedLatch.await(3, java.util.concurrent.TimeUnit.SECONDS))
+        assertTrue("USB learner close must run off caller thread", closeThread.get() !== callerThread)
+    }
+
+    @Test
+    fun unregisterReceiverLeavesExternalScopeActive() = runBlocking {
+        val externalScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val manager = IrLearnerManager(context = null, scope = externalScope)
+        try {
+            manager.unregisterReceiver()
+            assertTrue("External scope must not be cancelled by unregisterReceiver", externalScope.isActive)
+        } finally {
+            externalScope.cancel()
+        }
+    }
 }

@@ -22,14 +22,24 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 class HuaweiIrLearner internal constructor(
     private val manager: Any,
-    private val clazz: Class<*>
+    private val clazz: Class<*>,
+    private val clockMs: () -> Long
 ) : IrLearner {
+
+    internal constructor(manager: Any, clazz: Class<*>) : this(
+        manager = manager,
+        clazz = clazz,
+        clockMs = ::monotonicMillis
+    )
 
     companion object {
         private const val TAG = "HuaweiIrLearner"
         private const val CLASS_NAME = "android.irself.IrSelfLearningManager"
         private const val POLL_INTERVAL_MS = 500L
         private const val MIN_PULSES = 6
+        private val MONOTONIC_ORIGIN_NANOS = System.nanoTime()
+
+        private fun monotonicMillis(): Long = (System.nanoTime() - MONOTONIC_ORIGIN_NANOS) / 1_000_000L
 
         private fun logW(tag: String, msg: String) {
             try { Log.w(tag, msg) } catch (_: Throwable) {}
@@ -171,12 +181,15 @@ class HuaweiIrLearner internal constructor(
             return@withContext Result.failure(IllegalStateException(AppStrings.get(R.string.msg_huawei_learn_start_failed)))
         }
 
-        val deadline = System.currentTimeMillis() + totalSec * 1000L
+        val deadline = clockMs() + totalSec * 1000L
         var lastRemaining = totalSec
 
         try {
-            while (!cancelled.get() && System.currentTimeMillis() < deadline) {
-                val currentRemaining = ((deadline - System.currentTimeMillis() + 999) / 1000).toInt().coerceAtLeast(0)
+            while (!cancelled.get()) {
+                val nowMs = clockMs()
+                val remainingMs = deadline - nowMs
+                if (remainingMs <= 0L) break
+                val currentRemaining = ((remainingMs + 999L) / 1000L).toInt().coerceAtLeast(0)
                 if (currentRemaining != lastRemaining) {
                     lastRemaining = currentRemaining
                     _state.value = LearningState.Listening(remainingSeconds = currentRemaining, totalSeconds = totalSec)

@@ -22,6 +22,7 @@ import org.qinyan.rimoat.hardware.serial.SerialIrModule
 import org.qinyan.rimoat.hardware.serial.SerialIrSettings
 import org.qinyan.rimoat.hardware.serial.SerialPortCoordinator
 import org.qinyan.rimoat.hardware.serial.SerialPortOpener
+import org.qinyan.rimoat.hardware.serial.UsbBusyException
 import org.qinyan.rimoat.hardware.serial.UsbUartProtocol
 import org.qinyan.rimoat.i18n.AppStrings
 import org.qinyan.rimoat.i18n.R
@@ -37,7 +38,7 @@ class UsbSerialIrLearner internal constructor(
     private val settings: SerialIrSettings,
     private val port: CloseableSerialPort,
     private val deviceName: String? = null,
-    private val clockMs: () -> Long = System::currentTimeMillis,
+    private val clockMs: () -> Long = ::monotonicMillis,
     private val resetSettleMs: Long = DEFAULT_RESET_SETTLE_MS,
     private val irToyIdleGapMs: Long = DEFAULT_IR_TOY_IDLE_GAP_MS,
     private val ysFrameGapMs: Long = DEFAULT_YS_FRAME_GAP_MS,
@@ -55,6 +56,9 @@ class UsbSerialIrLearner internal constructor(
         private const val DEFAULT_YS_FRAME_GAP_MS = 200L
         private const val DEFAULT_POLL_DELAY_MS = 10L
         private const val MAX_IR_TOY_PULSES = 2_048
+        private val MONOTONIC_ORIGIN_NANOS = System.nanoTime()
+
+        private fun monotonicMillis(): Long = (System.nanoTime() - MONOTONIC_ORIGIN_NANOS) / 1_000_000L
 
         private fun logW(tag: String, message: String) {
             try {
@@ -102,32 +106,63 @@ class UsbSerialIrLearner internal constructor(
     private val _state = MutableStateFlow<LearningState>(LearningState.Idle)
     override val state: StateFlow<LearningState> = _state.asStateFlow()
 
+    private val stateLock = Any()
     private val cancelled = AtomicBoolean(false)
     private val closed = AtomicBoolean(false)
     private val readBuffer = ByteArray(4096)
     private val pendingInput = ArrayDeque<Byte>()
 
-    override suspend fun startLearning(timeoutSeconds: Int): Result<IrSignal.Raw> = withContext(Dispatchers.IO) {
-        if (closed.get() || !_isAvailable.value) {
-            _state.value = LearningState.Error(reason = LearningErrorReason.USB_DISCONNECTED)
-            return@withContext Result.failure(IOException(AppStrings.get(R.string.msg_usb_disconnected)))
+    private fun updateListeningState(remainingSeconds: Int, totalSeconds: Int) {
+        synchronized(stateLock) {
+            if (!cancelled.get() && !closed.get()) {
+                _state.value = LearningState.Listening(
+                    remainingSeconds = remainingSeconds,
+                    totalSeconds = totalSeconds
+                )
+            }
         }
-        if (!settings.module.supportsLearning) {
-            _state.value = LearningState.Error(reason = LearningErrorReason.USB_LEARNING_FAILED)
-            return@withContext Result.failure(IllegalStateException(AppStrings.get(R.string.msg_configure_serial_first)))
-        }
+    }
 
-        cancelled.set(false)
-        pendingInput.clear()
+    private fun finishCaptured(signal: IrSignal.Raw): Result<IrSignal.Raw> = synchronized(stateLock) {
+        when {
+            closed.get() || !_isAvailable.value -> {
+                _state.value = LearningState.Error(reason = LearningErrorReason.USB_DISCONNECTED)
+                Result.failure(IOException(AppStrings.get(R.string.msg_usb_disconnected)))
+            }
+            cancelled.get() -> {
+                _state.value = LearningState.Idle
+                Result.failure(Exception("IR learning cancelled by user"))
+            }
+            else -> {
+                _state.value = LearningState.Captured(signal)
+                Result.success(signal)
+            }
+        }
+    }
+
+    override suspend fun startLearning(timeoutSeconds: Int): Result<IrSignal.Raw> = withContext(Dispatchers.IO) {
         val totalSec = timeoutSeconds.coerceAtLeast(1)
-        _state.value = LearningState.Listening(remainingSeconds = totalSec, totalSeconds = totalSec)
+        synchronized(stateLock) {
+            if (closed.get() || !_isAvailable.value) {
+                _state.value = LearningState.Error(reason = LearningErrorReason.USB_DISCONNECTED)
+                return@withContext Result.failure(IOException(AppStrings.get(R.string.msg_usb_disconnected)))
+            }
+            if (!settings.module.supportsLearning) {
+                _state.value = LearningState.Error(reason = LearningErrorReason.USB_LEARNING_FAILED)
+                return@withContext Result.failure(IllegalStateException(AppStrings.get(R.string.msg_configure_serial_first)))
+            }
+
+            cancelled.set(false)
+            pendingInput.clear()
+            _state.value = LearningState.Listening(remainingSeconds = totalSec, totalSeconds = totalSec)
+        }
 
         try {
             SerialPortCoordinator.withLearningLock(deviceName) {
                 when (settings.module) {
                     SerialIrModule.IR_TOY -> learnIrToy(totalSec)
                     SerialIrModule.YS_IRTM -> learnYsIrtm(totalSec)
-                    SerialIrModule.UNCONFIGURED -> {
+                    SerialIrModule.UNCONFIGURED -> synchronized(stateLock) {
                         _state.value = LearningState.Error(reason = LearningErrorReason.USB_LEARNING_FAILED)
                         Result.failure(IllegalStateException(AppStrings.get(R.string.msg_configure_serial_first)))
                     }
@@ -136,22 +171,24 @@ class UsbSerialIrLearner internal constructor(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            when {
-                closed.get() || !_isAvailable.value -> {
-                    _state.value = LearningState.Error(reason = LearningErrorReason.USB_DISCONNECTED, cause = e)
-                    Result.failure(IOException(AppStrings.get(R.string.msg_usb_disconnected), e))
-                }
-                cancelled.get() -> {
-                    _state.value = LearningState.Idle
-                    Result.failure(Exception("IR learning cancelled by user", e))
-                }
-                e is IllegalStateException && e.message == AppStrings.get(R.string.msg_usb_busy) -> {
-                    _state.value = LearningState.Error(reason = LearningErrorReason.USB_BUSY, cause = e)
-                    Result.failure(e)
-                }
-                else -> {
-                    _state.value = LearningState.Error(reason = LearningErrorReason.USB_LEARNING_FAILED, cause = e)
-                    Result.failure(e)
+            synchronized(stateLock) {
+                when {
+                    closed.get() || !_isAvailable.value -> {
+                        _state.value = LearningState.Error(reason = LearningErrorReason.USB_DISCONNECTED, cause = e)
+                        Result.failure(IOException(AppStrings.get(R.string.msg_usb_disconnected), e))
+                    }
+                    cancelled.get() -> {
+                        _state.value = LearningState.Idle
+                        Result.failure(Exception("IR learning cancelled by user", e))
+                    }
+                    e is UsbBusyException -> {
+                        _state.value = LearningState.Error(reason = LearningErrorReason.USB_BUSY, cause = e)
+                        Result.failure(e)
+                    }
+                    else -> {
+                        _state.value = LearningState.Error(reason = LearningErrorReason.USB_LEARNING_FAILED, cause = e)
+                        Result.failure(e)
+                    }
                 }
             }
         }
@@ -163,36 +200,37 @@ class UsbSerialIrLearner internal constructor(
             enterIrToySamplingMode { resetOnExit = true }
 
             val pulses = ArrayList<Int>(128)
-            var lastPulseByteAtMs = 0L
+            var lastPulseByteAtMs: Long? = null
             val deadline = clockMs() + totalSec * 1000L
             var lastRemaining = totalSec
 
-            while (!cancelled.get() && !closed.get() && clockMs() < deadline) {
+            while (!cancelled.get() && !closed.get()) {
+                val nowMs = clockMs()
+                val remainingMs = deadline - nowMs
+                if (remainingMs <= 0L) break
                 currentCoroutineContext().ensureActive()
-                val currentRemaining = ((deadline - clockMs() + 999L) / 1000L).toInt().coerceAtLeast(0)
+                val currentRemaining = ((remainingMs + 999L) / 1000L).toInt().coerceAtLeast(0)
                 if (currentRemaining != lastRemaining) {
                     lastRemaining = currentRemaining
-                    _state.value = LearningState.Listening(remainingSeconds = currentRemaining, totalSeconds = totalSec)
+                    updateListeningState(remainingSeconds = currentRemaining, totalSeconds = totalSec)
                 }
 
                 val decoded = consumeIrToyPendingPairs(pulses) { lastPulseByteAtMs = it }
                 if (decoded != null) {
-                    _state.value = LearningState.Captured(decoded)
-                    return Result.success(decoded)
+                    return finishCaptured(decoded)
                 }
 
                 if (shouldFinalizeIrToyOnIdle(pulses, lastPulseByteAtMs)) {
                     val captured = finalizeIrToyPulses(pulses)
                     if (captured != null) {
-                        _state.value = LearningState.Captured(captured)
-                        return Result.success(captured)
+                        return finishCaptured(captured)
                     }
                     pulses.clear()
-                    lastPulseByteAtMs = 0L
+                    lastPulseByteAtMs = null
                 }
 
-                val remainingMs = (deadline - clockMs()).coerceAtLeast(1L)
-                val count = port.io.read(readBuffer, minOf(remainingMs, READ_SLICE_TIMEOUT_MS).toInt())
+                val readRemainingMs = (deadline - clockMs()).coerceAtLeast(1L)
+                val count = port.io.read(readBuffer, minOf(readRemainingMs, READ_SLICE_TIMEOUT_MS).toInt())
                 if (count < 0 || count > readBuffer.size) {
                     throw IOException(AppStrings.get(R.string.msg_serial_read_failed))
                 }
@@ -205,11 +243,10 @@ class UsbSerialIrLearner internal constructor(
                     if (shouldFinalizeIrToyOnIdle(pulses, lastPulseByteAtMs)) {
                         val captured = finalizeIrToyPulses(pulses)
                         if (captured != null) {
-                            _state.value = LearningState.Captured(captured)
-                            return Result.success(captured)
+                            return finishCaptured(captured)
                         }
                         pulses.clear()
-                        lastPulseByteAtMs = 0L
+                        lastPulseByteAtMs = null
                     }
                     if (pollDelayMs > 0L) delay(pollDelayMs)
                 }
@@ -247,7 +284,7 @@ class UsbSerialIrLearner internal constructor(
 
     private fun consumeIrToyPendingPairs(
         pulses: MutableList<Int>,
-        updateLastPulseByteAtMs: (Long) -> Unit
+        updateLastPulseByteAtMs: (Long?) -> Unit
     ): IrSignal.Raw? {
         while (pendingInput.size >= 2) {
             val hi = pendingInput.removeFirst().toInt() and 0xFF
@@ -257,13 +294,13 @@ class UsbSerialIrLearner internal constructor(
                 val captured = finalizeIrToyPulses(pulses)
                 if (captured != null) return captured
                 pulses.clear()
-                updateLastPulseByteAtMs(0L)
+                updateLastPulseByteAtMs(null)
                 continue
             }
             if (ticks == 0) {
                 if (pulses.isNotEmpty()) {
                     pulses.clear()
-                    updateLastPulseByteAtMs(0L)
+                    updateLastPulseByteAtMs(null)
                 }
                 continue
             }
@@ -271,7 +308,7 @@ class UsbSerialIrLearner internal constructor(
                 val captured = finalizeIrToyPulses(pulses)
                 if (captured != null) return captured
                 pulses.clear()
-                updateLastPulseByteAtMs(0L)
+                updateLastPulseByteAtMs(null)
             }
             pulses.add(IrToyProtocol.ticksToMicros(ticks))
             updateLastPulseByteAtMs(clockMs())
@@ -279,10 +316,10 @@ class UsbSerialIrLearner internal constructor(
         return null
     }
 
-    private fun shouldFinalizeIrToyOnIdle(pulses: List<Int>, lastPulseByteAtMs: Long): Boolean =
+    private fun shouldFinalizeIrToyOnIdle(pulses: List<Int>, lastPulseByteAtMs: Long?): Boolean =
         pendingInput.isEmpty() &&
             pulses.size >= IrSignalSanitizer.MIN_PULSE_COUNT &&
-            lastPulseByteAtMs > 0L &&
+            lastPulseByteAtMs != null &&
             (clockMs() - lastPulseByteAtMs) >= irToyIdleGapMs
 
     private fun finalizeIrToyPulses(pulses: List<Int>): IrSignal.Raw? {
@@ -297,29 +334,33 @@ class UsbSerialIrLearner internal constructor(
     private suspend fun learnYsIrtm(totalSec: Int): Result<IrSignal.Raw> {
         drainInput()
 
-        var lastByteAtMs = 0L
+        var lastByteAtMs: Long? = null
         val deadline = clockMs() + totalSec * 1000L
         var lastRemaining = totalSec
 
-        while (!cancelled.get() && !closed.get() && clockMs() < deadline) {
+        while (!cancelled.get() && !closed.get()) {
+            val nowMs = clockMs()
+            val remainingMs = deadline - nowMs
+            if (remainingMs <= 0L) break
             currentCoroutineContext().ensureActive()
-            val currentRemaining = ((deadline - clockMs() + 999L) / 1000L).toInt().coerceAtLeast(0)
+            val currentRemaining = ((remainingMs + 999L) / 1000L).toInt().coerceAtLeast(0)
             if (currentRemaining != lastRemaining) {
                 lastRemaining = currentRemaining
-                _state.value = LearningState.Listening(remainingSeconds = currentRemaining, totalSeconds = totalSec)
+                updateListeningState(remainingSeconds = currentRemaining, totalSeconds = totalSec)
             }
 
-            val remainingMs = (deadline - clockMs()).coerceAtLeast(1L)
-            val count = port.io.read(readBuffer, minOf(remainingMs, READ_SLICE_TIMEOUT_MS).toInt())
+            val readRemainingMs = (deadline - clockMs()).coerceAtLeast(1L)
+            val count = port.io.read(readBuffer, minOf(readRemainingMs, READ_SLICE_TIMEOUT_MS).toInt())
             if (count < 0 || count > readBuffer.size) {
                 throw IOException(AppStrings.get(R.string.msg_serial_read_failed))
             }
             if (count > 0) {
-                val now = clockMs()
-                if (pendingInput.isNotEmpty() && lastByteAtMs > 0L && (now - lastByteAtMs) >= ysFrameGapMs) {
+                val readAtMs = clockMs()
+                val previousByteAtMs = lastByteAtMs
+                if (pendingInput.isNotEmpty() && previousByteAtMs != null && (readAtMs - previousByteAtMs) >= ysFrameGapMs) {
                     pendingInput.clear()
                 }
-                lastByteAtMs = now
+                lastByteAtMs = readAtMs
                 for (i in 0 until count) {
                     pendingInput.addLast(readBuffer[i])
                 }
@@ -334,12 +375,12 @@ class UsbSerialIrLearner internal constructor(
                         captureSource = CaptureSource.HARDWARE
                     ).getOrNull()
                     if (signal != null) {
-                        _state.value = LearningState.Captured(signal)
-                        return Result.success(signal)
+                        return finishCaptured(signal)
                     }
                 }
             } else {
-                if (pendingInput.isNotEmpty() && lastByteAtMs > 0L && (clockMs() - lastByteAtMs) >= ysFrameGapMs) {
+                val previousByteAtMs = lastByteAtMs
+                if (pendingInput.isNotEmpty() && previousByteAtMs != null && (clockMs() - previousByteAtMs) >= ysFrameGapMs) {
                     pendingInput.clear()
                 }
                 if (pollDelayMs > 0L) delay(pollDelayMs)
@@ -350,17 +391,17 @@ class UsbSerialIrLearner internal constructor(
         return finishWithoutCapture(totalSec)
     }
 
-    private fun finishWithoutCapture(totalSec: Int): Result<IrSignal.Raw> {
+    private fun finishWithoutCapture(totalSec: Int): Result<IrSignal.Raw> = synchronized(stateLock) {
         if (closed.get() || !_isAvailable.value) {
             _state.value = LearningState.Error(reason = LearningErrorReason.USB_DISCONNECTED)
-            return Result.failure(IOException(AppStrings.get(R.string.msg_usb_disconnected)))
+            return@synchronized Result.failure(IOException(AppStrings.get(R.string.msg_usb_disconnected)))
         }
         if (cancelled.get()) {
             _state.value = LearningState.Idle
-            return Result.failure(Exception("IR learning cancelled by user"))
+            return@synchronized Result.failure(Exception("IR learning cancelled by user"))
         }
         _state.value = LearningState.Timeout
-        return Result.failure(LearningTimeoutException("IR learning timed out after $totalSec seconds"))
+        Result.failure(LearningTimeoutException("IR learning timed out after $totalSec seconds"))
     }
 
     private suspend fun drainInput() {
@@ -380,14 +421,15 @@ class UsbSerialIrLearner internal constructor(
         val result = ByteArray(size)
         var offset = 0
         val deadline = clockMs() + timeoutMs
-        while (offset < size && !cancelled.get() && !closed.get() && clockMs() < deadline) {
+        while (offset < size && !cancelled.get() && !closed.get()) {
+            val remainingMs = deadline - clockMs()
+            if (remainingMs <= 0L) break
             currentCoroutineContext().ensureActive()
             while (pendingInput.isNotEmpty() && offset < size) {
                 result[offset++] = pendingInput.removeFirst()
             }
             if (offset == size) break
-            val remainingMs = (deadline - clockMs()).coerceAtLeast(1L)
-            val count = port.io.read(readBuffer, minOf(remainingMs, READ_SLICE_TIMEOUT_MS).toInt())
+            val count = port.io.read(readBuffer, minOf(remainingMs.coerceAtLeast(1L), READ_SLICE_TIMEOUT_MS).toInt())
             if (count < 0 || count > readBuffer.size) {
                 throw IOException(AppStrings.get(R.string.msg_serial_read_failed))
             }
@@ -406,13 +448,18 @@ class UsbSerialIrLearner internal constructor(
     }
 
     override fun cancel() {
-        cancelled.set(true)
-        if (!closed.get()) _state.value = LearningState.Idle
+        synchronized(stateLock) {
+            cancelled.set(true)
+            if (!closed.get()) _state.value = LearningState.Idle
+        }
     }
 
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
         _isAvailable.value = false
+        synchronized(stateLock) {
+            // Serialize state transitions against finishCaptured/cancel without holding lock during I/O.
+        }
         port.closeQuietly()
     }
 }

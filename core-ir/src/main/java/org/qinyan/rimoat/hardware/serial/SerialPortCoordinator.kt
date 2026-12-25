@@ -82,6 +82,11 @@ internal fun interface SerialPortOpener {
     }
 }
 
+/** Typed error thrown when another USB serial IR learning session already holds the port lock. */
+internal class UsbBusyException(
+    message: String = AppStrings.get(R.string.msg_usb_busy)
+) : IllegalStateException(message)
+
 /**
  * Coordinates port-level mutual exclusion and settings change notifications between
  * [UsbSerialTransmitter] and USB serial IR learning sessions.
@@ -149,7 +154,7 @@ internal object SerialPortCoordinator {
 
     suspend fun <T> withLearningLock(deviceName: String? = null, block: suspend () -> T): T {
         if (!learningActive.compareAndSet(false, true)) {
-            throw IllegalStateException(AppStrings.get(R.string.msg_usb_busy))
+            throw UsbBusyException()
         }
         UsbSessionAccess.releaseTransmitSessions(deviceName)
         var locked = false

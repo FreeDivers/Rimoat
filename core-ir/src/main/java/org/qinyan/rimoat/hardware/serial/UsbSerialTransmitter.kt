@@ -123,8 +123,9 @@ class UsbSerialTransmitter internal constructor(
             val driver = UsbUartProtocol.probe(device) ?: return@mapNotNull null
             val granted = usbManager?.hasPermission(device) == true
             val serial = if (granted) runCatching { device.serialNumber }.getOrNull() else null
+            val productName = runCatching { device.productName?.trim()?.takeIf { it.isNotEmpty() } }.getOrNull()
             SerialDeviceOption(device.deviceName,
-                "${device.productName ?: driver.javaClass.simpleName} (${device.vendorId.toString(16).padStart(4, '0')}:${device.productId.toString(16).padStart(4, '0')})",
+                "${productName ?: driver.javaClass.simpleName} (${device.vendorId.toString(16).padStart(4, '0')}:${device.productId.toString(16).padStart(4, '0')})",
                 device.vendorId, device.productId, driver.ports.size, granted, serial)
         }.sortedBy { it.deviceName }
     )

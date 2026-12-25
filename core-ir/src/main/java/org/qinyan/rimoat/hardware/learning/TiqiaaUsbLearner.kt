@@ -27,16 +27,35 @@ import java.util.concurrent.atomic.AtomicBoolean
 /**
  * USB infrared receiver and learner backend for compatible CP210x-based dongles.
  */
-class TiqiaaUsbLearner private constructor(
+class TiqiaaUsbLearner internal constructor(
     val device: UsbDevice,
     private val connection: UsbDeviceConnection,
     private val claimedInterface: UsbInterface,
     private val outEndpoint: UsbEndpoint,
-    private val inEndpoint: UsbEndpoint
+    private val inEndpoint: UsbEndpoint,
+    private val clockMs: () -> Long
 ) : IrLearner, AutoCloseable {
+
+    private constructor(
+        device: UsbDevice,
+        connection: UsbDeviceConnection,
+        claimedInterface: UsbInterface,
+        outEndpoint: UsbEndpoint,
+        inEndpoint: UsbEndpoint
+    ) : this(
+        device = device,
+        connection = connection,
+        claimedInterface = claimedInterface,
+        outEndpoint = outEndpoint,
+        inEndpoint = inEndpoint,
+        clockMs = ::monotonicMillis
+    )
 
     companion object {
         private const val TAG = "TiqiaaUsbLearner"
+        private val MONOTONIC_ORIGIN_NANOS = System.nanoTime()
+
+        private fun monotonicMillis(): Long = (System.nanoTime() - MONOTONIC_ORIGIN_NANOS) / 1_000_000L
 
         fun open(usb: UsbManager, device: UsbDevice): TiqiaaUsbLearner? {
             if (!UsbDeviceFilter.isTiqiaa(device)) return null
@@ -134,12 +153,15 @@ class TiqiaaUsbLearner private constructor(
 
             val assembler = TiqiaaProtocol.InboundPacketAssembler()
             val readBuf = ByteArray(64)
-            val deadline = System.currentTimeMillis() + totalSec * 1000L
+            val deadline = clockMs() + totalSec * 1000L
             var lastRemaining = totalSec
 
-            while (!cancelled.get() && !closed.get() && System.currentTimeMillis() < deadline) {
+            while (!cancelled.get() && !closed.get()) {
+                val nowMs = clockMs()
+                val remainingMs = deadline - nowMs
+                if (remainingMs <= 0L) break
                 currentCoroutineContext().ensureActive()
-                val currentRemaining = ((deadline - System.currentTimeMillis() + 999) / 1000).toInt().coerceAtLeast(0)
+                val currentRemaining = ((remainingMs + 999L) / 1000L).toInt().coerceAtLeast(0)
                 if (currentRemaining != lastRemaining) {
                     lastRemaining = currentRemaining
                     _state.value = LearningState.Listening(remainingSeconds = currentRemaining, totalSeconds = totalSec)
