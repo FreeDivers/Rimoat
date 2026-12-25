@@ -339,6 +339,5 @@ object AcProtocolEngine {
         return byLength
     }
 
-    private fun rawEquals(a: IrSignal.Raw, b: IrSignal.Raw): Boolean =
-        a.frequencyHz == b.frequencyHz && a.patternMicros.contentEquals(b.patternMicros)
+    private fun rawEquals(a: IrSignal.Raw, b: IrSignal.Raw): Boolean = a == b
 }

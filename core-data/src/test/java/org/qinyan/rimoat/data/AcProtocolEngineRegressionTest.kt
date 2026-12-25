@@ -491,13 +491,13 @@ class AcProtocolEngineRegressionTest {
             assertTrue("Expected P$samplePid in jittered matches: $jitterMatches", jitterMatches.any { it.first == samplePid && it.second >= 0.85f })
         }
 
-        // 3. Defensive cloning of cached frames.
+        // 3. Immutability of cached frames.
         val first = store.encode(670, AcSettings(), AcAction.TEMP_UP)
         val savedLead = first[0].patternMicros[0]
         first[0].patternMicros[0] = 88_888
         val second = store.encode(670, AcSettings(), AcAction.TEMP_UP)
+        assertEquals(savedLead, first[0].patternMicros[0])
         assertEquals(savedLead, second[0].patternMicros[0])
-        assertNotEquals(first[0].patternMicros[0], second[0].patternMicros[0])
 
         // 4. Stale disk ac_states_v2.db + sidecars + prefs cleanup without recreating any SQLite file.
         val legacyDb = app.getDatabasePath(AcSignalStore.DB_FILE_NAME)

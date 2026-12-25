@@ -134,12 +134,12 @@ class AcSignalStoreTest {
         val hSwingFrame = store.encode(swingAndExtendedProtocol, hSwingState, AcAction.HORIZONTAL_SWING).single()
         assertFalse(baseFrame.patternMicros.contentEquals(hSwingFrame.patternMicros))
 
-        // Defensive cache cloning protects cached waveform arrays from caller mutation.
+        // Immutability protects cached waveform arrays from caller mutation.
         val first = store.encode(protocolId, sampleSettings, AcAction.FAN)
         val lead = first[0].patternMicros[0]
         first[0].patternMicros[0] = 55_555
         val second = store.encode(protocolId, sampleSettings, AcAction.FAN)
+        assertEquals(lead, first[0].patternMicros[0])
         assertEquals(lead, second[0].patternMicros[0])
-        assertNotEquals(first[0].patternMicros[0], second[0].patternMicros[0])
     }
 }

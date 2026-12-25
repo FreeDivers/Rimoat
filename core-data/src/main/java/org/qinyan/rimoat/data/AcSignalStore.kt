@@ -117,8 +117,7 @@ class AcSignalStore(
     private val encodedFramesCache = lruMap<FrameCacheKey, List<IrSignal.Raw>>(64)
     private val temperatureInvariantCache = lruMap<TempInvarianceKey, Boolean>(128)
 
-    private fun cloneFrames(frames: List<IrSignal.Raw>): List<IrSignal.Raw> =
-        frames.map { IrSignal.Raw(it.frequencyHz, it.patternMicros.clone()) }
+    private fun cloneFrames(frames: List<IrSignal.Raw>): List<IrSignal.Raw> = frames.toList()
 
     private fun availableActionsSync(protocol: Int): Set<AcAction> {
         synchronized(availableActionsCache) {

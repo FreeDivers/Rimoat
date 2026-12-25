@@ -382,8 +382,8 @@ class Protocol670PilotEncoderTest {
         val originalLead = firstEncode[0].patternMicros[0]
         firstEncode[0].patternMicros[0] = 77_777
         val secondEncode = store.encode(protocol, settings, AcAction.TEMP_UP)
+        assertEquals(originalLead, firstEncode[0].patternMicros[0])
         assertEquals(originalLead, secondEncode[0].patternMicros[0])
-        assertNotEquals(firstEncode[0].patternMicros[0], secondEncode[0].patternMicros[0])
 
         val greeProtocol = 184
         assertEquals(greeProtocol, store.protocolFor("R_air_25_1"))

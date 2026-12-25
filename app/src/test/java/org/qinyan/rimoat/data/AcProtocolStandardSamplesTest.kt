@@ -473,13 +473,13 @@ class AcProtocolStandardSamplesTest {
         assertEquals(1, nativeBytes[16].toInt())
         assertEquals(0, nativeBytes[19].toInt())
 
-        // 4. Defensive cloning of cached frames returned by AcSignalStore.encode.
+        // 4. Immutability of cached frames returned by AcSignalStore.encode.
         val firstEncode = store.encode(protocol, AcSettings(), AcAction.TEMP_UP)
         val originalLeadPulse = firstEncode[0].patternMicros[0]
         firstEncode[0].patternMicros[0] = 99_999
         val secondEncode = store.encode(protocol, AcSettings(), AcAction.TEMP_UP)
+        assertEquals(originalLeadPulse, firstEncode[0].patternMicros[0])
         assertEquals(originalLeadPulse, secondEncode[0].patternMicros[0])
-        assertNotEquals(firstEncode[0].patternMicros[0], secondEncode[0].patternMicros[0])
 
         // 5. Framing and checksum invariants across all 7,200 declared basic states of Protocol 670.
         var checkedStates = 0

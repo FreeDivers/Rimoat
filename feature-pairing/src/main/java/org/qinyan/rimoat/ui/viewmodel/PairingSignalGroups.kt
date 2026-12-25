@@ -72,9 +72,10 @@ data class AcInitialTrialSignalKey(
             for (signal in signals) {
                 when (signal) {
                     is IrSignal.Raw -> {
-                        if (signal.isDemo || signal.frequencyHz <= 0 || signal.patternMicros.isEmpty()) return null
-                        if (!signal.patternMicros.all { it != 0 && it != Int.MIN_VALUE }) return null
-                        frames += AcInitialTrialFrameKey(signal.frequencyHz, signal.patternMicros.toList())
+                        val pulses = signal.patternMicros
+                        if (signal.isDemo || signal.frequencyHz <= 0 || pulses.isEmpty()) return null
+                        if (!pulses.all { it != 0 && it != Int.MIN_VALUE }) return null
+                        frames += AcInitialTrialFrameKey(signal.frequencyHz, pulses.toList())
                     }
                     is IrSignal.Nec -> {
                         frames += AcInitialTrialFrameKey(

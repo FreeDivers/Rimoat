@@ -2,6 +2,7 @@ package org.qinyan.rimoat
 
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -29,6 +30,7 @@ import org.qinyan.rimoat.data.effectiveApplianceType
 import org.qinyan.rimoat.data.evaluateTimerRecord
 import org.qinyan.rimoat.data.forProtocolEncoding
 import org.qinyan.rimoat.data.resolvePreservedTimerMinutes
+import org.qinyan.rimoat.hardware.CaptureSource
 import org.qinyan.rimoat.hardware.IrSignal
 
 class CoreModelFoundationTest {
@@ -242,5 +244,39 @@ class CoreModelFoundationTest {
             timerStateUncertain = true
         )
         assertEquals(onUncertain, onUncertain.apply(AcAction.CLEAN))
+    }
+
+    @Test
+    fun irSignalRawDefensivelyCopiesPatternAndPreservesJsonContract() {
+        val input = intArrayOf(9000, 4500, 560, 1690)
+        val raw = IrSignal.Raw(frequencyHz = 38000, patternMicros = input, captureSource = CaptureSource.HARDWARE)
+        input[0] = 123
+
+        val read = raw.patternMicros
+        assertArrayEquals(intArrayOf(9000, 4500, 560, 1690), read)
+        read[1] = 456
+        assertArrayEquals(intArrayOf(9000, 4500, 560, 1690), raw.patternMicros)
+
+        val (_, destructured) = raw
+        destructured[2] = 789
+        assertArrayEquals(intArrayOf(9000, 4500, 560, 1690), raw.patternMicros)
+
+        val copyInput = intArrayOf(1000, 2000)
+        val copied = raw.copy(patternMicros = copyInput)
+        copyInput[0] = 9999
+        assertArrayEquals(intArrayOf(1000, 2000), copied.patternMicros)
+        assertEquals(raw, IrSignal.Raw(38000, intArrayOf(9000, 4500, 560, 1690), CaptureSource.HARDWARE))
+        assertEquals(raw.hashCode(), IrSignal.Raw(38000, intArrayOf(9000, 4500, 560, 1690), CaptureSource.HARDWARE).hashCode())
+        assertEquals("IrSignal.Raw(frequency=38000Hz, pulses=4)", raw.toString())
+
+        val encoded = json.encodeToString(IrSignal.Raw.serializer(), raw)
+        assertTrue(encoded.contains("\"frequencyHz\":38000"))
+        assertTrue(encoded.contains("\"patternMicros\":[9000,4500,560,1690]"))
+        assertTrue(encoded.contains("\"captureSource\":\"HARDWARE\""))
+        assertEquals(raw, json.decodeFromString(IrSignal.Raw.serializer(), encoded))
+
+        val minimalJson = Json { ignoreUnknownKeys = true }
+        val decodedDefaults = minimalJson.decodeFromString(IrSignal.Raw.serializer(), """{"patternMicros":[9000,4500]}""")
+        assertEquals(IrSignal.Raw(38000, intArrayOf(9000, 4500), null), decodedDefaults)
     }
 }
