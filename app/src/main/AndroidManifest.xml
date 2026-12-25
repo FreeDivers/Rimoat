@@ -92,11 +92,7 @@
             <intent-filter>
                 <action android:name="org.qinyan.rimoat.USB_PERMISSION" />
                 <action android:name="android.hardware.usb.action.USB_DEVICE_DETACHED" />
-                <action android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED" />
             </intent-filter>
-            <meta-data
-                android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED"
-                android:resource="@xml/device_filter" />
         </receiver>
 
         <!-- Legacy locale-specific widget receivers kept hidden from picker so existing bindings remain active -->

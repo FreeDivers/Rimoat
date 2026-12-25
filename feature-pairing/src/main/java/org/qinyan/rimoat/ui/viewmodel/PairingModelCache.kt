@@ -202,7 +202,7 @@ class PairingModelCache(private val irDbRepository: IrCatalog) {
         val acButtons = buttons.filter { it.isAcInitialTrialPairingKey() }
         if (acButtons.isEmpty()) return emptyMap()
         val initialSettings = try {
-            irDbRepository.initialAcTrialSettings(remote)
+            withContext(Dispatchers.IO) { irDbRepository.initialAcTrialSettings(remote) }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -213,7 +213,9 @@ class PairingModelCache(private val irDbRepository: IrCatalog) {
             currentCoroutineContext().ensureActive()
             val signalKey = if (initialSettings != null) {
                 try {
-                    when (val step = irDbRepository.prepareAcTrialStep(remote, button, initialSettings)) {
+                    when (val step = withContext(Dispatchers.IO) {
+                        irDbRepository.prepareAcTrialStep(remote, button, initialSettings)
+                    }) {
                         is AcTrialStepResult.Ready -> AcInitialTrialSignalKey.fromSignals(step.signals)
                         is AcTrialStepResult.Blocked -> null
                     }
@@ -271,7 +273,7 @@ class PairingModelCache(private val irDbRepository: IrCatalog) {
                     existingLoaded[remote.remoteId]
                 } else {
                     try {
-                        irDbRepository.buildRemoteProfile(remote).buttons
+                        withContext(Dispatchers.IO) { irDbRepository.buildRemoteProfile(remote).buttons }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (_: Exception) {

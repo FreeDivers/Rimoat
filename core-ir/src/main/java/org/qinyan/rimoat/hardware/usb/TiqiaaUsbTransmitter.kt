@@ -146,8 +146,9 @@ class TiqiaaUsbTransmitter internal constructor(
                 TiqiaaProtocolFormatter.buildTransmissionPayload(raw.frequencyHz, raw.patternMicros, 1)
 
                 val deviceKey = UsbDeviceKey.from(device)
+                val versionBeforeOpen = sessionCache.invalidationVersion()
                 val session = sessionCache.borrow(deviceKey) ?: openSession(usb, device, deviceKey).also {
-                    sessionCache.markActive(it)
+                    sessionCache.markActive(it, versionBeforeOpen)
                 }
                 var succeeded = false
                 try {

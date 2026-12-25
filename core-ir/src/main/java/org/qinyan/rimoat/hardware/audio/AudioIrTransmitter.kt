@@ -19,14 +19,15 @@ import org.qinyan.rimoat.hardware.IrTransmitter
 import org.qinyan.rimoat.hardware.TransmitFailureReason
 import org.qinyan.rimoat.hardware.TransmitRouteException
 import org.qinyan.rimoat.hardware.TransmitterType
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Identity is scoped to one uninterrupted connection, even if Android reuses the port ID. */
 class AudioConnection @androidx.annotation.VisibleForTesting constructor(val device: AudioDeviceInfo)
@@ -229,9 +230,17 @@ class AudioIrTransmitter(
 
     private fun acquireTransientExclusiveFocus(
         am: AudioManager,
-        attributes: AudioAttributes
+        attributes: AudioAttributes,
+        onFocusLost: () -> Unit
     ): FocusHandle? {
-        val listener = AudioManager.OnAudioFocusChangeListener {}
+        val listener = AudioManager.OnAudioFocusChangeListener { change ->
+            if (change == AudioManager.AUDIOFOCUS_LOSS ||
+                change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT ||
+                change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK
+            ) {
+                onFocusLost()
+            }
+        }
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
                 .setAudioAttributes(attributes)
@@ -298,12 +307,20 @@ class AudioIrTransmitter(
             .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
             .build()
 
-        val focusHandle = acquireTransientExclusiveFocus(am, attributes)
-            ?: return@withContext Result.failure(IllegalStateException(AppStrings.get(R.string.msg_audio_focus_denied)))
-
         var track: AudioTrack? = null
         val routingLock = Any()
         var monitoring = true
+        val focusLost = CompletableDeferred<Unit>()
+        val focusHandle = acquireTransientExclusiveFocus(am, attributes) {
+            if (focusLost.complete(Unit)) {
+                synchronized(routingLock) {
+                    if (monitoring) {
+                        runCatching { track?.pause(); track?.flush() }
+                    }
+                }
+            }
+        } ?: return@withContext Result.failure(IllegalStateException(AppStrings.get(R.string.msg_audio_focus_denied)))
+
         val listener = AudioRouting.OnRoutingChangedListener { routing ->
             synchronized(routingLock) {
                 // Android may deliver an already queued callback after the track is released.
@@ -315,36 +332,49 @@ class AudioIrTransmitter(
         }
 
         try {
-            track = AudioTrack(
+            val createdTrack = AudioTrack(
                 attributes,
                 format,
                 maxOf(pcm.size * 2, AudioTrack.getMinBufferSize(format.sampleRate, format.channelMask, format.encoding)),
                 AudioTrack.MODE_STREAM,
                 AudioManager.AUDIO_SESSION_ID_GENERATE
             )
-            if (confirmedConnection !== connection || !track.setPreferredDevice(connection.device)) {
+            synchronized(routingLock) { track = createdTrack }
+            if (confirmedConnection !== connection || !createdTrack.setPreferredDevice(connection.device)) {
                 return@withContext rejectRoute(connection)
             }
 
             // Android exposes the actual route only after play(). Start with an empty stream.
-            track.addOnRoutingChangedListener(listener, null)
-            track.play()
+            createdTrack.addOnRoutingChangedListener(listener, null)
+            createdTrack.play()
             refreshState()
-            if (confirmedConnection !== connection || !track.routesTo(connection)) {
+            if (confirmedConnection !== connection || !createdTrack.routesTo(connection)) {
                 return@withContext rejectRoute(connection)
+            }
+            if (focusLost.isCompleted) {
+                Log.w(TAG, "Audio focus lost before IR write; aborting")
+                return@withContext Result.failure(IllegalStateException(AppStrings.get(R.string.msg_audio_focus_denied)))
             }
 
             // Short signals need trailing silence to reach the streaming start threshold.
-            val samples = if (pcm.size < track.bufferSizeInFrames * 2) pcm.copyOf(track.bufferSizeInFrames * 2) else pcm
-            val written = track.write(samples, 0, samples.size)
+            val samples = if (pcm.size < createdTrack.bufferSizeInFrames * 2) pcm.copyOf(createdTrack.bufferSizeInFrames * 2) else pcm
+            val written = createdTrack.write(samples, 0, samples.size)
             if (written != samples.size) {
                 Log.w(TAG, "AudioTrack short write: $written/${samples.size}")
                 return@withContext Result.failure(IllegalStateException(AppStrings.get(R.string.msg_audio_write_incomplete)))
             }
 
-            delay(AudioPcmBuilder.calculatePlaybackDurationMs(samples.size, sampleRate) + 60L)
+            val playbackMs = AudioPcmBuilder.calculatePlaybackDurationMs(samples.size, sampleRate) + 60L
+            val interruptedByFocusLoss = withTimeoutOrNull(playbackMs) {
+                focusLost.await()
+                true
+            } == true
+            if (interruptedByFocusLoss || focusLost.isCompleted) {
+                Log.w(TAG, "Audio focus lost during IR transmit; aborting")
+                return@withContext Result.failure(IllegalStateException(AppStrings.get(R.string.msg_audio_focus_denied)))
+            }
             refreshState()
-            if (confirmedConnection !== connection || !track.routesTo(connection)) return@withContext rejectRoute(connection)
+            if (confirmedConnection !== connection || !createdTrack.routesTo(connection)) return@withContext rejectRoute(connection)
 
             Result.success(Unit)
         } catch (e: kotlinx.coroutines.CancellationException) { throw e }

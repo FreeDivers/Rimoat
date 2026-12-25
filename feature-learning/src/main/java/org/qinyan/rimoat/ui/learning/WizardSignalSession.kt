@@ -29,6 +29,8 @@ internal class WizardSignalSession(
     private val transmitterManager: IrTransmitterManager?
 ) {
     private var activeLearningJob: Job? = null
+    @Volatile
+    private var activeLearnerManager: IrLearnerManager? = null
     private var learningEpoch = 0
     private var keyBeforeLearning: WizardKeyItem? = null
     private var testJob: Job? = null
@@ -63,9 +65,11 @@ internal class WizardSignalSession(
         val epoch = ++learningEpoch
         state.update { current ->
             val updatedKey = currentKey.copy(status = KeyLearnStatus.LEARNING)
-            val newQueue = current.keyQueue.toMutableList()
-            newQueue[current.currentIndex] = updatedKey
-            current.copy(keyQueue = newQueue, errorMessage = null, learningNotice = null)
+            current.copy(
+                keyQueue = current.keyQueue.map { if (it.id == currentKey.id) updatedKey else it },
+                errorMessage = null,
+                learningNotice = null
+            )
         }
 
         fun restoreAfterFailure(error: Throwable) {
@@ -105,6 +109,12 @@ internal class WizardSignalSession(
                     }
                     return@launch
                 }
+                if (epoch != learningEpoch) return@launch
+                activeLearnerManager = lm
+                if (epoch != learningEpoch) {
+                    if (activeLearnerManager === lm) activeLearnerManager = null
+                    return@launch
+                }
                 val result = lm.startLearning(timeoutSeconds = 30)
                 if (epoch != learningEpoch) return@launch
                 result.fold(onSuccess = { rawSignal ->
@@ -138,6 +148,7 @@ internal class WizardSignalSession(
             } finally {
                 if (epoch == learningEpoch) {
                     activeLearningJob = null
+                    activeLearnerManager = null
                     keyBeforeLearning = null
                 }
             }
@@ -161,6 +172,12 @@ internal class WizardSignalSession(
                     }
                     return@launch
                 }
+                if (epoch != learningEpoch) return@launch
+                activeLearnerManager = lm
+                if (epoch != learningEpoch) {
+                    if (activeLearnerManager === lm) activeLearnerManager = null
+                    return@launch
+                }
                 val result = lm.startLearning(timeoutSeconds = timeoutSeconds)
                 if (epoch != learningEpoch) return@launch
                 onResult(result.map { raw -> resolveDualLearnedCapture(raw).primarySignal })
@@ -173,26 +190,39 @@ internal class WizardSignalSession(
             } finally {
                 if (epoch == learningEpoch) {
                     activeLearningJob = null
+                    activeLearnerManager = null
                 }
             }
         }
+    }
+
+    fun cancelOwnedLearning() {
+        learningEpoch++
+        activeLearningJob?.cancel()
+        activeLearningJob = null
+        val ownedLearner = activeLearnerManager
+        activeLearnerManager = null
+        ownedLearner?.cancel()
+        keyBeforeLearning = null
     }
 
     fun cancelCurrentKeyLearning() {
         learningEpoch++
         activeLearningJob?.cancel()
         activeLearningJob = null
-        learnerManager?.cancel()
+        val ownedLearner = activeLearnerManager
+        activeLearnerManager = null
+        ownedLearner?.cancel()
         state.update { current ->
             val key = current.currentKey ?: return@update current
             if (key.status != KeyLearnStatus.LEARNING) return@update current.copy(learningNotice = null)
             val updatedKey = keyBeforeLearning?.takeIf { it.id == key.id }
                 ?: key.copy(status = if (key.capturedSignal == null) KeyLearnStatus.PENDING else KeyLearnStatus.CAPTURED)
-            val newQueue = current.keyQueue.toMutableList()
-            if (current.currentIndex in newQueue.indices) {
-                newQueue[current.currentIndex] = updatedKey
-            }
-            current.copy(keyQueue = newQueue, errorMessage = null, learningNotice = null)
+            current.copy(
+                keyQueue = current.keyQueue.map { if (it.id == key.id) updatedKey else it },
+                errorMessage = null,
+                learningNotice = null
+            )
         }
         keyBeforeLearning = null
     }

@@ -66,6 +66,10 @@ object IrProtocolEncoder {
      * - Command is 8-bit, followed by inverted 8-bit command.
      */
     fun encodeNec(nec: IrSignal.Nec, frequencyHz: Int = DEFAULT_NEC_FREQUENCY_HZ): IrSignal.Raw {
+        requireFrequency(frequencyHz)
+        require(nec.address in 0..0xFFFF) { "NEC address out of range: ${nec.address}" }
+        require(nec.command in 0..0xFF) { "NEC command out of range: ${nec.command}" }
+
         val pattern = ArrayList<Int>(67)
 
         // 1. Leader pulse

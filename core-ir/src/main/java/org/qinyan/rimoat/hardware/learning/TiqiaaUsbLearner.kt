@@ -97,8 +97,8 @@ class TiqiaaUsbLearner internal constructor(
     private var envelopeSeq: Byte = 1
 
     private fun nextSeq(): Byte {
-        seq = ((seq + 1) and 0xFF).toByte()
-        if (seq == 0.toByte()) seq = 1
+        val current = seq.toInt() and 0xFF
+        seq = (if (current < 0x7E) current + 1 else 1).toByte()
         return seq
     }
 
@@ -129,7 +129,8 @@ class TiqiaaUsbLearner internal constructor(
                 return@withContext Result.failure(IOException(AppStrings.get(R.string.msg_tview_stale_data)))
             }
 
-            // 1. Send Mode 2 ('R' = Learn mode)
+            // 1. Send Mode 2 ('R' = Learn mode).
+            // Mode-switch ACK framing is intentionally not enforced until verified against real-device captures.
             val modeCmd = TiqiaaProtocol.buildModeCommand(2, nextSeq())
             val wrappedModeCmd = TiqiaaProtocol.wrapPayload(modeCmd, nextEnvelopeSeq())
             for (chunk in wrappedModeCmd) {

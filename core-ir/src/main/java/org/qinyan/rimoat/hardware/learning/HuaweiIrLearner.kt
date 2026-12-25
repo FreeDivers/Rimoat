@@ -35,6 +35,7 @@ class HuaweiIrLearner internal constructor(
     companion object {
         private const val TAG = "HuaweiIrLearner"
         private const val CLASS_NAME = "android.irself.IrSelfLearningManager"
+        private const val INITIAL_POLL_DELAY_MS = 100L
         private const val POLL_INTERVAL_MS = 500L
         private const val MIN_PULSES = 6
         private val MONOTONIC_ORIGIN_NANOS = System.nanoTime()
@@ -183,6 +184,7 @@ class HuaweiIrLearner internal constructor(
 
         val deadline = clockMs() + totalSec * 1000L
         var lastRemaining = totalSec
+        var firstPoll = true
 
         try {
             while (!cancelled.get()) {
@@ -195,7 +197,8 @@ class HuaweiIrLearner internal constructor(
                     _state.value = LearningState.Listening(remainingSeconds = currentRemaining, totalSeconds = totalSec)
                 }
 
-                delay(POLL_INTERVAL_MS)
+                delay(if (firstPoll) INITIAL_POLL_DELAY_MS else POLL_INTERVAL_MS)
+                firstPoll = false
                 if (cancelled.get()) break
 
                 val ready = try {
@@ -232,6 +235,8 @@ class HuaweiIrLearner internal constructor(
                     val signal = sanitizeResult.getOrThrow()
                     _state.value = LearningState.Captured(signal)
                     return@withContext Result.success(signal)
+                } else {
+                    logW(TAG, "Sanitizing Huawei learned code failed: ${sanitizeResult.exceptionOrNull()?.message}; resuming poll")
                 }
             }
 

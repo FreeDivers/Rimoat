@@ -92,7 +92,7 @@ class PairingTestSession(
 
     fun activeChannelSimulatedSync(): Boolean =
         if (usesDefaultTransmitter) {
-            transmitterManager.transmitterType.value == TransmitterType.MOCK || transmitterManager.forceMockMode.value
+            transmitterManager.currentTransmitterType() == TransmitterType.MOCK || transmitterManager.forceMockMode.value
         } else {
             transmitterManager.forceMockMode.value
         }

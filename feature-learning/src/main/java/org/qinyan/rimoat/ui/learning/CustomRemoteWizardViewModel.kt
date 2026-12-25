@@ -85,7 +85,9 @@ class CustomRemoteWizardViewModel(
     private val signals = WizardSignalSession(viewModelScope, _uiState, learnerManager, transmitterManager)
     val lastTransmitLog = signals.lastTransmitLog
     private var acQuickMatchJob: Job? = null
+    private var acQuickMatchEpoch = 0
     private var catalogFallbackJob: Job? = null
+    private var catalogFallbackEpoch = 0
 
     fun dismissFeedback(log: TransmitLog) = signals.dismissFeedback(log)
 
@@ -205,7 +207,9 @@ class CustomRemoteWizardViewModel(
     fun startAcQuickMatchCapture() {
         val currentQuickMatch = _uiState.value.acQuickMatch ?: return
         if (_uiState.value.isSaving || _uiState.value.isRestoring) return
+        acQuickMatchEpoch++
         acQuickMatchJob?.cancel()
+        acQuickMatchJob = null
         _uiState.update {
             it.copy(acQuickMatch = currentQuickMatch.copy(phase = AcQuickMatchPhase.Listening))
         }
@@ -230,6 +234,7 @@ class CustomRemoteWizardViewModel(
                         val qm = current.acQuickMatch ?: return@update current
                         current.copy(acQuickMatch = qm.copy(phase = AcQuickMatchPhase.Matching))
                     }
+                    val matchEpoch = ++acQuickMatchEpoch
                     acQuickMatchJob = viewModelScope.launch {
                         try {
                             val library = brandLibrary
@@ -249,6 +254,7 @@ class CustomRemoteWizardViewModel(
                                     limit = 5
                                 ).orEmpty()
                             }
+                            if (matchEpoch != acQuickMatchEpoch) return@launch
                             val ordered = rawMatches.sortedWith(
                                 compareByDescending<IrSignalMatchCandidate> { it.acProtocolId != null }
                                     .thenByDescending { it.score }
@@ -269,6 +275,7 @@ class CustomRemoteWizardViewModel(
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Exception) {
+                            if (matchEpoch != acQuickMatchEpoch) return@launch
                             _uiState.update { current ->
                                 val qm = current.acQuickMatch ?: return@update current
                                 current.copy(
@@ -311,6 +318,7 @@ class CustomRemoteWizardViewModel(
     }
 
     fun cancelAcQuickMatchCapture() {
+        acQuickMatchEpoch++
         acQuickMatchJob?.cancel()
         acQuickMatchJob = null
         signals.cancelCurrentKeyLearning()
@@ -354,6 +362,7 @@ class CustomRemoteWizardViewModel(
             )
         }
         acQuickMatchJob?.cancel()
+        val epoch = ++acQuickMatchEpoch
         acQuickMatchJob = viewModelScope.launch {
             try {
                 val (primaryKey, secondaryKey) = library.getTestKeysForRemote(candidate.model.remoteId)
@@ -361,6 +370,7 @@ class CustomRemoteWizardViewModel(
                     ?: throw IllegalStateException("No test key")
                 val testSignals = library.testSignalsFor(candidate.model, testKey)
                 val result = signals.transmitTrialSignals(testSignals)
+                if (epoch != acQuickMatchEpoch) return@launch
                 _uiState.update { state ->
                     val active = state.acQuickMatch ?: return@update state
                     val phase = active.phase as? AcQuickMatchPhase.Matched ?: return@update state
@@ -395,6 +405,7 @@ class CustomRemoteWizardViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                if (epoch != acQuickMatchEpoch) return@launch
                 _uiState.update { state ->
                     val active = state.acQuickMatch ?: return@update state
                     val phase = active.phase as? AcQuickMatchPhase.Matched ?: return@update state
@@ -408,6 +419,15 @@ class CustomRemoteWizardViewModel(
                             )
                         )
                     )
+                }
+            } finally {
+                if (epoch == acQuickMatchEpoch) {
+                    _uiState.update { state ->
+                        val active = state.acQuickMatch ?: return@update state
+                        val phase = active.phase as? AcQuickMatchPhase.Matched ?: return@update state
+                        if (!phase.isTesting) state
+                        else state.copy(acQuickMatch = active.copy(phase = phase.copy(isTesting = false)))
+                    }
                 }
             }
         }
@@ -465,11 +485,22 @@ class CustomRemoteWizardViewModel(
                         } else active
                     )
                 }
+            } finally {
+                _uiState.update { current ->
+                    val active = current.acQuickMatch
+                    val phase = active?.phase as? AcQuickMatchPhase.Matched
+                    val nextQm = if (active != null && phase != null && phase.isAdopting) {
+                        active.copy(phase = phase.copy(isAdopting = false))
+                    } else active
+                    if (!current.isSaving && nextQm === active) current
+                    else current.copy(isSaving = false, acQuickMatch = nextQm)
+                }
             }
         }
     }
 
     fun proceedToAcStaticLearning() {
+        acQuickMatchEpoch++
         acQuickMatchJob?.cancel()
         acQuickMatchJob = null
         signals.cancelCurrentKeyLearning()
@@ -484,6 +515,7 @@ class CustomRemoteWizardViewModel(
     }
 
     fun dismissAcQuickMatch() {
+        acQuickMatchEpoch++
         acQuickMatchJob?.cancel()
         acQuickMatchJob = null
         signals.cancelCurrentKeyLearning()
@@ -495,6 +527,7 @@ class CustomRemoteWizardViewModel(
         val library = brandLibrary ?: return
         val type = _uiState.value.selectedApplianceType
         catalogFallbackJob?.cancel()
+        val epoch = ++catalogFallbackEpoch
         _uiState.update {
             it.copy(
                 catalogFallback = CatalogFallbackState(brand = brand, isLoading = true),
@@ -510,6 +543,7 @@ class CustomRemoteWizardViewModel(
                 } else {
                     emptyList()
                 }
+                if (epoch != catalogFallbackEpoch) return@launch
                 _uiState.update { state ->
                     val fb = state.catalogFallback ?: return@update state
                     state.copy(
@@ -523,6 +557,7 @@ class CustomRemoteWizardViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                if (epoch != catalogFallbackEpoch) return@launch
                 _uiState.update { state ->
                     val fb = state.catalogFallback ?: return@update state
                     state.copy(
@@ -532,6 +567,13 @@ class CustomRemoteWizardViewModel(
                             feedbackIsError = true
                         )
                     )
+                }
+            } finally {
+                if (epoch == catalogFallbackEpoch) {
+                    _uiState.update { state ->
+                        val fb = state.catalogFallback ?: return@update state
+                        if (!fb.isLoading) state else state.copy(catalogFallback = fb.copy(isLoading = false))
+                    }
                 }
             }
         }
@@ -563,12 +605,14 @@ class CustomRemoteWizardViewModel(
             )
         }
         catalogFallbackJob?.cancel()
+        val epoch = ++catalogFallbackEpoch
         catalogFallbackJob = viewModelScope.launch {
             try {
                 val (primaryKey, secondaryKey) = library.getTestKeysForRemote(model.remoteId)
                 val key = primaryKey ?: secondaryKey ?: throw IllegalStateException("No test key")
                 val testSignals = library.testSignalsFor(model, key)
                 val result = signals.transmitTrialSignals(testSignals)
+                if (epoch != catalogFallbackEpoch) return@launch
                 _uiState.update { state ->
                     val current = state.catalogFallback ?: return@update state
                     result.fold(
@@ -598,6 +642,7 @@ class CustomRemoteWizardViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                if (epoch != catalogFallbackEpoch) return@launch
                 _uiState.update { state ->
                     val current = state.catalogFallback ?: return@update state
                     state.copy(
@@ -608,6 +653,13 @@ class CustomRemoteWizardViewModel(
                             feedbackIsError = true
                         )
                     )
+                }
+            } finally {
+                if (epoch == catalogFallbackEpoch) {
+                    _uiState.update { state ->
+                        val current = state.catalogFallback ?: return@update state
+                        if (!current.isTesting) state else state.copy(catalogFallback = current.copy(isTesting = false))
+                    }
                 }
             }
         }
@@ -653,11 +705,19 @@ class CustomRemoteWizardViewModel(
                         )
                     )
                 }
+            } finally {
+                _uiState.update { current ->
+                    val active = current.catalogFallback
+                    val nextFb = if (active != null && active.isAdopting) active.copy(isAdopting = false) else active
+                    if (!current.isSaving && nextFb === active) current
+                    else current.copy(isSaving = false, catalogFallback = nextFb)
+                }
             }
         }
     }
 
     fun dismissCatalogFallback() {
+        catalogFallbackEpoch++
         catalogFallbackJob?.cancel()
         catalogFallbackJob = null
         _uiState.update { it.copy(catalogFallback = null) }
@@ -718,19 +778,30 @@ class CustomRemoteWizardViewModel(
     fun testTransmitCurrentKey() = signals.testTransmitCurrentKey()
 
     fun onScreenStopped() {
+        acQuickMatchEpoch++
         acQuickMatchJob?.cancel()
         acQuickMatchJob = null
+        catalogFallbackEpoch++
         catalogFallbackJob?.cancel()
         catalogFallbackJob = null
         cancelCurrentKeyLearning()
         signals.cancelTest()
         _uiState.update { current ->
             val qm = current.acQuickMatch
-            if (qm != null && (qm.phase is AcQuickMatchPhase.Listening || qm.phase is AcQuickMatchPhase.Matching)) {
-                current.copy(acQuickMatch = qm.copy(phase = AcQuickMatchPhase.Prompt))
-            } else {
-                current
+            val nextQm = when (val phase = qm?.phase) {
+                is AcQuickMatchPhase.Listening,
+                is AcQuickMatchPhase.Matching -> qm.copy(phase = AcQuickMatchPhase.Prompt)
+                is AcQuickMatchPhase.Matched -> if (phase.isTesting) {
+                    qm.copy(phase = phase.copy(isTesting = false))
+                } else qm
+                else -> qm
             }
+            val fb = current.catalogFallback
+            val nextFb = if (fb != null && (fb.isLoading || fb.isTesting)) {
+                fb.copy(isLoading = false, isTesting = false)
+            } else fb
+            if (nextQm === qm && nextFb === fb) current
+            else current.copy(acQuickMatch = nextQm, catalogFallback = nextFb)
         }
         draft.flush()
     }
@@ -975,8 +1046,10 @@ class CustomRemoteWizardViewModel(
     }
 
     fun reset(category: DeviceCategory = initialCategory) {
+        acQuickMatchEpoch++
         acQuickMatchJob?.cancel()
         acQuickMatchJob = null
+        catalogFallbackEpoch++
         catalogFallbackJob?.cancel()
         catalogFallbackJob = null
         signals.cancelTest()
@@ -1025,9 +1098,11 @@ class CustomRemoteWizardViewModel(
 
     override fun onCleared() {
         super.onCleared()
+        acQuickMatchEpoch++
         acQuickMatchJob?.cancel()
+        catalogFallbackEpoch++
         catalogFallbackJob?.cancel()
-        learnerManager?.cancel()
+        signals.cancelOwnedLearning()
     }
 
     companion object {

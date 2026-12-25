@@ -755,10 +755,15 @@ class AddRemoteViewModel(
         if (state.step != AddRemoteStep.WIZARD || state.isLoading || state.isSaving ||
             state.isSendingTest || selection.busy || state.captureMatchState != CaptureMatchState.Idle
         ) return
-        val group = sweep?.previous() ?: return
+        val plan = sweep ?: return
+        val group = plan.peekPrevious() ?: return
+        val targetIndex = state.remotes.indexOfFirst { it.remoteId == group.remoteId }
+        if (targetIndex < 0) return
         stopAutoSweep()
         // Sent representatives are already prepared, so restoring them needs no asynchronous load.
-        selection.selectModel(state.remotes.indexOfFirst { it.remoteId == group.remoteId })
+        selection.selectModel(targetIndex)
+        if (sweep !== plan || _uiState.value.currentRemote?.remoteId != group.remoteId) return
+        plan.previous()
         _uiState.update {
             if (it.currentRemote?.remoteId != group.remoteId) return@update it
             val pending = !group.simulated && !tests.activeChannelSimulatedSync() &&
