@@ -6,15 +6,14 @@ import org.qinyan.rimoat.i18n.R
 import org.qinyan.rimoat.i18n.UiText
 
 @Serializable
-enum class SerialIrModule(private val sourceLabel: String) {
-    UNCONFIGURED("未配置"), YS_IRTM("YS-IRTM"), IR_TOY("USB IR Toy v2");
+enum class SerialIrModule(private val sourceLabel: String?) {
+    UNCONFIGURED(null), YS_IRTM("YS-IRTM"), IR_TOY("USB IR Toy v2");
 
     val supportsLearning: Boolean
         get() = this == YS_IRTM || this == IR_TOY
 
     fun toUiText(): UiText =
-        if (this == UNCONFIGURED) UiText.Resource(R.string.msg_serial_unconfigured)
-        else UiText.Dynamic(sourceLabel)
+        sourceLabel?.let(UiText::Dynamic) ?: UiText.Resource(R.string.msg_serial_unconfigured)
 
     val label: String
         get() = AppStrings.resolve(toUiText())

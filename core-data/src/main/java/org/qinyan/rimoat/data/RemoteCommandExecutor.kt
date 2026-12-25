@@ -158,7 +158,7 @@ class RemoteCommandExecutor(
     suspend fun executeAcCommand(
         remoteId: String,
         command: AcStateCommand,
-        label: String = "状态",
+        label: String? = null,
         owner: String? = null,
         rejectIfBusy: Boolean = false,
         beforeTransmission: suspend () -> Unit = {}
@@ -174,7 +174,7 @@ class RemoteCommandExecutor(
 
     suspend fun changeAc(
         remoteId: String,
-        label: String = "状态",
+        label: String? = null,
         owner: String? = null,
         rejectIfBusy: Boolean = false,
         beforeTransmission: suspend () -> Unit = {},
@@ -187,7 +187,7 @@ class RemoteCommandExecutor(
 
     private suspend fun changeAcLocked(
         profile: RemoteProfile,
-        label: String,
+        label: String?,
         owner: String?,
         beforeTransmission: suspend () -> Unit,
         transform: suspend (AcSettings, Int) -> Pair<AcSettings, AcAction>?
@@ -271,7 +271,7 @@ class RemoteCommandExecutor(
         )
         var warning: UiText? = null
         var persistenceFailed = false
-        val recordLabel = if (label == "状态") action.label else label
+        val recordLabel = label?.takeIf { it.isNotBlank() } ?: action.label
 
         withContext(NonCancellable) {
             if (receipt.simulated) {

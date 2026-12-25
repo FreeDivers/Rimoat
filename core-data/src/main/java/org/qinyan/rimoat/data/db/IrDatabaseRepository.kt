@@ -420,7 +420,7 @@ class IrDatabaseRepository(
                 list.add(
                     IrBrand(
                         brandIdx = it.getInt(0),
-                        nameCn = it.getString(1) ?: "未知品牌",
+                        nameCn = it.getString(1) ?: "",
                         nameEn = it.getString(2) ?: "",
                         pinyin = it.getString(3) ?: "",
                         remoteCount = it.getInt(4),
@@ -455,7 +455,7 @@ class IrDatabaseRepository(
                     while (extraCursor.moveToNext()) {
                         val brand = IrBrand(
                             brandIdx = extraCursor.getInt(0),
-                            nameCn = extraCursor.getString(1) ?: "未知品牌",
+                            nameCn = extraCursor.getString(1) ?: "",
                             nameEn = extraCursor.getString(2) ?: "",
                             pinyin = extraCursor.getString(3) ?: "",
                             remoteCount = extraCursor.getInt(4),
@@ -855,7 +855,7 @@ class IrDatabaseRepository(
         rows.map { row ->
             val signal = checkNotNull(signals[row[2].jsonPrimitive.content]) { AppStrings.get(R.string.msg_catalog_signal_missing) }
             val alternate = row[4].jsonPrimitive.contentOrNull?.let { checkNotNull(signals[it]) }
-            IrKeyDetail(keyName = row[1].jsonPrimitive.contentOrNull ?: "按键", keyType = row[0].jsonPrimitive.int,
+            IrKeyDetail(keyName = row[1].jsonPrimitive.contentOrNull ?: "", keyType = row[0].jsonPrimitive.int,
                 carrierFreq = signal.first, pulsesCsv = signal.second, sourceSlot = row[3].jsonPrimitive.contentOrNull,
                 alternateFrequency = alternate?.first ?: 38000, alternatePulses = alternate?.second.orEmpty())
         }
@@ -1240,7 +1240,9 @@ class IrDatabaseRepository(
             .mapNotNull { it.trim().toIntOrNull()?.let { v -> abs(v) } }
 
         val iconName = resolveIconName(detail.keyType, detail.keyName, legacy)
-        val label = cleanLabel(detail.keyName)
+        val label = cleanLabel(detail.keyName).ifBlank {
+            detail.sourceSlot?.takeIf(String::isNotBlank) ?: detail.keyType.toString()
+        }
 
         return LegacyRemoteMigration.normalizeCatalogLabel(RemoteButton(
             id = if (detail.sourceSlot != null) "${remoteId}_slot_${detail.sourceSlot}"
