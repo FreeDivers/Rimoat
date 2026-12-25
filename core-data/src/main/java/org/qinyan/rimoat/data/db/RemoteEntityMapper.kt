@@ -86,35 +86,40 @@ internal object RemoteEntityMapper {
             toButtonEntity(remoteId = profile.id, sortOrder = index, button = button)
         }
 
-    fun toButton(entity: RemoteButtonEntity): RemoteButton = RemoteButton(
-        id = entity.buttonId,
-        label = entity.label,
-        iconName = entity.iconName,
-        row = entity.row,
-        col = entity.col,
-        spanCol = entity.spanCol,
-        signalType = SignalType.valueOf(entity.signalType),
-        frequencyHz = entity.frequencyHz,
-        rawPattern = compactStorageJson.decodeFromString(intListSerializer, entity.rawPatternJson),
-        necAddress = entity.necAddress,
-        necCommand = entity.necCommand,
-        sourceKeyType = entity.sourceKeyType,
-        sourceSlot = entity.sourceSlot,
-        alternateRawPattern = compactStorageJson.decodeFromString(intListSerializer, entity.alternateRawPatternJson),
-        alternateFrequencyHz = entity.alternateFrequencyHz,
-        isLearned = entity.isLearned,
-        acAction = entity.acAction?.let(AcAction::valueOf),
-        builtinLabel = entity.builtinLabel,
-        necExtended = entity.necExtended,
-        key = entity.buttonKey?.let(ButtonKey::valueOf),
-        catalogLabel = entity.catalogLabelJson?.let {
-            compactStorageJson.decodeFromString(CatalogLabelMetadata.serializer(), it)
-        },
-        captureSource = entity.captureSource?.let(CaptureSource::valueOf),
-        matchConclusion = entity.matchConclusionJson?.let {
-            compactStorageJson.decodeFromString(ButtonMatchConclusion.serializer(), it)
-        }
-    )
+    fun toButton(entity: RemoteButtonEntity): RemoteButton {
+        val context = "remote '${entity.remoteId}', button '${entity.buttonId}'"
+        return RemoteButton(
+            id = entity.buttonId,
+            label = entity.label,
+            iconName = entity.iconName,
+            row = entity.row,
+            col = entity.col,
+            spanCol = entity.spanCol,
+            signalType = requireEnumByName<SignalType>(entity.signalType, "signalType", context),
+            frequencyHz = entity.frequencyHz,
+            rawPattern = compactStorageJson.decodeFromString(intListSerializer, entity.rawPatternJson),
+            necAddress = entity.necAddress,
+            necCommand = entity.necCommand,
+            sourceKeyType = entity.sourceKeyType,
+            sourceSlot = entity.sourceSlot,
+            alternateRawPattern = compactStorageJson.decodeFromString(intListSerializer, entity.alternateRawPatternJson),
+            alternateFrequencyHz = entity.alternateFrequencyHz,
+            isLearned = entity.isLearned,
+            acAction = entity.acAction?.let { requireEnumByName<AcAction>(it, "acAction", context) },
+            builtinLabel = entity.builtinLabel,
+            necExtended = entity.necExtended,
+            key = entity.buttonKey?.let { enumByNameOrNull<ButtonKey>(it) },
+            catalogLabel = entity.catalogLabelJson?.let {
+                compactStorageJson.decodeFromString(CatalogLabelMetadata.serializer(), it)
+            },
+            captureSource = entity.captureSource?.let {
+                requireEnumByName<CaptureSource>(it, "captureSource", context)
+            },
+            matchConclusion = entity.matchConclusionJson?.let {
+                compactStorageJson.decodeFromString(ButtonMatchConclusion.serializer(), it)
+            }
+        )
+    }
 
     fun toProfile(
         entity: RemoteEntity,
@@ -123,7 +128,7 @@ internal object RemoteEntityMapper {
         id = entity.id,
         name = entity.name,
         brand = entity.brand,
-        category = DeviceCategory.valueOf(entity.category),
+        category = enumByNameOrNull<DeviceCategory>(entity.category) ?: DeviceCategory.CUSTOM,
         buttons = buttonEntities.sortedBy { it.sortOrder }.map(::toButton),
         updatedAt = entity.updatedAt,
         isFavorite = entity.isFavorite,
@@ -137,10 +142,20 @@ internal object RemoteEntityMapper {
         verifiedFunctions = compactStorageJson.decodeFromString(stringListSerializer, entity.verifiedFunctionsJson),
         catalogVersion = entity.catalogVersion,
         panelLayout = compactStorageJson.decodeFromString(RemotePanelLayout.serializer(), entity.panelLayoutJson),
-        applianceType = entity.applianceType?.let(ApplianceType::valueOf),
+        applianceType = entity.applianceType?.let { enumByNameOrNull<ApplianceType>(it) },
         keySchemaVersion = entity.keySchemaVersion,
         brandIdx = entity.brandIdx
     )
+
+    private inline fun <reified T : Enum<T>> enumByNameOrNull(value: String): T? =
+        enumValues<T>().firstOrNull { it.name == value }
+
+    private inline fun <reified T : Enum<T>> requireEnumByName(
+        value: String,
+        field: String,
+        context: String
+    ): T = enumByNameOrNull<T>(value)
+        ?: throw IllegalArgumentException("Unknown $field '$value' for $context")
 
     fun encodeIntList(values: List<Int>): String =
         compactStorageJson.encodeToString(intListSerializer, values)
