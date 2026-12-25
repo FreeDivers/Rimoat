@@ -50,7 +50,10 @@ open class RemoteAppWidget(private val kind: WidgetKind) : GlanceAppWidget(error
         views.setTextViewText(org.qinyan.rimoat.widgets.R.id.widget_error_action, localized.getString(R.string.widget_error_action))
         views.setOnClickPendingIntent(org.qinyan.rimoat.widgets.R.id.widget_recover, PendingIntent.getActivity(context, appWidgetId,
             configurationIntent(context, appWidgetId), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
-        AppWidgetManager.getInstance(context).updateAppWidget(appWidgetId, views)
+        val manager = safeAppWidgetManager(context) ?: return
+        manager.safeCall("updateAppWidget($appWidgetId)") {
+            it.updateAppWidget(appWidgetId, views)
+        }
     }
 }
 

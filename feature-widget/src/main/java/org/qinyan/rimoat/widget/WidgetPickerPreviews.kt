@@ -62,7 +62,7 @@ object WidgetPickerPreviews {
     @Synchronized
     fun synchronize(context: Context) {
         if (Build.VERSION.SDK_INT < 28) return
-        val manager = AppWidgetManager.getInstance(context)
+        val manager = safeAppWidgetManager(context) ?: return
         val packageManager = context.packageManager
         try {
             val initialProviders = manager.installedProviders.associateBy { it.provider }
@@ -98,7 +98,7 @@ object WidgetPickerPreviews {
     fun onReceiverDisabled(context: Context, receiver: Class<out RemoteAppWidgetReceiver>) {
         if (Build.VERSION.SDK_INT < 28 || !isLegacy(receiver)) return
         try {
-            val manager = AppWidgetManager.getInstance(context)
+            val manager = safeAppWidgetManager(context) ?: return
             disableLegacyIfUnbound(manager, context.packageManager, ComponentName(context, receiver))
         } catch (error: RuntimeException) {
             Log.w("RimoatWidget", "Legacy receiver cleanup deferred", error)
@@ -110,11 +110,9 @@ object WidgetPickerPreviews {
         packageManager: PackageManager,
         component: ComponentName
     ) {
-        val boundIds = try {
-            manager.getAppWidgetIds(component)
-        } catch (_: RuntimeException) {
-            return
-        }
+        val boundIds = manager.safeCall("getAppWidgetIds(${component.shortClassName})") {
+            it.getAppWidgetIds(component)
+        } ?: return
         if (boundIds.isNotEmpty()) return
         if (packageManager.getComponentEnabledSetting(component) != PackageManager.COMPONENT_ENABLED_STATE_DISABLED) {
             packageManager.setComponentEnabledSetting(
@@ -128,3 +126,20 @@ object WidgetPickerPreviews {
     private fun AppWidgetProviderInfo.isHiddenFromPicker(): Boolean =
         widgetFeatures and AppWidgetProviderInfo.WIDGET_FEATURE_HIDE_FROM_PICKER != 0
 }
+
+@androidx.annotation.VisibleForTesting
+fun safeAppWidgetManager(context: Context): AppWidgetManager? =
+    try {
+        AppWidgetManager.getInstance(context)
+    } catch (error: RuntimeException) {
+        Log.w("RimoatWidget", "AppWidgetManager unavailable", error)
+        null
+    }
+
+internal inline fun <T> AppWidgetManager.safeCall(operation: String, block: (AppWidgetManager) -> T): T? =
+    try {
+        block(this)
+    } catch (error: RuntimeException) {
+        Log.w("RimoatWidget", "AppWidgetManager $operation failed", error)
+        null
+    }

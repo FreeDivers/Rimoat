@@ -136,10 +136,12 @@ fun configurationPreviewKey(
 ))
 
 @Suppress("DEPRECATION")
-internal fun widgetPreviewSize(context: android.content.Context, id: Int, orientation: Int): DpSize {
-    val manager = AppWidgetManager.getInstance(context)
-    val options = manager.getAppWidgetOptions(id)
-    val info = manager.getAppWidgetInfo(id)
+@androidx.annotation.VisibleForTesting
+fun widgetPreviewSize(context: android.content.Context, id: Int, orientation: Int): DpSize {
+    val manager = safeAppWidgetManager(context)
+    val options = manager?.safeCall("getAppWidgetOptions($id)") { it.getAppWidgetOptions(id) }
+        ?: android.os.Bundle.EMPTY
+    val info = manager?.safeCall("getAppWidgetInfo($id)") { it.getAppWidgetInfo(id) }
     val portrait = orientation != android.content.res.Configuration.ORIENTATION_LANDSCAPE
     // Provider dimensions are resolved pixels; options are already dp. Before the
     // launcher supplies options, use the provider's requested initial dimensions.
@@ -168,7 +170,9 @@ fun ConfigurationPreview(widgetId: Int, preview: WidgetPreview, kind: WidgetKind
     val context = LocalContext.current
     var retryAttempt by remember(widgetId) { mutableIntStateOf(0) }
     val providerInfo = remember(context, widgetId, retryAttempt) {
-        AppWidgetManager.getInstance(context).getAppWidgetInfo(widgetId)
+        safeAppWidgetManager(context)?.safeCall("getAppWidgetInfo($widgetId)") {
+            it.getAppWidgetInfo(widgetId)
+        }
     }
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         SectionHeader(

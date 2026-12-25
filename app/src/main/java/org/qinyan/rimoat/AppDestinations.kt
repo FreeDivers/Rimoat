@@ -2,6 +2,7 @@ package org.qinyan.rimoat
 
 import org.qinyan.rimoat.i18n.R
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
@@ -10,6 +11,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
@@ -18,7 +20,6 @@ import androidx.navigation3.runtime.result.ResultEventBus
 import org.qinyan.rimoat.data.AcAction
 import org.qinyan.rimoat.data.AcTimerOptions
 import org.qinyan.rimoat.data.DeviceCategory
-import org.qinyan.rimoat.data.RemoteBackup
 import org.qinyan.rimoat.data.RemoteRepository
 import org.qinyan.rimoat.i18n.UiText
 import org.qinyan.rimoat.ui.components.AcTimerBottomSheet
@@ -262,30 +263,16 @@ internal fun ObservePortableBackupRestore(
     repository: RemoteRepository,
     widgets: WidgetRuntime
 ) {
-    val pendingImport by backupViewModel.pendingImport.collectAsStateWithLifecycle()
-    val transferBusy by backupViewModel.transferBusy.collectAsStateWithLifecycle()
-    val transferMessage by backupViewModel.transferMessage.collectAsStateWithLifecycle()
-    var pendingBackup by remember { mutableStateOf<RemoteBackup?>(null) }
-
-    LaunchedEffect(pendingImport) {
-        if (pendingImport != null) {
-            pendingBackup = pendingImport?.backup
-        }
-    }
-
-    LaunchedEffect(pendingImport, transferBusy, transferMessage) {
-        val candidate = pendingBackup ?: return@LaunchedEffect
-        if (pendingImport == null && !transferBusy) {
-            pendingBackup = null
-            if (transferMessage != null && candidate.widgetBindings.isNotEmpty()) {
-                val activeIds = repository.remotes.value.mapTo(HashSet()) { it.id }
-                // Touchpad preferences are imported and undo-tracked inside RemoteRepository.
-                widgets.restorePortableBackup(
-                    backup = candidate,
-                    validRemoteIds = activeIds,
-                    restoreTouchpadPreferences = false
-                )
-            }
-        }
+    DisposableEffect(backupViewModel, repository, widgets) {
+        widgets.observePortableBackupRestore(
+            owner = backupViewModel,
+            ownerScope = backupViewModel.viewModelScope,
+            pendingImport = backupViewModel.pendingImport,
+            transferBusy = backupViewModel.transferBusy,
+            transferMessage = backupViewModel.transferMessage,
+            // Touchpad preferences are imported and undo-tracked inside RemoteRepository.
+            activeRemoteIds = { repository.remotes.value.mapTo(HashSet()) { it.id } }
+        )
+        onDispose {}
     }
 }
