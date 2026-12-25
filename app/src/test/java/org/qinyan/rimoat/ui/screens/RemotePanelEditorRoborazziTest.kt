@@ -5,6 +5,7 @@ import android.app.Application
 import android.content.ContextWrapper
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
@@ -19,6 +20,7 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -36,6 +38,7 @@ import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.LosslessWebPImageIoFormat
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.captureRoboImage
+import com.github.takahirom.roborazzi.captureScreenRoboImage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -558,6 +561,75 @@ class RemotePanelEditorRoborazziTest {
         }
     }
 
+
+    @Test
+    fun tileMenuButtonProvides48dpTouchTargetAndAnchorsDropdown() {
+        val app = RuntimeEnvironment.getApplication()
+        AppStrings.initialize(app)
+        val saved = mutableStateOf<RemotePanelLayout?>(null)
+        val learnedId = mutableStateOf<String?>(null)
+        composeRule.setContent {
+            IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                RemotePanelEditor(
+                    profile = profile,
+                    available = emptySet(),
+                    onSave = { saved.value = it },
+                    onBack = {},
+                    onLearnButton = { learnedId.value = it.id },
+                    onRenameButton = { _, _ -> },
+                    onDeleteButton = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        val menuTag = "panel_tile_menu_speed"
+        val menuNode = composeRule.onNodeWithTag(menuTag).assertIsDisplayed()
+        val menuSemantics = menuNode.fetchSemanticsNode()
+        val menuBounds = menuSemantics.boundsInRoot
+        assertTrue(
+            "Tile menu touch target must be >= 48dp, was ${menuBounds.width}x${menuBounds.height}",
+            menuBounds.width >= 48f && menuBounds.height >= 48f
+        )
+        assertEquals(Role.Button, menuSemantics.config[SemanticsProperties.Role])
+        val expectedLabel = app.getString(R.string.panel_editor_tile_options, "风速")
+        assertEquals(listOf(expectedLabel), menuSemantics.config[SemanticsProperties.ContentDescription])
+        assertEquals(expectedLabel, menuSemantics.config[SemanticsActions.OnClick].label)
+
+        // Tapping the tile center still toggles visibility rather than opening the menu.
+        val speedTile = composeRule.onNodeWithContentDescription(app.getString(R.string.panel_show_control, "风速"))
+        speedTile.assertIsOn()
+        composeRule.onRoot().captureScreenshot("src/test/screenshots/panel_editor_tile_menu_before.webp", roborazziOptions = options)
+        speedTile.performClick()
+        composeRule.waitForIdle()
+        speedTile.assertIsOff()
+        assertTrue("key:speed" in saved.value!!.hidden)
+        composeRule.onNodeWithTag("panel_tile_action_rename_speed").assertDoesNotExist()
+
+        // Re-enable, then tap the expanded corner area outside the 28dp pill to confirm full 48dp hit target.
+        speedTile.performClick()
+        composeRule.waitForIdle()
+        speedTile.assertIsOn()
+        val expandedHitOffset = Offset(menuBounds.width - 4f, menuBounds.height - 4f)
+        menuNode.performTouchInput { click(expandedHitOffset) }
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodes(hasTestTag("panel_tile_action_rename_speed")).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("panel_tile_action_learn_speed").assertIsDisplayed()
+        composeRule.onNodeWithTag("panel_tile_action_rename_speed").assertIsDisplayed()
+        composeRule.onNodeWithTag("panel_tile_action_delete_speed").assertIsDisplayed()
+        composeRule.onNode(isPopup()).assertIsDisplayed()
+        composeRule.waitForIdle()
+        screenshotDifferences.checkSucceeds {
+            captureScreenRoboImage(
+                filePath = "src/test/screenshots/panel_editor_tile_menu_open.webp",
+                roborazziOptions = options
+            )
+        }
+        composeRule.onNodeWithTag("panel_tile_action_learn_speed").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNode(isPopup()).assertDoesNotExist()
+        assertEquals("speed", learnedId.value)
+    }
 
     private fun androidx.compose.ui.test.SemanticsNodeInteraction.captureScreenshot(
         path: String, roborazziOptions: RoborazziOptions

@@ -14,6 +14,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
@@ -765,24 +766,39 @@ private fun PanelTile(
             }
             if (hasTileMenu && entry.button != null) {
                 val optionsLabel = stringResource(R.string.panel_editor_tile_options, entry.label)
-                Box(modifier = Modifier.align(Alignment.TopStart).padding(4.dp)) {
-                    Surface(
-                        shape = CircleShape,
-                        color = colors.surfaceContainerHighest,
-                        contentColor = colors.onSurfaceVariant,
+                val menuInteractionSource = remember { MutableInteractionSource() }
+                Box(modifier = Modifier.align(Alignment.TopStart)) {
+                    Box(
                         modifier = Modifier
-                            .size(28.dp)
-                            .clip(CircleShape)
+                            .size(48.dp)
                             .clickable(
+                                interactionSource = menuInteractionSource,
+                                indication = null,
                                 role = Role.Button,
                                 onClickLabel = optionsLabel,
                                 onClick = { menuExpanded = true }
                             )
                             .semantics { contentDescription = optionsLabel }
-                            .testTag("panel_tile_menu_${entry.button.id}")
+                            .testTag("panel_tile_menu_${entry.button.id}"),
+                        contentAlignment = Alignment.TopStart
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(Icons.Rounded.MoreVert, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Surface(
+                            shape = CircleShape,
+                            color = colors.surfaceContainerHighest,
+                            contentColor = colors.onSurfaceVariant,
+                            modifier = Modifier
+                                .padding(4.dp)
+                                .size(28.dp)
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clip(CircleShape)
+                                    .indication(menuInteractionSource, ripple())
+                            ) {
+                                Icon(Icons.Rounded.MoreVert, contentDescription = null, modifier = Modifier.size(16.dp))
+                            }
                         }
                     }
                     val menuItems = buildList {
@@ -790,6 +806,8 @@ private fun PanelTile(
                         if (onRename != null) add("rename")
                         if (onDelete != null) add("delete")
                     }
+                    // Anchor the dropdown to the visible 28dp pill so its placement stays aligned with the pill.
+                    Box(modifier = Modifier.padding(4.dp).size(28.dp)) {
                     ExpressiveDropdownMenu(
                         expanded = menuExpanded,
                         onDismissRequest = { menuExpanded = false }
@@ -889,6 +907,7 @@ private fun PanelTile(
                                 )
                             }
                         }
+                    }
                     }
                 }
             }
