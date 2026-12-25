@@ -34,6 +34,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import org.qinyan.rimoat.data.RemoteShortcutManager
 import org.qinyan.rimoat.tile.ACTION_OPEN_QUICK_TILE_HOME
+import org.qinyan.rimoat.tile.consumeQuickTileIntent
 import org.qinyan.rimoat.tile.isQuickTileIntent
 import org.qinyan.rimoat.tile.isSensitiveLockScreenActivityIntent
 import org.qinyan.rimoat.ui.DisplayRefreshRateController
@@ -77,32 +78,62 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refreshKeyguardLockedState() {
-        isKeyguardLockedState = queryKeyguardLocked()
+        val locked = queryKeyguardLocked()
+        if (!locked && quickTileSessionActive) {
+            clearQuickTileSession()
+        } else {
+            isKeyguardLockedState = locked
+        }
     }
 
-    private fun applyQuickTileIntentState(intent: Intent?) {
-        val fromQuickTile = isQuickTileIntent(intent)
-        val targetRemoteId = (parseWidgetNavigationTarget(intent)?.screen as? AppScreen.RemoteControl)?.remoteId
-        quickTileLockedRemoteId = if (fromQuickTile) targetRemoteId else null
-        applyQuickTileLockScreenMode(fromQuickTile)
+    private fun applyQuickTileIntentState(
+        intent: Intent?,
+        fromQuickTile: Boolean = consumeQuickTileIntent(intent)
+    ) {
+        if (fromQuickTile && queryKeyguardLocked()) {
+            val targetRemoteId = (parseWidgetNavigationTarget(intent)?.screen as? AppScreen.RemoteControl)?.remoteId
+            quickTileLockedRemoteId = targetRemoteId
+            applyQuickTileLockScreenMode(true)
+        } else {
+            clearQuickTileSession()
+        }
     }
 
     private fun applyQuickTileLockScreenMode(enabled: Boolean) {
-        quickTileSessionActive = enabled
-        refreshKeyguardLockedState()
+        if (!enabled) {
+            clearQuickTileSession()
+            return
+        }
+        quickTileSessionActive = true
+        isKeyguardLockedState = queryKeyguardLocked()
+        setLockScreenWindowFlags(true)
+        syncUserPresentReceiver(true)
+    }
+
+    private fun clearQuickTileSession() {
+        quickTileSessionActive = false
+        quickTileLockedRemoteId = null
+        isKeyguardLockedState = false
+        if (!isDestroyed) {
+            setLockScreenWindowFlags(false)
+        }
+        syncUserPresentReceiver(false)
+    }
+
+    private fun setLockScreenWindowFlags(enabled: Boolean) {
+        @Suppress("DEPRECATION")
+        val legacyFlags = WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+            WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             Api27LockScreenHelper.setLockScreenDisplay(this, enabled)
-        } else {
-            @Suppress("DEPRECATION")
-            val flags = WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
-                WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
-            if (enabled) {
-                window.addFlags(flags)
-            } else {
-                window.clearFlags(flags)
+            if (!enabled) {
+                window.clearFlags(legacyFlags)
             }
+        } else if (enabled) {
+            window.addFlags(legacyFlags)
+        } else {
+            window.clearFlags(legacyFlags)
         }
-        syncUserPresentReceiver(enabled)
     }
 
     private fun syncUserPresentReceiver(shouldRegister: Boolean) {
@@ -147,7 +178,7 @@ class MainActivity : AppCompatActivity() {
                     keyguardManager = keyguardManager,
                     activity = this,
                     onSucceeded = {
-                        refreshKeyguardLockedState()
+                        clearQuickTileSession()
                         if (!isFinishing && !isDestroyed) {
                             super@MainActivity.startActivityForResult(intent, requestCode, options)
                         }
@@ -231,18 +262,20 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         if (savedInstanceState == null) {
+            val fromQuickTile = consumeQuickTileIntent(intent)
             readWidgetDestination(intent)
-            applyQuickTileIntentState(intent)
-            coldStartAutoOpenEligible = widgetDestination == null && isNormalColdLaunchIntent(intent)
+            applyQuickTileIntentState(intent, fromQuickTile = fromQuickTile)
+            coldStartAutoOpenEligible = widgetDestination == null &&
+                isNormalColdLaunchIntent(intent, fromQuickTile = fromQuickTile)
         } else {
             coldStartAutoOpenEligible = false
             val restoredQuickTile = savedInstanceState.getBoolean(STATE_QUICK_TILE_SESSION, false)
-            quickTileLockedRemoteId = if (restoredQuickTile) {
-                savedInstanceState.getString(STATE_QUICK_TILE_REMOTE_ID)
+            if (restoredQuickTile && queryKeyguardLocked()) {
+                quickTileLockedRemoteId = savedInstanceState.getString(STATE_QUICK_TILE_REMOTE_ID)
+                applyQuickTileLockScreenMode(true)
             } else {
-                null
+                clearQuickTileSession()
             }
-            applyQuickTileLockScreenMode(restoredQuickTile)
         }
 
         val themePreferences = entry.themePreferences
@@ -376,7 +409,10 @@ class MainActivity : AppCompatActivity() {
             return data.pathSegments.singleOrNull()?.takeIf { it.isNotBlank() }
         }
 
-        internal fun isNormalColdLaunchIntent(intent: Intent?): Boolean {
+        internal fun isNormalColdLaunchIntent(
+            intent: Intent?,
+            fromQuickTile: Boolean = isQuickTileIntent(intent)
+        ): Boolean {
             if (intent == null) return true
             val action = intent.action
             if (action != null && action != Intent.ACTION_MAIN) return false
@@ -384,7 +420,7 @@ class MainActivity : AppCompatActivity() {
             if (intent.hasExtra("widget_destination") ||
                 intent.hasExtra("widget_remote_id") ||
                 intent.hasExtra(RemoteShortcutManager.EXTRA_REMOTE_ID) ||
-                isQuickTileIntent(intent)
+                fromQuickTile
             ) {
                 return false
             }

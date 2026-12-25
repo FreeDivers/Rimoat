@@ -5,10 +5,12 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.os.Bundle
 import android.os.Looper
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import android.view.WindowManager
+import java.time.Duration
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -51,6 +53,7 @@ import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 import org.robolectric.annotation.LooperMode
 import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowSystemClock
 import org.robolectric.shadows.ShadowTileService
 
 @Implements(TileService::class)
@@ -369,23 +372,54 @@ class RemoteQuickTileServiceTest {
     @Test
     @Config(sdk = [26])
     @Suppress("DEPRECATION")
-    fun mainActivityApi26UsesWindowFlagsForQuickTileAndClearsOnNormalIntent() {
+    fun mainActivityApi26UsesWindowFlagsForQuickTileAndClearsOnUnlockAndNormalIntent() {
         val app = RuntimeEnvironment.getApplication() as IrRemoteApplication
         shadowOf(app).grantPermissions("${app.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
         app.themePreferences.setColorMode(AppColorMode.LIGHT)
+        val keyguardManager = requireNotNull(app.getSystemService(KeyguardManager::class.java))
+        val keyguardShadow = shadowOf(keyguardManager)
         val lockFlags = WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
             WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
+
+        keyguardShadow.setKeyguardLocked(true)
         val tileIntent = buildQuickTileLaunchIntent(app, "tv_tile_26")
         val tileController = Robolectric.buildActivity(MainActivity::class.java, tileIntent).setup()
         try {
             val activity = tileController.get()
+            assertEquals(lockFlags, activity.window.attributes.flags and lockFlags)
+            assertTrue(activity.isLockScreenQuickTileGuarded())
+
+            keyguardShadow.setKeyguardLocked(false)
+            app.sendBroadcast(Intent(Intent.ACTION_USER_PRESENT))
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(0, activity.window.attributes.flags and lockFlags)
+            assertFalse(activity.isLockScreenQuickTileGuarded())
+
+            keyguardShadow.setKeyguardLocked(true)
+            tileController.pause().resume()
+            assertEquals(0, activity.window.attributes.flags and lockFlags)
+            assertFalse(activity.isLockScreenQuickTileGuarded())
+
+            val relockedTileIntent = buildQuickTileLaunchIntent(app, "tv_tile_26_relock")
+            tileController.newIntent(relockedTileIntent)
             assertEquals(lockFlags, activity.window.attributes.flags and lockFlags)
 
             val normalIntent = Intent(app, MainActivity::class.java).setAction(Intent.ACTION_MAIN)
             tileController.newIntent(normalIntent)
             assertEquals(0, activity.window.attributes.flags and lockFlags)
         } finally {
+            keyguardShadow.setKeyguardLocked(false)
             tileController.pause().stop().destroy()
+        }
+
+        val unlockedTileController = Robolectric.buildActivity(
+            MainActivity::class.java,
+            buildQuickTileLaunchIntent(app, "tv_tile_26_unlocked")
+        ).setup()
+        try {
+            assertEquals(0, unlockedTileController.get().window.attributes.flags and lockFlags)
+        } finally {
+            unlockedTileController.pause().stop().destroy()
         }
 
         val normalController = Robolectric.buildActivity(
@@ -402,14 +436,36 @@ class RemoteQuickTileServiceTest {
 
     @Test
     @Config(sdk = [29])
-    fun mainActivityApi29ActivatesShowWhenLockedForTileAndClearsForNormalLaunch() {
+    fun mainActivityApi29ActivatesShowWhenLockedForTileAndClearsOnUnlockAndNormalLaunch() {
         val app = RuntimeEnvironment.getApplication() as IrRemoteApplication
         shadowOf(app).grantPermissions("${app.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
         app.themePreferences.setColorMode(AppColorMode.LIGHT)
+        val keyguardManager = requireNotNull(app.getSystemService(KeyguardManager::class.java))
+        val keyguardShadow = shadowOf(keyguardManager)
+
+        keyguardShadow.setKeyguardLocked(true)
         val tileIntent = buildQuickTileLaunchIntent(app, "ac_tile_29")
         val tileController = Robolectric.buildActivity(MainActivity::class.java, tileIntent).setup()
         try {
             val activity = tileController.get()
+            assertTrue(shadowOf(activity).showWhenLocked)
+            assertTrue(shadowOf(activity).turnScreenOn)
+            assertTrue(activity.isLockScreenQuickTileGuarded())
+
+            keyguardShadow.setKeyguardLocked(false)
+            app.sendBroadcast(Intent(Intent.ACTION_USER_PRESENT))
+            shadowOf(Looper.getMainLooper()).idle()
+            assertFalse(shadowOf(activity).showWhenLocked)
+            assertFalse(shadowOf(activity).turnScreenOn)
+            assertFalse(activity.isLockScreenQuickTileGuarded())
+
+            keyguardShadow.setKeyguardLocked(true)
+            tileController.pause().resume()
+            assertFalse(shadowOf(activity).showWhenLocked)
+            assertFalse(shadowOf(activity).turnScreenOn)
+            assertFalse(activity.isLockScreenQuickTileGuarded())
+
+            tileController.newIntent(buildQuickTileLaunchIntent(app, "ac_tile_29_relock"))
             assertTrue(shadowOf(activity).showWhenLocked)
             assertTrue(shadowOf(activity).turnScreenOn)
 
@@ -418,7 +474,19 @@ class RemoteQuickTileServiceTest {
             assertFalse(shadowOf(activity).showWhenLocked)
             assertFalse(shadowOf(activity).turnScreenOn)
         } finally {
+            keyguardShadow.setKeyguardLocked(false)
             tileController.pause().stop().destroy()
+        }
+
+        val unlockedTileController = Robolectric.buildActivity(
+            MainActivity::class.java,
+            buildQuickTileLaunchIntent(app, "ac_tile_29_unlocked")
+        ).setup()
+        try {
+            assertFalse(shadowOf(unlockedTileController.get()).showWhenLocked)
+            assertFalse(shadowOf(unlockedTileController.get()).turnScreenOn)
+        } finally {
+            unlockedTileController.pause().stop().destroy()
         }
 
         val normalController = Robolectric.buildActivity(
@@ -436,7 +504,7 @@ class RemoteQuickTileServiceTest {
 
     @Test
     @Config(sdk = [34])
-    fun mainActivityApi34GuardsSafLaunchesAndFinishesOnBackWhileKeyguardLocked() {
+    fun mainActivityApi34GuardsSafLaunchesAndClearsSessionOnUnlock() {
         val app = RuntimeEnvironment.getApplication() as IrRemoteApplication
         app.themePreferences.setColorMode(AppColorMode.LIGHT)
         val keyguardManager = requireNotNull(app.getSystemService(KeyguardManager::class.java))
@@ -486,10 +554,28 @@ class RemoteQuickTileServiceTest {
             assertEquals(Intent.ACTION_CREATE_DOCUMENT, started.intent.action)
             assertEquals(42, started.requestCode)
 
-            // Re-locking keyguard restores lock-screen boundary: system Back finishes cleanly instead of exposing Home.
+            // Confirmed unlock must clear session state and lock-screen window flags.
+            assertFalse(shadowOf(activity).showWhenLocked)
+            assertFalse(shadowOf(activity).turnScreenOn)
+            assertFalse(activity.isLockScreenQuickTileGuarded())
+            @Suppress("DEPRECATION")
+            val lockFlags = WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
+            assertEquals(0, activity.window.attributes.flags and lockFlags)
+
+            // Re-locking after unlock must not resurrect the cleared Quick Tile lock-screen session.
             keyguardShadow.setKeyguardLocked(true)
             controller.pause().resume()
             composeRule.waitForIdle()
+            assertFalse(shadowOf(activity).showWhenLocked)
+            assertFalse(shadowOf(activity).turnScreenOn)
+            assertFalse(activity.isLockScreenQuickTileGuarded())
+
+            // A fresh Quick Tile launch while locked restores the lock-screen boundary.
+            controller.newIntent(buildQuickTileLaunchIntent(app, remote.id))
+            composeRule.waitForIdle()
+            assertTrue(shadowOf(activity).showWhenLocked)
+            assertTrue(shadowOf(activity).turnScreenOn)
             assertTrue(activity.isLockScreenQuickTileGuarded())
             assertFalse(activity.isFinishing)
 
@@ -501,6 +587,153 @@ class RemoteQuickTileServiceTest {
         } finally {
             keyguardShadow.setKeyguardLocked(false)
             controller.pause().stop().destroy()
+            shutdownApp(app)
+        }
+    }
+
+    @Test
+    @Config(sdk = [34])
+    fun mainActivityApi34RejectsSpoofedReplayedExpiredAndTamperedQuickTileIntents() {
+        val app = RuntimeEnvironment.getApplication() as IrRemoteApplication
+        app.themePreferences.setColorMode(AppColorMode.LIGHT)
+        val keyguardManager = requireNotNull(app.getSystemService(KeyguardManager::class.java))
+        val keyguardShadow = shadowOf(keyguardManager)
+        keyguardShadow.setKeyguardLocked(true)
+        @Suppress("DEPRECATION")
+        val lockFlags = WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+            WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
+
+        try {
+            // Legacy boolean extra without an in-process token must be ignored on both home and remote intents.
+            val spoofedHome = Intent(app, MainActivity::class.java)
+                .setAction(ACTION_OPEN_QUICK_TILE_HOME)
+                .putExtra(EXTRA_FROM_QUICK_TILE, true)
+            val spoofedRemote = RemoteShortcutManager.openRemoteIntent(app, "ac_spoof")
+                .putExtra(EXTRA_FROM_QUICK_TILE, true)
+            val spoofedToken = RemoteShortcutManager.openRemoteIntent(app, "ac_spoof")
+                .putExtra("org.qinyan.rimoat.extra.QUICK_TILE_TOKEN", "deadbeef")
+            val launchedFromHistory = buildQuickTileLaunchIntent(app, "ac_hist")
+                .addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)
+
+            assertFalse(isQuickTileIntent(spoofedHome))
+            assertFalse(isQuickTileIntent(spoofedRemote))
+            assertFalse(isQuickTileIntent(spoofedToken))
+            assertFalse(isQuickTileIntent(launchedFromHistory))
+
+            listOf(spoofedHome, spoofedRemote, spoofedToken, launchedFromHistory).forEach { forged ->
+                val controller = Robolectric.buildActivity(MainActivity::class.java, forged).setup()
+                try {
+                    val activity = controller.get()
+                    assertFalse(shadowOf(activity).showWhenLocked)
+                    assertFalse(shadowOf(activity).turnScreenOn)
+                    assertEquals(0, activity.window.attributes.flags and lockFlags)
+                    assertFalse(activity.isLockScreenQuickTileGuarded())
+                } finally {
+                    controller.pause().stop().destroy()
+                }
+            }
+
+            // Valid token is bound to its target remoteId.
+            val validForA = buildQuickTileLaunchIntent(app, "remote_a")
+            val tamperedTarget = Intent(validForA)
+                .setData(android.net.Uri.parse("rimoat://remote/remote_b"))
+                .putExtra(RemoteShortcutManager.EXTRA_REMOTE_ID, "remote_b")
+            assertTrue(isQuickTileIntent(validForA))
+            assertFalse(isQuickTileIntent(tamperedTarget))
+
+            // Valid token is single-use: replaying the same token via newIntent is rejected.
+            val replayedCopy = Intent(validForA)
+            val legitController = Robolectric.buildActivity(MainActivity::class.java, validForA).setup()
+            try {
+                val activity = legitController.get()
+                assertTrue(shadowOf(activity).showWhenLocked)
+                assertTrue(shadowOf(activity).turnScreenOn)
+                assertTrue(activity.isLockScreenQuickTileGuarded())
+                assertFalse(isQuickTileIntent(validForA))
+                assertFalse(isQuickTileIntent(replayedCopy))
+
+                legitController.newIntent(replayedCopy)
+                assertFalse(shadowOf(activity).showWhenLocked)
+                assertFalse(shadowOf(activity).turnScreenOn)
+                assertFalse(activity.isLockScreenQuickTileGuarded())
+            } finally {
+                legitController.pause().stop().destroy()
+            }
+
+            // Expired token is rejected.
+            val expiringIntent = buildQuickTileLaunchIntent(app, "remote_exp")
+            assertTrue(isQuickTileIntent(expiringIntent))
+            ShadowSystemClock.advanceBy(Duration.ofSeconds(31))
+            assertFalse(isQuickTileIntent(expiringIntent))
+            val expiredController = Robolectric.buildActivity(MainActivity::class.java, expiringIntent).setup()
+            try {
+                val activity = expiredController.get()
+                assertFalse(shadowOf(activity).showWhenLocked)
+                assertFalse(shadowOf(activity).turnScreenOn)
+                assertFalse(activity.isLockScreenQuickTileGuarded())
+            } finally {
+                expiredController.pause().stop().destroy()
+            }
+
+            // Token store is bounded to 8 pending entries (eldest evicted first).
+            val issued = (1..9).map { idx -> buildQuickTileLaunchIntent(app, "remote_$idx") }
+            assertFalse(isQuickTileIntent(issued.first()))
+            assertTrue(isQuickTileIntent(issued.last()))
+        } finally {
+            keyguardShadow.setKeyguardLocked(false)
+            shutdownApp(app)
+        }
+    }
+
+    @Test
+    @Config(sdk = [34])
+    fun mainActivityApi34RecreationPreservesLockedSessionAndClearsWhenUnlocked() {
+        val app = RuntimeEnvironment.getApplication() as IrRemoteApplication
+        app.themePreferences.setColorMode(AppColorMode.LIGHT)
+        val keyguardManager = requireNotNull(app.getSystemService(KeyguardManager::class.java))
+        val keyguardShadow = shadowOf(keyguardManager)
+        keyguardShadow.setKeyguardLocked(true)
+
+        val remote = sampleRemote(id = "ac_recreate", name = "Office AC", lastUsedAt = 3000L)
+        runBlocking {
+            app.repository.awaitLoaded()
+            app.repository.saveRemote(remote)
+        }
+
+        val initialIntent = buildQuickTileLaunchIntent(app, remote.id)
+        val initialController = Robolectric.buildActivity(MainActivity::class.java, initialIntent).setup()
+        val savedState = Bundle()
+        try {
+            assertTrue(shadowOf(initialController.get()).showWhenLocked)
+            assertTrue(initialController.get().isLockScreenQuickTileGuarded())
+            initialController.saveInstanceState(savedState)
+        } finally {
+            initialController.pause().stop().destroy()
+        }
+
+        // Recreating while still locked restores the Quick Tile session without re-consuming a token.
+        val lockedRecreateController = Robolectric.buildActivity(MainActivity::class.java, Intent(initialIntent))
+            .create(savedState).start().resume()
+        try {
+            val recreated = lockedRecreateController.get()
+            assertTrue(shadowOf(recreated).showWhenLocked)
+            assertTrue(shadowOf(recreated).turnScreenOn)
+            assertTrue(recreated.isLockScreenQuickTileGuarded())
+        } finally {
+            lockedRecreateController.pause().stop().destroy()
+        }
+
+        // Recreating after unlock clears stale saved Quick Tile state and lock-screen flags.
+        keyguardShadow.setKeyguardLocked(false)
+        val unlockedRecreateController = Robolectric.buildActivity(MainActivity::class.java, Intent(initialIntent))
+            .create(savedState).start().resume()
+        try {
+            val recreated = unlockedRecreateController.get()
+            assertFalse(shadowOf(recreated).showWhenLocked)
+            assertFalse(shadowOf(recreated).turnScreenOn)
+            assertFalse(recreated.isLockScreenQuickTileGuarded())
+        } finally {
+            unlockedRecreateController.pause().stop().destroy()
             shutdownApp(app)
         }
     }
