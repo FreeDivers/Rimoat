@@ -292,6 +292,9 @@ fun CustomRemoteWizardScreen(
                             )
                             Spacer(Modifier.width(4.dp))
                             var menuExpanded by remember { mutableStateOf(false) }
+                            LaunchedEffect(active) {
+                                if (!active) menuExpanded = false
+                            }
                             Box {
                                 ActionIconButton(
                                     stringResource(R.string.control_more_options),

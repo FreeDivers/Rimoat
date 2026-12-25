@@ -5,7 +5,6 @@ import org.qinyan.rimoat.i18n.R
 import org.qinyan.rimoat.ui.theme.Spacing
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -30,7 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import org.qinyan.rimoat.hardware.IrSignal
-import org.qinyan.rimoat.ui.motion.AppMotion
+import org.qinyan.rimoat.ui.motion.animateLayoutChange
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 import org.qinyan.rimoat.ui.theme.LocalExpressiveDialogSurface
 import java.text.NumberFormat
@@ -80,7 +79,7 @@ fun IrWaveformPreview(
         MaterialTheme.colorScheme.surfaceContainerHigh
     }
 
-    Column(modifier.fillMaxWidth().animateContentSize(AppMotion.current.defaultSpatialSpec())) {
+    Column(modifier.fillMaxWidth().animateLayoutChange()) {
 
             // Canvas drawing Mark / Space pulses
             Surface(

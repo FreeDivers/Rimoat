@@ -107,6 +107,18 @@ fun TransmitterSelectionBottomSheet(
             transmitterManager.setChannelChoice(choice)
         }
     }
+    val requestUsbPermission: (String) -> Unit = remember(transmitterManager, haptic, context) {
+        { deviceName ->
+            org.qinyan.rimoat.ui.HapticHelper.performSelection(haptic, context)
+            transmitterManager.requestUsbPermission(deviceName)
+        }
+    }
+    val openSerialSettings: () -> Unit = remember(haptic, context) {
+        {
+            org.qinyan.rimoat.ui.HapticHelper.performSelection(haptic, context)
+            showSerialSettings = true
+        }
+    }
     val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) { transmitterManager.refreshHardware() }
     ModalBottomSheet(
@@ -140,7 +152,7 @@ fun TransmitterSelectionBottomSheet(
                                 HardwareChannelItem(channel, usbDevices.any { it.pending },
                                     index = index, count = usable.size,
                                     onSelect = { select(ChannelChoice.Hardware(channel.type)) },
-                                    onPermission = transmitterManager::requestUsbPermission)
+                                    onPermission = requestUsbPermission)
                             }
                         }
                     }
@@ -173,9 +185,9 @@ fun TransmitterSelectionBottomSheet(
                                 HardwareChannelItem(channel, usbDevices.any { it.pending },
                                     index = index, count = attention.size,
                                     onSelect = { select(ChannelChoice.Hardware(channel.type)) },
-                                    onPermission = transmitterManager::requestUsbPermission,
+                                    onPermission = requestUsbPermission,
                                     onConfigure = if (channel.type == TransmitterType.USB_SERIAL) {
-                                        { showSerialSettings = true }
+                                        openSerialSettings
                                     } else null)
                             }
                         }
@@ -262,7 +274,7 @@ fun TransmitterSelectionBottomSheet(
             }
             if (!inlineSerialSettings) {
                 FilledTonalButton(
-                    onClick = { showSerialSettings = true },
+                    onClick = openSerialSettings,
                     modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 24.dp)
                         .heightIn(min = 48.dp),
                     shapes = ButtonDefaults.shapes()
@@ -294,6 +306,18 @@ fun TransmitterSelectionBottomSheet(
 @Composable
 private fun AudioAccessoryDialog(valid: Boolean, onConfirm: suspend () -> Boolean, onDismiss: () -> Unit) {
     var confirming by remember { mutableStateOf(false) }
+    val requestUsbPermission: (String) -> Unit = remember(transmitterManager, haptic, context) {
+        { deviceName ->
+            org.qinyan.rimoat.ui.HapticHelper.performSelection(haptic, context)
+            transmitterManager.requestUsbPermission(deviceName)
+        }
+    }
+    val openSerialSettings: () -> Unit = remember(haptic, context) {
+        {
+            org.qinyan.rimoat.ui.HapticHelper.performSelection(haptic, context)
+            showSerialSettings = true
+        }
+    }
     val scope = rememberCoroutineScope()
     MotionAlertDialog(
         onDismissRequest = { if (!confirming) onDismiss() },

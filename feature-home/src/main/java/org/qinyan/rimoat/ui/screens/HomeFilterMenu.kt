@@ -418,10 +418,13 @@ internal fun HomeFilterCascadingMenuButton(
         val groupCount = if (showResetGroup) 2 else 1
         val parentItemCount = if (showRoomEntry) 3 else 2
         val targetOpenArrowAngle = if (stackSubmenuVertically) -90f else 180f
+        val parentScrollState = rememberScrollState()
         Column(
             modifier = Modifier
                 .widthIn(max = parentMaxWidth)
                 .width(IntrinsicSize.Max)
+                .heightIn(max = availableVisualHeight)
+                .verticalScroll(parentScrollState)
                 .pointerInput(Unit) { detectTapGestures { } },
             verticalArrangement = Arrangement.spacedBy(MenuDefaults.GroupSpacing)
         ) {

@@ -124,11 +124,11 @@ private fun PanelKey(id: Int, shortcut: WidgetShortcut, state: WidgetSnapshot, b
         Spacer(GlanceModifier.height(4.dp))
         Text(command?.panelGridLabel(profile, context) ?: context.getString(R.string.widget_removed),
             modifier = GlanceModifier.fillMaxWidth(),
-            style = TextStyle(color = GlanceTheme.colors.onSurface, fontSize = 12.sp, fontWeight = FontWeight.Medium,
+            style = TextStyle(color = GlanceTheme.colors.onSurface, fontSize = 13.sp, fontWeight = FontWeight.Medium,
                 textAlign = androidx.glance.text.TextAlign.Center), maxLines = 1)
         if (showRemote && profile != null) Text(profile.name,
             modifier = GlanceModifier.fillMaxWidth(), style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant,
-                fontSize = 11.sp, textAlign = androidx.glance.text.TextAlign.Center), maxLines = 1)
+                fontSize = 12.sp, textAlign = androidx.glance.text.TextAlign.Center), maxLines = 1)
     }
 }
 

@@ -380,24 +380,14 @@ private fun ShortcutEmptyCard() {
         containerColor = ExpressiveSurface.card,
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 32.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.SettingsRemote,
-                contentDescription = null,
-                modifier = Modifier.size(36.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Text(
-                text = stringResource(R.string.settings_launcher_shortcuts_empty),
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center
-            )
-        }
+        ExpressiveEmptyState(
+            message = stringResource(R.string.settings_launcher_shortcuts_empty),
+            icon = Icons.Rounded.SettingsRemote,
+            badgeSize = 72.dp,
+            fillMaxSize = false,
+            scrollable = false,
+            modifier = Modifier.fillMaxWidth()
+        )
     }
 }
 

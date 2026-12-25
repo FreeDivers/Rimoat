@@ -10,7 +10,7 @@ import androidx.annotation.StringRes
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import org.qinyan.rimoat.ui.HapticHelper
 import org.qinyan.rimoat.ui.motion.AppMotion
 import org.qinyan.rimoat.ui.motion.ExpandSection
 import org.qinyan.rimoat.ui.motion.InlineNotice
@@ -37,13 +37,16 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.Dp
@@ -80,15 +83,17 @@ fun SerialIrSettingsForm(
     loaded: Boolean = true
 ) {
     val motion = AppMotion.current
-    var module by rememberSaveable(saved, loaded) { mutableStateOf(saved.module) }
-    var parameterModule by rememberSaveable(saved, loaded) { mutableStateOf(saved.module) }
-    var baud by rememberSaveable(saved, loaded) {
+    val haptic = LocalHapticFeedback.current
+    val context = LocalContext.current
+    var module by rememberSaveable(loaded) { mutableStateOf(saved.module) }
+    var parameterModule by rememberSaveable(loaded) { mutableStateOf(saved.module) }
+    var baud by rememberSaveable(loaded) {
         mutableStateOf(if (saved.module == SerialIrModule.IR_TOY) "9600" else saved.baudRate.toString())
     }
-    var address by rememberSaveable(saved, loaded) { mutableStateOf(saved.moduleAddress.toString(16).uppercase()) }
-    var port by rememberSaveable(saved, loaded) { mutableStateOf(saved.portIndex.toString()) }
-    var selectedConnectionId by rememberSaveable(saved, loaded) { mutableStateOf<String?>(null) }
-    var selectedLabel by rememberSaveable(saved, loaded) { mutableStateOf("") }
+    var address by rememberSaveable(loaded) { mutableStateOf(saved.moduleAddress.toString(16).uppercase()) }
+    var port by rememberSaveable(loaded) { mutableStateOf(saved.portIndex.toString()) }
+    var selectedConnectionId by rememberSaveable(loaded) { mutableStateOf<String?>(null) }
+    var selectedLabel by rememberSaveable(loaded) { mutableStateOf("") }
     val selectedDevice = devices.singleOrNull { it.connectionId == selectedConnectionId }
     val selectionMissing = selectedConnectionId != null && selectedDevice == null
     var deviceMenu by remember { mutableStateOf(false) }
@@ -207,8 +212,23 @@ fun SerialIrSettingsForm(
                                                                 down.type == PointerType.Stylus ||
                                                                 down.type == PointerType.Mouse
                                                             ) {
-                                                                val up = waitForUpOrCancellation(pass = PointerEventPass.Initial)
-                                                                if (up != null) {
+                                                                val touchSlop = viewConfiguration.touchSlop
+                                                                var dragged = false
+                                                                var released = false
+                                                                while (true) {
+                                                                    val event = awaitPointerEvent(pass = PointerEventPass.Initial)
+                                                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                                                    if (change.isConsumed || (change.position - down.position).getDistance() > touchSlop) {
+                                                                        dragged = true
+                                                                        break
+                                                                    }
+                                                                    if (!change.pressed) {
+                                                                        released = true
+                                                                        break
+                                                                    }
+                                                                }
+                                                                if (!dragged && released) {
+                                                                    HapticHelper.performSelection(haptic, context)
                                                                     deviceMenu = !deviceMenu
                                                                 }
                                                             }
@@ -219,10 +239,11 @@ fun SerialIrSettingsForm(
                                                 }
                                             )
                                             .semantics {
-                                                selected = selectedDevice != null
+                                                role = Role.DropdownList
                                                 stateDescription = deviceLabel
                                                 if (selectorInteractive) {
                                                     onClick {
+                                                        HapticHelper.performSelection(haptic, context)
                                                         deviceMenu = !deviceMenu
                                                         true
                                                     }
@@ -239,6 +260,7 @@ fun SerialIrSettingsForm(
                                             ExpressiveSelectableMenuItem(
                                                 selected = chosen,
                                                 onClick = {
+                                                    HapticHelper.performSelection(haptic, context)
                                                     if (!chosen) port = "0"
                                                     selectedConnectionId = device.connectionId
                                                     selectedLabel = device.label

@@ -178,7 +178,7 @@ internal fun BoxScope.HomeFabMenu(
                     val learnContentColor = if (learningHardwareReady) {
                         MaterialTheme.colorScheme.onPrimaryContainer
                     } else {
-                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
+                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
                     }
                     val reasonActionLabel = stringResource(R.string.control_show_reason)
                     val currentRipple = LocalRippleConfiguration.current

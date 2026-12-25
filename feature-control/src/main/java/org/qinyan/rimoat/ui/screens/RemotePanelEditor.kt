@@ -715,8 +715,12 @@ private fun PanelTile(
     val container by animateColorAsState(if (visible) colors.secondaryContainer else Color.Transparent, motion.defaultEffectsSpec(), label = "PanelTileColor")
     val content = if (visible) colors.onSecondaryContainer else colors.onSurface.copy(alpha = .38f)
     val description = stringResource(R.string.panel_show_control, entry.label)
+    val active = isLifecycleResumed()
     val hasTileMenu = onLearn != null || onRename != null || onDelete != null
     var menuExpanded by remember { mutableStateOf(false) }
+    LaunchedEffect(active) {
+        if (!active) menuExpanded = false
+    }
     val needsSignal = entry.button != null && !entry.button.hasSignal
     Surface(
         shape = tileShape,
@@ -729,7 +733,9 @@ private fun PanelTile(
     ) {
         Box(Modifier.fillMaxWidth()) {
             Column(
-                Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 10.dp),
+                Modifier.fillMaxWidth()
+                    .padding(horizontal = 4.dp, vertical = 10.dp)
+                    .clearAndSetSemantics {},
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Box(Modifier.graphicsLayer { scaleX = scale; scaleY = scale }) {
@@ -809,7 +815,7 @@ private fun PanelTile(
                     // Anchor the dropdown to the visible 28dp pill so its placement stays aligned with the pill.
                     Box(modifier = Modifier.padding(4.dp).size(28.dp)) {
                     ExpressiveDropdownMenu(
-                        expanded = menuExpanded,
+                        expanded = active && menuExpanded,
                         onDismissRequest = { menuExpanded = false }
                     ) {
                         menuItems.forEachIndexed { idx, action ->

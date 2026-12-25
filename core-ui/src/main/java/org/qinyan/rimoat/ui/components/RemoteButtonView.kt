@@ -92,6 +92,7 @@ fun RemoteButtonView(
     val click = controller.click
     val spokenLabel = if (isLearningMode) stringResource(R.string.control_learn, accessibilityLabel) else accessibilityLabel
     val unavailableActionLabel = stringResource(R.string.control_unavailable_action, accessibilityLabel)
+    val unavailableStateLabel = stringResource(R.string.control_unavailable)
     val reasonActionLabel = stringResource(R.string.control_show_reason)
     val toggleStateLabel = stringResource(if (active == true) R.string.control_set_on else R.string.control_set_off)
     val selectActionLabel = stringResource(R.string.control_select, accessibilityLabel)
@@ -104,6 +105,7 @@ fun RemoteButtonView(
             contentDescription = spokenLabel
             if (enabled) onClick(action = controller.semanticsClick)
             else if (onUnavailable != null) {
+                stateDescription = currentState ?: unavailableStateLabel
                 onClick(unavailableActionLabel, controller.diagnose)
                 customActions = listOf(CustomAccessibilityAction(reasonActionLabel, controller.showReason))
             }

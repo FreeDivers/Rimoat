@@ -3,7 +3,6 @@ package org.qinyan.rimoat.ui.learning
 import org.qinyan.rimoat.i18n.R
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.animation.animateContentSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Science
@@ -28,7 +27,7 @@ import org.qinyan.rimoat.ui.components.ActionIconButton
 import org.qinyan.rimoat.ui.components.ExpressiveDropdownMenu
 import org.qinyan.rimoat.ui.components.ExpressiveMenuItem
 import org.qinyan.rimoat.ui.motion.isLifecycleResumed
-import org.qinyan.rimoat.ui.motion.AppMotion
+import org.qinyan.rimoat.ui.motion.animateLayoutChange
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 import org.qinyan.rimoat.ui.theme.LocalExpressiveDialogSurface
 
@@ -71,7 +70,7 @@ fun HardwareStatusBanner(
         MaterialTheme.colorScheme.onSurfaceVariant
     }
     Surface(
-        modifier.fillMaxWidth().animateContentSize(AppMotion.current.defaultSpatialSpec()),
+        modifier.fillMaxWidth().animateLayoutChange(),
         shape = MaterialTheme.shapes.large,
         color = containerColor,
         contentColor = contentColor

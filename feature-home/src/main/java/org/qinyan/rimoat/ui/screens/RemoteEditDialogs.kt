@@ -54,7 +54,7 @@ fun RemoteEditNameDialog(
     var name by rememberSaveable(profile.id) { mutableStateOf(profile.name) }
     val canSave = !busy && name.isNotBlank()
     MotionAlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!busy) onDismiss() },
         title = { Text(stringResource(R.string.screen_edit_name)) },
         modifier = Modifier.safeDrawingPadding(),
         properties = DialogProperties(decorFitsSystemWindows = false),
@@ -66,10 +66,8 @@ fun RemoteEditNameDialog(
                 ExpressiveTextField(
                     value = name,
                     onValueChange = {
-                        if (it.length <= 100) {
-                            name = it
-                            onInputChanged()
-                        }
+                        name = it.take(100)
+                        onInputChanged()
                     },
                     label = { Text(stringResource(R.string.screen_remote_name)) },
                     modifier = Modifier.fillMaxWidth(),
@@ -98,6 +96,7 @@ fun RemoteEditNameDialog(
         dismissButton = {
             TextButton(
                 onClick = onDismiss,
+                enabled = !busy,
                 modifier = Modifier.heightIn(min = 48.dp),
                 shapes = ButtonDefaults.shapes()
             ) {
@@ -120,7 +119,7 @@ fun RemoteEditRoomDialog(
 ) {
     var room by rememberSaveable(profile.id) { mutableStateOf(profile.room) }
     MotionAlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!busy) onDismiss() },
         title = { Text(stringResource(R.string.screen_edit_room)) },
         modifier = Modifier.safeDrawingPadding(),
         properties = DialogProperties(decorFitsSystemWindows = false),
@@ -157,6 +156,7 @@ fun RemoteEditRoomDialog(
         dismissButton = {
             TextButton(
                 onClick = onDismiss,
+                enabled = !busy,
                 modifier = Modifier.heightIn(min = 48.dp),
                 shapes = ButtonDefaults.shapes()
             ) {

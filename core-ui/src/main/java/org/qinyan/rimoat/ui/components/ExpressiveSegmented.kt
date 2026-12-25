@@ -443,39 +443,41 @@ fun ExpressiveSingleChoiceRow(
         animationSpec = motion.fastEffectsSpec(),
         label = "ChoiceContainer"
     )
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(shape),
-        shape = shape,
-        color = containerColor,
-        contentColor = contentColor
-    ) {
-        Column(Modifier.fillMaxWidth()) {
-            ListItem(
-                modifier = Modifier
-                    .heightIn(min = 64.dp)
-                    .selectable(
-                        selected = selected,
-                        interactionSource = interactionSource,
-                        indication = ripple(),
-                        enabled = effectiveEnabled,
-                        role = Role.RadioButton,
-                        onClick = onClick
-                    ),
-                headlineContent = headline,
-                supportingContent = supporting,
-                leadingContent = leading,
-                trailingContent = trailing,
-                colors = ListItemDefaults.colors(
-                    containerColor = Color.Transparent,
-                    headlineColor = contentColor,
-                    supportingColor = supportingColor,
-                    leadingIconColor = contentColor,
-                    trailingIconColor = contentColor
+    EnsureSilentInteraction {
+        Surface(
+            modifier = modifier
+                .fillMaxWidth()
+                .clip(shape),
+            shape = shape,
+            color = containerColor,
+            contentColor = contentColor
+        ) {
+            Column(Modifier.fillMaxWidth()) {
+                ListItem(
+                    modifier = Modifier
+                        .heightIn(min = 64.dp)
+                        .selectable(
+                            selected = selected,
+                            interactionSource = interactionSource,
+                            indication = ripple(),
+                            enabled = effectiveEnabled,
+                            role = Role.RadioButton,
+                            onClick = onClick
+                        ),
+                    headlineContent = headline,
+                    supportingContent = supporting,
+                    leadingContent = leading,
+                    trailingContent = trailing,
+                    colors = ListItemDefaults.colors(
+                        containerColor = Color.Transparent,
+                        headlineColor = contentColor,
+                        supportingColor = supportingColor,
+                        leadingIconColor = contentColor,
+                        trailingIconColor = contentColor
+                    )
                 )
-            )
-            footer()
+                footer()
+            }
         }
     }
 }

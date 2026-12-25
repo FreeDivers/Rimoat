@@ -10,6 +10,7 @@ import org.qinyan.rimoat.i18n.wrapped
 
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -39,6 +40,7 @@ import androidx.compose.material.icons.rounded.Replay
 import org.qinyan.rimoat.ui.motion.AppMotion
 import org.qinyan.rimoat.ui.motion.InlineNotice
 import org.qinyan.rimoat.ui.motion.MotionBasicAlertDialog
+import org.qinyan.rimoat.ui.motion.StateFade
 import org.qinyan.rimoat.ui.motion.StateSwap
 import org.qinyan.rimoat.ui.motion.animateLayoutChange
 import androidx.compose.material3.AlertDialogDefaults
@@ -61,6 +63,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -69,6 +72,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -555,12 +559,37 @@ fun SingleButtonLearningDialogContent(
                         modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.screen_close)) }
                     when (state) {
                         is LearningState.Captured -> {
+                            val testLabel = stringResource(R.string.screen_test_transmit)
+                            val testingLabel = stringResource(R.string.screen_testing_transmit)
                             FilledTonalButton(onClick = { onTestEmit(state.signal) }, shapes = ButtonDefaults.shapes(),
                                 enabled = actionsEnabled, modifier = Modifier.heightIn(min = 48.dp)) {
-                                if (isTesting) ExpressiveButtonLoadingIndicator()
-                                else Icon(Icons.Rounded.PlayArrow, null, Modifier.size(20.dp))
-                                Spacer(Modifier.width(8.dp))
-                                Text(stringResource(if (isTesting) R.string.screen_testing_transmit else R.string.screen_test_transmit))
+                                Box(contentAlignment = Alignment.Center) {
+                                    // Reserve the widest label + icon slot so testing toggles never shift sibling buttons.
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.alpha(0f).clearAndSetSemantics {}
+                                    ) {
+                                        Icon(Icons.Rounded.PlayArrow, null, Modifier.size(20.dp))
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(testLabel)
+                                    }
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.alpha(0f).clearAndSetSemantics {}
+                                    ) {
+                                        ExpressiveButtonLoadingIndicator()
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(testingLabel)
+                                    }
+                                    StateFade(isTesting) { testing ->
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            if (testing) ExpressiveButtonLoadingIndicator()
+                                            else Icon(Icons.Rounded.PlayArrow, null, Modifier.size(20.dp))
+                                            Spacer(Modifier.width(8.dp))
+                                            Text(if (testing) testingLabel else testLabel)
+                                        }
+                                    }
+                                }
                             }
                             Button(onClick = { onSave(state.signal) }, shapes = ButtonDefaults.shapes(),
                                 enabled = actionsEnabled && !state.signal.isDemo, modifier = Modifier.heightIn(min = 48.dp)) {
