@@ -14,13 +14,20 @@ import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
 import java.net.URL
 import java.security.MessageDigest
-import java.util.concurrent.Executors
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 
 internal enum class UpdateRoute {
     DIRECT_ONLY,
@@ -33,8 +40,10 @@ internal interface UpdateRepository {
     val proxyHosts: List<String> get() = AppUpdateRepository.PROXY_HOSTS
     val isProxyConsentRemembered: Boolean get() = false
     fun setProxyConsentRemembered(remembered: Boolean) = Unit
-    fun verifyCachedApk(file: File, expectedTag: String): UpdateFailure? =
-        if (file.isFile) null else UpdateFailure.INVALID_APK
+    suspend fun verifyCachedApk(file: File, expectedTag: String): UpdateFailure? =
+        withContext(Dispatchers.IO) {
+            if (file.isFile) null else UpdateFailure.INVALID_APK
+        }
     suspend fun latestRelease(route: UpdateRoute = UpdateRoute.DIRECT_ONLY): AppRelease
     suspend fun download(
         release: AppRelease,
@@ -45,13 +54,18 @@ internal interface UpdateRepository {
 
 internal class AppUpdateRepository(
     context: Context,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val requestExecutor: ExecutorService = sharedRequests,
+    private val disconnectExecutor: ExecutorService = sharedDisconnects,
     private val openConnection: (String) -> HttpURLConnection = { URL(it).openConnection() as HttpURLConnection },
 ) : UpdateRepository {
     private val app = context.applicationContext
     private val packages = app.packageManager
     private val preferences = app.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-    private val installed = packageInfo()
-    override val installedVersion = installed.versionName.orEmpty()
+    private val installedWithSignaturesLazy = lazy { packageInfo(signatureFlags()) }
+    private val installedWithSignatures: PackageInfo
+        get() = installedWithSignaturesLazy.value
+    override val installedVersion = packageInfo(flags = 0).versionName.orEmpty()
     override val proxyHosts: List<String> = PROXY_HOSTS
     override val isProxyConsentRemembered: Boolean
         get() = preferences.getBoolean(KEY_ALLOW_PROXY_MIRROR, false)
@@ -60,15 +74,16 @@ internal class AppUpdateRepository(
         preferences.edit().putBoolean(KEY_ALLOW_PROXY_MIRROR, remembered).apply()
     }
 
-    override fun verifyCachedApk(file: File, expectedTag: String): UpdateFailure? {
-        if (!file.isFile) return UpdateFailure.INVALID_APK
-        return try {
-            validateApk(file, expectedTag)
-            null
-        } catch (error: UpdateException) {
-            error.failure
+    override suspend fun verifyCachedApk(file: File, expectedTag: String): UpdateFailure? =
+        withContext(ioDispatcher) {
+            if (!file.isFile) return@withContext UpdateFailure.INVALID_APK
+            try {
+                validateApk(file, expectedTag)
+                null
+            } catch (error: UpdateException) {
+                error.failure
+            }
         }
-    }
 
     override suspend fun latestRelease(route: UpdateRoute): AppRelease {
         var cleaned = false
@@ -155,10 +170,10 @@ internal class AppUpdateRepository(
     }
 
     @Suppress("DEPRECATION")
-    private fun packageInfo(): PackageInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        packages.getPackageInfo(app.packageName, PackageManager.PackageInfoFlags.of(signatureFlags().toLong()))
+    private fun packageInfo(flags: Int): PackageInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        packages.getPackageInfo(app.packageName, PackageManager.PackageInfoFlags.of(flags.toLong()))
     } else {
-        packages.getPackageInfo(app.packageName, signatureFlags())
+        packages.getPackageInfo(app.packageName, flags)
     }
 
     @Suppress("DEPRECATION")
@@ -195,6 +210,7 @@ internal class AppUpdateRepository(
 
     private fun validateApk(file: File, expectedTag: String) {
         if (!file.isFile) throw UpdateException(UpdateFailure.INVALID_APK)
+        val installed = installedWithSignatures
         val archive = packageArchiveInfo(file.absolutePath)
             ?: throw UpdateException(UpdateFailure.INVALID_APK)
         if (archive.packageName != app.packageName ||
@@ -288,44 +304,63 @@ internal class AppUpdateRepository(
     ): T =
         suspendCancellableCoroutine { continuation ->
             val connection = AtomicReference<HttpURLConnection?>()
-            val future = requests.submit {
-                try {
-                    val client = openConnection(url).apply {
-                        connectTimeout = connectTimeoutMs
-                        readTimeout = readTimeoutMs
-                        setRequestProperty("Accept", if (isApi) "application/vnd.github+json" else "application/octet-stream")
-                        setRequestProperty("User-Agent", "Rimoat")
-                        if (isApi) setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
+            val future = try {
+                requestExecutor.submit {
+                    try {
+                        val client = openConnection(url).apply {
+                            connectTimeout = connectTimeoutMs
+                            readTimeout = readTimeoutMs
+                            setRequestProperty("Accept", if (isApi) "application/vnd.github+json" else "application/octet-stream")
+                            setRequestProperty("User-Agent", "Rimoat")
+                            if (isApi) setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
+                        }
+                        connection.set(client)
+                        if (!continuation.isActive) return@submit
+                        val result = block(client) { continuation.isActive && !Thread.currentThread().isInterrupted }
+                        if (continuation.isActive) continuation.resume(result) { _, value, _ ->
+                            if (value is File) value.delete()
+                        }
+                        else if (result is File) result.delete()
+                    } catch (error: Exception) {
+                        if (continuation.isActive) continuation.resumeWithException(when {
+                            error is UpdateException -> error
+                            error is SocketTimeoutException -> error
+                            error is IOException && generateSequence<Throwable>(error) { it.cause }
+                                .any { it is ErrnoException && it.errno == OsConstants.ENOSPC } -> UpdateException(UpdateFailure.STORAGE)
+                            error is IOException -> UpdateException(UpdateFailure.NETWORK)
+                            else -> error
+                        })
+                    } finally {
+                        connection.get()?.disconnect()
                     }
-                    connection.set(client)
-                    if (!continuation.isActive) return@submit
-                    val result = block(client) { continuation.isActive && !Thread.currentThread().isInterrupted }
-                    if (continuation.isActive) continuation.resume(result) { _, value, _ ->
-                        if (value is File) value.delete()
-                    }
-                    else if (result is File) result.delete()
-                } catch (error: Exception) {
-                    if (continuation.isActive) continuation.resumeWithException(when {
-                        error is UpdateException -> error
-                        error is SocketTimeoutException -> error
-                        error is IOException && generateSequence<Throwable>(error) { it.cause }
-                            .any { it is ErrnoException && it.errno == OsConstants.ENOSPC } -> UpdateException(UpdateFailure.STORAGE)
-                        error is IOException -> UpdateException(UpdateFailure.NETWORK)
-                        else -> error
-                    })
-                } finally {
-                    connection.get()?.disconnect()
                 }
+            } catch (_: RejectedExecutionException) {
+                if (continuation.isActive) {
+                    continuation.resumeWithException(UpdateException(UpdateFailure.NETWORK))
+                }
+                return@suspendCancellableCoroutine
             }
             continuation.invokeOnCancellation {
                 future.cancel(true)
-                requests.execute { connection.get()?.disconnect() }
+                val client = connection.get()
+                if (client != null) {
+                    try {
+                        disconnectExecutor.execute { client.disconnect() }
+                    } catch (_: RejectedExecutionException) {
+                        // Queue is already saturated with pending disconnects; avoid failing cancellation.
+                    }
+                }
             }
         }
 
     companion object {
         internal const val PREFS_NAME = "rimoat_update_prefs"
         internal const val KEY_ALLOW_PROXY_MIRROR = "allow_proxy_mirror"
+        internal const val MAX_REQUEST_THREADS = 4
+        internal const val MAX_REQUEST_QUEUE = 16
+        internal const val MAX_DISCONNECT_THREADS = 2
+        internal const val MAX_DISCONNECT_QUEUE = 32
+        private const val WORKER_KEEP_ALIVE_SECONDS = 30L
         private const val LATEST_RELEASE = "https://api.github.com/repos/FreeDivers/Rimoat/releases/latest"
         internal val MIRROR_PREFIXES = listOf("https://gh-proxy.com/", "https://gh-proxy.org/")
         internal val PROXY_HOSTS = MIRROR_PREFIXES.map { URL(it).host }
@@ -341,8 +376,34 @@ internal class AppUpdateRepository(
             UpdateFailure.NO_APK,
             UpdateFailure.DOWNLOAD,
         )
-        private val requests = Executors.newCachedThreadPool { runnable ->
-            Thread(runnable, "AppUpdate").apply { isDaemon = true }
+        internal fun newBoundedExecutor(
+            prefix: String,
+            maxThreads: Int,
+            queueCapacity: Int,
+        ): ThreadPoolExecutor {
+            val nextId = AtomicInteger(1)
+            return ThreadPoolExecutor(
+                maxThreads,
+                maxThreads,
+                WORKER_KEEP_ALIVE_SECONDS,
+                TimeUnit.SECONDS,
+                LinkedBlockingQueue(queueCapacity),
+            ) { runnable ->
+                Thread(runnable, "$prefix-${nextId.getAndIncrement()}").apply { isDaemon = true }
+            }.apply {
+                allowCoreThreadTimeOut(true)
+            }
         }
+
+        internal val sharedRequests: ThreadPoolExecutor = newBoundedExecutor(
+            prefix = "AppUpdate",
+            maxThreads = MAX_REQUEST_THREADS,
+            queueCapacity = MAX_REQUEST_QUEUE,
+        )
+        internal val sharedDisconnects: ThreadPoolExecutor = newBoundedExecutor(
+            prefix = "AppUpdate-Cancel",
+            maxThreads = MAX_DISCONNECT_THREADS,
+            queueCapacity = MAX_DISCONNECT_QUEUE,
+        )
     }
 }

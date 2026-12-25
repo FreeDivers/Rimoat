@@ -16,6 +16,8 @@ import java.net.SocketTimeoutException
 import java.net.URL
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.*
 import org.junit.After
 import org.junit.Assert.*
@@ -648,5 +650,122 @@ class AppUpdateRepositoryTest {
         // Missing file is rejected via verifyCachedApk.
         assertTrue(cached.delete())
         assertEquals(UpdateFailure.INVALID_APK, repo.verifyCachedApk(cached, "v1.2.0"))
+    }
+
+    @Test fun boundedExecutorsLimitThreadsQueueAndTimeoutIdleWorkers() {
+        val requests = AppUpdateRepository.sharedRequests
+        assertEquals(AppUpdateRepository.MAX_REQUEST_THREADS, requests.maximumPoolSize)
+        assertEquals(AppUpdateRepository.MAX_REQUEST_THREADS, requests.corePoolSize)
+        assertTrue(requests.allowsCoreThreadTimeOut())
+        assertEquals(AppUpdateRepository.MAX_REQUEST_QUEUE, requests.queue.size + requests.queue.remainingCapacity())
+
+        val disconnects = AppUpdateRepository.sharedDisconnects
+        assertEquals(AppUpdateRepository.MAX_DISCONNECT_THREADS, disconnects.maximumPoolSize)
+        assertEquals(AppUpdateRepository.MAX_DISCONNECT_THREADS, disconnects.corePoolSize)
+        assertTrue(disconnects.allowsCoreThreadTimeOut())
+        assertEquals(AppUpdateRepository.MAX_DISCONNECT_QUEUE, disconnects.queue.size + disconnects.queue.remainingCapacity())
+    }
+
+    @Test fun saturatedRequestExecutorFailsGracefullyWithoutSpawningExtraThreads() = runBlocking {
+        val executor = AppUpdateRepository.newBoundedExecutor("AppUpdate-Test", maxThreads = 1, queueCapacity = 1)
+        val started = CountDownLatch(1)
+        val unblock = CountDownLatch(1)
+        val workerName = AtomicReference<String>()
+        val workerDaemon = AtomicReference<Boolean>()
+        val repo = AppUpdateRepository(app, requestExecutor = executor) {
+            workerName.set(Thread.currentThread().name)
+            workerDaemon.set(Thread.currentThread().isDaemon)
+            started.countDown()
+            unblock.await(5, TimeUnit.SECONDS)
+            Connection { ByteArrayInputStream("""{"tag_name":"v1.2.0"}""".toByteArray()) }
+        }
+        try {
+            val first = async(Dispatchers.Default) { repo.latestRelease() }
+            assertTrue(started.await(5, TimeUnit.SECONDS))
+            val queued = async(Dispatchers.Default) { repo.latestRelease() }
+            withTimeout(5_000) { while (executor.queue.isEmpty()) delay(5) }
+            assertTrue(workerName.get().startsWith("AppUpdate-Test-"))
+            assertEquals(true, workerDaemon.get())
+            assertEquals(1, executor.poolSize)
+            try {
+                repo.latestRelease()
+                fail("Expected graceful network failure when executor is saturated")
+            } catch (error: UpdateException) {
+                assertEquals(UpdateFailure.NETWORK, error.failure)
+            }
+            assertEquals(1, executor.poolSize)
+            unblock.countDown()
+            assertEquals("v1.2.0", first.await().tag)
+            assertEquals("v1.2.0", queued.await().tag)
+        } finally {
+            unblock.countDown()
+            executor.shutdownNow()
+        }
+    }
+
+    @Test fun cancellationDisconnectsEvenWhenRequestExecutorIsSaturated() = runBlocking {
+        val requestExecutor = AppUpdateRepository.newBoundedExecutor("AppUpdate-Req-Test", maxThreads = 1, queueCapacity = 1)
+        val disconnectExecutor = AppUpdateRepository.newBoundedExecutor("AppUpdate-Disc-Test", maxThreads = 1, queueCapacity = 4)
+        val started = CountDownLatch(1)
+        val connection = Connection {
+            object : InputStream() {
+                override fun read(): Int {
+                    started.countDown()
+                    CountDownLatch(1).await(10, TimeUnit.SECONDS)
+                    return -1
+                }
+            }
+        }
+        val repo = AppUpdateRepository(
+            context = app,
+            requestExecutor = requestExecutor,
+            disconnectExecutor = disconnectExecutor,
+        ) { connection }
+        try {
+            val job = launch(Dispatchers.Default) { repo.download(release) { _, _ -> } }
+            assertTrue(started.await(5, TimeUnit.SECONDS))
+            job.cancelAndJoin()
+            assertTrue(connection.disconnected.await(5, TimeUnit.SECONDS))
+        } finally {
+            requestExecutor.shutdownNow()
+            disconnectExecutor.shutdownNow()
+        }
+    }
+
+    @Test @Suppress("DEPRECATION")
+    fun verifyCachedApkDispatchesOffCallerThread() = runBlocking {
+        val pm = Shadows.shadowOf(app.packageManager)
+        pm.getInternalMutablePackageInfo(app.packageName).apply {
+            versionName = "1.1.0"
+            versionCode = 2
+            signatures = arrayOf(Signature("0102"))
+        }
+        directory.mkdirs()
+        val cached = File.createTempFile("release-offmain-", ".apk", directory).apply {
+            writeBytes(byteArrayOf(1, 2, 3, 4))
+        }
+        pm.setPackageArchiveInfo(cached.absolutePath, PackageInfo().apply {
+            packageName = app.packageName
+            versionName = "1.2.0"
+            versionCode = 3
+            signatures = arrayOf(Signature("0102"))
+        })
+        val callerThread = Thread.currentThread()
+        val verificationThread = AtomicReference<Thread>()
+        var dispatchCount = 0
+        val trackingIo = object : CoroutineDispatcher() {
+            override fun dispatch(context: CoroutineContext, block: Runnable) {
+                dispatchCount++
+                Dispatchers.IO.dispatch(context) {
+                    verificationThread.set(Thread.currentThread())
+                    block.run()
+                }
+            }
+        }
+        val repo = AppUpdateRepository(app, ioDispatcher = trackingIo) { error("unused") }
+        assertNull(repo.verifyCachedApk(cached, "v1.2.0"))
+        assertEquals(1, dispatchCount)
+        assertNotNull(verificationThread.get())
+        assertNotSame(callerThread, verificationThread.get())
     }
 }
