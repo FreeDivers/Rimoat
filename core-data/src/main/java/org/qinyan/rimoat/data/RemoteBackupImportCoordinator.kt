@@ -407,9 +407,9 @@ internal class RemoteBackupImportCoordinator(
         val targetRemoteIds = (record.overwrittenRemotes.map { it.id } + record.addedRemotes.map { it.id }).distinct()
         val buttonsByRemoteId = db.remoteButtonDao().getByRemoteIdsGrouped(targetRemoteIds)
         val snapshotRemotesById = doc.remotes.associateBy { it.id }
-        val deletedSinceImportIds = db.trashRemoteDao().getAllChunkedRows()
-            .filter { it.deletedAt >= record.committedAt }
-            .mapTo(HashSet()) { it.remoteId }
+        val deletedSinceImportIds = db.trashRemoteDao()
+            .getRemoteIdsDeletedSince(record.committedAt)
+            .toHashSet()
 
         val remotesToRestore = mutableListOf<RemoteProfile>()
         val expectedFingerprints = linkedMapOf<String, String>()

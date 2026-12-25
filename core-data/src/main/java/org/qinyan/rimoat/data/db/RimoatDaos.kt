@@ -238,6 +238,9 @@ interface TrashRemoteDao {
     @Query("SELECT DISTINCT remoteId FROM trash_remotes")
     suspend fun getAllDistinctRemoteIds(): List<String>
 
+    @Query("SELECT remoteId FROM trash_remotes WHERE deletedAt >= :since")
+    suspend fun getRemoteIdsDeletedSince(since: Long): List<String>
+
     @Query("SELECT COUNT(*) FROM trash_remotes WHERE entryId IN (:entryIds)")
     suspend fun countByEntryIdsChunk(entryIds: List<String>): Int
 
