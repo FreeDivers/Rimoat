@@ -56,7 +56,7 @@ class MotionConventionGuardTest {
         violations += scanHostClickSoundSilencing(
             relative = "ui/motion/MotionDialog.kt",
             raw = motionDialog.readText(),
-            requiredHosts = listOf("MotionAlertDialog", "MotionBasicAlertDialog")
+            requiredHosts = listOf("MotionAlertDialog", "MotionBasicAlertDialog", "MotionFullScreenDialog")
         )
         violations += scanHostClickSoundSilencing(
             relative = "ui/motion/AppMotion.kt",
@@ -184,7 +184,7 @@ class MotionConventionGuardTest {
             when (call.name) {
                 "AlertDialog" -> violations += "$relative:$lineNumber uses bare AlertDialog( instead of MotionAlertDialog"
                 "BasicAlertDialog" -> violations += "$relative:$lineNumber uses bare BasicAlertDialog( instead of MotionBasicAlertDialog"
-                "Dialog" -> violations += "$relative:$lineNumber uses bare Dialog( instead of MotionAlertDialog or MotionBasicAlertDialog"
+                "Dialog" -> violations += "$relative:$lineNumber uses bare Dialog( instead of MotionAlertDialog, MotionBasicAlertDialog, or MotionFullScreenDialog"
             }
         }
 
