@@ -726,6 +726,7 @@ class IrDatabaseRepository(
                     .thenByDescending { it.model.keyCount }
                     .thenBy { it.model.brandIdx }
                     .thenBy { it.model.modelId }
+                    .thenBy { it.model.remoteId }
             )
             .take(limit)
             .map { it.model }
@@ -1044,44 +1045,45 @@ class IrDatabaseRepository(
                 WHERE ${whereClauses.joinToString(" AND ")}
             """.trimIndent()
             val refsBySignalId = HashMap<String, MutableList<RemoteKeyRef>>()
-            db.rawQuery(sql, args.toTypedArray()).use { cursor ->
-                while (cursor.moveToNext()) {
-                    currentCoroutineContext().ensureActive()
-                    val model = IrRemoteModel(
-                        remoteId = cursor.getString(0),
-                        categoryId = cursor.getInt(1),
-                        categoryName = cursor.getString(2) ?: "",
-                        brandIdx = cursor.getInt(3),
-                        brandCn = cursor.getString(4) ?: "",
-                        brandEn = cursor.getString(5) ?: "",
-                        modelId = cursor.getInt(6),
-                        modelName = cursor.getString(7) ?: "",
-                        keyCount = cursor.getInt(8)
-                    )
-                    val rows = runCatching {
-                        Json.parseToJsonElement(inflateUtf8(cursor.getBlob(9))).jsonArray
-                    }.getOrNull() ?: continue
-                    for (entry in rows) {
-                        val arr = entry.jsonArray
-                        if (arr.size < 3) continue
-                        val keyType = arr[0].jsonPrimitive.intOrNull ?: continue
-                        val keyName = arr[1].jsonPrimitive.contentOrNull ?: ""
-                        val primaryId = arr[2].jsonPrimitive.contentOrNull
-                        if (!primaryId.isNullOrEmpty()) {
-                            refsBySignalId.getOrPut(primaryId) { mutableListOf() }
-                                .add(RemoteKeyRef(model, keyName, keyType))
-                        }
-                        val alternateId = arr.getOrNull(4)?.jsonPrimitive?.contentOrNull
-                        if (!alternateId.isNullOrEmpty()) {
-                            refsBySignalId.getOrPut(alternateId) { mutableListOf() }
-                                .add(RemoteKeyRef(model, keyName, keyType))
+            CatalogInflater().use { decoder ->
+                db.rawQuery(sql, args.toTypedArray()).use { cursor ->
+                    while (cursor.moveToNext()) {
+                        currentCoroutineContext().ensureActive()
+                        val model = IrRemoteModel(
+                            remoteId = cursor.getString(0),
+                            categoryId = cursor.getInt(1),
+                            categoryName = cursor.getString(2) ?: "",
+                            brandIdx = cursor.getInt(3),
+                            brandCn = cursor.getString(4) ?: "",
+                            brandEn = cursor.getString(5) ?: "",
+                            modelId = cursor.getInt(6),
+                            modelName = cursor.getString(7) ?: "",
+                            keyCount = cursor.getInt(8)
+                        )
+                        val jsonText = decoder.decode(cursor.getBlob(9)) ?: continue
+                        val rows = runCatching {
+                            Json.parseToJsonElement(jsonText).jsonArray
+                        }.getOrNull() ?: continue
+                        for (entry in rows) {
+                            val arr = entry.jsonArray
+                            if (arr.size < 3) continue
+                            val keyType = arr[0].jsonPrimitive.intOrNull ?: continue
+                            val keyName = arr[1].jsonPrimitive.contentOrNull ?: ""
+                            val primaryId = arr[2].jsonPrimitive.contentOrNull
+                            if (!primaryId.isNullOrEmpty()) {
+                                refsBySignalId.getOrPut(primaryId) { mutableListOf() }
+                                    .add(RemoteKeyRef(model, keyName, keyType))
+                            }
+                            val alternateId = arr.getOrNull(4)?.jsonPrimitive?.contentOrNull
+                            if (!alternateId.isNullOrEmpty()) {
+                                refsBySignalId.getOrPut(alternateId) { mutableListOf() }
+                                    .add(RemoteKeyRef(model, keyName, keyType))
+                            }
                         }
                     }
                 }
-            }
-            val validLengths = queries.flatMapTo(HashSet()) { q -> listOf(q.size - 1, q.size, q.size + 1) }
-            CatalogInflater().use { decoder ->
-                for (batch in refsBySignalId.keys.chunked(400)) {
+                val validLengths = queries.flatMapTo(HashSet()) { q -> listOf(q.size - 1, q.size, q.size + 1) }
+                for (batch in refsBySignalId.keys.sorted().chunked(400)) {
                     val placeholders = batch.joinToString(",") { "?" }
                     db.rawQuery(
                         "SELECT signal_id, frequency, pulses FROM signals WHERE signal_id IN ($placeholders)",
