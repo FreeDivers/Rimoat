@@ -687,57 +687,65 @@ class WidgetRuntime(
         transferMessage: StateFlow<UiText?>,
         activeRemoteIds: () -> Set<String> = { repository.remotes.value.mapTo(HashSet()) { it.id } }
     ) {
-        if (!ownerScope.isActive) return
-        val candidateRef = java.util.concurrent.atomic.AtomicReference<RemoteBackup?>(pendingImport.value?.backup)
+        if (!ownerScope.isActive || !applicationScope.isActive) return
         synchronized(backupRestoreWatchersLock) {
             if (backupRestoreWatchers[owner]?.isActive == true) return
-            lateinit var job: Job
+            val candidateRef = java.util.concurrent.atomic.AtomicReference<RemoteBackup?>(pendingImport.value?.backup)
+            val evaluate = {
+                val pending = pendingImport.value
+                if (pending != null) {
+                    candidateRef.set(pending.backup)
+                } else if (!transferBusy.value) {
+                    val candidate = candidateRef.getAndSet(null)
+                    if (candidate != null && transferMessage.value != null && candidate.widgetBindings.isNotEmpty()) {
+                        // Run as a sibling job on applicationScope so clearing the owning
+                        // ViewModel never cancels widget restoration mid-write.
+                        schedulePortableBackupRestore(
+                            backup = candidate,
+                            validRemoteIds = activeRemoteIds(),
+                            restoreTouchpadPreferences = false
+                        )
+                    }
+                }
+            }
             var ownerCompletion: DisposableHandle? = null
-            job = applicationScope.launch {
+            // Use Unconfined + UNDISPATCHED so every StateFlow transition updates candidateRef
+            // synchronously before rapid follow-up writes can conflate pendingImport back to null.
+            val job = applicationScope.launch(
+                context = Dispatchers.Unconfined,
+                start = CoroutineStart.UNDISPATCHED
+            ) {
+                val self = coroutineContext[Job]
                 try {
-                    combine(pendingImport, transferBusy, transferMessage) { pending, busy, message ->
-                        Triple(pending, busy, message)
-                    }.collect { (pending, busy, message) ->
-                        if (pending != null) {
-                            candidateRef.set(pending.backup)
-                        } else if (!busy) {
-                            val candidate = candidateRef.getAndSet(null)
-                            if (candidate != null && message != null && candidate.widgetBindings.isNotEmpty()) {
-                                // Run as a sibling job on applicationScope so clearing the owning
-                                // ViewModel never cancels widget restoration mid-write.
-                                schedulePortableBackupRestore(
-                                    backup = candidate,
-                                    validRemoteIds = activeRemoteIds(),
-                                    restoreTouchpadPreferences = false
-                                )
+                    coroutineScope {
+                        launch(start = CoroutineStart.UNDISPATCHED) {
+                            pendingImport.collect { observed ->
+                                if (observed != null) candidateRef.set(observed.backup)
+                                evaluate()
                             }
+                        }
+                        launch(start = CoroutineStart.UNDISPATCHED) {
+                            transferBusy.collect { evaluate() }
+                        }
+                        launch(start = CoroutineStart.UNDISPATCHED) {
+                            transferMessage.collect { evaluate() }
                         }
                     }
                 } finally {
                     ownerCompletion?.dispose()
                     synchronized(backupRestoreWatchersLock) {
-                        if (backupRestoreWatchers[owner] === job) {
+                        if (backupRestoreWatchers[owner] === self) {
                             backupRestoreWatchers.remove(owner)
                         }
                     }
                 }
             }
-            backupRestoreWatchers[owner] = job
-            ownerCompletion = ownerScope.coroutineContext[Job]?.invokeOnCompletion {
-                val pendingAtClear = candidateRef.getAndSet(null)
-                if (pendingAtClear != null &&
-                    pendingImport.value == null &&
-                    !transferBusy.value &&
-                    transferMessage.value != null &&
-                    pendingAtClear.widgetBindings.isNotEmpty()
-                ) {
-                    schedulePortableBackupRestore(
-                        backup = pendingAtClear,
-                        validRemoteIds = activeRemoteIds(),
-                        restoreTouchpadPreferences = false
-                    )
+            if (job.isActive) {
+                backupRestoreWatchers[owner] = job
+                ownerCompletion = ownerScope.coroutineContext[Job]?.invokeOnCompletion {
+                    evaluate()
+                    job.cancel()
                 }
-                job.cancel()
             }
         }
     }
