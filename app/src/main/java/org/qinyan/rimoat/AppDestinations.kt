@@ -230,29 +230,17 @@ internal fun appDestinations(
         )
 
         if (widgetTimerVisible) {
-            val timerClock = LocalTimerNowMillis.current ?: controlViewModel.timerNowMillis
-            if (timerClock != null) {
-                AcTimerBottomSheet(
-                    options = timerOptions,
-                    currentMinutes = acState.timerMinutes,
-                    powerOn = acState.powerOn,
-                    onDismiss = { showWidgetTimerSheet = false },
-                    onSend = { minutes -> controlViewModel.performAcAction(AcAction.TIMER, minutes) },
-                    nowMillis = timerClock,
-                    committedSettings = acState,
-                    isDemonstrating = isDemonstrating
-                )
-            } else {
-                AcTimerBottomSheet(
-                    options = timerOptions,
-                    currentMinutes = acState.timerMinutes,
-                    powerOn = acState.powerOn,
-                    onDismiss = { showWidgetTimerSheet = false },
-                    onSend = { minutes -> controlViewModel.performAcAction(AcAction.TIMER, minutes) },
-                    committedSettings = acState,
-                    isDemonstrating = isDemonstrating
-                )
-            }
+            val timerClock = LocalTimerNowMillis.current ?: controlViewModel.timerNowMillis ?: System::currentTimeMillis
+            AcTimerBottomSheet(
+                options = timerOptions,
+                currentMinutes = acState.timerMinutes,
+                powerOn = acState.powerOn,
+                onDismiss = { showWidgetTimerSheet = false },
+                onSend = { minutes -> controlViewModel.performAcAction(AcAction.TIMER, minutes) },
+                nowMillis = timerClock,
+                committedSettings = acState,
+                isDemonstrating = isDemonstrating
+            )
         }
     }
 }

@@ -63,7 +63,12 @@ private fun storageModule() = module {
 }
 
 private fun entryModule() = module {
-    single { CoroutineScope(SupervisorJob() + Dispatchers.IO) }
+    single {
+        val handler = CoroutineExceptionHandler { _, throwable ->
+            android.util.Log.e("RimoatAppScope", "Uncaught coroutine exception", throwable)
+        }
+        CoroutineScope(SupervisorJob() + Dispatchers.IO + handler)
+    }
     singleOf(::ShortcutSync)
     singleOf(::WidgetRuntime)
     singleOf(::WidgetEntryPoint)
@@ -111,11 +116,7 @@ internal fun registerPermanentDeletionCleanup(
     val listener: (Set<String>) -> Unit = { deletedIds ->
         if (deletedIds.isNotEmpty()) {
             RemoteTouchpadPreferences.get(context).removeAll(deletedIds)
-            val currentManual = themePreferences.manualShortcutIds.value
-            val remainingManual = currentManual - deletedIds
-            if (remainingManual != currentManual) {
-                themePreferences.setManualShortcutIds(remainingManual)
-            }
+            themePreferences.removeManualShortcutIds(deletedIds)
             shortcutSync.refresh()
             scope.launch {
                 if (commandJournal != null) {

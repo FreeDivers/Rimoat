@@ -48,7 +48,7 @@ internal class RemoteBackupImportCoordinator(
     suspend fun undoLastImport(
         expectedPreview: BackupImportUndoPreview.Ready?
     ): BackupImportUndoResult = withContext(Dispatchers.IO) {
-        repository.mutex.withLock {
+        val (result, permanentlyRemovedIds) = repository.mutex.withLock {
             repository.ensureMigratedLocked()
             val db = repository.requireDatabase()
             val preview = when (val current = buildUndoPreviewLocked(db)) {
@@ -82,6 +82,11 @@ internal class RemoteBackupImportCoordinator(
 
             val restoredById = preview.remotesToRestore.associateBy { it.id }
             val removedIds = preview.remotesToRemove.mapTo(HashSet()) { it.id }
+            val permanentlyRemoved = if (removedIds.isEmpty()) {
+                emptySet()
+            } else {
+                removedIds.filterTo(LinkedHashSet()) { !db.trashRemoteDao().existsByRemoteId(it) }
+            }
             val affectedIds = restoredById.keys + removedIds
             val updatedVersions = repository._instanceVersions.value.toMutableMap()
             for (id in removedIds) {
@@ -111,8 +116,10 @@ internal class RemoteBackupImportCoordinator(
                     preview.preferencesToRestore?.hasAny() == true,
                 restoredPreferenceFields = preview.restoredPreferenceFields,
                 skippedConflicts = preview.conflicts
-            )
+            ) to permanentlyRemoved
         }
+        repository.notifyProfilesPermanentlyDeleted(permanentlyRemovedIds)
+        result
     }
 
     suspend fun importBackupWithResult(
@@ -223,12 +230,16 @@ internal class RemoteBackupImportCoordinator(
                 preferences = currentPreferences,
                 undoRecord = undoRecord.takeIf { hasScopedChanges }
             )
-            val snapshotText = RemoteBackupCodec.encodeRecoverySnapshotDocument(snapshotDoc)
-            RemoteBackupCodec.decodeRecoverySnapshotDocument(snapshotText)
+            RemoteBackupCodec.validateRecoverySnapshotDocument(snapshotDoc)
+            val snapshotText = if (hasScopedChanges) {
+                RemoteBackupCodec.encodeRecoverySnapshotDocument(snapshotDoc)
+            } else {
+                null
+            }
 
             repository.beforeWriteForTest?.invoke()
 
-            if (hasScopedChanges) {
+            if (snapshotText != null) {
                 AtomicLocalFile.write(repository.stagedRecoverySnapshot, snapshotText)
             }
             val committed = try {
@@ -255,8 +266,8 @@ internal class RemoteBackupImportCoordinator(
                     val correctedDoc = snapshotDoc.copy(
                         undoRecord = correctedRecord.takeIf { it.hasRecordedChanges() }
                     )
+                    RemoteBackupCodec.validateRecoverySnapshotDocument(correctedDoc)
                     val correctedText = RemoteBackupCodec.encodeRecoverySnapshotDocument(correctedDoc)
-                    RemoteBackupCodec.decodeRecoverySnapshotDocument(correctedText)
                     AtomicLocalFile.write(repository.stagedRecoverySnapshot, correctedText)
                 }
                 replaceSnapshotAtomically(repository.stagedRecoverySnapshot, repository.recoverySnapshot)

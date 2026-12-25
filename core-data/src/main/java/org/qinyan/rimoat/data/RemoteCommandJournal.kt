@@ -1,6 +1,7 @@
 package org.qinyan.rimoat.data
 
 import android.util.Log
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -177,7 +178,8 @@ class RemoteCommandJournal internal constructor(
     private val onWriteSample: ((CommandJournalWriteSample) -> Unit)?,
     private val syncScope: CoroutineScope? = null,
     private val syncDebounceMs: Long = DEFAULT_SYNC_DEBOUNCE_MS,
-    private val maxDeltaLogBytes: Int = DEFAULT_MAX_DELTA_LOG_BYTES
+    private val maxDeltaLogBytes: Int = DEFAULT_MAX_DELTA_LOG_BYTES,
+    private val maxSnapshotBytes: Int = DEFAULT_MAX_SNAPSHOT_BYTES
 ) {
     constructor(
         file: File? = null,
@@ -192,7 +194,8 @@ class RemoteCommandJournal internal constructor(
         onWriteSample = null,
         syncScope = syncScope,
         syncDebounceMs = syncDebounceMs,
-        maxDeltaLogBytes = DEFAULT_MAX_DELTA_LOG_BYTES
+        maxDeltaLogBytes = DEFAULT_MAX_DELTA_LOG_BYTES,
+        maxSnapshotBytes = DEFAULT_MAX_SNAPSHOT_BYTES
     )
 
     init {
@@ -200,6 +203,7 @@ class RemoteCommandJournal internal constructor(
         require(compactionByteThreshold > 0) { "compactionByteThreshold must be positive" }
         require(syncDebounceMs >= 0L) { "syncDebounceMs must be non-negative" }
         require(maxDeltaLogBytes > 0) { "maxDeltaLogBytes must be positive" }
+        require(maxSnapshotBytes > 0) { "maxSnapshotBytes must be positive" }
     }
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
@@ -212,6 +216,7 @@ class RemoteCommandJournal internal constructor(
     private var deltaByteCount = 0
     private var prependNewlineBeforeNextAppend = false
     private var forceCompactAfterNextAppend = false
+    private var preserveOversizedDeltaLog = false
     internal var hasUnflushedDelta = false
         private set
     private var snapshotGen = 0L
@@ -234,21 +239,19 @@ class RemoteCommandJournal internal constructor(
         val deltaLog = deltaLogFileFor(targetFile)
         var snapshotWasCorrupt = false
         val decodedSnapshot = if (targetFile.exists()) {
-            val content = targetFile.readText()
-            try {
-                decodeSnapshot(content)
-            } catch (e: IllegalArgumentException) {
-                // Invalid map entries can throw IllegalArgumentException instead of SerializationException.
+            val observedLength = targetFile.length()
+            val content = readSnapshotBounded(targetFile)
+            if (content == null) {
                 val backup = File(
                     targetFile.parentFile,
                     "remote-commands-corrupt-${System.currentTimeMillis()}-${UUID.randomUUID()}.json"
                 )
-                fileIo.writeSnapshot(backup, content)
+                val renamed = runCatching { targetFile.renameTo(backup) }.getOrDefault(false)
                 snapshotWasCorrupt = true
                 Log.w(
                     LOG_TAG,
-                    "Corrupt command journal snapshot backed up to ${backup.name}; preserving delta log for recovery",
-                    e
+                    "Oversized command journal snapshot ($observedLength bytes > limit $maxSnapshotBytes bytes)" +
+                        if (renamed) "; moved to ${backup.name}" else "; preserving delta log for recovery"
                 )
                 if (!deltaLog.exists()) {
                     val recovered = emptyMap<String, RemoteCommandRecord>()
@@ -259,11 +262,44 @@ class RemoteCommandJournal internal constructor(
                     deltaByteCount = 0
                     prependNewlineBeforeNextAppend = false
                     forceCompactAfterNextAppend = false
+                    preserveOversizedDeltaLog = false
                     _records.value = recovered
                     loaded = true
                     return
                 }
                 DecodedSnapshot(records = emptyMap(), generation = 0L)
+            } else {
+                try {
+                    decodeSnapshot(content)
+                } catch (e: IllegalArgumentException) {
+                    // Invalid map entries can throw IllegalArgumentException instead of SerializationException.
+                    val backup = File(
+                        targetFile.parentFile,
+                        "remote-commands-corrupt-${System.currentTimeMillis()}-${UUID.randomUUID()}.json"
+                    )
+                    fileIo.writeSnapshot(backup, content)
+                    snapshotWasCorrupt = true
+                    Log.w(
+                        LOG_TAG,
+                        "Corrupt command journal snapshot backed up to ${backup.name}; preserving delta log for recovery",
+                        e
+                    )
+                    if (!deltaLog.exists()) {
+                        val recovered = emptyMap<String, RemoteCommandRecord>()
+                        fileIo.writeSnapshot(targetFile, encodeSnapshot(0L, recovered))
+                        snapshotGen = 0L
+                        writeGen = 1L
+                        deltaEntryCount = 0
+                        deltaByteCount = 0
+                        prependNewlineBeforeNextAppend = false
+                        forceCompactAfterNextAppend = false
+                        preserveOversizedDeltaLog = false
+                        _records.value = recovered
+                        loaded = true
+                        return
+                    }
+                    DecodedSnapshot(records = emptyMap(), generation = 0L)
+                }
             }
         } else {
             DecodedSnapshot(records = emptyMap(), generation = 0L)
@@ -315,6 +351,7 @@ class RemoteCommandJournal internal constructor(
                 deltaByteCount = maxDeltaLogBytes
                 prependNewlineBeforeNextAppend = true
                 forceCompactAfterNextAppend = true
+                preserveOversizedDeltaLog = snapshotWasCorrupt
                 if (snapshotWasCorrupt) {
                     // Preserve the sidecar log instead of deleting it when the snapshot was corrupt.
                     runCatching {
@@ -369,6 +406,44 @@ class RemoteCommandJournal internal constructor(
                 loaded = true
             }
         }
+    }
+
+    private fun readSnapshotBounded(targetFile: File): String? {
+        if (targetFile.isFile && targetFile.length() > maxSnapshotBytes.toLong()) {
+            return null
+        }
+        val output = ByteArrayOutputStream()
+        val buffer = ByteArray(STREAM_CHUNK_BYTES)
+        var total = 0L
+        FileInputStream(targetFile).use { input ->
+            while (true) {
+                val read = input.read(buffer)
+                if (read <= 0) break
+                total += read
+                if (total > maxSnapshotBytes.toLong()) {
+                    return null
+                }
+                output.write(buffer, 0, read)
+            }
+        }
+        return output.toString(Charsets.UTF_8.name())
+    }
+
+    private fun releaseDeltaLogAfterCompaction(deltaLog: File): Boolean {
+        if (preserveOversizedDeltaLog && deltaLog.exists()) {
+            val backupLog = File(
+                deltaLog.parentFile,
+                "${deltaLog.name}.corrupt-${System.currentTimeMillis()}-${UUID.randomUUID()}"
+            )
+            if (deltaLog.renameTo(backupLog)) {
+                Log.w(LOG_TAG, "Preserved oversized command journal delta log as ${backupLog.name}")
+                preserveOversizedDeltaLog = false
+                return true
+            }
+            Log.w(LOG_TAG, "Failed to archive oversized delta log before compaction: ${deltaLog.name}")
+            return false
+        }
+        return fileIo.deleteDeltaLog(deltaLog)
     }
 
     private fun decodeSnapshot(content: String): DecodedSnapshot {
@@ -627,7 +702,7 @@ class RemoteCommandJournal internal constructor(
                         fileIo.writeSnapshot(targetFile, snapshot)
                         snapshotGen = targetSnapshotGen
                         writeGen = nextGeneration(targetSnapshotGen)
-                        val cleared = fileIo.deleteDeltaLog(deltaLog)
+                        val cleared = releaseDeltaLogAfterCompaction(deltaLog)
                         if (cleared) {
                             deltaEntryCount = 0
                             deltaByteCount = 0
@@ -722,7 +797,7 @@ class RemoteCommandJournal internal constructor(
         fileIo.writeSnapshot(targetFile, snapshot)
         snapshotGen = targetSnapshotGen
         writeGen = nextGeneration(targetSnapshotGen)
-        val cleared = fileIo.deleteDeltaLog(deltaLog)
+        val cleared = releaseDeltaLogAfterCompaction(deltaLog)
         val flushNanos = System.nanoTime() - flushStart
 
         _records.value = next
@@ -866,7 +941,7 @@ class RemoteCommandJournal internal constructor(
                 fileIo.writeSnapshot(targetFile, snapshot)
                 snapshotGen = targetSnapshotGen
                 writeGen = nextGeneration(targetSnapshotGen)
-                val cleared = fileIo.deleteDeltaLog(deltaLog)
+                val cleared = releaseDeltaLogAfterCompaction(deltaLog)
                 totalFlushNanos += System.nanoTime() - compactFlushStart
 
                 if (cleared) {
@@ -904,6 +979,7 @@ class RemoteCommandJournal internal constructor(
         const val DEFAULT_COMPACTION_ENTRY_THRESHOLD = 128
         const val DEFAULT_COMPACTION_BYTE_THRESHOLD = 64 * 1024
         const val DEFAULT_MAX_DELTA_LOG_BYTES = 8 * 1024 * 1024
+        const val DEFAULT_MAX_SNAPSHOT_BYTES = 8 * 1024 * 1024
         const val DEFAULT_SYNC_DEBOUNCE_MS = 1_500L
 
         fun create(
@@ -915,7 +991,8 @@ class RemoteCommandJournal internal constructor(
             onWriteSample: ((CommandJournalWriteSample) -> Unit)? = null,
             syncScope: CoroutineScope? = null,
             syncDebounceMs: Long = DEFAULT_SYNC_DEBOUNCE_MS,
-            maxDeltaLogBytes: Int = DEFAULT_MAX_DELTA_LOG_BYTES
+            maxDeltaLogBytes: Int = DEFAULT_MAX_DELTA_LOG_BYTES,
+            maxSnapshotBytes: Int = DEFAULT_MAX_SNAPSHOT_BYTES
         ): RemoteCommandJournal = RemoteCommandJournal(
             file = file,
             persistenceMode = persistenceMode,
@@ -925,7 +1002,8 @@ class RemoteCommandJournal internal constructor(
             onWriteSample = onWriteSample,
             syncScope = syncScope,
             syncDebounceMs = syncDebounceMs,
-            maxDeltaLogBytes = maxDeltaLogBytes
+            maxDeltaLogBytes = maxDeltaLogBytes,
+            maxSnapshotBytes = maxSnapshotBytes
         )
     }
 }

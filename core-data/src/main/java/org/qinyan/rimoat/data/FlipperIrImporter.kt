@@ -51,9 +51,19 @@ object FlipperIrImporter {
             .joinToString("") { "%02x".format(it) }.take(32)
 
         fun hex(value: String?): Long {
-            val bytes = value?.split(Regex("\\s+")) ?: invalid()
-            if (bytes.size != 4 || bytes.any { !it.matches(Regex("[0-9a-fA-F]{2}")) }) invalid()
-            return bytes.mapIndexed { index, byte -> byte.toLong(16) shl (index * 8) }.sum()
+            val text = value ?: invalid()
+            var count = 0
+            var result = 0L
+            forEachWhitespaceTokenRange(text) { start, end ->
+                if (count >= 4 || end - start != 2) invalid()
+                val high = hexValue(text[start])
+                val low = hexValue(text[start + 1])
+                if (high < 0 || low < 0) invalid()
+                result += ((high shl 4) or low).toLong() shl (count * 8)
+                count++
+            }
+            if (count != 4) invalid()
+            return result
         }
 
         fun validateRawSignal(signal: IrSignal.Raw) {
@@ -101,15 +111,22 @@ object FlipperIrImporter {
                 "raw" -> {
                     val frequency = entry["frequency"]?.toIntOrNull() ?: invalid()
                     val duty = entry["duty_cycle"]?.toDoubleOrNull() ?: invalid()
-                    val pulses = entry["data"]?.split(Regex("\\s+"))?.map { it.toIntOrNull() ?: invalid() } ?: invalid()
+                    val data = entry["data"] ?: invalid()
                     if (frequency !in IrProtocolEncoder.MIN_FREQUENCY_HZ..IrProtocolEncoder.MAX_FREQUENCY_HZ ||
-                        !duty.isFinite() || duty <= 0 || duty >= 1 ||
-                        pulses.size !in 1..MAX_PULSES ||
-                        pulses.any { it <= 0 } ||
-                        pulses.sumOf { it.toLong() } > MAX_TOTAL_DURATION_US
+                        !duty.isFinite() || duty <= 0 || duty >= 1
                     ) {
                         invalid()
                     }
+                    val pulses = ArrayList<Int>()
+                    var totalDurationUs = 0L
+                    forEachWhitespaceTokenRange(data) { start, end ->
+                        if (pulses.size >= MAX_PULSES) invalid()
+                        val pulse = parsePositiveInt(data, start, end) ?: invalid()
+                        totalDurationUs += pulse.toLong()
+                        if (totalDurationUs > MAX_TOTAL_DURATION_US) invalid()
+                        pulses.add(pulse)
+                    }
+                    if (pulses.isEmpty()) invalid()
                     RemoteButton(id, label, frequencyHz = frequency, rawPattern = pulses, isLearned = true)
                 }
                 "parsed" -> {
@@ -223,5 +240,42 @@ object FlipperIrImporter {
             skippedSignals = skipped,
             suggestedApplianceType = suggestedType
         )
+    }
+
+    private inline fun forEachWhitespaceTokenRange(text: String, action: (Int, Int) -> Unit) {
+        val len = text.length
+        var i = 0
+        while (i < len) {
+            while (i < len && text[i].isWhitespace()) i++
+            if (i >= len) break
+            val start = i
+            while (i < len && !text[i].isWhitespace()) i++
+            action(start, i)
+        }
+    }
+
+    private fun parsePositiveInt(text: String, start: Int, end: Int): Int? {
+        if (start >= end) return null
+        var i = start
+        if (text[i] == '+') {
+            i++
+            if (i >= end) return null
+        }
+        var value = 0
+        while (i < end) {
+            val c = text[i++]
+            if (c !in '0'..'9') return null
+            val digit = c - '0'
+            if (value > (Int.MAX_VALUE - digit) / 10) return null
+            value = value * 10 + digit
+        }
+        return if (value > 0) value else null
+    }
+
+    private fun hexValue(c: Char): Int = when (c) {
+        in '0'..'9' -> c - '0'
+        in 'a'..'f' -> c - 'a' + 10
+        in 'A'..'F' -> c - 'A' + 10
+        else -> -1
     }
 }

@@ -14,6 +14,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     sourceSets {
+        // Debug builds and Robolectric tests read bundled catalog assets from :app to avoid duplicating large DB files.
         getByName("debug").assets.srcDir(rootProject.file("app/src/main/assets"))
     }
     testOptions {

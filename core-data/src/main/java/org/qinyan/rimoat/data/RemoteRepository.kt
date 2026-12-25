@@ -328,8 +328,13 @@ class RemoteRepository(
                 _loadError.value = if (sorted.isEmpty()) unreadableRemoteError else null
                 _isLoaded.value = true
                 refreshRoomsLocked(db)
-                runCatching { importCoordinator.refreshUndoImportStatusLocked(db) }
-                    .onFailure { _undoImportStatus.value = BackupImportUndoStatus.Corrupted }
+                try {
+                    importCoordinator.refreshUndoImportStatusLocked(db)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    _undoImportStatus.value = BackupImportUndoStatus.Corrupted
+                }
                 notifyProfilesInvalidated(invalidated)
                 sorted
             } catch (e: CancellationException) {

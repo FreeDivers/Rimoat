@@ -91,17 +91,35 @@ internal class AppUpdateViewModel(
         return repository.verifyCachedApk(file, tag)
     }
 
+    private fun allowedUpdateFile(path: String?): File? {
+        if (path.isNullOrBlank()) return null
+        val candidate = File(path)
+        val allowedDir = repository.updatesDirectory ?: return candidate
+        return try {
+            val canonicalDir = allowedDir.canonicalFile
+            val canonicalFile = candidate.canonicalFile
+            val dirPrefix = canonicalDir.path.let { if (it.endsWith(File.separator)) it else it + File.separator }
+            canonicalFile.takeIf { it.path.startsWith(dirPrefix) }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     private fun startRestore() {
         val path = savedState.get<String>("update_apk")
         val tag = savedState.get<String>("update_tag")
         val waiting = savedState.get<Boolean>("update_waiting") == true
         if (path == null || tag == null) {
             if (path != null || tag != null || savedState.get<Boolean>("update_waiting") != null) {
-                clearSavedUpdate(path?.let(::File))
+                clearSavedUpdate(allowedUpdateFile(path))
             }
             return
         }
-        val file = File(path)
+        val file = allowedUpdateFile(path)
+        if (file == null) {
+            clearSavedUpdate(null)
+            return
+        }
         val latest = ReleaseVersion.parse(tag)
         val installed = ReleaseVersion.parse(installedVersion)
         if (latest == null || installed == null || latest <= installed) {
@@ -413,7 +431,7 @@ internal class AppUpdateViewModel(
         val current = state.value
         // The installer may still be reading its content URI while our Activity is stopped.
         if (current.phase != UpdatePhase.INSTALLING) {
-            (current.apk ?: savedState.get<String>("update_apk")?.let(::File))?.delete()
+            (current.apk ?: allowedUpdateFile(savedState.get<String>("update_apk")))?.delete()
         }
         savedState.remove<String>("update_apk")
         savedState.remove<String>("update_tag")
