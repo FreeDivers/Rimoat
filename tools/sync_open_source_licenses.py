@@ -17,6 +17,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import tomllib
 from typing import Sequence
 import xml.etree.ElementTree as ET
 
@@ -894,25 +895,95 @@ def _parse_version_tuple(version: str) -> tuple[int, ...]:
     return tuple(int(p) for p in parts) if parts else (0,)
 
 
+def _normalize_catalog_alias(name: str) -> str:
+    return name.replace("_", "-").replace(".", "-")
+
+
+def _load_version_catalog(repo_root: Path) -> tuple[dict[str, str], dict[str, tuple[str, str, str]]]:
+    """Load [versions] and [libraries] from gradle/libs.versions.toml keyed by normalized alias."""
+    catalog_file = repo_root / "gradle/libs.versions.toml"
+    if not catalog_file.is_file():
+        return {}, {}
+    data = tomllib.loads(catalog_file.read_text(encoding="utf-8"))
+    versions = {
+        str(k): str(v)
+        for k, v in data.get("versions", {}).items()
+        if isinstance(v, str)
+    }
+    libraries: dict[str, tuple[str, str, str]] = {}
+    for key, spec in data.get("libraries", {}).items():
+        if isinstance(spec, str):
+            parts = spec.split(":")
+            if len(parts) < 2:
+                continue
+            group, module = parts[0], parts[1]
+            version = parts[2] if len(parts) >= 3 else ""
+        elif isinstance(spec, dict):
+            if "module" in spec and isinstance(spec["module"], str) and ":" in spec["module"]:
+                group, module = spec["module"].split(":", 1)
+            else:
+                group = str(spec.get("group", ""))
+                module = str(spec.get("name", ""))
+            raw_ver = spec.get("version")
+            if isinstance(raw_ver, dict) and "ref" in raw_ver:
+                ref_key = str(raw_ver["ref"])
+                version = versions.get(ref_key, "")
+            elif isinstance(raw_ver, str):
+                version = raw_ver
+            else:
+                # BOM-managed dependency without an explicit version in libs.versions.toml.
+                version = ""
+        else:
+            continue
+        if not group or not module:
+            continue
+        libraries[_normalize_catalog_alias(str(key))] = (group, module, version)
+    return versions, libraries
+
+
+def _record_declared_dependency(
+    declared: dict[tuple[str, str], tuple[str, bool]],
+    scope: str,
+    group: str,
+    module: str,
+    version: str,
+) -> None:
+    if module.endswith("-bom"):
+        return
+    is_debug_only = scope == "debugImplementation"
+    key = (group, module)
+    if key not in declared:
+        declared[key] = (version, is_debug_only)
+    else:
+        existing_ver, existing_dbg = declared[key]
+        chosen_ver = version if (not existing_ver or (version and _parse_version_tuple(version) > _parse_version_tuple(existing_ver))) else existing_ver
+        declared[key] = (chosen_ver, existing_dbg and is_debug_only)
+
+
 def _extract_declared_runtime_dependencies(repo_root: Path) -> list[tuple[str, str, str, bool]]:
-    """Extract direct versioned runtime/debugImplementation dependencies from module build.gradle.kts files."""
+    """Extract direct runtime/debugImplementation dependencies from module build.gradle.kts files."""
     declared: dict[tuple[str, str], tuple[str, bool]] = {}
     val_re = re.compile(r'val\s+(\w+)\s*=\s*"([^"]+)"')
-    dep_re = re.compile(r'\b(implementation|api|debugImplementation)\s*\(\s*"([^":]+):([^":]+):([^"]+)"\s*\)')
+    coord_re = re.compile(r'\b(implementation|api|debugImplementation)\s*\(\s*"([^":]+):([^":]+):([^"]+)"\s*\)')
+    alias_re = re.compile(r'\b(implementation|api|debugImplementation)\s*\(\s*libs\.([A-Za-z0-9_.]+)\s*\)')
+    _, catalog_libs = _load_version_catalog(repo_root)
 
     for gradle_file in sorted(repo_root.glob("*/build.gradle.kts")):
         text = gradle_file.read_text(encoding="utf-8")
         variables = dict(val_re.findall(text))
-        for scope, group, module, raw_version in dep_re.findall(text):
+        for scope, group, module, raw_version in coord_re.findall(text):
             version = raw_version
             for var_name, var_value in variables.items():
                 version = version.replace(f"${{{var_name}}}", var_value).replace(f"${var_name}", var_value)
-            if "$" in version or module.endswith("-bom"):
+            if "$" in version:
                 continue
-            is_debug_only = scope == "debugImplementation"
-            key = (group, module)
-            if key not in declared or not is_debug_only:
-                declared[key] = (version, is_debug_only if key not in declared else (declared[key][1] and is_debug_only))
+            _record_declared_dependency(declared, scope, group, module, version)
+        for scope, alias in alias_re.findall(text):
+            resolved = catalog_libs.get(_normalize_catalog_alias(alias))
+            if resolved is None:
+                continue
+            group, module, version = resolved
+            _record_declared_dependency(declared, scope, group, module, version)
 
     return [(g, m, v, dbg) for (g, m), (v, dbg) in sorted(declared.items())]
 
@@ -1018,7 +1089,10 @@ def check_catalog(repo_root: Path = ROOT, catalog_path: Path | None = None) -> d
         })
 
     # Verify every direct runtime dependency declared in module build.gradle.kts files is covered at >= declared version.
-    for group, module, declared_ver, debug_only in _extract_declared_runtime_dependencies(repo_root):
+    declared_dependencies = _extract_declared_runtime_dependencies(repo_root)
+    if not declared_dependencies:
+        errors.append({"kind": "no_declared_dependencies_extracted"})
+    for group, module, declared_ver, debug_only in declared_dependencies:
         candidates = (
             by_group_module.get((group, module), [])
             + by_group_module.get((group, f"{module}-android"), [])
@@ -1027,18 +1101,18 @@ def check_catalog(repo_root: Path = ROOT, catalog_path: Path | None = None) -> d
         if not candidates:
             errors.append({
                 "kind": "missing_declared_dependency",
-                "dependency": f"{group}:{module}:{declared_ver}",
+                "dependency": f"{group}:{module}:{declared_ver or 'bom'}",
             })
             continue
         matched = any(
-            _parse_version_tuple(c["version"]) >= _parse_version_tuple(declared_ver)
+            (not declared_ver or _parse_version_tuple(c["version"]) >= _parse_version_tuple(declared_ver))
             and (debug_only or not c.get("debugOnly", False))
             for c in candidates
         )
         if not matched:
             errors.append({
                 "kind": "outdated_or_mismatched_dependency",
-                "dependency": f"{group}:{module}:{declared_ver}",
+                "dependency": f"{group}:{module}:{declared_ver or 'bom'}",
                 "catalog_versions": [c["version"] for c in candidates],
             })
 

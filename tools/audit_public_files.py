@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 import re
 import subprocess
+import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 PATTERNS = {
@@ -20,8 +21,12 @@ PATTERNS = {
     "mac": re.compile(r"(?i)(?<![0-9a-f])(?:[0-9a-f]{2}:){5}[0-9a-f]{2}(?![0-9a-f])"),
     "credential_format": re.compile(
         r"AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{35}|gh[pousr]_[0-9A-Za-z]{20,}"
-        r"|github_pat_[0-9A-Za-z_]{20,}|sk-(?:proj-)?[0-9A-Za-z_-]{20,}"
+        r"|github_pat_[0-9A-Za-z_]{20,}|glpat-[0-9A-Za-z_-]{20,}"
+        r"|sk-(?:proj-)?[0-9A-Za-z_-]{20,}"
         r"|xox[baprs]-[0-9A-Za-z-]{10,}"
+        r"|Bearer\s+[A-Za-z0-9._\-]{20,}"
+        r"|\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b"
+        r"|(?i:\b(?:storePassword|keyPassword)\s*=\s*(?!\$\{|\{|keystoreProperties\.|System\.getenv|providers\.|<[^>]+>|REPLACE_|your[-_]|placeholder|example|dummy|\"\"|''|\s*$)\S+)"
         r"|-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----"),
 }
 ARTIFACT_DIRS = {"build", "dist", "node_modules", ".gradle", ".gradle-local", ".cxx",
@@ -61,6 +66,8 @@ def audit():
 
 
 if __name__ == "__main__":
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
     result = audit()
     print(json.dumps(result, ensure_ascii=False, indent=2))
     raise SystemExit(bool(result["findings"]))

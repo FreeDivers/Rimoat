@@ -26,10 +26,19 @@ HAN = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff]")
 KOTLIN_COMMENT_OR_STRING = re.compile(
     r'//[^\n]*|/\*[\s\S]*?\*/|"""([\s\S]*?)"""|"([^"\n\\]*(?:\\.[^"\n\\]*)*)"'
 )
-APP_STRINGS_LITERAL_ARGUMENT = re.compile(
-    r'AppStrings\.get\(\s*(?:org\.qinyan\.rimoat\.)?R\.string\.(\w+)\s*,\s*'
-    r'("""[\s\S]*?"""|"(?:\\.|[^"\\])*")'
-)
+APP_STRINGS_CALL = re.compile(r"\bAppStrings\.get\s*\(")
+STRING_LITERAL = re.compile(r'"""[\s\S]*?"""|"(?:\\.|[^"\\])*"')
+ALLOWED_CHINESE_DATA_FILES: frozenset[str] = frozenset({
+    "app/src/main/java/org/qinyan/rimoat/data/update/AppRelease.kt",
+    "core-data/src/main/java/org/qinyan/rimoat/data/db/IrDatabaseRepository.kt",
+    "core-data/src/main/java/org/qinyan/rimoat/data/IrImportSemantics.kt",
+    "core-data/src/main/java/org/qinyan/rimoat/data/LegacyDirectionIds.kt",
+    "core-data/src/main/java/org/qinyan/rimoat/data/LegacyLabelMap.kt",
+    "core-data/src/main/java/org/qinyan/rimoat/data/LegacyRemoteMigration.kt",
+    "core-data/src/main/java/org/qinyan/rimoat/data/SearchQueryNormalization.kt",
+    "core-model/src/main/java/org/qinyan/rimoat/data/AcSettings.kt",
+    "core-model/src/main/java/org/qinyan/rimoat/data/db/IrDatabaseModels.kt",
+})
 LOCALIZED_LABEL_CHINESE_LITERAL = re.compile(
     r'(?:org\.qinyan\.rimoat\.i18n\.)?localizedLabel\(\s*'
     r'("""[\s\S]*?"""|"(?:\\.|[^"\\])*")'
@@ -54,9 +63,10 @@ UX_BANNED_TERMS = tuple(sorted({
     "不能推出", "不能断言", "不能斷言", "不能视为", "不能視為", "只能说明", "只能說明",
     "不能认定", "不能認定", "并不", "並不", "不等同于", "不等同於", "不证明", "不證明",
 }, key=len, reverse=True))
+UX_BANNED_TERMS_RE = re.compile("|".join(re.escape(term) for term in UX_BANNED_TERMS))
 UX_MECHANICAL_SYNTAX = re.compile(
     r"您|进行.{1,8}操作|進行.{1,8}操作|完成.{1,8}配置|实现.{1,8}功能|實現.{1,8}功能"
-    r"|被(?:系统|系統)?成功|没有.{1,10}也没有|沒有.{1,10}也沒有|[~～]|[哦呢呀][。！？!?]?$"
+    r"|被(?:系统|系統)?成功|没有.{1,10}也没有|沒有.{1,10}也沒有|[~～]|[哦呢呀](?:[。！？!?]|$)"
 )
 UX_LOW_LEVEL_JARGON = re.compile(
     r"认领|認領|端点|端點|句柄|音频焦点|音訊焦點|编码器|編碼器|PCM|回滚|回滾"
@@ -140,6 +150,26 @@ def placeholders(value):
     return sorted(signature, key=lambda pair: (pair[0] or 0, pair[1]))
 
 
+def check_xml_quotes(value):
+    """Check Android aapt2 quote escaping on resource text while allowing outer double quotes."""
+    in_quotes = False
+    i = 0
+    length = len(value)
+    while i < length:
+        ch = value[i]
+        if ch == "\\":
+            i += 2
+            continue
+        if ch == '"':
+            in_quotes = not in_quotes
+        elif ch == "'" and not in_quotes:
+            return "unescaped_apostrophe"
+        i += 1
+    if in_quotes:
+        return "unbalanced_quote"
+    return None
+
+
 def audit_resources(errors):
     bundles = {locale: load_resources(locale, errors) for locale in LOCALES}
     baseline = bundles["values"]
@@ -150,6 +180,15 @@ def audit_resources(errors):
         if missing or extra:
             errors.append({"kind": "resource_coverage", "locale": locale, "missing": missing, "extra": extra})
         for key, entry in entries.items():
+            for quantity, value in entry["values"].items():
+                quote_error = check_xml_quotes(value)
+                if quote_error:
+                    errors.append({
+                        "kind": quote_error,
+                        "locale": locale,
+                        "key": key,
+                        "quantity": quantity,
+                    })
             if key.startswith("plurals/"):
                 required = {"one", "other"} if locale in {"values", "values-en"} else {"other"}
                 missing_quantities = sorted(required - entry["values"].keys())
@@ -158,8 +197,16 @@ def audit_resources(errors):
             if key not in baseline:
                 continue
             base = baseline[key]
-            if locale == "values-en" and any(entry[field] != base[field] for field in ("values", "formatted", "translatable")):
+            if locale == "values-en" and entry["values"] != base["values"]:
                 errors.append({"kind": "default_english_mismatch", "key": key})
+            if locale != "values" and any(entry[field] != base[field] for field in ("formatted", "translatable")):
+                errors.append({
+                    "kind": "resource_attribute_mismatch",
+                    "locale": locale,
+                    "key": key,
+                    "expected": {"formatted": base["formatted"], "translatable": base["translatable"]},
+                    "actual": {"formatted": entry["formatted"], "translatable": entry["translatable"]},
+                })
             if base["formatted"] == "false":
                 continue
             source_value = base["values"].get("value", base["values"].get("other", ""))
@@ -302,29 +349,172 @@ def kotlin_string_literals(text):
             yield match.group(2)
 
 
+def mask_comments_and_strings(text):
+    """Replace comments and string interiors with spaces while keeping length and newlines."""
+    def replacer(match):
+        raw = match.group(0)
+        if match.group(1) is None and match.group(2) is None:
+            return "".join("\n" if ch == "\n" else " " for ch in raw)
+        if raw.startswith('"""'):
+            inner = "".join("\n" if ch == "\n" else " " for ch in raw[3:-3])
+            return '"""' + inner + '"""'
+        inner = "".join("\n" if ch == "\n" else " " for ch in raw[1:-1])
+        return '"' + inner + '"'
+    return KOTLIN_COMMENT_OR_STRING.sub(replacer, text)
+
+
+def _match_balanced(text, start_idx, open_ch, close_ch):
+    depth = 0
+    for idx in range(start_idx, len(text)):
+        ch = text[idx]
+        if ch == open_ch:
+            depth += 1
+        elif ch == close_ch:
+            depth -= 1
+            if depth == 0:
+                return idx
+    return -1
+
+
+def preview_function_ranges(text):
+    """Return character ranges (start, end) covering bodies of @Preview functions."""
+    masked = mask_comments_and_strings(text)
+    ranges = []
+    for match in re.finditer(r"@(?:[A-Za-z0-9_.]+\.)?Preview\b", masked):
+        pos = match.end()
+        if pos < len(masked) and masked[pos] == "(":
+            close_paren = _match_balanced(masked, pos, "(", ")")
+            if close_paren == -1:
+                continue
+            pos = close_paren + 1
+        # Advance across additional annotations, modifiers, and whitespace up to `fun`.
+        while pos < len(masked):
+            ws = re.match(r"\s+", masked[pos:])
+            if ws:
+                pos += ws.end()
+                continue
+            if masked[pos] == "@":
+                ann = re.match(r"@[A-Za-z0-9_.]+", masked[pos:])
+                if not ann:
+                    break
+                pos += ann.end()
+                if pos < len(masked) and masked[pos] == "(":
+                    close_paren = _match_balanced(masked, pos, "(", ")")
+                    if close_paren == -1:
+                        break
+                    pos = close_paren + 1
+                continue
+            mod = re.match(r"(?:public|internal|private|protected|inline|override|open|final|actual|expect)\b", masked[pos:])
+            if mod:
+                pos += mod.end()
+                continue
+            break
+        fun_match = re.match(r"fun\s+[A-Za-z0-9_<>.,?\s`]+\(", masked[pos:])
+        if not fun_match:
+            continue
+        open_paren = pos + fun_match.end() - 1
+        close_paren = _match_balanced(masked, open_paren, "(", ")")
+        if close_paren == -1:
+            continue
+        brace_idx = masked.find("{", close_paren + 1)
+        if brace_idx == -1:
+            continue
+        header_gap = masked[close_paren + 1:brace_idx]
+        if re.search(r"\bfun\b", header_gap):
+            continue
+        close_brace = _match_balanced(masked, brace_idx, "{", "}")
+        if close_brace != -1:
+            ranges.append((brace_idx, close_brace + 1))
+    return ranges
+
+
+def _split_top_level_args(arg_text):
+    args = []
+    start = 0
+    paren = brace = bracket = 0
+    i = 0
+    length = len(arg_text)
+    while i < length:
+        if arg_text.startswith('"""', i):
+            end = arg_text.find('"""', i + 3)
+            i = length if end == -1 else end + 3
+            continue
+        ch = arg_text[i]
+        if ch == '"':
+            i += 1
+            while i < length:
+                if arg_text[i] == "\\":
+                    i += 2
+                    continue
+                if arg_text[i] == '"':
+                    i += 1
+                    break
+                i += 1
+            continue
+        if ch == "(":
+            paren += 1
+        elif ch == ")":
+            paren = max(0, paren - 1)
+        elif ch == "{":
+            brace += 1
+        elif ch == "}":
+            brace = max(0, brace - 1)
+        elif ch == "[":
+            bracket += 1
+        elif ch == "]":
+            bracket = max(0, bracket - 1)
+        elif ch == "," and paren == 0 and brace == 0 and bracket == 0:
+            args.append((start, arg_text[start:i]))
+            start = i + 1
+        i += 1
+    tail = arg_text[start:]
+    if tail.strip():
+        args.append((start, tail))
+    return args
+
+
+def iter_app_strings_literal_args(cleaned):
+    """Yield (key, literal_text, offset) for every string literal passed after arg 0 in AppStrings.get(...)."""
+    masked = mask_comments_and_strings(cleaned)
+    for call in APP_STRINGS_CALL.finditer(masked):
+        open_paren = call.end() - 1
+        close_paren = _match_balanced(masked, open_paren, "(", ")")
+        if close_paren == -1:
+            continue
+        raw_args = cleaned[open_paren + 1:close_paren]
+        split_args = _split_top_level_args(raw_args)
+        if len(split_args) < 2:
+            continue
+        res_match = re.search(r"R\.string\.(\w+)", split_args[0][1])
+        key = res_match.group(1) if res_match else "unknown"
+        for arg_offset, arg_src in split_args[1:]:
+            for lit_match in STRING_LITERAL.finditer(arg_src):
+                yield key, lit_match.group(0), open_paren + 1 + arg_offset + lit_match.start()
+
+
 def audit_ui_i18n_counts(bundles, errors):
     app_strings_literal_argument = 0
     app_strings_chinese_fallback = 0
     localized_label_chinese_literal = 0
     for path in sorted(f for source in SOURCES for f in source.rglob("*.kt")):
         cleaned = strip_kotlin_comments(path.read_text(encoding="utf-8-sig"))
-        for match in APP_STRINGS_LITERAL_ARGUMENT.finditer(cleaned):
+        for key, literal, offset in iter_app_strings_literal_args(cleaned):
             app_strings_literal_argument += 1
-            line = cleaned.count("\n", 0, match.start()) + 1
-            if HAN.search(match.group(2)):
+            line = cleaned.count("\n", 0, offset) + 1
+            if HAN.search(literal):
                 app_strings_chinese_fallback += 1
                 errors.append({
                     "kind": "app_strings_chinese_fallback",
                     "file": relative(path),
                     "line": line,
-                    "key": match.group(1),
+                    "key": key,
                 })
             else:
                 errors.append({
                     "kind": "app_strings_literal_argument",
                     "file": relative(path),
                     "line": line,
-                    "key": match.group(1),
+                    "key": key,
                 })
         for match in LOCALIZED_LABEL_CHINESE_LITERAL.finditer(cleaned):
             if HAN.search(match.group(1)):
@@ -337,12 +527,38 @@ def audit_ui_i18n_counts(bundles, errors):
                 })
 
     ui_and_widget_literals = {}
-    for scope in ("ui", "widget"):
+    preview_chinese_literals = 0
+    for scope in ("ui", "widget", "tile", "data"):
         count = 0
         for path in sorted(f for source in SOURCES for f in (source / scope).rglob("*.kt")):
-            for literal in kotlin_string_literals(path.read_text(encoding="utf-8-sig")):
-                if HAN.search(literal):
+            rel_path = relative(path)
+            raw_text = path.read_text(encoding="utf-8-sig")
+            previews = preview_function_ranges(raw_text) if scope in ("ui", "widget", "tile") else []
+            for match in KOTLIN_COMMENT_OR_STRING.finditer(raw_text):
+                literal = match.group(1) if match.group(1) is not None else match.group(2)
+                if literal is None or not HAN.search(literal):
+                    continue
+                pos = match.start()
+                if scope in ("ui", "widget", "tile"):
                     count += 1
+                    if any(start <= pos < end for start, end in previews):
+                        preview_chinese_literals += 1
+                    else:
+                        errors.append({
+                            "kind": "hardcoded_chinese_ui_literal",
+                            "file": rel_path,
+                            "line": raw_text.count("\n", 0, pos) + 1,
+                            "scope": scope,
+                        })
+                else:
+                    if rel_path not in ALLOWED_CHINESE_DATA_FILES:
+                        count += 1
+                        errors.append({
+                            "kind": "hardcoded_chinese_data_literal",
+                            "file": rel_path,
+                            "line": raw_text.count("\n", 0, pos) + 1,
+                            "scope": scope,
+                        })
         ui_and_widget_literals[scope] = count
 
     resource_u00b7 = 0
@@ -364,23 +580,21 @@ def audit_ui_i18n_counts(bundles, errors):
             if entry.get("translatable") == "false":
                 continue
             for quantity, value in entry["values"].items():
-                matched_term = next((term for term in UX_BANNED_TERMS if term in value), None)
-                if matched_term:
+                for match in UX_BANNED_TERMS_RE.finditer(value):
                     ux_copy_violations += 1
                     errors.append({
                         "kind": "ux_copy_banned_term",
                         "locale": locale,
                         "key": key,
                         "quantity": quantity,
-                        "match": matched_term,
+                        "match": match.group(0),
                     })
                 for kind, pattern in (
                     ("ux_copy_mechanical_syntax", UX_MECHANICAL_SYNTAX),
                     ("ux_copy_low_level_jargon", UX_LOW_LEVEL_JARGON),
                     ("ux_copy_redundant_disclaimer", UX_REDUNDANT_DISCLAIMER),
                 ):
-                    hit = pattern.search(value)
-                    if hit:
+                    for hit in pattern.finditer(value):
                         ux_copy_violations += 1
                         errors.append({
                             "kind": kind,
@@ -395,8 +609,7 @@ def audit_ui_i18n_counts(bundles, errors):
             if entry.get("translatable") == "false":
                 continue
             for quantity, value in entry["values"].items():
-                hit = pattern.search(value)
-                if hit:
+                for hit in pattern.finditer(value):
                     ux_copy_violations += 1
                     errors.append({
                         "kind": "ux_copy_multilang_redline",
@@ -414,6 +627,7 @@ def audit_ui_i18n_counts(bundles, errors):
         "chinese_ux_copy_violations": ux_copy_violations,
         "ui_and_widget_chinese_literals": {
             "total": sum(ui_and_widget_literals.values()),
+            "preview_allowed": preview_chinese_literals,
             **ui_and_widget_literals,
         },
     }

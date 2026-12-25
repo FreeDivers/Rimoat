@@ -53,12 +53,54 @@ jobs:
             exit 1
           fi
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > release.jks
-          {
-            printf 'storeFile=release.jks\n'
-            printf 'storePassword=%s\n' "$STORE_PASSWORD"
-            printf 'keyAlias=%s\n' "$KEY_ALIAS"
-            printf 'keyPassword=%s\n' "$KEY_PASSWORD"
-          } > keystore.properties
+          python3 -B - <<'PY'
+          import os
+          from pathlib import Path
+
+          def escape_properties_value(value: str) -> str:
+              out = []
+              leading = True
+              for ch in value:
+                  if ch == "\\":
+                      out.append("\\\\")
+                      leading = False
+                  elif ch == "\t":
+                      out.append("\\t")
+                  elif ch == "\n":
+                      out.append("\\n")
+                      leading = False
+                  elif ch == "\r":
+                      out.append("\\r")
+                      leading = False
+                  elif ch == "\f":
+                      out.append("\\f")
+                  elif ch == " ":
+                      out.append("\\ " if leading else " ")
+                  elif ch in ("=", ":", "#", "!"):
+                      out.append("\\" + ch)
+                      leading = False
+                  else:
+                      leading = False
+                      code = ord(ch)
+                      if 0x20 <= code <= 0x7E:
+                          out.append(ch)
+                      elif code <= 0xFFFF:
+                          out.append(f"\\u{code:04x}")
+                      else:
+                          shifted = code - 0x10000
+                          high = 0xD800 + (shifted >> 10)
+                          low = 0xDC00 + (shifted & 0x3FF)
+                          out.append(f"\\u{high:04x}\\u{low:04x}")
+              return "".join(out)
+
+          lines = [
+              "storeFile=release.jks",
+              f"storePassword={escape_properties_value(os.environ['STORE_PASSWORD'])}",
+              f"keyAlias={escape_properties_value(os.environ['KEY_ALIAS'])}",
+              f"keyPassword={escape_properties_value(os.environ['KEY_PASSWORD'])}",
+          ]
+          Path("keystore.properties").write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+          PY
 
       - name: Build release APK
         run: ./gradlew :app:assembleRelease --console=plain -q
