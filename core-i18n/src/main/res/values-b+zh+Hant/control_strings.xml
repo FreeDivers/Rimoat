@@ -286,5 +286,6 @@
     <string name="control_fav_channel_chip_cd">%1$s，頻道 %2$s</string>
     <string name="control_fav_channel_edit_action">編輯 %1$s</string>
     <string name="control_fav_channel_limit_reached">每個遙控器最多儲存 %1$d 個常用頻道。</string>
+    <string name="control_fav_channel_save_failed">沒能儲存這個頻道</string>
 </resources>
 

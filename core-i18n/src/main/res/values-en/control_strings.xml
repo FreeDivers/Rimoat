@@ -288,5 +288,6 @@
     <string name="control_fav_channel_chip_cd">%1$s, channel %2$s</string>
     <string name="control_fav_channel_edit_action">Edit %1$s</string>
     <string name="control_fav_channel_limit_reached">Up to %1$d favorite channels can be saved per remote.</string>
+    <string name="control_fav_channel_save_failed">Couldn\'t save channel</string>
 </resources>
 

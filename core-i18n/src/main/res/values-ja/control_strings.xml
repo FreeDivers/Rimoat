@@ -286,5 +286,6 @@
     <string name="control_fav_channel_chip_cd">%1$s、チャンネル %2$s</string>
     <string name="control_fav_channel_edit_action">%1$s を編集</string>
     <string name="control_fav_channel_limit_reached">1台のリモコンに最大%1$d件まで登録できます。</string>
+    <string name="control_fav_channel_save_failed">チャンネルを保存できませんでした</string>
 </resources>
 
