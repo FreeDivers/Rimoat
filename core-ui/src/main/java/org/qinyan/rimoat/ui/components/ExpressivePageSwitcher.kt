@@ -75,10 +75,10 @@ fun ExpressivePageSwitcher(
         Surface(
             shape = CircleShape,
             color = trackColor,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp)
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
         ) {
             BoxWithConstraints(
-                modifier = Modifier.fillMaxWidth().padding(4.dp)
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)
             ) {
                 val segmentWidth = maxWidth / 2
                 Box(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
@@ -90,6 +90,7 @@ fun ExpressivePageSwitcher(
                                 val position = pagePosition?.invoke() ?: checkNotNull(selection).value
                                 translationX = position * direction * size.width
                             }
+                            .padding(vertical = 4.dp)
                             .testTag("page_switcher_indicator")
                             .width(segmentWidth)
                             .fillMaxHeight()
@@ -109,14 +110,14 @@ fun ExpressivePageSwitcher(
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxHeight()
-                                    .heightIn(min = 40.dp)
+                                    .heightIn(min = 48.dp)
                                     .clip(CircleShape)
                                     .semantics {
                                         selected = isSelected
                                         role = Role.Tab
                                     }
                                     .clickable(role = Role.Tab) { onSelect(index) }
-                                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(

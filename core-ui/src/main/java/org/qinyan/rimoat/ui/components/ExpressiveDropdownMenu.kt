@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupProperties
 import org.qinyan.rimoat.ui.motion.AppMotion
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
+import org.qinyan.rimoat.ui.theme.SilenceWindowClickSounds
 
 /** Shared elevation for floating menus, matching the floating toolbar shadow for borderless separation. */
 val ExpressiveMenuShadowElevation: Dp = 6.dp
@@ -175,6 +176,7 @@ fun ExpressiveDropdownMenuPopup(
             popupPositionProvider = effectivePositionProvider,
             properties = properties
         ) {
+            SilenceWindowClickSounds()
             MaterialTheme(motionScheme = baseMotionScheme) {
                 CompositionLocalProvider(LocalMenuInteractive provides expanded) {
                     SoundEffectOnInteraction(enabled = false) {

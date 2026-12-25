@@ -58,7 +58,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -71,12 +73,16 @@ import org.qinyan.rimoat.hardware.serial.SerialDeviceOption
 import org.qinyan.rimoat.hardware.serial.SerialIrModule
 import org.qinyan.rimoat.hardware.serial.SerialIrSettings
 import org.qinyan.rimoat.i18n.AppStrings
+import org.qinyan.rimoat.ui.motion.MotionAlertDialog
+import org.qinyan.rimoat.ui.motion.MotionBasicAlertDialog
+import org.qinyan.rimoat.ui.motion.MotionPopup
 import org.qinyan.rimoat.ui.screens.SettingsScreen
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 import org.qinyan.rimoat.ui.theme.IrRemoteTheme
 import org.qinyan.rimoat.ui.theme.LocalExpressiveDialogSurface
 import org.qinyan.rimoat.ui.theme.ProvideExpressiveCanvas
 import org.qinyan.rimoat.ui.theme.ProvideExpressiveSheetSurface
+import org.qinyan.rimoat.ui.theme.SilenceWindowClickSounds
 import org.qinyan.rimoat.PageViewModelFixture
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
@@ -716,5 +722,110 @@ class ExpressiveDropdownMenuRoborazziTest {
         composeRule.waitForIdle()
         composeRule.onNode(isPopup()).assertDoesNotExist()
         composeRule.onNode(hasText("CP2102 IR Adapter") and hasAnyAncestor(isDialog())).assertIsDisplayed()
+    }
+
+    @Test
+    fun motionHostsAutomaticallySilenceWindowClickSoundsWithoutCallerBoilerplate() {
+        var alertOpen by mutableStateOf(false)
+        var basicOpen by mutableStateOf(false)
+        var popupOpen by mutableStateOf(false)
+        var menuOpen by mutableStateOf(false)
+        var alertView: View? = null
+        var basicView: View? = null
+        var popupHostView: View? = null
+        var menuHostView: View? = null
+
+        composeRule.setContent {
+            IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                Surface(Modifier.fillMaxSize()) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Button(onClick = { alertOpen = true }) { Text("OpenAlert") }
+                        if (alertOpen) {
+                            MotionAlertDialog(
+                                onDismissRequest = { alertOpen = false },
+                                title = { Text("Alert") },
+                                text = {
+                                    val view = LocalView.current
+                                    SideEffect { alertView = view }
+                                    Text("Body")
+                                },
+                                confirmButton = { Button(onClick = { alertOpen = false }) { Text("OK") } }
+                            )
+                        }
+                        if (basicOpen) {
+                            MotionBasicAlertDialog(onDismissRequest = { basicOpen = false }) {
+                                val view = LocalView.current
+                                SideEffect { basicView = view }
+                                Text("Basic")
+                            }
+                        }
+                        MotionPopup(value = if (popupOpen) "Popup" else null) {
+                            val view = LocalView.current
+                            SideEffect { popupHostView = view }
+                            Text(it)
+                        }
+                        ExpressiveDropdownMenuPopup(
+                            expanded = menuOpen,
+                            onDismissRequest = { menuOpen = false }
+                        ) {
+                            val view = LocalView.current
+                            SideEffect { menuHostView = view }
+                            ExpressiveMenuItem(
+                                onClick = { menuOpen = false },
+                                text = { Text("Option") },
+                                index = 0,
+                                count = 1
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        composeRule.runOnIdle { alertOpen = true }
+        composeRule.waitForIdle()
+        assertFalse(checkNotNull(alertView).isSoundEffectsEnabled)
+        composeRule.runOnIdle { alertOpen = false; basicOpen = true }
+        composeRule.waitForIdle()
+        assertFalse(checkNotNull(basicView).isSoundEffectsEnabled)
+        composeRule.runOnIdle { basicOpen = false; popupOpen = true }
+        composeRule.waitForIdle()
+        assertFalse(checkNotNull(popupHostView).isSoundEffectsEnabled)
+        composeRule.runOnIdle { popupOpen = false; menuOpen = true }
+        composeRule.waitForIdle()
+        assertFalse(checkNotNull(menuHostView).isSoundEffectsEnabled)
+    }
+
+    @Test
+    fun silenceWindowClickSoundsIsRefCountedAndOrderIndependent() {
+        var hostMounted by mutableStateOf(true)
+        var extraMounted by mutableStateOf(false)
+        var targetView: View? = null
+        composeRule.setContent {
+            if (hostMounted) {
+                targetView = LocalView.current
+                SilenceWindowClickSounds()
+            }
+            if (extraMounted) {
+                SilenceWindowClickSounds()
+            }
+        }
+
+        composeRule.waitForIdle()
+        val view = checkNotNull(targetView)
+        assertFalse(view.isSoundEffectsEnabled)
+
+        composeRule.runOnIdle { extraMounted = true }
+        composeRule.waitForIdle()
+        assertFalse(view.isSoundEffectsEnabled)
+
+        // Disposing the original caller while another silence guard remains active keeps sound muted.
+        composeRule.runOnIdle { hostMounted = false }
+        composeRule.waitForIdle()
+        assertFalse(view.isSoundEffectsEnabled)
+
+        composeRule.runOnIdle { extraMounted = false }
+        composeRule.waitForIdle()
+        assertTrue(view.isSoundEffectsEnabled)
     }
 }
