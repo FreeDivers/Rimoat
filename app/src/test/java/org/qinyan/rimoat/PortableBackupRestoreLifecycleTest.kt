@@ -322,4 +322,57 @@ class PortableBackupRestoreLifecycleTest {
         assertFalse(h.backupViewModel.transferBusy.value)
         assertTrue(h.repository.remotes.value.any { it.id == h.importedRemote.id })
     }
+
+    @Test
+    fun restoreCatchesRapidConflatedPendingImportTransitionsBeforeOwnerCancel() {
+        val h = createHarness("conflated", "tv_conflated")
+        val ownerScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val pendingImport = kotlinx.coroutines.flow.MutableStateFlow<org.qinyan.rimoat.data.ImportDocument?>(null)
+        val transferBusy = kotlinx.coroutines.flow.MutableStateFlow(false)
+        val transferMessage = kotlinx.coroutines.flow.MutableStateFlow<org.qinyan.rimoat.i18n.UiText?>(null)
+        val owner = Any()
+        val backup = RemoteBackup(
+            remotes = listOf(h.importedRemote),
+            rooms = listOf("Living Room"),
+            widgetBindings = listOf(
+                WidgetBindingSnapshot(
+                    kind = "SINGLE",
+                    remoteId = h.importedRemote.id,
+                    shortcuts = listOf(WidgetShortcutSnapshot(h.importedRemote.id, "pwr")),
+                    arrangement = "GRID"
+                )
+            )
+        )
+        runBlocking { h.repository.saveRemote(h.importedRemote) }
+
+        h.widgets.observePortableBackupRestore(
+            owner = owner,
+            ownerScope = ownerScope,
+            pendingImport = pendingImport,
+            transferBusy = transferBusy,
+            transferMessage = transferMessage,
+            activeRemoteIds = { setOf(h.importedRemote.id) }
+        )
+
+        // Rapid synchronous null -> doc -> commit -> null transition + immediate owner cancel.
+        transferBusy.value = true
+        pendingImport.value = org.qinyan.rimoat.data.ImportDocument(backup = backup, skippedSignals = emptyList())
+        pendingImport.value = null
+        transferMessage.value = org.qinyan.rimoat.i18n.UiText.Dynamic("Imported")
+        transferBusy.value = false
+        ownerScope.coroutineContext[Job]?.cancel()
+
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            runBlocking {
+                h.widgets.store.suggestedInitialConfiguration(WidgetKind.SINGLE, setOf(h.importedRemote.id))
+            }?.remoteId == h.importedRemote.id
+        }
+        assertEquals(
+            h.importedRemote.id,
+            runBlocking {
+                h.widgets.store.suggestedInitialConfiguration(WidgetKind.SINGLE, setOf(h.importedRemote.id))
+            }?.remoteId
+        )
+    }
 }
