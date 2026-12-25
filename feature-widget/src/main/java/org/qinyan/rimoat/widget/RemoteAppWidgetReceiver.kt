@@ -40,13 +40,18 @@ class RestoreWidgetsWorker(context: Context, parameters: WorkerParameters) : Cor
     override suspend fun doWork(): Result {
         val widgets = applicationContext.widgetEntry.widgets
         return try {
-            widgets.store.remap(inputData.getIntArray("old") ?: return Result.failure(),
-                inputData.getIntArray("new") ?: return Result.failure(), id.toString())
-            val manager = android.appwidget.AppWidgetManager.getInstance(applicationContext)
-            for (widgetId in (inputData.getIntArray("new") ?: intArrayOf())) {
-                manager.updateAppWidgetOptions(widgetId, android.os.Bundle().apply {
-                    putBoolean(android.appwidget.AppWidgetManager.OPTION_APPWIDGET_RESTORE_COMPLETED, true)
-                })
+            val oldIds = inputData.getIntArray("old") ?: return Result.failure()
+            val newIds = inputData.getIntArray("new") ?: return Result.failure()
+            widgets.store.remap(oldIds, newIds, id.toString())
+            val manager = safeAppWidgetManager(applicationContext)
+            if (manager != null) {
+                for (widgetId in newIds) {
+                    manager.safeCall("updateAppWidgetOptions($widgetId)") {
+                        it.updateAppWidgetOptions(widgetId, android.os.Bundle().apply {
+                            putBoolean(android.appwidget.AppWidgetManager.OPTION_APPWIDGET_RESTORE_COMPLETED, true)
+                        })
+                    }
+                }
             }
             widgets.updateAll()
             Result.success()

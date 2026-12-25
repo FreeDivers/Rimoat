@@ -34,7 +34,9 @@ class WidgetConfigurationActivity : AppCompatActivity() {
         val widgetId = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
         val result = Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
         setResult(Activity.RESULT_CANCELED, result)
-        val info = AppWidgetManager.getInstance(this).getAppWidgetInfo(widgetId)
+        val info = safeAppWidgetManager(this)?.safeCall("getAppWidgetInfo($widgetId)") {
+            it.getAppWidgetInfo(widgetId)
+        }
         val kind = WidgetPickerPreviews.kind(info?.provider) ?: run { finish(); return }
         enableEdgeToEdge()
         val entry = widgetEntry

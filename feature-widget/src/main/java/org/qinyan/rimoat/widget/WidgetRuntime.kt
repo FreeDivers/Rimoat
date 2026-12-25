@@ -281,6 +281,8 @@ class WidgetRuntime(
     private val actions = java.util.concurrent.ConcurrentHashMap<Int, Set<AcAction>>()
     private val cachedCommands = mutableMapOf<String, Pair<CommandCacheKey, List<WidgetCommand>>>()
     private val refreshLock = Any()
+    private val backupRestoreWatchersLock = Any()
+    private val backupRestoreWatchers = java.util.WeakHashMap<Any, Job>()
     private var lastPublishedGlobalState: WidgetGlobalVisualState? = null
     private val lastPublishedWidgetState = mutableMapOf<Int, WidgetRenderedSignature>()
     private var pendingRefreshAll = false
@@ -655,6 +657,91 @@ class WidgetRuntime(
         return repository.exportBackup(scope, effectivePreferences, bindings)
     }
 
+    fun schedulePortableBackupRestore(
+        backup: RemoteBackup,
+        validRemoteIds: Set<String>? = null,
+        restoreTouchpadPreferences: Boolean = true
+    ): Job = applicationScope.launch {
+        try {
+            restorePortableBackup(
+                backup = backup,
+                validRemoteIds = validRemoteIds,
+                restoreTouchpadPreferences = restoreTouchpadPreferences
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            android.util.Log.e("RimoatWidget", "Portable backup restore failed", e)
+        }
+    }
+
+    /**
+     * Watches an import lifecycle on [applicationScope] so leaving the originating destination
+     * does not cancel observation or drop an in-flight widget binding restore.
+     */
+    fun observePortableBackupRestore(
+        owner: Any,
+        ownerScope: CoroutineScope,
+        pendingImport: StateFlow<ImportDocument?>,
+        transferBusy: StateFlow<Boolean>,
+        transferMessage: StateFlow<UiText?>,
+        activeRemoteIds: () -> Set<String> = { repository.remotes.value.mapTo(HashSet()) { it.id } }
+    ) {
+        if (!ownerScope.isActive) return
+        val candidateRef = java.util.concurrent.atomic.AtomicReference<RemoteBackup?>(pendingImport.value?.backup)
+        synchronized(backupRestoreWatchersLock) {
+            if (backupRestoreWatchers[owner]?.isActive == true) return
+            lateinit var job: Job
+            var ownerCompletion: DisposableHandle? = null
+            job = applicationScope.launch {
+                try {
+                    combine(pendingImport, transferBusy, transferMessage) { pending, busy, message ->
+                        Triple(pending, busy, message)
+                    }.collect { (pending, busy, message) ->
+                        if (pending != null) {
+                            candidateRef.set(pending.backup)
+                        } else if (!busy) {
+                            val candidate = candidateRef.getAndSet(null)
+                            if (candidate != null && message != null && candidate.widgetBindings.isNotEmpty()) {
+                                // Run as a sibling job on applicationScope so clearing the owning
+                                // ViewModel never cancels widget restoration mid-write.
+                                schedulePortableBackupRestore(
+                                    backup = candidate,
+                                    validRemoteIds = activeRemoteIds(),
+                                    restoreTouchpadPreferences = false
+                                )
+                            }
+                        }
+                    }
+                } finally {
+                    ownerCompletion?.dispose()
+                    synchronized(backupRestoreWatchersLock) {
+                        if (backupRestoreWatchers[owner] === job) {
+                            backupRestoreWatchers.remove(owner)
+                        }
+                    }
+                }
+            }
+            backupRestoreWatchers[owner] = job
+            ownerCompletion = ownerScope.coroutineContext[Job]?.invokeOnCompletion {
+                val pendingAtClear = candidateRef.getAndSet(null)
+                if (pendingAtClear != null &&
+                    pendingImport.value == null &&
+                    !transferBusy.value &&
+                    transferMessage.value != null &&
+                    pendingAtClear.widgetBindings.isNotEmpty()
+                ) {
+                    schedulePortableBackupRestore(
+                        backup = pendingAtClear,
+                        validRemoteIds = activeRemoteIds(),
+                        restoreTouchpadPreferences = false
+                    )
+                }
+                job.cancel()
+            }
+        }
+    }
+
     suspend fun restorePortableBackup(
         backup: RemoteBackup,
         validRemoteIds: Set<String>? = null,
@@ -711,25 +798,28 @@ class WidgetRuntime(
     }
 
     private suspend fun defaultUpdateWidget(widgetId: Int) {
-        val manager = runCatching { AppWidgetManager.getInstance(app) }.getOrNull() ?: return
-        val provider = runCatching { manager.getAppWidgetInfo(widgetId)?.provider }.getOrNull() ?: return
+        val manager = safeAppWidgetManager(app) ?: return
+        val provider = manager.safeCall("getAppWidgetInfo($widgetId)") {
+            it.getAppWidgetInfo(widgetId)?.provider
+        } ?: return
         val entry = WidgetPickerPreviews.entries.firstOrNull { it.receiver.name == provider.className } ?: return
-        val glanceId = runCatching { GlanceAppWidgetManager(app).getGlanceIdBy(widgetId) }.getOrNull() ?: return
+        val glanceId = try {
+            GlanceAppWidgetManager(app).getGlanceIdBy(widgetId)
+        } catch (error: RuntimeException) {
+            android.util.Log.w("RimoatWidget", "GlanceAppWidgetManager lookup failed for $widgetId", error)
+            null
+        } ?: return
         try { entry.widget.update(app, glanceId) }
         catch (e: CancellationException) { throw e }
         catch (e: Exception) { android.util.Log.e("RimoatWidget", "Widget update failed for $widgetId", e) }
     }
 
     private suspend fun defaultUpdateAll() {
-        val manager = runCatching { AppWidgetManager.getInstance(app) }.getOrNull()
+        val manager = safeAppWidgetManager(app) ?: return
         for (entry in WidgetPickerPreviews.entries) {
-            val hasBoundInstances = if (manager != null) {
-                try {
-                    manager.getAppWidgetIds(ComponentName(app, entry.receiver)).isNotEmpty()
-                } catch (_: RuntimeException) {
-                    true
-                }
-            } else true
+            val hasBoundInstances = manager.safeCall("getAppWidgetIds(${entry.receiver.simpleName})") {
+                it.getAppWidgetIds(ComponentName(app, entry.receiver)).isNotEmpty()
+            } ?: true
             if (!hasBoundInstances) continue
             try { entry.widget.updateAll(app) }
             catch (e: CancellationException) { throw e }
