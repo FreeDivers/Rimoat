@@ -12,13 +12,18 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -36,11 +41,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -51,6 +58,7 @@ import org.qinyan.rimoat.data.RemoteTouchpadPreferences
 import org.qinyan.rimoat.i18n.AppError
 import org.qinyan.rimoat.i18n.ErrorAction
 import org.qinyan.rimoat.i18n.R
+import org.qinyan.rimoat.i18n.UiText
 import org.qinyan.rimoat.i18n.labelRes
 import org.qinyan.rimoat.i18n.localizedButtonLabel
 import org.qinyan.rimoat.ui.components.HardwareStatusButton
@@ -65,11 +73,14 @@ import org.qinyan.rimoat.ui.components.touchpadKeys
 import org.qinyan.rimoat.ui.components.withPanelPresentation
 import org.qinyan.rimoat.ui.learning.SingleButtonLearningDialog
 import org.qinyan.rimoat.ui.motion.ExpandSection
+import org.qinyan.rimoat.ui.motion.MotionAlertDialog
 import org.qinyan.rimoat.ui.motion.MotionContent
 import org.qinyan.rimoat.ui.motion.isLifecycleResumed
 import org.qinyan.rimoat.ui.theme.ExpressiveSurface
 import org.qinyan.rimoat.ui.theme.ProvideExpressiveCanvas
+import org.qinyan.rimoat.ui.theme.SilenceWindowClickSounds
 import org.qinyan.rimoat.ui.theme.Spacing
+import org.qinyan.rimoat.ui.viewmodel.FavoriteChannelSaveResult
 import org.qinyan.rimoat.ui.viewmodel.RemoteControlViewModel
 
 @Composable
@@ -545,6 +556,7 @@ private fun RemoteControlContent(
         )
     }
 
+    var channelSaveError by remember(viewModel.remoteId) { mutableStateOf<UiText?>(null) }
     val editingChannelMacro = remember(remote, editingChannelMacroId) {
         val targetId = editingChannelMacroId ?: return@remember null
         remote?.favoriteChannels?.firstOrNull { it.id == targetId }
@@ -554,21 +566,64 @@ private fun RemoteControlContent(
             initial = editingChannelMacro,
             availableDigits = availableDigits,
             onSave = { macro ->
-                viewModel.saveFavoriteChannel(macro)
-                org.qinyan.rimoat.ui.HapticHelper.performSaveSuccess(haptic, context)
-                showAddChannelDialog = false
-                editingChannelMacroId = null
+                when (val result = viewModel.saveFavoriteChannel(macro)) {
+                    FavoriteChannelSaveResult.Saved -> {
+                        channelSaveError = null
+                        org.qinyan.rimoat.ui.HapticHelper.performSaveSuccess(haptic, context)
+                        showAddChannelDialog = false
+                        editingChannelMacroId = null
+                    }
+                    is FavoriteChannelSaveResult.Failure -> {
+                        org.qinyan.rimoat.ui.HapticHelper.performBoundaryReject(haptic, context)
+                        channelSaveError = result.message
+                    }
+                }
             },
             onDelete = editingChannelMacro?.let { target ->
                 {
                     viewModel.deleteFavoriteChannel(target.id)
+                    channelSaveError = null
                     showAddChannelDialog = false
                     editingChannelMacroId = null
                 }
             },
             onDismiss = {
+                channelSaveError = null
                 showAddChannelDialog = false
                 editingChannelMacroId = null
+            }
+        )
+    }
+    val activeChannelSaveError = channelSaveError
+    if (screenActive && activeChannelSaveError != null) {
+        MotionAlertDialog(
+            onDismissRequest = { channelSaveError = null },
+            modifier = Modifier
+                .widthIn(max = 560.dp)
+                .fillMaxWidth(0.9f)
+                .testTag("fav_channel_save_error_dialog"),
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+            title = { Text(stringResource(R.string.control_fav_channel_save_failed)) },
+            text = {
+                SilenceWindowClickSounds()
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text(
+                        text = activeChannelSaveError.resolve(context),
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                    )
+                }
+            },
+            confirmButton = {
+                FilledTonalButton(
+                    onClick = { channelSaveError = null },
+                    shapes = ButtonDefaults.shapes(),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("fav_channel_save_error_close")
+                ) {
+                    Text(stringResource(R.string.screen_close))
+                }
             }
         )
     }

@@ -12,6 +12,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasTestTag
@@ -490,6 +491,64 @@ class FavoriteChannelRoborazziTest {
             repo?.close()
             dir.deleteRecursively()
             RuntimeEnvironment.setFontScale(originalFontScale)
+        }
+    }
+
+    @Test
+    fun saveFavoriteChannelLimitFailureKeepsEditorOpenAndShowsErrorDialog() {
+        val app = RuntimeEnvironment.getApplication()
+        AppStrings.initialize(app)
+        val baseStb = sampleRemotes().third
+        val existing = (1 until FavoriteChannelMacro.MAX_MACROS_PER_REMOTE).map { index ->
+            FavoriteChannelMacro(id = "ch_$index", name = "CH-$index", digits = index.toString())
+        }
+        val stb = baseStb.copy(panelLayout = RemotePanelLayout(favoriteChannels = existing))
+        val store = ViewModelStore()
+        val vm = RemoteControlViewModel(remoteId = stb.id, initialProfile = stb)
+            .also { store.put("vm", it) }
+
+        try {
+            composeRule.setContent {
+                IrRemoteTheme(darkTheme = false, dynamicColor = false) {
+                    RemoteControlScreen(viewModel = vm, onBack = {})
+                }
+            }
+            composeRule.onNode(hasScrollAction()).performScrollToKey("tv_favorite_channels")
+            composeRule.onNodeWithContentDescription(app.getString(R.string.control_fav_channels_add))
+                .assertIsDisplayed()
+                .performClick()
+            composeRule.waitForIdle()
+
+            composeRule.onNodeWithTag("fav_channel_name_input").performScrollTo().performTextInput("CCTV-32")
+            composeRule.onNodeWithTag("fav_channel_digits_input").performScrollTo().performTextInput("32")
+
+            // Fill the last slot concurrently while the add dialog is open.
+            val fullList = existing + FavoriteChannelMacro(id = "ch_last", name = "CH-LAST", digits = "99")
+            vm.setProfileForTesting(stb.copy(panelLayout = RemotePanelLayout(favoriteChannels = fullList)))
+            composeRule.waitForIdle()
+
+            composeRule.onNodeWithTag("fav_channel_save_button").performClick()
+            composeRule.waitForIdle()
+
+            val expectedMessage = app.getString(
+                R.string.control_fav_channel_limit_reached,
+                FavoriteChannelMacro.MAX_MACROS_PER_REMOTE
+            )
+            composeRule.onNodeWithTag("fav_channel_save_error_dialog").assertIsDisplayed()
+            composeRule.onNodeWithText(expectedMessage).assertIsDisplayed()
+            composeRule.onNodeWithTag("fav_channel_save_error_dialog").captureScreenshot(
+                "src/test/screenshots/fav_channel_save_limit_error.webp",
+                options
+            )
+
+            composeRule.onNodeWithTag("fav_channel_save_error_close").performClick()
+            composeRule.waitForIdle()
+
+            composeRule.onNodeWithTag("fav_channel_save_error_dialog").assertDoesNotExist()
+            composeRule.onNodeWithTag("fav_channel_name_input").assertIsDisplayed().assertTextContains("CCTV-32")
+            assertEquals(FavoriteChannelMacro.MAX_MACROS_PER_REMOTE, vm.remoteProfile.value?.favoriteChannels?.size)
+        } finally {
+            composeRule.runOnIdle { store.clear() }
         }
     }
 

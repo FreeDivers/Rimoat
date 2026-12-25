@@ -13,6 +13,7 @@ import org.qinyan.rimoat.hardware.IrTransmitterManager
 import org.qinyan.rimoat.hardware.TransmitterType
 import org.qinyan.rimoat.i18n.ErrorAction
 import org.qinyan.rimoat.i18n.UiText
+import org.qinyan.rimoat.ui.viewmodel.FavoriteChannelSaveResult
 import org.qinyan.rimoat.ui.viewmodel.RemoteControlViewModel
 import org.qinyan.rimoat.widget.WidgetSnapshot
 import org.qinyan.rimoat.widget.widgetAcSettings
@@ -802,6 +803,78 @@ class RemoteControlViewModelTest {
                 phase1Pattern, phase1Pattern
             ),
             emitted
+        )
+    }
+
+    @Test
+    fun saveFavoriteChannelReportsValidationLimitAndMissingRemoteFailures() {
+        val baseTv = RemoteProfile(
+            id = "tv_fav_macro",
+            name = "客厅电视",
+            category = DeviceCategory.TV,
+            applianceType = ApplianceType.TV
+        )
+        val vm = tracked(RemoteControlViewModel(baseTv.id, initialProfile = baseTv))
+
+        assertEquals(
+            FavoriteChannelSaveResult.Failure.BlankName,
+            vm.saveFavoriteChannel(FavoriteChannelMacro(id = "", name = "", digits = "101"))
+        )
+        assertEquals(
+            FavoriteChannelSaveResult.Failure.BlankName,
+            vm.saveFavoriteChannel(FavoriteChannelMacro(id = "", name = "   ", digits = "101"))
+        )
+        for (invalidDigits in listOf("", "   ", "12a", "12345", "1 2")) {
+            assertEquals(
+                "Expected InvalidDigits for '$invalidDigits'",
+                FavoriteChannelSaveResult.Failure.InvalidDigits,
+                vm.saveFavoriteChannel(FavoriteChannelMacro(id = "", name = "CCTV-1", digits = invalidDigits))
+            )
+        }
+        dispatcher.scheduler.advanceUntilIdle()
+        assertTrue(vm.remoteProfile.value!!.favoriteChannels.isEmpty())
+
+        assertEquals(
+            FavoriteChannelSaveResult.Saved,
+            vm.saveFavoriteChannel(FavoriteChannelMacro(id = "", name = "CCTV-1", digits = "101", stepDelayMs = 220))
+        )
+        dispatcher.scheduler.advanceUntilIdle()
+        val created = vm.remoteProfile.value!!.favoriteChannels.single()
+        assertEquals("CCTV-1", created.name)
+        assertEquals("101", created.digits)
+
+        // Fill up to MAX_MACROS_PER_REMOTE - 1, then verify queued save #32 succeeds and immediate #33 rejects.
+        val prefilled = (1 until FavoriteChannelMacro.MAX_MACROS_PER_REMOTE).map { index ->
+            FavoriteChannelMacro(id = "ch_$index", name = "CH-$index", digits = index.toString())
+        }
+        vm.setProfileForTesting(baseTv.copy(panelLayout = RemotePanelLayout(favoriteChannels = prefilled)))
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(
+            FavoriteChannelSaveResult.Saved,
+            vm.saveFavoriteChannel(FavoriteChannelMacro(id = "ch_32", name = "CH-32", digits = "32"))
+        )
+        assertEquals(
+            FavoriteChannelSaveResult.Failure.LimitReached(FavoriteChannelMacro.MAX_MACROS_PER_REMOTE),
+            vm.saveFavoriteChannel(FavoriteChannelMacro(id = "ch_33", name = "CH-33", digits = "33"))
+        )
+        dispatcher.scheduler.advanceUntilIdle()
+        assertEquals(FavoriteChannelMacro.MAX_MACROS_PER_REMOTE, vm.remoteProfile.value!!.favoriteChannels.size)
+        assertTrue(vm.remoteProfile.value!!.favoriteChannels.none { it.id == "ch_33" })
+
+        // Editing an existing channel at the limit must succeed.
+        assertEquals(
+            FavoriteChannelSaveResult.Saved,
+            vm.saveFavoriteChannel(FavoriteChannelMacro(id = "ch_1", name = "CH-1 HD", digits = "108"))
+        )
+        dispatcher.scheduler.advanceUntilIdle()
+        assertEquals(FavoriteChannelMacro.MAX_MACROS_PER_REMOTE, vm.remoteProfile.value!!.favoriteChannels.size)
+        assertEquals("CH-1 HD", vm.remoteProfile.value!!.favoriteChannels.first { it.id == "ch_1" }.name)
+
+        val missingVm = tracked(RemoteControlViewModel("missing_tv"))
+        assertEquals(
+            FavoriteChannelSaveResult.Failure.RemoteUnavailable,
+            missingVm.saveFavoriteChannel(FavoriteChannelMacro(id = "", name = "CCTV-1", digits = "101"))
         )
     }
 

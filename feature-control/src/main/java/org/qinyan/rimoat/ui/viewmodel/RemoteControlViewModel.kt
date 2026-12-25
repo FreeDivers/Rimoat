@@ -59,6 +59,35 @@ import org.qinyan.rimoat.ui.screens.ControlReceiveCapability
 import org.qinyan.rimoat.ui.screens.favoriteChannelButtons
 import org.qinyan.rimoat.ui.screens.resolveControlReceiveCapability
 
+sealed interface FavoriteChannelSaveResult {
+    data object Saved : FavoriteChannelSaveResult
+
+    sealed interface Failure : FavoriteChannelSaveResult {
+        val message: UiText
+
+        data object BlankName : Failure {
+            override val message: UiText = UiText.Resource(R.string.control_fav_channel_error_name_empty)
+        }
+
+        data object InvalidDigits : Failure {
+            override val message: UiText = UiText.Resource(R.string.control_fav_channel_error_digits_invalid)
+        }
+
+        data class LimitReached(val maxCount: Int = FavoriteChannelMacro.MAX_MACROS_PER_REMOTE) : Failure {
+            override val message: UiText =
+                UiText.resource(R.string.control_fav_channel_limit_reached, maxCount)
+        }
+
+        data object RemoteUnavailable : Failure {
+            override val message: UiText = UiText.Resource(R.string.msg_remote_missing)
+        }
+    }
+}
+
+private class FavoriteChannelLimitAbort : RuntimeException() {
+    override fun fillInStackTrace(): Throwable = this
+}
+
 class RemoteControlViewModel(
     val remoteId: String,
     val repository: RemoteRepository? = null,
@@ -292,24 +321,38 @@ class RemoteControlViewModel(
     fun retrySavePanelLayout() = editAndLearningController.retrySavePanelLayout()
     fun savePanelLayout(layout: RemotePanelLayout) = editAndLearningController.savePanelLayout(layout)
 
-    fun saveFavoriteChannel(macro: FavoriteChannelMacro) {
+    fun saveFavoriteChannel(macro: FavoriteChannelMacro): FavoriteChannelSaveResult {
+        val rawTrimmedDigits = macro.digits.trim()
         val cleaned = macro.sanitized()
-        if (cleaned.name.isBlank() || !FavoriteChannelMacro.isValidDigits(cleaned.digits)) return
+        if (cleaned.name.isBlank()) return FavoriteChannelSaveResult.Failure.BlankName
+        // Validate trimmed input before sanitized() strips non-digits or truncates length.
+        if (!FavoriteChannelMacro.isValidDigits(rawTrimmedDigits)) {
+            return FavoriteChannelSaveResult.Failure.InvalidDigits
+        }
+        if (!operationLifetime.isActive || currentAuthoritativeProfile() == null) {
+            return FavoriteChannelSaveResult.Failure.RemoteUnavailable
+        }
         val resolvedId = cleaned.id.ifBlank {
             "ch_${UUID.randomUUID().toString().replace("-", "").take(12)}"
         }
         val finalMacro = cleaned.copy(id = resolvedId)
-        editAndLearningController.updatePanelLayout { layout ->
-            val existingIndex = layout.favoriteChannels.indexOfFirst { it.id == finalMacro.id }
-            val nextList = when {
-                existingIndex >= 0 -> layout.favoriteChannels.toMutableList().apply {
-                    this[existingIndex] = finalMacro
+        return try {
+            editAndLearningController.updatePanelLayout { layout ->
+                val existingIndex = layout.favoriteChannels.indexOfFirst { it.id == finalMacro.id }
+                val nextList = when {
+                    existingIndex >= 0 -> layout.favoriteChannels.toMutableList().apply {
+                        this[existingIndex] = finalMacro
+                    }
+                    layout.favoriteChannels.size < FavoriteChannelMacro.MAX_MACROS_PER_REMOTE ->
+                        layout.favoriteChannels + finalMacro
+                    // Abort synchronously before savePanelLayout writes an unchanged layout or clears save errors.
+                    else -> throw FavoriteChannelLimitAbort()
                 }
-                layout.favoriteChannels.size < FavoriteChannelMacro.MAX_MACROS_PER_REMOTE ->
-                    layout.favoriteChannels + finalMacro
-                else -> layout.favoriteChannels
+                layout.copy(favoriteChannels = nextList)
             }
-            layout.copy(favoriteChannels = nextList)
+            FavoriteChannelSaveResult.Saved
+        } catch (_: FavoriteChannelLimitAbort) {
+            FavoriteChannelSaveResult.Failure.LimitReached(FavoriteChannelMacro.MAX_MACROS_PER_REMOTE)
         }
     }
 
