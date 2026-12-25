@@ -774,7 +774,7 @@ object RemoteBackupCodec {
         BackupImportPlan(backup.remotes, existingIds, choices).materialize()
 
     internal fun validateAcSettings(settings: AcSettings) {
-        requireUiText(settings.temperature in 16..30, R.string.msg_ac_temperature_invalid)
+        requireUiText(settings.temperature in AC_TEMP_RANGE, R.string.msg_ac_temperature_invalid)
         requireUiText(settings.timerMinutes in 0..1440, R.string.msg_ac_timer_invalid)
     }
 

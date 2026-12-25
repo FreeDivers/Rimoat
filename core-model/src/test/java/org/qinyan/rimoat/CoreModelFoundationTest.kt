@@ -5,8 +5,10 @@ import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.qinyan.rimoat.data.AC_TEMP_RANGE
 import org.qinyan.rimoat.data.AC_TIMER_MILLIS_PER_MINUTE
 import org.qinyan.rimoat.data.AcAction
 import org.qinyan.rimoat.data.AcMode
@@ -200,5 +202,22 @@ class CoreModelFoundationTest {
             assertFalse(maker.isBroadcastOperator)
         }
         assertEquals(IrBrandKind.BROADCAST_OPERATOR, classifyCatalogBrandKind(99998, "浙江", "Zhejiang"))
+    }
+
+    @Test
+    fun acTemperatureBoundsAreUnifiedAcrossStateMethods() {
+        assertEquals(16..30, AC_TEMP_RANGE)
+        val base = AcSettings(powerOn = true, temperature = AC_TEMP_RANGE.last)
+        assertTrue(base.isLegacyState())
+        assertEquals(AC_TEMP_RANGE.last, base.nativeState()[2].toInt())
+        base.stateKey(AcAction.TEMP_UP)
+
+        val aboveMax = base.copy(temperature = AC_TEMP_RANGE.last + 1)
+        assertFalse(aboveMax.isLegacyState())
+        for (invalidTemp in listOf(AC_TEMP_RANGE.first - 1, AC_TEMP_RANGE.last + 1)) {
+            val invalid = base.copy(temperature = invalidTemp)
+            assertThrows(IllegalArgumentException::class.java) { invalid.nativeState() }
+            assertThrows(IllegalArgumentException::class.java) { invalid.stateKey(AcAction.TEMP_UP) }
+        }
     }
 }

@@ -229,7 +229,7 @@ class AcProtocolStandardSamplesTest {
                 base.copy(temperature = invalidTemp).stateKey(AcAction.TEMP_UP)
             }
         }
-        for (invalidNativeTemp in listOf(15, 32)) {
+        for (invalidNativeTemp in listOf(15, 31)) {
             assertThrows(IllegalArgumentException::class.java) {
                 base.copy(temperature = invalidNativeTemp).nativeState()
             }

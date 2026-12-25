@@ -104,16 +104,16 @@ class Protocol670PilotEncoderTest {
         assertEquals(protocol, store.protocolFor(Protocol670AcEncoder.SOURCE_REMOTE_ID))
         assertEquals(legacy + extended, store.availableActions(protocol))
 
-        // Out-of-range temperature below 16 C is rejected consistently.
-        val belowFloor = AcSettings(temperature = 15)
-        assertThrows(IllegalArgumentException::class.java) {
-            runBlocking { store.supportsAction(protocol, belowFloor, AcAction.TEMP_UP) }
+        // Out-of-range temperatures outside AC_TEMP_RANGE (16..30 C) are rejected consistently.
+        for (outOfRange in listOf(15, 31)) {
+            val invalid = AcSettings(temperature = outOfRange)
+            assertThrows(IllegalArgumentException::class.java) {
+                runBlocking { store.supportsAction(protocol, invalid, AcAction.TEMP_UP) }
+            }
+            assertThrows(IllegalArgumentException::class.java) {
+                runBlocking { store.encode(protocol, invalid, AcAction.TEMP_UP) }
+            }
         }
-        assertThrows(IllegalArgumentException::class.java) {
-            runBlocking { store.encode(protocol, belowFloor, AcAction.TEMP_UP) }
-        }
-        // Out-of-panel temperature 31 C returns supportsAction = false without crashing.
-        assertFalse(store.supportsAction(protocol, AcSettings(temperature = 31), AcAction.TEMP_UP))
     }
 
     private fun referenceLegacyTableFrame670(settings: AcSettings, action: AcAction): IrSignal.Raw {

@@ -53,8 +53,8 @@ object AcProtocolEngine {
     }
 
     fun validateSettingsBounds(settings: AcSettings) {
-        require(settings.temperature in 16..31) {
-            "Temperature ${settings.temperature} outside supported state bounds 16..31"
+        require(settings.temperature in AC_TEMP_RANGE) {
+            "Temperature ${settings.temperature} outside supported state bounds $AC_TEMP_RANGE"
         }
         require(settings.timerMinutes in 0..1_440) {
             "Timer duration ${settings.timerMinutes} outside 0..1440"

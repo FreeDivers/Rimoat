@@ -50,7 +50,7 @@ data class AcSettings(
 ) {
     /** Encodes the 20-byte AC state payload in encoder field order. */
     fun nativeState(): ByteArray {
-        require(temperature in 16..31 && timerMinutes in 0..1440)
+        require(temperature in AC_TEMP_RANGE && timerMinutes in 0..1440)
         fun Boolean.bit() = if (this) 1 else 0
         return listOf(powerOn.bit(), mode.nativeValue, temperature,
             when (fanSpeed) { AcFanSpeed.AUTO -> 4; AcFanSpeed.LOW -> 0; AcFanSpeed.MEDIUM -> 1; AcFanSpeed.HIGH -> 2 },
@@ -63,7 +63,7 @@ data class AcSettings(
     fun isLegacyState(): Boolean = !horizontalSwingOn && windDirection == AcWindDirection.AUTO &&
         !turboOn && !sleepOn && !auxiliaryHeatOn && timerMinutes == 0 &&
         temperatureDisplay == AcTemperatureDisplay.OFF && !ecoOn && !ionOn && !comfortOn &&
-        !ventilationOn && lightOn && !dryOn && !quietOn && temperature <= 30
+        !ventilationOn && lightOn && !dryOn && !quietOn && temperature <= AC_TEMP_RANGE.last
 
     /** The stateful panel deliberately exposes the same 16–30 °C range as apply(). */
     fun temperatureBoundaryReason(action: AcAction): AcUnavailableReason? = when {
@@ -159,7 +159,7 @@ data class AcSettings(
 
     // Matches the offline AC state index layout; native encoders use the counter's toggle bit.
     fun stateKey(action: AcAction, sequenceCounter: Int = counter): Int {
-        require(temperature in 16..30)
+        require(temperature in AC_TEMP_RANGE)
         return (temperature - 16) or (mode.nativeValue shl 4) or (fanSpeed.ordinal shl 7) or
             ((if (isSwingOn) 1 else 0) shl 9) or (action.ordinal shl 10) or ((sequenceCounter and 1) shl 13)
     }
