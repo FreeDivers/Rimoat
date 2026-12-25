@@ -1,6 +1,8 @@
 package org.qinyan.rimoat.data
 
+import android.util.Log
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
 import java.nio.ByteBuffer
@@ -21,6 +23,10 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.intOrNull
 import org.qinyan.rimoat.i18n.AppStrings
 import org.qinyan.rimoat.i18n.R
 
@@ -89,14 +95,58 @@ internal interface CommandJournalFileIo {
 private data class JournalDeltaEntry(
     val op: String,
     val id: String,
-    val record: RemoteCommandRecord? = null
+    val record: RemoteCommandRecord? = null,
+    val gen: Long? = null
 )
+
+@Serializable
+private data class JournalSnapshotEnvelope(
+    val format: Int = SNAPSHOT_FORMAT_V2,
+    val gen: Long,
+    val records: Map<String, RemoteCommandRecord>
+)
+
+private data class DecodedSnapshot(
+    val records: Map<String, RemoteCommandRecord>,
+    val generation: Long
+)
+
+private enum class DeltaApplyStatus {
+    APPLIED,
+    SKIPPED_STALE,
+    MALFORMED
+}
+
+private data class DeltaApplyResult(
+    val status: DeltaApplyStatus,
+    val generation: Long? = null
+)
+
+private sealed interface DeltaReplayResult {
+    data object Empty : DeltaReplayResult
+    data class Oversized(val observedBytes: Long) : DeltaReplayResult
+    data class Replayed(
+        val replayedCount: Int,
+        val skippedStaleCount: Int,
+        val bytesRead: Int,
+        val maxSeenGeneration: Long,
+        val hadMalformedLine: Boolean,
+        val missingTrailingNewline: Boolean
+    ) : DeltaReplayResult
+}
 
 internal fun deltaLogFileFor(targetFile: File): File =
     targetFile.parentFile?.let { File(it, "${targetFile.name}.log") } ?: File("${targetFile.path}.log")
 
+private const val LOG_TAG = "RemoteCommandJournal"
 private const val DELTA_OP_PUT = "put"
 private const val DELTA_OP_REMOVE = "remove"
+private const val SNAPSHOT_FORMAT_V2 = 2
+private const val SNAPSHOT_FIELD_FORMAT = "format"
+private const val SNAPSHOT_FIELD_GEN = "gen"
+private const val SNAPSHOT_FIELD_RECORDS = "records"
+private const val STREAM_CHUNK_BYTES = 8 * 1024
+private const val INITIAL_LINE_BUFFER_BYTES = 256
 
 private fun utf8ByteLength(text: CharSequence): Int {
     var bytes = 0
@@ -126,7 +176,8 @@ class RemoteCommandJournal internal constructor(
     private val fileIo: CommandJournalFileIo,
     private val onWriteSample: ((CommandJournalWriteSample) -> Unit)?,
     private val syncScope: CoroutineScope? = null,
-    private val syncDebounceMs: Long = DEFAULT_SYNC_DEBOUNCE_MS
+    private val syncDebounceMs: Long = DEFAULT_SYNC_DEBOUNCE_MS,
+    private val maxDeltaLogBytes: Int = DEFAULT_MAX_DELTA_LOG_BYTES
 ) {
     constructor(
         file: File? = null,
@@ -140,13 +191,15 @@ class RemoteCommandJournal internal constructor(
         fileIo = CommandJournalFileIo.Default,
         onWriteSample = null,
         syncScope = syncScope,
-        syncDebounceMs = syncDebounceMs
+        syncDebounceMs = syncDebounceMs,
+        maxDeltaLogBytes = DEFAULT_MAX_DELTA_LOG_BYTES
     )
 
     init {
         require(compactionEntryThreshold > 0) { "compactionEntryThreshold must be positive" }
         require(compactionByteThreshold > 0) { "compactionByteThreshold must be positive" }
         require(syncDebounceMs >= 0L) { "syncDebounceMs must be non-negative" }
+        require(maxDeltaLogBytes > 0) { "maxDeltaLogBytes must be positive" }
     }
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
@@ -159,7 +212,10 @@ class RemoteCommandJournal internal constructor(
     private var deltaByteCount = 0
     private var prependNewlineBeforeNextAppend = false
     private var forceCompactAfterNextAppend = false
-    private var hasUnflushedDelta = false
+    internal var hasUnflushedDelta = false
+        private set
+    private var snapshotGen = 0L
+    private var writeGen = 1L
     private var syncGeneration = 0L
     private var pendingSyncJob: Job? = null
 
@@ -176,10 +232,11 @@ class RemoteCommandJournal internal constructor(
     private fun loadLocked(targetFile: File) {
         if (loaded) return
         val deltaLog = deltaLogFileFor(targetFile)
-        val base = if (targetFile.exists()) {
+        var snapshotWasCorrupt = false
+        val decodedSnapshot = if (targetFile.exists()) {
             val content = targetFile.readText()
             try {
-                json.decodeFromString<Map<String, RemoteCommandRecord>>(content)
+                decodeSnapshot(content)
             } catch (e: IllegalArgumentException) {
                 // Invalid map entries can throw IllegalArgumentException instead of SerializationException.
                 val backup = File(
@@ -187,33 +244,37 @@ class RemoteCommandJournal internal constructor(
                     "remote-commands-corrupt-${System.currentTimeMillis()}-${UUID.randomUUID()}.json"
                 )
                 fileIo.writeSnapshot(backup, content)
-                val recovered = emptyMap<String, RemoteCommandRecord>()
-                fileIo.writeSnapshot(targetFile, json.encodeToString(recovered))
-                fileIo.deleteDeltaLog(deltaLog)
-                deltaEntryCount = 0
-                deltaByteCount = 0
-                prependNewlineBeforeNextAppend = false
-                forceCompactAfterNextAppend = false
-                _records.value = recovered
-                loaded = true
-                return
+                snapshotWasCorrupt = true
+                Log.w(
+                    LOG_TAG,
+                    "Corrupt command journal snapshot backed up to ${backup.name}; preserving delta log for recovery",
+                    e
+                )
+                if (!deltaLog.exists()) {
+                    val recovered = emptyMap<String, RemoteCommandRecord>()
+                    fileIo.writeSnapshot(targetFile, encodeSnapshot(0L, recovered))
+                    snapshotGen = 0L
+                    writeGen = 1L
+                    deltaEntryCount = 0
+                    deltaByteCount = 0
+                    prependNewlineBeforeNextAppend = false
+                    forceCompactAfterNextAppend = false
+                    _records.value = recovered
+                    loaded = true
+                    return
+                }
+                DecodedSnapshot(records = emptyMap(), generation = 0L)
             }
         } else {
-            emptyMap()
+            DecodedSnapshot(records = emptyMap(), generation = 0L)
         }
+
+        val base = decodedSnapshot.records
+        val baseSnapshotGen = decodedSnapshot.generation
 
         if (!deltaLog.exists()) {
-            _records.value = base
-            deltaEntryCount = 0
-            deltaByteCount = 0
-            prependNewlineBeforeNextAppend = false
-            forceCompactAfterNextAppend = false
-            loaded = true
-            return
-        }
-
-        val rawBytes = deltaLog.readBytes()
-        if (rawBytes.isEmpty()) {
+            snapshotGen = baseSnapshotGen
+            writeGen = nextGeneration(baseSnapshotGen)
             _records.value = base
             deltaEntryCount = 0
             deltaByteCount = 0
@@ -224,61 +285,232 @@ class RemoteCommandJournal internal constructor(
         }
 
         val merged = LinkedHashMap<String, RemoteCommandRecord>(base)
-        var replayedCount = 0
-        var hadMalformedLine = false
-        var lineStart = 0
-        while (lineStart < rawBytes.size) {
-            var lineEnd = lineStart
-            while (lineEnd < rawBytes.size && rawBytes[lineEnd] != '\n'.code.toByte()) {
-                lineEnd++
-            }
-            val terminatedByNewline = lineEnd < rawBytes.size
-            val effectiveEnd = if (lineEnd > lineStart && rawBytes[lineEnd - 1] == '\r'.code.toByte()) {
-                lineEnd - 1
-            } else {
-                lineEnd
-            }
-            if (effectiveEnd > lineStart) {
-                if (tryApplyDeltaLine(rawBytes, lineStart, effectiveEnd, merged)) {
-                    replayedCount++
-                } else {
-                    hadMalformedLine = true
+        when (val replay = replayDeltaLogBounded(deltaLog, baseSnapshotGen, merged)) {
+            DeltaReplayResult.Empty -> {
+                snapshotGen = baseSnapshotGen
+                writeGen = nextGeneration(baseSnapshotGen)
+                _records.value = base
+                deltaEntryCount = 0
+                deltaByteCount = 0
+                prependNewlineBeforeNextAppend = false
+                forceCompactAfterNextAppend = snapshotWasCorrupt
+                if (snapshotWasCorrupt) {
+                    runCatching {
+                        fileIo.writeSnapshot(targetFile, encodeSnapshot(0L, base))
+                    }.onFailure { err ->
+                        Log.w(LOG_TAG, "Failed to rewrite corrupt command journal snapshot", err)
+                    }
                 }
-            } else if (!terminatedByNewline) {
+                loaded = true
+            }
+            is DeltaReplayResult.Oversized -> {
+                Log.w(
+                    LOG_TAG,
+                    "Skipping oversized command journal delta log (${replay.observedBytes} bytes > limit $maxDeltaLogBytes bytes)"
+                )
+                snapshotGen = baseSnapshotGen
+                writeGen = nextGeneration(baseSnapshotGen)
+                _records.value = base
+                deltaEntryCount = 0
+                deltaByteCount = maxDeltaLogBytes
+                prependNewlineBeforeNextAppend = true
+                forceCompactAfterNextAppend = true
+                if (snapshotWasCorrupt) {
+                    // Preserve the sidecar log instead of deleting it when the snapshot was corrupt.
+                    runCatching {
+                        fileIo.writeSnapshot(targetFile, encodeSnapshot(0L, base))
+                    }.onFailure { err ->
+                        Log.w(LOG_TAG, "Failed to rewrite corrupt command journal snapshot", err)
+                    }
+                }
+                loaded = true
+            }
+            is DeltaReplayResult.Replayed -> {
+                val recovered = merged.toMap()
+                val highestSeenGen = maxOf(baseSnapshotGen, replay.maxSeenGeneration)
+                snapshotGen = baseSnapshotGen
+                writeGen = nextGeneration(highestSeenGen)
+                _records.value = recovered
+                deltaEntryCount = replay.replayedCount
+                deltaByteCount = replay.bytesRead
+                prependNewlineBeforeNextAppend = replay.missingTrailingNewline
+                forceCompactAfterNextAppend = snapshotWasCorrupt ||
+                    replay.hadMalformedLine ||
+                    replay.missingTrailingNewline ||
+                    replay.skippedStaleCount > 0
+
+                if (snapshotWasCorrupt) {
+                    // Rewrite the corrupt snapshot with recovered records while preserving the delta log.
+                    runCatching {
+                        fileIo.writeSnapshot(targetFile, encodeSnapshot(0L, recovered))
+                    }.onFailure { err ->
+                        Log.w(LOG_TAG, "Failed to rewrite corrupt command journal snapshot after delta replay", err)
+                    }
+                } else if (replay.hadMalformedLine || replay.missingTrailingNewline) {
+                    // Compact away truncated or malformed delta lines so subsequent appends stay well-formed.
+                    runCatching {
+                        val targetSnapshotGen = nextSnapshotGeneration()
+                        fileIo.writeSnapshot(targetFile, encodeSnapshot(targetSnapshotGen, recovered))
+                        snapshotGen = targetSnapshotGen
+                        writeGen = nextGeneration(targetSnapshotGen)
+                        if (fileIo.deleteDeltaLog(deltaLog)) {
+                            deltaEntryCount = 0
+                            deltaByteCount = 0
+                            prependNewlineBeforeNextAppend = false
+                            forceCompactAfterNextAppend = false
+                        } else {
+                            forceCompactAfterNextAppend = true
+                            Log.w(LOG_TAG, "Failed to delete delta log after healing compaction: ${deltaLog.name}")
+                        }
+                    }.onFailure { err ->
+                        Log.w(LOG_TAG, "Failed to compact command journal during healing load", err)
+                    }
+                }
+                loaded = true
+            }
+        }
+    }
+
+    private fun decodeSnapshot(content: String): DecodedSnapshot {
+        val element = json.parseToJsonElement(content)
+        if (element !is JsonObject) {
+            throw IllegalArgumentException("Command journal snapshot root must be a JSON object")
+        }
+        val formatPrimitive = element[SNAPSHOT_FIELD_FORMAT] as? JsonPrimitive
+        if (
+            formatPrimitive != null &&
+            !formatPrimitive.isString &&
+            formatPrimitive.intOrNull == SNAPSHOT_FORMAT_V2 &&
+            element.containsKey(SNAPSHOT_FIELD_GEN) &&
+            element.containsKey(SNAPSHOT_FIELD_RECORDS)
+        ) {
+            val envelope = json.decodeFromJsonElement<JournalSnapshotEnvelope>(element)
+            if (envelope.gen < 0L || envelope.gen >= Long.MAX_VALUE) {
+                throw IllegalArgumentException("Invalid command journal snapshot generation: ${envelope.gen}")
+            }
+            return DecodedSnapshot(records = envelope.records, generation = envelope.gen)
+        }
+        return DecodedSnapshot(
+            records = json.decodeFromJsonElement<Map<String, RemoteCommandRecord>>(element),
+            generation = 0L
+        )
+    }
+
+    private fun encodeSnapshot(generation: Long, records: Map<String, RemoteCommandRecord>): String =
+        json.encodeToString(JournalSnapshotEnvelope(gen = generation, records = records))
+
+    private fun nextGeneration(current: Long): Long =
+        if (current < Long.MAX_VALUE - 1L) current + 1L else current
+
+    private fun nextSnapshotGeneration(): Long =
+        maxOf(writeGen, nextGeneration(snapshotGen))
+
+    private fun replayDeltaLogBounded(
+        deltaLog: File,
+        baseSnapshotGen: Long,
+        target: MutableMap<String, RemoteCommandRecord>
+    ): DeltaReplayResult {
+        val reportedLength = deltaLog.length()
+        if (reportedLength > maxDeltaLogBytes.toLong()) {
+            return DeltaReplayResult.Oversized(reportedLength)
+        }
+
+        val chunk = ByteArray(STREAM_CHUNK_BYTES)
+        var lineBuffer = ByteArray(INITIAL_LINE_BUFFER_BYTES)
+        var lineLength = 0
+        var totalBytesRead = 0L
+        var lastByte = -1
+        var replayedCount = 0
+        var skippedStaleCount = 0
+        var maxSeenGeneration = 0L
+        var hadMalformedLine = false
+
+        FileInputStream(deltaLog).use { input ->
+            while (true) {
+                val read = input.read(chunk)
+                if (read <= 0) break
+                totalBytesRead += read
+                if (totalBytesRead > maxDeltaLogBytes.toLong()) {
+                    return DeltaReplayResult.Oversized(totalBytesRead)
+                }
+                for (i in 0 until read) {
+                    val b = chunk[i]
+                    lastByte = b.toInt() and 0xFF
+                    if (b == '\n'.code.toByte()) {
+                        val effectiveEnd = if (lineLength > 0 && lineBuffer[lineLength - 1] == '\r'.code.toByte()) {
+                            lineLength - 1
+                        } else {
+                            lineLength
+                        }
+                        if (effectiveEnd > 0) {
+                            val result = tryApplyDeltaLine(lineBuffer, 0, effectiveEnd, baseSnapshotGen, target)
+                            when (result.status) {
+                                DeltaApplyStatus.APPLIED -> {
+                                    replayedCount++
+                                    result.generation?.let { gen ->
+                                        if (gen > maxSeenGeneration) maxSeenGeneration = gen
+                                    }
+                                }
+                                DeltaApplyStatus.SKIPPED_STALE -> skippedStaleCount++
+                                DeltaApplyStatus.MALFORMED -> hadMalformedLine = true
+                            }
+                        }
+                        lineLength = 0
+                    } else {
+                        if (lineLength == lineBuffer.size) {
+                            val nextSize = (lineBuffer.size * 2).coerceAtMost(maxDeltaLogBytes)
+                            lineBuffer = lineBuffer.copyOf(nextSize)
+                        }
+                        lineBuffer[lineLength++] = b
+                    }
+                }
+            }
+        }
+
+        if (totalBytesRead == 0L) {
+            return DeltaReplayResult.Empty
+        }
+
+        if (lineLength > 0) {
+            val effectiveEnd = if (lineBuffer[lineLength - 1] == '\r'.code.toByte()) {
+                lineLength - 1
+            } else {
+                lineLength
+            }
+            if (effectiveEnd > 0) {
+                val result = tryApplyDeltaLine(lineBuffer, 0, effectiveEnd, baseSnapshotGen, target)
+                when (result.status) {
+                    DeltaApplyStatus.APPLIED -> {
+                        replayedCount++
+                        result.generation?.let { gen ->
+                            if (gen > maxSeenGeneration) maxSeenGeneration = gen
+                        }
+                    }
+                    DeltaApplyStatus.SKIPPED_STALE -> skippedStaleCount++
+                    DeltaApplyStatus.MALFORMED -> hadMalformedLine = true
+                }
+            } else {
                 hadMalformedLine = true
             }
-            lineStart = lineEnd + 1
         }
 
-        val missingTrailingNewline = rawBytes.last() != '\n'.code.toByte()
-        val recovered = merged.toMap()
-        _records.value = recovered
-        deltaEntryCount = replayedCount
-        deltaByteCount = rawBytes.size
-        prependNewlineBeforeNextAppend = missingTrailingNewline
-        forceCompactAfterNextAppend = hadMalformedLine || missingTrailingNewline
-
-        if (hadMalformedLine || missingTrailingNewline) {
-            // Compact away truncated or malformed delta lines so subsequent appends stay well-formed.
-            runCatching {
-                fileIo.writeSnapshot(targetFile, json.encodeToString(recovered))
-                if (fileIo.deleteDeltaLog(deltaLog)) {
-                    deltaEntryCount = 0
-                    deltaByteCount = 0
-                    prependNewlineBeforeNextAppend = false
-                    forceCompactAfterNextAppend = false
-                }
-            }
-        }
-        loaded = true
+        return DeltaReplayResult.Replayed(
+            replayedCount = replayedCount,
+            skippedStaleCount = skippedStaleCount,
+            bytesRead = totalBytesRead.toInt(),
+            maxSeenGeneration = maxSeenGeneration,
+            hadMalformedLine = hadMalformedLine,
+            missingTrailingNewline = lastByte != '\n'.code
+        )
     }
 
     private fun tryApplyDeltaLine(
         rawBytes: ByteArray,
         start: Int,
         end: Int,
+        baseSnapshotGen: Long,
         target: MutableMap<String, RemoteCommandRecord>
-    ): Boolean {
+    ): DeltaApplyResult {
         val line = try {
             Charsets.UTF_8.newDecoder()
                 .onMalformedInput(CodingErrorAction.REPORT)
@@ -286,24 +518,31 @@ class RemoteCommandJournal internal constructor(
                 .decode(ByteBuffer.wrap(rawBytes, start, end - start))
                 .toString()
         } catch (_: CharacterCodingException) {
-            return false
+            return DeltaApplyResult(DeltaApplyStatus.MALFORMED)
         }
         val entry = try {
             deltaJson.decodeFromString<JournalDeltaEntry>(line)
         } catch (_: IllegalArgumentException) {
-            return false
+            return DeltaApplyResult(DeltaApplyStatus.MALFORMED)
+        }
+        val entryGen = entry.gen
+        if (entryGen != null && (entryGen <= 0L || entryGen >= Long.MAX_VALUE)) {
+            return DeltaApplyResult(DeltaApplyStatus.MALFORMED)
+        }
+        if (baseSnapshotGen > 0L && (entryGen == null || entryGen <= baseSnapshotGen)) {
+            return DeltaApplyResult(DeltaApplyStatus.SKIPPED_STALE)
         }
         return when (entry.op) {
             DELTA_OP_PUT -> {
-                val record = entry.record ?: return false
+                val record = entry.record ?: return DeltaApplyResult(DeltaApplyStatus.MALFORMED)
                 target[entry.id] = record
-                true
+                DeltaApplyResult(DeltaApplyStatus.APPLIED, entryGen)
             }
             DELTA_OP_REMOVE -> {
                 target.remove(entry.id)
-                true
+                DeltaApplyResult(DeltaApplyStatus.APPLIED, entryGen)
             }
-            else -> false
+            else -> DeltaApplyResult(DeltaApplyStatus.MALFORMED)
         }
     }
 
@@ -383,8 +622,11 @@ class RemoteCommandJournal internal constructor(
                         if (targetFile.isDirectory) {
                             throw IOException(AppStrings.get(R.string.msg_remote_file_replace_failed))
                         }
-                        val snapshot = json.encodeToString(_records.value)
+                        val targetSnapshotGen = nextSnapshotGeneration()
+                        val snapshot = encodeSnapshot(targetSnapshotGen, _records.value)
                         fileIo.writeSnapshot(targetFile, snapshot)
+                        snapshotGen = targetSnapshotGen
+                        writeGen = nextGeneration(targetSnapshotGen)
                         val cleared = fileIo.deleteDeltaLog(deltaLog)
                         if (cleared) {
                             deltaEntryCount = 0
@@ -394,7 +636,8 @@ class RemoteCommandJournal internal constructor(
                             hasUnflushedDelta = false
                         } else {
                             forceCompactAfterNextAppend = true
-                            hasUnflushedDelta = false
+                            Log.w(LOG_TAG, "Failed to delete delta log after flush compaction: ${deltaLog.name}")
+                            // Keep hasUnflushedDelta intact until the sidecar delta log is confirmed removed.
                         }
                     }
                     return@withLock
@@ -439,7 +682,9 @@ class RemoteCommandJournal internal constructor(
                     if (deltaLog.exists()) {
                         fileIo.syncDeltaLog(deltaLog)
                     }
-                    hasUnflushedDelta = false
+                    if (!forceCompactAfterNextAppend) {
+                        hasUnflushedDelta = false
+                    }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
@@ -469,11 +714,14 @@ class RemoteCommandJournal internal constructor(
         cancelPendingSyncLocked()
 
         val serializeStart = System.nanoTime()
-        val snapshot = json.encodeToString(next)
+        val targetSnapshotGen = nextSnapshotGeneration()
+        val snapshot = encodeSnapshot(targetSnapshotGen, next)
         val serializeNanos = System.nanoTime() - serializeStart
 
         val flushStart = System.nanoTime()
         fileIo.writeSnapshot(targetFile, snapshot)
+        snapshotGen = targetSnapshotGen
+        writeGen = nextGeneration(targetSnapshotGen)
         val cleared = fileIo.deleteDeltaLog(deltaLog)
         val flushNanos = System.nanoTime() - flushStart
 
@@ -485,11 +733,13 @@ class RemoteCommandJournal internal constructor(
             forceCompactAfterNextAppend = false
             hasUnflushedDelta = false
         } else {
-            hasUnflushedDelta = false
-            // If the delta log could not be deleted or truncated, append remove tombstones so a
-            // cold reload replaying the remaining log cannot resurrect deleted remote IDs.
+            Log.w(LOG_TAG, "Failed to delete delta log after removeRemotes: ${deltaLog.name}")
+            // Generation bump prevents pre-snapshot delta lines from resurrecting removed IDs;
+            // still append remove tombstones when possible as defense-in-depth.
             for (removedId in removedIds) {
-                val tombstone = deltaJson.encodeToString(JournalDeltaEntry(op = DELTA_OP_REMOVE, id = removedId))
+                val tombstone = deltaJson.encodeToString(
+                    JournalDeltaEntry(op = DELTA_OP_REMOVE, id = removedId, gen = writeGen)
+                )
                 val line = if (prependNewlineBeforeNextAppend) "\n$tombstone\n" else "$tombstone\n"
                 runCatching {
                     fileIo.appendDelta(deltaLog, line)
@@ -534,22 +784,32 @@ class RemoteCommandJournal internal constructor(
         if (persistenceMode == CommandJournalPersistenceMode.FULL_SNAPSHOT_REWRITE) {
             cancelPendingSyncLocked()
             val serializeStart = System.nanoTime()
-            val payload = json.encodeToString(next)
+            val targetSnapshotGen = nextSnapshotGeneration()
+            val payload = encodeSnapshot(targetSnapshotGen, next)
             val serializeNanos = System.nanoTime() - serializeStart
 
             val flushStart = System.nanoTime()
             fileIo.writeSnapshot(targetFile, payload)
-            if (deltaEntryCount > 0 || deltaLog.exists()) {
-                if (fileIo.deleteDeltaLog(deltaLog)) {
+            snapshotGen = targetSnapshotGen
+            writeGen = nextGeneration(targetSnapshotGen)
+            val needsDelete = deltaEntryCount > 0 || deltaLog.exists()
+            val cleared = if (needsDelete) fileIo.deleteDeltaLog(deltaLog) else true
+            if (needsDelete) {
+                if (cleared) {
                     deltaEntryCount = 0
                     deltaByteCount = 0
                     prependNewlineBeforeNextAppend = false
                     forceCompactAfterNextAppend = false
+                } else {
+                    forceCompactAfterNextAppend = true
+                    Log.w(LOG_TAG, "Failed to delete delta log after full snapshot write: ${deltaLog.name}")
                 }
             }
             val flushNanos = System.nanoTime() - flushStart
 
-            hasUnflushedDelta = false
+            if (cleared) {
+                hasUnflushedDelta = false
+            }
             _records.value = next
             onWriteSample?.invoke(
                 CommandJournalWriteSample(
@@ -563,9 +823,9 @@ class RemoteCommandJournal internal constructor(
         }
 
         val entry = if (value != null) {
-            JournalDeltaEntry(op = DELTA_OP_PUT, id = id, record = value)
+            JournalDeltaEntry(op = DELTA_OP_PUT, id = id, record = value, gen = writeGen)
         } else {
-            JournalDeltaEntry(op = DELTA_OP_REMOVE, id = id)
+            JournalDeltaEntry(op = DELTA_OP_REMOVE, id = id, gen = writeGen)
         }
         val serializeStart = System.nanoTime()
         val encodedDelta = deltaJson.encodeToString(entry)
@@ -595,7 +855,8 @@ class RemoteCommandJournal internal constructor(
             // Delta is already appended above, so replaying the log on top of the new snapshot is idempotent.
             try {
                 val compactSerializeStart = System.nanoTime()
-                val snapshot = json.encodeToString(next)
+                val targetSnapshotGen = nextSnapshotGeneration()
+                val snapshot = encodeSnapshot(targetSnapshotGen, next)
                 totalSerializeNanos += System.nanoTime() - compactSerializeStart
                 if (onWriteSample != null) {
                     totalPayloadBytes += utf8ByteLength(snapshot)
@@ -603,6 +864,8 @@ class RemoteCommandJournal internal constructor(
 
                 val compactFlushStart = System.nanoTime()
                 fileIo.writeSnapshot(targetFile, snapshot)
+                snapshotGen = targetSnapshotGen
+                writeGen = nextGeneration(targetSnapshotGen)
                 val cleared = fileIo.deleteDeltaLog(deltaLog)
                 totalFlushNanos += System.nanoTime() - compactFlushStart
 
@@ -613,7 +876,8 @@ class RemoteCommandJournal internal constructor(
                     hasUnflushedDelta = false
                 } else {
                     forceCompactAfterNextAppend = true
-                    hasUnflushedDelta = false
+                    Log.w(LOG_TAG, "Failed to delete delta log after compaction: ${deltaLog.name}")
+                    // Keep hasUnflushedDelta true until the sidecar delta log is confirmed removed.
                 }
                 compacted = true
             } catch (e: CancellationException) {
@@ -639,6 +903,7 @@ class RemoteCommandJournal internal constructor(
     internal companion object {
         const val DEFAULT_COMPACTION_ENTRY_THRESHOLD = 128
         const val DEFAULT_COMPACTION_BYTE_THRESHOLD = 64 * 1024
+        const val DEFAULT_MAX_DELTA_LOG_BYTES = 8 * 1024 * 1024
         const val DEFAULT_SYNC_DEBOUNCE_MS = 1_500L
 
         fun create(
@@ -649,7 +914,8 @@ class RemoteCommandJournal internal constructor(
             fileIo: CommandJournalFileIo = CommandJournalFileIo.Default,
             onWriteSample: ((CommandJournalWriteSample) -> Unit)? = null,
             syncScope: CoroutineScope? = null,
-            syncDebounceMs: Long = DEFAULT_SYNC_DEBOUNCE_MS
+            syncDebounceMs: Long = DEFAULT_SYNC_DEBOUNCE_MS,
+            maxDeltaLogBytes: Int = DEFAULT_MAX_DELTA_LOG_BYTES
         ): RemoteCommandJournal = RemoteCommandJournal(
             file = file,
             persistenceMode = persistenceMode,
@@ -658,7 +924,8 @@ class RemoteCommandJournal internal constructor(
             fileIo = fileIo,
             onWriteSample = onWriteSample,
             syncScope = syncScope,
-            syncDebounceMs = syncDebounceMs
+            syncDebounceMs = syncDebounceMs,
+            maxDeltaLogBytes = maxDeltaLogBytes
         )
     }
 }
