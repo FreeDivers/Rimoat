@@ -660,13 +660,15 @@ class WidgetRuntime(
     fun schedulePortableBackupRestore(
         backup: RemoteBackup,
         validRemoteIds: Set<String>? = null,
-        restoreTouchpadPreferences: Boolean = true
+        restoreTouchpadPreferences: Boolean = true,
+        remoteIdMap: Map<String, String>? = null
     ): Job = applicationScope.launch {
         try {
             restorePortableBackup(
                 backup = backup,
                 validRemoteIds = validRemoteIds,
-                restoreTouchpadPreferences = restoreTouchpadPreferences
+                restoreTouchpadPreferences = restoreTouchpadPreferences,
+                remoteIdMap = remoteIdMap
             )
         } catch (e: CancellationException) {
             throw e
@@ -685,32 +687,69 @@ class WidgetRuntime(
         pendingImport: StateFlow<ImportDocument?>,
         transferBusy: StateFlow<Boolean>,
         transferMessage: StateFlow<UiText?>,
-        activeRemoteIds: () -> Set<String> = { repository.remotes.value.mapTo(HashSet()) { it.id } }
+        activeRemoteIds: () -> Set<String> = { repository.remotes.value.mapTo(HashSet()) { it.id } },
+        completedImport: StateFlow<CompletedBackupImport?>? = null
     ) {
         if (!ownerScope.isActive || !applicationScope.isActive) return
         synchronized(backupRestoreWatchersLock) {
             if (backupRestoreWatchers[owner]?.isActive == true) return
-            val candidateRef = java.util.concurrent.atomic.AtomicReference<RemoteBackup?>(pendingImport.value?.backup)
+            val candidateRef = java.util.concurrent.atomic.AtomicReference<RemoteBackup?>(
+                if (completedImport == null) pendingImport.value?.backup else null
+            )
+            val lastHandledSequence = java.util.concurrent.atomic.AtomicLong(
+                completedImport?.value?.sequence ?: Long.MIN_VALUE
+            )
             val evaluate = {
-                val pending = pendingImport.value
-                if (pending != null) {
-                    candidateRef.set(pending.backup)
-                } else if (!transferBusy.value) {
-                    val candidate = candidateRef.getAndSet(null)
-                    if (candidate != null && transferMessage.value != null && candidate.widgetBindings.isNotEmpty()) {
-                        // Run as a sibling job on applicationScope so clearing the owning
-                        // ViewModel never cancels widget restoration mid-write.
-                        schedulePortableBackupRestore(
-                            backup = candidate,
-                            validRemoteIds = activeRemoteIds(),
-                            restoreTouchpadPreferences = false
-                        )
+                if (completedImport != null) {
+                    val outcome = completedImport.value
+                    if (outcome != null) {
+                        var shouldHandle = false
+                        while (true) {
+                            val prev = lastHandledSequence.get()
+                            if (outcome.sequence <= prev) break
+                            if (lastHandledSequence.compareAndSet(prev, outcome.sequence)) {
+                                shouldHandle = true
+                                break
+                            }
+                        }
+                        if (shouldHandle &&
+                            outcome.widgetBindings.isNotEmpty() &&
+                            outcome.importedRemoteIdMap.isNotEmpty()
+                        ) {
+                            // Run as a sibling job on applicationScope so clearing the owning
+                            // ViewModel never cancels widget restoration mid-write.
+                            schedulePortableBackupRestore(
+                                backup = RemoteBackup(
+                                    remotes = emptyList(),
+                                    widgetBindings = outcome.widgetBindings
+                                ),
+                                validRemoteIds = activeRemoteIds(),
+                                restoreTouchpadPreferences = false,
+                                remoteIdMap = outcome.importedRemoteIdMap
+                            )
+                        }
+                    }
+                } else {
+                    val pending = pendingImport.value
+                    if (pending != null) {
+                        candidateRef.set(pending.backup)
+                    } else if (!transferBusy.value) {
+                        val candidate = candidateRef.getAndSet(null)
+                        if (candidate != null && transferMessage.value != null && candidate.widgetBindings.isNotEmpty()) {
+                            // Run as a sibling job on applicationScope so clearing the owning
+                            // ViewModel never cancels widget restoration mid-write.
+                            schedulePortableBackupRestore(
+                                backup = candidate,
+                                validRemoteIds = activeRemoteIds(),
+                                restoreTouchpadPreferences = false
+                            )
+                        }
                     }
                 }
             }
             var ownerCompletion: DisposableHandle? = null
             // Use Unconfined + UNDISPATCHED so every StateFlow transition updates candidateRef
-            // synchronously before rapid follow-up writes can conflate pendingImport back to null.
+            // or consumes completedImport synchronously before rapid follow-up writes conflate it.
             val job = applicationScope.launch(
                 context = Dispatchers.Unconfined,
                 start = CoroutineStart.UNDISPATCHED
@@ -718,17 +757,23 @@ class WidgetRuntime(
                 val self = coroutineContext[Job]
                 try {
                     coroutineScope {
-                        launch(start = CoroutineStart.UNDISPATCHED) {
-                            pendingImport.collect { observed ->
-                                if (observed != null) candidateRef.set(observed.backup)
-                                evaluate()
+                        if (completedImport != null) {
+                            launch(start = CoroutineStart.UNDISPATCHED) {
+                                completedImport.collect { evaluate() }
                             }
-                        }
-                        launch(start = CoroutineStart.UNDISPATCHED) {
-                            transferBusy.collect { evaluate() }
-                        }
-                        launch(start = CoroutineStart.UNDISPATCHED) {
-                            transferMessage.collect { evaluate() }
+                        } else {
+                            launch(start = CoroutineStart.UNDISPATCHED) {
+                                pendingImport.collect { observed ->
+                                    if (observed != null) candidateRef.set(observed.backup)
+                                    evaluate()
+                                }
+                            }
+                            launch(start = CoroutineStart.UNDISPATCHED) {
+                                transferBusy.collect { evaluate() }
+                            }
+                            launch(start = CoroutineStart.UNDISPATCHED) {
+                                transferMessage.collect { evaluate() }
+                            }
                         }
                     }
                 } finally {
@@ -753,7 +798,8 @@ class WidgetRuntime(
     suspend fun restorePortableBackup(
         backup: RemoteBackup,
         validRemoteIds: Set<String>? = null,
-        restoreTouchpadPreferences: Boolean = true
+        restoreTouchpadPreferences: Boolean = true,
+        remoteIdMap: Map<String, String>? = null
     ): PortableBackupRestoreResult {
         repository.awaitLoaded()
         store.load()
@@ -761,20 +807,77 @@ class WidgetRuntime(
         val validTouchpadIds = if (restoreTouchpadPreferences) {
             backup.preferences?.touchpadEnabledRemoteIds
                 .orEmpty()
-                .filterTo(linkedSetOf()) { it in activeIds }
+                .mapNotNullTo(linkedSetOf()) { rawId ->
+                    if (remoteIdMap == null) rawId.takeIf { it in activeIds }
+                    else resolvePortableRemoteId(rawId, activeIds, remoteIdMap)
+                }
         } else {
             emptySet()
         }
         if (validTouchpadIds.isNotEmpty()) {
             RemoteTouchpadPreferences.get(app).mergeEnabled(validTouchpadIds)
         }
-        val restoredBindings = store.importPortableBindings(backup.widgetBindings, activeIds)
+        val effectiveBindings = when {
+            remoteIdMap == null -> backup.widgetBindings
+            remoteIdMap.isEmpty() || backup.widgetBindings.isEmpty() -> emptyList()
+            else -> backup.widgetBindings.mapNotNull { binding ->
+                remapWidgetBindingSnapshot(binding, activeIds, remoteIdMap)
+            }
+        }
+        val restoredBindings = store.importPortableBindings(effectiveBindings, activeIds)
         if (restoredBindings > 0) {
             requestUpdateAll()
         }
         return PortableBackupRestoreResult(
             touchpadRemoteIdsRestored = validTouchpadIds,
             widgetBindingsRestored = restoredBindings
+        )
+    }
+
+    private fun resolvePortableRemoteId(
+        sourceId: String,
+        activeIds: Set<String>,
+        remoteIdMap: Map<String, String>
+    ): String? {
+        if (!PORTABLE_REMOTE_ID_PATTERN.matches(sourceId)) return null
+        val mappedId = remoteIdMap[sourceId] ?: return null
+        if (!PORTABLE_REMOTE_ID_PATTERN.matches(mappedId)) return null
+        return mappedId.takeIf { it in activeIds }
+    }
+
+    private fun remapWidgetBindingSnapshot(
+        binding: WidgetBindingSnapshot,
+        activeIds: Set<String>,
+        remoteIdMap: Map<String, String>
+    ): WidgetBindingSnapshot? {
+        val kind = WidgetKind.entries.firstOrNull { it.name == binding.kind } ?: return null
+        val mappedShortcuts = binding.shortcuts
+            .mapNotNull { shortcut ->
+                val targetRemoteId = resolvePortableRemoteId(shortcut.remoteId, activeIds, remoteIdMap)
+                    ?: return@mapNotNull null
+                shortcut.copy(remoteId = targetRemoteId)
+            }
+            .distinctBy { Triple(it.remoteId, LegacyDirectionIds.migrateButtonId(it.buttonId), it.timerMinutes) }
+        if (mappedShortcuts.isEmpty()) return null
+        val mappedRemoteId = when (kind) {
+            WidgetKind.SINGLE, WidgetKind.STATUS -> {
+                if (binding.remoteId.isNotBlank()) {
+                    resolvePortableRemoteId(binding.remoteId, activeIds, remoteIdMap) ?: return null
+                } else {
+                    ""
+                }
+            }
+            WidgetKind.PANEL -> {
+                if (binding.remoteId.isNotBlank()) {
+                    resolvePortableRemoteId(binding.remoteId, activeIds, remoteIdMap).orEmpty()
+                } else {
+                    ""
+                }
+            }
+        }
+        return binding.copy(
+            remoteId = mappedRemoteId,
+            shortcuts = mappedShortcuts
         )
     }
 
@@ -1056,5 +1159,9 @@ class WidgetRuntime(
             _feedback.update { it + (widgetId to WidgetFeedback(detail, error = true, shortcut = shortcut)) }
             false
         }
+    }
+
+    companion object {
+        private val PORTABLE_REMOTE_ID_PATTERN = Regex("[A-Za-z0-9_-]{1,128}")
     }
 }

@@ -155,11 +155,12 @@ internal class RemoteBackupImportCoordinator(
             val hasDbRoomInserts = candidateRooms.any { it !in existingDbRooms }
 
             val currentPreferences = repository.portablePreferences()
+            val importedRemoteIdMap = buildImportedRemoteIdMap(materialized)
             val resolvedPreferences = resolveIncomingPreferences(
                 selected = preferences,
                 existingIds = existing,
                 plan = plan,
-                materialized = materialized
+                importedRemoteIdMap = importedRemoteIdMap
             )
             val prefDiff = diffPortablePreferences(currentPreferences, resolvedPreferences)
             val preferencesApplied = prefDiff != null
@@ -298,7 +299,12 @@ internal class RemoteBackupImportCoordinator(
                 )
             }
             repository.notifyProfilesInvalidated(replacements.keys)
-            BackupImportResult(plan.summary, committed.addedRooms.size, preferencesApplied = preferencesApplied)
+            BackupImportResult(
+                summary = plan.summary,
+                roomsAdded = committed.addedRooms.size,
+                preferencesApplied = preferencesApplied,
+                importedRemoteIdMap = importedRemoteIdMap
+            )
         }
     }
 
@@ -651,21 +657,18 @@ internal class RemoteBackupImportCoordinator(
         selected: PortablePreferences?,
         existingIds: Set<String>,
         plan: BackupImportPlan,
-        materialized: List<MaterializedImportItem>
+        importedRemoteIdMap: Map<String, String>
     ): PortablePreferences? {
         if (selected == null || !selected.hasAny()) return null
         if (selected.touchpadEnabledRemoteIds.isEmpty()) return selected
         val keptSourceIds = plan.keptSourceIds()
-        val copiedTargetsBySourceId = materialized
-            .filter { it.action == PlannedImportAction.COPY }
-            .associate { it.sourceId to it.profile.id }
-        val validPostImportIds = existingIds + materialized.mapTo(HashSet()) { it.profile.id }
+        val validPostImportIds = existingIds + importedRemoteIdMap.values
         val resolvedTouchpadIds = linkedSetOf<String>()
         for (rawId in selected.touchpadEnabledRemoteIds) {
             if (!RemoteBackupCodec.isValidRemoteId(rawId)) continue
-            val copiedTargetId = copiedTargetsBySourceId[rawId]
+            val importedTargetId = importedRemoteIdMap[rawId]
             when {
-                copiedTargetId != null -> resolvedTouchpadIds += copiedTargetId
+                importedTargetId != null -> resolvedTouchpadIds += importedTargetId
                 rawId in keptSourceIds -> Unit
                 rawId in validPostImportIds -> resolvedTouchpadIds += rawId
             }

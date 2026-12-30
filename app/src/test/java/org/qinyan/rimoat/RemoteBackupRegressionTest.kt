@@ -259,6 +259,11 @@ class RemoteBackupRegressionTest {
             assertEquals(incoming.name, readRemoteRow(repo, id)[1])
         }
         val copy = saved.values.single { it.id !in backup.remotes.map(RemoteProfile::id) }
+        assertEquals(
+            mapOf("copy" to copy.id, "replace" to "replace", "new" to "new"),
+            result.importedRemoteIdMap
+        )
+        assertFalse("keep" in result.importedRemoteIdMap)
         assertTrue(copy.name.startsWith("Incoming copy"))
         assertEquals(copy.name, readRemoteRow(repo, copy.id)[1])
         assertEquals(backup.remotes[1].buttons, copy.buttons)
@@ -283,20 +288,29 @@ class RemoteBackupRegressionTest {
         val local = readRemoteRow(repo, profile.id)
         val merged = repo.importBackupWithResult(backup, emptyMap())
         assertEquals(ImportSummary(1, 1, 1, 0), merged.summary)
+        assertEquals(mapOf("other" to "other"), merged.importedRemoteIdMap)
         assertEquals(local, readRemoteRow(repo, profile.id))
         val beforeKept = repo.readRecoverySnapshot()
         val allKept = repo.importBackupWithResult(backup, emptyMap())
         assertEquals(ImportSummary(0, 2, 2, 0), allKept.summary)
         assertEquals(0, allKept.roomsAdded)
+        assertEquals(emptyMap<String, String>(), allKept.importedRemoteIdMap)
         assertEquals(beforeKept, repo.readRecoverySnapshot())
         val copies = repo.importBackupWithResult(
             backup.copy(remotes = listOf(profile, profile.copy(id = "unseen"))), emptyMap(), copyAll = true
         )
         assertEquals(ImportSummary(2, 1, 0, 0, copied = 2), copies.summary)
         assertEquals(0, copies.summary.newRemotes)
+        assertEquals(setOf(profile.id, "unseen"), copies.importedRemoteIdMap.keys)
+        val copyTargets = copies.importedRemoteIdMap.values.toSet()
+        assertEquals(2, copyTargets.size)
+        assertFalse(profile.id in copyTargets)
+        assertFalse("unseen" in copyTargets)
         assertEquals(local, readRemoteRow(repo, profile.id))
         assertNull(repo.getRemote("unseen"))
-        assertEquals(4, repo.loadAllRemotes().size)
+        val loadedRemotes = repo.loadAllRemotes()
+        assertEquals(4, loadedRemotes.size)
+        assertTrue(loadedRemotes.map { it.id }.toSet().containsAll(copyTargets))
     }
 
     @Test fun conflictCreatedWhilePreparingSnapshotCannotBeOverwritten() = storage { repo, _, _ ->

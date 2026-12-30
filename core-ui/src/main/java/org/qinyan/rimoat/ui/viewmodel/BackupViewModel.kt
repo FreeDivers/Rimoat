@@ -17,6 +17,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.qinyan.rimoat.ui.screens.settings.ExportShareHelper
 import java.io.File
+import java.util.concurrent.atomic.AtomicLong
 
 data class PendingExportResolution(
     val blocked: BackupExportPreflight.Blocked,
@@ -48,12 +49,16 @@ class BackupViewModel(
     val transferBusy = _transferBusy.asStateFlow()
     private val _transferMessage = MutableStateFlow<UiText?>(null)
     val transferMessage = _transferMessage.asStateFlow()
+    private val _completedImport = MutableStateFlow<CompletedBackupImport?>(null)
+    val completedImport = _completedImport.asStateFlow()
+    private val nextImportSequence = AtomicLong(0L)
     fun reportTransferError(error: AppError) { setOperationError(error) }
     fun reportTransferError(message: UiText) { reportTransferError(AppError.Resource(message)) }
     fun clearTransferMessage() { _transferMessage.value = null }
     fun cancelImport() {
         if (!_transferBusy.value && _pendingImport.value != null) {
             _pendingImport.value = null
+            _completedImport.value = null
             clearError()
         }
     }
@@ -86,6 +91,7 @@ class BackupViewModel(
         if (!_transferBusy.compareAndSet(false, true)) return
         clearError()
         clearTransferMessage()
+        _completedImport.value = null
         viewModelScope.launch {
             try { block() }
             catch (e: CancellationException) { throw e }
@@ -200,6 +206,11 @@ class BackupViewModel(
         transfer(committingImport = true) {
             val result = repository.importBackupWithResult(document.backup, decisions, applicablePreferences, copyAll)
             _pendingImport.value = null
+            _completedImport.value = CompletedBackupImport(
+                sequence = nextImportSequence.incrementAndGet(),
+                widgetBindings = document.backup.widgetBindings,
+                importedRemoteIdMap = result.importedRemoteIdMap
+            )
             _transferMessage.value = result.message(document.skippedSignals.size)
         }
     }

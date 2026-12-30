@@ -1222,6 +1222,7 @@ class MigrationRegressionTest {
             preferences = PortablePreferences(touchpadEnabledRemoteIds = setOf("", "../bad", "does_not_exist"))
         )
         assertFalse(invalidResult.preferencesApplied)
+        assertEquals(emptyMap<String, String>(), invalidResult.importedRemoteIdMap)
         assertEquals(setOf(localOn.id), prefs.touchpadIds())
         assertEquals(BackupImportUndoStatus.None, repo.undoImportStatus.value)
 
@@ -1234,16 +1235,18 @@ class MigrationRegressionTest {
         )
         assertEquals(0, keepResult.summary.written)
         assertFalse(keepResult.preferencesApplied)
+        assertEquals(emptyMap<String, String>(), keepResult.importedRemoteIdMap)
         assertEquals(setOf(localOn.id), prefs.touchpadIds())
         assertEquals(BackupImportUndoStatus.None, repo.undoImportStatus.value)
         assertFalse(File(dir, "migration/before-import.json").exists())
 
         // OVERWRITE enables touchpad on local_off; undo restores previous name and {local_on}.
-        repo.importBackupWithResult(
+        val overwriteResult = repo.importBackupWithResult(
             backup = keepBackup,
             choices = mapOf(localOff.id to ConflictChoice.OVERWRITE),
             preferences = PortablePreferences(touchpadEnabledRemoteIds = setOf(localOff.id))
         )
+        assertEquals(mapOf(localOff.id to localOff.id), overwriteResult.importedRemoteIdMap)
         assertEquals(setOf(localOn.id, localOff.id), prefs.touchpadIds())
         repo.undoLastImport()
         assertEquals("Local Off", repo.getRemote(localOff.id)?.name)
@@ -1251,12 +1254,13 @@ class MigrationRegressionTest {
         assertEquals(setOf(localOn.id), touchpadState.enabledRemoteIds.value)
 
         // COPY assigns touchpad to the newly allocated copy UUID without polluting local_off.
-        repo.importBackupWithResult(
+        val copyResult = repo.importBackupWithResult(
             backup = keepBackup,
             choices = mapOf(localOff.id to ConflictChoice.COPY),
             preferences = PortablePreferences(touchpadEnabledRemoteIds = setOf(localOff.id))
         )
         val copiedId = repo.remotes.value.single { it.id !in setOf(localOff.id, localOn.id) }.id
+        assertEquals(mapOf(localOff.id to copiedId), copyResult.importedRemoteIdMap)
         assertEquals(setOf(localOn.id, copiedId), prefs.touchpadIds())
         assertEquals(setOf(localOn.id, copiedId), touchpadState.enabledRemoteIds.value)
         assertFalse(localOff.id in prefs.touchpadIds())
@@ -1265,7 +1269,7 @@ class MigrationRegressionTest {
         assertEquals(setOf(localOn.id), prefs.touchpadIds())
 
         // copyAll assigns touchpad to the new copy UUID while preserving local_on.
-        repo.importBackupWithResult(
+        val copyAllResult = repo.importBackupWithResult(
             backup = RemoteBackup(remotes = listOf(localOff.copy(name = "CopyAll Off"), localOn.copy(name = "CopyAll On"))),
             choices = emptyMap(),
             preferences = PortablePreferences(touchpadEnabledRemoteIds = setOf(localOff.id, localOn.id)),
@@ -1273,6 +1277,10 @@ class MigrationRegressionTest {
         )
         val copyAllIds = repo.remotes.value.map { it.id }.toSet() - setOf(localOff.id, localOn.id)
         assertEquals(2, copyAllIds.size)
+        assertEquals(setOf(localOff.id, localOn.id), copyAllResult.importedRemoteIdMap.keys)
+        assertEquals(copyAllIds, copyAllResult.importedRemoteIdMap.values.toSet())
+        assertNotEquals(localOff.id, copyAllResult.importedRemoteIdMap[localOff.id])
+        assertNotEquals(localOn.id, copyAllResult.importedRemoteIdMap[localOn.id])
         assertEquals(setOf(localOn.id) + copyAllIds, prefs.touchpadIds())
         assertFalse(localOff.id in prefs.touchpadIds())
         repo.undoLastImport()

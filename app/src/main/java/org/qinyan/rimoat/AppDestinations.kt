@@ -259,7 +259,8 @@ internal fun ObservePortableBackupRestore(
             transferBusy = backupViewModel.transferBusy,
             transferMessage = backupViewModel.transferMessage,
             // Touchpad preferences are imported and undo-tracked inside RemoteRepository.
-            activeRemoteIds = { repository.remotes.value.mapTo(HashSet()) { it.id } }
+            activeRemoteIds = { repository.remotes.value.mapTo(HashSet()) { it.id } },
+            completedImport = backupViewModel.completedImport
         )
         onDispose {}
     }

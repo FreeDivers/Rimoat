@@ -98,7 +98,19 @@ data class ImportSummary(
     val written: Int get() = added + overwritten
 }
 
-data class BackupImportResult(val summary: ImportSummary, val roomsAdded: Int, val preferencesApplied: Boolean)
+data class BackupImportResult(
+    val summary: ImportSummary,
+    val roomsAdded: Int,
+    val preferencesApplied: Boolean,
+    val importedRemoteIdMap: Map<String, String> = emptyMap()
+)
+
+/** Self-contained import completion snapshot for restoring portable widget bindings without retaining full IR payloads. */
+data class CompletedBackupImport(
+    val sequence: Long,
+    val widgetBindings: List<WidgetBindingSnapshot>,
+    val importedRemoteIdMap: Map<String, String>
+)
 
 fun importSummary(backup: RemoteBackup, existing: Set<String>, choices: Map<String, ConflictChoice>): ImportSummary =
     BackupImportPlan(backup.remotes, existing, choices).summary
@@ -163,6 +175,21 @@ internal class BackupImportPlan(
     }
 
     fun materialize(): List<RemoteProfile> = materializeDetailed().map { it.profile }
+}
+
+/**
+ * Maps each imported source remote ID to its committed target remote ID.
+ * ADD and OVERWRITE map to themselves, COPY (including copyAll) maps to the new UUID,
+ * and KEEP entries are omitted because they were not materialized.
+ */
+internal fun buildImportedRemoteIdMap(
+    materialized: List<MaterializedImportItem>
+): Map<String, String> = buildMap {
+    for (item in materialized) {
+        if (!RemoteBackupCodec.isValidRemoteId(item.sourceId)) continue
+        if (!RemoteBackupCodec.isValidRemoteId(item.profile.id)) continue
+        put(item.sourceId, item.profile.id)
+    }
 }
 
 internal data class PortablePreferenceDiff(
