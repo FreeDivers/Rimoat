@@ -325,6 +325,7 @@ class RemoteListViewModel(
                     matchesAnyQuery(remote.brand, expandedQueries) ||
                     matchesAnyQuery(catalogBrand?.nameCn, expandedQueries) ||
                     matchesAnyQuery(catalogBrand?.nameEn, expandedQueries) ||
+                    matchesAnyQuery(catalogBrand?.nameTw, expandedQueries) ||
                     matchesAnyQuery(catalogBrand?.pinyin, expandedQueries) ||
                     matchesAnyQuery(remote.room, expandedQueries) ||
                     matchesAnyQuery(labels.categories[effectiveCategory], expandedQueries) ||

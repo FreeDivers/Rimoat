@@ -352,19 +352,26 @@ class IrDatabaseRepository(
         }
     }
 
-    private fun buildBrandSearchClause(searchQuery: String): Pair<String, List<String>>? {
+    private fun buildBrandSearchClause(
+        searchQuery: String,
+        includeNameTw: Boolean
+    ): Pair<String, List<String>>? {
         val queries = expandSearchQueries(searchQuery)
         if (queries.isEmpty()) return null
         val jpBrandIds = matchingJapaneseBrandIds(searchQuery)
         val clauses = mutableListOf<String>()
         val args = mutableListOf<String>()
+        val brandPredicate = if (includeNameTw) {
+            "(r.brand_cn LIKE ? ESCAPE '\\' OR r.brand_en LIKE ? ESCAPE '\\' OR b.name_tw LIKE ? ESCAPE '\\' OR b.pinyin LIKE ? ESCAPE '\\')"
+        } else {
+            "(r.brand_cn LIKE ? ESCAPE '\\' OR r.brand_en LIKE ? ESCAPE '\\' OR b.pinyin LIKE ? ESCAPE '\\')"
+        }
+        val argsPerQuery = if (includeNameTw) 4 else 3
         for (q in queries) {
             val escaped = q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
             val likeArg = "%$escaped%"
-            clauses.add("(r.brand_cn LIKE ? ESCAPE '\\' OR r.brand_en LIKE ? ESCAPE '\\' OR b.pinyin LIKE ? ESCAPE '\\')")
-            args.add(likeArg)
-            args.add(likeArg)
-            args.add(likeArg)
+            clauses.add(brandPredicate)
+            repeat(argsPerQuery) { args.add(likeArg) }
         }
         if (jpBrandIds.isNotEmpty()) {
             val placeholders = jpBrandIds.joinToString(",") { "?" }
@@ -379,9 +386,10 @@ class IrDatabaseRepository(
         searchQuery: String
     ): List<IrBrand> = withContext(Dispatchers.IO) {
         val db = getDb()
-        val nameTwSelect = if (hasBrandNameTwColumn(db)) "COALESCE(b.name_tw, '')" else "''"
+        val hasNameTw = hasBrandNameTwColumn(db)
+        val nameTwSelect = if (hasNameTw) "COALESCE(b.name_tw, '')" else "''"
         val list = mutableListOf<IrBrand>()
-        val searchClause = buildBrandSearchClause(searchQuery)
+        val searchClause = buildBrandSearchClause(searchQuery, hasNameTw)
 
         val sql = if (searchClause == null) {
             """
@@ -476,10 +484,11 @@ class IrDatabaseRepository(
         searchQuery: String,
         limit: Int
     ): List<IrBrand> = withContext(Dispatchers.IO) {
-        if (limit <= 0) return@withContext emptyList()
-        val searchClause = buildBrandSearchClause(searchQuery) ?: return@withContext emptyList()
+        if (limit <= 0 || searchQuery.isBlank()) return@withContext emptyList()
         val db = getDb()
-        val nameTwSelect = if (hasBrandNameTwColumn(db)) "COALESCE(b.name_tw, '')" else "''"
+        val hasNameTw = hasBrandNameTwColumn(db)
+        val searchClause = buildBrandSearchClause(searchQuery, hasNameTw) ?: return@withContext emptyList()
+        val nameTwSelect = if (hasNameTw) "COALESCE(b.name_tw, '')" else "''"
 
         val sql = """
             SELECT r.brand_idx,
@@ -660,9 +669,10 @@ class IrDatabaseRepository(
             whereClauses += "r.brand_idx = ?"
             args += brandIdx.toString()
         }
+        val nameTwSelect = if (hasBrandNameTwColumn(db)) "COALESCE(b.name_tw, '')" else "''"
         val sql = """
             SELECT r.remote_id, r.category_id, r.category_name, r.brand_idx, r.brand_cn, r.brand_en,
-                   r.model_id, r.model_name, r.key_count, COALESCE(b.pinyin, '')
+                   r.model_id, r.model_name, r.key_count, COALESCE(b.pinyin, ''), $nameTwSelect
             FROM remotes r
             LEFT JOIN brands b ON r.brand_idx = b.brand_idx
             WHERE ${whereClauses.joinToString(" AND ")}
@@ -684,6 +694,7 @@ class IrDatabaseRepository(
                 )
                 val realModel = model.realModelName ?: continue
                 val pinyin = cursor.getString(9) ?: ""
+                val brandTw = cursor.getString(10) ?: ""
                 val compactModel = compactSearchToken(realModel)
                 val compactBrandEn = compactSearchToken(model.brandEn)
 
@@ -694,6 +705,7 @@ class IrDatabaseRepository(
                         (token.compact.length >= 3 && compactModel.contains(token.compact))
                     val hitsBrand = matchesAnyQuery(model.brandCn, token.expanded) ||
                         matchesAnyQuery(model.brandEn, token.expanded) ||
+                        matchesAnyQuery(brandTw, token.expanded) ||
                         matchesAnyQuery(pinyin, token.expanded) ||
                         (model.brandIdx in token.jpBrandIds) ||
                         (token.compact.length >= 2 && compactBrandEn.contains(token.compact))

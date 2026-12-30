@@ -185,6 +185,7 @@ fun RemoteBrandPickerContent(
             brands.filter {
                 matchesAnyQuery(it.nameCn, expandedQueries) ||
                     matchesAnyQuery(it.nameEn, expandedQueries) ||
+                    matchesAnyQuery(it.nameTw, expandedQueries) ||
                     matchesAnyQuery(it.pinyin, expandedQueries) ||
                     it.brandIdx in matchedJpIds
             }
