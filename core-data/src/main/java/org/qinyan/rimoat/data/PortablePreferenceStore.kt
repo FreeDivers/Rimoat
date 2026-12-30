@@ -46,9 +46,9 @@ internal data class TouchpadPreferenceSnapshot(
 )
 
 internal class AppliedPreferenceUndo {
-    var themeCommitted: Boolean = false
+    var themeNeedsRollback: Boolean = false
     var themeSnapshot: ThemePreferenceSnapshot? = null
-    var touchpadCommitted: Boolean = false
+    var touchpadNeedsRollback: Boolean = false
     var touchpadSnapshot: TouchpadPreferenceSnapshot? = null
     var rollbackAttempted: Boolean = false
 }
@@ -129,8 +129,9 @@ object PortablePreferenceStore {
                     patch.pureBlack?.let { editor.putBoolean(KEY_PURE_BLACK, it) }
                     patch.volumeKeyMapping?.let { editor.putBoolean(KEY_VOLUME_KEY_MAPPING, it) }
                     patch.homeCardSubtitleMode?.let { editor.putString(KEY_HOME_CARD_SUBTITLE, it.name) }
+                    // Android commit() updates memory before disk I/O, so failure still needs rollback.
+                    undo.themeNeedsRollback = true
                     check(editor.commit()) { AppStrings.get(R.string.migration_preferences_failed) }
-                    undo.themeCommitted = true
                 }
             }
             if (patch.hasTouchpadWrite) {
@@ -141,8 +142,9 @@ object PortablePreferenceStore {
                     undo.touchpadSnapshot = snapshotTouchpad(touchpad)
                     val editor = touchpad.edit()
                     editor.putStringSet(KEY_TOUCHPAD_ENABLED_IDS, LinkedHashSet(cleaned))
+                    // Register before commit() so a false return or throw still restores in-memory state.
+                    undo.touchpadNeedsRollback = true
                     check(editor.commit()) { AppStrings.get(R.string.migration_preferences_failed) }
-                    undo.touchpadCommitted = true
                     RemoteTouchpadPreferences.get(context).syncEnabledRemoteIds(cleaned)
                 }
             }
@@ -153,8 +155,8 @@ object PortablePreferenceStore {
     }
 
     /**
-     * Best-effort rollback of every store committed under [undo], preserving [primaryError]
-     * and attaching any rollback failure as a suppressed exception.
+     * Best-effort rollback of every store whose commit was attempted under [undo], preserving
+     * [primaryError] and attaching any rollback failure as a suppressed exception.
      */
     internal fun rollbackBestEffort(
         context: Context,
@@ -162,26 +164,36 @@ object PortablePreferenceStore {
         primaryError: Throwable
     ) {
         if (undo.rollbackAttempted) return
-        if (!undo.touchpadCommitted && !undo.themeCommitted) return
+        if (!undo.touchpadNeedsRollback && !undo.themeNeedsRollback) return
         undo.rollbackAttempted = true
         val rootCause = generateSequence(primaryError) { it.cause }.last()
         fun recordRollbackFailure(rollback: Exception) {
             if (rollback !== primaryError) primaryError.addSuppressed(rollback)
             if (rootCause !== primaryError && rollback !== rootCause) rootCause.addSuppressed(rollback)
         }
-        if (undo.touchpadCommitted) {
+        if (undo.touchpadNeedsRollback) {
             val snapshot = undo.touchpadSnapshot
             if (snapshot != null) {
                 try {
                     synchronized(RemoteTouchpadPreferences.writeLock) {
-                        val editor = touchpadPrefs(context).edit()
+                        val touchpad = touchpadPrefs(context)
+                        val editor = touchpad.edit()
                         if (snapshot.existed) {
                             editor.putStringSet(KEY_TOUCHPAD_ENABLED_IDS, LinkedHashSet(snapshot.remoteIds))
                         } else {
                             editor.remove(KEY_TOUCHPAD_ENABLED_IDS)
                         }
-                        check(editor.commit()) { AppStrings.get(R.string.migration_preferences_failed) }
-                        undo.touchpadCommitted = false
+                        val committed = try {
+                            editor.commit()
+                        } catch (commitError: Exception) {
+                            syncTouchpadStateBestEffort(context, touchpad, ::recordRollbackFailure)
+                            throw commitError
+                        }
+                        if (!committed) {
+                            syncTouchpadStateBestEffort(context, touchpad, ::recordRollbackFailure)
+                            error(AppStrings.get(R.string.migration_preferences_failed))
+                        }
+                        undo.touchpadNeedsRollback = false
                         RemoteTouchpadPreferences.get(context).syncEnabledRemoteIds(snapshot.remoteIds)
                     }
                 } catch (rollback: Exception) {
@@ -189,7 +201,7 @@ object PortablePreferenceStore {
                 }
             }
         }
-        if (undo.themeCommitted) {
+        if (undo.themeNeedsRollback) {
             val snapshot = undo.themeSnapshot
             if (snapshot != null) {
                 try {
@@ -212,12 +224,28 @@ object PortablePreferenceStore {
                             }
                         }
                         check(editor.commit()) { AppStrings.get(R.string.migration_preferences_failed) }
-                        undo.themeCommitted = false
+                        undo.themeNeedsRollback = false
                     }
                 } catch (rollback: Exception) {
                     recordRollbackFailure(rollback)
                 }
             }
+        }
+    }
+
+    private fun syncTouchpadStateBestEffort(
+        context: Context,
+        touchpad: SharedPreferences,
+        onError: (Exception) -> Unit
+    ) {
+        try {
+            val observed = touchpad.getStringSet(KEY_TOUCHPAD_ENABLED_IDS, null)
+                ?.filterTo(linkedSetOf()) { it.isNotBlank() }
+                ?.toSet()
+                ?: emptySet()
+            RemoteTouchpadPreferences.get(context).syncEnabledRemoteIds(observed)
+        } catch (syncError: Exception) {
+            onError(syncError)
         }
     }
 

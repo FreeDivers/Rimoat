@@ -197,18 +197,42 @@ class MigrationRegressionTest {
     }
 
     private class MemoryPreferences {
+        private sealed interface CommitOutcome {
+            data object ReturnTrue : CommitOutcome
+            data class ReturnFalse(val mutateMemory: Boolean) : CommitOutcome
+            data class Throw(val error: Exception, val mutateMemory: Boolean) : CommitOutcome
+        }
+
         val values = mutableMapOf<String, Any?>()
         val touchpadValues = mutableMapOf<String, Any?>()
         var failNextCommit = false
-        private val failNextCommits = mutableMapOf<String, Boolean>()
-        private val throwNextCommits = mutableMapOf<String, Exception>()
+        private val queuedCommitOutcomes = mutableMapOf<String, MutableList<CommitOutcome>>()
+        private val throwOnNextPutStringSet = mutableMapOf<String, Exception>()
+        private val commitCounts = mutableMapOf<String, Int>()
 
-        fun failNextCommitFor(storeName: String) {
-            failNextCommits[storeName] = true
+        fun enqueueCommitSuccessFor(storeName: String) {
+            queuedCommitOutcomes.getOrPut(storeName) { mutableListOf() }
+                .add(CommitOutcome.ReturnTrue)
         }
 
-        fun throwOnNextCommitFor(storeName: String, error: Exception) {
-            throwNextCommits[storeName] = error
+        fun failNextCommitFor(storeName: String, mutateMemory: Boolean = true) {
+            queuedCommitOutcomes.getOrPut(storeName) { mutableListOf() }
+                .add(CommitOutcome.ReturnFalse(mutateMemory))
+        }
+
+        fun throwOnNextCommitFor(storeName: String, error: Exception, mutateMemory: Boolean = false) {
+            queuedCommitOutcomes.getOrPut(storeName) { mutableListOf() }
+                .add(CommitOutcome.Throw(error, mutateMemory))
+        }
+
+        fun throwOnNextPutStringSetFor(storeName: String, error: Exception) {
+            throwOnNextPutStringSet[storeName] = error
+        }
+
+        fun commitCountFor(storeName: String): Int = commitCounts[storeName] ?: 0
+
+        fun resetCommitCounts() {
+            commitCounts.clear()
         }
 
         fun touchpadIds(): Set<String> =
@@ -262,6 +286,7 @@ class MigrationRegressionTest {
                                     editor
                                 }
                                 "putStringSet" -> {
+                                    throwOnNextPutStringSet.remove(storeName)?.let { throw it }
                                     @Suppress("UNCHECKED_CAST")
                                     val key = editArgs!![0] as String
                                     removals.remove(key)
@@ -275,16 +300,42 @@ class MigrationRegressionTest {
                                     editor
                                 }
                                 "commit" -> {
-                                    throwNextCommits.remove(storeName)?.let { throw it }
-                                    if (failNextCommits.remove(storeName) == true) {
-                                        false
-                                    } else if (storeName != "rimoat_touchpad_prefs" && failNextCommit) {
-                                        failNextCommit = false
-                                        false
-                                    } else {
-                                        removals.forEach(map::remove)
-                                        map.putAll(writes)
-                                        true
+                                    commitCounts[storeName] = (commitCounts[storeName] ?: 0) + 1
+                                    val queued = queuedCommitOutcomes[storeName]
+                                        ?.takeIf { it.isNotEmpty() }
+                                        ?.removeAt(0)
+                                    when {
+                                        queued is CommitOutcome.ReturnTrue -> {
+                                            removals.forEach(map::remove)
+                                            map.putAll(writes)
+                                            true
+                                        }
+                                        queued is CommitOutcome.Throw -> {
+                                            if (queued.mutateMemory) {
+                                                removals.forEach(map::remove)
+                                                map.putAll(writes)
+                                            }
+                                            throw queued.error
+                                        }
+                                        queued is CommitOutcome.ReturnFalse -> {
+                                            if (queued.mutateMemory) {
+                                                removals.forEach(map::remove)
+                                                map.putAll(writes)
+                                            }
+                                            false
+                                        }
+                                        storeName != "rimoat_touchpad_prefs" && failNextCommit -> {
+                                            failNextCommit = false
+                                            // Mirror Android SharedPreferencesImpl: memory updates before disk write fails.
+                                            removals.forEach(map::remove)
+                                            map.putAll(writes)
+                                            false
+                                        }
+                                        else -> {
+                                            removals.forEach(map::remove)
+                                            map.putAll(writes)
+                                            true
+                                        }
                                     }
                                 }
                                 else -> error(editMethod.name)
@@ -1563,4 +1614,372 @@ class MigrationRegressionTest {
             dir.deleteRecursively()
         }
     }
+
+    @Test fun themeCommitFailureAfterMemoryMutationRollsBackWithoutTouchingTouchpad() = storage { _, dir, prefs ->
+        val app = RuntimeEnvironment.getApplication()
+        val context = testContext(dir, prefs)
+        val touchpadState = RemoteTouchpadPreferences.get(app)
+        prefs.values.clear()
+        prefs.values["pure_black_background"] = true
+        prefs.setTouchpadIds(setOf("tp_existing"))
+        touchpadState.syncEnabledRemoteIds(setOf("tp_existing"))
+
+        // False return after in-memory mutation must roll back theme keys (including absent key) without writing touchpad.
+        prefs.failNextCommitFor("rimoat_theme_prefs", mutateMemory = true)
+        assertTrue(
+            runCatching {
+                PortablePreferenceStore.applyPatch(
+                    context,
+                    PortablePreferencePatch(dynamicColors = true, pureBlack = false)
+                )
+            }.isFailure
+        )
+        assertEquals(2, prefs.commitCountFor("rimoat_theme_prefs"))
+        assertEquals(0, prefs.commitCountFor("rimoat_touchpad_prefs"))
+        assertFalse(prefs.values.containsKey("use_dynamic_color"))
+        assertEquals(true, prefs.values["pure_black_background"])
+        assertEquals(setOf("tp_existing"), prefs.touchpadIds())
+        assertEquals(setOf("tp_existing"), touchpadState.enabledRemoteIds.value)
+
+        // Exception after in-memory mutation must preserve the primary error and roll back theme state.
+        prefs.resetCommitCounts()
+        val commitError = IllegalStateException("Theme disk error after memory update")
+        prefs.throwOnNextCommitFor("rimoat_theme_prefs", commitError, mutateMemory = true)
+        val thrown = runCatching {
+            PortablePreferenceStore.applyPatch(
+                context,
+                PortablePreferencePatch(dynamicColors = true, pureBlack = false)
+            )
+        }.exceptionOrNull()
+        assertSame(commitError, thrown)
+        assertEquals(2, prefs.commitCountFor("rimoat_theme_prefs"))
+        assertEquals(0, prefs.commitCountFor("rimoat_touchpad_prefs"))
+        assertFalse(prefs.values.containsKey("use_dynamic_color"))
+        assertEquals(true, prefs.values["pure_black_background"])
+        assertEquals(setOf("tp_existing"), prefs.touchpadIds())
+        assertEquals(setOf("tp_existing"), touchpadState.enabledRemoteIds.value)
+    }
+
+    @Test fun touchpadCommitFailureAfterMemoryMutationRollsBackStoreAndStateFlow() = storage { _, dir, prefs ->
+        val app = RuntimeEnvironment.getApplication()
+        val context = testContext(dir, prefs)
+        val touchpadState = RemoteTouchpadPreferences.get(app)
+        prefs.values.clear()
+        prefs.values["pure_black_background"] = true
+        prefs.touchpadValues.clear()
+        touchpadState.syncEnabledRemoteIds(emptySet())
+
+        // Touchpad-only failure after memory mutation restores absent key and leaves theme untouched.
+        prefs.failNextCommitFor("rimoat_touchpad_prefs", mutateMemory = true)
+        assertTrue(
+            runCatching {
+                PortablePreferenceStore.applyPatch(
+                    context,
+                    PortablePreferencePatch(touchpadEnabledRemoteIds = setOf("tp_new"))
+                )
+            }.isFailure
+        )
+        assertEquals(0, prefs.commitCountFor("rimoat_theme_prefs"))
+        assertEquals(2, prefs.commitCountFor("rimoat_touchpad_prefs"))
+        assertFalse(prefs.touchpadValues.containsKey("touchpad_enabled_remote_ids"))
+        assertEquals(emptySet<String>(), prefs.touchpadIds())
+        assertEquals(emptySet<String>(), touchpadState.enabledRemoteIds.value)
+
+        // Theme succeeds, touchpad updates memory then returns false -> both stores roll back cleanly.
+        prefs.resetCommitCounts()
+        prefs.failNextCommitFor("rimoat_touchpad_prefs", mutateMemory = true)
+        assertTrue(
+            runCatching {
+                PortablePreferenceStore.applyPatch(
+                    context,
+                    PortablePreferencePatch(
+                        dynamicColors = true,
+                        pureBlack = false,
+                        touchpadEnabledRemoteIds = setOf("tp_new")
+                    )
+                )
+            }.isFailure
+        )
+        assertEquals(2, prefs.commitCountFor("rimoat_theme_prefs"))
+        assertEquals(2, prefs.commitCountFor("rimoat_touchpad_prefs"))
+        assertFalse(prefs.values.containsKey("use_dynamic_color"))
+        assertEquals(true, prefs.values["pure_black_background"])
+        assertFalse(prefs.touchpadValues.containsKey("touchpad_enabled_remote_ids"))
+        assertEquals(emptySet<String>(), touchpadState.enabledRemoteIds.value)
+
+        // Theme succeeds, touchpad updates memory then throws -> both stores roll back and primary error survives.
+        prefs.resetCommitCounts()
+        val tpError = IllegalStateException("Touchpad disk error after memory update")
+        prefs.throwOnNextCommitFor("rimoat_touchpad_prefs", tpError, mutateMemory = true)
+        val thrown = runCatching {
+            PortablePreferenceStore.applyPatch(
+                context,
+                PortablePreferencePatch(
+                    dynamicColors = true,
+                    pureBlack = false,
+                    touchpadEnabledRemoteIds = setOf("tp_new")
+                )
+            )
+        }.exceptionOrNull()
+        assertSame(tpError, thrown)
+        assertEquals(2, prefs.commitCountFor("rimoat_theme_prefs"))
+        assertEquals(2, prefs.commitCountFor("rimoat_touchpad_prefs"))
+        assertFalse(prefs.values.containsKey("use_dynamic_color"))
+        assertEquals(true, prefs.values["pure_black_background"])
+        assertFalse(prefs.touchpadValues.containsKey("touchpad_enabled_remote_ids"))
+        assertEquals(emptySet<String>(), touchpadState.enabledRemoteIds.value)
+
+        // Failure before touchpad commit() rolls back theme without issuing an unnecessary touchpad commit.
+        prefs.resetCommitCounts()
+        val putError = IllegalStateException("Failed before touchpad commit")
+        prefs.throwOnNextPutStringSetFor("rimoat_touchpad_prefs", putError)
+        val putThrown = runCatching {
+            PortablePreferenceStore.applyPatch(
+                context,
+                PortablePreferencePatch(
+                    dynamicColors = true,
+                    pureBlack = false,
+                    touchpadEnabledRemoteIds = setOf("tp_new")
+                )
+            )
+        }.exceptionOrNull()
+        assertSame(putError, putThrown)
+        assertEquals(2, prefs.commitCountFor("rimoat_theme_prefs"))
+        assertEquals(0, prefs.commitCountFor("rimoat_touchpad_prefs"))
+        assertFalse(prefs.values.containsKey("use_dynamic_color"))
+        assertEquals(true, prefs.values["pure_black_background"])
+        assertFalse(prefs.touchpadValues.containsKey("touchpad_enabled_remote_ids"))
+        assertEquals(emptySet<String>(), touchpadState.enabledRemoteIds.value)
+    }
+
+    @Test fun rollbackCommitFailuresDoNotSkipOtherStoreAndSyncTouchpadMemory() = storage { repo, dir, prefs ->
+        val app = RuntimeEnvironment.getApplication()
+        val context = testContext(dir, prefs)
+        val touchpadState = RemoteTouchpadPreferences.get(app)
+        prefs.values.clear()
+        prefs.values["pure_black_background"] = true
+        prefs.touchpadValues.clear()
+        touchpadState.syncEnabledRemoteIds(emptySet())
+
+        // 1. Theme commits, touchpad forward & rollback return false after mutating memory, theme rollback returns false.
+        prefs.enqueueCommitSuccessFor("rimoat_theme_prefs")
+        prefs.failNextCommitFor("rimoat_theme_prefs", mutateMemory = true)
+        prefs.failNextCommitFor("rimoat_touchpad_prefs", mutateMemory = true)
+        prefs.failNextCommitFor("rimoat_touchpad_prefs", mutateMemory = true)
+        val falseBothThrown = runCatching {
+            PortablePreferenceStore.applyPatch(
+                context,
+                PortablePreferencePatch(
+                    dynamicColors = true,
+                    pureBlack = false,
+                    touchpadEnabledRemoteIds = setOf("tp_dirty")
+                )
+            )
+        }.exceptionOrNull()
+        assertNotNull(falseBothThrown)
+        assertEquals(2, falseBothThrown!!.suppressed.size)
+        assertEquals(2, prefs.commitCountFor("rimoat_theme_prefs"))
+        assertEquals(2, prefs.commitCountFor("rimoat_touchpad_prefs"))
+        assertFalse(prefs.values.containsKey("use_dynamic_color"))
+        assertEquals(true, prefs.values["pure_black_background"])
+        assertFalse(prefs.touchpadValues.containsKey("touchpad_enabled_remote_ids"))
+        assertEquals(emptySet<String>(), prefs.touchpadIds())
+        assertEquals(emptySet<String>(), touchpadState.enabledRemoteIds.value)
+
+        // 2. Forward touchpad mutates memory and throws, rollback throws before mutating memory; theme still rolls back.
+        prefs.resetCommitCounts()
+        val tpPrimary = IllegalStateException("Touchpad forward error")
+        val tpRollback = IllegalStateException("Touchpad rollback error")
+        prefs.throwOnNextCommitFor("rimoat_touchpad_prefs", tpPrimary, mutateMemory = true)
+        prefs.throwOnNextCommitFor("rimoat_touchpad_prefs", tpRollback, mutateMemory = false)
+        val throwTpThrown = runCatching {
+            PortablePreferenceStore.applyPatch(
+                context,
+                PortablePreferencePatch(
+                    dynamicColors = true,
+                    pureBlack = false,
+                    touchpadEnabledRemoteIds = setOf("tp_dirty")
+                )
+            )
+        }.exceptionOrNull()
+        assertSame(tpPrimary, throwTpThrown)
+        assertEquals(listOf(tpRollback), throwTpThrown!!.suppressed.toList())
+        assertEquals(2, prefs.commitCountFor("rimoat_theme_prefs"))
+        assertEquals(2, prefs.commitCountFor("rimoat_touchpad_prefs"))
+        assertFalse(prefs.values.containsKey("use_dynamic_color"))
+        assertEquals(true, prefs.values["pure_black_background"])
+        assertEquals(setOf("tp_dirty"), prefs.touchpadIds())
+        assertEquals(setOf("tp_dirty"), touchpadState.enabledRemoteIds.value)
+
+        // 3. Import transaction: both forward commits succeed, Room fails, then both rollbacks fail without skipping theme.
+        val target = remote.copy(id = "double_rollback_target", name = "Double Rollback Target")
+        repo.saveRemote(target)
+        val rowsBefore = snapshotRemoteRows(repo)
+        val roomsBefore = snapshotRoomRows(repo)
+        val metaBefore = snapshotMetaRows(repo)
+        prefs.values.clear()
+        prefs.values["pure_black_background"] = true
+        prefs.touchpadValues.clear()
+        touchpadState.syncEnabledRemoteIds(emptySet())
+        prefs.resetCommitCounts()
+        val txError = IllegalStateException("Room commit failure after prefs")
+        val txTpRollback = IllegalStateException("Touchpad rollback failed after room error")
+        val txThemeRollback = IllegalStateException("Theme rollback failed after room error")
+        prefs.enqueueCommitSuccessFor("rimoat_theme_prefs")
+        prefs.throwOnNextCommitFor("rimoat_theme_prefs", txThemeRollback, mutateMemory = false)
+        prefs.enqueueCommitSuccessFor("rimoat_touchpad_prefs")
+        prefs.throwOnNextCommitFor("rimoat_touchpad_prefs", txTpRollback, mutateMemory = false)
+        repo.afterImportPreferencesWriteForTest = { throw txError }
+        val txThrown = runCatching {
+            repo.importBackupWithResult(
+                backup = RemoteBackup(
+                    remotes = listOf(remote.copy(id = "rb_new", name = "RB New", room = "RBRoom")),
+                    rooms = listOf("RBRoom")
+                ),
+                choices = emptyMap(),
+                preferences = PortablePreferences(
+                    dynamicColors = true,
+                    pureBlack = false,
+                    touchpadEnabledRemoteIds = setOf(target.id)
+                )
+            )
+        }.exceptionOrNull()
+        repo.afterImportPreferencesWriteForTest = null
+        assertNotNull(txThrown)
+        val root = generateSequence(txThrown) { it.cause }.last()
+        assertSame(txError, root)
+        val suppressed = txThrown!!.suppressed.toList() + root.suppressed.toList()
+        assertTrue(suppressed.any { it === txTpRollback })
+        assertTrue(suppressed.any { it === txThemeRollback })
+        assertEquals(2, prefs.commitCountFor("rimoat_theme_prefs"))
+        assertEquals(2, prefs.commitCountFor("rimoat_touchpad_prefs"))
+        assertEquals(rowsBefore, snapshotRemoteRows(repo))
+        assertEquals(roomsBefore, snapshotRoomRows(repo))
+        assertEquals(metaBefore, snapshotMetaRows(repo))
+        assertEquals(setOf(target.id), prefs.touchpadIds())
+        assertEquals(setOf(target.id), touchpadState.enabledRemoteIds.value)
+    }
+
+    @Test fun importAndUndoRollbackKeepRoomAndPreferencesConsistentWhenCommitFailsAfterMemoryMutation() =
+        storage { repo, dir, prefs ->
+            val app = RuntimeEnvironment.getApplication()
+            val touchpadState = RemoteTouchpadPreferences.get(app)
+            val base = remote.copy(id = "tx_base", name = "TX Base")
+            val added = remote.copy(id = "tx_added", name = "TX Added", room = "TXRoom")
+            repo.saveRemote(base)
+            prefs.values.clear()
+            prefs.values["pure_black_background"] = true
+            prefs.touchpadValues.clear()
+            touchpadState.syncEnabledRemoteIds(emptySet())
+
+            val baseRows = snapshotRemoteRows(repo)
+            val baseRooms = snapshotRoomRows(repo)
+            val baseMeta = snapshotMetaRows(repo)
+
+            // 1. Import: theme commits, touchpad mutates memory then returns false -> Room, theme, touchpad, StateFlow all revert.
+            prefs.resetCommitCounts()
+            prefs.failNextCommitFor("rimoat_touchpad_prefs", mutateMemory = true)
+            assertTrue(
+                runCatching {
+                    repo.importBackupWithResult(
+                        backup = RemoteBackup(remotes = listOf(added), rooms = listOf("TXRoom")),
+                        choices = emptyMap(),
+                        preferences = PortablePreferences(
+                            dynamicColors = true,
+                            pureBlack = false,
+                            touchpadEnabledRemoteIds = setOf(base.id)
+                        )
+                    )
+                }.isFailure
+            )
+            assertEquals(2, prefs.commitCountFor("rimoat_theme_prefs"))
+            assertEquals(2, prefs.commitCountFor("rimoat_touchpad_prefs"))
+            assertEquals(baseRows, snapshotRemoteRows(repo))
+            assertEquals(baseRooms, snapshotRoomRows(repo))
+            assertEquals(baseMeta, snapshotMetaRows(repo))
+            assertFalse(prefs.values.containsKey("use_dynamic_color"))
+            assertEquals(true, prefs.values["pure_black_background"])
+            assertFalse(prefs.touchpadValues.containsKey("touchpad_enabled_remote_ids"))
+            assertEquals(emptySet<String>(), touchpadState.enabledRemoteIds.value)
+            assertEquals(
+                PortablePreferences(false, true, false, HomeCardSubtitleMode.ROOM_AND_BRAND, emptySet()),
+                repo.portablePreferences()
+            )
+            assertEquals(BackupImportUndoStatus.None, repo.undoImportStatus.value)
+
+            // Commit a valid import so undo can be exercised against realistic failure modes.
+            repo.importBackupWithResult(
+                backup = RemoteBackup(remotes = listOf(added), rooms = listOf("TXRoom")),
+                choices = emptyMap(),
+                preferences = PortablePreferences(
+                    dynamicColors = true,
+                    pureBlack = false,
+                    touchpadEnabledRemoteIds = setOf(base.id)
+                )
+            )
+            val rowsAfterImport = snapshotRemoteRows(repo)
+            val roomsAfterImport = snapshotRoomRows(repo)
+            val metaAfterImport = snapshotMetaRows(repo)
+            val snapshotBytes = File(dir, "migration/before-import.json").readBytes()
+            assertEquals(setOf(base.id), touchpadState.enabledRemoteIds.value)
+
+            // 2. Undo: theme commits, touchpad mutates memory to empty then returns false -> everything reverts to post-import state.
+            prefs.resetCommitCounts()
+            prefs.failNextCommitFor("rimoat_touchpad_prefs", mutateMemory = true)
+            assertTrue(runCatching { repo.undoLastImport() }.isFailure)
+            assertEquals(2, prefs.commitCountFor("rimoat_theme_prefs"))
+            assertEquals(2, prefs.commitCountFor("rimoat_touchpad_prefs"))
+            assertEquals(rowsAfterImport, snapshotRemoteRows(repo))
+            assertEquals(roomsAfterImport, snapshotRoomRows(repo))
+            assertEquals(metaAfterImport, snapshotMetaRows(repo))
+            assertArrayEquals(snapshotBytes, File(dir, "migration/before-import.json").readBytes())
+            assertEquals(true, prefs.values["use_dynamic_color"])
+            assertEquals(false, prefs.values["pure_black_background"])
+            assertEquals(setOf(base.id), prefs.touchpadIds())
+            assertEquals(setOf(base.id), touchpadState.enabledRemoteIds.value)
+            assertTrue(repo.undoImportStatus.value is BackupImportUndoStatus.Available)
+
+            // 3. Undo: both forward commits succeed, Room fails, then touchpad rollback mutates memory to {base} and returns false.
+            prefs.resetCommitCounts()
+            val undoRoomError = IllegalStateException("Undo Room failure after prefs")
+            repo.afterUndoPreferencesWriteForTest = { throw undoRoomError }
+            prefs.enqueueCommitSuccessFor("rimoat_touchpad_prefs")
+            prefs.failNextCommitFor("rimoat_touchpad_prefs", mutateMemory = true)
+            val undoThrown = runCatching { repo.undoLastImport() }.exceptionOrNull()
+            repo.afterUndoPreferencesWriteForTest = null
+            assertNotNull(undoThrown)
+            val undoRoot = generateSequence(undoThrown) { it.cause }.last()
+            assertSame(undoRoomError, undoRoot)
+            assertEquals(1, undoRoot.suppressed.size)
+            assertEquals(2, prefs.commitCountFor("rimoat_theme_prefs"))
+            assertEquals(2, prefs.commitCountFor("rimoat_touchpad_prefs"))
+            assertEquals(rowsAfterImport, snapshotRemoteRows(repo))
+            assertEquals(roomsAfterImport, snapshotRoomRows(repo))
+            assertEquals(metaAfterImport, snapshotMetaRows(repo))
+            assertArrayEquals(snapshotBytes, File(dir, "migration/before-import.json").readBytes())
+            assertEquals(true, prefs.values["use_dynamic_color"])
+            assertEquals(false, prefs.values["pure_black_background"])
+            assertEquals(setOf(base.id), prefs.touchpadIds())
+            assertEquals(setOf(base.id), touchpadState.enabledRemoteIds.value)
+            assertEquals(
+                PortablePreferences(true, false, false, HomeCardSubtitleMode.ROOM_AND_BRAND, setOf(base.id)),
+                repo.portablePreferences()
+            )
+            assertTrue(repo.undoImportStatus.value is BackupImportUndoStatus.Available)
+
+            // Retry undo cleanly after transient failures clear.
+            val undoResult = repo.undoLastImport()
+            assertEquals(1, undoResult.addedRemotesRemoved)
+            assertEquals(1, undoResult.roomsRemoved)
+            assertTrue(undoResult.preferencesRestored)
+            assertEquals(baseRows, snapshotRemoteRows(repo))
+            assertEquals(baseRooms, snapshotRoomRows(repo))
+            assertEquals(emptySet<String>(), prefs.touchpadIds())
+            assertEquals(emptySet<String>(), touchpadState.enabledRemoteIds.value)
+            assertEquals(
+                PortablePreferences(false, true, false, HomeCardSubtitleMode.ROOM_AND_BRAND, emptySet()),
+                repo.portablePreferences()
+            )
+            assertEquals(BackupImportUndoStatus.None, repo.undoImportStatus.value)
+        }
 }
