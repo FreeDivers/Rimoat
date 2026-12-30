@@ -6,6 +6,7 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Upsert
 import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import org.qinyan.rimoat.data.RemoteProfile
 
 internal const val BLOB_CHUNK_BYTES = 1_048_576
@@ -321,17 +322,41 @@ internal suspend fun RemoteDao.countByIds(ids: Collection<String>): Int {
     return ids.distinct().chunked(SQLITE_IN_CLAUSE_CHUNK_SIZE).sumOf { countByIdsChunk(it) }
 }
 
-internal suspend fun RemoteButtonDao.getByRemoteIdsGrouped(
+internal data class GroupedRemoteButtons(
+    val buttonsByRemoteId: Map<String, List<RemoteButtonEntity>>,
+    val failedRemoteIds: Set<String>
+)
+
+internal suspend fun RemoteButtonDao.getByRemoteIdsGroupedSafely(
     remoteIds: Collection<String>
-): Map<String, List<RemoteButtonEntity>> {
-    if (remoteIds.isEmpty()) return emptyMap()
+): GroupedRemoteButtons {
+    if (remoteIds.isEmpty()) return GroupedRemoteButtons(emptyMap(), emptySet())
     val grouped = LinkedHashMap<String, MutableList<RemoteButtonEntity>>(remoteIds.size)
+    val failed = LinkedHashSet<String>()
     for (chunk in remoteIds.distinct().chunked(BUTTON_QUERY_REMOTE_ID_CHUNK_SIZE)) {
-        for (button in getByRemoteIdsChunk(chunk)) {
-            grouped.getOrPut(button.remoteId) { ArrayList() }.add(button)
+        try {
+            for (button in getByRemoteIdsChunk(chunk)) {
+                grouped.getOrPut(button.remoteId) { ArrayList() }.add(button)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Fall back to per-remote queries so one oversized or corrupt row never blocks healthy remotes.
+            for (remoteId in chunk) {
+                try {
+                    val buttons = getByRemoteId(remoteId)
+                    if (buttons.isNotEmpty()) {
+                        grouped[remoteId] = buttons.toMutableList()
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    failed += remoteId
+                }
+            }
         }
     }
-    return grouped
+    return GroupedRemoteButtons(grouped, failed)
 }
 
 internal suspend fun RemoteButtonDao.deleteByRemoteIds(remoteIds: Collection<String>) {

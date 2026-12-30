@@ -10,7 +10,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.qinyan.rimoat.data.db.RemoteEntityMapper
 import org.qinyan.rimoat.data.db.RimoatDatabase
-import org.qinyan.rimoat.data.db.getByRemoteIdsGrouped
+import org.qinyan.rimoat.data.db.getByRemoteIdsGroupedSafely
 import org.qinyan.rimoat.data.db.inferAcProtocol
 import org.qinyan.rimoat.i18n.R
 import org.qinyan.rimoat.i18n.UiText
@@ -416,7 +416,8 @@ internal class RemoteBackupImportCoordinator(
         val currentEntities = db.remoteDao().getAll()
         val currentEntitiesById = currentEntities.associateBy { it.id }
         val targetRemoteIds = (record.overwrittenRemotes.map { it.id } + record.addedRemotes.map { it.id }).distinct()
-        val buttonsByRemoteId = db.remoteButtonDao().getByRemoteIdsGrouped(targetRemoteIds)
+        val buttonLoad = db.remoteButtonDao().getByRemoteIdsGroupedSafely(targetRemoteIds)
+        val buttonsByRemoteId = buttonLoad.buttonsByRemoteId
         val snapshotRemotesById = doc.remotes.associateBy { it.id }
         val deletedSinceImportIds = db.trashRemoteDao()
             .getRemoteIdsDeletedSince(record.committedAt)
@@ -450,7 +451,11 @@ internal class RemoteBackupImportCoordinator(
                 continue
             }
             val currentProfile = try {
+                if (entry.id in buttonLoad.failedRemoteIds) {
+                    throw IllegalStateException("Unreadable buttons for remote ${entry.id}")
+                }
                 RemoteEntityMapper.toProfile(currentEntity, buttonsByRemoteId[entry.id].orEmpty())
+                    .also(RemoteBackupCodec::validate)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -489,7 +494,11 @@ internal class RemoteBackupImportCoordinator(
                 continue
             }
             val currentProfile = try {
+                if (entry.id in buttonLoad.failedRemoteIds) {
+                    throw IllegalStateException("Unreadable buttons for remote ${entry.id}")
+                }
                 RemoteEntityMapper.toProfile(currentEntity, buttonsByRemoteId[entry.id].orEmpty())
+                    .also(RemoteBackupCodec::validate)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {

@@ -539,9 +539,16 @@ object RemoteBackupCodec {
     const val MAX_WIDGET_BINDINGS = 200
     private const val MAX_WIDGET_SHORTCUTS = 12
     private const val MAX_PANEL_LAYOUT_KEYS = 512
+    private const val MAX_PANEL_LAYOUT_JSON_BYTES = 1024 * 1024
     private const val MAX_VERIFIED_FUNCTIONS = 512
+    private const val MAX_VERIFIED_FUNCTIONS_JSON_BYTES = 512 * 1024
     private const val MAX_SOURCE_REMOTE_ID_LENGTH = 128
     private const val MAX_BRAND_LENGTH = 100
+    private const val MAX_BUTTON_LABEL_LENGTH = 100
+    private const val MAX_BUTTON_METADATA_LENGTH = 128
+    private const val MAX_CATALOG_TEMPERATURE_LENGTH = 32
+    private const val MAX_RAW_PULSES = 20_000
+    private const val MAX_RAW_TOTAL_DURATION_US = 2_000_000L
     private const val MAX_JSON_NESTING_DEPTH = 64
     private val REMOTE_ID_PATTERN = Regex("[A-Za-z0-9_-]{1,128}")
     internal fun isValidRemoteId(id: String): Boolean = id.matches(REMOTE_ID_PATTERN)
@@ -821,6 +828,15 @@ object RemoteBackupCodec {
         requireUiText(settings.timerMinutes in 0..1440, R.string.msg_ac_timer_invalid)
     }
 
+    private fun validateRawPattern(pattern: List<Int>) {
+        requireUiText(pattern.size <= MAX_RAW_PULSES, R.string.msg_frequency_pulses_invalid)
+        requireUiText(
+            pattern.all { it != 0 && it != Int.MIN_VALUE } &&
+                pattern.sumOf { kotlin.math.abs(it.toLong()) } <= MAX_RAW_TOTAL_DURATION_US,
+            R.string.msg_pulses_invalid
+        )
+    }
+
     internal fun validatePanelLayout(layout: RemotePanelLayout) {
         requireUiText(
             layout.order.size <= MAX_PANEL_LAYOUT_KEYS &&
@@ -844,6 +860,16 @@ object RemoteBackupCodec {
                 R.string.msg_backup_format_unsupported
             )
         }
+        val approxLayoutChars = layout.order.sumOf { it.length.toLong() } +
+            layout.hidden.sumOf { it.length.toLong() } +
+            channels.sumOf { it.id.length.toLong() + it.name.length.toLong() + it.digits.length.toLong() }
+        // Fast-path avoids serialization when even worst-case \uXXXX escaping stays below the row budget.
+        if (approxLayoutChars > 160_000L) {
+            val encodedBytes = snapshotJson.encodeToString(RemotePanelLayout.serializer(), layout)
+                .toByteArray(Charsets.UTF_8)
+                .size
+            requireUiText(encodedBytes <= MAX_PANEL_LAYOUT_JSON_BYTES, R.string.msg_backup_format_unsupported)
+        }
     }
 
     fun validate(profile: RemoteProfile) {
@@ -858,12 +884,37 @@ object RemoteBackupCodec {
                 profile.verifiedFunctions.all { it.length <= 200 },
             R.string.msg_buttons_invalid
         )
+        val approxVerifiedChars = profile.verifiedFunctions.sumOf { it.length.toLong() }
+        if (approxVerifiedChars > 80_000L) {
+            val encodedBytes = snapshotJson.encodeToString(
+                JsonArray.serializer(),
+                JsonArray(profile.verifiedFunctions.map { JsonPrimitive(it) })
+            ).toByteArray(Charsets.UTF_8).size
+            requireUiText(encodedBytes <= MAX_VERIFIED_FUNCTIONS_JSON_BYTES, R.string.msg_buttons_invalid)
+        }
         requireUiText(profile.buttons.size <= 256 && profile.buttons.map { it.id }.distinct().size == profile.buttons.size, R.string.msg_buttons_invalid)
         validateAcSettings(profile.acSettings)
         validatePanelLayout(profile.panelLayout)
         profile.buttons.forEach { button ->
             requireUiText(button.captureSource != CaptureSource.DEMO, R.string.learning_demo_preview)
-            requireUiText(button.label.isNotBlank() && button.label.length <= 100 && button.id.length in 1..200, R.string.msg_button_id_invalid)
+            requireUiText(
+                button.label.isNotBlank() &&
+                    button.label.length <= MAX_BUTTON_LABEL_LENGTH &&
+                    button.id.length in 1..200,
+                R.string.msg_button_id_invalid
+            )
+            requireUiText(
+                (button.iconName?.length ?: 0) <= MAX_BUTTON_METADATA_LENGTH &&
+                    (button.sourceSlot?.length ?: 0) <= MAX_BUTTON_METADATA_LENGTH &&
+                    (button.builtinLabel?.length ?: 0) <= MAX_BUTTON_LABEL_LENGTH,
+                R.string.msg_button_id_invalid
+            )
+            button.catalogLabel?.let { catalogLabel ->
+                requireUiText(
+                    (catalogLabel.temperature?.length ?: 0) <= MAX_CATALOG_TEMPERATURE_LENGTH,
+                    R.string.msg_button_id_invalid
+                )
+            }
             button.matchConclusion?.let { conclusion ->
                 requireUiText(
                     conclusion.functionId.length <= 200 && conclusion.signalVersion.length <= 128,
@@ -872,19 +923,19 @@ object RemoteBackupCodec {
             }
             requireUiText(button.row in 0..256 && button.col in 0..32 && button.spanCol in 1..32, R.string.msg_button_layout_invalid)
             requireUiText(
-                button.alternateFrequencyHz in 1000..1_000_000 && button.alternateRawPattern.size <= 20000 &&
-                    button.alternateRawPattern.all { it > 0 } && button.alternateRawPattern.sumOf { it.toLong() } <= 2_000_000,
+                button.alternateFrequencyHz in 1000..1_000_000 && button.alternateRawPattern.size <= MAX_RAW_PULSES &&
+                    button.alternateRawPattern.all { it > 0 } &&
+                    button.alternateRawPattern.sumOf { it.toLong() } <= MAX_RAW_TOTAL_DURATION_US,
                 R.string.msg_alternate_signal_invalid
             )
             when (button.signalType) {
-                SignalType.NEC -> requireUiText(button.necAddress in 0..65535 && button.necCommand in 0..255, R.string.msg_nec_button_invalid)
+                SignalType.NEC -> {
+                    requireUiText(button.necAddress in 0..65535 && button.necCommand in 0..255, R.string.msg_nec_button_invalid)
+                    validateRawPattern(button.rawPattern)
+                }
                 SignalType.RAW -> {
-                    requireUiText(button.frequencyHz in 1000..1_000_000 && button.rawPattern.size <= 20000, R.string.msg_frequency_pulses_invalid)
-                    requireUiText(
-                        button.rawPattern.all { it != 0 && it != Int.MIN_VALUE } &&
-                            button.rawPattern.sumOf { kotlin.math.abs(it.toLong()) } <= 2_000_000,
-                        R.string.msg_pulses_invalid
-                    )
+                    requireUiText(button.frequencyHz in 1000..1_000_000, R.string.msg_frequency_pulses_invalid)
+                    validateRawPattern(button.rawPattern)
                 }
             }
         }

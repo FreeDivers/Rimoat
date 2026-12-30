@@ -28,7 +28,7 @@ import org.qinyan.rimoat.data.db.REMOTE_ID_REGEX
 import org.qinyan.rimoat.data.db.RemoteEntityMapper
 import org.qinyan.rimoat.data.db.RimoatDatabase
 import org.qinyan.rimoat.data.db.TrashRemoteEntity
-import org.qinyan.rimoat.data.db.getByRemoteIdsGrouped
+import org.qinyan.rimoat.data.db.getByRemoteIdsGroupedSafely
 import org.qinyan.rimoat.data.db.inferAcProtocol
 import org.qinyan.rimoat.data.db.insertNewRoomIfAbsent
 import org.qinyan.rimoat.data.db.loadProfileById
@@ -249,11 +249,15 @@ class RemoteRepository(
                 var unreadableRemoteError: AppError? = migration.unreadableRemoteError
                 val db = requireDatabase()
                 val entities = db.remoteDao().getAll()
-                val buttonsByRemoteId = db.remoteButtonDao().getByRemoteIdsGrouped(entities.map { it.id })
+                val buttonLoad = db.remoteButtonDao().getByRemoteIdsGroupedSafely(entities.map { it.id })
+                val buttonsByRemoteId = buttonLoad.buttonsByRemoteId
                 val list = mutableListOf<RemoteProfile>()
 
                 for (entity in entities) {
                     try {
+                        if (entity.id in buttonLoad.failedRemoteIds) {
+                            throw IllegalStateException("Unreadable buttons for remote ${entity.id}")
+                        }
                         val loaded = RemoteEntityMapper.toProfile(
                             entity = entity,
                             buttonEntities = buttonsByRemoteId[entity.id].orEmpty()

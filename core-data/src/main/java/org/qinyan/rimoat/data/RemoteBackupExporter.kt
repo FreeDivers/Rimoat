@@ -10,7 +10,7 @@ import org.qinyan.rimoat.data.db.RemoteButtonEntity
 import org.qinyan.rimoat.data.db.RemoteEntity
 import org.qinyan.rimoat.data.db.RemoteEntityMapper
 import org.qinyan.rimoat.data.db.RimoatDatabase
-import org.qinyan.rimoat.data.db.getByRemoteIdsGrouped
+import org.qinyan.rimoat.data.db.getByRemoteIdsGroupedSafely
 import org.qinyan.rimoat.data.db.inferAcProtocol
 import org.qinyan.rimoat.i18n.R
 import org.qinyan.rimoat.i18n.UiText
@@ -115,11 +115,15 @@ internal class RemoteBackupExporter(
 
     private suspend fun readStorageForExportLocked(db: RimoatDatabase): StorageExportSnapshot {
         val entities = db.remoteDao().getAll()
-        val buttonsByRemoteId = db.remoteButtonDao().getByRemoteIdsGrouped(entities.map { it.id })
+        val buttonLoad = db.remoteButtonDao().getByRemoteIdsGroupedSafely(entities.map { it.id })
+        val buttonsByRemoteId = buttonLoad.buttonsByRemoteId
         val readable = mutableListOf<RemoteProfile>()
         val unreadable = mutableListOf<UnreadableRemoteRecord>()
         for (entity in entities) {
             try {
+                if (entity.id in buttonLoad.failedRemoteIds) {
+                    throw IllegalStateException("Unreadable buttons for remote ${entity.id}")
+                }
                 readable += materializeExportProfileLocked(entity, buttonsByRemoteId[entity.id].orEmpty())
             } catch (e: CancellationException) {
                 throw e
