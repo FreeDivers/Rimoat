@@ -619,7 +619,9 @@ class SettingsBackupRoborazziTest {
         composeRule.onNodeWithText(count(R.plurals.migration_overwritten_count, 0)).assertDoesNotExist()
         assertEquals(2f, ShadowDialog.getLatestDialog().context.resources.configuration.fontScale, 0f)
         captureImport("statistics_before")
-        composeRule.onNodeWithText(app.getString(R.string.migration_keep)).performScrollTo().performClick()
+        composeRule.onNodeWithContentDescription(
+            app.getString(R.string.migration_conflict_action, "TV", app.getString(R.string.migration_keep))
+        ).performScrollTo().performClick()
         composeRule.onNodeWithText(app.getString(R.string.migration_overwrite)).performClick()
         composeRule.onNodeWithText(count(R.plurals.migration_added_count, 1)).performScrollTo()
         composeRule.onNodeWithText(app.getString(R.string.backup_import_keep_count, 1)).assertDoesNotExist()
@@ -665,7 +667,9 @@ class SettingsBackupRoborazziTest {
         composeRule.onNodeWithText(app.getString(R.string.migration_skipped_signal, "风扇电源", "unknown")).assertIsDisplayed()
         captureImport("conflict_normal_before")
 
-        composeRule.onNodeWithText(app.getString(R.string.migration_keep)).performClick()
+        composeRule.onNodeWithContentDescription(
+            app.getString(R.string.migration_conflict_action, "客厅电视", app.getString(R.string.migration_keep))
+        ).performClick()
         composeRule.onNodeWithText(app.getString(R.string.migration_overwrite)).performClick()
         composeRule.onNodeWithText(count(R.plurals.migration_overwritten_count, 1)).assertIsDisplayed()
         composeRule.onNodeWithText(app.getString(R.string.backup_import_keep_count, 1)).assertDoesNotExist()
@@ -1038,7 +1042,9 @@ class SettingsBackupRoborazziTest {
         assertEquals(error, fixture.backup.errorMessage.value?.resolve(app))
         composeRule.onNodeWithText(error).assertIsDisplayed()
         composeRule.onNodeWithText(result).assertDoesNotExist()
-        composeRule.onNodeWithText(app.getString(R.string.migration_overwrite)).assertIsDisplayed()
+        composeRule.onNodeWithContentDescription(
+            app.getString(R.string.migration_conflict_action, "客厅电视", app.getString(R.string.migration_overwrite))
+        ).assertIsDisplayed()
         captureImport("rollback_failed")
         db.execSQL("DROP TRIGGER reject_import")
         composeRule.onNodeWithText(submit).assertIsEnabled().performClick()
@@ -1066,7 +1072,9 @@ class SettingsBackupRoborazziTest {
         assertEquals(before, runBlocking { repo.loadAllRemotes() })
 
         openImport(fixture, picker, encoded)
-        composeRule.onNodeWithText(app.getString(R.string.migration_keep)).assertIsDisplayed()
+        composeRule.onNodeWithContentDescription(
+            app.getString(R.string.migration_conflict_action, "Office TV", app.getString(R.string.migration_keep))
+        ).assertIsDisplayed()
         composeRule.onNodeWithText(app.getString(R.string.migration_import_confirm)).assertIsEnabled().performClick()
         awaitTransfer(fixture)
         val kept = app.resources.getQuantityString(R.plurals.backup_import_kept, 1, 1)

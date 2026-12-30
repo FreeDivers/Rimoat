@@ -1112,7 +1112,9 @@ class HomeShareAndApplianceTypeRoborazziTest {
                 action = { vm.homeBackup.readImport(conflictUri) },
                 done = { !vm.homeBackup.transferBusy.value && vm.homeBackup.pendingImport.value != null }
             )
-            compose.onNodeWithText(app.getString(R.string.migration_keep)).performClick()
+            compose.onNodeWithContentDescription(
+                app.getString(R.string.migration_conflict_action, "导入冲突电视", app.getString(R.string.migration_keep))
+            ).performClick()
             compose.onNodeWithText(app.getString(R.string.migration_copy)).performClick()
             performAsyncAndWait(
                 action = { compose.onNodeWithText(app.getString(R.string.migration_import_confirm)).performClick() },
