@@ -7,6 +7,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -54,10 +55,21 @@ internal class RemotePanelEditAndLearningController(
     private val handleCommandResult: (RemoteCommandResult?) -> Unit,
     private val launchSend: (suspend (beginTransmission: () -> Unit) -> Unit) -> Unit
 ) {
+    private sealed interface PanelWriteOp {
+        data class Layout(val layout: RemotePanelLayout) : PanelWriteOp
+        data class DeleteButton(
+            val buttonId: String,
+            val keyRef: String,
+            val onDeleted: () -> Unit
+        ) : PanelWriteOp
+    }
+
     private val panelSaveLock = Any()
-    private var pendingPanelLayout: RemotePanelLayout? = null
-    private var panelSaveActive = false
-    private var lastPanelLayout: RemotePanelLayout? = null
+    private val panelWriteQueue = ArrayDeque<PanelWriteOp>()
+    private var inFlightPanelOp: PanelWriteOp? = null
+    private var latestFailedPanelLayout: RemotePanelLayout? = null
+    private var activePanelSaveWriterId: Long? = null
+    private var nextPanelSaveWriterId: Long = 0L
 
     private val _isLearningMode = MutableStateFlow(false)
     val isLearningMode: StateFlow<Boolean> = _isLearningMode.asStateFlow()
@@ -106,56 +118,195 @@ internal class RemotePanelEditAndLearningController(
     }
 
     fun retrySavePanelLayout() {
-        lastPanelLayout?.let(::savePanelLayout)
+        val writerId = synchronized(panelSaveLock) {
+            if (!isOperationLifetimeActive()) return
+            // Avoid overwriting a newer queued or in-flight layout edit with an older failed snapshot.
+            if (hasPendingOrInFlightLayoutLocked()) return
+            val target = latestFailedPanelLayout ?: return
+            enqueuePanelLayoutLocked(target)
+        }
+        if (writerId != null) {
+            launchPanelLayoutWriter(writerId)
+        }
     }
 
     fun updatePanelLayout(transform: (RemotePanelLayout) -> RemotePanelLayout) {
-        val next = synchronized(panelSaveLock) {
-            val base = pendingPanelLayout
-                ?: currentAuthoritativeProfile()?.panelLayout
-                ?: RemotePanelLayout()
-            transform(base)
+        val writerId = synchronized(panelSaveLock) {
+            if (!isOperationLifetimeActive()) return
+            val base = effectivePanelLayoutLocked()
+            val next = transform(base)
+            enqueuePanelLayoutLocked(next)
         }
-        savePanelLayout(next)
+        if (writerId != null) {
+            launchPanelLayoutWriter(writerId)
+        }
     }
 
     fun savePanelLayout(layout: RemotePanelLayout) {
-        lastPanelLayout = layout
-        val shouldLaunch = synchronized(panelSaveLock) {
+        val writerId = synchronized(panelSaveLock) {
             if (!isOperationLifetimeActive()) return
-            pendingPanelLayout = layout
-            if (panelSaveActive) false else {
-                panelSaveActive = true
-                true
-            }
+            enqueuePanelLayoutLocked(layout)
         }
-        if (!shouldLaunch) return
+        if (writerId != null) {
+            launchPanelLayoutWriter(writerId)
+        }
+    }
+
+    private fun hasPendingOrInFlightLayoutLocked(): Boolean =
+        inFlightPanelOp is PanelWriteOp.Layout ||
+            panelWriteQueue.any { it is PanelWriteOp.Layout }
+
+    private fun effectivePanelLayoutLocked(): RemotePanelLayout =
+        (panelWriteQueue.lastOrNull { it is PanelWriteOp.Layout } as? PanelWriteOp.Layout)?.layout
+            ?: (inFlightPanelOp as? PanelWriteOp.Layout)?.layout
+            ?: currentAuthoritativeProfile()?.panelLayout
+            ?: RemotePanelLayout()
+
+    private fun enqueuePanelLayoutLocked(layout: RemotePanelLayout): Long? {
+        val op = PanelWriteOp.Layout(layout)
+        if (panelWriteQueue.lastOrNull() is PanelWriteOp.Layout) {
+            panelWriteQueue[panelWriteQueue.lastIndex] = op
+        } else {
+            panelWriteQueue.addLast(op)
+        }
+        latestFailedPanelLayout = null
+        return ensureWriterLocked()
+    }
+
+    private fun ensureWriterLocked(): Long? =
+        if (activePanelSaveWriterId != null) {
+            null
+        } else {
+            val writerId = ++nextPanelSaveWriterId
+            activePanelSaveWriterId = writerId
+            writerId
+        }
+
+    private fun RemotePanelLayout.withoutPanelKey(keyRef: String): RemotePanelLayout =
+        if (keyRef !in hidden && keyRef !in order) {
+            this
+        } else {
+            copy(
+                hidden = hidden - keyRef,
+                order = order.filterNot { it == keyRef }
+            )
+        }
+
+    private fun launchPanelLayoutWriter(writerId: Long) {
         operationScope.launch {
             try {
                 while (true) {
-                    val next = synchronized(panelSaveLock) {
-                        pendingPanelLayout.also { pendingPanelLayout = null }
-                            ?: run {
-                                panelSaveActive = false
-                                return@launch
-                            }
+                    val op = synchronized(panelSaveLock) {
+                        if (activePanelSaveWriterId != writerId) return@launch
+                        if (panelWriteQueue.isEmpty()) {
+                            inFlightPanelOp = null
+                            activePanelSaveWriterId = null
+                            return@launch
+                        }
+                        panelWriteQueue.removeFirst().also { inFlightPanelOp = it }
                     }
-                    try {
-                        repository?.updatePanelLayout(remoteId, next)
-                        manualProfile.value = manualProfile.value?.copy(panelLayout = next)
-                        clearPanelSaveError()
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        val appError = e.toAppError(R.string.msg_storage_unavailable, ErrorAction.Retry)
-                            .wrapped(R.string.msg_remote_save_failed, ErrorAction.Retry)
-                        _panelSaveAppError.value = appError
-                        _panelSaveError.value = appError.message
+                    when (op) {
+                        is PanelWriteOp.Layout -> {
+                            try {
+                                repository?.updatePanelLayout(remoteId, op.layout)
+                                manualProfile.update { it?.copy(panelLayout = op.layout) }
+                                val hasMoreLayout = synchronized(panelSaveLock) {
+                                    if (activePanelSaveWriterId != writerId) return@launch
+                                    inFlightPanelOp = null
+                                    panelWriteQueue.any { it is PanelWriteOp.Layout }
+                                }
+                                if (!hasMoreLayout) {
+                                    clearPanelSaveError()
+                                }
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                val hasMoreLayout = synchronized(panelSaveLock) {
+                                    if (activePanelSaveWriterId != writerId) return@launch
+                                    inFlightPanelOp = null
+                                    val moreLayout = panelWriteQueue.any { it is PanelWriteOp.Layout }
+                                    if (!moreLayout) {
+                                        latestFailedPanelLayout = op.layout
+                                    }
+                                    moreLayout
+                                }
+                                if (!hasMoreLayout) {
+                                    val appError = e.toAppError(R.string.msg_storage_unavailable, ErrorAction.Retry)
+                                        .wrapped(R.string.msg_remote_save_failed, ErrorAction.Retry)
+                                    _panelSaveAppError.value = appError
+                                    _panelSaveError.value = appError.message
+                                }
+                            }
+                        }
+                        is PanelWriteOp.DeleteButton -> {
+                            var deleteCallback: (() -> Unit)? = null
+                            try {
+                                withContext(NonCancellable) {
+                                    repository?.deleteButton(remoteId, op.buttonId, cleanedLayout = null)
+                                }
+                                if (repository == null) {
+                                    manualProfile.update { profile ->
+                                        if (profile == null) return@update null
+                                        val removed = profile.buttons.firstOrNull { it.id == op.buttonId }
+                                            ?: return@update profile
+                                        val remaining = profile.buttons.filterNot { it.id == op.buttonId }
+                                        val stillHasFunction = remaining.any {
+                                            it.verifiedFunctionId == removed.verifiedFunctionId
+                                        }
+                                        val updatedVerified = if (stillHasFunction) {
+                                            profile.verifiedFunctions
+                                        } else {
+                                            profile.verifiedFunctions.filterNot { it == removed.verifiedFunctionId }
+                                        }
+                                        profile.copy(
+                                            buttons = remaining,
+                                            panelLayout = profile.panelLayout.withoutPanelKey(op.keyRef),
+                                            verifiedFunctions = updatedVerified
+                                        )
+                                    }
+                                }
+                                val shouldClearError = synchronized(panelSaveLock) {
+                                    if (activePanelSaveWriterId != writerId) return@launch
+                                    inFlightPanelOp = null
+                                    latestFailedPanelLayout = latestFailedPanelLayout?.withoutPanelKey(op.keyRef)
+                                    // Strip the confirmed-deleted key from queued layout snapshots only after deletion commits.
+                                    for (index in panelWriteQueue.indices) {
+                                        val queued = panelWriteQueue[index]
+                                        if (queued is PanelWriteOp.Layout) {
+                                            panelWriteQueue[index] = PanelWriteOp.Layout(
+                                                queued.layout.withoutPanelKey(op.keyRef)
+                                            )
+                                        }
+                                    }
+                                    latestFailedPanelLayout == null &&
+                                        panelWriteQueue.none { it is PanelWriteOp.Layout }
+                                }
+                                if (shouldClearError) {
+                                    clearPanelSaveError()
+                                }
+                                deleteCallback = op.onDeleted
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                synchronized(panelSaveLock) {
+                                    if (activePanelSaveWriterId != writerId) return@launch
+                                    inFlightPanelOp = null
+                                }
+                                val appError = e.toAppError(R.string.msg_storage_unavailable)
+                                    .wrapped(R.string.msg_remote_save_failed)
+                                _panelSaveAppError.value = appError
+                                _panelSaveError.value = appError.message
+                            }
+                            deleteCallback?.invoke()
+                        }
                     }
                 }
             } finally {
                 synchronized(panelSaveLock) {
-                    panelSaveActive = false
+                    if (activePanelSaveWriterId == writerId) {
+                        inFlightPanelOp = null
+                        activePanelSaveWriterId = null
+                    }
                 }
             }
         }
@@ -257,44 +408,15 @@ internal class RemotePanelEditAndLearningController(
         buttonId: String,
         onDeleted: () -> Unit = {}
     ) {
-        if (!isOperationLifetimeActive()) return
-        val profile = currentAuthoritativeProfile() ?: return
-        val removed = profile.buttons.firstOrNull { it.id == buttonId } ?: return
-        val remaining = profile.buttons.filterNot { it.id == buttonId }
-        val keyRef = panelKey(removed)
-        val cleanedLayout = profile.panelLayout.copy(
-            hidden = profile.panelLayout.hidden - keyRef,
-            order = profile.panelLayout.order.filterNot { it == keyRef }
-        )
-        val stillHasFunction = remaining.any { it.verifiedFunctionId == removed.verifiedFunctionId }
-        val updatedVerified = if (stillHasFunction) {
-            profile.verifiedFunctions
-        } else {
-            profile.verifiedFunctions.filterNot { it == removed.verifiedFunctionId }
+        val writerId = synchronized(panelSaveLock) {
+            if (!isOperationLifetimeActive()) return
+            val profile = currentAuthoritativeProfile() ?: return
+            val removed = profile.buttons.firstOrNull { it.id == buttonId } ?: return
+            panelWriteQueue.addLast(PanelWriteOp.DeleteButton(buttonId, panelKey(removed), onDeleted))
+            ensureWriterLocked()
         }
-        val updatedProfile = profile.copy(
-            buttons = remaining,
-            panelLayout = cleanedLayout,
-            verifiedFunctions = updatedVerified
-        )
-        operationScope.launch {
-            try {
-                withContext(NonCancellable) {
-                    repository?.deleteButton(remoteId, buttonId, cleanedLayout)
-                }
-                if (repository == null) {
-                    manualProfile.value = updatedProfile
-                }
-                clearPanelSaveError()
-                onDeleted()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                val appError = e.toAppError(R.string.msg_storage_unavailable)
-                    .wrapped(R.string.msg_remote_save_failed)
-                _panelSaveAppError.value = appError
-                _panelSaveError.value = appError.message
-            }
+        if (writerId != null) {
+            launchPanelLayoutWriter(writerId)
         }
     }
 

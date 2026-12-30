@@ -103,6 +103,7 @@ class RemoteControlViewModel(
 ) : ViewModel() {
 
     private val operationLifetime = SupervisorJob()
+    @Volatile private var isCleared = false
     private val operationScope = CoroutineScope(viewModelScope.coroutineContext + operationLifetime)
 
     private val _manualProfile = MutableStateFlow<RemoteProfile?>(initialProfile)
@@ -283,7 +284,7 @@ class RemoteControlViewModel(
         repository = repository,
         learnerManager = learnerManager,
         operationScope = operationScope,
-        isOperationLifetimeActive = { operationLifetime.isActive },
+        isOperationLifetimeActive = { !isCleared && operationLifetime.isActive },
         currentAuthoritativeProfile = ::currentAuthoritativeProfile,
         manualProfile = _manualProfile,
         clearOperationError = { clearOperationError() },
@@ -329,7 +330,7 @@ class RemoteControlViewModel(
         if (!FavoriteChannelMacro.isValidDigits(rawTrimmedDigits)) {
             return FavoriteChannelSaveResult.Failure.InvalidDigits
         }
-        if (!operationLifetime.isActive || currentAuthoritativeProfile() == null) {
+        if (isCleared || !operationLifetime.isActive || currentAuthoritativeProfile() == null) {
             return FavoriteChannelSaveResult.Failure.RemoteUnavailable
         }
         val resolvedId = cleaned.id.ifBlank {
@@ -467,6 +468,7 @@ class RemoteControlViewModel(
     }
 
     override fun onCleared() {
+        isCleared = true
         onScreenStopped()
         // Let submitted layout edits, learned button saves, and accepted transmissions finish saving.
         operationLifetime.complete()

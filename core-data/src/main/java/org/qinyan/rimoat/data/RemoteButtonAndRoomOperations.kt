@@ -208,7 +208,16 @@ internal suspend fun RemoteRepository.performDeleteButton(
         } else {
             current.verifiedFunctions.filterNot { it == removed.verifiedFunctionId }
         }
-        val resolvedLayout = cleanedLayout ?: current.panelLayout
+        val keyRef = "key:$buttonId"
+        val baseLayout = cleanedLayout ?: current.panelLayout
+        val resolvedLayout = if (keyRef in baseLayout.hidden || keyRef in baseLayout.order) {
+            baseLayout.copy(
+                hidden = baseLayout.hidden - keyRef,
+                order = baseLayout.order.filterNot { it == keyRef }
+            )
+        } else {
+            baseLayout
+        }
         val ts = System.currentTimeMillis()
         val updated = current.copy(
             buttons = remaining,
