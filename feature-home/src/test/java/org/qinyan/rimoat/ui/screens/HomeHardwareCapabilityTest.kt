@@ -385,7 +385,11 @@ class HomeHardwareCapabilityTest {
             assertFalse(waiting.receive.isLearningHardwareReady)
 
             // System denies USB permission -> both transmit & receive report UsbPermissionDenied.
-            app.sendBroadcast(Intent(UsbPermissionController.ACTION).setPackage(app.packageName))
+            app.sendBroadcast(
+                Intent(UsbPermissionController.ACTION)
+                    .setPackage(app.packageName)
+                    .putExtra(UsbManager.EXTRA_DEVICE, tiqiaa)
+            )
             val denied = awaitState {
                 it.transmit == HomeTransmitCapability.UsbPermissionDenied &&
                     it.receive == HomeReceiveCapability.UsbPermissionDenied
@@ -396,7 +400,11 @@ class HomeHardwareCapabilityTest {
             transmitterManager.requestUsbPermission(tiqiaa.deviceName)
             assertEquals(2, shadowUsb.requested.size)
             shadowUsb.permissions[tiqiaa.deviceName] = true
-            app.sendBroadcast(Intent(UsbPermissionController.ACTION).setPackage(app.packageName))
+            app.sendBroadcast(
+                Intent(UsbPermissionController.ACTION)
+                    .setPackage(app.packageName)
+                    .putExtra(UsbManager.EXTRA_DEVICE, tiqiaa)
+            )
             val bothReady = awaitState {
                 it.transmit == HomeTransmitCapability.Ready(TransmitterType.USB_TIQIAA) &&
                     it.receive == HomeReceiveCapability.Ready(LearnerType.USB_TIQIAA)

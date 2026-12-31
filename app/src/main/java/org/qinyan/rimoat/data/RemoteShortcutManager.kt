@@ -13,6 +13,7 @@ import android.graphics.drawable.Icon
 import android.net.Uri
 import android.os.Build
 import android.os.PersistableBundle
+import androidx.annotation.RequiresApi
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -171,6 +172,7 @@ class RemoteShortcutManager(context: Context) {
     private val appContext = context.applicationContext
     internal var iconBuilder: (Context, String) -> Icon = ::buildShortcutIcon
 
+    @RequiresApi(Build.VERSION_CODES.N_MR1)
     private fun resolveMaxPerActivity(platform: ShortcutManager): Int =
         platform.maxShortcutCountPerActivity.takeIf { it > 0 } ?: DEFAULT_MAX_SHORTCUT_COUNT
 

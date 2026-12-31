@@ -24,6 +24,16 @@ class RemoteShortcutManagerSyncTest {
         RemoteProfile(id = id, name = name, category = DeviceCategory.TV, isFavorite = favorite, lastUsedAt = used, updatedAt = 1L)
 
     @Test
+    @Config(sdk = [24])
+    fun api24UsesDefaultCapacityAndSkipsShortcutPublication() {
+        val manager = RemoteShortcutManager(app)
+        manager.iconBuilder = { _, _ -> error("API 24 must skip shortcut icon rendering") }
+
+        assertEquals(RemoteShortcutManager.DEFAULT_MAX_SHORTCUT_COUNT, manager.maxRemoteShortcutCount())
+        assertTrue(manager.sync(listOf(remote("r1", "TV"))).isSuccess)
+    }
+
+    @Test
     fun syncFallsBackToDefaultCapacityWhenPlatformReportsZero() {
         AppStrings.initialize(app)
         val shortcutManager = requireNotNull(app.getSystemService(ShortcutManager::class.java))

@@ -477,7 +477,7 @@ class LearningScenesAndWorkflowTest {
 
         // Flush draft persistence and restore into a new ViewModel
         viewModel.onScreenStopped()
-        assertTrue(awaitCondition { draftFile.exists() && draftFile.readText().contains("alternateSignal") })
+        assertTrue(awaitCondition { WizardDrafts.read(draftFile)?.contains("alternateSignal") == true })
         val restored = tracked(
             CustomRemoteWizardViewModel(
                 learnerManager = learnerManager,
