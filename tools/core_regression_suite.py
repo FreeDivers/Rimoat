@@ -142,6 +142,7 @@ MODULE_SUITES: tuple[ModuleSuite, ...] = (
             TestSelector("org.qinyan.rimoat.MigrationRegressionTest", ("backup",)),
             TestSelector("org.qinyan.rimoat.ModelConsistencyTest", ("control_state", "backup")),
             TestSelector("org.qinyan.rimoat.RemoteBackupFavoriteChannelsTest", ("backup", "control_state")),
+            TestSelector("org.qinyan.rimoat.RemoteButtonSizeLimitTest", ("backup",)),
             TestSelector("org.qinyan.rimoat.RemoteProfileSerializationTest", ("backup",)),
             TestSelector("org.qinyan.rimoat.RemoteStorageRegressionTest", ("backup",)),
             TestSelector("org.qinyan.rimoat.RimoatRoomMigrationTest", ("backup",)),
@@ -194,6 +195,7 @@ MODULE_SUITES: tuple[ModuleSuite, ...] = (
         source_dir="feature-control/src/test/java",
         tests=(
             TestSelector("org.qinyan.rimoat.AcTimerDurationFormattingTest", ("timer",)),
+            TestSelector("org.qinyan.rimoat.FavoriteChannelConcurrencyTest", ("control_state",)),
             TestSelector("org.qinyan.rimoat.FavoriteChannelControlTest", ("control_state",)),
             TestSelector("org.qinyan.rimoat.ControlLearningCapabilityAndRepeatTest", ("control_state", "demo_isolation")),
             TestSelector("org.qinyan.rimoat.ControlPanelsPolicyAndViewModelTest", ("control_state",)),
@@ -267,6 +269,7 @@ MODULE_SUITES: tuple[ModuleSuite, ...] = (
             # Pairing, search, AC protocols, and saved match conclusions
             TestSelector("org.qinyan.rimoat.AddRemoteLifecycleTest", ("pairing",)),
             TestSelector("org.qinyan.rimoat.HomeSearchTest", ("pairing",)),
+            TestSelector("org.qinyan.rimoat.LegacyBrandSearchTest", ("pairing",)),
             TestSelector("org.qinyan.rimoat.PairingMatchQualityEvaluationTest", ("pairing",)),
             TestSelector("org.qinyan.rimoat.SavedMatchConclusionsTest", ("pairing",)),
             TestSelector("org.qinyan.rimoat.data.AcProtocolStandardSamplesTest", ("pairing",)),
